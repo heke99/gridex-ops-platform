@@ -295,3 +295,100 @@ describe('TR.15 the last check counts used and skipped certificates against the 
     expect(io.events).toEqual([])
   })
 })
+
+describe('gemensamt beslut för en verifierad nätägares offentliga mottagarcertifikat', () => {
+  const request = { environment: 'production', messageFamily: 'PRODAT', receiverSubaddress: 'PRODAT' }
+  const route = { family: 'PRODAT', subaddress: 'PRODAT', address: EMAIL, recipientCertificateIds: [ids.first, ids.second] } as const
+  const stop = { disposition: { code: HELD } }
+  let leaves: ReturnType<typeof createSyntheticEdielRecipientFixture>[]
+  beforeAll(() => {
+    leaves = [1, 2].map(n => createSyntheticEdielRecipientFixture({ subjectEmail: EMAIL, caCommonName: 'Provrot ' + n }))
+    for (const leaf of leaves) leaf.dispose()
+  }, 30000)
+  function setup(company = companyA) {
+    io.tables.ediel_certificates = leaves.map((leaf, i) => row(i === 0 ? 'first' : 'second', {
+      company_id: null, scope: 'platform_shared', environment: 'production', message_family: 'PRODAT',
+      public_certificate_pem: leaf.leaf.toString(), owner_subaddress: 'PRODAT', valid_from: leaf.leaf.validFrom,
+      valid_to: leaf.leaf.validTo, fingerprint_sha256: leaf.fingerprint, has_private_material: false,
+    }))
+    const authority: EdielCertificateTrustAuthority = {
+      ...edition(['first', 'second'], company), platformShared: true, environment: 'production',
+      recipientCertificateIds: [...route.recipientCertificateIds], revokedRecipientFingerprints: [],
+      recipientFingerprints: leaves.map(leaf => leaf.fingerprint), anchors: leaves.map(leaf => leaf.anchorPem),
+      crls: leaves.map(leaf => leaf.cleanCrl), recipientRoutes: [
+        { ...route, recipientCertificateIds: [...route.recipientCertificateIds] },
+        { address: EMAIL, family: 'UTILTS', subaddress: null, recipientCertificateIds: [ids.second] },
+      ],
+    }
+    io.authorities[company] = authority
+    return authority
+  }
+  it.each([companyA, companyB])('använder båda vid byte av nyckel med bolagets eget uppslag %s', async company => {
+    setup(company)
+    expect(await outcome(null, { ...request, companyId: company })).toMatchObject({ used: [ids.first, ids.second], skipped: [] })
+    expect(await outcome(ids.second, { ...request, companyId: company, messageFamily: 'UTILTS', receiverSubaddress: null }))
+      .toEqual({ primary: ids.second, used: [ids.second], skipped: [] })
+    await expect(resolve(ids.first, { ...request, companyId: company, messageFamily: 'UTILTS', receiverSubaddress: null })).rejects.toMatchObject(stop)
+  })
+  it('tillåter aldrig ett annat bolags svar, en annan adress, en saknad underadress eller dubbla vägar', async () => {
+    const authority = setup()
+    io.authorities[companyB] = authority
+    // Tillåt underadressen på själva bladet så att även beslutets begränsning prövas.
+    for (const leaf of io.tables.ediel_certificates) leaf.owner_subaddress = null
+    for (const delta of [{ companyId: companyB }, { smtpTo: 'annan@example.invalid' }, { receiverSubaddress: null }]) {
+      await expect(resolve(null, { ...request, ...delta })).rejects.toMatchObject(stop)
+    }
+    authority.recipientRoutes!.push({ ...authority.recipientRoutes![0] })
+    await expect(resolve(null, request)).rejects.toMatchObject(stop)
+  })
+  it('ett gemensamt beslut kan aldrig ärvas av en annan rad med samma offentliga nyckel', async () => {
+    for (const change of [{ id: uuid(331) }, { company_id: companyA }, { has_private_material: true },
+      { private_key_secret_reference: 'synthetic-only' }, { is_private_material_available: true }]) {
+      setup()
+      Object.assign(io.tables.ediel_certificates[0], change)
+      await expect(resolve(ids.second, request)).rejects.toMatchObject(stop)
+    }
+  })
+  it('ignorerar en bolagsegen kopia men tillåter inte att den väljs som mottagare', async () => {
+    setup()
+    io.tables.ediel_certificates.unshift({ ...io.tables.ediel_certificates[0], id: uuid(51), company_id: companyA, scope: 'tenant_owned' })
+    expect(await outcome(null, request)).toMatchObject({ used: [ids.first, ids.second] })
+    await expect(resolve(uuid(51), request)).rejects.toMatchObject(stop)
+  })
+  it('binder ordningen till fingeravtrycken och läser inget ofullständigt beslut', async () => {
+    for (const change of [{ recipientCertificateIds: [ids.second, ids.first] }, { recipientCertificateIds: [ids.first, ids.first] },
+      { platformShared: false }, { revokedRecipientFingerprints: undefined }, { recipientRoutes: [] }, { environment: 'test' }]) {
+      Object.assign(setup(), change)
+      await expect(resolve(null, request)).rejects.toMatchObject(stop)
+    }
+  })
+  async function check() {
+    const result = await resolve(null, request)
+    const verify = () => assertCrlAllowsEncryptedSend({ message: { id: uuid(41), company_id: companyA, environment: 'production',
+      message_family: 'PRODAT', message_code: 'Z03' }, receiverSubaddress: 'PRODAT', smtpTo: EMAIL,
+      actorUserId: uuid(17), receiverEdielId: RECEIVER,
+      verifiedRecipients: result.recipientCertificates.map(leaf => leaf.trustEvidence), skippedRecipients: result.skippedCertificates })
+    return { result, verify }
+  }
+  it('utesluter lagrat återkallat blad och stannar om ingen nyckel återstår', async () => {
+    const authority = setup()
+    authority.revokedRecipientFingerprints = [leaves[0].fingerprint]
+    const { result, verify } = await check()
+    expect(result.recipientCertificates.map(leaf => leaf.id)).toEqual([ids.second])
+    expect(result.skippedCertificates).toEqual([{ id: ids.first, reason: 'revoked', fingerprintSha256: leaves[0].fingerprint }])
+    const gate = await verify()
+    expect(gate?.action).toBe('encrypt')
+    await gate!.assertStillCurrent!()
+    authority.revokedRecipientFingerprints!.push(leaves[1].fingerprint)
+    await expect(resolve(null, request)).rejects.toMatchObject(stop)
+  })
+  it('en återkallelse efter krypteringen stannar leveransen även vid sista kontrollen', async () => {
+    const authority = setup()
+    const { verify } = await check()
+    const gate = await verify()
+    io.authorities[companyA] = { ...authority, revokedRecipientFingerprints: [leaves[0].fingerprint] }
+    const error = { disposition: { code: 'EDIEL_RECIPIENT_CERTIFICATE_TRUST_HELD' } }
+    await expect(verify()).rejects.toMatchObject(error)
+    await expect(gate!.assertStillCurrent!()).rejects.toMatchObject(error)
+  })
+})

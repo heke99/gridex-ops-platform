@@ -1,4 +1,5 @@
 import { getCompanyProductionReadiness } from '@/lib/ediel/productionReadiness'
+import { syncVerifiedGridOwnerRoutes } from '@/lib/ediel/verifiedGridOwnerRoutes'
 import { retryPendingProductionApprovals } from '@/lib/ediel/productionAttestation'
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
@@ -44,7 +45,11 @@ async function run(request: NextRequest) {
       console.error('[tenant-provisioning-cron] production approvals failed', { error })
       return null
     })
-    return NextResponse.json({ ok: true, result, productionApprovals })
+    const verifiedGridOwnerRoutes = await syncVerifiedGridOwnerRoutes().catch(() => {
+      console.error('[tenant-provisioning-cron] verified routes could not be checked')
+      return null
+    })
+    return NextResponse.json({ ok: true, result, productionApprovals, verifiedGridOwnerRoutes })
   } catch (error) {
     const traceId = randomUUID()
     console.error('[tenant-provisioning-cron] failed', { traceId, error })

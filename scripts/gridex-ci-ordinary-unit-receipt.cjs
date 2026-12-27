@@ -4,6 +4,7 @@
 // Without arguments: the whole ordinary suite in one run.
 // --part=n/4: one deterministic part of the catalog. --merge=<directory>: the parts
 // must all have passed on this checkout, and together be the catalog exactly once.
+// --merge-full: only the full E2E job, with all four parts from this exact attempt.
 
 const { isUtf8 } = require('node:buffer')
 const { execFileSync, spawnSync } = require('node:child_process')
@@ -15,7 +16,10 @@ const root = path.resolve(__dirname, '..')
 const partCount = 4
 const [mode, ...extraArguments] = process.argv.slice(2)
 const partIndex = Number(/^--part=([1-9])\/4$/.exec(mode ?? '')?.[1] ?? 0)
-const mergeDirectory = /^--merge=(.+)$/.exec(mode ?? '')?.[1]
+const fullMerge = mode === '--merge-full'
+const mergeDirectory = fullMerge
+  ? path.join(process.env.RUNNER_TEMP || '', 'gridex-full-unit-parts')
+  : /^--merge=(.+)$/.exec(mode ?? '')?.[1]
 const artifact = path.join(root, 'e2e-artifacts', 'ordinary-unit')
 const maxBytes = 1024 * 1024
 const runId = randomUUID()
@@ -120,6 +124,7 @@ function mergeParts(files) {
   const names = fs.readdirSync(directory).sort()
   if (names.length !== partCount) throw new Error('part_missing')
   const seen = new Set()
+  const runs = new Set()
   const observed = []
   for (const name of names) {
     const { body: partBody, data: part } = readReceipt(path.join(directory, name, 'execution.json'))
@@ -131,12 +136,19 @@ function mergeParts(files) {
     const job = part.workflowJob
     if (binding.job === null ? job?.job !== null : job?.job !== 'ordinary-unit-part' || job.runId !== binding.runId
       || !/^[1-9][0-9]{0,19}$/.test(job.runAttempt ?? '') || Number(job.runAttempt) > Number(binding.runAttempt)) throw new Error('part_job')
+    if (fullMerge && (job.runAttempt !== binding.runAttempt ||
+        name !== `gridex-full-unit-${binding.runId}-${binding.runAttempt}-${index}` ||
+        part.reason !== 'catalog_verified' || part.command !== 'npm test' || runs.has(part.unitRunId))) {
+      throw new Error('full_part_binding')
+    }
+    runs.add(part.unitRunId)
     if (part.state !== 'complete' || part.result !== 'passed' || part.processExit !== 0) throw new Error('part_not_passed')
     if (JSON.stringify(part.expectedFiles) !== JSON.stringify(partFiles(files, index))) throw new Error('part_files')
     if (!/^[0-9a-f-]{36}$/.test(part.unitRunId ?? '')) throw new Error('part_run')
     const { body, data } = readReceipt(path.join(directory, name, `vitest-file-receipt-${part.unitRunId}.json`))
     if (digest(body) !== part.receiptSha256 || !verifyReceipt(data, part) || data.reason !== 'passed' || data.unhandledErrorCount !== 0
-      || data.files.some((row) => row.status === 'failed')) throw new Error('part_receipt')
+      || data.files.some((row) => row.status === 'failed')
+      || (fullMerge && !data.files.some((row) => row.status === 'passed'))) throw new Error('part_receipt')
     observed.push(...data.files.map(({file}) => file))
     fs.writeFileSync(path.join(artifact, `part-${index}-execution.json`), partBody, { flag: 'wx', mode: 0o600 })
     fs.writeFileSync(path.join(artifact, `part-${index}-vitest-file-receipt.json`), body, { flag: 'wx', mode: 0o600 })
@@ -149,6 +161,7 @@ function mergeParts(files) {
   execution.reason = 'parts_verified'
   execution.result = 'passed'
   execution.processExit = 0
+  if (fullMerge) console.log(`Verified ${partCount} ordinary parts covering ${files.length} files`)
   return 0
 }
 
@@ -160,8 +173,13 @@ function main() {
   save()
   try {
     const number = /^[1-9][0-9]{0,19}$/
+    if (fullMerge && (process.env.GITHUB_ACTIONS !== 'true' || process.env.PARTS_RESULT !== 'success'
+      || !path.isAbsolute(mergeDirectory) || !process.env.GITHUB_REPOSITORY || !process.env.GITHUB_REF
+      || process.env.GITHUB_WORKFLOW_REF !== `${process.env.GITHUB_REPOSITORY}/.github/workflows/full-e2e.yml@${process.env.GITHUB_REF}`
+      || !['push', 'schedule', 'workflow_dispatch'].includes(process.env.GITHUB_EVENT_NAME))) throw new Error('wrong_full_job')
     if (process.env.GITHUB_ACTIONS === 'true') {
-      if (binding.job !== (partIndex ? 'ordinary-unit-part' : 'quality-release-gates') || !number.test(binding.runId ?? '') || !number.test(binding.runAttempt ?? '')) {
+      const expectedJob = partIndex ? 'ordinary-unit-part' : fullMerge ? 'full' : 'quality-release-gates'
+      if (binding.job !== expectedJob || !number.test(binding.runId ?? '') || !number.test(binding.runAttempt ?? '')) {
         throw new Error('wrong_ci_job')
       }
     } else if (Object.values(binding).some((value) => value !== null)) {
@@ -170,15 +188,18 @@ function main() {
     const [commit, tree] = execFileSync('git', ['--no-replace-objects', 'rev-parse', 'HEAD', 'HEAD^{tree}'], execOptions).trim().split('\n')
     if (![commit, tree].every((value) => /^[a-f0-9]{40}$/.test(value))) throw new Error('checkout_source')
     execution.source = { commit, tree }
+    if (fullMerge && (commit !== process.env.GITHUB_SHA || !checkoutStillMatches())) throw new Error('full_checkout')
     execution.reason = 'collecting_catalog'
     save()
     const env = { ...process.env, CI: 'true' }
     delete env.GRIDEX_ORDINARY_UNIT_RECEIPT_ID
     const records = JSON.parse(execFileSync(process.execPath, ['node_modules/vitest/vitest.mjs', 'list', '--filesOnly', '--json'], { ...execOptions, env }))
     const files = records.map(({file}) => repositoryPath(file)).sort()
-    if (files.length < 1 || files.length > 10_000 || new Set(files).size !== files.length || Buffer.byteLength(JSON.stringify(files)) > maxBytes - 4096) throw new Error('unit_catalog')
-    const tracked = new Set(execFileSync('git', ['--no-replace-objects', 'ls-tree', '-r', '-z', '--name-only', commit, '--', '__tests__'], execOptions).split(' '))
+    const catalog = new Set(files)
+    if (files.length < 1 || files.length > 10_000 || catalog.size !== files.length || Buffer.byteLength(JSON.stringify(files)) > maxBytes - 4096) throw new Error('unit_catalog')
+    const tracked = new Set(execFileSync('git', ['--no-replace-objects', 'ls-tree', '-r', '-z', '--name-only', commit, '--', '__tests__'], execOptions).split('\0'))
     if (files.some((file) => !tracked.has(file))) throw new Error('untracked_unit_file')
+    if (fullMerge && [...tracked].some((file) => file.endsWith('.test.ts') && !catalog.has(file))) throw new Error('incomplete_unit_catalog')
     execution.expectedFiles = partIndex ? partFiles(files, partIndex) : files
     // Without file arguments npm test would run the whole suite.
     if (execution.expectedFiles.length === 0) throw new Error('empty_part')

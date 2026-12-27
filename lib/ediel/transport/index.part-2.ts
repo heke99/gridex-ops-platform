@@ -968,7 +968,8 @@ export async function sendEdielMessageViaSmtp(
         ? await getEdielRouteProfileByCommunicationRouteId(routeId, { companyId: recipientInput.companyId })
         : null
       if (!isDeepStrictEqual(currentRoute, routeSnapshot)) throw hold()
-      const crlInput = { message: original, actorUserId, receiverEdielId: recipientInput.receiverEdielId }
+      const crlInput = { message: original, actorUserId, receiverEdielId: recipientInput.receiverEdielId,
+        receiverSubaddress: recipientInput.receiverSubaddress, smtpTo: recipientInput.smtpTo }
       const current = await resolveOutboundRecipientCertificate(recipientInput).catch(async error => {
         // Preserve the company alarm when expiry already stopped certificate resolution.
         await assertCrlAllowsEncryptedSend({ ...crlInput, requireAuthority: true })

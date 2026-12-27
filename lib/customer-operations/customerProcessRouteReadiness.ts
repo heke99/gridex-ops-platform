@@ -37,6 +37,7 @@ export async function evaluateCustomerProcessRouteReadiness(input: {
   actorUserId?: string | null
   emitEvents?: boolean
   environment?: EdielEnvironment | null
+  normalSwitch?: boolean
 }): Promise<CustomerProcessRouteReadinessResult> {
   const config = messageConfig(input.process)
   const blockers: CustomerProcessRouteReadinessResult['blockers'] = []
@@ -65,6 +66,7 @@ export async function evaluateCustomerProcessRouteReadiness(input: {
     gridOwnerId: input.gridOwnerId,
     process: input.process,
     environment: input.environment ?? 'production',
+    normalSwitch: input.normalSwitch === true && input.environment === 'production',
   })
   const readiness = businessApproval.routeReadiness
 
@@ -85,6 +87,14 @@ export async function evaluateCustomerProcessRouteReadiness(input: {
     })
   }
 
+  if (input.process === 'supplier_switch' && !businessApproval.businessProductionApproved && !blockers.length) {
+    blockers.push({
+      code: 'actor_scope_not_production_customer_flow',
+      message: 'Aktören är inte godkänd som nätägare för leverantörsbyte i elnätet.',
+      source: 'grid_owner_business_approval',
+      metadata: { actorScope: businessApproval.actorScope },
+    })
+  }
   if (readiness?.ediel_route_profile_id && businessApproval.processRelevant) {
     const profile = await evaluateRouteProfileProductionReadiness({
       routeProfileId: readiness.ediel_route_profile_id,

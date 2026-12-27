@@ -11,7 +11,7 @@
 import { createCustomerDataTask } from '@/lib/customers/dataTasks'
 import { supabaseService } from '@/lib/supabase/service'
 import { manualFacilityIssue } from '@/lib/customer-operations/manualFacilityAddress'
-import { poaMailEvidence } from '@/lib/email/poaMailEvidence'
+import { poaMailEvidence, poaMailEvidenceIssues } from '@/lib/email/poaMailEvidence'
 import { ensurePoaVerificationReference } from '@/lib/customers/poaEvidenceCompletion'
 import { addBusinessDays } from '@/lib/ediel/calendar/marketCalendar'
 import { renderManualEmailTemplate, type ManualEmailTemplateVariables } from '@/lib/email/manualGridOwnerTemplates'
@@ -23,7 +23,7 @@ import {
 import {
   MANUAL_CONTACT_CHANNEL_TYPES,
   findGridOwnerManualContact,
-  manualPoaIsCurrentlyValid,
+  manualPoaAllowsRequest,
   readPowerOfAttorneyForSend,
   isManualSupplierInformationRequest,
   readManualSupplierSendContext,
@@ -180,7 +180,7 @@ async function processRequest(request: JsonRecord, now: Date): Promise<FollowUpO
 
   const poaId = clean(request.poa_id)
   let poa = poaId ? await readPowerOfAttorneyForSend({ companyId, poaId }) : null
-  if (!poa || !manualPoaIsCurrentlyValid(poa, now)) {
+  if (!poa || !manualPoaAllowsRequest(poa, request, now)) {
     await markNeedsReview(request, 'poa_not_valid', 'Fullmakten är inte längre giltig. Påminnelse till nätägaren skickades inte.')
     return 'needs_review'
   }
@@ -226,6 +226,15 @@ async function processRequest(request: JsonRecord, now: Date): Promise<FollowUpO
     return 'needs_review'
   }
   poa = await ensurePoaVerificationReference({ companyId, customerId: String(request.customer_id), powerOfAttorneyId: String(poa.id) })
+  if (!manualPoaAllowsRequest(poa, request, now)) {
+    await markNeedsReview(request, 'poa_not_valid', 'Fullmakten är inte längre giltig. Påminnelse till nätägaren skickades inte.')
+    return 'needs_review'
+  }
+  const [proofIssue] = poaMailEvidenceIssues(poa)
+  if (proofIssue) {
+    await markNeedsReview(request, proofIssue.code, proofIssue.message)
+    return 'needs_review'
+  }
   const parsed = jsonObject(request.parsed_payload)
   const knownTerms = jsonObject(parsed.terms)
   const allowedMissing = new Set(['earliest_supplier_start_date', 'termination_fee', 'notice_period', 'binding_period', 'cancellation_registered', 'cancellation_deadline'])

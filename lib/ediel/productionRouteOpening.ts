@@ -6,14 +6,14 @@ import { tenantDb } from '@/lib/supabase/tenantDb'
 export type OpenedRoute = { routeProfileId: string; messageFamily: string; receiverEdielId: string | null; opened: boolean; reasons: string[] }
 export type ProductionRouteOpening = { results: OpenedRoute[]; remaining: number; replies: ReplyRouteOpening; testSystem: TestSystemRouteOpening }
 
-type Row = { id: string; message_family: string | null; receiver_ediel_id: string | null; route_version: number; is_enabled: boolean | null; metadata: unknown }
-const COLUMNS = 'id,message_family,receiver_ediel_id,route_version,is_enabled,metadata'
+type Row = { id: string; message_family: string | null; receiver_ediel_id: string | null; route_version: number; is_enabled: boolean | null; production_mode: string; metadata: unknown }
+const COLUMNS = 'id,message_family,receiver_ediel_id,route_version,is_enabled,production_mode,metadata'
 const LISTED = 1000
 const text = (value: unknown) => typeof value === 'string' && value.trim() ? value.trim() : null
 
 /** Every closed production route of one company, the one that has waited longest first. Quarantined UTILTS routes are
  * switched off. Other switched-off routes are somebody's choice and are left alone. */
-async function closedRoutes(companyId: string): Promise<Row[]> {
+async function closedRoutes(companyId: string, managedFamilies: readonly string[] = []): Promise<Row[]> {
   const base = () => tenantDb(companyId).unscoped().from('ediel_route_profiles').select(COLUMNS).eq('company_id', companyId).eq('environment', 'production').or('is_active.is.null,is_active.eq.true')
     .order('updated_at', { ascending: true }).order('id').limit(LISTED)
   const [quarantined, closed] = await Promise.all([
@@ -22,7 +22,15 @@ async function closedRoutes(companyId: string): Promise<Row[]> {
   ])
   if (quarantined.error) throw quarantined.error
   if (closed.error) throw closed.error
-  return [...(quarantined.data ?? []), ...(closed.data ?? [])] as unknown as Row[]
+  const rows = [...(quarantined.data ?? []), ...(closed.data ?? [])] as unknown as Row[]
+  // Ett nytt godkännande använder registerkontrollen även för äldre
+  // genererade vägar. Den vanliga knappen får inte öppna dem en andra gång.
+  return rows.filter(row => {
+    const meta = row.metadata as Record<string, unknown> | null
+    if (meta?.preparedForApproval === true) return false
+    return !(row.is_enabled && row.production_mode === 'disabled' && managedFamilies.includes(row.message_family ?? '') &&
+      meta?.platform_actor_route_id && meta.sender_settings_id)
+  })
 }
 
 /** The database verifies the registry and the company. Only other recipients use a certificate for UTILTS. */
@@ -56,12 +64,12 @@ async function releaseQuarantined(input: { companyId: string; actorUserId: strin
 /** Tries every closed production route of one company, on a platform administrator's order. Each route is judged on its
  * own, with the same requirements as when it is approved by itself, and stays closed with its reasons if one is missing.
  * Missing receipt routes are created and tried too. Nothing is sent. What does not fit in the time is counted in `remaining`: a tried route goes to the end of the line. */
-export async function openCompanyProductionRoutes(input: { companyId: string; actorUserId: string; limit?: number; timeMs?: number }): Promise<ProductionRouteOpening> {
+export async function openCompanyProductionRoutes(input: { companyId: string; actorUserId: string; managedFamilies?: readonly string[]; limit?: number; timeMs?: number }): Promise<ProductionRouteOpening> {
   const timeMs = input.timeMs ?? 45_000, started = Date.now(), deadline = started + timeMs
   // Receipt routes are checked in the database alone. They get at most half of the time, so that both kinds move on.
   const replies = await openCompanyReplyRoutes({ companyId: input.companyId, actorUserId: input.actorUserId, deadline: started + timeMs / 2 })
   const testSystem = await openTestSystemReplyRoutes(input)
-  const rows = await closedRoutes(input.companyId), limit = input.limit ?? 200
+  const rows = await closedRoutes(input.companyId, input.managedFamilies), limit = input.limit ?? 200
   const results: OpenedRoute[] = []
   for (const row of rows) {
     if (results.length >= limit || (results.length > 0 && Date.now() >= deadline)) break

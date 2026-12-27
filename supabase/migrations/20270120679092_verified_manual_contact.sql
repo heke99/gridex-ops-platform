@@ -12,9 +12,18 @@ CREATE VIEW gridex_ediel_readiness.manual_contact_technical_addresses_v1
  WITH (security_invoker=true) AS
  SELECT lower(part.address) AS address
  FROM (
-   SELECT unnest(ARRAY[g.communication_email,g.contact_email,g.email]) AS value FROM public.grid_owners g
-   UNION ALL SELECT m.email_address FROM public.ediel_mailboxes m
+   SELECT concat_ws(' ',g.communication_email,g.contact_email,g.email) AS value FROM public.grid_owners g
+   UNION ALL SELECT g.communication_email FROM public.platform_grid_owners g WHERE g.source='actor_registry_backfill'
+   UNION ALL SELECT concat_ws(' ',m.email_address,m.smtp_from,m.smtp_to) FROM public.ediel_mailboxes m
+   UNION ALL SELECT concat_ws(' ',a.mailbox,a.smtp_from_email,a.smtp_reply_to_email) FROM public.ediel_actor_settings a
    UNION ALL SELECT r.communication_address FROM public.platform_actor_routes r
+   UNION ALL SELECT concat_ws(' ',r.target_email,r.endpoint) FROM public.communication_routes r WHERE r.route_type='ediel_partner'
+   UNION ALL SELECT concat_ws(' ',p.receiver_email,p.smtp_to,p.smtp_from,p.mailbox) FROM public.ediel_route_profiles p
+     WHERE p.route_type<>'email_manual'
+   UNION ALL SELECT concat_ws(' ',t.sender_email,t.receiver_email) FROM public.ediel_transport_profiles t WHERE t.transport_channel='smtp'
+   UNION ALL SELECT c.target_email FROM public.grid_owner_contact_routes c WHERE c.channel='ediel'
+   UNION ALL SELECT concat_ws(' ',p.email,p.email_address) FROM public.ediel_counterparties p
+     WHERE p.environment='test' AND (p.role='test_portal' OR p.counterparty_role='test_portal')
  ) sources
  CROSS JOIN LATERAL regexp_split_to_table(sources.value,'[[:space:]<>,;:()"]+') AS part(address)
  WHERE position('@' IN part.address)>0;
@@ -56,7 +65,7 @@ BEGIN
  END IF;
  EXECUTE replace(replace(definition,previous,$new$      from gridex_ediel_readiness.manual_contact_technical_addresses_v1 t
       where t.address = v_email$new$),
-   'through grid_owners or ediel_mailboxes.', 'through grid_owners, ediel_mailboxes or platform_actor_routes.');
+   'through grid_owners or ediel_mailboxes.', 'through an Ediel route, mailbox or actor setting.');
 END $migration$;
 
 COMMIT;

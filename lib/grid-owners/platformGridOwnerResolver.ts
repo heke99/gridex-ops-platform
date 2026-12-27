@@ -1,6 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
-import { isCustomerGridOwner } from './customerGridOwner'
 
 type JsonRecord = Record<string, unknown>
 
@@ -172,13 +171,8 @@ async function usableOpsId(id: string, companyId?: string | null): Promise<boole
   if (ops.data) return true
   if (!companyId) return false
 
-  // The intake also offers verified shared owners. Actor matching can produce
-  // several rows for the same owner. No row from another tenant is eligible.
-  const shared = await tenantDb(companyId).unscoped().from('gridex_verified_grid_owners_v')
-    .select('is_active,lifecycle_status,excluded_from_electricity_scope,is_electricity_grid_owner_scope,can_start_supplier_switch,ediel_id')
-    .is('company_id', null).eq('grid_owner_id', id)
-  if (shared.error && !missingSchema(shared.error)) throw shared.error
-  return !shared.error && (shared.data ?? []).some(isCustomerGridOwner)
+  // A local restriction on this actor must also apply to its shared id.
+  return (await intakeGridOwnerEdielId(companyId, id)) !== null
 }
 
 /**
@@ -220,19 +214,36 @@ export async function normalizeGridOwnerIdToOps(input: {
   return { opsGridOwnerId: null, source: 'unknown', warnings: ['explicit_grid_owner_id_not_in_ops_masterdata'] }
 }
 
-/** Only a verified owner selected for this intake can identify the network
- * in the signed contract. The grid area alone does not identify an owner. */
-export async function intakeGridOwnerEdielId(companyId: string, ownerId: string): Promise<string | null> {
+type VerifiedIntakeOwner = { id: string; name: string; edielId: string }
+
+/** The list, the submitted id and the contract use the same tenant decision.
+ * The RPC returns no route, address, certificate or other tenant's data. */
+export async function verifiedIntakeGridOwners(companyId: string, ownerId: string | null): Promise<VerifiedIntakeOwner[]> {
   const db = tenantDb(companyId)
-  const columns = 'is_active,lifecycle_status,excluded_from_electricity_scope,is_electricity_grid_owner_scope,can_start_supplier_switch,ediel_id'
-  const ownQuery = db.from('gridex_verified_grid_owners_v').select(columns) as ReturnType<ReturnType<typeof supabaseService.from>['select']>
-  const own = await ownQuery.eq('grid_owner_id', ownerId)
-  if (own.error) throw own.error
-  const rows = own.data?.length ? own : await db.unscoped().from('gridex_verified_grid_owners_v')
-    .select(columns).is('company_id', null).eq('grid_owner_id', ownerId)
-  if (rows.error) throw rows.error
-  const candidates = (rows.data ?? []) as Array<Parameters<typeof isCustomerGridOwner>[0]>
-  const ids = new Set(candidates.filter(isCustomerGridOwner).map(row => row.ediel_id))
-  const [id] = ids
-  return ids.size === 1 && id && /^[0-9]{5}$/.test(id) ? id : null
+  if (ownerId !== null && !ownerId.trim()) return []
+  const { data, error } = await db.unscoped().rpc('ediel_verified_intake_grid_owners_v1', {
+    p_company_id: db.companyId, p_grid_owner_id: ownerId,
+  })
+  if (error) throw error
+  if (!Array.isArray(data)) throw new Error('Nätägarregistret kunde inte läsas.')
+  const choices = new Map<string, VerifiedIntakeOwner | null>()
+  for (const row of data) {
+    if (!row || typeof row.id !== 'string' || !row.id || (ownerId !== null && row.id !== ownerId)) continue
+    const name = typeof row.name === 'string' ? row.name.trim() : ''
+    const edielId = row.edielId
+    const other = choices.get(row.id)
+    if (!name || typeof edielId !== 'string' || !/^[0-9]{5}$/.test(edielId)
+      || other === null || (other && (other.edielId !== edielId || other.name !== name))) {
+      choices.set(row.id, null)
+    } else {
+      choices.set(row.id, { id: row.id, name, edielId })
+    }
+  }
+  return [...choices.values()].filter((row): row is VerifiedIntakeOwner => row !== null)
+}
+
+/** The grid area alone does not identify a network in the signed contract. */
+export async function intakeGridOwnerEdielId(companyId: string, ownerId: string): Promise<string | null> {
+  const choices = await verifiedIntakeGridOwners(companyId, ownerId)
+  return choices.length === 1 ? choices[0].edielId : null
 }

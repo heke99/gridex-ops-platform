@@ -51,9 +51,11 @@ export async function clientScript(panel: 'proposal' | 'approval') {
     './proposalActions': 'export const reviewProductionProposal=(target,previous,form)=>window.proposal(target,previous,[...form])',
     '@/app/admin/platform/go-live/approval-actions': `
       export const approveCompanyProductionAction=async form=>{location.assign(await window.approve([...form]))}
+      export const completeCompanyProductionApprovalAction=()=>{throw Error('unexpected_completion')}
       export const resumeCompanyProductionAction=()=>{throw Error('unexpected_resume')}`,
     '@/lib/supabase/service': 'export const supabaseService={}',
     '@/lib/ediel/capabilityFingerprint': 'export const currentEdielCapabilityFingerprint=()=>{throw Error("server_only")}',
+    '@/lib/ediel/verifiedGridOwnerRoutes': 'export const syncVerifiedGridOwnerRoutes=()=>{throw Error("server_only")}',
   }
   const build = await rolldown({
     input: entry, transform: { jsx: 'react-jsx', define: { 'process.env.NODE_ENV': '"production"' } },

@@ -28,6 +28,12 @@ function form(source:string,mode:'preview'|'apply',confirmation='IMPORTERA'){con
 const proof:Row={}
 
 async function probe({db}: {db:Db}){
+ // The retained lifecycle harness ends before the global owner source link.
+ // Install the captured table and the real import change after its earlier checks.
+ const ddl=readFileSync(resolve('supabase/schema.sql'),'utf8').match(/^CREATE TABLE public\.grid_owners \([\s\S]*?^\);/m)
+ if(!ddl)throw Error('Missing grid_owners declaration in the captured schema')
+ await db.exec(ddl[0])
+ await db.exec(readFileSync(resolve('supabase/migrations/20270120679086_verified_grid_owner_source.sql'),'utf8'))
  const one=async(sql:string,args:unknown[]=[])=>{const result=await db.query(sql,args);expect(result.rows).toHaveLength(1);return result.rows[0]}
  const service=async(sql:string,args:unknown[]=[])=>{await db.exec('SET ROLE service_role');try{return await one(sql,args)}finally{await db.exec('RESET ROLE')}}
  const calls:Array<{name:string;args:Row}>=[],audits:Row[]=[]

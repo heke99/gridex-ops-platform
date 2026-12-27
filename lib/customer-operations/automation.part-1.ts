@@ -3,7 +3,7 @@ import { randomUUID } from 'crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import { resolveEnergyContext } from '@/lib/energy/resolver'
 import type { EnergyResolverResult } from '@/lib/energy/types'
-import { getGridOwnerVerification } from '@/lib/grid-owners/verification'
+import { getGridOwnerFacilityVerification } from '@/lib/grid-owners/verification'
 
 
 
@@ -976,7 +976,7 @@ export async function resolveCustomerSiteGridOwner(input: {
   const knownGridAreaCode = input.gridAreaCode ?? clean(site.grid_area_code)
   const knownPriceArea = priceArea(site.price_area_code)
   const knownVerification = knownGridOwnerId
-    ? await getGridOwnerVerification(knownGridOwnerId, input.companyId).catch(() => null)
+    ? await getGridOwnerFacilityVerification(knownGridOwnerId, input.companyId).catch(() => null)
     : null
 
   const resolved: EnergyResolverResult = knownGridOwnerId && knownVerification?.verificationStatus === 'verified' && knownVerification.verifiedForCustomerFlow
@@ -1041,6 +1041,21 @@ export async function resolveCustomerSiteGridOwner(input: {
         meteringPointId: input.meteringPointId ?? null,
       })
 
+  // Kontrollera också bolagets aktuella val. En gammal träff på
+  // anläggningen eller i adressregistret får inte gå förbi en lokal
+  // spärr. Ingen Z03-väg krävs för att identifiera nätägaren.
+  if (resolved.gridOwnerId && resolved.automationAllowed && resolved.gridOwnerVerificationStatus === 'verified') {
+    const { intakeGridOwnerEdielId } = await import('@/lib/grid-owners/platformGridOwnerResolver')
+    const edielId = await intakeGridOwnerEdielId(input.companyId, resolved.gridOwnerId).catch(() => null)
+    if (!edielId || (knownGridOwnerId && (resolved.gridOwnerId !== knownGridOwnerId || edielId !== knownVerification?.edielId))) {
+      resolved.automationAllowed = false
+      resolved.resolutionStatus = 'needs_review'
+      resolved.warnings = [...resolved.warnings, 'grid_owner_verification_missing']
+      resolved.gridOwnerVerificationStatus = 'unknown'
+      resolved.gridOwnerVerificationIssues = ['grid_owner_verification_missing']
+      resolved.nextRequiredAction = 'Kontrollera nätägarens identitet och att den är godkänd för bolaget.'
+    }
+  }
   const verified = Boolean(
     resolved.gridOwnerId &&
     resolved.automationAllowed &&

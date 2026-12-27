@@ -9,7 +9,7 @@ import {
   inspectManualRequestOutbox,
   isManualFacilityFollowUp,
   findGridOwnerManualContact,
-  manualPoaIsCurrentlyValid,
+  manualPoaAllowsRequest,
   readPowerOfAttorneyForSend,
   isManualSupplierInformationRequest,
   readManualSupplierSendContext,
@@ -21,6 +21,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import { tenantSelect, tenantUpdate, type TenantUpdateQuery } from '@/lib/supabase/tenantQuery'
 import { CUSTOMER_PROCESSING_RESTRICTED, isOutboundItemProcessingRestricted } from '@/lib/gdpr/restriction'
 import { poaMailEvidenceIssues, poaMailEvidenceFingerprint } from '@/lib/email/poaMailEvidence'
+import { poaCaptureSource } from '@/lib/customers/poaReadiness'
 
 type JsonRecord = Record<string, unknown>
 const MAX_ATTEMPTS = 5
@@ -909,8 +910,7 @@ export async function processManualEmailOutbox(input?: {
         if (poaId) {
           const poa = await readPowerOfAttorneyForSend({ companyId, poaId })
           validatedPoa = poa
-          const sameCustomer = !clean(poa?.customer_id) || !clean(request.customer_id) || clean(poa?.customer_id) === clean(request.customer_id)
-          if (!poa || !sameCustomer || !manualPoaIsCurrentlyValid(poa)) {
+          if (!poa || !manualPoaAllowsRequest(poa, request)) {
             throw new PermanentManualSendError(
               'poa_not_valid',
               'Fullmakten är inte längre giltig (återkallad, ersatt, utgången eller ännu inte giltig). Utskicket till nätägaren stoppades.',
@@ -988,7 +988,7 @@ export async function processManualEmailOutbox(input?: {
         if (issues.length) throw new PermanentManualSendError(issues[0].code, issues[0].message)
         const attachments = Array.isArray(row.attachments) ? row.attachments as JsonRecord[] : []
         const poaAttachments = attachments.filter((attachment) => String(attachment.kind ?? '').startsWith('power_of_attorney'))
-        const apiPoa = ['website_api', 'customer_portal_api'].includes(String(validatedPoa.source))
+        const apiPoa = ['website_api', 'customer_portal_api'].includes(poaCaptureSource(validatedPoa))
         if (poaAttachments.some((attachment) => (attachment.poa_id && attachment.poa_id !== validatedPoa!.id)
           || (attachment.poa_document_path && attachment.poa_document_path !== validatedPoa!.document_path)
           || (attachment.poa_evidence_fingerprint && attachment.poa_evidence_fingerprint !== poaMailEvidenceFingerprint(validatedPoa!))

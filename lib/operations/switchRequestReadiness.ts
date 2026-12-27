@@ -6,6 +6,11 @@ import { checkedSwitchStart, InvalidSwitchStart, planSwitchStart, signedSwitchSt
 import type { PowerOfAttorneyRow, SupplierSwitchRequestRow, SwitchReadinessIssue, SwitchReadinessResult } from './types'
 
 export type SwitchRequest = Omit<SupplierSwitchRequestRow, 'metering_point_id'> & { metering_point_id: string | null }
+/** The scoped columns used when deciding whether the signed switch may be prepared. */
+export type ReadinessSwitchRequest = Pick<SwitchRequest,
+  'id' | 'company_id' | 'customer_id' | 'site_id' | 'customer_site_id' | 'metering_point_id' | 'power_of_attorney_id' |
+  'requested_start_date' | 'status' | 'request_type' | 'metadata' | 'prodat_variant' | 'z03_variant' | 'prodat_reason' |
+  'contract_id' | 'customer_contract_id' | 'outbound_z03_message_id' | 'submitted_at' | 'completed_at' | 'confirmed_start_date'>
 type Evidence = {
   site: CustomerSiteRow
   meteringPoints: MeteringPointRow[]
@@ -65,7 +70,7 @@ function blocked(readiness: SwitchReadinessResult, error: InvalidSwitchStart): S
 /** An existing switch is bound to one agreement. Never look up the newest one for the site. */
 export async function evaluateSwitchRequestReadiness(
   db: SupabaseClient,
-  input: Evidence & { request: SwitchRequest },
+  input: Evidence & { request: ReadinessSwitchRequest },
   agreements?: ReadonlyMap<string, SwitchAgreement>,
 ) {
   const { request, site, now } = input

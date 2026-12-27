@@ -7,17 +7,35 @@ import { id, quietly } from './helpers/supplyReceptionStack'
 
 // Every new reader requires an explicit classification. A platform operation
 // has no tenant selector and must never be treated as a tenant write path.
+// These routines may update the shared register, never a company's own row.
+const register = [
+  'gridex_registry_import.link_verified_grid_owner_sources_v1',
+  'gridex_registry_import.refresh_grid_owners_v1',
+  'gridex_registry_import.verified_grid_owner_group_v1',
+  'public.ediel_verify_registry_grid_owner_v1',
+  'public.ediel_verify_imported_grid_owners_v1',
+  'public.gridex_backfill_grid_owner_verification',
+  'public.gridex_complete_grid_owner_readiness',
+  'public.gridex_confirm_safe_blank_route_subaddresses',
+]
 const platform = [
+  ...register,
   'public.gridex_audit_critical_row_change',
   'public.gridex_ops_health_checks',
   'public.gridex_approve_grid_owner_termination_notice_channel_v1',
-  'public.gridex_backfill_grid_owner_verification',
   'public.gridex_confirm_grid_owner_empty_subaddress',
   'public.gridex_guard_grid_owner_contact_channel_v1',
   'public.gridex_platform_dashboard_summary_v1',
   'public.gridex_reconcile_grid_owner_mappings_v1',
 ]
 const scoped = [
+  'gridex_ediel_readiness.verified_grid_owner_switch_targets_v1',
+  'public.ediel_verified_grid_owner_switch_v1',
+  'public.ediel_verified_intake_grid_owners_v1',
+  'gridex_ediel_readiness.guard_prepared_grid_owner_activation_v1',
+  'gridex_ediel_readiness.verified_grid_owner_binding_v1',
+  'gridex_ediel_readiness.verified_grid_owner_targets_v1',
+  'public.ediel_open_verified_grid_owner_route_v1',
   'gridex_received_sources.owner_rows_match',
   'gridex_ediel_ack_replay.create_scope_v2',
   'gridex_ediel_ack_replay.create_v1',
@@ -73,6 +91,12 @@ beforeAll(async () => {
   db = await createFullCanonicalDatabase()
   await applyForwardMigration(db, '20270120637001_ack_shared_grid_owner')
   await applyForwardMigration(db, '20270120640001_shared_grid_owner_scope')
+  await applyForwardMigration(db, '20270120679084_verified_grid_owner_routes')
+  await applyForwardMigration(db, '20270120679086_verified_grid_owner_source')
+  await applyForwardMigration(db, '20270120679087_verified_grid_owner_link')
+  await applyForwardMigration(db, '20270120679088_verified_grid_owner_switch')
+  await applyForwardMigration(db, '20270120679089_verify_imported_grid_owners')
+  await applyForwardMigration(db, '20270120679090_verified_intake_grid_owners')
 }, 300000)
 afterAll(async () => {
   await db?.close()
@@ -80,8 +104,9 @@ afterAll(async () => {
 it('lists every company-scoped grid owner reader and requires an explicit shared branch', async () => {
   const rows = await catalog()
   expect(rows.map((r) => r.name).filter((n) => !platform.includes(n))).toEqual([...scoped].sort())
+  expect(rows.map((r) => r.name).filter((n) => register.includes(n))).toEqual([...register].sort())
   for (const { name, body } of rows)
-    if (scoped.includes(name)) {
+    if (scoped.includes(name) || register.includes(name)) {
       expect(body, name).toMatch(/\bcompany_id\s+is\s+null\b/i)
     }
 })

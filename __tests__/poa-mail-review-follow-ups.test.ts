@@ -28,7 +28,7 @@ function seed(input: { poa?: Record<string, unknown>; request?: Record<string, u
       sent_at: '2026-10-01T10:00:00Z', follow_up_count: 0, next_follow_up_at: null,
       metadata: { channel_type: 'facility_information_request' }, ...input.request,
     }],
-    powers_of_attorney: [{ id: 'poa-1', company_id: CO, customer_id: 'cu-1', status: 'signed', accepted_at: '2026-09-01T10:00:00Z', valid_to: '2099-01-01', ...input.poa }],
+    powers_of_attorney: [{ id: 'poa-1', company_id: CO, customer_id: 'cu-1', site_id: 'site-1', scope: 'supplier_switch', status: 'signed', accepted_at: '2026-09-01T10:00:00Z', valid_to: '2099-01-01', ...input.poa }],
     grid_owner_contact_channels: [{ id: 'cc-1', grid_owner_id: GO, company_id: null, channel_type: 'facility_information_request', email: 'anlaggning@owner.example', source: 'platform_default', is_enabled: true, is_verified: true, verified_at: '2026-09-01T00:00:00Z' }],
     customers: [{ id: 'cu-1', company_id: CO, full_name: 'Anna Kund' }],
     customer_sites: [{ id: 'site-1', company_id: CO, street: 'Gatan 1', postal_code: '11122', city: 'Stockholm' }],
@@ -159,6 +159,20 @@ describe('#7 reminder and escalation', () => {
 
   it('does not remind when the POA is no longer valid and flags the request', async () => {
     const db = seed({ poa: { revoked_at: '2026-10-05T00:00:00Z' } })
+    port.db = db
+    const result = await runManualGridOwnerFollowUpWatchdog({ now: new Date('2026-10-09T10:00:00Z') })
+    expect(result.needsReview).toBe(1)
+    expect(db.tables.manual_email_outbox).toHaveLength(0)
+    expect(request(db)).toMatchObject({ status: 'needs_review', last_error_code: 'poa_not_valid' })
+  })
+
+  it.each([
+    ['signerad kopia', { signed_scope_snapshot: ['meter_data'] }],
+    ['äldre lista', { scope_summary: ['meter_data'] }],
+    ['nekade ändamål', { scope_summary: { facility_information_lookup: false, supplier_switch: false } }],
+    ['tom originalkopia', { fullmakt_snapshot: { scopes: [] }, scope_summary: { scopes: ['meter_data'] } }],
+  ] as const)('köar ingen påminnelse utan rätt till anläggningsuppgifter vid %s', async (_title, extra) => {
+    const db = seed({ poa: { scope: 'supplier_switch', signed_scope_snapshot: [], ...extra } })
     port.db = db
     const result = await runManualGridOwnerFollowUpWatchdog({ now: new Date('2026-10-09T10:00:00Z') })
     expect(result.needsReview).toBe(1)

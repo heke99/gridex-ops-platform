@@ -14,12 +14,16 @@ const execute = promisify(execFile)
 export type EdielCertificateTrustScope = { companyId: string; environment: 'test' | 'production'; receiverEdielId: string }
 export type EdielCertificateTrustAuthority = EdielCertificateTrustScope & {
   registrationId: string; registerVersion: string; originalReference: string; originalSha256: string; authorizationReference: string;
+  platformShared?: true
+  recipientCertificateIds?: string[]
+  revokedRecipientFingerprints?: string[]
+  recipientRoutes?: { family: 'PRODAT' | 'UTILTS'; address: string; subaddress: string | null; recipientCertificateIds: string[] }[]
   /** Immutable source-owner required recipient set, not an optional allowlist. */
   validFrom: string; validTo: string; recipientFingerprints: string[]; anchors: string[]; intermediates: string[]; crls: string[];
 }
 /** usedForRecipient: the newest list from a CA in this recipient's chain. */
 export type EdielCertificateCrlTimes = { sha256: string; thisUpdate: string; nextUpdate: string; usedForRecipient: boolean }
-export type EdielCertificateTrustResult = { verified: false; code: string; revoked?: true } | { previousCrl?: boolean; crlTimes?: EdielCertificateCrlTimes[]; verified: true; registrationId: string; registerVersion: string; leafFingerprint: string; chainFingerprints: string[]; crlSha256: string[]; verifiedAt: string }
+export type EdielCertificateTrustResult = { verified: false; code: string; revoked?: true } | { platformCertificateId?: string; previousCrl?: boolean; crlTimes?: EdielCertificateCrlTimes[]; verified: true; registrationId: string; registerVersion: string; leafFingerprint: string; chainFingerprints: string[]; crlSha256: string[]; verifiedAt: string }
 const fingerprint = (certificate: X509Certificate) => certificate.fingerprint256.replaceAll(':', '').toLowerCase()
 function certificateTimeValid(c: X509Certificate, now: Date) { return Date.parse(c.validFrom) <= now.getTime() && Date.parse(c.validTo) > now.getTime() }
 function bounded(values: unknown): values is string[] { return Array.isArray(values) && values.length <= 16 && values.every(value => typeof value === 'string' && value.length > 0 && value.length <= 1_048_576) }
@@ -43,6 +47,24 @@ export async function verifyEdielCertificateTrust(input: {
     if(previous.certificateAuthorityId!==authority.registrationId)return held('certificate_trust_previous_crl_owner_changed')
     return verifyPreviousSignedCrlCryptography({...input,priorCrlSha256:previous.priorCrlSha256,cdpLocations:previous.cdpLocations})
   }
+  return verifyPublicChain(input, now)
+}
+
+type ChainInput = {
+  scope: Pick<EdielCertificateTrustScope, 'environment'>
+  authority: Pick<EdielCertificateTrustAuthority, 'registrationId' | 'registerVersion' | 'recipientFingerprints' | 'anchors' | 'intermediates' | 'crls'>
+  leafPem: string
+}
+
+/** Checks a proposed publication only. It cannot issue evidence for transport. */
+export async function proposedProductionLeafValid(input: Omit<ChainInput, 'scope'>): Promise<boolean> {
+  const result = await verifyPublicChain({ ...input, scope: { environment: 'production' } }, new Date())
+  return result.verified
+}
+
+async function verifyPublicChain(input: ChainInput, now: Date): Promise<EdielCertificateTrustResult> {
+  const { scope, authority } = input
+  const held = (code: string): EdielCertificateTrustResult => ({ verified: false, code })
   let leaf: X509Certificate, certificates: X509Certificate[]
   try {
     leaf = new X509Certificate(input.leafPem)

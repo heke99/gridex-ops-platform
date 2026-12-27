@@ -6,7 +6,7 @@ import { currentEdielCapabilityFingerprint } from '@/lib/ediel/capabilityFingerp
 export type ProductionCapability = {
   actorRole: 'supplier' | 'esco'; messageFamily: 'PRODAT' | 'UTILTS'
   actorTestApproved: boolean; actorTestMessage: string; evidenceReference: string | null; approvedAt: string | null
-  basis?: 'attested'; codes: string[]; routes: Array<{ id: string; name: string; receiverEdielId: string | null }>; missing: string[]; ready: boolean
+  basis?: 'attested'; codes: string[]; routes: Array<{ id: string; name: string; receiverEdielId: string | null; preparedForApproval?: boolean }>; missing: string[]; ready: boolean
 }
 /** heldMessages: meddelanden som sändlåset har stoppat. Databasen köar dem igen när låset släpps, om just de raderna (heldDigest)
  * är bekräftade. ownChanges: egna uppgifter som har ändrats utan nytt godkännande. mayActivate: personen är superadmin. */
@@ -58,6 +58,11 @@ export async function activateCompanyProduction(input: {
   if (error) throw error
   const result = data as { companyId?: unknown; state?: unknown; included?: unknown; requeuedMessages?: unknown } | null
   if (result?.companyId !== input.companyId || result.state !== 'live' || typeof result.included !== 'string' || !Number.isInteger(result.requeuedMessages)) throw new Error('Svaret från databasen kunde inte läsas')
+  // Ett fel efter godkännandet får inte dölja att det redan har lyckats.
+  // Kvarvarande vägar prövas på nytt av det schemalagda jobbet.
+  await import('@/lib/ediel/verifiedGridOwnerRoutes')
+    .then(({ syncVerifiedGridOwnerRoutes }) => syncVerifiedGridOwnerRoutes({ companyId: input.companyId, timeMs: 10_000 }))
+    .catch(() => console.error('[production-activation] verified routes could not be checked'))
   return { included: result.included, requeuedMessages: result.requeuedMessages as number }
 }
 

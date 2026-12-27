@@ -1,4 +1,5 @@
 import forge from 'node-forge'
+import { readP12KeyPair } from './p12KeyPair'
 import { formatErrorMessage } from '@/lib/errors'
 
 export type ImportedP12CertificateMetadata = {
@@ -118,20 +119,7 @@ export async function importP12Certificate(input: {
   }
 
   try {
-    const p12Der = input.p12Bytes.toString('binary')
-    const p12Asn1 = forge.asn1.fromDer(p12Der)
-    const p12 = forge.pkcs12.pkcs12FromAsn1(p12Asn1, false, input.password)
-    const certBags = p12.getBags({ bagType: forge.pki.oids.certBag })[forge.pki.oids.certBag] ?? []
-    const keyBags = [
-      ...(p12.getBags({ bagType: forge.pki.oids.pkcs8ShroudedKeyBag })[forge.pki.oids.pkcs8ShroudedKeyBag] ?? []),
-      ...(p12.getBags({ bagType: forge.pki.oids.keyBag })[forge.pki.oids.keyBag] ?? []),
-    ]
-    const certificate = certBags.find((bag) => bag.cert)?.cert
-
-    if (!certificate) {
-      throw new Error('P12-filen innehåller inget publikt certifikat.')
-    }
-
+    const { certificate } = readP12KeyPair(input.p12Bytes, input.password)
     const publicCertificatePem = forge.pki.certificateToPem(certificate)
     const fingerprint = certificateFingerprintSha256(certificate)
 
@@ -139,11 +127,11 @@ export async function importP12Certificate(input: {
       certificate,
       publicCertificatePem,
       p12SecretReference: secretReferenceForFingerprint(fingerprint, 'p12'),
-      privateKeySecretReference: keyBags.length > 0 ? secretReferenceForFingerprint(fingerprint, 'private-key') : '',
+      privateKeySecretReference: secretReferenceForFingerprint(fingerprint, 'private-key'),
       displayName: input.displayName,
     })
-  } catch (error) {
-    const detail = formatErrorMessage(error, 'Okänt P12-fel.')
-    throw new Error(`P12-certifikatet kunde inte öppnas med angiven PIN. Kontrollera PIN och att filen är en giltig .p12/.pfx. ${detail}`)
+  } catch {
+    // The operator sees this message and it can be written to the validation audit log.
+    throw new Error('P12-certifikatet kunde inte öppnas med angiven PIN. Kontrollera filen, nyckelparet och lösenordet.')
   }
 }

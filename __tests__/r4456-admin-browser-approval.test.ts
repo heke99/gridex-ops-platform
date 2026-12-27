@@ -1,27 +1,34 @@
 // r4456: NY.68, NY.41 (17.4)
 import type { PGlite } from '@electric-sql/pglite'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it, vi } from 'vitest'
+import { ProductionApprovalPanel } from '@/components/admin/go-live/ProductionApprovalPanel'
 import { clientPage, clientScript, localChromium, offlineAdmin, origin } from './helpers/adminWorkflowBrowser'
-import { BUILD, PRODAT_ROUTE, UTILTS_ROUTE, createProductionActivationDatabase } from './helpers/productionActivationDatabase'
+import { ACTOR_SETTING, BUILD, PRODAT_ROUTE, UTILTS_ROUTE, createProductionActivationDatabase } from './helpers/productionActivationDatabase'
 import { APPROVER, GRIDEX, approve, register, saveSystem } from './helpers/newBusinessGateDatabase'
-import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 
 let db: PGlite
 vi.mock('server-only', () => ({}))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('next/navigation', () => ({ redirect: (url: string) => { throw Object.assign(Error('redirect'), { url }) } }))
 vi.mock('@/lib/supabase/server', async () => ({ createSupabaseServerClient: async () => (await import('@/lib/supabase/service')).supabaseService }))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: pgliteServiceClient(() => db) }))
+vi.mock('@/lib/supabase/service', async () => {
+  const { pgliteServiceClient } = await import('./helpers/pgliteServiceClient')
+  return { supabaseService: pgliteServiceClient(() => db) }
+})
 vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: async () => ({ userId: APPROVER }), isPlatformAdminContext: () => true }))
 vi.mock('@/lib/ediel/ruleEditionReadiness', async original => ({ ...await original<object>(), readEdielRuleEditionReadiness: async () => ({ status: 'match', message: 'ok' }) }))
 
-it('leaves approval disabled when the role lookup fails', async () => {
-  const { ProductionApprovalPanel } = await import('@/components/admin/go-live/ProductionApprovalPanel')
-  const { renderToStaticMarkup } = await import('react-dom/server')
+it('leaves approval disabled when the role lookup fails', () => {
   const html = renderToStaticMarkup(ProductionApprovalPanel({ companyId: GRIDEX, readiness: null, options: null, block: null }))
   expect(html).toContain('Rollerna kunde inte läsas.')
   expect(html).toMatch(/<button disabled=""[^>]*>Kontrollera och aktivera/)
 })
+
+// Check the offline action bindings even when the browser test cannot run.
+it('bundles the current approval panel with its offline actions', async () => {
+  await expect(clientScript('approval')).resolves.toBeTruthy()
+}, 60000)
 
 // No actual tenant or transport. Only the isolated PGlite test company can change state.
 it.skipIf(!localChromium)('checks a wrong route, double-click and Back against the real final approval action', async () => {
@@ -36,6 +43,8 @@ it.skipIf(!localChromium)('checks a wrong route, double-click and Back against t
     }
     const { readProductionActivationOptions, readProductionBlock } = await import('@/lib/ediel/productionActivation')
     const { approveCompanyProductionAction } = await import('@/app/admin/platform/go-live/approval-actions')
+    const approvals = async () => (await db.query(`select company_id, actor_setting_id, approved_by
+      from ediel_production_send_approvals where environment='production' and status='approved'`)).rows
     const path = '/admin/platform/go-live/' + GRIDEX
     await offlineAdmin(async url => {
       expect(url.pathname).toBe(path)
@@ -68,6 +77,7 @@ it.skipIf(!localChromium)('checks a wrong route, double-click and Back against t
       await button.click()
       await page.waitForURL(/status=blocked/)
       expect(await page.getByRole('status').textContent()).toContain('rutten är inte en aktiv produktionsrutt')
+      expect(await approvals()).toEqual([])
       expect(await button.isEnabled()).toBe(true)
       await select(PRODAT_ROUTE)
       await button.dblclick()
@@ -80,6 +90,7 @@ it.skipIf(!localChromium)('checks a wrong route, double-click and Back against t
       expect(await page.getByRole('status').textContent()).toContain('Inget skickades.')
       await page.goBack()
       expect(await button.isDisabled()).toBe(true)
+      expect(await approvals()).toEqual([{ company_id: GRIDEX, actor_setting_id: ACTOR_SETTING, approved_by: APPROVER }])
       expect((await db.query("select actor_user_id from canonical_audit_events where event_type='EDIEL_PRODUCTION_ACTIVATED'")).rows)
         .toEqual([{ actor_user_id: APPROVER }])
       expect((await db.query("select id from ediel_go_live_events where event_type='production_dry_run'")).rows).toHaveLength(1)

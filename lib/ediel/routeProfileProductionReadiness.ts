@@ -539,6 +539,12 @@ async function evaluateOnce(
     }
   }
 
+  // En automatisk förberedelse får inte avslutas av nattens kontroll
+  // eller en separat knapp. Den nya vägen prövas på nytt mot hela registret.
+  if (profile.metadata?.preparedForApproval === true) {
+    return { routeProfileId: input.routeProfileId, ready: false, status: 'blocked', warnings: [], updates: {}, evidence: {},
+      blockers: [{ code: 'waiting_for_verified_grid_owner_route', message: 'Vägen öppnas efter bolagets godkännande och en ny kontroll mot registret.', severity: 'blocking' }] }
+  }
   if (upper(profile.message_family) === REPLY_ROUTE_FAMILY) {
     // TR.11: a receipt has other rules than a business message. This check never changes such a route.
     const production = environmentFor(profile) === 'production'
@@ -551,6 +557,20 @@ async function evaluateOnce(
       blockers: ready ? [] : [{ code: 'reply_route_closed', message: 'Kvittensrutten är stängd. Pröva den med knappen för bolagets produktionsrutter.', severity: 'blocking' }] }
   }
   const route = await loadCommunicationRoute(text(profile.communication_route_id), text(profile.company_id))
+  return checkBusinessRoute(input, profile, route, true)
+}
+
+/** A registry route is checked before it exists. No profile is saved by this
+ * check. The caller must commit it atomically against the same registry row,
+ * company, sender, address and certificate. Never fall back to plaintext. */
+export async function checkPlannedProductionRoute(profile: RouteProfileRow): Promise<RouteProfileProductionReadinessResult> {
+  const route = { id: '', is_active: true, target_email: profile.receiver_email }
+  return checkBusinessRoute({ routeProfileId: profile.id, approveProduction: true }, profile, route, false)
+}
+
+async function checkBusinessRoute(
+  input: RouteProfileProductionReadinessInput, profile: RouteProfileRow, route: CommunicationRouteRow | null, persist: boolean,
+): Promise<RouteProfileProductionReadinessResult> {
   const blockers: RouteProfileProductionReadinessIssue[] = []
   const warnings: RouteProfileProductionReadinessIssue[] = []
   const updates: JsonRecord = {}
@@ -636,7 +656,7 @@ async function evaluateOnce(
     const search = input.searchDirectory === true || input.approveProduction === true
     const found = await findRecipientCertificate({ profile, receiverEdielId: receiverId, receiverEmail, environment: env, messageFamily: family, search })
     certificate = found.certificate
-    plaintext = !found.certificate && family === 'PRODAT' && production && profile.tls_required === true && lower(profile.transport_security_mode) !== 'needs_verification' &&
+    plaintext = persist && !found.certificate && family === 'PRODAT' && production && profile.tls_required === true && lower(profile.transport_security_mode) !== 'needs_verification' &&
       await plaintextApplies({ profile, receiverId, receiverEmail, problem: found.problem, search })
     if (found.problem && plaintext) {
       // TR.12: the message goes over TLS with an alarm. Sending asks again and encrypts as soon as there is a valid certificate.
@@ -702,7 +722,7 @@ async function evaluateOnce(
 
   // Sending requires the certificate on the route. A route that is ready gets it now instead of in the nightly check.
   const bindNow = input.searchDirectory === true && ready && certificate !== null && !text(profile.receiver_certificate_id)
-  if (input.applyFixes || input.approveProduction || bindNow) {
+  if (persist && (input.applyFixes || input.approveProduction || bindNow)) {
     const safeUpdates = Object.fromEntries(Object.entries(updates).filter(([, value]) => value !== undefined))
     if (Object.keys(safeUpdates).length > 0 || Object.keys(metaUpdates).length > 0) {
       await applyRouteProfileUpdates({ profile, updates: safeUpdates, metadataUpdates: metaUpdates, approval: input.approveProduction, actorUserId: input.actorUserId ?? null })

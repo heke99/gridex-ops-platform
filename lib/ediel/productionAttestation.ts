@@ -3,10 +3,12 @@
 // en uppgift sparas och i den befintliga bakgrundskörningen. Inget meddelande skapas eller skickas här.
 import { getCompanyProductionReadiness, runProductionDryRun, type ProductionReadinessResult } from '@/lib/ediel/productionReadiness'
 import { ROLE_LABEL, activateCompanyProduction, missingText, readProductionActivationOptions, readProductionState, type ProductionActivationOptions } from '@/lib/ediel/productionActivation'
+import { syncVerifiedGridOwnerRoutes } from '@/lib/ediel/verifiedGridOwnerRoutes'
 import { openCompanyProductionRoutes } from '@/lib/ediel/productionRouteOpening'
 import { supabaseService } from '@/lib/supabase/service'
 
 export type AttestedIdentity = {
+  approvalFormVersion?: number
   legalEdielId?: string; transportAgentEdielId?: string | null; unbId?: string; unbEdielIds?: string[]; edielAddresses?: string[]; systemName?: string; systemVersion?: string
 }
 export type ProductionAttestation = {
@@ -123,8 +125,19 @@ export async function finishProductionApproval(input: {
   const state = await readProductionState(companyId)
   if (state?.state === 'paused') return { status: 'waiting', gaps: [{ text: 'Bolaget är pausat. Avsluta pausen med Återuppta.', href: `/admin/platform/go-live/${companyId}#godkann-bolaget` }] }
   const live = state?.state === 'live' && Boolean(state.first_live_send_approved_at)
+  // Ett uteblivet svar får inte göra att den äldre rutinkontrollen öppnar en väg
+  // som hör till ett nytt godkännande. Läs därför intyget oberoende av ruttsvaret.
+  const unavailable: ApprovalOutcome = { status: 'waiting', gaps: [{ text: 'Nätägarens väg kunde inte kontrolleras. Försök igen.',
+    href: `/admin/platform/go-live/${companyId}#godkann-bolaget` }] }
+  const view = live ? null : await readProductionAttestation(companyId, actorUserId).catch(() => null)
+  if (!live && !view) return unavailable
+  const managedFamilies = (view?.attestations ?? []).filter(a => !a.endedAt && !a.settledAt && a.identity.approvalFormVersion === 2).map(a => a.messageFamily)
+  // Ett bolag i drift kan ha fått ytterligare en meddelandefamilj godkänd.
+  const checked = await syncVerifiedGridOwnerRoutes({ companyId, actorUserId: live ? undefined : actorUserId, timeMs: (input.routeTimeMs ?? 20_000) / 2 })
+    .catch(() => console.error('[production-attestation] verified route preparation failed'))
+  if (managedFamilies.length && !checked) return unavailable
   // Rutterna öppnas före aktiveringen, för en ändrad rutt spärrar ett bolag i drift.
-  if (!live) await openCompanyProductionRoutes({ companyId, actorUserId, limit: 50, timeMs: input.routeTimeMs ?? 20_000 })
+  if (!live) await openCompanyProductionRoutes({ companyId, actorUserId, managedFamilies, limit: 50, timeMs: input.routeTimeMs ?? 20_000 })
     .catch((error: unknown) => console.error('[production-attestation] routes could not be opened', { companyId, error }))
   const options = await readProductionActivationOptions(companyId, actorUserId)
   // Bolaget kan vara i drift för en roll medan den nyvalda rollen saknar något. Det ska synas i svaret.

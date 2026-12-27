@@ -552,7 +552,7 @@ export async function importPlatformActorsAction(formData: FormData) {
   if (gridOwnerResult) revalidatePath('/admin/agreements/grid-owners')
 }
 
-async function syncVerifiedActorToCustomerMasterdata(actorId: string, userId: string) {
+async function syncVerifiedSupplierToCustomerMasterdata(actorId: string, userId: string) {
   const actorResult = await supabaseService
     .from('platform_market_actors')
     .select('id,name,org_number,metadata')
@@ -587,30 +587,6 @@ async function syncVerifiedActorToCustomerMasterdata(actorId: string, userId: st
   if (countries.size !== 1) throw new Error('ediel_registry_current_el_country_conflict')
   const emails = new Set(elSources.map(source => source.wire.address))
   const email = emails.size === 1 ? [...emails][0] : null
-  const country = [...countries][0]
-
-  if (roles.has('grid_owner')) {
-    const existing = await supabaseService.from('grid_owners').select('id').eq('ediel_id', edielId ?? '').maybeSingle()
-    if (existing.error && existing.error.code !== 'PGRST116') throw existing.error
-    const payload = {
-      name: actor.name,
-      owner_code: edielId ?? actor.name.slice(0, 24),
-      ediel_id: edielId,
-      org_number: actor.org_number ?? null,
-      email,
-      country,
-      is_active: true,
-      lifecycle_status: 'active',
-      verified_for_customer_flow: true,
-      actor_registry_status: 'verified',
-      notes: 'Verifierad via platform actor registry. Tenant-admin får endast välja denna aktör, inte skapa ny masterdata från kundintaget.',
-      updated_by: userId,
-    }
-    const result = existing.data?.id
-      ? await supabaseService.from('grid_owners').update(payload).eq('id', existing.data.id)
-      : await supabaseService.from('grid_owners').insert({ ...payload, created_by: userId })
-    if (result.error) throw result.error
-  }
 
   if (roles.has('electricity_supplier')) {
     // Customer-facing suppliers link to this qualified registry actor. Shared
@@ -658,10 +634,6 @@ export async function verifyPlatformActorForCustomerFlowAction(formData: FormDat
   const context = await requirePlatformAdminActionAccess()
   const actorId = value(formData, 'actorId')
   if (!actorId) throw new Error('actorId saknas.')
-  await verifyElRegistryActor({ actorUserId: context.userId, actorId })
-
-  await syncVerifiedActorToCustomerMasterdata(actorId, context.userId)
-
   const verifiedRolesResult = await supabaseService
     .from('platform_actor_roles')
     .select('actor_role')
@@ -669,6 +641,26 @@ export async function verifyPlatformActorForCustomerFlowAction(formData: FormDat
     .eq('is_active', true)
   if (verifiedRolesResult.error) throw verifiedRolesResult.error
   const verifiedRoles = (verifiedRolesResult.data ?? []).map((row) => String(row.actor_role))
+
+  let retainedRouteIds: string[] = []
+  if (verifiedRoles.includes('grid_owner')) {
+    // Verifiering och koppling av nätägaren måste ske under samma registerlås.
+    // Ingen separat skrivning av nätägarrader från appen, inte heller vid fel.
+    const { data, error } = await supabaseService.rpc('ediel_verify_registry_grid_owner_v1', {
+      p_actor_user_id: context.userId, p_actor_id: actorId,
+    })
+    if (error) throw error
+    const uuid = (id: unknown) => typeof id === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)
+    if (data?.actorId !== actorId || data.market !== 'EL' || data.autoSendAllowed !== false || !uuid(data.gridOwnerId)
+      || !Array.isArray(data.routeIds) || !data.routeIds.length || !data.routeIds.every(uuid)
+      || !Array.isArray(data.retainedRouteIds) || !data.retainedRouteIds.every((id: unknown) => data.routeIds.includes(id))) {
+      throw new Error('ediel_registry_grid_owner_result_invalid')
+    }
+    retainedRouteIds = data.retainedRouteIds
+  } else {
+    await verifyElRegistryActor({ actorUserId: context.userId, actorId })
+  }
+  if (verifiedRoles.includes('electricity_supplier')) await syncVerifiedSupplierToCustomerMasterdata(actorId, context.userId)
 
   await logAdminActionAndUsage({
     companyId: null,
@@ -679,7 +671,7 @@ export async function verifyPlatformActorForCustomerFlowAction(formData: FormDat
     label: 'Aktör verifierad för kundflöde',
     billable: true,
     billingUnit: 'actor_verification',
-    metadata: { actorId, roles: verifiedRoles, autoSendAllowed: false },
+    metadata: { actorId, roles: verifiedRoles, autoSendAllowed: false, ...(retainedRouteIds.length ? { retainedRouteIds } : {}) },
   })
   if (verifiedRoles.includes('grid_owner')) {
     await logUsageEvent({
@@ -696,12 +688,13 @@ export async function verifyPlatformActorForCustomerFlowAction(formData: FormDat
     })
   }
 
-  await supabaseService
+  const issues = supabaseService
     .from('platform_actor_import_issues')
     .update({ status: 'resolved', resolved_at: new Date().toISOString() })
     .eq('actor_id', actorId)
     .in('issue_type', ['ambiguous_match', 'missing_route', 'route_conflict'])
-    .then((result) => { if (result.error) throw result.error })
+  const resolved = await (verifiedRoles.includes('grid_owner') ? issues.eq('status', 'open').neq('severity', 'blocking') : issues)
+  if (resolved.error) throw resolved.error
 
   revalidatePath('/admin/ediel/actors')
   revalidatePath('/admin/customers/intake')
@@ -833,4 +826,67 @@ export async function refreshExpisoftReceiverCertificateAction(formData: FormDat
   })
   revalidatePath('/admin/ediel/actors')
   revalidatePath('/admin/ediel/certificates')
+}
+
+export type ImportedGridOwnerReport = {
+  sourceSha256: string
+  previewDigest: string
+  uiRunId: string
+  applied: boolean
+  eligible: number
+  blocked: number
+  receiptId: string | null
+  items: Array<{
+    name: string
+    edielId: string | null
+    reason: string | null
+    families: string[]
+    newOwner: boolean
+    prodatAddress: string | null
+    prodatSubaddress: string | null
+    orgNumber: string | null
+  }>
+}
+export type ImportedGridOwnerState = { report?: ImportedGridOwnerReport; error?: string }
+
+export async function verifyImportedGridOwnersAction(
+  _previous: ImportedGridOwnerState, formData: FormData,
+): Promise<ImportedGridOwnerState> {
+  const { userId } = await requirePlatformAdminActionAccess()
+  const uiRunId = value(formData, 'uiRunId')
+  const mode = value(formData, 'mode')
+  const digest = value(formData, 'previewDigest')
+  const apply = mode === 'apply'
+  const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
+  const sha = /^[a-f0-9]{64}$/
+  if (!uiRunId || !uuid.test(uiRunId) || (mode !== 'preview' && !apply) ||
+    (apply ? !digest || !sha.test(digest) || formData.get('confirmOwners') !== 'GODKÄNN' : digest !== null)) {
+    return { error: 'Förhandsgranska importen och bekräfta vilka nätägare som ska godkännas.' }
+  }
+
+  const { data, error } = await supabaseService.rpc('ediel_verify_imported_grid_owners_v1', {
+    p_actor_user_id: userId, p_ui_run_id: uiRunId, p_apply: apply, p_preview_digest: digest,
+  })
+  if (error) {
+    if (error.code === '42501') return { error: 'Du saknar behörighet att verifiera nätägare.' }
+    if (['ediel_registry_preview_changed', 'ediel_registry_import_changed'].includes(error.message)) {
+      return { error: 'Importen eller kontrollerna har ändrats. Ladda om sidan och granska den senaste importen igen.' }
+    }
+    return { error: 'Kunde inte bekräfta resultatet. Kontrollera importen och granskningsloggen innan du försöker igen.' }
+  }
+  const report = data as ImportedGridOwnerReport | null
+  if (!report || report.uiRunId !== uiRunId || report.applied !== apply || !sha.test(report.sourceSha256)
+    || !sha.test(report.previewDigest) || !Array.isArray(report.items)
+    || report.eligible !== report.items.filter(row => row.reason === null).length
+    || report.blocked !== report.items.length - report.eligible
+    || (apply && (report.previewDigest !== digest || !report.receiptId || !uuid.test(report.receiptId)))) {
+    return { error: 'Svaret kunde inte läsas. Kontrollera granskningsloggen innan du försöker igen.' }
+  }
+  if (apply) {
+    revalidatePath('/admin/ediel/actors')
+    revalidatePath('/admin/ediel/auto-readiness')
+    revalidatePath('/admin/agreements/grid-owners')
+    revalidatePath('/admin/customers/intake')
+  }
+  return { report }
 }

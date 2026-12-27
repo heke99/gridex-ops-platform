@@ -309,16 +309,19 @@ export async function storeMailboxFetchMessage(input: {
     rawEmail: wrapper,
     environment: input.mailbox.environment,
     companyId: input.mailbox.company_id,
+    ...(verifiedTransport && outer?.status === 'absent' ? { verifiedReceivedAt: receivedAt } : {}),
   });
-  const inner = verifiedTransport && smime.decryptedText
+  const inner = smime.innerSignature ?? (verifiedTransport && smime.decryptedText
     ? await verifyEmbeddedInboundSignature({ raw: smime.decryptedText, receivedAt })
-    : null
+    : null)
   const signature = outer && inner && outer.status !== 'absent' && inner.status !== 'absent'
     ? { status: 'failed', fingerprintSha256: null }
     : outer && outer.status !== 'absent' ? outer : inner ?? outer
   const source = inner?.content ?? smime.decryptedText ?? outer?.content ?? sourceBytes ?? rawEmail
   const parseSource = Buffer.isBuffer(source) ? rawSourceToText(source) : source
-  const parsedMime = splitMimeParts(source)
+  // A raw interchange with trailing blank lines is not a MIME header.
+  const parsedMime = splitMimeParts(smime.securityStatus === 'decrypted' && parseSource
+    && /^(?:UNA|UNB)/i.test(parseSource.trimStart()) ? parseSource.trim() : source)
   if (verifiedTransport && signature) {
     verifiedTransport.senderChecks = {
       ...receiverChecks(rawEmail ?? '', receivingServer(input.mailbox.imap_host, input.mailbox.environment)),

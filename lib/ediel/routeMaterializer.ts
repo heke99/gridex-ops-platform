@@ -1,6 +1,7 @@
 import { prodatRulePackEdition } from './rulebook/prodatRulePackEdition'
 //lib/ediel/routeMaterializer.ts
-import { requireElRegistryRouteSource } from "@/lib/actor-registry/registryMarketSource";
+import { UUID_PATTERN } from "@/lib/ediel/matching/postgrestFilter";
+import { requireElRegistryRouteSource, type SourceQualifiedRegistryRoute } from "@/lib/actor-registry/registryMarketSource";
 import { supabaseService } from "@/lib/supabase/service";
 import { tenantDb } from "@/lib/supabase/tenantDb";
 import { gridOwnerE73Reference } from "@/lib/ediel/gridOwnerTransport";
@@ -390,7 +391,54 @@ async function prepareGridOwnerUtilts(params: {
   }
 }
 
+type SwitchSource = { sourceSha256: string; senderSettingsId: string; actorId: string; mailbox: string };
+
+// Manuell materialisering har redan fått en EL-källa från registerkontrollen.
+// Bind alla tre nya rader till just den källan. Företagets avsändare,
+// mottagarcertifikatet och godkännandet omprövas fortfarande för varje byte.
+async function switchSourceForMaterialization(
+  companyId: string, source: SourceQualifiedRegistryRoute, route: PlatformActorRouteRow, owner: GridOwnerMaterializationRow,
+  sender: SenderSettingRow, family: string, code: string | null,
+): Promise<SwitchSource | null> {
+  if (route.environment !== "production" || family !== "PRODAT" || code !== "Z03") return null;
+  const wire = source.wire;
+  const declared = text(metadata(route.metadata).message_code);
+  if (source.status !== "source_qualified" || source.market !== "EL" || wire.market !== "EL" || source.countryCode !== "SE" ||
+      !source.roles.includes("grid_owner") || sender.company_id !== companyId ||
+      (owner.company_id !== null && owner.company_id !== companyId) ||
+      source.routeId !== route.id || source.actorId !== route.actor_id || source.legalEdielId !== owner.ediel_id ||
+      wire.actorId !== route.actor_id || wire.partyId !== route.party_id || wire.interchangePartyId !== route.interchange_party_id ||
+      wire.address !== route.communication_address || wire.transport !== route.communication_type ||
+      wire.subaddress !== route.subaddress || wire.applicationReference !== route.application_reference ||
+      (declared && declared !== code) || route.auto_send_allowed !== true || operationalProfileRole(sender) !== "supplier" ||
+      sender.environment !== route.environment || !UUID_PATTERN.test(sender.company_id)) {
+    throw new Error("ediel_registry_materialization_scope_mismatch");
+  }
+  const { data, error } = await supabaseService.from("ediel_mailboxes")
+    .select("id,company_id,email_address,is_shared_platform_mailbox")
+    .eq("environment", "production").eq("is_active", true)
+    .or(`company_id.eq.${sender.company_id},and(company_id.is.null,is_shared_platform_mailbox.eq.true)`).limit(2);
+  if (error) throw error;
+  const box = data?.[0];
+  const mailbox = text(box?.email_address)?.toLowerCase();
+  if (data?.length !== 1 || !box || !mailbox || (sender.mailbox_id && box.id !== sender.mailbox_id) ||
+      !(box.company_id === sender.company_id || (box.company_id === null && box.is_shared_platform_mailbox === true))) {
+    throw new Error("ediel_original_mailbox_smtp_custody_required");
+  }
+  return { sourceSha256: source.sourceSha256, senderSettingsId: sender.id, actorId: route.actor_id, mailbox };
+}
+
+function existingSwitchRow(match: JsonRecord, evidence: SwitchSource, config: unknown, active: boolean): string {
+  const saved = metadata(config);
+  if (!active || saved.sourceSha256 !== evidence.sourceSha256 ||
+      saved.sender_settings_id !== evidence.senderSettingsId || saved.platform_market_actor_id !== evidence.actorId) {
+    throw new Error("ediel_registry_materialization_scope_mismatch");
+  }
+  return String(match.id);
+}
+
 async function upsertCommunicationRoute(params: {
+  evidence: SwitchSource | null;
   actorUserId: string | null;
   companyId: string;
   route: PlatformActorRouteRow;
@@ -401,6 +449,7 @@ async function upsertCommunicationRoute(params: {
   const routeScope = routeScopeForProcess({ messageFamily: params.messageFamily, messageCode: params.messageCode }) ?? "customer_masterdata";
   const routeName = `${params.gridOwner.name ?? "Nätägare"} ${params.messageFamily} ${params.route.environment}`;
   const authConfig = {
+    ...(params.evidence ? { sender_settings_id: params.evidence.senderSettingsId, sourceSha256: params.evidence.sourceSha256 } : {}),
     platform_actor_route_id: params.route.id,
     platform_market_actor_id: params.route.actor_id,
     materialized_from: "platform_actor_routes",
@@ -414,7 +463,7 @@ async function upsertCommunicationRoute(params: {
   };
   const existing = await supabaseService
     .from("communication_routes")
-    .select("id,auth_config")
+    .select("id,auth_config,is_active")
     .eq("company_id", params.companyId)
     .eq("grid_owner_id", params.gridOwner.id)
     .eq("route_scope", routeScope)
@@ -424,6 +473,7 @@ async function upsertCommunicationRoute(params: {
     (row) =>
       metadata(row.auth_config).platform_actor_route_id === params.route.id,
   );
+  if (params.evidence && match?.id) return existingSwitchRow(match, params.evidence, match.auth_config, match.is_active === true);
   const payload = {
     company_id: params.companyId,
     route_name: routeName,
@@ -467,6 +517,7 @@ async function upsertCommunicationRoute(params: {
 }
 
 async function upsertRouteProfile(params: {
+  evidence: SwitchSource | null;
   actorUserId: string | null;
   route: PlatformActorRouteRow;
   communicationRouteId: string;
@@ -520,6 +571,7 @@ async function upsertRouteProfile(params: {
   const routeMetadata = metadata(params.route.metadata);
   const ownSubaddress = senderSubaddress;
   const metadataPayload = {
+    ...(params.evidence ? { sourceSha256: params.evidence.sourceSha256 } : {}),
     platform_actor_route_id: params.route.id,
     platform_market_actor_id: params.route.actor_id,
     sender_settings_id: params.senderSettings.id,
@@ -538,7 +590,7 @@ async function upsertRouteProfile(params: {
   };
   const existing = await supabaseService
     .from("ediel_route_profiles")
-    .select("id,metadata,transport_security_mode,is_enabled")
+    .select("id,metadata,transport_security_mode,is_enabled,is_active")
     .eq("company_id", params.senderSettings.company_id)
     .eq("communication_route_id", params.communicationRouteId)
     .eq("environment", params.route.environment)
@@ -548,6 +600,9 @@ async function upsertRouteProfile(params: {
     (row) => metadata(row.metadata).platform_actor_route_id === params.route.id,
   );
   const quarantineReason = text(metadata(match?.metadata).quarantineReason);
+  if (params.evidence && match?.id) {
+    return existingSwitchRow(match, params.evidence, match.metadata, match.is_enabled === true && match.is_active === true && !quarantineReason);
+  }
   const payload = {
     company_id: params.senderSettings.company_id,
     actor_setting_id: params.senderSettings.id,
@@ -575,7 +630,15 @@ async function upsertRouteProfile(params: {
     message_family: params.messageFamily,
     message_code: params.messageCode,
     default_message_version: isAiList ? canonicalAiListProfile().technicalVersion : params.messageFamily === "PRODAT" ? prodatRulePackEdition().guideVersion.replace(".", "") : null,
-    mailbox: null,
+    mailbox: params.evidence?.mailbox ?? null,
+    ...(params.evidence ? {
+      // Bind adressen här. En ny mailbox_id skulle vara en ändring av
+      // bolagets egen konfiguration och kräva ett separat godkännande.
+      environment_type: "production", is_test_route: false, is_production_route: true,
+      receiver_email: params.route.communication_address, smtp_to: params.route.communication_address,
+      receiver_source: "fixed_counterparty", transport_security_mode: "required_encrypted", certificate_required: true,
+      allow_unencrypted_production: false,
+    } : {}),
     encryption_mode: params.messageFamily === "PRODAT" ? "smime" : "none",
     transport_type: "smtp",
     ack_policy: ackMode,
@@ -620,6 +683,7 @@ async function applySafeRouteProfileReadiness(params: {
 }
 
 async function upsertCompanyMarketPartyRoute(params: {
+  evidence: SwitchSource | null;
   companyId: string;
   marketPartyId: string;
   messageFamily: string;
@@ -643,6 +707,7 @@ async function upsertCompanyMarketPartyRoute(params: {
     route_profile_id: params.routeProfileId,
     active: true,
     metadata: {
+      ...(params.evidence ? { platform_market_actor_id: params.evidence.actorId, sourceSha256: params.evidence.sourceSha256 } : {}),
       platform_actor_route_id: params.platformActorRouteId,
       materialized_from: "platform_actor_routes",
       environment: params.environment,
@@ -661,14 +726,13 @@ async function upsertCompanyMarketPartyRoute(params: {
     created_by: params.actorUserId,
     updated_at: new Date().toISOString(),
   };
-  const existing = await supabaseService
+  const mapped = supabaseService
     .from("company_market_party_routes")
-    .select("id,metadata")
+    .select("id,metadata,active")
     .eq("company_id", params.companyId)
     .eq("market_party_id", params.marketPartyId)
-    .eq("message_family", params.messageFamily)
-    .eq("active", true)
-    .limit(25);
+    .eq("message_family", params.messageFamily);
+  const existing = await (params.evidence ? mapped : mapped.eq("active", true)).limit(25);
   if (existing.error) throw existing.error;
   const match = ((existing.data ?? []) as Array<JsonRecord>).find((row) => {
     const rowMeta = metadata(row.metadata);
@@ -676,6 +740,7 @@ async function upsertCompanyMarketPartyRoute(params: {
       rowMeta.environment === params.environment &&
       (rowMeta.message_code ?? null) === (params.messageCode ?? null);
   });
+  if (params.evidence && match?.id) return existingSwitchRow(match, params.evidence, match.metadata, match.active === true);
   const query = match?.id
     ? supabaseService
         .from("company_market_party_routes")
@@ -841,8 +906,11 @@ export async function materializeCompanyGridOwnerRoute(params: {
   });
 
   let communicationRouteId: string;
+  let evidence: SwitchSource | null;
   try {
+    evidence = await switchSourceForMaterialization(params.companyId, source, route, gridOwner, sender.setting, messageFamily, messageCode);
     communicationRouteId = await upsertCommunicationRoute({
+      evidence,
       actorUserId: params.actorUserId ?? null,
       companyId: params.companyId,
       route,
@@ -861,6 +929,7 @@ export async function materializeCompanyGridOwnerRoute(params: {
   let edielRouteProfileId: string;
   try {
     edielRouteProfileId = await upsertRouteProfile({
+      evidence,
       actorUserId: params.actorUserId ?? null,
       route,
       communicationRouteId,
@@ -885,6 +954,7 @@ export async function materializeCompanyGridOwnerRoute(params: {
   let companyMarketPartyRouteId: string;
   try {
     companyMarketPartyRouteId = await upsertCompanyMarketPartyRoute({
+      evidence,
       companyId: params.companyId,
       marketPartyId: route.actor_id,
       messageFamily,
@@ -911,6 +981,7 @@ export async function materializeCompanyGridOwnerRoute(params: {
   let postcheckMessage: string | null = null;
   try {
     const readiness = await getCompanyGridOwnerRouteReadiness({
+      materializationCheck: true,
       companyId: params.companyId,
       gridOwnerId: gridOwner.id,
       messageFamily,
@@ -1093,7 +1164,9 @@ export async function materializePlatformActorRoute(params: {
           transportSender: "transportSender" in sender ? text(sender.transportSender) : null }));
         continue;
       }
+      const evidence = await switchSourceForMaterialization(companyId, source, route, gridOwner, sender.setting, messageFamily, messageCode);
       const communicationRouteId = await upsertCommunicationRoute({
+        evidence,
         actorUserId: params.actorUserId ?? null,
         companyId,
         route,
@@ -1102,6 +1175,7 @@ export async function materializePlatformActorRoute(params: {
         messageCode,
       });
       const edielRouteProfileId = await upsertRouteProfile({
+        evidence,
         actorUserId: params.actorUserId ?? null,
         route,
         communicationRouteId,
@@ -1116,6 +1190,7 @@ export async function materializePlatformActorRoute(params: {
       });
 
       const companyMarketPartyRouteId = await upsertCompanyMarketPartyRoute({
+        evidence,
         companyId,
         marketPartyId: route.actor_id,
         messageFamily,
@@ -1129,6 +1204,7 @@ export async function materializePlatformActorRoute(params: {
         route,
       });
       const readiness = await getCompanyGridOwnerRouteReadiness({
+        materializationCheck: true,
         companyId, gridOwnerId: gridOwner.id, messageFamily, messageCode, environment: route.environment,
       });
       const ready = confirmsWrittenRoute(readiness, route, communicationRouteId, edielRouteProfileId, companyMarketPartyRouteId);

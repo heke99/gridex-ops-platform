@@ -79,6 +79,46 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog 
 $$;
 REVOKE ALL ON FUNCTION gridex_registry_import.verified_grid_owner_group_v1(public.grid_owners) FROM PUBLIC,anon,authenticated,service_role;
 
+-- Gemensamt organisationsnummer kan avse olika nät. Skilj dem bara
+-- när båda identiteterna och deras skilda namn kan beläggas i samma
+-- aktuella elregister. Ett annat id på en bolagsrad räcker aldrig.
+CREATE FUNCTION gridex_registry_import.distinct_grid_owner_identities_v1(
+ p_actor uuid,p_ediel text,p_org text,p_other public.grid_owners
+) RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $$
+ SELECT CASE WHEN (
+   (p_other).platform_market_actor_id<>p_actor AND (p_other).ediel_id<>p_ediel AND p_org ~ '^[0-9]{10}$'
+   AND (p_other).country='SE' AND (p_other).actor_registry_status='verified'
+   AND NOT (p_other).manual_review_required AND (p_other).manual_review_reason IS NULL
+   AND NOT EXISTS(SELECT FROM unnest(ARRAY[(p_other).org_number,(p_other).organization_number]) n
+     WHERE nullif(btrim(n),'') IS NOT NULL AND translate(n,' -','')<>p_org)
+ ) IS TRUE THEN (
+   SELECT count(*)=2 AND count(DISTINCT m.source_sha256)=1 AND count(DISTINCT public.gridex_grid_owner_name_key(a.name))=2
+   FROM (VALUES(p_actor,p_ediel),((p_other).platform_market_actor_id,(p_other).ediel_id)) x(actor,legal)
+   JOIN public.platform_market_actors a ON a.id=x.actor AND a.status='active' AND a.match_status='verified'
+     AND a.country_code='SE' AND NOT a.not_seen_in_latest_import AND translate(a.org_number,' -','')=p_org
+   JOIN public.platform_actor_identifiers i ON i.actor_id=a.id AND i.identifier_type='EdielId'
+     AND i.identifier_value=x.legal AND i.is_verified AND x.legal ~ '^[0-9]{5}$'
+     AND (i.valid_from IS NULL OR i.valid_from<=current_date) AND (i.valid_to IS NULL OR i.valid_to>=current_date)
+   JOIN gridex_registry_import.market_current m ON m.actor_id=a.id AND m.market='EL'
+   JOIN gridex_registry_import.market_records b ON b.actor_id=a.id AND b.market=m.market AND b.source_sha256=m.source_sha256
+   JOIN gridex_registry_import.batches source ON source.source_sha256=m.source_sha256 AND source.source_kind='companies_xml'
+   WHERE b.record->>'countryCode'=a.country_code AND b.record->>'edielId'=x.legal AND b.record->'roles' ? 'grid_owner'
+     AND translate(b.record->>'orgNumber',' -','')=p_org
+     AND nullif(public.gridex_grid_owner_name_key(a.name),'')=public.gridex_grid_owner_name_key(b.record->>'name')
+     AND (a.id=p_actor OR public.gridex_grid_owner_name_key(a.name)=public.gridex_grid_owner_name_key((p_other).name))
+     AND NOT EXISTS(SELECT FROM public.platform_actor_identifiers k WHERE k.actor_id=a.id
+       AND lower(k.identifier_type) IN ('edielid','ediel_id') AND k.id<>i.id)
+     AND EXISTS(SELECT FROM public.platform_actor_routes r
+       JOIN gridex_registry_import.route_market_current c ON c.route_id=r.id AND c.source_sha256=m.source_sha256
+       JOIN gridex_registry_import.route_market_sources z USING(route_id,source_sha256)
+       WHERE r.actor_id=a.id AND r.environment='production' AND r.registry_market='EL' AND r.is_verified AND r.status='active'
+         AND r.party_id=x.legal AND r.message_family IN ('PRODAT','UTILTS')
+         AND z.actor_id=a.id AND z.market='EL' AND z.record_sha256=b.record_sha256
+         AND z.wire_tuple=gridex_registry_import.route_tuple_v1(r))
+ ) ELSE false END
+$$;
+REVOKE ALL ON FUNCTION gridex_registry_import.distinct_grid_owner_identities_v1(uuid,text,text,public.grid_owners) FROM PUBLIC,anon,authenticated,service_role;
+
 -- Använd det aktuella beslutet för just familjen. Den globala raden ger
 -- behörigheten. En lokal rad får begränsa vägen även efter en omräkning.
 CREATE FUNCTION gridex_ediel_readiness.verified_grid_owner_binding_v1(
@@ -86,6 +126,7 @@ CREATE FUNCTION gridex_ediel_readiness.verified_grid_owner_binding_v1(
 ) RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $$
  SELECT count(*) FILTER(WHERE g.company_id IS NULL)=1 AND count(*) FILTER(WHERE g.company_id IS NOT NULL)<=1
   AND coalesce(bool_or(g.id=p_owner_id),false)
+  AND bool_and(g.company_id IS NULL OR g.id=p_owner_id)
   AND bool_and((
     g.is_active AND g.lifecycle_status='active' AND g.actor_registry_status='verified' AND NOT g.not_seen_in_latest_import
     AND NOT g.manual_review_required AND g.manual_review_reason IS NULL AND NOT g.excluded_from_electricity_scope
@@ -116,7 +157,12 @@ CREATE FUNCTION gridex_ediel_readiness.verified_grid_owner_binding_v1(
  JOIN gridex_registry_import.market_records b ON b.actor_id=m.actor_id AND b.market=m.market
    AND b.source_sha256=m.source_sha256 AND b.record_sha256=z.record_sha256
  JOIN public.grid_owners g ON g.environment='production' AND (g.company_id IS NULL OR g.company_id=p_company_id)
-   AND (g.platform_market_actor_id=a.id OR btrim(g.ediel_id)=r.party_id)
+   -- Även en äldre rad utan aktörs-id kan innehålla en lokal spärr.
+   -- Ta med oklara träffar i samma prövning, aldrig som en ny behörighet.
+   AND (g.platform_market_actor_id=a.id OR btrim(g.ediel_id)=r.party_id
+     OR public.gridex_grid_owner_name_key(g.name)=public.gridex_grid_owner_name_key(a.name)
+     OR (translate(a.org_number,' -','') IN (translate(g.org_number,' -',''),translate(g.organization_number,' -',''))
+       AND NOT gridex_registry_import.distinct_grid_owner_identities_v1(a.id,r.party_id,translate(a.org_number,' -',''),g)))
  WHERE r.id=p_route_id AND z.actor_id=a.id AND z.market='EL' AND z.wire_tuple=gridex_registry_import.route_tuple_v1(r)
   AND b.record->>'countryCode'=a.country_code AND b.record->>'edielId'=r.party_id AND b.record->'roles' ? 'grid_owner'
   -- EL och GAS har separata aktuella rader. En senare deklaration för

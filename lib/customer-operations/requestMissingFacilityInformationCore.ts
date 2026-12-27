@@ -46,8 +46,7 @@ import {
   MANUAL_POA_SELECT,
   inspectManualRequestOutbox,
   findGridOwnerManualContact,
-  manualPoaIsCurrentlyValid,
-  poaScopeAllows,
+  manualPoaAllowsRequest,
 } from '@/lib/customer-operations/manualGridOwnerSendGuards'
 
 type JsonRecord = Record<string, unknown>
@@ -264,6 +263,7 @@ async function findValidPowerOfAttorney(input: {
 }): Promise<JsonRecord | null> {
   const siteId = canonicalUuidOrText(input.siteId)
   const primarySite = postgrestEq('site_id', siteId)
+  const target = { company_id: input.companyId, customer_id: input.customerId, customer_site_id: siteId }
   const now = new Date()
   let cursor: ReturnType<typeof readManualPoaCursor> | null = null
   for (;;) {
@@ -297,10 +297,7 @@ async function findValidPowerOfAttorney(input: {
     const rows = data as unknown as JsonRecord[]
     const last = rows.at(-1)
     if (!last) return null
-    const match = rows.find((row) => {
-      const rowSite = clean(row.site_id) ?? clean(row.customer_site_id)
-      return rowSite === siteId && manualPoaIsCurrentlyValid(row, now) && poaScopeAllows(row, input.requiredScope)
-    })
+    const match = rows.find((row) => manualPoaAllowsRequest(row, target, now, input.requiredScope))
     if (!cursor && match) return match
 
     const next = readManualPoaCursor(last)
@@ -1044,6 +1041,8 @@ export async function requestMissingFacilityInformation(
   const tenantCompanyName = tenantCompany.name
   poa = await ensurePoaVerificationReference({ companyId: input.companyId, customerId: input.customerId, powerOfAttorneyId: String(poa.id) })
   const issues = [
+    ...(!manualPoaAllowsRequest(poa, request, new Date(), requiredScope) || !hasExternallySendablePoa(poa, { customerIdentity: resolvedCustomerIdentity })
+      ? [{ code: 'poa_not_valid', message: 'Fullmakten är inte längre giltig för utskicket. Granska underlaget.' }] : []),
     ...(!tenantCompany.organizationNumber ? [{ code: 'tenant_organization_number_missing', message: 'Ombudets organisationsnummer saknas. Komplettera tenantens bolagsuppgifter före utskick av fullmaktsförfrågan.' }] : []),
     ...poaMailEvidenceIssues(poa),
   ]

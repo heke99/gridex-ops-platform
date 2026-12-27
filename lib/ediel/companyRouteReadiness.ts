@@ -1,3 +1,5 @@
+import { UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
+import { needsSupplierSwitchProof, verifiedSupplierSwitch } from '@/lib/grid-owners/verifiedSupplierSwitch'
 import { supabaseService } from '@/lib/supabase/service'
 
 export type CompanyRouteReadinessRow = {
@@ -39,6 +41,8 @@ export async function getCompanyGridOwnerRouteReadiness(params: {
   messageFamily?: string | null
   messageCode?: string | null
   environment?: 'test' | 'production' | string | null
+  normalSwitch?: boolean
+  materializationCheck?: boolean
 }): Promise<CompanyRouteReadinessRow | null> {
   let query = supabaseService
     .from('gridex_company_route_readiness_v')
@@ -62,5 +66,21 @@ export async function getCompanyGridOwnerRouteReadiness(params: {
     if (missingSchema(error)) return null
     throw error
   }
-  return (data as CompanyRouteReadinessRow | null) ?? null
+  const existing = (data as CompanyRouteReadinessRow | null) ?? null
+  // Vyn anger Z01 även när registret lämnar koden tom. Tillåt aldrig
+  // en sådan gissning eller en befintlig spärr som bevis för Z03.
+  if ((params.messageFamily ?? 'PRODAT') !== 'PRODAT' || (messageCode ?? existing?.message_code) !== 'Z03') return existing
+  if (existing && (!existing.send_ready || existing.blocker_code)) return existing
+  if (!UUID_PATTERN.test(params.companyId) || !UUID_PATTERN.test(params.gridOwnerId)) return null
+  // Den skrivande materialiseringen bekräftar bara id-kopplingarna.
+  // Inte ens en grön äldre vy får användas som ett sändbeslut här.
+  if (params.materializationCheck && existing) return { ...existing, send_ready: false, blocker_code: 'route_not_send_ready' }
+  const normal = params.normalSwitch === true && environment === 'production' && messageCode === 'Z03'
+  if (!existing && !normal) return null
+  if (!await needsSupplierSwitchProof(params.companyId, params.gridOwnerId)) return existing
+  if (!normal) return null
+  const proof = await verifiedSupplierSwitch(params.companyId, params.gridOwnerId)
+  if (!proof || (existing && (existing.ediel_route_profile_id !== proof.routeProfileId ||
+      existing.communication_route_id !== proof.communicationRouteId || existing.platform_actor_route_id !== proof.registryRouteId))) return null
+  return proof.routeReadiness
 }

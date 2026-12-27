@@ -2,8 +2,9 @@ import { vi } from 'vitest'
 // r4456 24.2. Gemensam provplattform utan ett enda bolag. Endast referensdata,
 // inloggningskonton, brevlåda och driftsförutsättningar före första användarsteget.
 import type { PGlite } from '@electric-sql/pglite'
-import { X509Certificate } from 'node:crypto'
-import forge from 'node-forge'
+import { createSyntheticEdielRecipientFixture } from './syntheticEdielRecipientFixture'
+import { parseActorRegistryXml } from '@/lib/actor-registry/parseActorRegistryXml'
+import { applyActorImportRoleScope } from '@/lib/actor-registry/importRoleScope'
 import { readdirSync, readFileSync } from 'node:fs'
 import { REQUIRED_PLATFORM_SCHEMA_VERSION } from '@/lib/platform/schemaReadiness'
 import { getRoleProfilePermissions } from '@/lib/admin/accessModel'
@@ -54,18 +55,13 @@ function storageService(db: PGlite) {
 export let customerFiles: ReturnType<typeof storageService>
 
 function gridCertificate() {
-  const keys = forge.pki.rsa.generateKeyPair(2048)
-  const cert = forge.pki.createCertificate()
-  cert.publicKey = keys.publicKey
-  cert.serialNumber = '01'
-  cert.validity.notBefore = new Date(Date.now() - 86400000)
-  cert.validity.notAfter = new Date(Date.now() + 365 * 86400000)
-  cert.setIssuer([{ name: 'commonName', value: 'Provnat ' + GRID.ediel }])
-  cert.setSubject(cert.issuer.attributes)
-  cert.sign(keys.privateKey, forge.md.sha256.create())
-  const pem = forge.pki.certificateToPem(cert)
-  return { pem, fingerprint: new X509Certificate(pem).fingerprint256.replaceAll(':', '').toLowerCase() }
+  const fixture = createSyntheticEdielRecipientFixture({ commonName: 'Provnat ' + GRID.ediel, subjectEmail: 'nat@prov.example.invalid' })
+  return { pem: fixture.leaf.toString(), fingerprint: fixture.fingerprint, anchor: fixture.anchorPem, crl: fixture.cleanCrl,
+    openEnvelope: fixture.openEnvelope, dispose: fixture.dispose }
 }
+
+let recipient: ReturnType<typeof gridCertificate>
+export function principalRecipient() { return recipient }
 
 /** everyMigration: alla migreringar efter schemabilden, som i drift. Annars bara de som resan behöver. */
 export async function platform(db: PGlite, everyMigration = false) {
@@ -107,6 +103,16 @@ export async function platform(db: PGlite, everyMigration = false) {
     '20270120640001_shared_grid_owner_scope',
     '20270120655001_production_attestation',
     '20270120655701_attestation_lock_order',
+    '20270120679083_shared_smime_recovery',
+    '20270120679084_verified_grid_owner_routes',
+    '20270120679085_optional_attested_system',
+    '20270120679086_verified_grid_owner_source',
+    '20270120679087_verified_grid_owner_link',
+    '20270120679088_verified_grid_owner_switch',
+    '20270120679089_verify_imported_grid_owners',
+    '20270120679090_verified_intake_grid_owners',
+    '20270120679092_verified_manual_contact',
+    '20270120679093_platform_recipient_trust',
   ]
   const later = everyMigration ? readdirSync('supabase/migrations')
     .filter(file => /^\d{14}_.*\.sql$/.test(file) && !isCaptured(file)).map(file => file.slice(0, -4)) : []
@@ -172,6 +178,19 @@ export async function platform(db: PGlite, everyMigration = false) {
     [BRP.actor, BRP.ediel, 'balance_responsible'], [OTHER_BRP.actor, OTHER_BRP.ediel, 'balance_responsible'],
   ]
   const certificate = gridCertificate()
+  recipient = certificate
+  // Provnät är redan verifierat på plattformen när den första huvudmannen
+  // ansluter. Koppla båda vägarna till samma fil och juridiska identitet.
+  const gridXml = `<CompanyListMessage><Market Code="EL" CountryCode="SE"><Company>
+    <Name>Provnät</Name><Key Type="EdielId">${GRID.ediel}</Key><Key Type="OrgNo">5555554321</Key><Role>Netowner</Role>
+    ${['PRODAT', 'UTILTS'].map(family => `<EDIFACTDetails Type="${family}"><PartyId>${GRID.ediel}</PartyId>
+      <InterchangePartyId>${GRID.ediel}</InterchangePartyId>
+      ${family === 'PRODAT' ? '<SubAddress>PRODAT</SubAddress><ApplicationReference>23-DDQ-PRODAT</ApplicationReference>' : ''}
+      <CommunicationAddress Type="SMTP">nat@prov.example.invalid</CommunicationAddress></EDIFACTDetails>`).join('')}
+  </Company></Market></CompanyListMessage>`
+  const [gridRecord] = applyActorImportRoleScope(parseActorRegistryXml(gridXml)).actors
+  if (gridRecord?.edielId !== GRID.ediel || !gridRecord.orgNumber || gridRecord.routes.length !== 2) throw Error('Ogiltig provfil för Provnät')
+  const literal = (text: string) => "'" + text.replaceAll("'", "''") + "'"
   await seed(db, `
     ${accounts.map(({ id, email }) => `
       insert into auth.users(id,email,email_confirmed_at) values ('${id}','${email}',now());
@@ -203,24 +222,28 @@ export async function platform(db: PGlite, everyMigration = false) {
     insert into public.platform_runtime_readiness(id,schema_version,schema_fingerprint,is_ready,verified_at,migration_version,blocking_issues)
       values (true,'${REQUIRED_PLATFORM_SCHEMA_VERSION}','${'d'.repeat(64)}',true,now(),'${BUILD.EDIEL_CAPABILITY_MIGRATION_HEAD}','[]');
     insert into public.price_areas(code,name) values ('SE3','SE3');
-    insert into public.grid_owners(name,owner_code,ediel_id,platform_market_actor_id,communication_email)
-      values ('Provnät','${GRID.area}','${GRID.ediel}','${GRID.actor}','nat@prov.example.invalid');
+    update public.platform_market_actors set name='Provnät',org_number=${literal(gridRecord.orgNumber)},country_code='SE' where id='${GRID.actor}';
+    insert into public.grid_owners(name,owner_code,ediel_id,platform_market_actor_id,communication_email,org_number)
+      values ('Provnät','${GRID.area}','${GRID.ediel}','${GRID.actor}','nat@prov.example.invalid',${literal(gridRecord.orgNumber)});
     insert into public.platform_actor_routes(actor_id,message_family,environment,communication_address,is_verified,status,subaddress,
       party_id,interchange_party_id,communication_type,registry_market,auto_send_allowed,metadata,application_reference)
       select '${GRID.actor}',family,'production','nat@prov.example.invalid',true,'active',case when family='PRODAT' then family end,
-        '${GRID.ediel}','${GRID.ediel}','smtp','EL',true,case when family='PRODAT' then '{"message_code":"Z03"}'::jsonb else '{}'::jsonb end,
+        '${GRID.ediel}','${GRID.ediel}','smtp','EL',true,case when family='PRODAT' then '{"message_code":"Z03"}'::jsonb else '{"subaddress_status":"not_required_confirmed"}'::jsonb end,
         case when family='PRODAT' then '23-DDQ-PRODAT' end
       from unnest(array['PRODAT','UTILTS']) family;
+    insert into public.ediel_certificates(certificate_fingerprint,fingerprint_sha256,secret_reference,public_certificate_pem,scope,environment,
+      usage,purpose,owner_ediel_id,status,valid_from,valid_to,source)
+      values ('${certificate.fingerprint}','${certificate.fingerprint}','',${literal(certificate.pem)},'platform_shared','production',
+        'outbound_recipient','encryption','${GRID.ediel}','active',now()-interval '1 day',now()+interval '1 year','expisoft_ldap');
     insert into public.platform_actor_certificates(actor_id,environment,status,purpose,ediel_id,valid_from,valid_to,fingerprint_sha256,raw_certificate_pem)
       values ('${GRID.actor}','production','valid','encryption','${GRID.ediel}',now()-interval '1 day',now()+interval '1 year','${certificate.fingerprint}','${certificate.pem}')`)
   // Registret för nätägaren har sin egen inläsningshistorik, som i quarantinedUtiltsRoutes.
   await seed(db, `
-    with rec as (select jsonb_build_object('edielId','${GRID.ediel}','market','EL','countryCode','SE','name','Provnät',
-      'roles',jsonb_build_array('grid_owner')) as record),
-      src as (select encode(sha256('prov'::bytea),'hex') as sha, encode(sha256(convert_to(record::text,'UTF8')),'hex') as record_sha,
-        record,jsonb_build_array(record) as records from rec),
+    with rec as (select ${literal(JSON.stringify(gridRecord))}::jsonb as record, convert_to(${literal(gridXml)},'UTF8') as bytes),
+      src as (select encode(sha256(bytes),'hex') as sha, encode(sha256(convert_to(record::text,'UTF8')),'hex') as record_sha,
+        bytes,record,jsonb_build_array(record) as records from rec),
       b as (insert into gridex_registry_import.batches(source_sha256,normalized_sha256,source_bytes,source_kind,actor_user_id,import_run_id,ui_run_id,result)
-        select sha,encode(sha256(convert_to(records::text,'UTF8')),'hex'),'prov'::bytea,'csv','${PLATFORM_ADMIN}','${uid(702)}','${uid(703)}','{}' from src),
+        select sha,encode(sha256(convert_to(records::text,'UTF8')),'hex'),bytes,'companies_xml','${PLATFORM_ADMIN}','${uid(702)}','${uid(703)}','{}' from src),
       n as (insert into gridex_registry_import.normalized_batches(source_sha256,records) select sha,records from src),
       m as (insert into gridex_registry_import.market_records(actor_id,market,source_sha256,record_sha256,record)
         select '${GRID.actor}','EL',sha,record_sha,record from src),

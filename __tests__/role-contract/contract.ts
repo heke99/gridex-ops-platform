@@ -128,6 +128,7 @@ export const PAGE_GUARDS: Readonly<Record<string, PageGuard>> = {
   // certificate gap is closed; until then no company role holds it.
   '/admin/ediel/certificate-trust': allOf('communication.write'),
   '/admin/ediel/certificate-trust/certificates': allOf('communication.write'),
+  '/admin/ediel/certificate-trust/platform': platform,
   '/admin/ediel/certificates': platform,
   '/admin/ediel/control-tower': platform, // requirePlatformAdminAccess before the page key
   '/admin/ediel/customer-source-agreements': allOf('communication.read', 'customers.read', 'contracts.read'),
@@ -342,6 +343,7 @@ export const PAGE_PATH_ACCESS: Readonly<Record<string, AccessRow>> = {
   // Plan 3.4 / B14: these close to Gridex before drift gets communication.write.
   '/admin/ediel/certificate-trust': row('. . . . . . . . . . . . . . . x'),
   '/admin/ediel/certificate-trust/certificates': row('. . . . . . . . . . . . . . . x'),
+  '/admin/ediel/certificate-trust/platform': row('. . . . . . . . . . . . . . . x'),
   '/admin/ediel/certificates': row('. . . . . . . . . . . . . . . x'),
   '/admin/ediel/control-tower': row('. . . . . . . . . . . . . . . x'),
   '/admin/ediel/customer-source-agreements': row('x x . . x x x . . . x . x . . x'), // B4

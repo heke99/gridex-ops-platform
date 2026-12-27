@@ -307,6 +307,38 @@ export const CASES: Record<string, Case | Case[]> = {
   ediel_requeue_bound_outbound_v1: { args: pick => ({ p_outbox_id: pick('ediel_outbox') }) },
   ediel_requeue_outbound_new_interchange_v1: { args: pick => ({ p_outbox_id: pick('ediel_outbox'), p_owner_witness_id: null }) },
   ediel_open_test_system_reply_routes_v1: platform(), ediel_production_activation_options_v1: platform(), ediel_save_compensation_settings_v1: platform(),
+  gridex_ediel_platform_recipient_trust_propose_v1: { args: () => ({ p_scope: {}, p_original_register: 'prov', p_materials: {} }) },
+  gridex_ediel_platform_recipient_trust_review_v1: { args: () => ({ p_proposal_id: LOCK }) },
+  gridex_ediel_platform_recipient_trust_decide_v1: { args: () => ({ p_proposal_id: LOCK, p_decision: 'approve', p_review_sha256: '0'.repeat(64) }) },
+  ediel_verified_grid_owner_routes_v1: platform(),
+  ediel_verify_registry_el_actor_v1: {
+    args: () => ({ p_actor_id: '80000000-0000-4000-8000-000000000002', p_route_id: null }),
+  },
+  ediel_verify_registry_grid_owner_v1: {
+    args: () => ({ p_actor_id: '80000000-0000-4000-8000-000000000002' }),
+  },
+  ediel_verify_imported_grid_owners_v1: [false, true].map(apply => ({
+    args: () => ({ p_ui_run_id: '80000000-0000-4000-8000-000000000003', p_apply: apply, p_preview_digest: apply ? '1'.repeat(64) : null }),
+  })),
+  gridex_recalculate_actor_readiness: { args: () => ({ p_platform_market_actor_id: '80000000-0000-4000-8000-000000000002' }) },
+  gridex_actor_readiness_backfill: { args: () => ({ p_run_type: 'nightly_backfill' }) },
+  gridex_apply_actor_auto_send_readiness: { args: () => ({ p_existing_run_id: null }) },
+  gridex_backfill_grid_owner_verification: { args: () => ({ p_source: 'manual' }) },
+  gridex_complete_grid_owner_readiness: { args: () => ({ p_source: 'manual' }) },
+  gridex_confirm_safe_blank_route_subaddresses: {
+    args: () => ({ p_source: 'manual_actor_check', p_actor_id: '80000000-0000-4000-8000-000000000002', p_apply_auto_send: false }),
+  },
+  ediel_open_verified_grid_owner_route_v1: platform({
+    args: pick => ({
+      p_candidate: {
+        company: COMPANY.A, registry: '80000000-0000-4000-8000-000000000001',
+        owner: pick('grid_owners'), setting: pick('ediel_actor_settings'), prepared: pick('ediel_route_profiles'),
+        family: 'PRODAT', role: 'supplier', live: false,
+      },
+      p_certificate_id: pick('ediel_certificates'),
+      p_projection: { scope: 'supplier_switch', ack: 'contrl_only', application: '23-DDQ-PRODAT' },
+    }),
+  }),
   ediel_save_production_terms_v1: platform(), ediel_save_self_billing_settings_v1: platform(), ediel_set_production_offer_v1: platform(), ediel_test_system_reply_routes_v1: platform(),
   gridex_admin_save_network_contact_v1: platform(), gridex_admin_set_agent_publication_v1: platform(), gridex_admin_set_platform_agent_v1: platform(),
   gridex_admin_set_supplier_areas_v1: platform({ args: () => ({ p_codes: [] }) }), gridex_admin_transfer_agent_v1: platform(),
