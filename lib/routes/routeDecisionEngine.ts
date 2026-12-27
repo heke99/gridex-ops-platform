@@ -304,7 +304,7 @@ function compactPayload(
 export async function logRouteDecision(
   input: RouteDecisionInput,
   decision: RouteDecisionOutput,
-): Promise<void> {
+): Promise<string | null> {
   const routeLogPayload = {
     company_id: input.companyId ?? null,
     customer_id: input.customerId ?? null,
@@ -347,7 +347,7 @@ export async function logRouteDecision(
 
   if (error) {
     console.warn("[routeDecisionEngine] Kunde inte logga route-beslut", error);
-    return;
+    return null;
   }
 
   const routeDecisionLogId = (data as { id?: string } | null)?.id ?? null;
@@ -390,13 +390,15 @@ export async function logRouteDecision(
       "[routeDecisionEngine] Kunde inte logga ediel_routing_decisions",
       routingDecisionError,
     );
+  return routingDecisionError ? null : routeDecisionLogId;
 }
 
 export async function createRouteAdminTasks(
   input: RouteDecisionInput,
   decision: RouteDecisionOutput,
+  routeDecisionLogId?: string | null,
 ): Promise<void> {
-  if (!input.companyId || decision.blockingReasons.length === 0) return;
+  if (!input.companyId || input.payload?.dryRun === true || decision.blockingReasons.length === 0) return;
 
   const tasks = decision.blockingReasons.map((reason) => ({
     company_id: input.companyId ?? null,
@@ -410,6 +412,7 @@ export async function createRouteAdminTasks(
     description: reason.message,
     metadata: {
       source: "routeDecisionEngine",
+      ...(routeDecisionLogId ? { routeDecisionLogId } : {}),
       businessProcess: input.businessProcess,
       routeScope: decision.routeScope,
       messageFamily: decision.messageFamily,
@@ -1195,14 +1198,15 @@ export async function decideCommunicationRoute(
     },
   };
 
+  let routeDecisionLogId: string | null = null;
   try {
-    await logRouteDecision(input, decision);
+    routeDecisionLogId = await logRouteDecision(input, decision);
   } catch (error) {
     console.warn("[routeDecisionEngine] Route decision audit failed without blocking routing", error);
   }
 
   try {
-    await createRouteAdminTasks(input, decision);
+    await createRouteAdminTasks(input, decision, routeDecisionLogId);
   } catch (error) {
     console.warn("[routeDecisionEngine] Route admin task creation failed without blocking routing", error);
   }

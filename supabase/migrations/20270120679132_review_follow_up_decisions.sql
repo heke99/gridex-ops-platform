@@ -6,21 +6,22 @@ SET LOCAL lock_timeout='5s';
 CREATE VIEW public.gridex_ediel_follow_ups_v1 WITH (security_invoker=true) AS
  SELECT i.id,i.company_id,i.updated_at,i.created_at,i.status,i.issue_type,
    coalesce(i.ediel_message_id,original.id) AS ediel_message_id,mail.id AS mail_id,
-   coalesce(m.direction='inbound' AND CASE i.issue_type
+   coalesce(m.direction='inbound'
+     AND (i.payload->>'inboundEmailMessageId' IS NULL OR (mail.id IS NOT NULL AND m.inbound_email_message_id=mail.id))
+     AND CASE i.issue_type
      WHEN 'ediel_negative_contrl' THEN m.message_family='CONTRL'
      WHEN 'ediel_negative_aperak' THEN m.message_family='APERAK'
      ELSE m.message_family IN ('CONTRL','APERAK')
    END,false) AS receipt_matches
  FROM public.ediel_manual_review_items i
- LEFT JOIN public.inbound_email_messages mail ON i.ediel_message_id IS NULL
-   AND mail.company_id=i.company_id AND mail.id=CASE
+ LEFT JOIN public.inbound_email_messages mail ON mail.company_id=i.company_id AND mail.id=CASE
      WHEN i.payload->>'inboundEmailMessageId' ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
      THEN (i.payload->>'inboundEmailMessageId')::uuid END
  -- A repeated or multipart delivery is not sufficient evidence for a decision.
  LEFT JOIN LATERAL (
    SELECT (array_agg(c.id))[1] AS id
    FROM (SELECT e.id FROM public.ediel_messages e
-     WHERE e.company_id=i.company_id AND e.inbound_email_message_id=mail.id
+     WHERE i.ediel_message_id IS NULL AND e.company_id=i.company_id AND e.inbound_email_message_id=mail.id
        AND i.issue_type IN ('ediel_invalid_ack','ediel_unmatched_ack','ediel_inbound_ack_conflict')
      LIMIT 2) c HAVING count(*)=1
  ) original ON true

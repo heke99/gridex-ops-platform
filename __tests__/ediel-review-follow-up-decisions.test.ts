@@ -109,3 +109,15 @@ it.each([['inbound','PRODAT'],['inbound','CONTRL'],['outbound','APERAK']])('väg
   expect((await listManualResponses(company)).followUps).toMatchObject([{id:item,canDecide:false}])
   expect(await call()).toBe(false)
 })
+
+it('kräver att båda hänvisningarna pekar på samma inkommande original i rätt bolag',async()=>{
+  await db.exec(`insert into inbound_email_messages values ('${id(51)}','${company}'),('${id(52)}','${other}')`)
+  for (const ref of [id(51),id(52),'ej-uuid',id(53)]) {
+    await db.query("update ediel_manual_review_items set payload=jsonb_build_object('inboundEmailMessageId',$1::text) where id=$2",[ref,item])
+    expect((await listManualResponses(company)).followUps).toMatchObject([{id:item,canDecide:false}])
+    expect(await call()).toBe(false)
+  }
+  await db.query("update ediel_manual_review_items set payload=jsonb_build_object('inboundEmailMessageId',$1::text) where id=$2",[mail,item])
+  expect((await listManualResponses(company)).followUps).toMatchObject([{id:item,canDecide:true}])
+  expect(await call()).toBe(true)
+})

@@ -986,6 +986,14 @@
     "20270120679091_portal_withdrawal_hold.sql": "1e9e5032f612d502ab2a73575e70e1b9b18f07f8d639ec6c4732e13fda641a38",
     "20270120679101_poa_ended_state.sql": "a343f4b8ceac78e7083345e28a7fa569c1fecc640055d448687acbcc97f0dde7",
     "20270120679111_correction_full_credit.sql": "fb562f046048756c83aff0f8baeb5c5ec72791eacc92f5c425ef81acdb42cdc7",
-    "20270120679121_production_offer_price_at_save.sql": "907060f7ddbe5fc2be2317c368c58c74512bdd0d4906d63273d92fb40926576c"
+    "20270120679121_production_offer_price_at_save.sql": "907060f7ddbe5fc2be2317c368c58c74512bdd0d4906d63273d92fb40926576c",
+    "20270120679131_customer_data_task_queue.sql": "a16b9369413e6870077948d9d35ba9bea53066dfc45dcef46739705e50f3c71f",
+    "20270120679132_review_follow_up_decisions.sql": "0da90473ad0c1e99558bbb049f78d72c0c954ac4ec412f9c737b271128dfea90",
+    "20270120679133_inbound_review_and_overdue_evidence.sql": "9f4488df3d72470e588fdc008d8aecb469f6413e778c8458e4a93a3c713acfc5",
+    "20270120679136_proven_metering_partner_cases.sql": "ab5ff64e3819860e4a78f19c02f3abda4e33fa62840b1b7fc96e5a8aa2ac94a0",
+    "20270120679137_proven_export_final_cases.sql": "aac5688b87f963d8dc8f33a161c271005583c40fc81c37810f55134f7a30d91b",
+    "20270120679138_route_decision_tasks.sql": "12712bd85020f0c8b65e18599c7ae8dbafb5d90ec0c544c52977e7af1ec1ecc3",
+    "20270120679140_daily_metering_performance.sql": "cabec46f46ebbdf0a8fc4f45d6d323cd76f31c390952a7d8c38d960169ee248d",
+    "20270120679141_data_quality_scan_performance.sql": "e98528387965ed55906856274c6b332c8a8809ad7ac775c51d1643c57a2d014a"
   }
 }

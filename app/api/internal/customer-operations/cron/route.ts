@@ -1,3 +1,5 @@
+import { runNightlyReadinessTasks } from '@/lib/operations/readinessTaskSweep'
+import { runNightlyBillingCaseResolution } from '@/lib/operations/billingCaseResolution'
 import { advanceCompletedParent, advanceCompletedWitnessDisposition } from '@/lib/ediel/retention/decisionEvidenceRetention'
 import { advanceSupplyMarketDeadlines } from '@/lib/ediel/flows/supplyMarketTransition'
 import { advancePermissionMarketDeadlines } from '@/lib/ediel/permissions/permissionMarketTransition'
@@ -166,6 +168,13 @@ async function run(request: NextRequest) {
   // 'signed' forever in the admin UI and audit trail.
   const poaExpiry = await step('poaExpiry', () => expireOverduePowersOfAttorney({ limit: 100 }))
 
+  const readinessTasks = actorUserId
+    ? await step('readinessTasks', () => runNightlyReadinessTasks({ actorUserId }))
+    : { skippedReason: 'automation_user_unavailable' }
+  const billingCases = actorUserId
+    ? await step('billingCases', () => runNightlyBillingCaseResolution({ actorUserId }))
+    : { skippedReason: 'automation_user_unavailable' }
+
   // G2-AVTALSSLUT-INFO: information 90-60 dagar före ett tidsbestämt avtals slut
   // (SFS 2026:1281 12 kap. 11 §). Idempotent per avtal; ingen egen cronrad.
   const contractEndNotices = await step('contractEndNotices', () => runContractEndNotices({
@@ -237,6 +246,8 @@ async function run(request: NextRequest) {
     facilityLookupDispatch,
     resumedIntents,
     poaExpiry,
+    readinessTasks,
+    billingCases,
     contractEndNotices,
     ruleReviews,
     productionFinalPayouts,
@@ -252,6 +263,9 @@ async function run(request: NextRequest) {
   // A skipped optional step is not a failure, but the core job worker is a
   // hard requirement: when it cannot run, the run is degraded, not green.
   const degradedSteps = coreStepUnavailable(customerOperations) ? ['customerOperations'] : []
+
+  if ('checked' in readinessTasks && readinessTasks.failed > 0) degradedSteps.push('readinessTasks')
+  if ('checked' in billingCases && billingCases.failed > 0) degradedSteps.push('billingCases')
 
   if (('readFailures' in inboundAckSla && inboundAckSla.readFailures.length > 0) ||
       ('historyFailures' in inboundAckSla && inboundAckSla.historyFailures?.length)) {
