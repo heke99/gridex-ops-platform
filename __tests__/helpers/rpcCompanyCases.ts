@@ -181,6 +181,23 @@ const unbooked = `delete from gridex_production_settings.settled_invoices; delet
   update public.customer_invoices set status='paid',partner_invoice_reference=id::text; update gridex_production_settings.compensation_statements set period_month='2026-11',supersedes_id=null,invoiceable=true,holds='[]',alert=null,amount_ore=100,result='{"amountSekIncVat":1,"feesSekIncVat":0,"lines":[{"vatStatus":"exempt"}]}'`
 
 export const CASES: Record<string, Case | Case[]> = {
+  // The withdrawal intent is keyed by the customer case ID.
+  // Both companies have publishable portal receipts. Only the case ID changes.
+  gridex_publish_withdrawal_confirmation_v1: {
+    args: (pick, graph) => ({
+      p_case_id: pick('customer_cases'),
+      p_payload: { toEmail: graph.value('customers', 'A', 'email'), from: 'sender@example.invalid',
+        senderEmail: 'sender@example.invalid', subject: 'Prov', html: '<p>Prov</p>', text: 'Prov', branding: {} },
+    }),
+    prepare: () => `update public.customer_legal_records set kind='withdrawal_request', closed_at=null,
+        details='{"channel":"portal","receiptReference":"ANGER-AABB0011"}'::jsonb;
+      update public.customer_cases w set case_type='withdrawal', source='customer_portal_withdrawal_v1',
+        customer_contract_id=r.contract_id, withdrawal_requested_at=r.created_at,
+        metadata=jsonb_build_object('legalRecordId',r.id,'receiptReference',r.details->>'receiptReference')
+        from public.customer_legal_records r where w.company_id=r.company_id and w.customer_id=r.customer_id;
+      update gridex_case_confirmation.withdrawal_intents q set state='pending',completed_at=null,case_id=w.id
+        from public.customer_cases w where q.company_id=w.company_id and q.customer_id=w.customer_id`,
+  },
   gridex_queue_company_email_v1: {
     args: pick => {
       const id = pick('communication_logs')

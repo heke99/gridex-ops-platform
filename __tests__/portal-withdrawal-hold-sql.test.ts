@@ -57,7 +57,7 @@ beforeAll(async () => {
     if (!ddl) throw Error(name)
     await db.exec(ddl[0])
   }
-  await db.exec('GRANT SELECT ON customer_operation_tasks,customer_lifecycle_decisions TO service_role')
+  await db.exec('GRANT SELECT ON customer_operation_tasks,customer_lifecycle_decisions,customer_legal_records TO service_role')
   for (const fn of ['gridex_guard_merged_portal_customer_write', 'gridex_merged_read_ids_v1']) {
     const start = schema.indexOf('CREATE FUNCTION public.' + fn + '(')
     await db.exec(schema.slice(start, schema.indexOf('$$;', start) + 3))
@@ -157,6 +157,10 @@ it('uses the verified primary card for an old merged contract with no meter or s
   await expect(submit(contract, a, former)).rejects.toThrow('portal_withdrawal_customer_unverified')
   await query('INSERT INTO customer_merge_events VALUES($1,$2,$3)', [a, owner, former])
   await submit(contract, a, former)
+  const client = pgliteServiceClient(() => db) as unknown as Parameters<typeof findActiveSwitchLifecycleBlock>[0]
+  expect(await findActiveSwitchLifecycleBlock(client, { companyId: a, customerId: owner, contractId: contract }))
+    .toMatchObject({ decisionType: 'withdrawal', contractId: contract, customerId: owner, siteId: null, meteringPointId: null })
+  expect(await findActiveSwitchLifecycleBlock(client, { companyId: a, customerId: former, contractId: contract })).toBeNull()
   expect(await cases(contract)).toEqual([
     expect.objectContaining({ task_type: 'portal_contract_withdrawal_review', state: 'pending' }),
   ])
@@ -175,4 +179,33 @@ it('holds only the requested contract in the real switch preflight even at a sha
   expect(await read(closed)).toBeNull()
   expect(await read(old)).toMatchObject({ decisionType: 'withdrawal', contractId: old })
   expect(await read(old, b)).toBeNull()
+})
+
+it('selects by contract before the row limit and never turns a portal task into a customer-wide hold', async () => {
+  const agreement = randomUUID()
+  await query('INSERT INTO customer_contracts VALUES($1,$2,$3)', [agreement, a, owner])
+  await submit(agreement)
+  await query(`INSERT INTO customer_operation_tasks(company_id,customer_id,task_type,status,priority,title,metadata,created_at)
+    SELECT $1,$2,'portal_contract_withdrawal_review','open','high','Prov',
+      jsonb_build_object('contractId',gen_random_uuid(),'legalRecordId',gen_random_uuid()),now()+interval '1 day'
+    FROM generate_series(1,24)`, [a,owner])
+  const client = pgliteServiceClient(() => db) as unknown as Parameters<typeof findActiveSwitchLifecycleBlock>[0]
+  const read = (contractId?: string, companyId: string | null = a, customerId = owner) =>
+    findActiveSwitchLifecycleBlock(client, { companyId, customerId, contractId })
+  expect(await read(agreement.toUpperCase())).toMatchObject({
+    source: 'customer_operation_task', decisionType: 'withdrawal', contractId: agreement, customerId: owner,
+  })
+  expect(await read()).toBeNull()
+  expect(await read(closed)).toBeNull()
+  expect(await read(agreement, b)).toBeNull()
+  expect(await read(agreement, null)).toBeNull()
+  expect(await read(agreement, a, randomUUID())).toBeNull()
+  await query(`UPDATE customer_operation_tasks SET status='done',resolved_at=now()
+    WHERE company_id=$1 AND customer_id=$2 AND metadata->>'contractId'=$3`, [a,owner,agreement])
+  expect(await read(agreement)).toMatchObject({ contractId: agreement, decisionType: 'withdrawal' })
+  await expect(query("INSERT INTO supplier_switch_requests VALUES ($1,$2,$3,$3,'prepared','{}')", [a,owner,agreement]))
+    .rejects.toThrow('portal_withdrawal_switch_on_hold')
+  await query('UPDATE customer_legal_records SET closed_at=now() WHERE company_id=$1 AND contract_id=$2', [a,agreement])
+  expect(await read(agreement)).toBeNull()
+  expect(await read(old)).toMatchObject({ contractId: old, decisionType: 'withdrawal' })
 })
