@@ -134,6 +134,7 @@ export function taskTarget(task: Source): TaskTarget | null {
   // Portal links require a matched case, never metadata alone.
   if (!operationTaskLabel(type) || type === PORTAL_WITHDRAWAL_TASK) return null
   const link = (href: string, label: string) => ({ href, label })
+  if (type === 'final_invoice_pending' && isUuid(data?.followupCaseId)) return link('/admin/customer-cases/'+data.followupCaseId, 'Öppna ärendet för slutfakturering')
   if (type.startsWith('route_')) return link('/admin/ediel/routes', 'Kontrollera sändningsvägar')
   if (type === 'brp_daily_review') return link('/admin/ediel/brp-bortfall', 'Öppna balansansvar')
   if (['ediel_ack_overdue','ediel_z04_overdue','ediel_z04l_anchor_missing'].includes(type) && isUuid(data?.sourceId)) {

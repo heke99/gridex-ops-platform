@@ -19,7 +19,7 @@ beforeAll(async () => {
     'create role service_role bypassrls; create role anon; create role authenticated;',
     'create schema gridex_ack_authority; create schema gridex_received_sources;',
     ...['public.ediel_messages', 'public.outbound_requests', 'public.customer_operation_tasks',
-      'public.ediel_manual_review_items', 'public.inbound_email_messages',
+      'public.ediel_manual_review_items', 'public.inbound_email_messages', 'public.inbound_ediel_parse_results',
       'gridex_ack_authority.applied_receipts', 'gridex_ack_authority.source_correlations',
       'gridex_received_sources.normal_switch_confirmations'].map(tableDdl),
     ...tableIndexes('public.ediel_manual_review_items'),
@@ -33,7 +33,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await db.exec(`
     truncate public.ediel_messages, public.outbound_requests, public.customer_operation_tasks,
-      public.ediel_manual_review_items, public.inbound_email_messages, gridex_ack_authority.applied_receipts,
+      public.ediel_manual_review_items, public.inbound_email_messages, public.inbound_ediel_parse_results, gridex_ack_authority.applied_receipts,
       gridex_ack_authority.source_correlations, gridex_received_sources.normal_switch_confirmations;
     insert into inbound_email_messages (id,company_id) values ('${mail}','${company}');
     insert into outbound_requests (id,company_id,customer_id,request_type,message_family,message_code,status,sent_at,external_reference)
@@ -202,4 +202,30 @@ it('requires a matching native switch, linked original and Z04, not just confirm
   await db.exec('truncate gridex_received_sources.normal_switch_confirmations')
   await receipt(id(8))
   expect(await states()).toMatchObject([{ status: 'done', metadata: { autoResolution: { replyId: reply } } }])
+})
+
+it('rejects a foreign canonical message before it can reserve the global review key', async () => {
+  await incoming()
+  const input = { companyId: other, title: 'Review', taskType: 'ediel_inbound_ack_conflict',
+    metadata: { inboundEdielMessageId: reply } }
+  await expect(createInboundMailTask(input)).rejects.toThrow('company_level_review_item_failed')
+  await createInboundMailTask({ ...input, companyId: company })
+  const { rows } = await db.query('select company_id from ediel_manual_review_items')
+  expect(rows).toEqual([{ company_id: company }])
+})
+
+it('accepts a replay in a new envelope in the same company, never a foreign envelope', async () => {
+  await incoming()
+  await db.query("update ediel_messages set raw_payload='synthetic ACK' where id=$1", [reply])
+  await db.query(`insert into inbound_email_messages(id,company_id,raw_edifact_payload) values ($1,$2,'synthetic ACK'), ($3,$4,'synthetic ACK')`,
+    [id(50),company,id(51),other])
+  const review = (mailId:string) => createInboundMailTask({ companyId: company, title: 'Review', taskType: 'ediel_inbound_ack_conflict',
+    metadata: { inboundEdielMessageId: reply, inboundEmailMessageId: mailId } })
+  await expect(review(id(51))).rejects.toThrow('company_level_review_item_failed')
+  await db.query("insert into inbound_email_messages(id,company_id,raw_edifact_payload) values ($1,$2,'another ACK')", [id(52),company])
+  await expect(review(id(52))).rejects.toThrow('company_level_review_item_failed')
+  await review(id(50))
+  await review(mail)
+  const { rows } = await db.query('select company_id,ediel_message_id from ediel_manual_review_items')
+  expect(rows).toEqual([{ company_id: company, ediel_message_id: reply }])
 })

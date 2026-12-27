@@ -2,6 +2,25 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
+-- A successful check must remain authoritative even when there is no task yet.
+-- Keep no payload here, only the scoped identity and references to its evidence.
+CREATE SCHEMA gridex_route_cases;
+REVOKE ALL ON SCHEMA gridex_route_cases FROM PUBLIC, anon, authenticated;
+GRANT USAGE ON SCHEMA gridex_route_cases TO service_role;
+CREATE TABLE gridex_route_cases.last_decision (
+  company_id uuid NOT NULL,
+  route_key bytea NOT NULL,
+  recorded_at timestamptz NOT NULL,
+  log_id uuid NOT NULL,
+  validation_id uuid NOT NULL,
+  passed boolean NOT NULL,
+  PRIMARY KEY (company_id,route_key)
+);
+ALTER TABLE gridex_route_cases.last_decision ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON gridex_route_cases.last_decision FROM PUBLIC, anon, authenticated;
+GRANT SELECT,INSERT,UPDATE ON gridex_route_cases.last_decision TO service_role;
+CREATE POLICY route_checks_service ON gridex_route_cases.last_decision TO service_role USING (true) WITH CHECK (true);
+
 -- The engine writes a decision log and a separate validation row before
 -- attempting to write each blocking reason. Only the exact linked pair is
 -- usable. A warning, failed read or unlinked fallback cannot close a task.
@@ -74,7 +93,22 @@ BEGIN
     NEW.metadata := NEW.metadata || jsonb_build_object('routeCase',scope,'routeValidationId',validation.id);
   END IF;
 
-  PERFORM pg_advisory_xact_lock(hashtextextended(scope::text,0));
+  -- The primary-key lock serializes both directions through commit. The
+  -- decision log's time orders events, never the order in which tasks arrive.
+  -- If two decisions have the same timestamp, prefer the block.
+  INSERT INTO gridex_route_cases.last_decision AS prior
+    (company_id,route_key,recorded_at,log_id,validation_id,passed)
+  VALUES (entry.company_id,sha256(convert_to(scope::text,'UTF8')),entry.created_at,entry.id,validation.id,closing)
+  ON CONFLICT (company_id,route_key) DO UPDATE SET
+    recorded_at = excluded.recorded_at, log_id = excluded.log_id,
+    validation_id = excluded.validation_id, passed = excluded.passed
+  WHERE prior.recorded_at < excluded.recorded_at
+    OR (prior.recorded_at = excluded.recorded_at AND prior.passed AND NOT excluded.passed);
+  IF NOT FOUND THEN
+    IF closing THEN RETURN NEW; END IF;
+    RETURN NULL;
+  END IF;
+
   SELECT * INTO existing FROM public.customer_operation_tasks t
   WHERE t.company_id = entry.company_id AND t.customer_id IS NOT DISTINCT FROM entry.customer_id
     AND t.site_id IS NOT DISTINCT FROM entry.site_id AND t.metering_point_id IS NOT DISTINCT FROM entry.metering_point_id
@@ -84,16 +118,6 @@ BEGIN
       (t.status = 'done' AND t.metadata#>>'{routeResolution,rule}' = 'validated_route_v1'))
   ORDER BY (t.status = 'done'), t.created_at DESC, t.id DESC LIMIT 1 FOR UPDATE;
   IF NOT FOUND THEN RETURN NEW; END IF;
-  -- Ignore retries and out-of-order results, including an old blocked decision
-  -- replayed after the later successful validation.
-  IF NOT EXISTS (SELECT FROM public.route_decision_logs prior
-    WHERE prior.company_id = entry.company_id AND prior.id::text = CASE WHEN existing.status = 'done'
-      THEN existing.metadata#>>'{routeResolution,logId}' ELSE existing.metadata->>'routeDecisionLogId' END
-      AND prior.created_at < entry.created_at) THEN
-    IF closing THEN RETURN NEW; END IF;
-    RETURN NULL;
-  END IF;
-
   IF closing THEN
     IF existing.status <> 'done' THEN
       UPDATE public.customer_operation_tasks t

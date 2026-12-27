@@ -19,11 +19,11 @@ beforeAll(async () => {
   ].join('\n'))
 }, 30_000)
 beforeEach(async () => {
-  await db.exec('reset role; truncate route_decision_logs,ediel_routing_decisions,customer_operation_tasks; set role service_role')
+  await db.exec('reset role; truncate gridex_route_cases.last_decision,route_decision_logs,ediel_routing_decisions,customer_operation_tasks; set role service_role')
 })
 afterAll(() => db.close())
 
-type Scope = { companyId?: string; customerId?: string | null; ownerId?: string; meterId?: string;
+type Scope = { minute?: number; companyId?: string; customerId?: string | null; ownerId?: string; meterId?: string;
   siteId?: string; environment?: string; code?: string; action?: string; dry?: boolean; unlinked?: boolean;
   status?: string; noProfile?: boolean; warnings?: string[]; checkCompany?: string; noReceiver?: boolean }
 
@@ -37,7 +37,7 @@ async function decide(n: number, blocked: boolean, input: Scope = {}) {
   const code = input.code ?? 'Z03'
   const reasons = blocked ? errors : []
   const trace = [{ step: 'classify_process', metadata: { environment: env, environmentExplicit: true } }]
-  const when = new Date(Date.UTC(2026, 8, 1, 0, n)).toISOString()
+  const when = new Date(Date.UTC(2026, 8, 1, 0, input.minute ?? n)).toISOString()
   const common = { company_id: tenant, grid_owner_id: network, metering_point_id: point, environment: env,
     message_family: 'PRODAT', message_code: code, decision_trace: trace, created_at: when,
     sender_ediel_id: '10001', receiver_ediel_id: input.noReceiver ? null : '10002' }
@@ -102,4 +102,31 @@ it('isolates customerless work, test and production, and ignores stale decisions
   expect((await cases()).map(row => row.status)).toEqual(['done','open','open'])
   await decide(28, true, { customerId: null })
   expect((await cases()).map(row => row.status)).toEqual(['done','open','open'])
+})
+
+it('retains the newest successful decision even without an open task', async () => {
+  await decide(30, true)
+  await decide(31, false)
+  await decide(34, false)
+  await decide(32, true)
+  expect(await cases()).toMatchObject([{ status: 'done' }])
+  await decide(35, true)
+  expect(await cases()).toMatchObject([{ status: 'open' }])
+})
+
+it('does not open a delayed first task after a newer success on the same route', async () => {
+  await decide(40, false)
+  await decide(39, true)
+  expect(await cases()).toHaveLength(0)
+  await decide(38, true, { ownerId: other })
+  expect(await cases()).toMatchObject([{ status: 'open' }])
+})
+
+it('does not close when the decision log cannot order a block and a pass', async () => {
+  await decide(30, true)
+  await decide(31, false, { minute: 30 })
+  expect(await cases()).toMatchObject([{ status: 'open' }])
+  await decide(32, false)
+  await decide(33, true, { minute: 32 })
+  expect(await cases()).toMatchObject([{ status: 'open' }])
 })

@@ -130,7 +130,7 @@ async function createCompanyLevelReviewItem(companyId: string, input: InboundMai
     payload: {
       sourceId: sourceReference(input),
       inboundEmailMessageId: typeof input.metadata?.inboundEmailMessageId === 'string' ? input.metadata.inboundEmailMessageId : null,
-      ...(!edielMessageId || !knownIssue ? { createdBy: 'inbound_mail_task' } : {}),
+      ...(!edielMessageId ? { createdBy: 'inbound_mail_task' } : {}),
       ...(issueType === 'ediel_outbox_reconciliation' && input.metadata?.errorCode === '42501'
         ? reviewDenial(input.metadata.errorName).metadata : {}),
       priority: input.priority ?? 'high',
