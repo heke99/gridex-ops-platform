@@ -55,7 +55,8 @@ export async function runNightlyBillingCaseResolution(input: { actorUserId: stri
             if (error) result.failed++
             else if (data === 'resolved') result.resolved++
             else if (data === 'linked' && kind === 'task') result.linked++
-            else if (data !== 'held') result.failed++
+            // An inaccessible company and an absent company both return SQL NULL.
+            else if (data !== 'held' && data !== null) result.failed++
           } catch {
             result.failed++
           }

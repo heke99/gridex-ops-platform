@@ -46,7 +46,8 @@ beforeAll(async () => {
     create function gridex_metering_day_direction_v1(uuid,uuid,uuid,timestamptz,timestamptz)
       returns table(direction text) language sql as $$select 'consumption'::text$$;
     ${part('CREATE FUNCTION public.gridex_metering_day_state_v1(','$$;')}
-    insert into companies values ('${id(1)}',true,false,'active','active',null);
+    insert into companies values ('${id(1)}',true,false,'active','active',null),
+      ('${id(8)}',true,false,'active','active',null);
     insert into customers values ('${id(2)}','${id(1)}');
     insert into customer_sites values ('${id(3)}','${id(1)}','${id(2)}');
     insert into metering_points values ('${id(4)}','${id(1)}','${id(2)}','${id(3)}',null);
@@ -70,8 +71,9 @@ it('requires final coverage across the exact month, point and customer before cl
       ('${id(1)}','${id(4)}','${id(7)}','[2025-01-31,2025-02-01)',true,true);`)
   expect(await invoke('case',10)).toBe('held')
   await db.exec('update samples set is_final=true')
-  expect(await invoke('case',10,1,6)).toBe('held')
-  expect(await invoke('case',10,6)).toBe('held')
+  expect(await invoke('case',10,1,6)).toBeNull()
+  expect(await invoke('case',10,6)).toBeNull()
+  expect(await invoke('case',10,8)).toBeNull()
   expect(await invoke('case',10)).toBe('resolved')
   expect(await invoke('case',10)).toBe('held')
   expect(await read('select status from metering_period_gaps')).toEqual([{status:'resolved'}])
@@ -103,6 +105,9 @@ it('requires positive confirmation for both the linked export and its exact bloc
   await db.exec("update billing_export_run_items set readiness_status='not_checked'")
   expect(await invoke('task',24)).toBe('held')
   await db.exec("update billing_export_run_items set readiness_status='ready'")
+  expect(await invoke('task',24,1,6)).toBeNull()
+  expect(await invoke('task',24,6)).toBeNull()
+  expect(await invoke('task',24,8)).toBeNull()
   expect(await invoke('task',24)).toBe('resolved')
   expect(await invoke('task',24)).toBe('held')
   expect(await read('select status from partner_exports')).toEqual([{status:'sent'}])
@@ -168,19 +173,20 @@ it('visits only the selected kinds in active companies, keeps failures visible a
   const { runNightlyBillingCaseResolution } = await import('@/lib/operations/billingCaseResolution')
   const companies = [1,2].map(n=>({id:id(n),status:'active',is_active:true,lifecycle_status:'active',is_paused:n===2,suspended_at:null}))
   const tasks = [1,2].map(n=>({id:id(60+n),company_id:id(n),task_type:'final_invoice_pending',status:'in_progress'}))
-  const cases = ['partner_export','missing_meter_values','manual'].map((reason_category,n)=>({
+  const cases = ['partner_export','missing_meter_values','manual','metering_period_gap'].map((reason_category,n)=>({
     id:id(70+n),company_id:id(1),source:'batch_2c_operations',status:'action_required',reason_category,
   }))
   const fake=createFakeSupabase({tables:{companies,customer_cases:cases,customer_operation_tasks:tasks}})
   io.from.mockImplementation(fake.client.from)
   io.rpc.mockImplementation(async (name:string, args:{p_case_id?:string})=>{
     if(name==='gridex_resolve_billing_task_v1') return {data:'linked'}
+    if(args.p_case_id===id(73)) return {data:null,error:null}
     return args.p_case_id===id(70)?{data:'resolved'}:{error:{code:'test'}}
   })
   const run = (now:string)=>runNightlyBillingCaseResolution({actorUserId:id(5),now:new Date(now)})
   expect((await run('2027-01-03T02:01:00Z')).checked).toBe(0)
-  expect(await run('2027-01-03T02:06:00Z')).toMatchObject({checked:3,linked:1,resolved:1,failed:1})
-  expect(io.rpc).toHaveBeenCalledTimes(3)
+  expect(await run('2027-01-03T02:06:00Z')).toMatchObject({checked:4,linked:1,resolved:1,failed:1})
+  expect(io.rpc).toHaveBeenCalledTimes(4)
   for(const [name,args] of io.rpc.mock.calls) {
     expect(['gridex_resolve_billing_case_v1','gridex_resolve_billing_task_v1']).toContain(name)
     expect(args).toMatchObject({p_company_id:id(1),p_actor_user_id:id(5)})

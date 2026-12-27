@@ -42,7 +42,7 @@ BEGIN
   PERFORM FROM public.companies WHERE id=p_company_id AND is_active AND NOT is_paused
     AND status='active' AND lifecycle_status='active' AND suspended_at IS NULL FOR SHARE;
   IF NOT FOUND OR public.gridex_actor_has_company_permission(p_actor_user_id,p_company_id,'cases.write') IS NOT TRUE
-    THEN RETURN 'held'; END IF;
+    THEN RETURN NULL; END IF;
 
   SELECT * INTO c FROM public.customer_cases WHERE company_id=p_company_id AND id=p_case_id
     AND case_type='technical_blocker' AND source='batch_2c_operations'
