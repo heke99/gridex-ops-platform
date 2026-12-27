@@ -63,4 +63,40 @@ BEGIN
   END IF;
 END
 $patch$;
+
+-- The portal discloses only the metering correction flag. Count the same
+-- local, immutable notes as the decision, including split credits. The last
+-- note must already have been issued when the decision was made.
+DO $portal$
+DECLARE
+  target regprocedure:='public.gridex_invoice_has_metering_credit_v1(uuid,uuid,uuid)'::regprocedure;
+  before_hash constant text:='ed4f9b94a393abd8bb914edbdd8bf613a4e4b9ca34adafc6599fdec847e8312e';
+  one_note constant text:=$a$    JOIN gridex_invoice_groups.single_credit_notes n ON n.company_id=i.company_id AND n.original_invoice_id=i.id
+      AND n.original_invoice_number=i.invoice_number AND n.mode='full' AND n.amount_inc_vat=-i.amount_inc_vat$a$;
+  underlay constant text:=$b$    JOIN public.billing_underlays u ON (u.company_id,u.id,u.customer_id)=(i.company_id,i.billing_underlay_id,i.customer_id)$b$;
+  one_reference constant text:=$a$ AND a.new_values->>'creditReference'=n.credit_number$a$;
+  evidence constant text:=$b$
+      AND i.amount_inc_vat>0 AND EXISTS (
+        SELECT 1 FROM gridex_invoice_groups.single_credit_notes n
+        WHERE (n.company_id,n.original_invoice_id,n.original_invoice_number,n.currency)
+            =(i.company_id,i.id,i.invoice_number,i.currency)
+        HAVING -sum(n.amount_inc_vat)=i.amount_inc_vat
+          AND bool_or(n.credit_number=(a.new_values->>'creditReference'))
+          AND max(n.issued_at)<=d.decided_at
+      )$b$;
+  body text;
+BEGIN
+  SELECT prosrc INTO STRICT body FROM pg_catalog.pg_proc WHERE oid=target;
+  IF encode(sha256(convert_to(body,'UTF8')),'hex') IS DISTINCT FROM before_hash
+     OR cardinality(string_to_array(body,one_note))<>2
+     OR cardinality(string_to_array(body,one_reference))<>2 THEN
+    RAISE EXCEPTION 'metering_credit_evidence_predecessor_changed';
+  END IF;
+  EXECUTE replace(replace(pg_get_functiondef(target),one_note,underlay),one_reference,evidence);
+  IF (SELECT prosrc FROM pg_catalog.pg_proc WHERE oid=target) IS DISTINCT FROM
+     replace(replace(body,one_note,underlay),one_reference,evidence) THEN
+    RAISE EXCEPTION 'metering_credit_evidence_install_failed';
+  END IF;
+END
+$portal$;
 COMMIT;

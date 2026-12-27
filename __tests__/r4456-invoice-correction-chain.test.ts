@@ -18,7 +18,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
 } }))
 
 const finance = uuid(54)
-const companies = [A,B,uuid(9)]
+const companies = [A,B,uuid(9),uuid(10)]
 beforeAll(async () => {
   await bootUnderlayDatabase()
   client.current = pgliteServiceClient(() => db)
@@ -36,7 +36,7 @@ beforeAll(async () => {
   await seed("insert into auth.users(id,email) values($1,'finance@example.test')",[finance])
   await seed('update auth.users set email_confirmed_at=now()')
   await seed('insert into public.user_profiles(id) values($1),($2)',[ACTOR,finance])
-  await seed("insert into companies(id,name,status,is_active) values($1,'Gamma','active',true)",[companies[2]])
+  await seed("insert into companies(id,name,status,is_active) values($1,'Gamma','active',true),($2,'Delta','active',true)",[companies[2],companies[3]])
   for (const [j,key] of ['billing_underlay.write','billing_underlay.export','billing_adjustment.full_credit_decide'].entries()) {
     await seed('insert into permissions(id,key,name) values($1,$2,$2)',[uuid(60+j),key])
     for (const c of companies) {
@@ -165,3 +165,61 @@ it.each([
   expect(line).not.toContain('Internt')
   expect(line).not.toContain('anteckning')
 },90000)
+
+it('explains a verified E66 correction only when both partial notes already cover the original', async () => {
+  const { who, company, invoice } = await issued(3)
+  await deliver(whole(90), { who })
+  const { task } = await one<{task:string}>(`select id task from customer_operation_tasks where company_id=$1
+    and customer_id=$2 and status='open' and task_type='billing_underlay_correction_review'`, [company, who.id])
+  const { id } = await one<{id:string}>('select id from customer_invoice_lines where company_id=$1 and invoice_id=$2', [company, invoice])
+  const partial = (amount: string) => service<{creditNumber:string}>(
+    `select public.gridex_issue_single_invoice_credit_v1($1,$2,$3,$4,'Internt skäl för delkredit',$5) r`,
+    [company, invoice, finance, 'part:'+task+':'+amount, JSON.stringify([{line_id:id,amount_ex_vat:amount}])])
+  const decide = (reference: string) => service(
+    `select public.gridex_decide_billing_underlay_correction_v1($1,$2,$3,'credited','Intern anteckning',$4) r`,
+    [company, task, ACTOR, reference])
+  const { getPortalInvoiceDetail } = await import('@/lib/customer-portal/db')
+  const { portalInvoiceCreditLine } = await import('@/lib/customer-portal/format')
+  const context = {
+    userEmail:null,companyId:company,customerIds:[who.id],customers:[],
+    branding:{companyId:company,brandName:'Test',portalName:'Test',supportEmail:null,websiteUrl:null,logoUrl:null,primaryColor:''},
+  }
+  const read = async () => (await getPortalInvoiceDetail(context,invoice)).invoice!
+  const first = await partial('20.00')
+  expect(first).toMatchObject({mode:'amount',amountIncVat:'-25.00',originalStatus:'issued'})
+  expect(await read()).toMatchObject({credited_amount:25,remaining_amount:100})
+  await expect(decide(first.creditNumber)).rejects.toThrow('billing_correction_full_credit_required')
+  const second = await partial('80.00')
+  expect(second).toMatchObject({mode:'amount',amountIncVat:'-100.00',originalStatus:'credited'})
+  expect(second.creditNumber).not.toBe(first.creditNumber)
+  expect(portalInvoiceCreditLine(await read())).not.toContain('Nätbolaget')
+  await expect(decide('KR-999999')).rejects.toThrow('billing_correction_full_credit_required')
+  expect(await decide(second.creditNumber)).toMatchObject({replayed:false})
+  expect(await decide(second.creditNumber)).toMatchObject({replayed:true})
+  const original = await read()
+  expect(original).toMatchObject({credited_amount:125,remaining_amount:0,metering_credit:true})
+  const explanation = portalInvoiceCreditLine(original)
+  expect(explanation).toContain('Nätbolaget har rättat mätvärden')
+  expect(explanation).not.toMatch(/Internt|anteckning|KR-/)
+  const flag = 'select public.gridex_invoice_has_metering_credit_v1($1,$2,$3) r'
+  expect(await service(flag, [A,who.id,invoice])).toBe(false)
+  expect(await service(flag, [company,customer(500).id,invoice])).toBe(false)
+  expect(await one(`select has_function_privilege('anon',p,'EXECUTE') anon,
+    has_function_privilege('authenticated',p,'EXECUTE') member,has_function_privilege('service_role',p,'EXECUTE') staff
+    from (select 'public.gridex_invoice_has_metering_credit_v1(uuid,uuid,uuid)'::regprocedure p) f`))
+    .toEqual({anon:false,member:false,staff:true})
+
+  // Simulate inconsistent historical evidence in isolated copies of the fixture.
+  // Leave the referenced note intact. The other 25 SEK must be provable as well.
+  for (const change of ["original_invoice_number='OTHER'", "issued_at=clock_timestamp()+interval '1 day'"]) {
+    await db.exec('begin')
+    try {
+      const altered = await seed(`update gridex_invoice_groups.single_credit_notes set ${change}
+        where company_id=$1 and original_invoice_id=$2 and credit_number=$3 returning id`, [company,invoice,first.creditNumber])
+      expect(altered.rows).toHaveLength(1)
+      await db.exec('set local role service_role')
+      expect(await one(flag,[company,who.id,invoice])).toEqual({r:false})
+    } finally { await db.exec('rollback') }
+  }
+  expect(await service(flag,[company,who.id,invoice])).toBe(true)
+}, 90000)
