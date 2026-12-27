@@ -57,6 +57,8 @@ BEGIN
         AND m.site_id=c.site_id AND (m.customer_site_id IS NULL OR m.customer_site_id=c.site_id)))
     THEN RETURN 'held'; END IF;
 
+  -- Competing reconcilers acquire the source before the case. Never wait
+  -- for a locked source here. Leave the case for the next scheduled pass.
   IF c.reason_category IN ('missing_meter_values','metering_period_gap') THEN
     SELECT * INTO g FROM public.metering_period_gaps WHERE company_id=c.company_id AND customer_case_id=c.id
       AND id::text=c.metadata->>'metering_period_gap_id' AND period_month=c.metadata->>'periodMonth'
@@ -64,7 +66,7 @@ BEGIN
       AND outbound_request_id IS NOT DISTINCT FROM c.outbound_request_id
       AND status IN ('open','request_queued','waiting_for_data','resolved')
       AND period_month=to_char(period_start,'YYYY-MM') AND period_start=date_trunc('month',period_start)::date
-      AND period_end=(period_start+interval '1 month')::date FOR UPDATE;
+      AND period_end=(period_start+interval '1 month')::date FOR UPDATE SKIP LOCKED;
     IF NOT FOUND OR EXISTS (SELECT FROM public.customer_cases other WHERE other.company_id=c.company_id
         AND other.id<>c.id AND other.metadata->>'metering_period_gap_id'=g.id::text)
       THEN RETURN 'held'; END IF;
@@ -88,7 +90,7 @@ BEGIN
   ELSIF c.reason_category='partner_export' AND NOT c.billing_manual_review THEN
     SELECT * INTO e FROM public.partner_exports WHERE company_id=c.company_id AND customer_case_id=c.id
       AND id::text=c.metadata->>'partner_export_id' AND customer_id=c.customer_id
-      AND site_id IS NOT DISTINCT FROM c.site_id AND metering_point_id IS NOT DISTINCT FROM c.metering_point_id FOR SHARE;
+      AND site_id IS NOT DISTINCT FROM c.site_id AND metering_point_id IS NOT DISTINCT FROM c.metering_point_id FOR SHARE SKIP LOCKED;
     IF NOT FOUND OR EXISTS (SELECT FROM public.customer_cases other WHERE other.company_id=c.company_id
         AND other.id<>c.id AND other.metadata->>'partner_export_id'=e.id::text)
       OR gridex_billing_source.case_partner_receipt_v1(e) IS NOT TRUE THEN RETURN 'held'; END IF;

@@ -64,9 +64,22 @@ BEGIN
     OR validation.validation_errors <> entry.blocking_reasons OR validation.validation_warnings <> entry.warnings
   THEN RETURN NEW; END IF;
 
+  -- Missing environments are historically logged as test. They can be
+  -- grouped for manual review but must never prove or consume a resolution.
+  IF entry.decision_trace#>>'{0,step}' IS DISTINCT FROM 'classify_process'
+    OR entry.decision_trace#>>'{0,metadata,environment}' IS DISTINCT FROM entry.environment
+    OR entry.decision_trace#>'{0,metadata,environmentExplicit}' IS DISTINCT FROM 'true'::jsonb
+    OR entry.blocking_reasons @> '[{"code":"environment_missing"}]'::jsonb
+  THEN
+    IF closing THEN RETURN NEW; END IF;
+    scope := jsonb_build_object('environmentExplicit',false);
+  ELSE
+    scope := '{}'::jsonb;
+  END IF;
+
   -- The counterpart is stable while a missing route or profile is repaired.
   -- With no party ID require the exact original recipient and subaddress.
-  scope := jsonb_build_object('company',entry.company_id,'customer',entry.customer_id,
+  scope := scope || jsonb_build_object('company',entry.company_id,'customer',entry.customer_id,
     'site',entry.site_id,'point',entry.metering_point_id,'environment',entry.environment,
     'gridOwner',entry.grid_owner_id,'supplier',entry.current_supplier_id,'process',entry.business_process,
     'scope',entry.route_scope,'action',entry.requested_action,'family',entry.message_family,'code',entry.message_code);

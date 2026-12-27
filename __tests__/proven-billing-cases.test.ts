@@ -134,7 +134,7 @@ it('links the authoritative termination case once and waits for the exact produc
   expect(await read(`select status,metadata->>'followupCaseId' as linked from customer_operation_tasks where id='${id(34)}'`))
     .toEqual([{status:'in_progress',linked:id(33)}])
   expect(taskTarget({task_type:'final_invoice_pending',customer_id:id(2),metadata:{followupCaseId:id(33)}})?.href)
-    .toBe('/admin/customer-cases/'+id(33))
+    .toBe('/admin/ediel/operational-cases?caseId='+id(33))
   await db.exec(`insert into billing_underlays(id,company_id,customer_id,site_id,metering_point_id,supply_period_id,contract_id,
       billing_period_start,billing_period_end,status,missing_values_count,source_meter_value_count,readiness_status,
       invoice_readiness_status,invoice_export_run_id,invoice_export_locked_at,payload)

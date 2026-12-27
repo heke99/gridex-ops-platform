@@ -145,6 +145,21 @@ BEGIN
       OR point.status NOT IN ('active','pending_validation') OR point.customer_site_id<>p_site_id))
     OR (point.id IS NULL AND p_task_type NOT IN ('current_supplier_missing','move_in_date_missing'))
     THEN RETURN false; END IF;
+  -- Legacy tasks can lack the point required by a switch. Another active
+  -- point at the site is not evidence that the missing point is now ready.
+  IF p_task_type IN ('metering_point_missing','meter_point_id_missing','grid_owner_missing','grid_area_missing','price_area_missing') THEN
+    BEGIN
+      PERFORM FROM public.supplier_switch_requests r
+      WHERE r.company_id=p_company_id AND r.customer_id=p_customer_id AND r.site_id=p_site_id
+      ORDER BY r.id FOR SHARE NOWAIT;
+    EXCEPTION WHEN lock_not_available THEN RETURN false;
+    END;
+    IF EXISTS (SELECT FROM public.supplier_switch_requests r
+      WHERE r.company_id=p_company_id AND r.customer_id=p_customer_id AND r.site_id=p_site_id
+        AND r.status NOT IN ('completed','cancelled_before_start','rejected','failed')
+        AND r.metering_point_id IS DISTINCT FROM point.id)
+    THEN RETURN false; END IF;
+  END IF;
   resolved:=CASE p_task_type
     WHEN 'metering_point_missing' THEN point.id IS NOT NULL
     WHEN 'meter_point_id_missing' THEN point.meter_point_id ~ '[^[:space:]]'

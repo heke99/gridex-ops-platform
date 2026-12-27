@@ -124,6 +124,7 @@ it('closes atomically only with the current permission, active company and match
         grid_owner_id uuid,price_area_code text,grid_area_code text,meter_point_id text,ediel_reference text,
         verification_status text,facility_data_verified_at timestamptz,status text,created_at timestamptz default now(),
         archived_at timestamptz);
+      create table supplier_switch_requests(id uuid,company_id uuid,customer_id uuid,site_id uuid,metering_point_id uuid,status text);
       create table grants_for_actor(actor uuid,company uuid,permission text);
       create function gridex_actor_has_company_permission(uuid,uuid,text) returns boolean language sql as $$
         select exists(select from public.grants_for_actor where actor=$1 and company=$2 and permission=$3) $$;
@@ -141,13 +142,13 @@ it('closes atomically only with the current permission, active company and match
       insert into grants_for_actor values ('${id(100)}','${id(1)}','masterdata.write'),
         ('${id(100)}','${id(9)}','masterdata.write');
     `)
-    const invoke = async (version=night.toISOString(),point=id(4))=>{
+    const invoke = async (version=night.toISOString(),point=id(4),taskType='grid_owner_missing')=>{
       await db.exec('set role service_role')
       try {
         return (await db.query<{ok:boolean}>(`select public.gridex_resolve_readiness_task_v1(
           p_company_id=>'${id(1)}',p_customer_id=>'${id(2)}',p_site_id=>'${id(3)}',p_task_id=>'${id(10)}',
-          p_actor_user_id=>'${id(100)}',p_task_type=>'grid_owner_missing',p_expected_status=>'in_progress',
-          p_version=>$1,p_task_point_id=>null,p_candidate_id=>$2) as ok`,[version,point])).rows[0].ok
+          p_actor_user_id=>'${id(100)}',p_task_type=>$3,p_expected_status=>'in_progress',
+          p_version=>$1,p_task_point_id=>null,p_candidate_id=>$2) as ok`,[version,point,taskType])).rows[0].ok
       } finally { await db.exec('reset role') }
     }
     await db.exec(`delete from grants_for_actor where company='${id(1)}'`)
@@ -160,6 +161,16 @@ it('closes atomically only with the current permission, active company and match
     await db.exec(`update metering_points set grid_owner_id='${id(6)}'`)
     expect(await invoke('2026-01-03T02:01:00Z')).toBe(false)
     expect(await invoke(night.toISOString(),id(7))).toBe(false)
+    await db.exec(`insert into supplier_switch_requests values ('${id(50)}','${id(1)}','${id(2)}','${id(3)}','${id(7)}','queued')`)
+    expect(await invoke()).toBe(false)
+    await db.exec(`update customer_operation_tasks set task_type='metering_point_missing',
+      metadata='{"readinessCode":"metering_point_missing"}'`)
+    for (const status of ['queued','prepared']) {
+      await db.query('update supplier_switch_requests set status=$1',[status])
+      expect(await invoke(night.toISOString(),id(4),'metering_point_missing')).toBe(false)
+    }
+    await db.exec(`update supplier_switch_requests set metering_point_id='${id(4)}';
+      update customer_operation_tasks set task_type='grid_owner_missing',metadata='{"readinessCode":"grid_owner_missing"}'`)
     expect(await invoke()).toBe(true)
     expect(await invoke()).toBe(false)
     expect((await db.query('select status,updated_by from customer_operation_tasks')).rows)

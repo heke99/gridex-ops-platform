@@ -24,7 +24,7 @@ beforeEach(async () => {
 afterAll(() => db.close())
 
 type Scope = { minute?: number; companyId?: string; customerId?: string | null; ownerId?: string; meterId?: string;
-  siteId?: string; environment?: string; code?: string; action?: string; dry?: boolean; unlinked?: boolean;
+  siteId?: string; environment?: string; implicit?: boolean; code?: string; action?: string; dry?: boolean; unlinked?: boolean;
   status?: string; noProfile?: boolean; warnings?: string[]; checkCompany?: string; noReceiver?: boolean }
 
 async function decide(n: number, blocked: boolean, input: Scope = {}) {
@@ -35,8 +35,8 @@ async function decide(n: number, blocked: boolean, input: Scope = {}) {
   const place = input.siteId ?? site
   const env = input.environment ?? 'test'
   const code = input.code ?? 'Z03'
-  const reasons = blocked ? errors : []
-  const trace = [{ step: 'classify_process', metadata: { environment: env, environmentExplicit: true } }]
+  const reasons = blocked ? (input.implicit ? [{ ...errors[0], code:'environment_missing' }] : errors) : []
+  const trace = [{ step: 'classify_process', metadata: { environment: env, environmentExplicit: !input.implicit } }]
   const when = new Date(Date.UTC(2026, 8, 1, 0, input.minute ?? n)).toISOString()
   const common = { company_id: tenant, grid_owner_id: network, metering_point_id: point, environment: env,
     message_family: 'PRODAT', message_code: code, decision_trace: trace, created_at: when,
@@ -129,4 +129,16 @@ it('does not close when the decision log cannot order a block and a pass', async
   await decide(32, false)
   await decide(33, true, { minute: 32 })
   expect(await cases()).toMatchObject([{ status: 'open' }])
+})
+
+it('stänger inte okänd miljö med lyckat test eller tvärtom', async () => {
+  await decide(30, true, { implicit: true })
+  await decide(31, false)
+  expect(await cases()).toMatchObject([{ status: 'open' }])
+  await decide(32, true)
+  await decide(33, false, { implicit: true })
+  expect((await cases()).map(row=>row.status)).toEqual(['open','open'])
+  await decide(34, false)
+  expect((await cases()).map(row=>row.status).sort()).toEqual(['done','open'])
+  expect((await cases()).find(row=>row.status==='open')?.metadata.routeDecisionLogId).toBe(id(30))
 })

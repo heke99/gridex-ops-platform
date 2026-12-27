@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { PGlite } from '@electric-sql/pglite'
-import { readMigration, tableDdl } from './helpers/canonicalPgliteSchema'
+import { canonicalSchema, readMigration, tableDdl } from './helpers/canonicalPgliteSchema'
 import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 import { listManualResponses } from '@/lib/ediel/operations/manualResponses'
 import { closeEdielFollowUp } from '@/app/admin/ediel/unresolved/manualActions'
@@ -29,6 +29,12 @@ beforeAll(async () => {
     create table public.companies(id uuid primary key,status text);
     create table public.ediel_messages(id uuid primary key,company_id uuid,direction text,message_family text,inbound_email_message_id uuid);
     create table public.inbound_email_messages(id uuid primary key,company_id uuid);
+    alter table inbound_email_messages enable row level security;
+    grant select on inbound_email_messages to authenticated;
+    create function public.gridex_is_current_session_allowed() returns boolean language sql as $$ select true $$;
+    create function public.gridex_user_is_platform_admin() returns boolean language sql as $$ select true $$;
+    create function public.gridex_user_company_ids() returns setof uuid language sql as $$ select '${company}'::uuid $$;
+    ${canonicalSchema.match(/^CREATE POLICY tenant_lifecycle_select_guard ON public[.]inbound_email_messages [^;]+;/m)?.[0]}
     create function public.canonical_actor_is_platform_admin(uuid) returns boolean language sql as
       $$ select $1='${actor}'::uuid $$;
     ${tableDdl('public.ediel_manual_review_items')}
@@ -41,7 +47,10 @@ beforeAll(async () => {
   `)
   const client=pgliteServiceClient(()=>db)
   io.from.mockImplementation(client.from)
-  io.visible.mockImplementation(client.from)
+  io.visible.mockImplementation((table:string) => {
+    if (table==='inbound_email_messages') throw new Error('Sessionen får inte läsa inkorgen direkt.')
+    return client.from(table)
+  })
   io.rpc.mockImplementation(async (name,p) => {
     expect(name).toBe('gridex_finish_ediel_follow_up_v1')
     return { data:await call(p.p_company,p.p_type,p.p_actor,p.p_note,p.p_version),error:null }
@@ -120,4 +129,17 @@ it('kräver att båda hänvisningarna pekar på samma inkommande original i rät
   await db.query("update ediel_manual_review_items set payload=jsonb_build_object('inboundEmailMessageId',$1::text) where id=$2",[mail,item])
   expect((await listManualResponses(company)).followUps).toMatchObject([{id:item,canDecide:true}])
   expect(await call()).toBe(true)
+})
+
+it('kontrollerar ett mejl genom den avgränsade vyn när sessionsrollen saknar direkt läsrätt',async()=>{
+  await db.transaction(async tx=>{
+    await tx.exec('set local role authenticated')
+    expect((await tx.query('select id from inbound_email_messages where id=$1',[mail])).rows).toEqual([])
+  })
+  await db.query("update ediel_manual_review_items set payload=jsonb_build_object('inboundEmailMessageId',$1::uuid) where id=$2",[mail,item])
+  expect((await listManualResponses(company)).followUps).toMatchObject([{id:item,messageId:message,canDecide:true}])
+  const form=new FormData()
+  for (const [k,v] of Object.entries({ companyId:company,itemId:item,messageId:message,version,type:'ediel_negative_aperak',note })) form.set(k,v)
+  await closeEdielFollowUp(form)
+  expect((await listManualResponses(company)).followUps).toEqual([])
 })

@@ -128,21 +128,20 @@ async function listFollowUps(companyId:string,offset:number,writable:boolean) {
   const rows = data.slice(0,100) as unknown as FollowUp[]
   if (rows.some(row => row.company_id!==companyId || !open.includes(row.status))) throw new Error('Fel bolag eller status.')
   const client = await createSupabaseServerClient()
-  // Verify access through the current session. A stored identifier is never enough to show a link.
-  const visible = async (table:'ediel_messages'|'inbound_email_messages',values:(string|null)[]) => {
-    const ids = new Set(values.filter((id):id is string=>isUuid(id)))
-    if (!ids.size) return new Set<string>()
-    const result = await client.from(table).select('id,company_id').eq('company_id',companyId).in('id',[...ids])
+  // The admin-only view joins mail to the same company. The mailbox has no
+  // permissive session policy. Keep Ediel content behind the operator's own RLS.
+  const ids = new Set(rows.map(r => r.ediel_message_id).filter((id):id is string => isUuid(id)))
+  const messages = new Set<string>()
+  if (ids.size) {
+    const result = await client.from('ediel_messages').select('id,company_id').eq('company_id',companyId).in('id',[...ids])
     if (result.error || !result.data || result.data.some(r=>r.company_id!==companyId || !ids.has(r.id))) {
       throw new Error('Källan kunde inte verifieras.')
     }
-    return new Set(result.data.map(row=>row.id))
+    for (const row of result.data) messages.add(row.id)
   }
-  const [messages,emails] = await Promise.all([visible('ediel_messages',rows.map(r=>r.ediel_message_id)),
-    visible('inbound_email_messages',rows.map(r=>r.mail_id))])
   return { more:data.length>100, rows:rows.map(row=>{
-    const mailId = row.mail_id && emails.has(row.mail_id) ? row.mail_id : null
-    const messageId = (!row.mail_id || mailId) && row.ediel_message_id && messages.has(row.ediel_message_id) ? row.ediel_message_id : null
+    const mailId = isUuid(row.mail_id) && (!row.ediel_message_id || messages.has(row.ediel_message_id)) ? row.mail_id : null
+    const messageId = row.ediel_message_id && messages.has(row.ediel_message_id) ? row.ediel_message_id : null
     const canDecide = writable && !!messageId && row.receipt_matches === true && receiptReviews.has(row.issue_type)
     return { id:row.id, messageId, mailId, canDecide, version:row.updated_at, inReview:row.status==='in_review',
       type:canDecide ? row.issue_type : null,
@@ -157,11 +156,6 @@ export async function visibleReceipt(companyId:string,itemId:string,messageId:st
   const row = source.data as unknown as FollowUp | null
   if (source.error || !row?.receipt_matches || row.id!==itemId || row.company_id!==companyId) return false
   const client = await createSupabaseServerClient()
-  if (row.mail_id) {
-    const mail = await client.from('inbound_email_messages').select('id,company_id')
-      .eq('company_id',companyId).eq('id',row.mail_id).maybeSingle()
-    if (mail.error || mail.data?.id!==row.mail_id || mail.data.company_id!==companyId) return false
-  }
   const { data,error } = await client.from('ediel_messages').select('id,company_id')
     .eq('company_id',companyId).eq('id',messageId).maybeSingle()
   return !error && data?.id===messageId && data.company_id===companyId
