@@ -1,3 +1,4 @@
+import { gridOwnerUtiltsRoute, gridOwnerUtiltsTlsAllowed } from '@/lib/ediel/gridOwnerTransport'
 import { instantMicros } from '@/lib/time/instantMicros'
 import { isPrescribedEdielResponse } from '@/lib/ediel/prescribedResponse'
 import type { EdielActorRole } from '@/lib/ediel/core/marketRole'
@@ -182,7 +183,7 @@ export function evaluateProductionTransportSecurity(params: {
     | 'allow_unencrypted_production'
     | 'allow_unencrypted_production_expires_at'
     | 'allow_unencrypted_production_reason'
-  > & { message_family?: string | null; tls_required?: boolean | null }
+  > & Partial<EdielRouteRuntimeRow>
   messageFamily?: string | null
   now?: Date
 }): EdielProductionTransportSecurityResult {
@@ -210,8 +211,16 @@ export function evaluateProductionTransportSecurity(params: {
     }
   }
 
-  // TR-09: a receipt may leave without S/MIME, but never without required TLS.
-  if (encryptionMode !== 'smime' && isEdielAckPlaintextTlsFamily(family)) {
+  if (gridOwnerUtiltsRoute(runtime, family)) {
+    if (!gridOwnerUtiltsTlsAllowed(runtime)) {
+      issues.push({
+        key: 'grid_owner_utilts_tls_required',
+        severity: 'error',
+        label: 'Nätägarens UTILTS-väg kräver en godkänd TLS-profil',
+        resolution: 'Kontrollera nätägare, adress och obligatorisk TLS utan S/MIME. Granska en avvikande profil innan den används.',
+      })
+    }
+  } else if (encryptionMode !== 'smime' && isEdielAckPlaintextTlsFamily(family)) {
     if (!edielAckPlaintextOverTlsAllowed({ messageFamily: family, tlsRequired: runtime.tls_required,
       transportSecurityMode: runtime.transport_security_mode, encryptionMode: runtime.encryption_mode })) {
       issues.push({
