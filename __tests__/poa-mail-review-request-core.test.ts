@@ -2,12 +2,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createFakeDb, type FakeDb } from './helpers/poaMailFakeDb'
 
-const port = vi.hoisted(() => ({ db: null as unknown as { client: unknown } }))
+const port = vi.hoisted(() => ({ db: null as unknown as { client: unknown }, send: vi.fn() }))
 
 vi.mock('@/lib/supabase/service', () => ({
   get supabaseService() { return port.db.client },
 }))
 vi.mock('@/lib/platform/outboundFreeze', () => ({ assertOutboundAllowed: async () => undefined }))
+vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))
+vi.mock('@/lib/tenant/operationPolicy', () => ({ getTenantOperationDecision: async () => ({ allowed: true }) }))
+vi.mock('@/lib/email/providers', () => ({ getEmailProvider: () => ({ sendEmail: port.send }) }))
+vi.mock('@/lib/gdpr/restriction', async original => ({
+  ...await original<object>(), isOutboundItemProcessingRestricted: async () => false,
+}))
 vi.mock('@/lib/customers/customerOperationEvents', () => ({ emitCustomerOperationEvent: async () => undefined }))
 vi.mock('@/lib/email/manualOperationsMailbox', async (orig) => ({
   ...(await orig<object>()),
@@ -15,6 +21,8 @@ vi.mock('@/lib/email/manualOperationsMailbox', async (orig) => ({
 }))
 
 import { requestMissingFacilityInformation } from '@/lib/customer-operations/requestMissingFacilityInformationCore'
+import { requestMissingFacilityInformation as requestFromAutomation } from '@/lib/customer-operations/requestMissingFacilityInformation'
+import { processManualEmailOutbox, requeueUncertainManualEmail } from '@/lib/email/manualEmailOutbox'
 import { recordManualCounterpartyReply } from '@/lib/inbound-mail/manualCounterpartyReply'
 import { assessManualReply } from '@/lib/inbound-mail/manualReplyAssessment'
 
@@ -277,4 +285,69 @@ describe('#10 environment fails closed', () => {
     expect(result.nextAction.code).toBe('manual_ops_environment_not_production')
     expect(db.tables.manual_email_outbox).toHaveLength(0)
   })
+})
+
+it.each(['same receipt', 'new receipt', 'intermediate lookup', 'lookup after approval', 'rejected before retry', 'rejected during retry'])(
+  'does not open a second provider key when automation runs after a reviewed retry (%s)', async mode => {
+  const db = seed({ request: { status: 'ready_to_send_manual_email', poa_id: POA } })
+  db.tables.customer_sites[0].resolution_status = 'grid_area_master_validated'
+  port.db = db
+  const lookup = () => requestFromAutomation({
+    companyId: CO, customerId: 'cu-1', siteId: 'site-1', actorUserId: null, source: 'facility_lookup_automation',
+  })
+  const tick = () => processManualEmailOutbox({ companyId: CO })
+  expect(await lookup()).toMatchObject({ status: 'manual_email_queued' })
+  const row = db.tables.manual_email_outbox[0]
+  const request = db.tables.grid_owner_information_requests[0]
+  const rejectPoa = () => recordManualCounterpartyReply({
+    companyId: CO, request: { ...request }, inboundId: 'later-rejection',
+    assessment: assessManualReply('Vi nekar er fullmakt. Verifikationsnummer saknas.')!,
+  })
+  const keys = new Map<string, string>()
+  port.send.mockReset().mockImplementation(async ({ idempotencyKey }: { idempotencyKey: string }) => {
+    if (!keys.has(idempotencyKey)) keys.set(idempotencyKey, 'receipt-' + keys.size)
+    if (port.send.mock.calls.length === 2) {
+      if (mode === 'rejected during retry') await rejectPoa()
+      if (mode === 'new receipt') return { providerMessageId: 'replacement', status: 'sent' }
+    }
+    return { providerMessageId: keys.get(idempotencyKey), status: 'sent' }
+  })
+  let reject = true
+  const review = '66666666-6666-4666-8666-666666666666'
+  db.hooks.push(({ table, op, next, previous }) => {
+    if (table !== 'manual_email_outbox' || op !== 'update' || !previous) return null
+    if (reject && next.status === 'sent') {
+      reject = false
+      return { code: '08006', message: 'temporary write failure' }
+    }
+    // Mirror 679071. The actual trigger runs in system-health-email-review.
+    if (previous.status === 'delivery_uncertain' && next.status === 'queued') {
+      previous.reviewed_delivery_attempts = [{ delivery_review_id: previous.delivery_review_id,
+        provider_message_id: previous.provider_message_id, attempts: previous.attempts }]
+    }
+    previous.delivery_review_id = next.status === 'delivery_uncertain' ? review : null
+    return null
+  })
+  expect(await tick()).toMatchObject({ deliveryUncertain: 1 })
+  expect(request).toMatchObject({ status: 'needs_review' })
+  if (mode === 'intermediate lookup') expect(await lookup()).toMatchObject({ status: 'needs_review' })
+  expect(await requeueUncertainManualEmail({ outboxId: String(row.id), companyId: CO,
+    actorUserId: 'operator', reviewedEmailAttemptId: review })).toMatchObject({ ok: true })
+  if (mode === 'lookup after approval') expect(await lookup()).toMatchObject({ status: 'manual_email_queued' })
+  if (mode === 'rejected before retry') await rejectPoa()
+  expect(await tick()).toMatchObject({ sent: mode === 'rejected before retry' ? 0 : 1 })
+  const again = await lookup()
+  const after = await tick()
+  expect(keys.size).toBe(1)
+  expect(db.tables.manual_email_outbox).toHaveLength(1)
+  if (mode.startsWith('rejected')) {
+    expect(again.status).toBe('needs_review')
+    expect(request).toMatchObject({ status: 'needs_review',
+      metadata: { counterparty_reply: { requires_review: true, inbound_id: 'later-rejection' } } })
+  } else {
+    expect(again.status).toBe('waiting_manual_response')
+    expect(request).toMatchObject({ status: 'waiting_manual_response', dispatch_error_code: null, last_error_code: null })
+  }
+  expect(after.scanned).toBe(0)
+  expect(port.send).toHaveBeenCalledTimes(mode === 'rejected before retry' ? 1 : 2)
 })
