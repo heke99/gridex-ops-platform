@@ -2,7 +2,10 @@
 // Administratören förbereder en profil. Nätägarens EL-källa prövas separat i databasen.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const io = vi.hoisted(() => ({ written: [] as Record<string, unknown>[], filters: [] as unknown[][], existing: null as Record<string, unknown> | null, route: {} as Record<string, unknown> }))
+const io = vi.hoisted(() => ({ written: [] as Record<string, unknown>[], saveChannel: vi.fn(),
+  actor: null as { legalActorEdielId?: string; senderEdielId: string } | null,
+  source: {} as Record<string, unknown>, entry: {} as Record<string, unknown>,
+  existing: null as Record<string, unknown> | null, route: {} as Record<string, unknown> }))
 const COMPANY = '10000000-0000-4000-8000-000000000001', OTHER = '10000000-0000-4000-8000-000000000002', ROUTE = '20000000-0000-4000-8000-000000000001'
 vi.mock('server-only', () => ({}))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
@@ -10,8 +13,10 @@ vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: async (
 vi.mock('@/lib/tenant/scope', () => ({ requireOperationalCompanyId: async () => COMPANY }))
 vi.mock('@/lib/tenant/governance', () => ({ requireCompanyOperationalForWrites: async () => undefined }))
 vi.mock('@/lib/ediel/db', () => ({ getEdielRouteProfileByCommunicationRouteId: async () => io.existing }))
-vi.mock('@/lib/cis/db', () => ({ saveCommunicationRoute: vi.fn() }))
-vi.mock('@/lib/ediel/core/actorRegistry', () => ({ resolveCanonicalActorContext: async () => null }))
+vi.mock('@/lib/actor-registry/registryMarketSource', () => ({ requireElRegistryRouteSource: async () => io.source }))
+vi.mock('@/lib/ediel/routeMaterializer', () => ({ getPlatformActorRoute: async () => io.entry }))
+vi.mock('@/lib/cis/db', () => ({ saveCommunicationRoute: io.saveChannel }))
+vi.mock('@/lib/ediel/core/actorRegistry', () => ({ resolveCanonicalActorContext: async () => io.actor }))
 vi.mock('@/lib/ediel/testing/retestInvalidation', () => ({ invalidateEdielAgtReadiness: vi.fn() }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({
   auth: { getUser: async () => ({ data: { user: { id: 'u' } }, error: null }) },
@@ -28,7 +33,7 @@ vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () =
   },
 }) }))
 
-import { saveEdielRouteProfileAction } from '@/app/admin/ediel/routes/actions'
+import { createEdielBootstrapRouteAction, saveEdielRouteProfileAction } from '@/app/admin/ediel/routes/actions'
 
 const save = async (values: Record<string, string | undefined>) => {
   const form = new FormData()
@@ -36,7 +41,11 @@ const save = async (values: Record<string, string | undefined>) => {
   await saveEdielRouteProfileAction(form)
   return io.written[0]
 }
-beforeEach(() => { io.written = []; io.existing = null; io.route = { id: ROUTE, company_id: COMPANY } })
+beforeEach(() => {
+  io.written = []; io.existing = null; io.route = { id: ROUTE, company_id: COMPANY }
+  io.actor = { legalActorEdielId: '11001', senderEdielId: '54321' }
+  io.saveChannel.mockReset().mockResolvedValue({ id: ROUTE })
+})
 
 describe('UTILTS för andra mottagare än registrerade nätägare', () => {
   it.each([{}, { transportSecurityMode: 'unencrypted' }, { businessCode: 'E66' }, { messageFamily: 'utilts' }])('krypteras i produktion: %o', async values => {
@@ -87,6 +96,62 @@ describe('UTILTS till en registrerad nätägare utan bilateralt avtal', () => {
       route_scope: 'meter_values', route_type: 'ediel_partner', target_system: 'production_ediel', target_email: address, endpoint: address,
       counterparty_ediel_id: '91101', is_active: true })
   })
+  it.each([{ messageFamily: 'UTILTS' }, { messageFamily: 'utilts', businessCode: 'ERR' }, { route_scope: 'meter_values' },
+    { messageFamily: 'UTILTS', environment: 'test', environmentType: 'production' }])('avvisar ofullständig snabbstart före första skrivning %o', async changed => {
+    const form = new FormData()
+    for (const [key, value] of Object.entries({ environment: 'production', grid_owner_id: 'grid', ...changed })) {
+      if (value) form.set(key, value)
+    }
+    await expect(createEdielBootstrapRouteAction(form)).rejects.toThrow('ordinarie upplägget')
+    expect(io.saveChannel).not.toHaveBeenCalled()
+    expect(io.written).toEqual([])
+  })
+  it('använder bolagets eget id även när ombudet står för transporten', async () => {
+    expect(await save({ ...values, senderEdielId: undefined })).toMatchObject({ sender_ediel_id: '11001', own_ediel_id: '11001' })
+  })
+  it('kräver en styrkt egen identitet, aldrig ombudets id', async () => {
+    await expect(save({ ...values, senderEdielId: '54321' })).rejects.toThrow('eget Ediel-id')
+    io.actor = { senderEdielId: '54321' }
+    await expect(save(values)).rejects.toThrow('eget Ediel-id')
+    expect(io.written).toEqual([])
+  })
+  it.each(['23-DDQ-E66-S','23-DDQ-E66-T','23-DDQ-S02-S','23-DGI-E66-T'])('tillåter rätt E73-referens %s', async reference => {
+    expect(await save({ ...values, applicationReference: reference })).toMatchObject({ application_reference: reference })
+  })
+  it.each(['23-DGI-E66-S','23-DEA-E66-T','23-DDK-E66-S'])('nekar annan referens %s', async reference => {
+    await expect(save({ ...values, applicationReference: reference })).rejects.toThrow('applikationsreferens')
+    expect(io.written).toEqual([])
+  })
+  it.each([{ encryptionMode: 'smime' }, { transportSecurityMode: 'required_encrypted' }, { signingMode: 'smime' },
+    { certificateRequired: 'true' }, { certificateId: 'x' }, { receiverCertificateId: 'x' }])('nekar kvittens med certifikatkrav %o', async changed => {
+    for (const receipt of [{ businessCode: 'ERR' }, { messageFamily: 'UTILTS_ERR' }, { messageFamily: 'CONTRL' }, { messageFamily: 'APERAK' }]) {
+      await expect(save({ ...values, ...receipt, ...changed })).rejects.toThrow('TLS utan S/MIME')
+    }
+    io.route = { id: ROUTE, company_id: COMPANY, route_scope: 'ediel_ack' }
+    await expect(save({ messageFamily: 'EDIEL_ACK', ...changed })).rejects.toThrow('TLS utan S/MIME')
+    expect(io.written).toEqual([])
+  })
+  function registerReceiver() {
+    io.route.auth_config = { platform_actor_route_id: 'route', platform_market_actor_id: 'owner' }
+    io.source = { actorId: 'owner', roles: ['grid_owner'], legalEdielId: '91101', wire: { interchangePartyId: '91101',
+      family: 'UTILTS', environment: 'production', transport: 'smtp', subaddress: null, applicationReference: null, address } }
+    io.entry = { actor_id: 'owner', party_id: '91101', interchange_party_id: '91101', communication_address: address, is_verified: true,
+      auto_send_allowed: true, status: 'active', communication_type: 'smtp', subaddress: null, application_reference: null,
+      message_family: 'UTILTS', environment: 'production', metadata: { subaddress_status: 'not_required_confirmed' } }
+  }
+  it('överför en styrkt tom underadress till själva profilen', async () => {
+    registerReceiver()
+    expect(await save(values)).toMatchObject({ is_production_ready: false, metadata: { receiver_subaddress_status: 'not_required_confirmed',
+      platform_actor_route_id: 'route', platform_market_actor_id: 'owner' } })
+  })
+  it.each([{ is_verified: false }, { actor_id: 'other' }, { metadata: {} }, { subaddress: 'PRODAT' },
+    { metadata: { subaddress_status: 'not_required_confirmed', sourceTargetConflict: true } },
+    { metadata: { subaddress_status: 'not_required_confirmed', blank_subaddress_requires_review: true } }])('nekar motstridigt underlag %o', async changed => {
+    registerReceiver()
+    Object.assign(io.entry, changed)
+    await expect(save(values)).rejects.toThrow('EL-registret')
+    expect(io.written).toEqual([])
+  })
   it('förbereder en profil med TLS och kräver godkännande före utskick', async () => {
     expect(await save(values)).toMatchObject({ message_family: 'UTILTS', encryption_mode: 'none', signing_mode: 'none',
       tls_required: true, transport_security_mode: 'unencrypted', certificate_id: null, receiver_certificate_id: null, certificate_required: false,
@@ -110,7 +175,7 @@ describe('UTILTS till en registrerad nätägare utan bilateralt avtal', () => {
     await expect(save(values)).rejects.toThrow()
     expect(io.written).toEqual([])
   })
-  it.each([{ certificate_id: 'x' }, { transport_security_mode: 'encrypted' }, { security_policy_status: 'needs_verification' },
+  it.each([{ certificate_id: 'x' }, { receiver_certificate_id: 'x' }, { encryption_mode: 'smime' }, { certificate_required: true }, { transport_security_mode: 'encrypted' }, { security_policy_status: 'needs_verification' },
     { production_mode: 'live' }, { tls_required: false }, { is_enabled: false }, { metadata: { quarantineReason: 'x' } }])('skriver aldrig över %o', async changed => {
     io.existing = { ...existing, ...changed }
     await expect(save(values)).rejects.toThrow()

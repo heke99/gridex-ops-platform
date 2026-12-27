@@ -9,7 +9,7 @@ import { getEdielRouteProfileByCommunicationRouteId } from '@/lib/ediel/db'
 import { saveCommunicationRoute } from '@/lib/cis/db'
 import { resolveCanonicalActorContext } from '@/lib/ediel/core/actorRegistry'
 import { buildDefaultApplicationReference } from '@/lib/ediel/config'
-import { listedUtiltsReference } from '@/lib/ediel/rulebook/operationalGuideProjection'
+import { gridOwnerE73Reference } from '@/lib/ediel/gridOwnerTransport'
 import { invalidateEdielAgtReadiness } from '@/lib/ediel/testing/retestInvalidation'
 import type {
   EdielEncryptionMode,
@@ -117,7 +117,7 @@ async function assertCommunicationRouteBelongsToCompany(
 ) {
   const { data, error } = await supabase
     .from('communication_routes')
-    .select('id,company_id,grid_owner_id,market_party_role,route_group,environment_type,route_type,target_system,route_scope,is_active,target_email,endpoint,counterparty_ediel_id')
+    .select('id,company_id,grid_owner_id,market_party_role,route_group,environment_type,route_type,target_system,route_scope,is_active,target_email,endpoint,counterparty_ediel_id,auth_config')
     .eq('company_id', companyId)
     .eq('id', routeId)
     .maybeSingle()
@@ -135,6 +135,40 @@ async function getActorDefaults(environment: 'test' | 'production', companyId: s
   } catch {
     return null
   }
+}
+
+// En sparad kanal pekar på källan. Den räcker inte ensam som bevis
+// för att mottagaren tillåter en tom underadress.
+async function verifiedUtiltsReceiverMetadata(input: {
+  config: unknown
+  receiver: string
+  address: string
+  application: string | null
+}) {
+  const config = input.config as Record<string, unknown> | null
+  const routeId = config?.platform_actor_route_id
+  if (typeof routeId !== 'string' || !routeId) return null
+  const { requireElRegistryRouteSource } = await import('@/lib/actor-registry/registryMarketSource')
+  const { getPlatformActorRoute } = await import('@/lib/ediel/routeMaterializer')
+  const source = await requireElRegistryRouteSource(routeId)
+  const entry = await getPlatformActorRoute(routeId)
+  const wire = source.wire
+  const meta = entry?.metadata
+  const confirmed = meta?.subaddress_status === 'not_required_confirmed'
+    || (meta?.subaddress_status == null && meta?.blank_subaddress_requires_review === false)
+  if (source.actorId !== config?.platform_market_actor_id || !source.roles.includes('grid_owner') || source.legalEdielId !== input.receiver
+    || wire.interchangePartyId !== input.receiver || wire.family !== 'UTILTS' || wire.environment !== 'production'
+    || wire.transport.toLowerCase() !== 'smtp' || wire.address !== input.address || wire.subaddress
+    || (wire.applicationReference != null && wire.applicationReference !== input.application)
+    || !entry?.is_verified || entry.status !== 'active' || !entry.auto_send_allowed || entry.actor_id !== source.actorId
+    || entry.party_id !== input.receiver || entry.interchange_party_id !== input.receiver || entry.communication_address !== input.address
+    || entry.message_family !== wire.family || entry.environment !== wire.environment || entry.application_reference !== wire.applicationReference
+    || entry.communication_type?.toLowerCase() !== 'smtp' || entry.subaddress || !confirmed
+    || [meta?.blank_subaddress_requires_review, config?.blank_subaddress_requires_review, meta?.sourceTargetConflict,
+      meta?.representation_requires_mandate].some(value => value != null && value !== false && value !== 'false')) {
+    throw new Error('Nätägarens UTILTS-adress och tomma underadress måste vara verifierade i EL-registret.')
+  }
+  return { platform_actor_route_id: routeId, platform_market_actor_id: source.actorId, receiver_subaddress_status: 'not_required_confirmed' }
 }
 
 async function upsertEdielRouteProfileLocal(input: {
@@ -194,18 +228,39 @@ async function upsertEdielRouteProfileLocal(input: {
   }
 
   const businessCode = coalesceString(input.businessCode, existing?.business_code ?? null)
-  const business = input.environment === 'production' && requestedMessageFamily?.toUpperCase() === 'UTILTS'
-    && [businessCode, existing?.message_code].find(code => code?.trim())?.trim().toUpperCase() !== 'ERR'
+  const family = requestedMessageFamily?.toUpperCase()
+  const code = coalesceString(businessCode, existing?.message_code)?.toUpperCase()
+  const business = input.environment === 'production' && family === 'UTILTS' && code !== 'ERR'
   const existingBusiness = existing?.environment === 'production' && existing.message_family === 'UTILTS'
     && coalesceString(existing.business_code, existing.message_code)?.toUpperCase() !== 'ERR'
-  const route = business || existingBusiness
-    ? await assertCommunicationRouteBelongsToCompany(supabase, input.communicationRouteId, input.companyId) : null
-  const gridOwner = !!route && (route.grid_owner_id != null || route.market_party_role === 'grid_owner' || route.route_group === 'grid_owner')
+  const production = input.environment === 'production' || input.environmentType === 'production' || existing?.environment === 'production'
+  const route = production ? await assertCommunicationRouteBelongsToCompany(supabase, input.communicationRouteId, input.companyId) : null
+  const ownerChannel = !!route && (route.grid_owner_id != null || route.market_party_role === 'grid_owner' || route.route_group === 'grid_owner')
+  const gridOwner = ownerChannel && (business || existingBusiness)
+  const receiptFamily = family === 'EDIEL_ACK' || family === 'CONTRL' || family === 'APERAK' || family === 'UTILTS_ERR'
+    || (family === 'UTILTS' && code === 'ERR')
+  const receipt = production && (route?.route_scope === 'ediel_ack' || family === 'EDIEL_ACK' || existing?.message_family === 'EDIEL_ACK'
+    || (ownerChannel && receiptFamily))
   const encryptedUtilts = business && !gridOwner
   const current = existing as (typeof existing & { route_version: number; receiver_email?: string; production_mode: string; is_test_route?: boolean; transport_profile_id?: string }) | null
   if (current?.metadata?.quarantineReason && current.environment === 'production' && current.message_family === 'UTILTS') throw new Error('Öppna spärrade vägar genom den ordinarie kontrollen.')
+  if (receipt && family && !receiptFamily) throw new Error('En kvittensväg kan bara användas för kvittenser.')
+  const knownSecurityState = current?.security_policy_status === 'not_checked' || current?.security_policy_status === 'approved'
+    || (!gridOwner && receipt && current?.security_policy_status === 'test_unencrypted_allowed')
+  if ((gridOwner || receipt) && (input.allowUnencryptedProduction || input.certificateRequired || input.receiverCertificateId || input.certificateId
+    || [input.encryptionMode, input.signingMode, existing?.encryption_mode, existing?.signing_mode].some(value => value != null && value !== 'none')
+    || [input.transportSecurityMode, existing?.transport_security_mode].some(value => value != null && normalizeTransportSecurityMode(value) !== 'unencrypted')
+    || (current && (current.tls_required !== true || current.certificate_required !== false || current.certificate_id || current.receiver_certificate_id
+      || current.transport_profile_id || current.allow_unencrypted_production || !knownSecurityState)))) {
+    throw new Error('Vägen kräver TLS utan S/MIME. Kontrollera befintligt avtal och säkerhetsinställningar.')
+  }
+  const legalSender = coalesceString(actorDefaults?.legalActorEdielId)
   // Detta förbereder en profil. Godkännandet prövar nätägaren och adressen mot EL-registret.
   if (gridOwner && route) {
+    if (!legalSender || !/^\d{5}$/.test(legalSender) || [input.senderEdielId, existing?.sender_ediel_id, existing?.own_ediel_id]
+      .some(id => id != null && id !== legalSender)) {
+      throw new Error('Nätägarens UTILTS-profil kräver bolagets eget Ediel-id.')
+    }
     if (!business || !route.grid_owner_id || route.market_party_role !== 'grid_owner' || route.route_group !== 'grid_owner'
       || route.environment_type !== 'production' || route.route_type !== 'ediel_partner' || route.target_system !== 'production_ediel'
       || route.route_scope !== 'meter_values' || !route.is_active || !route.target_email || route.endpoint !== route.target_email
@@ -225,16 +280,9 @@ async function upsertEdielRouteProfileLocal(input: {
         || current.is_active !== true || (input.isEnabled && !current.is_enabled) || current.production_mode !== 'disabled' || current.subaddress_required))) {
       throw new Error('Pröva nätägarens UTILTS-väg på nytt innan den ändras.')
     }
-    if (input.allowUnencryptedProduction || input.certificateRequired || input.receiverCertificateId || input.certificateId
-      || [input.encryptionMode, input.signingMode, existing?.encryption_mode, existing?.signing_mode].some(value => value != null && value !== 'none')
-      || [input.transportSecurityMode, existing?.transport_security_mode].some(value => value != null && normalizeTransportSecurityMode(value) !== 'unencrypted')
-      || (current && (current.tls_required !== true || current.certificate_required !== false || current.certificate_id || current.receiver_certificate_id
-        || current.transport_profile_id || current.allow_unencrypted_production || !['not_checked', 'approved'].includes(current.security_policy_status ?? '')))) {
-      throw new Error('Nätägarens UTILTS-väg kräver TLS. Kontrollera befintligt avtal och säkerhetsinställningar.')
-    }
   }
   const application = coalesceString(input.applicationReference, existing?.application_reference)
-  if (gridOwner && application && !listedUtiltsReference(application)) throw new Error('Fel applikationsreferens för UTILTS.')
+  if (gridOwner && application && !gridOwnerE73Reference(application)) throw new Error('Fel applikationsreferens för UTILTS.')
   const senderSubAddress = gridOwner ? null : coalesceString(
     input.senderSubAddress,
     existing?.sender_sub_address ?? null,
@@ -251,13 +299,17 @@ async function upsertEdielRouteProfileLocal(input: {
   )
   const transportSecurityMode = encryptedUtilts && requestedSecurityMode === 'unencrypted' ? 'required_encrypted' : requestedSecurityMode
 
+  const receiverMetadata = gridOwner && route?.counterparty_ediel_id && route.target_email && !current ? await verifiedUtiltsReceiverMetadata({
+    config: route.auth_config, receiver: route.counterparty_ediel_id, address: route.target_email, application,
+  }) : null
   const payload = {
+    ...(receiverMetadata && { metadata: receiverMetadata }),
     company_id: input.companyId,
     communication_route_id: input.communicationRouteId,
     is_enabled: input.isEnabled,
     message_family: gridOwner ? 'UTILTS' : requestedMessageFamily,
     business_code: businessCode,
-    sender_ediel_id: coalesceString(
+    sender_ediel_id: gridOwner ? legalSender : coalesceString(
       input.senderEdielId,
       existing?.sender_ediel_id ?? null,
       actorDefaults?.senderEdielId
@@ -311,7 +363,7 @@ async function upsertEdielRouteProfileLocal(input: {
     imap_host: coalesceString(input.imapHost, existing?.imap_host ?? null),
     imap_port: input.imapPort ?? existing?.imap_port ?? null,
     mailbox: coalesceString(input.mailbox, existing?.mailbox ?? null, actorDefaults?.mailbox),
-    encryption_mode: gridOwner ? 'none' : encryptedUtilts ? 'smime' : input.encryptionMode ?? existing?.encryption_mode ?? null,
+    encryption_mode: gridOwner || receipt ? 'none' : encryptedUtilts ? 'smime' : input.encryptionMode ?? existing?.encryption_mode ?? null,
     transport_security_mode: transportSecurityMode,
     signing_mode: input.signingMode ?? existing?.signing_mode ?? 'none',
     certificate_id: input.receiverCertificateId ?? input.certificateId ?? existing?.receiver_certificate_id ?? existing?.certificate_id ?? null,
@@ -333,8 +385,9 @@ async function upsertEdielRouteProfileLocal(input: {
     allow_unencrypted_production_granted_by: input.allowUnencryptedProduction
       ? input.actorUserId
       : null,
+    ...((gridOwner || receipt) && { tls_required: true }),
     ...(gridOwner && route && {
-      tls_required: true,
+      own_ediel_id: legalSender,
       transport_type: 'smtp',
       receiver_email: route.target_email,
       smtp_to: route.target_email,
@@ -549,6 +602,15 @@ export async function createEdielBootstrapRouteAction(formData: FormData) {
     | 'billing_underlay'
     | null) ?? 'meter_values'
 
+  const gridOwnerId = stringValue(formData, 'grid_owner_id')
+  const family = stringValue(formData, 'messageFamily')?.toUpperCase()
+  const production = environment === 'production' || environmentType === 'production' || stringValue(formData, 'target_system') === 'production_ediel'
+  if (production && (family === 'EDIEL_ACK' || stringValue(formData, 'route_scope') === 'ediel_ack' || (gridOwnerId && (
+    (!family && routeScope === 'meter_values') || ['UTILTS', 'UTILTS_ERR', 'CONTRL', 'APERAK'].includes(family ?? '')
+  )))) {
+    throw new Error('Använd det ordinarie upplägget från aktörsregistret för nätägarens UTILTS- och kvittensvägar.')
+  }
+
   const saved = await saveCommunicationRoute({
     actorUserId: userId,
     companyId,
@@ -556,7 +618,7 @@ export async function createEdielBootstrapRouteAction(formData: FormData) {
     isActive: true,
     routeScope,
     routeType: 'ediel_partner',
-    gridOwnerId: stringValue(formData, 'grid_owner_id'),
+    gridOwnerId,
     targetSystem: stringValue(formData, 'target_system') ?? 'ediel',
     endpoint: stringValue(formData, 'endpoint'),
     targetEmail: stringValue(formData, 'target_email'),
@@ -659,7 +721,8 @@ export async function quickFixEdielRouteActivationAction(formData: FormData) {
   const channel = await assertCommunicationRouteBelongsToCompany(supabase, routeId, companyId)
   const existingProfile = await getEdielRouteProfileByCommunicationRouteId(routeId, { companyId })
   if (existingProfile?.metadata?.quarantineReason || (activateRoute && !channel.is_active && channel.environment_type === 'production'
-    && channel.route_scope === 'meter_values' && (channel.grid_owner_id || channel.market_party_role === 'grid_owner' || channel.route_group === 'grid_owner'))) {
+    && (channel.route_scope === 'ediel_ack' || (channel.route_scope === 'meter_values'
+      && (channel.grid_owner_id || channel.market_party_role === 'grid_owner' || channel.route_group === 'grid_owner'))))) {
     throw new Error('Öppna spärrade vägar genom den ordinarie kontrollen.')
   }
 

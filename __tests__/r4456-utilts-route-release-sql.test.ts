@@ -13,6 +13,12 @@ afterAll(() => db?.close())
 beforeEach(() => begin(db))
 afterEach(() => rollback(db))
 const one = async <T>(sql: string, params: unknown[] = []) => (await db.query<{ v: T }>(sql, params)).rows[0].v
+const mappings = async (company: string) => (await db.query<Record<string, unknown>>(
+  'select * from public.company_market_party_routes where company_id=$1 order by id', [company])).rows
+const addMapping = (company: string, id: number, code: string | null = null) => db.query(
+  `insert into public.company_market_party_routes(id,company_id,market_party_id,platform_actor_route_id,communication_route_id,
+      route_profile_id,environment,message_family,message_code,active) values($1,$2,$3,$4,$5,$6,'production','UTILTS',$7,true)`,
+  [uid(id),company,NETWORK_ACTOR,REGISTRY_ROUTE,ROUTE[company],PROFILE[company],code])
 const live = (company: string) => seed(db, `insert into ediel_production_state(company_id,state) values ('${company}','live') on conflict (company_id) do update set state='live'`)
 
 describe('the migration', () => {
@@ -131,7 +137,7 @@ describe('a route created from the registry', () => {
   async function materialize(company: string, family = 'UTILTS') {
     await seed(db, `insert into ediel_actor_settings(id,company_id,environment,is_active,actor_role,role,ediel_id,actor_ediel_id,actor_name,sender_subaddress) values ('${uid(740)}','${company}','production',true,'electricity_supplier','electricity_supplier','${EDIEL_ID[company]}','${EDIEL_ID[company]}','Bolag','GENERELL') on conflict do nothing;
       insert into grid_owners(id,owner_code,name,ediel_id,platform_market_actor_id,environment,is_active) values ('${uid(741)}','SYN','Syntetiskt nät','${NETWORK}','${NETWORK_ACTOR}','production',true) on conflict do nothing;
-      update communication_routes set grid_owner_id='${uid(741)}',auth_config='{"platform_actor_route_id":"${REGISTRY_ROUTE}"}' where grid_owner_id is null and id='${ROUTE[company]}'`)
+      update communication_routes set grid_owner_id='${uid(741)}',auth_config='{"platform_actor_route_id":"${REGISTRY_ROUTE}"}' where grid_owner_id is null and route_scope<>'ediel_ack' and id='${ROUTE[company]}'`)
     // The readiness view, with one row that waits to be created.
     const columns = await db.query<{ n: string; t: string }>(`select attname n,format_type(atttypid,atttypmod) t from pg_attribute where attrelid='${VIEW}'::regclass and attnum>0`)
     const values: Record<string, string> = { company_id: company, sender_settings_id: uid(740), platform_actor_route_id: REGISTRY_ROUTE, grid_owner_id: uid(741), grid_owner_name: 'Syntetiskt nät', grid_owner_ediel_id: NETWORK,
@@ -169,9 +175,50 @@ describe('a route created from the registry', () => {
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({ company_id: CLIENT_A, sender_ediel_id: EDIEL_ID[CLIENT_A], receiver_ediel_id: NETWORK,
       smtp_to: NETWORK_ADDRESS, receiver_email: NETWORK_ADDRESS, application_reference: null, sender_subaddress: null,
+      metadata: { receiver_subaddress_status: 'not_required_confirmed' },
       encryption_mode: 'none', signing_mode: 'none', tls_required: true, transport_security_mode: 'unencrypted',
       certificate_required: false, receiver_certificate_id: null, certificate_id: null, allow_unencrypted_production: false,
       production_mode: 'disabled', is_production_ready: false })
+  })
+  it('creates a separate E73 profile beside a registered receipt and keeps the receipt intact', async () => {
+    await registerVerifiedNetwork(db, CLIENT_A)
+    await seed(db, `update communication_routes set route_scope='ediel_ack',grid_owner_id=null,
+        market_party_role=null,route_group=null,auth_config='{"platform_actor_route_id":"${REGISTRY_ROUTE}","replyFamily":"UTILTS"}'
+        where id='${ROUTE[CLIENT_A]}';
+      update ediel_route_profiles set message_family='EDIEL_ACK',application_reference=null,is_enabled=true,
+        metadata='{"platform_actor_route_id":"${REGISTRY_ROUTE}","replyFamily":"UTILTS","materialized_from":"ediel_reply_routes"}'
+        where id='${PROFILE[CLIENT_A]}'`)
+    const receipt = () => one('select jsonb_build_array(to_jsonb(p),to_jsonb(r)) v from ediel_route_profiles p join communication_routes r on r.id=p.communication_route_id where p.id=$1', [PROFILE[CLIENT_A]])
+    const before = await receipt()
+    const rows = await materialize(CLIENT_A)
+    expect(await receipt()).toEqual(before)
+    expect(rows).toHaveLength(2)
+    const business = rows.find(row => row.message_family === 'UTILTS')
+    expect(business).toMatchObject({ tls_required: true, is_production_ready: false, production_mode: 'disabled', encryption_mode: 'none',
+      metadata: { receiver_subaddress_status: 'not_required_confirmed' } })
+    expect(await mappings(CLIENT_A)).toMatchObject([{ active: true, message_family: 'UTILTS', route_profile_id: business?.id,
+      communication_route_id: business?.communication_route_id, platform_actor_route_id: REGISTRY_ROUTE, market_party_id: NETWORK_ACTOR }])
+  })
+  it('repairs only a missing link of an active automatic profile awaiting approval', async () => {
+    await registerVerifiedNetwork(db, CLIENT_A)
+    await seed(db, `update communication_routes set auth_config=auth_config||'{"materialized_from":"gridex_materialize_company_operational_routes"}'
+        where id='${ROUTE[CLIENT_A]}';
+      update ediel_route_profiles set is_enabled=true,application_reference=null,
+        metadata=(metadata-'quarantineReason')||'{"platform_market_actor_id":"${NETWORK_ACTOR}","sender_settings_id":"${uid(740)}"}'
+        where id='${PROFILE[CLIENT_A]}'`)
+    const before = await profileRow(db, CLIENT_A)
+    expect(await materialize(CLIENT_A)).toEqual([before])
+    expect(await mappings(CLIENT_A)).toMatchObject([{ communication_route_id: ROUTE[CLIENT_A], route_profile_id: PROFILE[CLIENT_A],
+      market_party_id: NETWORK_ACTOR, platform_actor_route_id: REGISTRY_ROUTE, environment: 'production', message_family: 'UTILTS', active: true }])
+  })
+  it.each(["application_reference='23-DGI-E66-S'", "metadata=metadata-'subaddress_status'",
+    `metadata=metadata||'{"blank_subaddress_requires_review":true}'`])('requires explicit proof for the address and reference %s', async change => {
+    await registerVerifiedNetwork(db, CLIENT_A)
+    await seed(db, `delete from ediel_route_profiles where company_id='${CLIENT_A}'; delete from communication_routes where company_id='${CLIENT_A}';
+      update platform_actor_routes set ${change} where id='${REGISTRY_ROUTE}'`)
+    await registerSource(db, true)
+    expect(await materialize(CLIENT_A)).toEqual([])
+    expect(await mappings(CLIENT_A)).toEqual([])
   })
   it('refuses to create a new profile when the source has no grid-owner role', async () => {
     await seed(db, `delete from ediel_route_profiles where company_id='${CLIENT_A}'; delete from communication_routes where company_id='${CLIENT_A}'`)
@@ -202,8 +249,51 @@ describe('release of verified EL routes without a bilateral agreement', () => {
       certificate_required: false, receiver_certificate_id: null, certificate_id: null, allow_unencrypted_production: false,
       production_mode: 'disabled', is_production_ready: false, metadata: { releasedQuarantineReason: QUARANTINE } })
     expect(await profileRow(db, CLIENT_B)).toEqual(other)
+    expect(await mappings(company)).toMatchObject([{ communication_route_id: ROUTE[company], route_profile_id: PROFILE[company],
+      market_party_id: NETWORK_ACTOR, platform_actor_route_id: REGISTRY_ROUTE, environment: 'production', message_family: 'UTILTS', active: true }])
     expect(await one('select count(*)::int v from ediel_messages')).toBe(0)
     expect(await one('select count(*)::int v from ediel_outbox')).toBe(0)
+  })
+  it('keeps one exact existing link and needs no metadata on that row', async () => {
+    await registerVerifiedNetwork(db, CLIENT_A)
+    await addMapping(CLIENT_A, 850, 'E73')
+    const before = await mappings(CLIENT_A)
+    expect(await tryRoute(CLIENT_A)).toEqual({ status: 'opened', blockers: [] })
+    expect(await mappings(CLIENT_A)).toEqual(before)
+  })
+  it('refuses to infer a missing link on a manual route', async () => {
+    await registerVerifiedNetwork(db, CLIENT_A)
+    await seed(db, `update ediel_route_profiles set metadata=metadata-'materialized_from' where id='${PROFILE[CLIENT_A]}'`)
+    expect((await tryRoute(CLIENT_A)).status).toBe('held')
+    expect(await mappings(CLIENT_A)).toEqual([])
+  })
+  it('keeps both rows intact and holds the route if generic and E73 mappings coexist', async () => {
+    await registerVerifiedNetwork(db, CLIENT_A)
+    await addMapping(CLIENT_A, 850)
+    await addMapping(CLIENT_A, 851, 'E73')
+    const before = await mappings(CLIENT_A)
+    expect((await tryRoute(CLIENT_A)).status).toBe('held')
+    expect(await mappings(CLIENT_A)).toEqual(before)
+    expect((await profileRow(db, CLIENT_A)).is_enabled).toBe(false)
+  })
+  it.each(['active=false', "message_code='ERR'", "environment='test'", "message_family='PRODAT'",
+    `communication_route_id='${ROUTE[CLIENT_B]}'`, `route_profile_id='${PROFILE[CLIENT_B]}'`,
+    `platform_actor_route_id='${uid(852)}'`, `market_party_id='${uid(853)}'`])('never rewires a conflicting mapping with %s', async change => {
+    await registerVerifiedNetwork(db, CLIENT_A)
+    await addMapping(CLIENT_A, 850)
+    await seed(db, `update company_market_party_routes set ${change} where id='${uid(850)}'`)
+    const before = await mappings(CLIENT_A)
+    expect((await tryRoute(CLIENT_A)).status).toBe('held')
+    expect(await mappings(CLIENT_A)).toEqual(before)
+    expect((await profileRow(db, CLIENT_A)).is_enabled).toBe(false)
+  })
+  it('never counts or changes another company’s link for the same recipient', async () => {
+    await registerVerifiedNetwork(db, CLIENT_A)
+    await addMapping(CLIENT_B, 850)
+    const other = await mappings(CLIENT_B)
+    expect((await tryRoute(CLIENT_A)).status).toBe('opened')
+    expect(await mappings(CLIENT_B)).toEqual(other)
+    expect(await mappings(CLIENT_A)).toMatchObject([{ active: true, route_profile_id: PROFILE[CLIENT_A] }])
   })
   it('keeps the exact registered application when supplied', async () => {
     await registerVerifiedNetwork(db, CLIENT_A)
@@ -214,7 +304,7 @@ describe('release of verified EL routes without a bilateral agreement', () => {
   })
   it.each(['tls_required=false', "signing_mode='smime'", "encryption_mode='smime'", 'certificate_required=true',
     "transport_security_mode='needs_verification'", "receiver_email='annan@motpart.example'", 'default_test_flag=1',
-    "receiver_sub_address='EL'", "business_code='ERR'", "sender_ediel_id='99999'"])('holds a conflicting profile with %s', async change => {
+    "receiver_sub_address='EL'", "business_code='ERR'", "application_reference='23-DGI-E66-S'", "sender_ediel_id='99999'"])('holds a conflicting profile with %s', async change => {
     await registerVerifiedNetwork(db, GRIDEX)
     await seed(db, `update ediel_route_profiles set ${change} where id='${PROFILE[GRIDEX]}'`)
     const before = await profileRow(db, GRIDEX)

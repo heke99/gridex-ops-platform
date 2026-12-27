@@ -17,9 +17,13 @@ CREATE FUNCTION gridex_ediel_readiness.legacy_grid_owner_utilts_source_v1(
     AND x.party_id=p_receiving_id AND x.interchange_party_id=x.party_id AND x.party_id ~ '^[0-9]{5}$'
     AND x.party_id NOT IN ('91100','91109') AND lower(x.communication_type)='smtp' AND x.communication_address=p_address
     AND p_address ~ '^[^[:space:]@<>;,]+@[^[:space:]@<>;,]+\.[^[:space:]@<>;,]+$'
+    AND coalesce(nullif(x.metadata->>'message_code',''),'E73')='E73'
+    AND x.metadata->>'subaddress_status'='not_required_confirmed'
+    AND coalesce(x.metadata->>'blank_subaddress_requires_review','false')='false'
     AND nullif(x.subaddress,'') IS NULL AND (x.valid_from IS NULL OR x.valid_from<=current_date)
     AND (x.valid_to IS NULL OR x.valid_to>=current_date)
-    AND (x.application_reference IS NULL OR gridex_registry_import.utilts_request_application_v1(x.application_reference))
+    AND (x.application_reference IS NULL OR (gridex_registry_import.utilts_request_application_v1(x.application_reference)
+      AND (split_part(x.application_reference,'-',2)='DDQ' OR x.application_reference='23-DGI-E66-T')))
     AND p_source->>'status'='source_qualified' AND p_source->>'market'='EL' AND p_source->'roles' ? 'grid_owner'
     AND p_source->>'legalEdielId'=x.party_id AND p_source->>'routeId'=x.id::text AND p_source->>'actorId'=x.actor_id::text
     AND p_source->'wire'=gridex_registry_import.route_tuple_v1(x)
@@ -34,6 +38,37 @@ CREATE FUNCTION gridex_ediel_readiness.legacy_grid_owner_utilts_source_v1(
      ORDER BY g.company_id NULLS LAST,g.id LIMIT 1))
 $$;
 REVOKE ALL ON FUNCTION gridex_ediel_readiness.legacy_grid_owner_utilts_source_v1(uuid,uuid,uuid,text,text,jsonb)
+ FROM PUBLIC,anon,authenticated,service_role;
+
+-- Också avstängda affärsvägar räknas vid konflikt. En separat
+-- EDIEL_ACK på samma registeradress är en annan väg.
+CREATE FUNCTION gridex_ediel_readiness.legacy_utilts_pair_v1(
+ p_company uuid, p_owner uuid, p_registry uuid, p_actor uuid, p_receiver text,
+ p_channel uuid, p_profile uuid, p_linked boolean
+) RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $$
+ SELECT NOT EXISTS(
+   SELECT FROM public.communication_routes cr WHERE cr.company_id=p_company AND cr.id IS DISTINCT FROM p_channel
+    AND cr.route_scope IS DISTINCT FROM 'ediel_ack'
+    AND (cr.auth_config->>'platform_actor_route_id'=p_registry::text
+      OR (cr.environment_type='production' AND (cr.grid_owner_id=p_owner OR cr.counterparty_ediel_id=p_receiver)
+        AND (cr.route_scope='meter_values' OR cr.supported_payload_version='UTILTS' OR cr.supported_message_families ? 'UTILTS')))
+ ) AND NOT EXISTS(
+   SELECT FROM public.ediel_route_profiles ep WHERE ep.company_id=p_company AND ep.id IS DISTINCT FROM p_profile
+    AND (ep.communication_route_id=p_channel OR (ep.environment='production' AND ep.message_family IS DISTINCT FROM 'EDIEL_ACK'
+      AND (ep.metadata->>'platform_actor_route_id'=p_registry::text OR (ep.message_family='UTILTS' AND ep.receiver_ediel_id=p_receiver))))
+ ) AND (
+   SELECT CASE WHEN p_linked THEN count(*)=1 AND bool_and((
+     m.active AND m.communication_route_id=p_channel AND m.route_profile_id=p_profile AND m.platform_actor_route_id=p_registry
+     AND m.market_party_id=p_actor AND m.environment='production' AND m.message_family='UTILTS'
+     AND (m.message_code IS NULL OR m.message_code='E73')) IS TRUE)
+    ELSE count(*)=0 END
+   FROM public.company_market_party_routes m WHERE m.company_id=p_company
+    AND (m.communication_route_id=p_channel OR m.route_profile_id=p_profile OR (m.message_family IS DISTINCT FROM 'EDIEL_ACK' AND (
+      coalesce(m.platform_actor_route_id::text,m.metadata->>'platform_actor_route_id')=p_registry::text
+      OR (m.market_party_id=p_actor AND m.message_family='UTILTS' AND coalesce(m.environment,m.metadata->>'environment')='production'))))
+ )
+$$;
+REVOKE ALL ON FUNCTION gridex_ediel_readiness.legacy_utilts_pair_v1(uuid,uuid,uuid,uuid,text,uuid,uuid,boolean)
  FROM PUBLIC,anon,authenticated,service_role;
 
 DO $migration$
@@ -54,6 +89,11 @@ BEGIN
  IF source->'roles' ? 'grid_owner' THEN
   LOCK TABLE public.grid_owners,public.actor_registry_conflicts,public.grid_owner_verification_reviews,
    public.platform_actor_import_issues IN SHARE MODE;
+  PERFORM 1 FROM public.ediel_production_state st WHERE st.company_id=p_company_id FOR UPDATE;
+  IF NOT FOUND THEN PERFORM 1 FROM public.companies co WHERE co.id=p_company_id FOR NO KEY UPDATE; END IF;
+  PERFORM 1 FROM public.company_market_party_routes mr WHERE mr.company_id=p_company_id
+   AND (mr.route_profile_id=p_route_profile_id OR mr.platform_actor_route_id=registry_id
+     OR (mr.market_party_id::text=source->>'actorId' AND mr.message_family='UTILTS')) ORDER BY mr.id FOR SHARE;
  END IF;$new$),
    ($old$ IF NOT EXISTS(SELECT FROM public.ediel_certificates c WHERE c.id=p_certificate_id AND (c.company_id=p_company_id OR (c.company_id IS NULL AND c.scope='platform_shared'))$old$,
     $new$ network:=r.grid_owner_id IS NOT NULL OR coalesce(r.market_party_role='grid_owner',false)
@@ -64,11 +104,6 @@ BEGIN
     OR r.auth_config->>'platform_actor_route_id' IS DISTINCT FROM registry_text
     OR coalesce(r.auth_config->>'platform_market_actor_id',source->>'actorId') IS DISTINCT FROM source->>'actorId'
     OR coalesce(p.metadata->>'platform_market_actor_id',source->>'actorId') IS DISTINCT FROM source->>'actorId'
-    OR EXISTS(SELECT FROM public.company_market_party_routes m WHERE m.company_id=p_company_id
-      AND (m.route_profile_id=p.id OR m.communication_route_id=r.id OR m.platform_actor_route_id=registry_id)
-      AND (m.active IS NOT TRUE OR m.route_profile_id IS DISTINCT FROM p.id OR m.communication_route_id IS DISTINCT FROM r.id
-        OR m.platform_actor_route_id IS DISTINCT FROM registry_id OR m.market_party_id::text IS DISTINCT FROM source->>'actorId'
-        OR m.environment IS DISTINCT FROM 'production' OR m.message_family IS DISTINCT FROM 'UTILTS'))
    THEN blockers:=blockers||'registry_route_not_verified'::text; END IF;
   -- Kontrollera precis det par som ska godkännas. Inga intyg eller certifikatsvillkor skrivs över.
   intended:=p;
@@ -76,7 +111,8 @@ BEGIN
   intended.transport_security_mode:='unencrypted';
   intended.security_policy_status:='approved';
   intended.application_reference:=nullif(wire->>'applicationReference','');
-  IF gridex_registry_import.utilts_request_application_v1(p.application_reference) THEN
+  IF gridex_registry_import.utilts_request_application_v1(p.application_reference)
+     AND (split_part(p.application_reference,'-',2)='DDQ' OR p.application_reference='23-DGI-E66-T') THEN
    IF intended.application_reference IS NOT NULL AND intended.application_reference<>p.application_reference
     THEN blockers:=blockers||'registry_application_reference_wrong'::text; END IF;
    intended.application_reference:=p.application_reference;
@@ -91,6 +127,26 @@ BEGIN
     OR p.production_mode IS DISTINCT FROM 'disabled' OR p.is_production_ready IS NOT FALSE
     OR gridex_ediel_readiness.grid_owner_utilts_tls_v1(intended,r) IS NOT TRUE
    THEN blockers:=blockers||'transport_security_unverified'::text; END IF;
+  -- En tidigare automatisk profil kan sakna själva kopplingsraden.
+  -- Skapa bara den saknade raden efter alla ordinarie kontroller.
+  IF cardinality(blockers)=0 THEN
+   IF p.metadata->>'materialized_from' IN ('gridex_materialize_company_operational_routes','platform_actor_routes')
+     AND coalesce(r.auth_config->>'materialized_from',p.metadata->>'materialized_from') IN ('gridex_materialize_company_operational_routes','platform_actor_routes')
+     AND gridex_ediel_readiness.legacy_utilts_pair_v1(p_company_id,r.grid_owner_id,registry_id,(source->>'actorId')::uuid,
+       p.receiver_ediel_id,r.id,p.id,false) THEN
+    INSERT INTO public.company_market_party_routes(company_id,market_party_id,platform_actor_route_id,communication_route_id,
+      route_profile_id,environment,message_family,message_code,active,metadata,created_by)
+     VALUES(p_company_id,(source->>'actorId')::uuid,registry_id,r.id,p.id,'production','UTILTS',intended.message_code,true,
+      jsonb_build_object('materialized_from',p.metadata->>'materialized_from','platform_actor_route_id',registry_id,
+        'sender_settings_id',p.metadata->>'sender_settings_id','target_email',r.target_email,
+        'communication_route_id',r.id,'ediel_route_profile_id',p.id),p_actor_user_id);
+    IF gridex_ediel_readiness.legacy_utilts_pair_v1(p_company_id,r.grid_owner_id,registry_id,(source->>'actorId')::uuid,
+       p.receiver_ediel_id,r.id,p.id,true) IS NOT TRUE THEN
+     RAISE EXCEPTION 'UTILTS-vägen ändrades under kontrollen' USING ERRCODE='40001';
+    END IF;
+   ELSIF gridex_ediel_readiness.legacy_utilts_pair_v1(p_company_id,r.grid_owner_id,registry_id,(source->>'actorId')::uuid,
+      p.receiver_ediel_id,r.id,p.id,true) IS NOT TRUE THEN blockers:=blockers||'registry_route_not_verified'::text; END IF;
+  END IF;
  ELSIF NOT EXISTS(SELECT FROM public.ediel_certificates c WHERE c.id=p_certificate_id AND (c.company_id=p_company_id OR (c.company_id IS NULL AND c.scope='platform_shared'))$new$),
    ($old$  application_reference=NULL,message_code=CASE WHEN btrim(message_code) IN ('E66','S02') THEN NULL ELSE message_code END,
   business_code=CASE WHEN btrim(business_code) IN ('E66','S02') THEN NULL ELSE business_code END,encryption_mode='smime',certificate_required=true,allow_unencrypted_production=false,
@@ -125,6 +181,8 @@ BEGIN
    ($old$  v_registry_utilts boolean := false;$old$,
     $new$  v_registry_utilts boolean := false;
   v_utilts_source jsonb;
+  v_utilts_profile public.ediel_route_profiles%rowtype;
+  v_utilts_channel public.communication_routes%rowtype;
   v_verified_utilts boolean;$new$),
    ($old$    if p_dry_run then$old$,
     $new$    if v_registry_utilts then
@@ -133,28 +191,55 @@ BEGIN
         lock table public.grid_owners,public.actor_registry_conflicts,public.grid_owner_verification_reviews,
           public.platform_actor_import_issues in share mode;
         perform 1 from public.ediel_production_state st where st.company_id=r.company_id for update;
+        if not found then perform 1 from public.companies co where co.id=r.company_id for no key update; end if;
+        perform 1 from public.company_market_party_routes mr where mr.company_id=r.company_id and (
+          mr.platform_actor_route_id=r.platform_actor_route_id or (mr.market_party_id=v_platform.actor_id and mr.message_family='UTILTS'))
+          order by mr.id for share;
       end if;
       v_verified_utilts := v_sender_ediel_id ~ '^[0-9]{5}$' and v_sender_ediel_id <> v_receiver_ediel_id
         and v_receiver_ediel_id=r.grid_owner_ediel_id and coalesce(v_message_code,'E73')='E73'
-        and v_utilts_source->>'actorId'=v_platform.actor_id::text
+        and v_receiver_subaddress is null and v_platform.party_id=v_receiver_ediel_id
+        and v_platform.interchange_party_id=v_receiver_ediel_id and v_utilts_source->>'actorId'=v_platform.actor_id::text
         and v_application_reference is not distinct from nullif(v_utilts_source#>>'{wire,applicationReference}','')
         and gridex_ediel_readiness.legacy_grid_owner_utilts_source_v1(
           r.company_id,r.grid_owner_id,r.platform_actor_route_id,v_receiver_ediel_id,v_platform.communication_address,v_utilts_source);
-      -- En äldre väg omprövas för sig, aldrig genom att skriva över den eller skapa en ny bredvid.
-      if v_verified_utilts is not true or exists (
-        select from public.communication_routes cr where cr.company_id=r.company_id
-        and (cr.auth_config->>'platform_actor_route_id'=r.platform_actor_route_id::text
-          or (cr.environment_type='production' and cr.route_scope='meter_values'
-            and (cr.grid_owner_id=r.grid_owner_id or cr.counterparty_ediel_id=v_receiver_ediel_id)))
-      ) or exists (
-        select from public.ediel_route_profiles ep where ep.company_id=r.company_id and ep.environment='production'
-        and (ep.metadata->>'platform_actor_route_id'=r.platform_actor_route_id::text
-          or (ep.message_family='UTILTS' and ep.receiver_ediel_id=v_receiver_ediel_id))
-      ) or exists (
-        select from public.company_market_party_routes mp where mp.company_id=r.company_id
-        and (mp.platform_actor_route_id=r.platform_actor_route_id or mp.metadata->>'platform_actor_route_id'=r.platform_actor_route_id::text
-          or (mp.market_party_id=v_platform.actor_id and mp.message_family='UTILTS' and coalesce(mp.environment,mp.metadata->>'environment')='production'))
-      ) then
+      -- På en äldre automatisk profil får bara en saknad kopplingsrad kompletteras.
+      -- En stängd, ofullständig eller manuellt ändrad profil kräver separat prövning.
+      select ep.* into v_utilts_profile from public.ediel_route_profiles ep
+      join public.communication_routes cr on cr.id=ep.communication_route_id and cr.company_id=ep.company_id
+      where v_verified_utilts and ep.company_id=r.company_id and ep.environment='production' and ep.message_family='UTILTS'
+        and ep.metadata->>'platform_actor_route_id'=r.platform_actor_route_id::text
+        and ep.metadata->>'materialized_from' in ('gridex_materialize_company_operational_routes','platform_actor_routes')
+        and ep.metadata->>'sender_settings_id'=r.sender_settings_id::text and (ep.actor_setting_id is null or ep.actor_setting_id=r.sender_settings_id)
+        and ep.metadata->>'platform_market_actor_id'=v_platform.actor_id::text
+        and not ep.metadata ? 'quarantineReason' and not ep.metadata ? 'preparedForApproval'
+        and ep.is_active and ep.is_enabled and ep.production_mode='disabled' and not ep.is_production_ready
+        and ep.security_policy_status in ('not_checked','approved') and ep.transport_profile_id is null
+        and ep.sender_ediel_id=v_sender_ediel_id and ep.own_ediel_id=v_sender_ediel_id
+        and ep.receiver_ediel_id=v_receiver_ediel_id and ep.counterparty_ediel_id=v_receiver_ediel_id
+        and coalesce(ep.receiver_email,v_platform.communication_address)=v_platform.communication_address
+        and coalesce(ep.smtp_to,v_platform.communication_address)=v_platform.communication_address
+        and coalesce(ep.transport_security_mode,'unencrypted')='unencrypted'
+        and ep.application_reference is not distinct from v_application_reference
+        and (ep.valid_from is null or ep.valid_from<=now()) and (ep.valid_to is null or ep.valid_to>now())
+        and cr.grid_owner_id=r.grid_owner_id and cr.route_group='grid_owner' and cr.target_email=v_platform.communication_address
+        and cr.endpoint=cr.target_email and cr.auth_config->>'platform_actor_route_id'=r.platform_actor_route_id::text
+        and cr.auth_config->>'platform_market_actor_id'=v_platform.actor_id::text
+        and cr.auth_config->>'materialized_from' in ('gridex_materialize_company_operational_routes','platform_actor_routes')
+      order by ep.id limit 1 for update of ep,cr;
+      if v_utilts_profile.id is not null then
+        select cr.* into v_utilts_channel from public.communication_routes cr
+         where cr.id=v_utilts_profile.communication_route_id and cr.company_id=r.company_id;
+        -- Bedöm paret med samma regler som vid godkännande. Profilen sparas inte här.
+        v_utilts_profile.security_policy_status:='approved';
+        v_utilts_profile.receiver_email:=v_platform.communication_address;
+        v_utilts_profile.smtp_to:=v_platform.communication_address;
+        v_utilts_profile.transport_security_mode:='unencrypted';
+        v_verified_utilts:=gridex_ediel_readiness.grid_owner_utilts_tls_v1(v_utilts_profile,v_utilts_channel);
+      end if;
+      if v_verified_utilts is not true or gridex_ediel_readiness.legacy_utilts_pair_v1(
+        r.company_id,r.grid_owner_id,r.platform_actor_route_id,v_platform.actor_id,v_receiver_ediel_id,
+        v_utilts_profile.communication_route_id,v_utilts_profile.id,false) is not true then
         result_status := 'skipped';
         reason_code := case when v_verified_utilts then 'route_settings_wrong' else 'platform_route_missing_or_not_verified' end;
         company_id := r.company_id; grid_owner_id := r.grid_owner_id; grid_owner_name := r.grid_owner_name;
@@ -170,6 +255,32 @@ BEGIN
     end if;
 
     if p_dry_run then$new$),
+   ($old$    -- ---- communication_routes ----$old$,
+    $new$    if v_registry_utilts and v_utilts_profile.id is not null then
+      v_comm_route_id := v_utilts_profile.communication_route_id;
+      v_route_profile_id := v_utilts_profile.id;
+    else
+    -- ---- communication_routes ----$new$),
+   ($old$    -- ---- company_market_party_routes ----$old$,
+    $new$    end if;
+    -- ---- company_market_party_routes ----$new$),
+   ($old$          'materialized_from', 'gridex_materialize_company_operational_routes'
+        ),
+        v_now,
+        v_now
+      ) returning id into v_route_profile_id;$old$,
+    $new$          'materialized_from', 'gridex_materialize_company_operational_routes'
+        ) || case when v_registry_utilts then jsonb_build_object('receiver_subaddress_status','not_required_confirmed') else '{}'::jsonb end,
+        v_now,
+        v_now
+      ) returning id into v_route_profile_id;$new$),
+   ($old$    -- ---- Postcheck ----$old$,
+    $new$    if v_registry_utilts and gridex_ediel_readiness.legacy_utilts_pair_v1(
+      r.company_id,r.grid_owner_id,r.platform_actor_route_id,v_platform.actor_id,v_receiver_ediel_id,
+      v_comm_route_id,v_route_profile_id,true) is not true then
+      raise exception 'UTILTS-vägen ändrades under kontrollen' using errcode='40001';
+    end if;
+    -- ---- Postcheck ----$new$),
    ($old$      ) returning id into v_comm_route_id;
     else
       update public.communication_routes$old$,
