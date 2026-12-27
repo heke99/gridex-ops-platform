@@ -253,11 +253,9 @@ describe.sequential('invoice chain on the owned native stack', () => {
     // Same 532/512 version time as the original, different content. Deployed contract: 20261202230000 restored the
     // pre-T3-017 persist_series_v2 after 20261202060700 (scripts/ediel-utilts-series-current-readers-native.test.ts,
     // R1/SC046 in scripts/ediel-utilts-err-gateway-native.test.ts). The equal-time version is stored as the series
-    // head and the canonical consumer refuses it, because the stored business row collides (the re-send differs in
-    // more than the quantity: the fixture creates a new grid_owner_data_requests row per re-send, so source_request_id
-    // differs, and 20261124152320 raises existing_metering_conflict for any non-exempt payload difference before the
-    // not_newer check). Only a strictly NEWER revision corrects (see the 12 -> 18 kWh case below).
-    expect(corrected).toEqual({ error: 'utilts_consumption_existing_metering_conflict', returned: null })
+    // head and the canonical consumer refuses it, because its registration time is not later than the stored one
+    // (U 3.6.6 and 3.6.14: changed values always carry a later registration time). Only a strictly NEWER revision corrects (see the 12 -> 18 kWh case below).
+    expect(corrected).toEqual({ error: 'utilts_consumption_correction_not_newer', returned: null })
     expect(sql<number>(`SELECT to_jsonb(count(*)) FROM gridex_billing_source.correction_journal WHERE company_id=${literal(f.companyId)}`)).toBe(0)
     // Not lost: the re-sent source is retained as the later series version of the same period; no value moved.
     expect(sql<unknown>(`SELECT jsonb_agg(jsonb_build_array(version_no,is_current) ORDER BY created_at) FROM public.meter_reading_series WHERE company_id=${literal(f.companyId)} AND period_start='2026-10-27T23:00:00Z'`)).toEqual([[1, false], [2, true]])

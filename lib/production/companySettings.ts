@@ -20,6 +20,7 @@ export const SHUTDOWN_COUNTS = [
   ['pendingZ03LK', 'Pågående inflyttar (Z03LK)'],
   ['pendingZ09D', 'Pågående anmälningar om start eller slut för avtal om elproduktion (Z09D)'],
   ['unpaidCompensation', 'Perioder med ersättning som inte är utbetald'],
+  ['customersWithBalance', 'Kunder med sparat belopp eller skuld från produktion'],
   ['openObjections', 'Öppna invändningar'],
 ] as const
 
@@ -59,6 +60,23 @@ export async function readCompensationSettings(companyId: string, actorUserId: s
   return (data as unknown as CompensationSettings | null) ?? { exemptionWarningDistanceSek: null, feeVatPercent: null, feeVatConfirmedBy: null, feeVatConfirmedOn: null }
 }
 
+export type SettlementSettings = {
+  validFrom: string | null; mode: 'deduct' | 'pay_out'; surplus: 'next_invoice' | 'pay_out'
+  minimumPayoutOre: string | null; payoutDay: number | null; accountVerification: string | null; invoiceHeading: string | null
+}
+export type SettlementVersion = SettlementSettings & { id: string; validFrom: string; savedBy: string | null; savedAt: string }
+export async function readSettlementHistory(companyId: string, actorUserId: string): Promise<SettlementVersion[]> {
+  const { data, error } = await supabaseService.rpc('ediel_production_settlement_history_v1' as never, { p_company_id: companyId, p_actor_user_id: actorUserId } as never)
+  if (error || !Array.isArray(data)) throw error ?? new Error('production_settings_unavailable')
+  return data as unknown as SettlementVersion[]
+}
+/** Det som gäller i dag. Ett bolag som inte har valt något drar av på fakturan och sparar överskottet. */
+export async function readSettlementSettings(companyId: string, actorUserId: string): Promise<SettlementSettings> {
+  const { data, error } = await supabaseService.rpc('ediel_read_production_settlement_settings_v1' as never, { p_company_id: companyId, p_actor_user_id: actorUserId } as never)
+  if (error || !data) throw error ?? new Error('production_settings_unavailable')
+  return data as unknown as SettlementSettings
+}
+
 export function missingFlowText(flows: readonly string[]): string {
   return flows.map(flow => FLOWS[flow] ?? flow).join(', ')
 }
@@ -74,6 +92,9 @@ export function productionSettingsErrorText(error: unknown): string {
     case 'production_notice_too_short': return 'Välj ett senare startdatum. Det krävs två veckor från beskedet, eller två månader om konsumenter berörs.'
     case 'production_settings_forbidden': return 'Du saknar behörighet att ändra bolagets produktionsavtal.'
     case 'production_settings_invalid': return 'Uppgifterna är ofullständiga eller felaktiga. Kontrollera datum, skäl och text.'
+    case 'production_mandate_platform_only': return 'Ombudets uppdrag kan bara ändras av Gridex. Kontakta Gridex om det ska ändras.'
+    case 'production_settlement_date_passed': return 'Välj dagens datum eller en senare dag. Val kan inte ändras bakåt i tiden.'
+    case 'production_settlement_payout_incomplete': return 'När pengar ska betalas ut behövs minsta belopp, utbetalningsdag (1–28) och hur ni kontrollerar kundens konto.'
     case 'production_origin_guarantees_terms_missing': return 'Ange villkor för ursprungsgarantier när de ingår.'
     case 'production_price_model_incomplete': return `Prismodellen är inte sparad. Fyll i: ${Array.isArray(detail) ? detail.join(', ') : 'alla fält'}.`
     case 'compensation_fee_vat_confirmation_required': return 'Du ändrade momsen på bolagets avgift. Fyll i vem som bekräftat den nya procentsatsen och datum.'

@@ -4,6 +4,7 @@ import { stockholmDateTimeInputToUtc } from '@/lib/time/stockholm'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
+import { retryProductionApprovalAfterSave } from '@/lib/ediel/productionApprovalRetry'
 import { supabaseService } from '@/lib/supabase/service'
 import { logAdminActionAndUsage } from '@/lib/audit/actionLogger'
 import { PLATFORM_EVIDENCE, registerPlatformEvidence, type PlatformEvidenceType } from '@/lib/ediel/certificationEvidence'
@@ -108,6 +109,7 @@ export async function savePlatformEvidenceAction(formData: FormData) {
     metadata: { evidence_type: evidenceType, external_reference: externalReference, evidence_document_reference: documentReference, tested_at: testedAt, valid_until: validUntil, reason },
   })
 
+  if (decision === 'approved') retryProductionApprovalAfterSave(null)
   revalidatePath('/admin/platform/go-live', 'layout')
   finish(companyId, 'prepared', decision === 'approved' ? `${evidenceType} är godkänt för hela plattformen.` : `${evidenceType} är återkallat för hela plattformen.`)
 }

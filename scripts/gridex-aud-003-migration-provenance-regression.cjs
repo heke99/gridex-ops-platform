@@ -160,8 +160,11 @@ const ledgerMarkerCopy = replay.indexOf('cp "$LEDGER_MARKERS"/*.sql "$MIGRATIONS
 // The bounded local-storage owner hook runs this exact CLI argv in Python.
 // Require one executable assignment, so comments or duplicated starts cannot
 // stand in for the actual start boundary of the CLI-owned marker ledger.
-const guardedCliStarts = [...replay.matchAll(/^ {8}start_result = subprocess\.run\(\['supabase','start','-x',\n {12}'studio,imgproxy,mailpit,edge-runtime,logflare,vector'\],check=False\)$/gm)];
-if (ledgerMarkerCopy < 0 || guardedCliStarts.length !== 1 ||
+// The bounded retry reuses the same assignment, before any replay SQL.
+const guardedCliStarts = [...replay.matchAll(/^ {16}child = subprocess\.Popen\(\['supabase','start','-x',\n {20}'studio,imgproxy,mailpit,edge-runtime,logflare,vector'\],stdout=stream,stderr=subprocess\.STDOUT\)$/gm)];
+const cliStartMentions = replay.split("'supabase','start'").length - 1;
+if (ledgerMarkerCopy < 0 || guardedCliStarts.length !== 1 || cliStartMentions !== 1 ||
+    !replay.includes('\nRETRY_WAITS = (5, 15)\n') ||
     ledgerMarkerCopy > guardedCliStarts[0].index) {
   fail('clean replay no longer initializes its CLI-owned official ledger before governance checks');
 }

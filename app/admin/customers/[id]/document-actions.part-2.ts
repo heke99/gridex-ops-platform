@@ -15,7 +15,7 @@ import { ensureInitialSwitchEdielAutomation } from '@/lib/operations/edielAutoma
 import { ensureAuthorizationScopeFromPowerOfAttorney, getSignedPowerOfAttorneyCoverage, powerOfAttorneyCoverageFromScopes, requeueCustomerApplicationContinuationAfterVerifiedPowerOfAttorney, resolveCustomerBlockersAfterSignedPowerOfAttorney } from '@/lib/operations/powerOfAttorneyWorkflow'
 import type { CustomerAuthorizationDocumentRow } from '@/lib/operations/types'
 import { assertPoaStatusChangeAllowed, requirePoaVerificationDecision, reviewPoaVerification } from '@/lib/customers/poaVerificationReview'
-import { derivePowerOfAttorneyLifecycleStatus } from '@/lib/customers/poaReadiness'
+import { derivePowerOfAttorneyLifecycleStatus, poaSignedAt } from '@/lib/customers/poaReadiness'
 
 import type { CustomerDocumentActionContext, UploadCustomerAuthorizationDocumentActionState } from './document-actions.part-1'
 import { buildCustomerDocumentPath, buildFileChecksum, ensureSwitchRequestAndOutboundFromDocument, formValue, formatMessageLines, handleArchivedDocumentLinkedRecords, isIsoDateBefore, normalizeDateOrNull, normalizeSwitchRequestType, queueGridOwnerRequestsFromDocument, requireCustomerDocumentActionContext, resolveUploadAutomationDecision, toBoolean } from './document-actions.part-1'
@@ -295,7 +295,7 @@ export async function uploadCustomerAuthorizationDocumentAction(
   let savedPowerOfAttorneyId: string | null = null
 
   if (syncToPowerOfAttorney || documentType === 'power_of_attorney') {
-    const signedAtIso = markAsSigned ? (signedDate ?? new Date().toISOString()) : null
+    const signedAtIso = markAsSigned ? poaSignedAt(signedDate) : null
     const savedPowerOfAttorney = await savePowerOfAttorney(supabase, {
       customer_id: customerId,
       site_id: siteId,

@@ -32,9 +32,9 @@ const stored: Row[] = [
 ]
 const publicColumns = [
   'id', 'invoice_reference', 'partner_invoice_reference', 'invoice_number', 'period_start', 'period_end', 'total_kwh',
-  'amount_ex_vat', 'vat_amount', 'amount_inc_vat', 'currency', 'due_date', 'issued_at', 'paid_at', 'status', 'created_at',
+  'amount_ex_vat', 'vat_amount', 'amount_inc_vat', 'currency', 'due_date', 'issued_at', 'paid_at', 'status', 'created_at', 'amount_to_pay',
 ]
-const publicLegacyColumns = publicColumns.filter(column => column !== 'partner_invoice_reference' && column !== 'total_kwh')
+const publicLegacyColumns = publicColumns.filter(column => column !== 'partner_invoice_reference' && column !== 'total_kwh' && column !== 'amount_to_pay')
 const base = 'https://ops.example.test/api/v1/customer/'
 
 vi.mock('server-only', () => ({}))

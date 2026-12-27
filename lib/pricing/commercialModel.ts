@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { COMPONENT_MONTH_MESSAGE, isFirstDayOfMonth, isLastDayOfMonth, LIFECYCLE_UNIT_MESSAGE, lifecycleFitsUnit, storedLifecycle } from "@/lib/pricing/componentPeriods";
 import type { PriceArea, PriceComponent } from "@/lib/pricing/types";
 import { normalizePublishedCommercialSnapshot } from "@/lib/pricing/canonicalContractEngine";
 
@@ -261,7 +262,8 @@ const componentConditionsSchema = z
   })
   .strict();
 
-export const commercialComponentSchema = z
+/** En redan sparad mall. Den ska gå att läsa även om den har ett val som en ny mall inte får ha. */
+const storedComponentSchema = z
   .object({
     component_reference: stableReference,
     component_code: stableReference,
@@ -390,16 +392,29 @@ export const commercialComponentSchema = z
     }
   });
 
+/** En mall som sparas. Livscykeln måste stämma med enheten, och avgiften måste följa hela månader. */
+export const commercialComponentSchema = storedComponentSchema.superRefine((component, context) => {
+  // Referensen är nyckeln när en engångsavgift kvitteras. De vanliga avgifterna och övriga avgifter i mallen har redan de här.
+  if ((isReservedStandardComponentCode(component.component_reference) && !isReservedStandardComponentCode(component.component_code)) || /^optional_(fee_)?\d+$/.test(component.component_reference))
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ["component_reference"], message: `${component.customer_name}: Referensen ${component.component_reference} används redan av en annan avgift. Välj en annan referens.` });
+  if (!lifecycleFitsUnit(component.unit, component.lifecycle))
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ["lifecycle"], message: `${component.customer_name}: ${LIFECYCLE_UNIT_MESSAGE}` });
+  if (component.valid_from && !isFirstDayOfMonth(component.valid_from))
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ["valid_from"], message: `${component.customer_name}: ${COMPONENT_MONTH_MESSAGE}` });
+  if (component.valid_to && !isLastDayOfMonth(component.valid_to))
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ["valid_to"], message: `${component.customer_name}: ${COMPONENT_MONTH_MESSAGE}` });
+});
+
 export type ContractPriceOption = z.infer<typeof priceOptionSchema>;
 export type CommercialPriceComponent = z.infer<
   typeof commercialComponentSchema
 >;
 
-export const commercialModelSchema = z
+const modelSchema = (component: typeof storedComponentSchema) => z
   .object({
     schema_version: z.literal("gridex_contract_pricing_v6_selection"),
     price_options: z.array(priceOptionSchema).min(1).max(40),
-    components: z.array(commercialComponentSchema).max(200),
+    components: z.array(component).max(200),
     invoice_delivery_methods: z
       .array(z.enum(INVOICE_DELIVERY_METHODS))
       .min(1),
@@ -466,6 +481,9 @@ export const commercialModelSchema = z
     }
   });
 
+export const commercialModelSchema = modelSchema(commercialComponentSchema);
+const storedModelSchema = modelSchema(storedComponentSchema);
+
 export type CanonicalCommercialModel = z.infer<typeof commercialModelSchema>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -474,6 +492,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function asRecord(value: unknown): Record<string, unknown> {
   return isRecord(value) ? value : {};
+}
+
+/** En engångs- eller årsavgift som en äldre mall sparade som månadsvis läses med den livscykel som enheten säger. */
+function withUnitLifecycle(value: unknown): unknown {
+  if (!isRecord(value) || typeof value.unit !== "string" || typeof value.lifecycle !== "string") return value;
+  return { ...value, lifecycle: storedLifecycle(value.unit, value.lifecycle) };
 }
 
 export function commercialModelFromSnapshot(
@@ -510,7 +534,7 @@ export function commercialModelFromSnapshot(
         rawOptions.length > 1,
     };
   });
-  const parsed = commercialModelSchema.safeParse({
+  const parsed = storedModelSchema.safeParse({
     schema_version:
       canonicalSnapshot.snapshot_schema ??
       canonicalSnapshot.schema_version ??
@@ -518,7 +542,9 @@ export function commercialModelFromSnapshot(
     price_options: normalizedOptions,
     // Legacy price_components are immutable billing rows, not selectable
     // commercial components. Only explicit commercial_components participate.
-    components: canonicalSnapshot.commercial_components ?? [],
+    components: Array.isArray(canonicalSnapshot.commercial_components)
+      ? canonicalSnapshot.commercial_components.map(withUnitLifecycle)
+      : canonicalSnapshot.commercial_components ?? [],
     invoice_delivery_methods:
       canonicalSnapshot.invoice_delivery_methods ??
       ["email", "e_invoice", "paper"],
@@ -699,6 +725,43 @@ function calculationType(
   return "fixed_once";
 }
 
+/**
+ * Raden som sparas i mall, offert och avtal. Databasen och fakturan läser fälten med understreck
+ * (normalizePriceComponent). Rader som bara har prismotorns fältnamn togs varken med i priset, i avtalstexten eller på
+ * fakturan. Sådana äldre rader ändras inte och tas inte ut, eftersom kunden aldrig såg dem i sitt pris.
+ * En vanlig avgift har redan en egen rad i mallen och får ingen till.
+ */
+function withStoredFields(component: PriceComponent): PriceComponent {
+  if (isReservedStandardComponentCode(component.componentCode)) return component;
+  return {
+    ...component,
+    ...{
+      component_reference: component.componentReference,
+      component_code: component.componentCode,
+      component_type: component.componentType,
+      calculation_type: component.calculationType,
+      calculation_base: component.calculationBase,
+      vat_applicable: component.vatApplicable,
+      invoice_line_visible: component.invoiceLineVisible,
+      periodization_mode: component.periodizationMode,
+      valid_from: component.validFrom,
+      valid_to: component.validTo,
+      selection_policy: component.selectionPolicy,
+      calculation_inclusion: component.calculationInclusion,
+      selection_source: component.selectionSource,
+      periodization_rule: component.periodizationRule,
+      invoice_delivery_method: component.invoiceDeliveryMethod,
+    },
+  };
+}
+
+/** Gäller tillägget alla kunder, oavsett elområde, kundtyp, faktureringssätt och liknande? */
+export function isUnconditionalComponent(component: CommercialPriceComponent): boolean {
+  return Object.values(component.conditions).every((value) =>
+    Array.isArray(value) ? value.length === 0 : value === null,
+  );
+}
+
 export function commercialComponentAsPriceComponent(
   component: CommercialPriceComponent,
   input: {
@@ -714,7 +777,7 @@ export function commercialComponentAsPriceComponent(
     invoiceDeliveryMethod: InvoiceDeliveryMethod;
   },
 ): PriceComponent {
-  return {
+  return withStoredFields({
     componentReference: component.component_reference,
     componentCode: component.component_code,
     componentType: component.component_type,
@@ -764,8 +827,11 @@ export function commercialComponentAsPriceComponent(
       site_count: input.siteCount,
       accounting_classification: component.accounting_classification,
       invoice_line_name: component.invoice_line_name,
+      // Villkoren och kundens namn avgör om tillägget är en avgift för fakturan (invoiceFeeRule).
+      customer_name: component.customer_name,
+      conditions: component.conditions,
     },
-  };
+  });
 }
 
 export class CommercialSelectionError extends Error {

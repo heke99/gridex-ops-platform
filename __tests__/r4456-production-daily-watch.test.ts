@@ -2,6 +2,7 @@
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import { applyForwardMigration } from './helpers/forwardMigration'
+import { platformAdminCheckDdl } from './helpers/platformAdminCheck'
 import { canonicalSchema, functionDdl, tableIndexes, tableDdl } from './helpers/canonicalPgliteSchema'
 
 const db = new PGlite()
@@ -51,6 +52,7 @@ beforeAll(async () => {
       .map(name => functionDdl('gridex_utilts_binding.'+name)).join('\n')}
     ${tableDdl('public.ediel_rule_reviews')}
     ${tableDdl('public.ediel_rule_review_events')}
+    ${platformAdminCheckDdl()}
     ${functionDdl('public.gridex_ediel_rule_review_record_v1')}
     CREATE TABLE data_attribution_anomalies (company_id uuid, resolved_at timestamptz);
     ${tableDdl('public.normalized_metering_values')}

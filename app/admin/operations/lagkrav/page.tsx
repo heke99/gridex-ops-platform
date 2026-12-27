@@ -10,6 +10,7 @@ import {
 } from '@/lib/customer-contracts/terminationGridNotice'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { formatAdminDateTime } from '@/lib/ui/format'
+import { invoiceLawPanel } from './invoiceLawPanel'
 import { ASSIGNED_SUPPLY_INFO_TASK_TYPE } from '@/lib/customer-notifications/assignedSupplyInformation'
 import { assignGridTerminationNoticeAction, registerGridTerminationNoticeReceiptAction, sendAssignedSupplyQuarterlyInformationAction } from './actions'
 
@@ -58,6 +59,12 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
     return <main className="p-6"><h1 className="text-xl font-semibold">Lagkrav mot kund och nät</h1><p>Välj ett bolag för att se och utföra uppgifterna.</p></main>
   }
   const db = await createSupabaseServerClient()
+  const invoiceLaw = await invoiceLawPanel({
+    db, companyId: access.companyId, canOpenCustomer,
+    canReadContracts: await canPresentAdminAction(['contracts.read']),
+    canCreateVersion: await canPresentAdminAction(['contracts.create_version']),
+    canOpenSettings: await canPresentAdminAction({ anyOf: ['billing_underlay.read', 'billing.settings.manage'] }),
+  })
   const { data, error } = await db.from('customer_operation_tasks')
     .select('id,customer_id,task_type,status,priority,title,due_at,metadata')
     .eq('company_id', access.companyId)
@@ -247,6 +254,7 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
           </article>
         ))}
       </section>
+      {invoiceLaw}
     </main>
   )
 }

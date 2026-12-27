@@ -155,6 +155,23 @@ it('lämnar okänd part eller avvikande adress för granskning utan att förbruk
   expect(await receive(112, 3, 'UNKNOWN', 'UNKNOWN')).toMatchObject(clear)
 })
 
+it('nekar mätvärden från en avsändare som inte är styrkt, även när numren är nya', async () => {
+  const accept = (n: number, transaction: string) => rows(
+    "select gridex_utilts_issuer.require_first_effect_v1(probe_issuer_uid(1),probe_issuer_uid($1),$2,'accepted','[]')", [n, transaction])
+  await db.exec('begin')
+  try {
+    // Inget nummer är använt förut. Bara avsändaren skiljer det hållna brevet från det godkända.
+    expect(await receive(170, 1, 'DOC170', 'TX170', 'production', 'annan@okand.invalid')).toMatchObject({
+      status: 'held', messageReferenceCollision: false, transactionReferenceCollisions: [],
+    })
+    expect(await receive(171, 1, 'DOC171', 'TX171')).toMatchObject(clear)
+    await expect(accept(171, 'TX171')).resolves.toHaveLength(1)
+    await expect(accept(170, 'TX170')).rejects.toThrow('utilts_issuer_identity_first_effect_held')
+  } finally {
+    await db.exec('rollback')
+  }
+})
+
 it('kräver certifikat eller verifierad transport knuten till just denna mottagning', async () => {
   await db.exec('begin')
   try {

@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
+import { retryProductionApprovalAfterSave } from '@/lib/ediel/productionApprovalRetry'
 import { approvePortalStatus, markTestCompany, registerPortalStatus, savePortalSystem, setNewBusinessGate, unmarkTestCompany } from '@/lib/tenant/edielPortalStatus'
 import { stockholmLocalToUtc } from '@/lib/time/stockholm'
 import { isUuid } from '@/lib/validation/uuid'
@@ -47,6 +48,7 @@ export async function approvePortalStatusAction(form: FormData): Promise<void> {
 
 export async function savePortalSystemAction(form: FormData): Promise<void> {
   const operator = await requirePlatformAdminActionAccess()
+  retryProductionApprovalAfterSave(null)
   finish(await savePortalSystem({
     actorUserId: operator.userId, messageFamily: text(form, 'messageFamily') ?? '', systemName: text(form, 'systemName') ?? '', systemVersion: text(form, 'systemVersion') ?? '',
   }))

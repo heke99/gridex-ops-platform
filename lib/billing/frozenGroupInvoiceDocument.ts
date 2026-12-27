@@ -43,7 +43,9 @@ export type InvoiceDocumentFields = {
   amountIncVat: string
 }
 
-export type FrozenGroupInvoiceDocument = InvoiceDocumentFields & { format: typeof canonicalFormat; sites: ConsolidatedInvoiceSite[] }
+export type FrozenGroupInvoiceDocument = InvoiceDocumentFields & { format: typeof canonicalFormat; sites: ConsolidatedInvoiceSite[]
+  /** Bara när fakturan har ett avdrag för produktion. amountIncVat är då fortfarande elens summa. */
+  amountToPay?: string; production?: Record<string, unknown> }
 
 export function isFrozenInvoicePriceLine(value: Partial<FrozenInvoicePriceLine> | null): value is FrozenInvoicePriceLine {
   return Boolean(value && typeof value.description === 'string' && value.description.trim() &&
@@ -68,6 +70,7 @@ function isDocument(value: Partial<FrozenGroupInvoiceDocument> | null): value is
     typeof value.invoiceNumber === 'string' && value.invoiceNumber.trim() &&
     matches(value.issuedDate, date) && matches(value.dueDate, date) && matches(value.currency, /^[A-Z]{3}$/) &&
     [value.quantityKwh, value.amountExVat, value.vatAmount, value.amountIncVat].every(amount => matches(amount, decimal)) &&
+    (value.amountToPay === undefined) === (value.production === undefined) && (value.amountToPay === undefined || matches(value.amountToPay, /^\d+\.\d{2}$/)) &&
     Array.isArray(value.sites) && value.sites.length >= 2 && value.sites.every(isSite) &&
     new Set(value.sites.map(site => site.sourceReference)).size === value.sites.length)
 }

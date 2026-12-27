@@ -10,6 +10,7 @@ const io = vi.hoisted(() => ({
   contracts: [] as Row[],
   underlays: [] as Row[],
   graph: null as Row | null,
+  lines: [] as Row[],
 }))
 
 // Projection-respecting tenant read: only requested columns of the requested company are returned.
@@ -49,7 +50,7 @@ vi.mock('@/lib/tenant/governance', () => ({ requireCompanyOperationalForWrites: 
 vi.mock('@/lib/cis/db', () => ({ listAllBillingUnderlays: async ({ companyId }: { companyId: string }) => io.underlays.filter(row => row.company_id === companyId),
   listAllMeteringValues: async () => [], listAllPartnerExports: async () => [] }))
 vi.mock('@/lib/pricing/underlayPricingAdapter', () => ({
-  loadLockedUnderlayPricingWithCore: async () => ({ status: 'success', locked: true, pricingRunId: 'pricing-1', warnings: [], errors: [], lines: [],
+  loadLockedUnderlayPricingWithCore: async () => ({ status: 'success', locked: true, pricingRunId: 'pricing-1', warnings: [], errors: [], lines: io.lines,
     energyDirection: 'consumption', settlementType: 'normal', subtotalSekExVat: 100, vatSek: 25, totalSekIncVat: 125 }),
   calculateUnderlayPricingWithCore: async () => { throw new Error('unexpected unlocked pricing') },
 }))
@@ -70,6 +71,7 @@ async function exportedEmail() {
 beforeEach(() => {
   delete process.env.GRIDEX_INVOICE_DELIVERY_RESOLVER
   io.graph = null
+  io.lines = []
   io.customers = [
     { id: 'customer-A', company_id: 'company-A', full_name: 'Syntetisk kund', email: 'kontakt@example.test', invoice_email: null },
     // Same customer ID under another company must never be read.
@@ -109,5 +111,15 @@ describe('contact email reaches the invoice document in legacy mode (OPS-1811B-0
 
   it('does not use the fallback in shared mode', () => {
     expect(resolveInvoiceDeliveryFor('document', { contract: {}, customer: contact }, 'shared').email).toBeNull()
+  })
+})
+
+// r4456: 25.18c
+describe('a locked price with an invoice fee', () => {
+  it('stops the row with a clear reason and keeps a price without the fee ready', async () => {
+    const row = async (line: Row) => { io.lines = [line]; await exportedEmail(); return ((io.graph?.legacy_items ?? []) as Row[])[0] }
+    const line = { componentType: 'invoice_fee', componentLabel: 'Fakturaavgift', amountSekExVat: 19, metadata: {} }
+    expect(await row(line)).toMatchObject({ status: 'blocked', blocker_reasons: [expect.objectContaining({ code: 'invoice_fee_locked', severity: 'blocked' })], pricing_line_items: [line] })
+    expect(await row({ ...line, componentType: 'fixed_monthly_fee', componentLabel: 'Månadsavgift' })).toMatchObject({ status: 'ready', blocker_reasons: [] })
   })
 })

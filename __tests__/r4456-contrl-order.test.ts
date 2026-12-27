@@ -57,7 +57,10 @@ const prepare = async () => {
   await prepareServiceRole(db)
   await db.exec(readFileSync('supabase/migrations/20261223700300_ediel_rule_edition_z13s_repeat.sql', 'utf8'))
 }
-beforeAll(async () => { db = await createFullCanonicalDatabase(); await prepare() }, 180_000)
+beforeAll(async () => {
+  db = await createFullCanonicalDatabase(); await prepare()
+  for (const name of ['20270120656001_ediel_unsent_outbox_retry', '20270120656101_ediel_smtp_mailbox_hold', '20270120663001_ediel_outbox_turns']) await applyForwardMigration(db, name)
+}, 180_000)
 afterAll(async () => { await db?.close() })
 const empty = async () => { await seed(`delete from ediel_outbox; delete from ediel_messages; delete from inbound_email_messages; delete from companies;
   insert into companies(id,name,status) values('${A}','Bolag A','active'),('${B}','Bolag B','active')`) }
@@ -127,10 +130,11 @@ it('över 500 väntande: den äldsta blir aldrig kvar, och alla hämtas', async 
   // Målet är kötiden plus tre minuter, så högst de poster som kom inom tre minuter går före.
   expect(order.indexOf(1)).toBeLessThanOrEqual(180)
 }, 60_000)
-it('övriga meddelanden sorteras som förut mot den äldsta väntande CONTRL, och prioriteten går först', async () => {
+it('kvittenser går före egna affärsmeddelanden, och inom var grupp går prioriteten först', async () => {
   await put([{ ...summer[0], n: 10 }, { n: 11, family: 'APERAK' }, { ...summer[2], n: 12 }, { n: 13, family: 'PRODAT' },
-    { ...summer[0], n: 14, priority: 50 }, { ...summer[2], n: 15, priority: 150 }])
-  expect(await drain()).toEqual([14, 12, 10, 11, 13, 15])
+    { ...summer[0], n: 14, priority: 50 }, { ...summer[2], n: 15, priority: 150 },
+    { n: 16, family: 'PRODAT', priority: 50 }])
+  expect(await drain()).toEqual([14, 12, 10, 11, 15, 16, 13])
 })
 it('varje bolags egen kö och den gemensamma kön följer samma ordning', async () => {
   const items = [...summer, ...summer.map(own => ({ ...own, n: own.n + 10, company: B }))]

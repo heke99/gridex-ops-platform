@@ -12,7 +12,9 @@ export type ProductionEvidenceItem = {
   status: 'met' | 'missing' | 'expired' | 'failed' | 'revoked'
   source: 'platform' | 'actor_test' | 'dry_run' | 'measured'
   reference?: string | null; document?: string | null; testedAt?: string | null; approvedAt?: string | null; validUntil?: string | null
-  tests?: Array<{ actorRole: string; messageFamily: string }>
+  tests?: Array<{ actorRole: string; messageFamily: string; basis?: 'attested' }>
+  /** Intygat av superadmin utan bilaga. Då finns inget testdatum om det inte har angetts. */
+  basis?: 'attested'
   faults: string[]
 }
 /** missing: det som stoppar kontrollen. Provkörningen görs efter kontrollen och räknas därför inte här. */

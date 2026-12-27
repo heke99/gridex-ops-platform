@@ -35,6 +35,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
       select: () => query, order: () => query, or: () => query,
       eq: (...args: string[]) => { data.predicates.push(args); return query },
       limit: async () => ({ data: [data.row], error: null }),
+      in: async (...args: unknown[]) => { data.predicates.push(args.map(String)); return { data: [], error: null } },
     }
     return query
   },
@@ -56,7 +57,9 @@ vi.mock('@/components/admin/ediel/EdielSendButton', () => ({ EdielSendButton: ()
 
 it('översätter hållna kvittenser utan att ändra statusfilter, bolag eller riktning', async () => {
   const html = renderToStaticMarkup(await Messages({ searchParams: Promise.resolve({ direction: 'inbound', status: 'acknowledged' }) }))
-  expect(data.predicates).toEqual([['company_id', 'a'], ['direction', 'inbound'], ['status', 'acknowledged']])
+  expect(data.predicates).toEqual([['company_id', 'a'], ['direction', 'inbound'], ['status', 'acknowledged'],
+    // 25.31: meddelandet saknar egna referenser, så de läses i samma bolag.
+    ['company_id', 'a'], ['id', 'm']])
   expect(html).toContain('Kvittensstatus behöver granskas')
   expect(html).toContain('Inkommande')
   expect(html).not.toMatch(/>ack_status_held<|>inbound</)

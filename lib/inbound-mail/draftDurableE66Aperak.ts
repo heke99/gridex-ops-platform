@@ -2,6 +2,7 @@ import { prepareSourceAckDraft } from '@/lib/ediel/ack/prepareSourceAckDraft'
 import { createCanonicalAckMessage } from '@/lib/ediel/core/kernel'
 import { getEdielMessageById } from '@/lib/ediel/db'
 import type { DurableE66Scope } from '@/lib/inbound-mail/qualifyDurableE66'
+import type { E66Claimed } from '@/lib/inbound-mail/recordE66Failure'
 import { supabaseService } from '@/lib/supabase/service'
 import { finalizeUtiltsTransactionAck } from '@/lib/ediel/utilts/transactionPersistence'
 
@@ -18,7 +19,7 @@ type AckOutcome =
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-export async function draftNextDurableE66Aperak(scope: DurableE66Scope): Promise<AckOutcome> {
+export async function draftNextDurableE66Aperak(scope: DurableE66Scope, onClaim?: E66Claimed): Promise<AckOutcome> {
   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (
     name: 'gridex_claim_e66_aperak_draft_v1',
     args: NativeScope,
@@ -28,12 +29,14 @@ export async function draftNextDurableE66Aperak(scope: DurableE66Scope): Promise
   })
   if (error) throw new Error(`e66_aperak_claim_failed:${error.message}`)
   if (typeof data !== 'object' || data === null || Array.isArray(data)) throw new Error('e66_aperak_claim_invalid')
-  const { kind, sourceId, transactionId } = data as Record<string, unknown>
+  const { kind, sourceId, transactionId, leaseToken } = data as Record<string, unknown>
   if (kind === 'idle') return { state: 'idle' }
   if (kind !== 'claimed' || typeof sourceId !== 'string' || !uuid.test(sourceId) ||
-      typeof transactionId !== 'string' || !transactionId.trim()) {
+      typeof transactionId !== 'string' || !transactionId.trim() ||
+      typeof leaseToken !== 'string' || !uuid.test(leaseToken)) {
     throw new Error('e66_aperak_claim_invalid')
   }
+  onClaim?.(sourceId, leaseToken)
 
   const sourceMessage = await getEdielMessageById(sourceId, { companyId: scope.companyId })
   if (!sourceMessage || sourceMessage.company_id !== scope.companyId || sourceMessage.environment !== scope.environment ||

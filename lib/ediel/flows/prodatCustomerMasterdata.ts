@@ -12,6 +12,7 @@ import type {
   OutboundRequestRow,
 } from "@/lib/cis/types";
 import { updateGridOwnerDataRequestStatus } from "@/lib/cis/db-data";
+import { prodatRouteEdition } from "@/lib/ediel/rulebook/prodatRulePackEdition";
 import { resolveCanonicalOutboundContext } from "@/lib/ediel/core/kernel";
 import {
   resolveDecisionBackedOutboundContext,
@@ -977,11 +978,11 @@ export async function prepareAndQueueProdatZ01FromDataRequest(params: {
     (await resolveCanonicalOutboundVersion({
       family: "PRODAT",
       code: "Z01",
-      fallback: "26A",
+      fallback: prodatRouteEdition(),
       standard: "edifact",
       routeDefaultMessageVersion: routeContext.defaultMessageVersion ?? null,
       environment: routeContext.environment,
-    })) ?? "26A";
+    })) ?? prodatRouteEdition();
 
   const applicationReference =
     routeContext.applicationReference ??

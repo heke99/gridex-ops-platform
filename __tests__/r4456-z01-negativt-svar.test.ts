@@ -22,7 +22,7 @@ const REAL_FUNCTIONS = [
   'gridex_ack_authority.source_match_v1', 'gridex_ack_authority.prodat_physical_scope_key_v1',
   'gridex_ack_authority.prodat_physical_source_objects_v1', 'gridex_ack_authority.prodat_physical_scoped_outcomes_v1',
   'gridex_ack_authority.prodat_physical_outcomes_v1', 'gridex_business_expectations.applied_source_v1',
-  'gridex_business_expectations.mutate_v1', 'gridex_business_expectations.reconcile_v1',
+  'gridex_ediel_transport.confirmed_missing_at_v1', 'gridex_business_expectations.reanchor_after_resend_v1', 'gridex_business_expectations.mutate_v1', 'gridex_business_expectations.reconcile_v1',
   'gridex_business_expectations.reconcile_before_supply_rescission_v1',
 ]
 const sha = (value: string) => createHash('sha256').update(value).digest('hex')
@@ -41,6 +41,7 @@ beforeEach(async () => {
     CREATE TABLE public.company_memberships(company_id uuid,user_id uuid,status text,is_active boolean,accepted_at timestamptz);
     CREATE FUNCTION public.gridex_actor_has_company_permission(uuid,uuid,text) RETURNS boolean LANGUAGE sql AS 'SELECT true';
     CREATE TABLE gridex_ediel_transport.attempts(id uuid,message_id uuid,company_id uuid,environment text,classification text,observed_at timestamptz,entered_at timestamptz,binding jsonb);
+    CREATE TABLE gridex_ediel_transport.same_file_requeues_v1(company_id uuid,message_id uuid,may_have_left boolean,created_at timestamptz,stopped_at timestamptz);
     CREATE TABLE gridex_supply_rescission.end_receipts(source_message_id uuid);
     CREATE TABLE gridex_ack_authority.source_correlations(ack_message_id uuid PRIMARY KEY,source_message_id uuid,company_id uuid,environment text,
       ack_payload_hash text,source_payload_hash text,ack_family text,ack_outcome text,ack_scope text,correlated_at timestamptz DEFAULT clock_timestamp(),actor_user_id uuid);

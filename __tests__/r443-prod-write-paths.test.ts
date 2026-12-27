@@ -3,7 +3,7 @@
 // migreringen 20261222050000 och fungerar efter den.
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ALIGNMENT, bootConstraintDatabase, pgliteSupabase, seedCustomerSite } from './helpers/r443ProductionForm'
+import { ALIGNMENT, CONTRL_HOLD, bootConstraintDatabase, pgliteSupabase, seedCustomerSite } from './helpers/r443ProductionForm'
 
 const holder = vi.hoisted(() => ({ client: null as unknown }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
@@ -69,6 +69,7 @@ describe('skrivvägar mot produktionens spärrar', () => {
     production = await bootConstraintDatabase('production')
     aligned = await bootConstraintDatabase('production')
     await aligned.exec(ALIGNMENT)
+    for (const target of [production, aligned]) await target.exec(CONTRL_HOLD)
     for (const target of [production, aligned]) await target.exec(seedCustomerSite({ company, customer, places: [[site, point], [id(15), id(16)]] }))
   }, LIMIT * 2)
   afterAll(async () => { await production?.close(); await aligned?.close() })

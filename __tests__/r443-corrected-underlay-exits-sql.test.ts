@@ -70,6 +70,8 @@ beforeAll(async () => {
   await db.exec('grant usage on schema auth to authenticated')
   await db.exec(readMigration('20261001071000_ediel_invoice_file_copy_class_retention.sql').match(/^\s*INSERT INTO gridex_ediel_retention\.invoice_file_catalog[\s\S]*?;/m)![0])
   await applyForwardMigration(db, EXITS)
+  await applyForwardMigration(db, '20270120657001_production_invoice_offset')
+  await applyForwardMigration(db, '20270120676301_void_any_unsent_invoice_draft')
   await seed('update auth.users set email_confirmed_at = now()')
   await seed(`insert into public.user_profiles(id, email, user_status) values ($1::uuid, 'staff@example.test', 'active') on conflict (id) do update set user_status = 'active'`, [ACTOR])
   await seed(`insert into public.company_memberships(company_id, user_id, membership_role, role, role_key, status, is_active) values ($1, $2, 'operations', 'member', 'operations', 'active', true)`, [A, ACTOR])

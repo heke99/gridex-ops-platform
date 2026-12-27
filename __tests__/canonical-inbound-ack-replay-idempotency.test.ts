@@ -20,6 +20,8 @@ vi.mock('@/lib/supabase/service', () => ({
     // Test double of gridex_apply_negative_ack_to_latest_send_v1; its SQL is proven
     // in ack-negative-latest-send-guard-sql.test.ts and the native run.
     rpc: async (name: string, params: Row) => {
+      // Filen har bara sänts en gång. Ny sändning av samma fil prövas i r4456-requeue-bound-message.
+      if (name === 'gridex_hold_contrl_after_resend_v1') return { data: null, error: null }
       db.rpcCalls.push({ name, ...params })
       const positive = name === 'gridex_apply_positive_ack_to_latest_send_v1'
       if (!positive && name !== 'gridex_apply_negative_ack_to_latest_send_v1') return { data: null, error: { message: 'unknown rpc' } }
@@ -48,11 +50,13 @@ vi.mock('@/lib/supabase/service', () => ({
       let op: 'select' | 'insert' | 'update' = 'select'
       let payload: Row | null = null
       let lim = Infinity
+      let single = false
       const orders: Array<[string, boolean]> = []
       const rows = () => (db.tables[table] ??= [])
       const q: Record<string, unknown> = {
         select: () => q,
         eq: (key: string, value: unknown) => { filters.push((row) => row[key] === value); return q },
+        contains: (key: string, value: Row) => { filters.push((row) => Object.entries(value).every(([k, v]) => (row[key] as Row | undefined)?.[k] === v)); return q },
         or: (expr: string) => {
           // Supports the null-safe guard form `col.is.null,col.neq.value`.
           const clauses = expr.split(',').map((clause) => clause.split('.'))
@@ -62,11 +66,12 @@ vi.mock('@/lib/supabase/service', () => ({
               : op === 'neq' && row[key] !== null && row[key] !== undefined && row[key] !== value))
           return q
         },
+        is: (key: string, value: null) => { filters.push((row) => (row[key] ?? null) === value); return q },
         in: (key: string, list: unknown[]) => { filters.push((row) => list.includes(row[key])); return q },
         not: (key: string, _op: string, list: string) => { filters.push((row) => !list.includes(JSON.stringify(row[key]))); return q },
         limit: (n: number) => { lim = n; return q },
         order: (key: string, options?: { ascending?: boolean }) => { orders.push([key, options?.ascending !== false]); return q },
-        maybeSingle: () => q,
+        maybeSingle: () => { single = true; return q },
         insert: (row: Row) => { op = 'insert'; payload = row; return q },
         update: (row: Row) => { op = 'update'; payload = row; return q },
         then: (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => {
@@ -90,7 +95,7 @@ vi.mock('@/lib/supabase/service', () => ({
               hits.sort((a, b) => (String(a[key] ?? '') < String(b[key] ?? '') ? -1 : String(a[key] ?? '') > String(b[key] ?? '') ? 1 : 0) * (ascending ? 1 : -1))
             }
             const limited = hits.slice(0, lim)
-            return { data: limited[0] ?? null, error: null }
+            return { data: op === 'update' && !single ? limited : limited[0] ?? null, error: null }
           }
           return Promise.resolve().then(run).then(resolve, reject)
         },
@@ -331,6 +336,23 @@ describe('canonical inbound ACK replay idempotency', () => {
       const before = JSON.stringify([request(), db.tables.ediel_messages, db.tables.supplier_switch_requests])
       await expect(runAck(ack, 'mail-B')).resolves.toMatchObject({ matchStatus: 'ack_exact_replay' })
       expect(JSON.stringify([request(), db.tables.ediel_messages, db.tables.supplier_switch_requests])).toBe(before)
+    })
+
+  // Andra steget har gjort bytet misslyckat innan ärendet hann skapas. Texten får då inte säga att bytet är oförändrat.
+  it.each([['samma kvittens', 'company', true], ['en annan kvittens', 'company', false], ['samma id i ett annat bolag', 'annat-bolag', true]] as const)(
+    'ett omkört negativt CONTRL när bytet redan är misslyckat av %s', async (_name, eventCompany, same) => {
+      db.tables.ediel_messages = [{ id: 'out-msg', company_id: 'company', direction: 'outbound', outbound_request_id: 'outbound-1', ack_outcome: null }]
+      db.tables.supplier_switch_requests = [{ id: 'switch-1', company_id: 'company', status: 'submitted' }]
+      const { inboundEdielMessageId } = await runAck(negativeContrl, 'mail-A')
+      expect(db.tasks[0]!.description).toMatch(/^UCI/)
+      Object.assign(db.tables.supplier_switch_requests[0]!, { status: 'failed' })
+      db.tables.supplier_switch_events = [{ company_id: eventCompany, switch_request_id: 'switch-1', event_status: 'failed', payload: { ackEdielMessageId: same ? inboundEdielMessageId : 'annan' } }]
+      // Första körningen avbröts: händelsen och ärendet saknas.
+      db.tables.ediel_message_events = []; db.tasks = []
+      await runAck(negativeContrl, 'mail-A')
+      expect(db.tables.supplier_switch_requests[0]!.status).toBe('failed')
+      expect(db.tasks).toHaveLength(1)
+      expect(db.tasks[0]!.description).toMatch(same && eventCompany === 'company' ? /^UCI/ : /ändras inte/)
     })
 
   it('an exact replay of a negative ACK still completes an interrupted original', async () => {

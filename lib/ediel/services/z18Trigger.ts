@@ -6,6 +6,7 @@
 
 import { supabaseService } from '@/lib/supabase/service'
 import { createCustomerDataTask } from '@/lib/customers/dataTasks'
+import { createEnergySharingEndTask, energySharingEndNeedsReview } from '@/lib/ediel/energySharing/endReview'
 
 export const Z18_TERMINATION_TASK_TYPE = 'send_z18_market_termination' as const
 
@@ -15,6 +16,8 @@ export async function createZ18TerminationTask(input: { companyId: string; actor
   if (error) throw error
   const customerId = (data as { customer_id?: string } | null)?.customer_id
   if (!customerId) throw new Error('ediel_z18_trigger_assignment_not_found')
+  // D27: för energidelning som började före april 2027 finns inget publicerat sätt att säga upp. En person avgör.
+  if (await energySharingEndNeedsReview(input)) return createEnergySharingEndTask({ ...input, customerId })
   await createCustomerDataTask({
     companyId: input.companyId,
     customerId,

@@ -8,6 +8,7 @@ vi.mock('@/lib/ediel/flows/inboundProcessing', () => ({ processInboundEdielMessa
 vi.mock('@/lib/inbound-mail/edielMailboxPoller.part-1', async original => ({ ...await original<typeof import('@/lib/inbound-mail/edielMailboxPoller.part-1')>(), listConfiguredEdielMailboxes: port.boxes }))
 vi.mock('@/lib/inbound-mail/edielMailboxPoller.part-2', async original => ({ ...await original<typeof import('@/lib/inbound-mail/edielMailboxPoller.part-2')>(),
   listSplitPartEdielMessageIds: async () => [], processQueuedInboundProcessingJobs: port.queue, pollEdielMailbox: port.poll, listEdielMessageIdsForInboundEmails: port.ids, logInboundPollRun: async () => undefined }))
+vi.mock('@/lib/inbound-mail/answerSameMail', () => ({ answerSameMail: async () => [] }))
 vi.mock('@/lib/inbound-mail/inboundOverdueMonitor', () => ({ createInboundOverdueTasks: port.jobs }))
 vi.mock('@/lib/ediel/brpLoss', () => ({ watchBrpLossDeadlines: port.jobs }))
 vi.mock('@/lib/ediel/operations/z03lDeadlineWatch', () => ({ watchZ03lDeadlines: port.jobs }))

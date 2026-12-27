@@ -135,6 +135,13 @@ function definition(kind: 'TABLE' | 'FUNCTION' | 'TYPE', name: string) {
   if (end < 0) throw Error(`Missing actual function end ${name}`)
   return schema.slice(start, end + match[1].length + 1)
 }
+function privateFunction(name: string) {
+  const ddl = definition('FUNCTION', `${name}(`)
+  const signature = ddl.slice('CREATE FUNCTION '.length, ddl.indexOf(' RETURNS '))
+  const acl = `REVOKE ALL ON FUNCTION ${signature} FROM PUBLIC;`
+  if (!schema.includes(acl)) throw Error(`Missing actual function ACL ${name}`)
+  return `${ddl}\n${acl}`
+}
 const knownWire = ownerSource().raw_payload!
 const unknownLegalWire = knownWire.replace('NAD+DO+54321:160:SVK', 'NAD+DO+98765:160:SVK')
 const actor = ownerId(50), receivingActor = ownerId(51), mailboxId = ownerId(800)
@@ -286,6 +293,11 @@ $$;`)
     for (const match of schema.matchAll(new RegExp(`ALTER TABLE ONLY ${table.replaceAll('.', '\\.') }\\n[\\s\\S]*?;`, 'g'))) if (/ADD CONSTRAINT .* (PRIMARY KEY|UNIQUE) \(/.test(match[0])) await db.exec(match[0])
   }
   await db.exec(z02ReadingSql(schema))
+  // 20270120663101: the call with a source and a family goes on to the one that can also name the reply.
+  await db.exec(definition('FUNCTION', 'gridex_ack_authority.read_outbound_originals_v1(p_source uuid, p_family text, p_ack uuid)'))
+  // The replay check reads series originals even for CONTRL, with no transaction reference.
+  for (const name of ['gridex_ack_authority.read_series_originals_v1', 'gridex_ediel_duplicate_responses.check_business_original_v1',
+    'gridex_ediel_ack_replay.check_v1', 'gridex_utilts_binding.source_hash_v1']) await db.exec(privateFunction(name))
   for (const name of [...locks, 'gridex_prodat_object_batch.require_service_v1', 'gridex_ack_authority.wire_v1', 'gridex_ediel_duplicate_responses.is_duplicate_ack_v1', 'gridex_ediel_duplicate_responses.allows_message_v1',
     'gridex_ediel_technical_ack.retained_source_v1', 'gridex_ediel_technical_ack.require_contrl_v1', 'gridex_ack_authority.read_outbound_originals_v1', 'gridex_ediel_common_header.require_ack_v1', 'gridex_ediel_source_rules.require_v1',
     'gridex_ediel_duplicate_responses.require_response_read_actor_v1', 'gridex_ediel_duplicate_responses.require_business_read_actor_v1', 'gridex_ediel_duplicate_responses.require_business_binding_v1', 'gridex_ediel_duplicate_responses.require_business_creation_outcome_v1',
@@ -373,6 +385,11 @@ beforeEach(async () => {
   await db.exec(definition('TABLE', 'public.platform_actor_routes ('))
   // 2.6: the test system has its own reply route, read by the same selector.
   for (const name of ['reply_family_v1', 'test_system_reply_route_v1', 'reply_route_current_v1', 'reply_reference_matches_v1']) await db.exec(definition('FUNCTION', `gridex_ediel_technical_ack.${name}(`))
+  // 24.3: the ACK readers ask for the environment only within the calling company; 647001 adds a route check for CONTRL.
+  // Neither is captured yet when schema.sql is older. A captured caller without its helper still fails.
+  for (const name of ['message_environment_v1', 'contrl_route_without_reference_v1']) {
+    if (schema.includes(`CREATE FUNCTION gridex_ediel_technical_ack.${name}(`)) await db.exec(definition('FUNCTION', `gridex_ediel_technical_ack.${name}(`))
+  }
   for (const name of ['gridex_utilts_binding.wire_tokens_by_split_v1(', 'gridex_utilts_binding.prepare_message_v1(', 'gridex_ediel_technical_ack.envelope_segments_v1(',
     'gridex_utilts_binding.wire_tokens_v1(', 'gridex_ediel_technical_ack.envelope(', 'gridex_ediel_technical_ack.capture_source(',
     'gridex_ediel_technical_ack.read_endpoint_v1(', 'gridex_ediel_technical_ack.require_actor_v1(', 'public.ediel_read_technical_source_endpoint_v2(',
@@ -399,6 +416,7 @@ beforeEach(async () => {
   await db.exec(definition('FUNCTION', 'gridex_ediel_responses.company_may_respond_v1('))
   await db.exec(definition('FUNCTION', 'gridex_ediel_technical_ack.address_owner_v1('))
   await db.exec(definition('FUNCTION', 'gridex_ediel_technical_ack.file_mail_v1('))
+  await db.exec(privateFunction('gridex_ediel_technical_ack.answering_mailbox_v1'))
   await db.exec(definition('FUNCTION', 'gridex_ediel_technical_ack.require_response_actor_v1('))
   await db.exec(definition('FUNCTION', 'gridex_ediel_responses.response_original_v1('))
   for (const table of ['tenant_actor_roles', 'tenant_ediel_profiles']) await db.exec(definition('TABLE', `public.${table} (`))

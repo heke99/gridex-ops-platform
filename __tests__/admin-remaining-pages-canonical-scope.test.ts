@@ -152,7 +152,7 @@ vi.mock('@/lib/billing/invoiceReviewData', async (importOriginal) => ({
   listInvoiceReviewRows: async (input: unknown) => { load('invoiceReview', input); return [] },
   getInvoiceReviewDetail: async (input: unknown) => {
     load('invoiceDetail', input)
-    return { invoice: {}, approval: {}, item: {}, underlay: {}, contract: {}, customer: {}, pricingRun: {}, pricingLines: [], priceSnapshot: null, exportStatus: { label: 'Överföringsstatus behöver kontrolleras', needsAction: false }, lifecycleStage: 'awaiting_invoice_projection' }
+    return { invoice: {}, approval: {}, item: {}, underlay: {}, contract: {}, customer: {}, pricingRun: {}, pricingLines: [], priceWarnings: [], priceSnapshot: null, exportStatus: { label: 'Överföringsstatus behöver kontrolleras', needsAction: false }, lifecycleStage: 'awaiting_invoice_projection' }
   },
 }))
 vi.mock('@/lib/billing/providers/registry', async (importOriginal) => ({

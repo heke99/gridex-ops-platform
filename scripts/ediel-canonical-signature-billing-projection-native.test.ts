@@ -3,7 +3,7 @@
 // public prepare/finalize RPCs create every signature and canonical price row.
 // The pricing SHA embedded in evidence differs from each full evidence object's SHA.
 import {createHash, createHmac, randomBytes, randomUUID} from 'node:crypto'
-import {beforeAll, expect, it} from 'vitest'
+import {afterAll, beforeAll, expect, it} from 'vitest'
 import {supabaseService} from '@/lib/supabase/service'
 import {
   futureNativeSupplyDate,
@@ -13,6 +13,7 @@ import {
   type NormalSwitchStageNativeFixture,
 } from './helpers/ediel-normal-switch-native-fixture'
 import {createCustomerRecordRetentionNativeUser} from './helpers/ediel-customer-record-retention-native-fixture'
+import {restoreInvoiceFeeRule,suspendInvoiceFeeRule} from './helpers/native-fixture-company-identity'
 // Explicit private-owner scope for synthetic setup/readback only; product JWT calls retain their actors.
 const retentionSql=<T>(query:string)=>sql<T>(`BEGIN;SET LOCAL ROLE gridex_ediel_retention_owner;${query};COMMIT;`)
 
@@ -60,6 +61,9 @@ type ProjectionWitness = {
   signedTransitions: number
 }
 
+// The cases below sign earlier agreements with an invoice fee in several steps. The rule is back when the file is done.
+beforeAll(() => suspendInvoiceFeeRule(sql), 180_000)
+afterAll(() => restoreInvoiceFeeRule(sql), 60_000)
 beforeAll(async () => {
   fixture = await seedNormalSwitchNativeFixture({
     deferOriginal: true,

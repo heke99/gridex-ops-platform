@@ -4,7 +4,8 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { EDIEL_METERING_METHOD_EXPECTATION_CONSTRAINTS } from '@/lib/ediel/meteringMethodExpectationPolicy'
-import { patchedBodies } from './helpers/schemaFunctionPatch'
+import { afterRequeuePatches } from './helpers/requeuePatches'
+import { patchedBodies, schemaFunctionDefinition } from './helpers/schemaFunctionPatch'
 
 const MIGRATION = '20261212300300_ediel_method_watch_later_of_receipt_and_validity.sql'
 const FUNCTIONS = [
@@ -26,13 +27,17 @@ describe('TM-METHOD40 enligt TF-15', () => {
 
   it('SQL läser den nya utgåvan och räknar förfallodagen enligt TF-15', async () => {
     const { db, bodies } = await patchedBodies(MIGRATION, FUNCTIONS, ['gridex_method_expectations'],
-      'CREATE TABLE public.ediel_messages(id uuid); CREATE TABLE gridex_method_expectations.editions(source_version text PRIMARY KEY,input_manifest jsonb,projection jsonb);')
+      'CREATE TABLE public.ediel_messages(id uuid); CREATE TABLE gridex_method_expectations.editions(source_version text PRIMARY KEY,input_manifest jsonb,projection jsonb);',
+      // 25.26 bytte bara kontrollen av kvittot efter en ny sändning. Raden som räknar förfallodagen är orörd.
+      async (db, name, body) => name === FUNCTIONS[1] ? afterRequeuePatches(db, `${name}jsonb)`, body) : body)
     const version = published().sourceVersion
     for (const body of Object.values(bodies)) {
       expect(body).toContain(`source_version='${version}'`)
       expect(body).not.toContain('2c97fad0987131bb221c6bafb4c7c21183f6d7168a57486199b228cf1e452f31')
     }
     const due = /due_day:=greatest\([^;]*;/.exec(bodies[FUNCTIONS[1]])![0]
+    const now = schemaFunctionDefinition(FUNCTIONS[1], null)
+    expect(now.match(/due_day:=[^;]*;/g)).toEqual([due])
     await db.exec(`CREATE FUNCTION pg_temp.due(accepted jsonb, cfg jsonb, day date) RETURNS date LANGUAGE plpgsql AS $$DECLARE due_day date;BEGIN ${due} RETURN due_day;END$$;`)
     const at = async (observedAt: string, validity: string) => (await db.query<{ d: string }>(
       "SELECT pg_temp.due($1::jsonb,'{\"offset\":40}'::jsonb,$2::date)::text d", [JSON.stringify({ observedAt }), validity])).rows[0].d

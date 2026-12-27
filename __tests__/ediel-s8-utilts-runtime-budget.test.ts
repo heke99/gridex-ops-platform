@@ -176,7 +176,7 @@ describe('steg 8: UTILTS runtime evaluations per inbound invocation (ratchet)', 
     ['E66 data request', e66, viaDispatcher],
     ['durable E66 qualification', e66, viaDurable],
   ] as const)('%s with the SG11 review flag off', async (_label, build, run) => {
-    vi.stubEnv('GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW', '')
+    vi.stubEnv('GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW', '0')
     const message = build()
     expect(await run(message)).toBe(BUDGET.sg11Off)
   })
@@ -283,7 +283,7 @@ describe('steg 8: one final UTILTS evaluation keeps holds, links, ACKs and rule 
     ['a corrupt sent E73 row', () => { sentE73Override = () => ({ data: { requestedFrom: 'corrupt', requestedUntil: null }, error: null }) }, 'ediel_sent_e73_period_invalid'],
     ['a transient DB error in matching', () => { vi.mocked(matchMeteringPointIdByIdentifier).mockRejectedValueOnce(new Error('transient_db_error')) }, 'transient_db_error'],
   ] as const)('the same fault is real: with the flag off %s fails the invocation', async (_label, fault, error) => {
-    vi.stubEnv('GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW', '')
+    vi.stubEnv('GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW', '0')
     fault()
     const message = sg11E66(); io.get.mockResolvedValue(message)
     await expect(processInboundUtiltsMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })).rejects.toThrow(error)
@@ -325,7 +325,7 @@ describe('steg 8: one final UTILTS evaluation keeps holds, links, ACKs and rule 
   })
 
   it('with the flag off the same SG11 candidate is linked and processed on the ordinary path', async () => {
-    vi.stubEnv('GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW', '')
+    vi.stubEnv('GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW', '0')
     const message = sg11E66(); io.get.mockResolvedValue(message)
     await processInboundUtiltsMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
     expect(io.rpc.mock.calls.some(([, args]) => args?.p_transactions?.operation === 'hold_sg11_format_review')).toBe(false)
@@ -344,7 +344,7 @@ describe('steg 8: one final UTILTS evaluation keeps holds, links, ACKs and rule 
     expect(io.ack).not.toHaveBeenCalled()
   })
 
-  it.each(['', '1'])('E66 ACKs, their order and the link-before-effects order are unchanged (SG11 flag "%s")', async flag => {
+  it.each(['0', '1'])('E66 ACKs, their order and the link-before-effects order are unchanged (SG11 flag "%s")', async flag => {
     vi.stubEnv('GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW', flag)
     const message = e66(); io.get.mockResolvedValue(message)
     await processInboundUtiltsMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
@@ -354,7 +354,7 @@ describe('steg 8: one final UTILTS evaluation keeps holds, links, ACKs and rule 
     expect(io.link.mock.invocationCallOrder[0]).toBeLessThan(firstEffectOrder())
   })
 
-  it.each(['', '1'])('E30 ACKs and their order are unchanged (SG11 flag "%s")', async flag => {
+  it.each(['0', '1'])('E30 ACKs and their order are unchanged (SG11 flag "%s")', async flag => {
     vi.stubEnv('GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW', flag)
     const message = e30(); io.get.mockResolvedValue(message)
     await processInboundUtiltsMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
@@ -365,7 +365,7 @@ describe('steg 8: one final UTILTS evaluation keeps holds, links, ACKs and rule 
 
   it('records the rule log exactly once with the same regelMatning whether the SG11 flag is on or off', async () => {
     const observed: unknown[] = []
-    for (const flag of ['', '1']) {
+    for (const flag of ['0', '1']) {
       vi.stubEnv('GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW', flag)
       vi.mocked(recordRuntimeRuleLog).mockClear()
       const message = e66(); io.get.mockResolvedValue(message)
@@ -386,7 +386,7 @@ const RECEIPT_UNAVAILABLE = 'UTILTS_E66_REGISTRATION_RECEIPT_UNAVAILABLE'
 const SG11_CANDIDATE_NOT_HELD = 2
 const RETAINED_ASSESSMENT = 2
 describe('steg 8 PR-E: one UTILTS runtime evaluation per inbound invocation on every path', () => {
-  it.each(['', '1'])('an E66 request review evaluates once (SG11 flag "%s")', async flag => {
+  it.each(['0', '1'])('an E66 request review evaluates once (SG11 flag "%s")', async flag => {
     vi.stubEnv('GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW', flag)
     expect(await viaDispatcher(unknownReferenceE66())).toBe(1)
   })
@@ -404,7 +404,7 @@ describe('steg 8 PR-E: one UTILTS runtime evaluation per inbound invocation on e
     ['a corrupt sent E73 row', () => { sentE73Override = () => ({ data: { requestedFrom: 'corrupt', requestedUntil: null }, error: null }) }, 'ediel_sent_e73_period_invalid'],
     ['a transient DB error in matching', () => { vi.mocked(matchMeteringPointIdByIdentifier).mockRejectedValueOnce(new Error('transient_db_error')) }, 'transient_db_error'],
   ] as const)('%s with the flag off fails before any evaluation', async (_label, fault, error) => {
-    vi.stubEnv('GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW', '')
+    vi.stubEnv('GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW', '0')
     fault()
     const message = sg11E66(); io.get.mockResolvedValue(message)
     await expect(processInboundUtiltsMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })).rejects.toThrow(error)

@@ -16,7 +16,7 @@ End-to-end verification of the inbound lifecycle. Verified against the codebase
    uuid}`, unique on `grid_owner_information_requests`), outbox id + provider
    message id in request metadata; EDIFACT: `ediel_business_references`,
    interchange/transaction references on `ediel_messages`.
-4. **Mailbox polled every 5 minutes** — see `docs/inbound-mail-polling-runbook.md`.
+4. **Mailbox polled every other minute in production** — see `docs/inbound-mail-polling-runbook.md`.
 5. **Ingestion** — Ediel: `inbound_email_messages` (+ attachments, raw SHA-256);
    manual: `manual_inbound_messages`.
 6. **Dedupe** — layered keys (Message-ID, raw hash, sender+interchange ref per

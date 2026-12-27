@@ -14,8 +14,9 @@ import { isCompanyWritableInTenantWorkspace } from "@/lib/tenant/lifecycle";
 import { normalizeContractPricing } from "@/lib/pricing/contractPricingVersioning";
 import { commonFixedPriceOrePerKwh } from "@/lib/pricing/fixedAreaPricing";
 import { buildCanonicalContractPricingCommand } from "@/lib/pricing/canonicalInvoiceFee";
-import { commercialComponentAsPriceComponent } from "@/lib/pricing/commercialModel";
+import { commercialComponentAsPriceComponent, isUnconditionalComponent } from "@/lib/pricing/commercialModel";
 import { toSafeContractErrorPersisted } from "@/lib/errors/safeActionErrors";
+import { INVOICE_FEE_REFUSED_MESSAGE, invoiceFeeRefused } from "@/lib/customer-contracts/invoiceFeeRule";
 import { parseAdminContractForm } from "@/lib/contracts/adminContractSchema";
 import { requireContractPermissionAction } from "@/lib/contracts/permissions";
 import { contractLifecycleError, type ContractLifecycleRpcResult } from "@/lib/contracts/lifecycleErrors";
@@ -292,10 +293,13 @@ async function saveContractOfferActionImpl(
   const canonicalCommercialComponents = input.commercialComponents.map(
     (component) =>
       commercialComponentAsPriceComponent(component, {
+        // Mallens egna rader används utan prisval vid kundintag. Där är villkoren inte prövade, och ett tillägg med
+        // villkor får då inte tas ut.
         selected:
-          component.selection_policy === "mandatory" ||
-          component.selection_policy === "conditional" ||
-          component.default_selected,
+          isUnconditionalComponent(component) &&
+          (component.selection_policy === "mandatory" ||
+            component.selection_policy === "conditional" ||
+            component.default_selected),
         selectionSource:
           component.selection_policy === "mandatory"
             ? "mandatory"
@@ -337,6 +341,10 @@ async function saveContractOfferActionImpl(
       input.priceOptions.find((option) => option.default)
         ?.price_option_reference ?? null,
   };
+
+  if (invoiceFeeRefused({ energyDirection: normalizedPricing.snapshot.energy_direction, invoiceFeeSek: input.invoiceFeeSek, components: [...input.commercialComponents, ...input.optionalFees] })) {
+    throw new Error(INVOICE_FEE_REFUSED_MESSAGE);
+  }
 
   const payload = {
     name: input.name,

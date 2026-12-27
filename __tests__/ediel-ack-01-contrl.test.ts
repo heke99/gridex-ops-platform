@@ -1,7 +1,7 @@
 // masterplan: ACK-01, AT-ACK-01
 import {beforeEach,describe,expect,it,vi} from 'vitest'
 const io=vi.hoisted(()=>({writes:[] as {op:string;table:string;row:Record<string,unknown>|null}[],tasks:[] as Record<string,unknown>[]}))
-vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:(table:string)=>{
+vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:async(name:string)=>name==='gridex_hold_contrl_after_resend_v1'?{data:null,error:null}:{data:null,error:{message:'unknown rpc'}},from:(table:string)=>{
  const q:Record<string,unknown>={}
  let op:string|null=null, selected:string|null=null, rowId:unknown=null
  const write=(operation:string)=>(row:Record<string,unknown>|null=null)=>{op=operation;io.writes.push({op,table,row});return q}

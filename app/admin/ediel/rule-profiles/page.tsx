@@ -3,6 +3,7 @@ import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { searchCaseGuide } from '@/lib/ediel/operations/r443CaseGuide'
 import { canonicalRulebookSummary } from '@/lib/ediel/rulebook/canonicalRules'
+import { prodatCatalogEdition, prodatRouteEdition } from '@/lib/ediel/rulebook/prodatRulePackEdition'
 import { ruleProfileActivationMessage } from '@/lib/ediel/rulebook/ruleProfileActivation'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { activateEdielRuleProfileVersionAction, importEdielFieldMatrixAction } from './actions'
@@ -142,6 +143,7 @@ function SimpleStat({ label, value }: { label: string; value: string | number })
 
 export default async function EdielRuleProfilesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const context = await requirePlatformAdminAccess()
+  const edition = prodatCatalogEdition()
   const query = await searchParams
   const feedback = ruleProfileActivationMessage(typeof query.message === 'string' ? query.message : null)
   const dashboard = await loadDashboard()
@@ -203,7 +205,7 @@ export default async function EdielRuleProfilesPage({ searchParams }: { searchPa
             <div className="mt-5 grid gap-3 md:grid-cols-2">
               <label className="text-xs font-black uppercase tracking-[0.14em] text-slate-600">
                 Version
-                <input aria-label="Version" name="version" placeholder="prodat_26a_review_1" className="mt-1 block w-full rounded-2xl border border-slate-300 px-3 py-2 text-sm normal-case tracking-normal" />
+                <input aria-label="Version" name="version" placeholder={`prodat_${prodatRouteEdition().toLowerCase()}_review_1`} className="mt-1 block w-full rounded-2xl border border-slate-300 px-3 py-2 text-sm normal-case tracking-normal" />
               </label>
               <label className="text-xs font-black uppercase tracking-[0.14em] text-slate-600">
                 Standardfamilj
@@ -217,15 +219,15 @@ export default async function EdielRuleProfilesPage({ searchParams }: { searchPa
               </label>
               <label className="text-xs font-black uppercase tracking-[0.14em] text-slate-600">
                 Källdokument
-                <input aria-label="Källdokument" name="sourceDocument" defaultValue="PRODAT 26.A / APERAK 16.B" className="mt-1 block w-full rounded-2xl border border-slate-300 px-3 py-2 text-sm normal-case tracking-normal" />
+                <input aria-label="Källdokument" name="sourceDocument" defaultValue={`PRODAT ${edition.guideVersion} / APERAK 16.B`} className="mt-1 block w-full rounded-2xl border border-slate-300 px-3 py-2 text-sm normal-case tracking-normal" />
               </label>
               <label className="text-xs font-black uppercase tracking-[0.14em] text-slate-600">
                 Källversion
-                <input aria-label="Källversion" name="sourceVersion" placeholder="26.A / 16.B" className="mt-1 block w-full rounded-2xl border border-slate-300 px-3 py-2 text-sm normal-case tracking-normal" />
+                <input aria-label="Källversion" name="sourceVersion" placeholder={`${edition.guideVersion} / 16.B`} className="mt-1 block w-full rounded-2xl border border-slate-300 px-3 py-2 text-sm normal-case tracking-normal" />
               </label>
               <label className="text-xs font-black uppercase tracking-[0.14em] text-slate-600">
                 Giltig från
-                <input aria-label="Giltig från" name="validFrom" type="date" defaultValue="2026-04-01" className="mt-1 block w-full rounded-2xl border border-slate-300 px-3 py-2 text-sm normal-case tracking-normal" />
+                <input aria-label="Giltig från" name="validFrom" type="date" defaultValue={edition.effectiveFrom ?? undefined} className="mt-1 block w-full rounded-2xl border border-slate-300 px-3 py-2 text-sm normal-case tracking-normal" />
               </label>
               <label className="text-xs font-black uppercase tracking-[0.14em] text-slate-600">
                 Källa internt

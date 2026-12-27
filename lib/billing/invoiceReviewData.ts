@@ -1,4 +1,6 @@
+import { checkLockedAdditions } from '@/lib/pricing/templateConditions'
 import { readInvoiceReviewPages } from '@/lib/billing/invoiceReviewPages'
+import { listInvoiceFileHandoffs } from '@/lib/billing/invoiceFileHandoff'
 import { isReplacedUnderlay } from '@/lib/billing/underlayPeriodOverlap'
 import { readBillingRows } from '@/lib/pricing/adminData'
 import { isDispatchImplemented, loadTenantInvoiceProviderSelection, type DispatchProvider, type InvoiceProviderEnvironment } from '@/lib/billing/providers/registry'
@@ -26,6 +28,8 @@ export type InvoiceReviewRow = {
   periodEnd: string | null
   totalKwh: number | null
   amountIncVat: number | null
+  /** Bara när fakturan har ett avdrag för produktion. */
+  amountToPay?: number | null
   priceArea: string | null
   contractType: string | null
   contractName: string | null
@@ -112,15 +116,23 @@ function isEarlierInvoiceReservation(item: Row | null, run: Row | null, activePa
     text(row?.environment) !== activePath.environment)
 }
 
-function readFileExportStatus(item: Row | null, invoice: Row | null) {
+function readFileExportStatus(item: Row | null, invoice: Row | null, handedOver: boolean) {
   const id = text(item?.export_file_id)
-  if (id) return { id, label: 'Fil skapad', needsAction: false }
+  if (id) return { id, label: handedOver ? 'Skickad' : 'Fil skapad', needsAction: false }
 
   // A legacy marker identifies the file path without proving a saved file.
   if (item?.provider_status === 'exported_to_file' || text(invoice?.partner_invoice_reference)?.startsWith('file:')) {
     return { id: null, label: 'Filstatus behöver kontrolleras', needsAction: true }
   }
   return null
+}
+
+/** Files whose handover to the invoice partner has been confirmed. An older file has no confirmation and keeps its label. */
+async function readHandedOverFiles(companyId: string, items: Row[]): Promise<Set<string>> {
+  const ids = items.filter(item => item.status === 'sent').map(item => text(item.export_file_id)).filter((id): id is string => id !== null)
+  if (!ids.length) return new Set()
+  const files = await listInvoiceFileHandoffs(companyId, ids).catch(() => new Map())
+  return new Set([...files.values()].filter(file => file.confirmedAt).map(file => file.fileId))
 }
 
 function deriveStatus(input: {
@@ -131,6 +143,7 @@ function deriveStatus(input: {
   activePath: InvoicePath | null
   blockReason: string | null
   competingDrafts: number
+  handedOver: boolean
 }): {
   status: InvoiceReviewStatus
   label: string
@@ -139,10 +152,10 @@ function deriveStatus(input: {
 } {
   const itemStatus = text(input.item?.status)
   const invoiceStatus = text(input.invoice?.status)
-  const fileExport = readFileExportStatus(input.item, input.invoice)
+  const fileExport = readFileExportStatus(input.item, input.invoice, input.handedOver)
   if (input.invoice && fileExport) {
     return fileExport.id
-      ? { status: 'file_created', label: fileExport.label, blocker: null }
+      ? { status: input.handedOver ? 'sent' : 'file_created', label: fileExport.label, blocker: null }
       : { status: 'failed', label: fileExport.label, blocker: 'Kontrollera den sparade fakturafilen.' }
   }
   // The export item records the attempt before the invoice mirror is updated.
@@ -302,7 +315,7 @@ export async function listInvoiceReviewRows(input: {
   const itemIds = activeItems.map((row) => text(row.id)).filter((value): value is string => Boolean(value))
   const invoices = await loadByIds({
     table: 'customer_invoices',
-    select: 'id,invoice_export_item_id,status,total_kwh,consumption_kwh,amount_inc_vat,partner_invoice_reference',
+    select: 'id,invoice_export_item_id,status,total_kwh,consumption_kwh,amount_inc_vat,amount_to_pay,partner_invoice_reference',
     companyId: input.companyId,
     column: 'invoice_export_item_id',
     ids: itemIds,
@@ -318,6 +331,7 @@ export async function listInvoiceReviewRows(input: {
     loadByIds({ table: 'customer_contracts', select: 'id,contract_name,contract_type,price_area_used', companyId: input.companyId, column: 'id', ids: contractIds }),
     loadByIds({ table: 'invoice_export_runs', select: 'id,provider,environment', companyId: input.companyId, column: 'id', ids: runIds }),
   ])
+  const handedOver = await readHandedOverFiles(input.companyId, activeItems)
   const runById = new Map(runs.map(run => [text(run.id), run]))
   const customerById = new Map(customers.map((row) => [text(row.id) ?? '', row]))
   const contractById = new Map(contracts.map((row) => [text(row.id) ?? '', row]))
@@ -341,6 +355,7 @@ export async function listInvoiceReviewRows(input: {
       run: runById.get(text(item?.export_run_id)) ?? null,
       activePath: input.activePath ?? null,
       competingDrafts: competing.length,
+      handedOver: handedOver.has(text(item?.export_file_id) ?? ''),
     })
     return {
       underlayId,
@@ -354,6 +369,7 @@ export async function listInvoiceReviewRows(input: {
       periodEnd: text(underlay.billing_period_end),
       totalKwh: num(item?.total_kwh) ?? num(invoice?.total_kwh) ?? num(invoice?.consumption_kwh) ?? num(underlay.total_kwh),
       amountIncVat: num(invoice?.amount_inc_vat) ?? num(item?.amount_inc_vat),
+      ...(invoice?.amount_to_pay != null ? { amountToPay: num(invoice.amount_to_pay) } : {}),
       priceArea: text(underlay.price_area) ?? text(contract?.price_area_used),
       contractType: text(contract?.contract_type),
       contractName: text(contract?.contract_name),
@@ -413,11 +429,12 @@ export async function getInvoiceReviewDetail(input: {
       () => ({ ...notCompared, reservationReadFailed: true }),
     )
     : notCompared
-  const fileExport = readFileExportStatus(item, invoiceRow)
+  const handedOver = (await readHandedOverFiles(input.companyId, [item])).size > 0
+  const fileExport = readFileExportStatus(item, invoiceRow, handedOver)
   const exportStatus = fileExport ?? invoiceExportStatus(item.status)
   const lifecycleStage: InvoiceReviewLifecycleStage = !invoiceRow
     ? 'awaiting_invoice_projection'
-    : fileExport?.id
+    : fileExport?.id && !handedOver
       ? 'file_created'
       : !exportStatus.needsAction && (text(item.status) === 'sent' || text(invoiceRow.status) === 'sent')
         ? 'dispatched'
@@ -431,6 +448,7 @@ export async function getInvoiceReviewDetail(input: {
     if (result.error) throw result.error
     priceSnapshot = (result.data as Row | null) ?? null
   }
+  const priceCheck = await checkLockedAdditions({ companyId: input.companyId, underlay: underlayRow, lines: (pricingLines.data ?? []) as Row[] })
   return {
     item,
     underlay: underlayRow,
@@ -443,6 +461,7 @@ export async function getInvoiceReviewDetail(input: {
     ...reservationResult,
     pricingRun: pricingRun.data as Row,
     pricingLines: (pricingLines.data ?? []) as Row[],
+    priceWarnings: priceCheck.warnings,
     priceSnapshot,
     approval,
   }

@@ -3,7 +3,7 @@
 // were actually created and from existing rows reused by idempotency key.
 import { beforeEach, expect, it, vi } from 'vitest'
 
-const io = vi.hoisted(() => ({ existing: new Set<string>(), upserts: [] as Array<Record<string, unknown>> }))
+const io = vi.hoisted(() => ({ existing: new Set<string>(), upserts: [] as Array<Record<string, unknown>>, rows: [] as Array<Record<string, unknown>> }))
 vi.mock('@/lib/integrations/tenantContext', () => ({ loadExternalTenantReference: async () => 'organization_synthetic' }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: string) => {
   if (table === 'webhook_subscriptions') {
@@ -14,7 +14,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: stri
   }
   if (table !== 'webhook_deliveries') throw new Error(`unexpected_table_${table}`)
   return { upsert: (rows: Array<Record<string, unknown>>, options: Record<string, unknown>) => {
-    io.upserts.push(options)
+    io.upserts.push(options); io.rows = rows
     const created = rows.filter(row => !io.existing.has(String(row.idempotency_key)))
     created.forEach(row => io.existing.add(String(row.idempotency_key)))
     const result = { data: created.map((_, i) => ({ id: `d${i}` })), error: null }
@@ -31,4 +31,12 @@ it('reports created rows on the first fan-out and reused rows on a repeat, with 
   expect(await enqueueWebhookDeliveriesForEventDetailed(event)).toEqual({ matched: 2, created: 2, reused: 0 })
   expect(await enqueueWebhookDeliveriesForEventDetailed(event)).toEqual({ matched: 2, created: 0, reused: 2 })
   expect(io.upserts.every(options => options.ignoreDuplicates === true && options.onConflict === 'idempotency_key')).toBe(true)
+})
+
+// r4456: 25.30
+it('25.30: an event that waited keeps its due time on the delivery, and one without a due time uses the default', async () => {
+  await enqueueWebhookDeliveriesForEventDetailed(event, { dueAt: '2026-12-01T00:15:00Z' })
+  expect(io.rows.map(row => row.next_attempt_at)).toEqual(['2026-12-01T00:15:00Z', '2026-12-01T00:15:00Z'])
+  await enqueueWebhookDeliveriesForEventDetailed(event)
+  expect(io.rows.every(row => !('next_attempt_at' in row))).toBe(true)
 })

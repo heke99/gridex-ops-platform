@@ -185,8 +185,9 @@ function isManualMailboxDueForPolling(mailbox: JsonRecord): boolean {
   return Date.now() - lastPolledTime >= intervalMs - earlyToleranceMs
 }
 
+// En körning får leva i högst fem minuter. Ett äldre lås tillhör en körning som har dött.
 async function claimMailbox(mailbox: JsonRecord, workerId: string): Promise<JsonRecord | null> {
-  const staleCutoff = new Date(Date.now() - envInt('MANUAL_INBOUND_STALE_MAILBOX_LOCK_MINUTES', 30) * 60_000).toISOString()
+  const staleCutoff = new Date(Date.now() - envInt('MANUAL_INBOUND_STALE_MAILBOX_LOCK_MINUTES', 6) * 60_000).toISOString()
   const mailboxId = String(mailbox.id)
   const lockedAt = nowIso()
   let query = supabaseService
@@ -216,6 +217,10 @@ type MailboxScan = { version: 1; uid_validity: string; mailbox_fingerprint: stri
 
 const MAX_TRACKED_MESSAGE_ATTEMPTS = 500
 const RUN_BUDGET_MS = 150_000
+/** 25.31: brevlådor hämtas några åt gången. Förut väntade alla bolag på den som svarade långsammast. */
+const MAILBOXES_AT_ONCE = 5
+/** Så länge får en brevlåda tiga. Tillsammans ryms de inom körningens budget, så att andra alltid får sin tur. */
+const IMAP_TIME_LIMITS = { connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 45_000 }
 
 function validUid(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= 0xffff_ffff
@@ -320,10 +325,15 @@ async function pollOneMailbox(listed: JsonRecord, workerId: string, result: Manu
     logger: false,
     // Bounded so a stalled IMAP server fails this mailbox (recorded in
     // last_error) instead of hanging the cron until the 300s platform limit.
-    connectionTimeout: 30_000,
-    greetingTimeout: 15_000,
-    socketTimeout: 90_000,
+    ...IMAP_TIME_LIMITS,
   })
+  // Ett avbrott efter anslutningen kommer som en händelse. Utan lyssnare stoppar Node hela körningen,
+  // och då även alla andra bolags brevlådor. Själva kommandot misslyckas också och sparas som fel nedan.
+  if (typeof client.on === 'function') {
+    client.on('error', (error: Error) => {
+      console.warn('[manual-inbound] IMAP connection error', { mailboxId, error: error.message })
+    })
+  }
 
   const maxMessages = Math.min(envInt('MANUAL_INBOUND_MESSAGE_LIMIT_PER_MAILBOX', 25), 100)
   const maxAttempts = envInt('MANUAL_INBOUND_MAX_ATTEMPTS_PER_MESSAGE', 5)
@@ -491,15 +501,20 @@ export async function runManualInboundMailEngine(input?: {
   const mailboxes = await listActiveManualMailboxes(input?.environment)
   result.mailboxes = mailboxes.length
   mailboxes.sort((a, b) => (Date.parse(clean(a.last_polled_at) ?? '') || 0) - (Date.parse(clean(b.last_polled_at) ?? '') || 0))
-  for (const mailbox of mailboxes) {
-    if (!hasBudget()) break
-    try {
-      await pollOneMailbox(mailbox, workerId, result, hasBudget)
-    } catch (error) {
-      // A failed checkpoint remains uncommitted and must be visible, while an
-      // unrelated mailbox can still use the remaining run budget.
-      result.errors.push(`mailbox ${String(mailbox.id)}: ${error instanceof Error ? error.message : 'manual_mailbox_checkpoint_failed'}`)
+  // Each mailbox has its own lease, connection and checkpoint; mail inside one mailbox is still read in order.
+  const queue = mailboxes.values()
+  const pollNext = async () => {
+    for (const mailbox of queue) {
+      if (!hasBudget()) return
+      try {
+        await pollOneMailbox(mailbox, workerId, result, hasBudget)
+      } catch (error) {
+        // A failed checkpoint remains uncommitted and must be visible, while an
+        // unrelated mailbox can still use the remaining run budget.
+        result.errors.push(`mailbox ${String(mailbox.id)}: ${error instanceof Error ? error.message : 'manual_mailbox_checkpoint_failed'}`)
+      }
     }
   }
+  await Promise.all(Array.from({ length: Math.min(MAILBOXES_AT_ONCE, mailboxes.length) }, pollNext))
   return result
 }

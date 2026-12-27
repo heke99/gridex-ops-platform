@@ -1,0 +1,22 @@
+name: Report a failed clean replay
+description: >-
+  Shows and uploads the fixed reason and the redacted log tail that
+  scripts/gridex-aud-003-clean-replay.sh leaves when it fails. Does nothing
+  when the replay itself passed.
+inputs:
+  name:
+    description: Artifact suffix, unique in the workflow run
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        reason="$RUNNER_TEMP/gridex-replay-failure/reason.txt"
+        if [[ -f "$reason" ]]; then echo "::error title=Clean replay failed::$(head -c 400 "$reason")"; fi
+    - uses: actions/upload-artifact@v4
+      with:
+        name: gridex-replay-failure-${{ inputs.name }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/gridex-replay-failure/
+        if-no-files-found: ignore
+        retention-days: 14

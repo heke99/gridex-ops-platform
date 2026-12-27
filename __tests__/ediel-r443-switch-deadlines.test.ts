@@ -197,7 +197,7 @@ it('T27 requires Z04 in the preceding month and distinguishes starts before and 
   const input = { rule: 'T27', trigger: proof('newSupplyZ04', '2027-08-03T10:00:00Z'), plan, start: '2027-08-24', original } as const
   expect(notice(input)).toMatchObject({ validity: '2027-09-01', f216Minute: '202709010000', date: null, message: 'Z09B' })
   expect(notice({ ...input, start: '2027-09-02', original: { ...original, marketStartAt: '2027-09-02T00:00:00+01:00' } })).toMatchObject({ validity: '2027-09-02', f216Minute: '202709020000', advice: 'asSoonAsPossible' })
-  expect(notice({ ...input, start: '2027-09-01', original: { ...original, marketStartAt: '2027-09-01T00:00:00+01:00' } }).status).toBe('held')
+  expect(notice({ ...input, start: '2027-09-01', original: { ...original, marketStartAt: '2027-09-01T00:00:00+01:00' } })).toMatchObject({ message: 'Z09B', validity: '2027-09-01', f216Minute: '202709010000' })
   expect(notice({ ...input, trigger: { ...input.trigger, at }, original: { ...original, receivedAt: at } }).status).toBe('held')
   expect(notice({ ...input, original: { ...original, receivedAt: '2027-08-03T10:00:00.000001Z' } }).status).toBe('held')
   expect(notice({ ...input, original: { ...original, initialSourceMessageId: 'later' } }).status).toBe('held')
@@ -259,10 +259,9 @@ it('T06 and T12 use the original F210 day in fixed UTC+1 during summer time', ()
 })
 
 it.each(['2027-08-31T23:00:00Z', '2027-09-01T01:00:00+02:00', '2027-09-01T00:00:00+01:00'])(
-  'T27 holds the same instant as the planned switch across offsets %s', marketStartAt => {
+  'T27 uses the day of the planned switch when the delivery starts at the same instant %s', marketStartAt => {
     const result = notice({ rule: 'T27', trigger: proof('newSupplyZ04', original.receivedAt), plan,
       start: '2027-09-01', original: { ...original, marketStartAt } })
-    expect(result.status).toBe('held')
-    expect(result).not.toHaveProperty('f216Minute')
+    expect(result).toMatchObject({ message: 'Z09B', validity: '2027-09-01', f216Minute: '202709010000' })
   },
 )

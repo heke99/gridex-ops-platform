@@ -1,4 +1,5 @@
 import 'server-only'
+import { stockholmDateForInstant } from '@/lib/time/stockholm'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { InvalidReadModelResponseError, readResult, type ReadResult } from '@/lib/read-models/readResult'
@@ -26,6 +27,15 @@ export const SUPPLY_END_TASK_CONFIRMATION_COPY = {
 export const SUPPLY_END_REVIEW_READ = {
   definitionVersion: 'work_queue_sources_v1',
   errorCode: 'WORK_QUEUE_SUPPLY_END_REVIEW_UNAVAILABLE',
+}
+
+/** Sista dag för slutfakturan. Uppgiften förfaller när dagen efter börjar (12 kap. 9 § elmarknadslagen). */
+export function finalInvoiceDeadline(dueAt: unknown, now = new Date()): { text: string; urgent: boolean } | null {
+  const due = typeof dueAt === 'string' && dueAt ? Date.parse(dueAt) : NaN
+  if (!Number.isFinite(due)) return null
+  const lastDay = stockholmDateForInstant(new Date(due - 1))
+  if (now.getTime() >= due) return { text: `Slutfakturan skulle ha lämnats senast ${lastDay}. Den är försenad.`, urgent: true }
+  return { text: `Slutfakturan ska lämnas senast ${lastDay}.`, urgent: due - now.getTime() <= 7 * 86_400_000 }
 }
 
 type VisibleTask = { id: string; companyId: string; customerId: string; isSupplyEndTask?: boolean }

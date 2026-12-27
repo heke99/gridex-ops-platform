@@ -3,6 +3,7 @@
 import { firstSendCompletionPath } from '@/lib/ediel/productionSendApproval'
 import { revalidatePath } from 'next/cache'
 import { redirect, unstable_rethrow } from 'next/navigation'
+import { retryProductionApprovalAfterSave } from '@/lib/ediel/productionApprovalRetry'
 import { isPlatformAdminContext, requireAdminActionAccess, requireCompanyScopedActionAccess, requirePlatformAdminActionAccess } from '@/lib/admin/guards'
 import {
   requireEdielProductionActivateActionAccess,
@@ -371,6 +372,7 @@ export async function saveActorProfileAction(formData: FormData) {
   const companyId = readRequiredString(formData, 'company_id')
   const admin = await requireEdielProfileWriteActionAccess()
   await assertActorTestingCompanyAccess(admin, companyId)
+  retryProductionApprovalAfterSave(companyId)
 
   const read = (key: string) => {
     const value = String(formData.get(key) ?? '').trim()

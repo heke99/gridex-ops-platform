@@ -10,6 +10,7 @@ import {
   GRIDEX_TGT_EDIEL_ID,
 } from '@/lib/ediel/fileEngine'
 import { getEdielTgtTestDataForCase } from '@/lib/ediel/testing/tgtTestData'
+import { prodatRouteEdition, prodatRulePackEdition } from '@/lib/ediel/rulebook/prodatRulePackEdition'
 import type { EdielTestRoleCode, EdielTestSuite } from '@/lib/ediel/types'
 
 type AnyRow = Record<string, unknown>
@@ -610,7 +611,7 @@ async function ensureTgtRouteProfile(
     receiver_name: 'Edielportalen test',
     receiver_sub_address: EDIEL_TGT_PRODAT_RECEIVER_SUB_ADDRESS,
     application_reference: applicationReference,
-    default_message_version: '26A',
+    default_message_version: prodatRouteEdition(),
     default_test_flag: 1,
     default_timezone: 1,
     environment: 'test',
@@ -623,7 +624,7 @@ async function ensureTgtRouteProfile(
     mailbox: 'INBOX',
     encryption_mode: 'none',
     payload_format: 'edifact',
-    notes: `TGT SMTP-profil enligt PRODAT 26.A: 92825:ZZ:PRODAT till 91100:ZZ:PRODAT, SMTP 91100@ediel.se och Application Reference ${applicationReference}.`,
+    notes: `TGT SMTP-profil enligt PRODAT ${prodatRulePackEdition().guideVersion}: 92825:ZZ:PRODAT till 91100:ZZ:PRODAT, SMTP 91100@ediel.se och Application Reference ${applicationReference}.`,
     updated_by: actorUserId,
     updated_at: new Date().toISOString(),
   }

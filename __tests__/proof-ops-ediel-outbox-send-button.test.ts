@@ -16,6 +16,7 @@ vi.mock('@/lib/tenant/scope', () => ({ getOperationalCompanyScope: async () => (
 vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
 vi.mock('next/link', () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => React.createElement('a', { href }, children) }))
 vi.mock('@/app/admin/ediel/outbox/actions', () => ({ sendSingleEdielOutboxItemAction: async () => undefined }))
+vi.mock('@/app/admin/ediel/outbox/requeueAction', () => ({ requeueOutboxRowAction: async () => null }))
 vi.mock('@/app/admin/ediel/outbox/queue-form', () => ({ default: () => null }))
 vi.mock('@/lib/ediel/outbox/batchJournal', () => ({ listEdielOutboxBatches: async () => [] }))
 vi.mock('@/lib/ediel/outbox/readDeliveryUncertain', () => ({
@@ -59,6 +60,18 @@ it('links a failed or blocked row to its attempt only when the database says tha
   expect([...html.matchAll(/\/attempt\/([a-z0-9-]+)/g)].map(match => match[1])).toEqual(['attempt-1'])
   possiblyDelivered.mockResolvedValueOnce(null)
   expect(renderToStaticMarkup(await EdielOutboxPage())).toContain('Det kunde inte läsas vilka sändningar som kan ha lämnat oss.')
+})
+
+it('visar "Köa om" bara på en misslyckad rad som säkert är osänd och kan sändas med samma innehåll', async () => {
+  const buttons = async () => [...renderToStaticMarkup(await EdielOutboxPage()).matchAll(/name="outboxId" value="([^"]+)"/g)].map(match => match[1])
+  expect(await buttons()).toEqual(['row-failed'])
+  possiblyDelivered.mockResolvedValueOnce(new Set(['row-failed']))
+  expect(await buttons()).toEqual([])
+  possiblyDelivered.mockResolvedValueOnce(null)
+  expect(await buttons()).toEqual([])
+  const previous = rows[0].last_error
+  rows[0].last_error = 'ediel_own_send_deadline_passed: Sändfristen gick ut.'
+  try { expect(await buttons()).toEqual([]) } finally { rows[0].last_error = previous }
 })
 
 it.each([

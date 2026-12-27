@@ -147,6 +147,15 @@ function snapshot(source: string): Snapshot {
     'outbox',(SELECT coalesce(jsonb_agg(to_jsonb(o) ORDER BY o.id),'[]') FROM public.ediel_outbox o WHERE source_message_id=${literal(source)}),
     'contracts',(SELECT coalesce(jsonb_agg(to_jsonb(c) ORDER BY c.transaction_id),'[]') FROM gridex_utilts_binding.contracts c WHERE source_message_id=${literal(source)}))`)
 }
+/** This direct route never stores the accepted values of a mixed file. The positive APERAK is
+ * therefore withheld and a case is opened. The durable mail steps store each series and send
+ * every reply, which __tests__/r4456-e66-serier.test.ts proves. */
+function assertPositiveWithheld(f: Awaited<ReturnType<typeof seed>>, state: Snapshot, reference: string) {
+  expect(state.acks.filter(row => row.outcome === 'positive' && row.family !== 'CONTRL')).toEqual([])
+  expect(state.reservations.find(row => row.transaction === reference)).toMatchObject({ disposition: 'accepted', final: null, ack: null })
+  expect(sql<unknown>(`SELECT coalesce(jsonb_agg(jsonb_build_object('company',company_id,'status',status)),'[]') FROM public.ediel_unresolved_items
+    WHERE source_message_id=${literal(f.source.id)}`)).toEqual([{ company: f.ids.company, status: 'open' }])
+}
 function assertErrs(f: Awaited<ReturnType<typeof seed>>, state: Snapshot, references: string[]) {
   const errs = state.acks.filter(row => row.family === 'UTILTS_ERR')
   expect(errs).toHaveLength(references.length)
@@ -271,7 +280,7 @@ it('SC-047 real inbound admission rejects a foreign-only object with E10 on its 
   }
 })
 
-it('actual mixed consumer keeps positive, guide-negative and two E87 ERR reservations and ACK wire scopes separate', async () => {
+it('actual mixed consumer keeps guide-negative and two E87 ERR ACK wire scopes separate and withholds the positive reply for values it has not stored', async () => {
   const transactions: UtiltsAckFixtureTransaction[] = [
     { reference: 'MIX-NATIVE-OK', outcome: 'accepted' }, { reference: 'MIX-NATIVE-GUIDE', outcome: 'guide_rejected' },
     { reference: 'MIX-NATIVE-ERR-A', outcome: 'processability_rejected' }, { reference: 'MIX-NATIVE-ERR-B', outcome: 'processability_rejected' },
@@ -282,8 +291,9 @@ it('actual mixed consumer keeps positive, guide-negative and two E87 ERR reserva
   const first = snapshot(f.source.id)
   assertErrs(f, first, ['MIX-NATIVE-ERR-A', 'MIX-NATIVE-ERR-B'])
   const aperaks = first.acks.filter(row => row.family === 'APERAK')
-  expect(aperaks).toHaveLength(2)
-  for (const [reference, outcome, bgm] of [['MIX-NATIVE-OK', 'positive', '312'], ['MIX-NATIVE-GUIDE', 'negative', '313']]) {
+  expect(aperaks).toHaveLength(1)
+  assertPositiveWithheld(f, first, 'MIX-NATIVE-OK')
+  for (const [reference, outcome, bgm] of [['MIX-NATIVE-GUIDE', 'negative', '313']]) {
     const ack = aperaks.find(row => row.reference === reference)!
     expect(ack.outcome).toBe(outcome)
     expect(ack.wire).toContain(`BGM+${bgm}`)
@@ -298,7 +308,7 @@ it('actual mixed consumer keeps positive, guide-negative and two E87 ERR reserva
   expect(snapshot(f.source.id)).toEqual(first)
 })
 
-it('SC-044 exact three-IDE consumer stores only accepted data and finalizes independent positive, guide-negative and functional responses on stable retry', async () => {
+it('SC-044 exact three-IDE consumer keeps only accepted data, finalizes independent guide-negative and functional responses and withholds the positive one on stable retry', async () => {
   const transactions: UtiltsAckFixtureTransaction[] = [
     { reference: 'SC044-IDE-1', outcome: 'accepted' },
     { reference: 'SC044-IDE-2', outcome: 'guide_rejected' },
@@ -316,17 +326,17 @@ it('SC-044 exact three-IDE consumer stores only accepted data and finalizes inde
     source_message_id: f.source.id, message_code: 'E66', raw_hash: createHash('sha256').update(f.source.raw_payload!).digest('hex') })
   assertErrs(f, first, ['SC044-IDE-3'])
   const application = first.acks.filter(row => row.family === 'APERAK' || row.family === 'UTILTS_ERR')
-  expect(application).toHaveLength(3); expect(new Set(application.map(row => row.id)).size).toBe(3)
-  expect(application.map(row => row.reference).sort()).toEqual(transactions.map(row => row.reference).sort())
+  expect(application).toHaveLength(2); expect(new Set(application.map(row => row.id)).size).toBe(2)
+  expect(application.map(row => row.reference).sort()).toEqual(['SC044-IDE-2', 'SC044-IDE-3'])
+  assertPositiveWithheld(f, first, 'SC044-IDE-1')
   expect([...application.find(row => row.family === 'UTILTS_ERR')!.wire.matchAll(/RFF\+TN:([^']+)'/g)].map(match => match[1])).toEqual(['SC044-IDE-3'])
   for (const [reference, outcome, disposition, bgm] of [
-    ['SC044-IDE-1', 'positive', 'accepted', '312'], ['SC044-IDE-2', 'negative', 'guide_rejected', '313'],
+    ['SC044-IDE-2', 'negative', 'guide_rejected', '313'],
   ]) {
     const ack = application.find(row => row.family === 'APERAK' && row.reference === reference)!
     expect(ack).toBeDefined(); expect(ack.outcome).toBe(outcome)
     expect(ack.wire).toContain(`BGM+${bgm}`); expect(ack.wire).toContain(`RFF+ACW:${reference}'`)
     expect([...ack.wire.matchAll(/RFF\+ACW:([^']+)'/g)].map(match => match[1])).toEqual([reference])
-    if (outcome === 'positive') expect(ack.wire).toContain('ERC+100::260')
     expect(ack.company).toBe(f.ids.company); expect(ack.operation).toBe(`ediel_ack:${f.source.id}:APERAK:${reference}`)
     expect(ack.policy).toMatchObject({ authority: 'resolveCanonicalEdielPolicy', inheritedFromSourceMessage: true, sourceMessageId: f.source.id })
     expect(first.reservations.find(row => row.transaction === reference)).toMatchObject({
@@ -352,7 +362,7 @@ it('SC-044 exact three-IDE consumer stores only accepted data and finalizes inde
     source_message_id: f.source.id, transaction_id: 'SC044-IDE-1', contract: {
       companyId: f.ids.company, environment: 'test', messageCode: 'E66', transactionId: 'SC044-IDE-1', seriesKind: 'actual' } })
   expect(first.reservations.find(row => row.transaction === 'SC044-IDE-1')?.series).toBe(data.series[0].id)
-  // SC-044 requires accepted storage and scoped responses. The existing mixed
+  // SC-044 requires accepted storage and scoped responses; the positive one is proven through the durable steps. The existing mixed
   // functional hold of downstream metering/billing is outside this contract.
   expect(sinks.meter).not.toHaveBeenCalled(); expect(sinks.bill).not.toHaveBeenCalled(); expect(sinks.complete).not.toHaveBeenCalled()
   await f.consume(); expect(snapshot(f.source.id)).toEqual(first); expect(stored()).toEqual(data)

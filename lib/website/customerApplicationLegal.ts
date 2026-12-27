@@ -1,5 +1,6 @@
 // Internal module extracted from customerApplications.ts to keep handwritten production files bounded.
 //lib/website/customerApplications.ts
+import { stockholmDayOf } from "@/lib/customers/poaReadiness";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { supabaseService } from "@/lib/supabase/service";
@@ -1064,7 +1065,7 @@ export async function ensureWebsitePowerOfAttorney(input: {
         awaitingVerification: existingRow.status === "pending_verification",
         applicationId: input.applicationId,
         reference: `POA-${input.applicationId}`,
-        validFrom: clean(existingRow.valid_from) ?? now.slice(0, 10),
+        validFrom: clean(existingRow.valid_from) ?? stockholmDayOf(now),
         scopes: input.structuredPoa.scope,
         legal,
         snapshot: {
@@ -1161,7 +1162,7 @@ export async function ensureWebsitePowerOfAttorney(input: {
     status: verification?.status ?? "draft",
     signed_at: null,
     accepted_at: acceptedAt,
-    valid_from: acceptedAt.slice(0, 10),
+    valid_from: stockholmDayOf(acceptedAt),
     legal_text_version_id: legal.id,
     signed_scope_snapshot: scopes,
     fullmakt_snapshot: snapshot,
@@ -1250,7 +1251,7 @@ export async function ensureWebsitePowerOfAttorney(input: {
           awaitingVerification: row.status === "pending_verification",
           applicationId: input.applicationId,
           reference: row.reference,
-          validFrom: acceptedAt.slice(0, 10),
+          validFrom: stockholmDayOf(acceptedAt),
           scopes,
           legal,
           snapshot,

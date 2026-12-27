@@ -3,6 +3,7 @@
 // Ombudets avtal (G2-D-OMBUD-AVTAL). Bara plattformsadministratörer. Bolaget
 // anges i formuläret; SQL prövar att relationen hör till bolaget, och varje
 // ändring av ombudsstatus kräver ny AGT (ombud_status_change).
+import { retryProductionApprovalAfterSave } from '@/lib/ediel/productionApprovalRetry'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
@@ -84,6 +85,7 @@ async function run(formData: FormData, work: (companyId: string, userId: string)
     const context = await requirePlatformAdminActionAccess()
     companyId = company(formData)
     message = await work(companyId, context.userId)
+    retryProductionApprovalAfterSave(companyId)
   } catch (error) {
     const reason = error instanceof Error ? error.message : 'Ändringen kunde inte sparas.'
     const day = /^agent_first_possible_day (\d{4}-\d{2}-\d{2})$/.exec(reason)

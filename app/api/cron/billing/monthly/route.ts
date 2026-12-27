@@ -5,6 +5,7 @@ import { authorizeScheduledRequest } from '@/lib/automation/scheduledAuth'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
+export const maxDuration = 300
 
 function clean(value: string | null | undefined) {
   const text = String(value ?? '').trim()
@@ -20,11 +21,14 @@ function authorized(request: NextRequest) {
 }
 
 async function run(request: NextRequest) {
+  // Efter fyra minuter startar inget nytt bolag. Det som inte hanns med står först nästa gång.
+  const startBefore = Date.now() + 240_000
   if (!authorized(request)) {
     return NextResponse.json({ ok: false, error: 'Unauthorized.' }, { status: 401 })
   }
   try {
     const result = await runMonthlyBillingAutomation({
+      startBefore,
       companyId: clean(request.nextUrl.searchParams.get('company_id')),
       billingMonth: clean(request.nextUrl.searchParams.get('billing_month')) ?? clean(request.nextUrl.searchParams.get('month')),
     })

@@ -11,9 +11,9 @@ import { decodePortalCursor, encodePortalCursor, PortalCursorError } from './key
 import type { CustomerInvoiceRow, CustomerPortalContext } from './types'
 
 const PAGE_SIZE = 100
-const SELECT = 'id,company_id,customer_id,invoice_number,partner_invoice_reference,period_start,period_end,due_date,amount_inc_vat,currency,status,total_kwh,source_system,issued_at,created_at'
+const SELECT = 'id,company_id,customer_id,invoice_number,partner_invoice_reference,period_start,period_end,due_date,amount_inc_vat,amount_to_pay,currency,status,total_kwh,source_system,issued_at,created_at'
 type InvoiceHistoryRow = Pick<CustomerInvoiceRow, 'id' | 'invoice_number' | 'partner_invoice_reference' | 'period_start' | 'period_end' | 'due_date'
-  | 'amount_inc_vat' | 'currency' | 'status' | 'total_kwh' | 'source_system' | 'issued_at' | 'created_at'>
+  | 'amount_inc_vat' | 'amount_to_pay' | 'currency' | 'status' | 'total_kwh' | 'source_system' | 'issued_at' | 'created_at'>
 type Position = Pick<InvoiceHistoryRow, 'id' | 'issued_at' | 'created_at'>
 const isTimestamp = (value: unknown): value is string => typeof value === 'string' && Number.isFinite(Date.parse(value))
 

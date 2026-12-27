@@ -52,6 +52,7 @@ vi.mock('@/lib/billing/billingSettings', () => ({
       revision: ports.missing.length ? 0 : 2, savedAt: ports.missing.length ? null : '2026-12-02T10:00:00.000Z',
       values: ports.missing.length ? null : { paymentTermsDueDays: 30, distributionMethod: 'customer_choice', ocrPolicy: 'invoice_number', paymentReferencePolicy: 'ocr' },
       profileId: ports.missing.length ? null : 'ops:company-a:r2', missing: ports.missing, consolidationIssuerConfigured: false,
+      reference: { revision: 0, values: { informationUrl: null, termsUrl: null, adviceContact: null }, supportEmail: 'kund@prov.test', supportPhone: null, missing: ['informationUrl', 'termsUrl', 'adviceContact', 'supportPhone'], preview: null },
     }
   }),
 }))

@@ -50,6 +50,8 @@ export type NewBusinessDecision = {
   status: 'approved' | 'under_test' | 'not_approved' | null
   /** Fast kod för logg och test. Visa `message` för användaren. */
   reasonCode: string
+  /** Superadmins intyg utan bilaga. Utelämnad när svaret bygger på portalens bevis. */
+  basis?: 'attested'
   message: string
   /** Dagen som Edielportalen visade Godkänd. */
   approvedAt: string | null

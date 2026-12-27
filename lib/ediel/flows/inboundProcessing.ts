@@ -4,7 +4,7 @@ import {hasReceivedZ04HStructuralFieldRejection} from '@/lib/ediel/prodat/receiv
 import {hasReceivedZ05RejectedIdentityRejection} from '@/lib/ediel/prodat/receivedZ05RejectedIdentityRejection'
 import {hasReceivedZ04HRequiredFieldRejection} from '@/lib/ediel/prodat/receivedZ04HRequiredFieldRejection'
 import {hasReceivedZ04HRegisterRejection} from '@/lib/ediel/prodat/receivedZ04HRegisterRejection';
-import { listBusinessAckMessagesForSource } from '@/lib/ediel/inbound/businessAckMessages';
+import { canonicalResponsePlanFromMessage, readCanonicalAckSnapshot, responsePlanItemFor } from '@/lib/ediel/flows/inboundAckPlan';
 import {createReceivedSourceOwnerSession, type SourceOwnerSession} from '@/lib/ediel/sources/receivedSourceOwnerSession'
 import type {SourceSwitchCommitObserver} from './sourceSwitchCommit'
 import { recordReceivedSourceValidation } from '@/lib/ediel/core/receivedSourceValidationLedger';
@@ -81,7 +81,7 @@ import {
 } from "@/lib/ediel/ack";
 import { createCanonicalAckMessage } from "@/lib/ediel/core/kernel";
 import { answerWrongRecipient } from '@/lib/ediel/ack/wrongRecipientAck'
-import type { PolledE66RequestScope } from '@/lib/inbound-mail/e66RequestRetry'
+import { holdE66WithSeveralSeries } from '@/lib/inbound-mail/e66Steps'
 import { processInboundUtiltsMessage } from "@/lib/ediel/flows/utiltsDataRequest";
 import { processInboundAckMessage } from "@/lib/ediel/flows/inboundAckProcessing";
 import { syncActorTestingGlobally } from "./inboundActorTestingSync";
@@ -90,7 +90,6 @@ import {
   hasReceivedCanonicalProdatPartialOwner,
   readReceivedCanonicalProdatApplicationObjects,
   type CanonicalRuntimeDecision,
-  type CanonicalResponsePlanItem,
 } from "@/lib/ediel/core/runtimeDecision";
 import { buildSafeMasterdataProposal } from "@/lib/ediel/operationalVerification";
 import { holdInboundSModeTransactions } from "@/lib/ediel/energySharing/sModeInbound";
@@ -107,18 +106,21 @@ import { processAiBiInboundReconciliation } from "@/lib/ediel/aiBiInboundReconci
 import { inboundBusinessEffectsSuppressed } from "@/lib/ediel/inbound/environmentGate";
 import { withActiveInboundServiceRejections, type InboundServiceFinding } from "@/lib/ediel/core/inboundServiceChecks";
 import { inboundServiceModesForSource } from "@/lib/ediel/core/savedSyntaxDecision";
-import { findInterchangeReferenceReuse } from "@/lib/inbound-mail/interchangeReferenceReuse";
+import { findInterchangeReferenceReuse, SAME_MAIL_DEADLINE } from "@/lib/inbound-mail/interchangeReferenceReuse";
 
 class InterchangeLookupError extends Error {
   constructor() { super("interchange_reception_unproven"); }
 }
 
-async function findInboundInterchangeReuseForMessage(message: EdielMessageRow): Promise<InboundServiceFinding[]> {
+async function findInboundInterchangeReuseForMessage(message: EdielMessageRow, checkTime?: () => void): Promise<InboundServiceFinding[]> {
   if (message.direction !== "inbound" || message.message_standard !== "edifact" || message.message_family === "CONTRL") return [];
   if (!message.inbound_email_message_id || (message.environment !== "test" && message.environment !== "production")) return [];
   return findInterchangeReferenceReuse({ inboundEmailMessageId: message.inbound_email_message_id, environment: message.environment,
-    senderEdielId: message.sender_ediel_id, interchangeReference: message.interchange_reference, requireSuccessfulRead: true })
-    .catch(() => { throw new InterchangeLookupError(); });
+    senderEdielId: message.sender_ediel_id, interchangeReference: message.interchange_reference, requireSuccessfulRead: true, checkTime })
+    .catch((cause: unknown) => {
+      if (cause === SAME_MAIL_DEADLINE) throw cause;
+      throw new InterchangeLookupError();
+    });
 }
 
 function shouldProcessInboundMessage(message: EdielMessageRow): boolean {
@@ -160,6 +162,7 @@ function technicalActorRefusal(error:unknown):EdielExecutionFailure|null {
 }
 
 async function createAckBlockedEvent(params: {
+  checkTime?: () => void;
   actorUserId: string;
   sourceMessage: EdielMessageRow;
   ackFamily: "CONTRL" | "APERAK" | "UTILTS_ERR";
@@ -168,7 +171,8 @@ async function createAckBlockedEvent(params: {
   details?: Record<string, unknown>;
 }) {
   noteFailedAnswer(params.error);
-  await createEdielMessageEvent({
+  const record = () => createEdielMessageEvent({
+    checkTime: params.checkTime,
     actorUserId: params.actorUserId,
     edielMessageId: params.sourceMessage.id,
     eventType: "manual_note",
@@ -186,9 +190,17 @@ async function createAckBlockedEvent(params: {
       ...params.details,
     },
   });
+  try { params.checkTime?.(); await record(); }
+  catch (error) {
+    if (error !== SAME_MAIL_DEADLINE || params.error === undefined) throw error;
+    // watchAnswers rapporterar redan avbrott. Ett annat fel får inte bytas ut mot en utgången tidsgräns.
+    if (!isInterruption(params.error)) throw params.error;
+  }
 }
 
 type CreateAckInput = {
+  answerOnly?: true;
+  checkTime?: () => void;
   heldReply?:HeldProdatReply;
   actorUserId: string;
   sourceMessage: EdielMessageRow;
@@ -207,10 +219,12 @@ async function createAckIfMissing(params: CreateAckInput): Promise<EdielMessageR
 async function createAckIfMissing(params: CreateAckInput): Promise<EdielMessageRow|null> {
   // NY.54, R5.20: filen besvaras med en enda CONTRL, från filens eget original. En del får ingen egen.
   if(params.ackFamily==='CONTRL'&&await isInterchangeFilePart(params.sourceMessage))return null;
+  params.checkTime?.();
   const prepared=await prepareSourceAckDraft({actorUserId:params.actorUserId,sourceMessage:params.sourceMessage,
     ackFamily:params.ackFamily,outcome:params.outcome??(params.ackFamily==='UTILTS_ERR'?'negative':'positive'),
     messageText:params.messageText??null,applicationErrors:params.applicationErrors,heldReply:params.heldReply,
     utiltsHeaderRejected:params.utiltsHeaderRejected,relatedTransactionReference:params.relatedTransactionReference,leaveOtherProdatObjectsOpen:!params.heldReply});
+  params.checkTime?.();
   // A protected immutable original is returned without a new ACK or blocked-event
   // audit. Its outbox entry is repaired insert-only as 'prepared' (OPS-1811B-22):
   // an existing queued/sending/sent/failed entry keeps its state and is never requeued.
@@ -222,8 +236,11 @@ async function createAckIfMissing(params: CreateAckInput): Promise<EdielMessageR
       try{await createOutboxItem({actorUserId:params.actorUserId,message:ack,sourceMessageId:params.sourceMessage.id,status:"queued",queueOnlyIfInserted:true,
         payload:{createdBy:"inbound_backend_automation",ackFamily:params.ackFamily,outcome:params.outcome??null,sourceMessageId:params.sourceMessage.id,
           messageFamily:params.sourceMessage.message_family,messageCode:params.sourceMessage.message_code}});}
-      catch(error){await createAckBlockedEvent({error,actorUserId:params.actorUserId,sourceMessage:params.sourceMessage,ackFamily:params.ackFamily,
-        reason:`outbox queue misslyckades: ${formatErrorMessage(error, "okänt fel")}`,details:{ackMessageId:ack.id}});throw error;}
+      catch(error){
+        if(!params.answerOnly)await createAckBlockedEvent({error,checkTime:params.checkTime,actorUserId:params.actorUserId,sourceMessage:params.sourceMessage,ackFamily:params.ackFamily,
+          reason:`outbox queue misslyckades: ${formatErrorMessage(error, "okänt fel")}`,details:{ackMessageId:ack.id}});
+        throw error;
+      }
       return ack;
     }
     params.onProtectedExisting?.();
@@ -231,6 +248,7 @@ async function createAckIfMissing(params: CreateAckInput): Promise<EdielMessageR
     return prepared.message;
   }
   const ack = await createCanonicalAckMessage({
+    checkTime: params.checkTime,
     actorUserId: params.actorUserId,
     sourceMessage: params.sourceMessage,
     ackFamily: params.ackFamily,
@@ -238,6 +256,7 @@ async function createAckIfMissing(params: CreateAckInput): Promise<EdielMessageR
     draft:prepared.draft,
   });
 
+  params.checkTime?.();
   // Only a freshly prepared draft reaches this insertion-only queue branch.
   if (["draft", "prepared", "queued", "failed"].includes(String(ack.status))) {
     await createOutboxItem({
@@ -255,7 +274,10 @@ async function createAckIfMissing(params: CreateAckInput): Promise<EdielMessageR
         messageCode: params.sourceMessage.message_code,
       },
     }).catch(async (error) => {
+      // Vid svar på en kopia loggar det tekniska steget felet och lämnar kopian kvar för omförsök.
+      if (params.answerOnly) throw error;
       await createAckBlockedEvent({ error,
+        checkTime: params.checkTime,
         actorUserId: params.actorUserId,
         sourceMessage: params.sourceMessage,
         ackFamily: params.ackFamily,
@@ -278,25 +300,6 @@ async function acknowledgeCommittedReceivedErr(actorUserId:string,message:EdielM
     relatedTransactionReference:scope.relatedTransactionReference}),repairRetainedAck:async()=>undefined});
 }
 
-async function readCanonicalAckSnapshot(source: EdielMessageRow, actorUserId: string) {
-  const ackMessages = await listBusinessAckMessagesForSource({
-    companyId: source.company_id, sourceMessageId: source.id, actorUserId, environment: source.environment,
-  });
-
-  return {
-    // Incoming sources own generated originals, not an aggregate incoming-ACK
-    // result. Public status caches cannot turn their existence into acceptance.
-    canonicalAckState: ackMessages.length > 0 ? 'ack_originals_qualified' : 'ack_status_unproven',
-    ackMessages: ackMessages.map((row) => ({
-      id: row.id,
-      family: row.message_family,
-      code: row.message_code,
-      status: row.status,
-      outcome: row.ack_outcome,
-    })),
-  };
-}
-
 function isActorTestingInboundCandidate(message: EdielMessageRow): boolean {
   const parsed = message.parsed_payload ?? {};
   const report = message.validation_report ?? {};
@@ -312,42 +315,9 @@ function isActorTestingInboundCandidate(message: EdielMessageRow): boolean {
   );
 }
 
-function canonicalResponsePlanFromMessage(
-  message: EdielMessageRow,
-): CanonicalResponsePlanItem[] {
-  const report = message.validation_report ?? {};
-  const direct = report.responsePlan;
-  const nested = (
-    report.canonicalRuntime as { responsePlan?: unknown } | undefined
-  )?.responsePlan;
-  const candidate = Array.isArray(direct)
-    ? direct
-    : Array.isArray(nested)
-      ? nested
-      : [];
-  return candidate.filter((item): item is CanonicalResponsePlanItem => {
-    if (!item || typeof item !== "object") return false;
-    const family = (item as { family?: unknown }).family;
-    return (
-      family === "CONTRL" || family === "APERAK" || family === "UTILTS_ERR"
-    );
-  });
-}
-
 function prodatInternalReview(message: EdielMessageRow): boolean {
   const disposition = message.validation_report?.prodatProcessingDisposition as {kind?: unknown} | undefined;
   return message.message_family === "PRODAT" && disposition?.kind === "internal_review";
-}
-
-function responsePlanItemFor(
-  message: EdielMessageRow,
-  family: "CONTRL" | "APERAK" | "UTILTS_ERR",
-): CanonicalResponsePlanItem | null {
-  return (
-    canonicalResponsePlanFromMessage(message).find(
-      (item) => item.family === family,
-    ) ?? null
-  );
 }
 
 async function applyCanonicalRuntimeDecision(params: {
@@ -1018,7 +988,7 @@ async function processInboundMessage(params: InboundProcessing & { message: Edie
     : null;
 
   // NY.54: en fils original bär bara filens CONTRL. Kvittenserna i filen behandlas på sina egna delar.
-  if(!protectedIntake && message.direction==='inbound' && ['CONTRL','APERAK','UTILTS_ERR'].includes(message.message_family)){
+  if(!params.answerOnly && !protectedIntake && message.direction==='inbound' && ['CONTRL','APERAK','UTILTS_ERR'].includes(message.message_family)){
     // A protected old own receipt is read before current route/guide/runtime
     // loaders and public projection writes. Legacy summaries stay unknown.
     const committed=await readCommittedInboundAck({actorUserId,message});
@@ -1058,10 +1028,13 @@ async function processInboundMessage(params: InboundProcessing & { message: Edie
   // Steg 8: active ombud-level service checks make the technical receipt negative (logg mode: unchanged).
   // A-UNB-DUBBLETT (aktiv): a reused UNB/0020 from the same sender in the same
   // environment is answered with a negative CONTRL and gets no business effect.
-  const interchangeReuse=await findInboundInterchangeReuseForMessage(message);
+  const checkTime = params.answerOnly ? params.checkTime : undefined;
+  const interchangeReuse=await findInboundInterchangeReuseForMessage(message, checkTime);
+  checkTime?.();
   const selectedSyntax=withActiveInboundServiceRejections(validateEdifactSyntax({...message,status:'received',syntax_check_status:'not_checked',validation_report:{},failure_reason:null}),message.raw_payload,await inboundServiceModesForSource(message),interchangeReuse);
+  checkTime?.();
   if(selectedSyntax.grammarQualification==='unavailable') {
-    await createEdielMessageEvent({actorUserId,edielMessageId:message.id,eventType:'manual_note',eventStatus:'warning',
+    await createEdielMessageEvent({checkTime,actorUserId,edielMessageId:message.id,eventType:'manual_note',eventStatus:'warning',
       message:'Selected UNSM-directory saknar kvalificerad full källgrammatik; inbound hålls före kvittens och affärseffekter.',
       payload:{reason:'ediel_unsm_directory_source_unavailable',issues:selectedSyntax.issues}});
     return message;
@@ -1086,10 +1059,12 @@ async function processInboundMessage(params: InboundProcessing & { message: Edie
       &&!await assertReceivedZ04RequiredStartActor(message,actorUserId))return message;
   }
   if(message.message_family!=='CONTRL') {
+    checkTime?.();
     try {
       const endpoint=await readEdielTechnicalSourceEndpoint(message.id,{actorUserId,phase:'prepare'});
       if(endpoint) {
         if(endpoint.environment!==message.environment || endpoint.sourceHash!==createHash('sha256').update(message.raw_payload ?? '', 'utf8').digest('hex'))throw new Error('technical_source_wire_scope_mismatch');
+        checkTime?.();
         try {
           await assertEdielTenantActor({companyId:endpoint.companyId,actorUserId,permission:'communication.write'});
         } catch(error) {
@@ -1099,12 +1074,15 @@ async function processInboundMessage(params: InboundProcessing & { message: Edie
           if(error&&typeof error==='object'&&Object.getOwnPropertyDescriptor(error,'code')?.value==='42501')throw inboundActorRefusal(error);
           throw error;
         }
+        checkTime?.();
         const syntax=selectedSyntax;
         await recordEdielTechnicalSyntaxDecision({companyId:endpoint.companyId,sourceMessageId:message.id,sourceHash:endpoint.sourceHash,
           syntaxDecision:syntax.ok?'accepted':'rejected',reasonCodes:syntax.issues.filter(issue=>issue.severity==='error').map(issue=>issue.code),execution:{actorUserId,phase:'prepare'}});
+        checkTime?.();
         const capturedSyntax=await captureEdielTechnicalSyntaxAckEvidence(endpoint.companyId,message.id,{actorUserId,phase:'prepare'});
         let protectedExistingTechnicalAck=false;
-        const technicalAck=await createAckIfMissing({actorUserId,sourceMessage:message,ackFamily:'CONTRL',outcome:syntax.ok?'positive':'negative',
+        checkTime?.();
+        const technicalAck=await createAckIfMissing({answerOnly:params.answerOnly,checkTime,actorUserId,sourceMessage:message,ackFamily:'CONTRL',outcome:syntax.ok?'positive':'negative',
           onCreated:id=>{createdTechnicalAckId=id;},
           onProtectedExisting:()=>{protectedExistingTechnicalAck=true;}});
         const qualifiedSyntax=technicalSyntaxAckQualification({evidence:capturedSyntax,companyId:endpoint.companyId,
@@ -1121,15 +1099,26 @@ async function processInboundMessage(params: InboundProcessing & { message: Edie
         }
       }
     } catch(error) {
+      if(error === SAME_MAIL_DEADLINE) throw error;
       const securityRefusal=technicalActorRefusal(error);
       if(securityRefusal)throw securityRefusal;
-      await createAckBlockedEvent({error,actorUserId,sourceMessage:message,ackFamily:'CONTRL',
+      await createAckBlockedEvent({error,checkTime,actorUserId,sourceMessage:message,ackFamily:'CONTRL',
         reason:formatErrorMessage(error,'Teknisk kvittens kunde inte kvalificeras.')});
+      // En äldre CONTRL kan redan ligga i utkorgen. Kopian måste få försöka igen även när felet inte är ett lås eller tidsavbrott.
+      if(params.answerOnly) {
+        if(isInterruption(error))return message; // watchAnswers rapporterar avbrottet.
+        throw error;
+      }
     }
   }
+  // Beslutet om fel mottagare läser självt det skyddade kvittot. Det skiljer äldre original utan kvitto från ett tomt svar här.
+  const unassignedCopy = params.answerOnly && message.company_id === null && message.message_family === 'PRODAT' && selectedSyntax.ok;
+  if(params.answerOnly&&!protectedIntake&&!unassignedCopy)return message;
+  // Köningen av CONTRL kan ha tagit den sista tiden.
+  checkTime?.();
 
   if(interchangeReuse.length&&!selectedSyntax.ok){
-    await createEdielMessageEvent({actorUserId,edielMessageId:message.id,eventType:'validated',eventStatus:'warning',
+    await createEdielMessageEvent({checkTime,actorUserId,edielMessageId:message.id,eventType:'validated',eventStatus:'warning',
       message:'UNB/0020 har redan tagits emot från samma avsändare i samma miljö. Negativ CONTRL; inga affärseffekter.',
       payload:{defectId:'A-UNB-DUBBLETT',reason:'interchange_reference_reused',authorizesBusinessEffects:false}});
     return message;
@@ -1143,18 +1132,28 @@ async function processInboundMessage(params: InboundProcessing & { message: Edie
       await noteReferenceHold(actorUserId,message,error);throw error;
     })){
     // The first run may have stopped before its task about field 319 was saved.
+    checkTime?.();
     if(isReceivedProduction(message)&&!inboundBusinessEffectsSuppressed(message))await ensureZ04DReferenceTask(message);
     return message;
   }
 
-  if(protectedIntake) {
-    await createEdielMessageEvent({actorUserId,edielMessageId:message.id,eventType:'manual_note',eventStatus:'warning',
-      message:isInterchangeFile(message.raw_payload)?'Filens original behålls utan bolag. Det bär bara filens CONTRL; meddelandena behandlas var för sig.'
+  if(protectedIntake||unassignedCopy) {
+    checkTime?.();
+    const file = isInterchangeFile(message.raw_payload);
+    if(protectedIntake)await createEdielMessageEvent({checkTime,actorUserId,edielMessageId:message.id,eventType:'manual_note',eventStatus:'warning',
+      message:file?'Filens original behålls utan bolag. Det bär bara filens CONTRL; meddelandena behandlas var för sig.'
         :'Tekniskt original behålls i skyddad staging utan juridisk tenant eller affärseffekt.',
       payload:{disposition:protectedIntake.disposition,authorizesBusinessEffect:false}});
     // SV.11: rätt adress men fel juridisk mottagare besvaras med ett negativt APERAK.
-    if(acceptedTechnicalAcknowledgementCompanyId&&message.message_family==='PRODAT'&&!isInterchangeFile(message.raw_payload))
-      await answerWrongRecipient({actorUserId,sourceMessage:message,companyId:acceptedTechnicalAcknowledgementCompanyId});
+    if(message.message_family==='PRODAT'&&!file) {
+      checkTime?.();
+      if(acceptedTechnicalAcknowledgementCompanyId) {
+        await answerWrongRecipient({checkTime,actorUserId,sourceMessage:message,companyId:acceptedTechnicalAcknowledgementCompanyId});
+      } else if(params.answerOnly&&selectedSyntax.ok) {
+        // Ett senare uppslag av adressens ägare i utkorgskontrollen kan inte ersätta ett uteblivet svar här.
+        throw new Error('same_mail_technical_ack_unavailable');
+      }
+    }
     return message;
   }
 
@@ -1616,6 +1615,7 @@ async function processInboundMessage(params: InboundProcessing & { message: Edie
   }
 
   if (runtimeMessage.message_family === "UTILTS") {
+    if (await holdE66WithSeveralSeries(runtimeMessage, actorUserId)) return runtimeMessage;
     const utiltsResult = await processInboundUtiltsMessage({
       actorUserId,
       edielMessageId: runtimeMessage.id,

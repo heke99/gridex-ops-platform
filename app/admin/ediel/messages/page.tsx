@@ -7,6 +7,7 @@ import { getTenantLiveAccessForAdmin } from '@/lib/tenant/liveAccess'
 import { listBusinessAckStatusForSources } from '@/lib/ediel/db'
 import { businessAckStatusPresentation } from '@/lib/ediel/inbound/businessAckReadModel'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import {
  deleteAllEdielMessagesAction,
@@ -147,8 +148,32 @@ function messageListHref(filters: MessageFilters, cursor?: MessageCursor) {
  return params.size ? `${messageListPath}?${params}` : messageListPath
 }
 
+// 25.31: listan läser bara det den visar. Hela raden innehåller filens råtext och alla mätvärden, för hundra meddelanden åt gången.
+const messageListColumns = 'id,company_id,direction,status,message_family,message_code,message_version,application_reference,external_reference,transaction_reference,interchange_reference,created_at'
+const factKeys = ['messageVersion', 'transactionReference', 'transactionId', 'interchangeReference'] as const
+const factColumns = ['id',
+ ...factKeys.map((key) => `runtime_${key.toLowerCase()}:parsed_payload->utiltsRuntimeFacts->>${key}`),
+ ...factKeys.map((key) => `metering_${key.toLowerCase()}:parsed_payload->normalizedMeteringPayload->>${key}`),
+].join(',')
+
+/** Äldre meddelanden saknar version eller referens i egna kolumner. Bara för dem läses uppgiften ur det tolkade innehållet. */
+async function withParsedReferences(companyId: string | null, messages: EdielMessageRow[]): Promise<EdielMessageRow[]> {
+ const ids = messages.filter((message) => !message.message_version || !message.transaction_reference || !message.interchange_reference).map((message) => message.id)
+ if (ids.length === 0) return messages
+ const query = companyId ? tenantSelect(companyId, 'ediel_messages', factColumns) : supabaseService.from('ediel_messages').select(factColumns)
+ const { data, error } = await query.in('id', ids)
+ if (error) throw error
+ const facts = new Map(((data ?? []) as unknown as Record<string, unknown>[]).map((row) => [row.id, row]))
+ return messages.map((message) => {
+  const row = facts.get(message.id)
+  if (!row) return message
+  const read = (prefix: string) => Object.fromEntries(factKeys.map((key) => [key, row[`${prefix}_${key.toLowerCase()}`]]))
+  return { ...message, parsed_payload: { utiltsRuntimeFacts: read('runtime'), normalizedMeteringPayload: read('metering') } }
+ })
+}
+
 async function readMessagePage(companyId: string | null, { family, direction, status }: MessageFilters, cursor: MessageCursor | null) {
- let query = supabaseService.from('ediel_messages').select('*')
+ let query = supabaseService.from('ediel_messages').select(messageListColumns)
  if (companyId) query = query.eq('company_id', companyId)
  if (direction) query = query.eq('direction', direction)
  if (status) query = query.eq('status', status)
@@ -170,7 +195,7 @@ async function readMessagePage(companyId: string | null, { family, direction, st
  const { data, error } = await query.order('created_at', { ascending: false })
   .order('id', { ascending: false }).limit(messagePageSize + 1)
  if (error) throw error
- return (data ?? []) as EdielMessageRow[]
+ return withParsedReferences(companyId, (data ?? []) as unknown as EdielMessageRow[])
 }
 
 export default async function AdminEdielMessagesPage({

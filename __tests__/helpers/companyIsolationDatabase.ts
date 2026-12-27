@@ -16,7 +16,7 @@ const EXTRA_PERMISSIONS = [
   'ediel.retention.invoice_copy_evidence', 'ediel.retention.mime_bytes', 'ediel.retention.original_bytes', 'ediel.retention.purge',
   'ediel.retention.read', 'ediel.retention.review', 'ediel.retention.source_bytes', 'ediel.retention.submit',
   'ediel.send', 'ediel.service_evidence.review', 'ediel.source.review', 'ediel_testing.write',
-  'ediel_testing.attest', 'metering.archive.read', 'operations.write', 'pricing.write',
+  'ediel_testing.attest', 'billing.settings.manage', 'metering.archive.read', 'operations.write', 'pricing.write',
 ]
 export const POINT = { A: '735999000000000101', B: '735999000000000201' } as const
 export const EDIEL = { A: '40001', B: '40002' } as const
@@ -41,7 +41,7 @@ export const ROWS: RowOverrides = {
 }
 
 export async function createIsolationDatabase(db: PGlite) {
-  await insertMigrationReferenceRows(db, ['gridex_correction_process.epochs'])
+  await insertMigrationReferenceRows(db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog'])
   const graph = await seedTwoCompanyGraph(db, ROWS)
   const permissions = [...new Set([...getRoleProfilePermissions('super_admin'), ...getRoleProfilePermissions('company_admin'), ...getRoleProfilePermissions('operations_manager'), ...EXTRA_PERMISSIONS])]
   await db.exec('set session_replication_role = replica')

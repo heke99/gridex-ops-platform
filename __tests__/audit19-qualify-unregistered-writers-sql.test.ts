@@ -37,7 +37,11 @@ const billingQueueWriter = 'public.gridex_queue_billing_export_run'
 // 20261226600000 (R19) later changes the customer merge writer bf466fd9 the same way, and its requalification is also a
 // separate later forward; the same older capture holds the bf466fd9 body.
 const customerMergeWriter = 'public.gridex_merge_customers_v1'
-const olderCapture = new Set([withdrawalWriter, billingQueueWriter, customerMergeWriter])
+// The production offset (20270120658001) and the stop for a locked invoice fee (20270120667001) later change four invoice
+// writers the same way. The live contract keeps failing closed for them until a separate requalification.
+const invoiceWriters = ['gridex_invoice_file_archive.create_file', 'public.gridex_approve_invoice_test_item_v1', 'public.gridex_prepare_mixed_invoice_month_file_v1',
+  'public.gridex_issue_nordfin_invoice_numbers_v1']
+const olderCapture = new Set([withdrawalWriter, billingQueueWriter, customerMergeWriter, ...invoiceWriters])
 // Actual main (after PR #1289, applied in staging and production): 41ae39d2 -> c7b52c76 -> a6cde9c6.
 const helperMainHash = '41ae39d2187e75bf75e2f9ba2308060f88ffb1e20bc22e4c543e0fb097f13029'
 const helperPre1289Hash = '92049c39e4edad346b9937b271fce9d7f64fbd582202286fedaefd6aff2475ca'

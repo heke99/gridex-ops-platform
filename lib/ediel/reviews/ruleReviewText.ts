@@ -21,6 +21,7 @@ export const RULE_REVIEW_RESULTS: Readonly<Record<string, string>> = {
   network_contract_start_missing: 'Kontrollera nätavtalets startdatum med nätföretaget. Den här uppgiften stoppar inte begäran om mätvärden.',
   ...SWITCH_T24_REVIEW_RESULTS,
   metering_period_review: 'Kontrollera mätperioden mot kundens återkallelse och nätföretagets slutdatum. Inga mätvärden har sparats från meddelandet.',
+  sharing_values_review: 'Mätvärdena gäller en energidelning men täcks inte säkert av nätägarens godkännande. Kontrollera start- och slutdag, att bolaget är öppnat för energidelning och att värdena är kvartsvärden. Inga mätvärden har sparats från meddelandet.',
   production_response_partial: 'Svaret täcker bara en del av den begärda inmatningen. Kontrollera vilka kvartsvärden som saknas med nätföretaget.',
   production_day_withdrawn: 'Efter återtaget saknas mätvärden för ett tidigare komplett dygn. Kontrollera inmatningen med nätföretaget.',
   regulation_recheck_due: 'Enligt Ei gäller föreskriften oförändrad när föreskriftsrätten övergår den 1 januari 2027. Kontrollera hos Ei om den har ändrats och registrera kontrollen. Mätreglerna gäller under tiden.',

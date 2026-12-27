@@ -44,6 +44,9 @@ export function toResendIdempotencyKey(key: string): string {
   return `gx-${createHash('sha256').update(key).digest('hex')}`
 }
 
+/** One silent provider call must not use up the whole outbox run. A retry carries the same idempotency key. */
+const SEND_TIMEOUT_MS = 60_000
+
 const FORBIDDEN_MAIL_HEADERS = new Set(['idempotency-key'])
 
 function safeMailHeaders(headers: Record<string, string> | undefined) {
@@ -99,23 +102,27 @@ function aggregateStatus(records: EmailProviderDomainRecord[]): 'verified' | 'fa
   return 'pending'
 }
 
+/** Host at the end of a DNS value, without quotes, priority and the final dot. */
+function pointsToHost(value: string, host: string) {
+  const target = value.toLowerCase().replaceAll('"', '').trim().split(/\s+/).at(-1)?.replace(/\.$/, '') ?? ''
+  return target === host || target.endsWith(`.${host}`)
+}
+
 function isDkimRecord(record: EmailProviderDomainRecord) {
   const purpose = String(record.purpose ?? '').toLowerCase()
   const name = record.name.toLowerCase()
-  const value = record.value.toLowerCase()
-  return purpose.includes('dkim') || name.includes('._domainkey') || value.includes('.dkim.amazonses.com')
+  return purpose.includes('dkim') || name.includes('._domainkey') || pointsToHost(record.value, 'dkim.amazonses.com')
 }
 
 function isSpfRecord(record: EmailProviderDomainRecord) {
   const purpose = String(record.purpose ?? '').toLowerCase()
-  const value = record.value.toLowerCase()
-  return purpose.includes('spf') || (record.type === 'TXT' && value.includes('v=spf1') && value.includes('amazonses.com'))
+  const terms = record.value.toLowerCase().replaceAll('"', '').trim().split(/\s+/)
+  return purpose.includes('spf') || (record.type === 'TXT' && terms[0] === 'v=spf1' && terms.includes('include:amazonses.com'))
 }
 
 function isMailFromMxRecord(record: EmailProviderDomainRecord) {
   const purpose = String(record.purpose ?? '').toLowerCase()
-  const value = record.value.toLowerCase()
-  return record.type === 'MX' && (purpose.includes('mx') || purpose.includes('mail') || value.includes('amazonses.com'))
+  return record.type === 'MX' && (purpose.includes('mx') || purpose.includes('mail') || pointsToHost(record.value, 'amazonses.com'))
 }
 
 function deriveReadiness(rawStatus: string | null | undefined, records: EmailProviderDomainRecord[]): EmailProviderDomainReadiness {
@@ -267,9 +274,10 @@ export class ResendEmailProvider implements EmailProvider {
       } as never
       // Resend only deduplicates when the key travels as the HTTP
       // Idempotency-Key request header, i.e. the second send() argument.
-      const response = input.idempotencyKey
-        ? await resend.emails.send(payload, { idempotencyKey: toResendIdempotencyKey(input.idempotencyKey) })
-        : await resend.emails.send(payload)
+      // The SDK has no time limit of its own; it passes request options on to fetch.
+      const options: { idempotencyKey?: string; signal: AbortSignal } = { signal: AbortSignal.timeout(SEND_TIMEOUT_MS) }
+      if (input.idempotencyKey) options.idempotencyKey = toResendIdempotencyKey(input.idempotencyKey)
+      const response = await resend.emails.send(payload, options)
 
       if (response.error || !response.data) throw response.error
 

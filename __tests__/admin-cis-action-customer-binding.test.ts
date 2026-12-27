@@ -5,6 +5,7 @@ const state = vi.hoisted(() => ({
   access: vi.fn(), companyAccess: vi.fn(), writable: vi.fn(), sync: vi.fn(),
   revalidate: vi.fn(), audit: vi.fn(), updateRequest: vi.fn(), updateExport: vi.fn(),
   updateOutbound: vi.fn(), syncOutboundGridOwner: vi.fn(), ingest: vi.fn(),
+  readSwitch: vi.fn(), updateSwitch: vi.fn(),
 }))
 vi.mock('next/cache', () => ({ revalidatePath: state.revalidate }))
 vi.mock('@/lib/admin/guards', () => ({ requireAdminActionAccess: state.access, isPlatformAdminContext: (ctx: { isPlatformAdmin?: boolean }) => ctx.isPlatformAdmin === true }))
@@ -25,7 +26,8 @@ vi.mock('@/lib/cis/db', () => ({
   syncGridOwnerDataRequestFromOutbound: state.syncOutboundGridOwner,
   ingestMeteringValue: state.ingest,
 }))
-vi.mock('@/lib/operations/db', () => ({ syncCustomerOperationsForCustomer: state.sync }))
+vi.mock('@/lib/operations/db', () => ({ syncCustomerOperationsForCustomer: state.sync, getSupplierSwitchRequestById: state.readSwitch,
+  updateSupplierSwitchRequestStatus: state.updateSwitch, createSupplierSwitchEvent: async () => ({}) }))
 vi.mock('@/lib/masterdata/db', () => ({}))
 vi.mock('@/lib/ediel/orchestrator', () => ({}))
 vi.mock('@/lib/cis/edielAutomation', () => ({}))
@@ -111,6 +113,18 @@ describe('admin CIS actions use the saved record customer for follow-up work', (
     expect(state.audit).toHaveBeenCalledWith(expect.objectContaining({
       company_id: 'company-a', metadata: expect.objectContaining({ customerId: 'customer-a', status: 'acknowledged' }),
     }))
+  })
+
+  // r4456: 25.18
+  it.each([
+    ['submitted', 1], ['accepted', 0], ['completed', 0], ['cancellation_sent', 0], ['cancelled_before_start', 0],
+  ])('ett avbrutet utskick för ett byte i läget %s', async (status, writes) => {
+    state.updateOutbound.mockResolvedValueOnce({ id: 'outbound-a', company_id: 'company-a', customer_id: 'customer-a', status: 'cancelled',
+      request_type: 'supplier_switch', source_type: 'supplier_switch_request', source_id: 'switch-a' })
+    const request = { id: 'switch-a', status, external_reference: null }
+    state.readSwitch.mockResolvedValue(request); state.updateSwitch.mockResolvedValue({ ...request, status: 'failed' })
+    await updateOutboundRequestStatusAction(form({ outbound_request_id: 'outbound-a', customer_id: 'customer-a', original_status: 'prepared', status: 'cancelled' }))
+    expect(state.updateSwitch).toHaveBeenCalledTimes(writes)
   })
 
   it('lets a note retain an outbound status set by the EDIEL overdue worker', async () => {

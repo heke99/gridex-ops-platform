@@ -251,3 +251,14 @@ describe('bounded rate-limit event count', () => {
     expect(html).toMatch(/Senaste 24 timmarna · HTTP 429/)
   })
 })
+
+// 25.6b: automationskontots behörighet är en uppgift för plattformen och visas aldrig för ett bolag.
+describe('automation account panel', () => {
+  it('is rendered for platform admins only', async () => {
+    io.health.mockResolvedValue({ checkVersion: null, schemaReady: false, rows: [] })
+    io.platform = true
+    expect(renderToStaticMarkup(await SystemHealthPage())).toContain('Automationskontot')
+    io.platform = false
+    expect(renderToStaticMarkup(await SystemHealthPage())).not.toContain('Automationskontot')
+  })
+})

@@ -1,6 +1,7 @@
 'use client'
 
 import { useActionState, useMemo, useState } from 'react'
+import Link from 'next/link'
 import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 import { CONTRACT_ENDED_BY, CONTRACT_ENDED_BY_LABELS } from '@/lib/customer-contracts/endedBy'
 import {
@@ -17,6 +18,18 @@ import {
 
 // NY.68: frågan ställs bara när bolagets aktörstest gör att svaret behövs.
 const needsEndedBy = (state: CustomerActionState) => state.code === 'company_ending_waits'
+
+// Fältet visas bara när ett bekräftat byte stoppade avslutet.
+const needsSwitchReason = (state: CustomerActionState) => state.code === 'confirmed_switch_ahead'
+
+function ConfirmedSwitchReasonField() {
+ return (
+ <label className="grid min-w-0 gap-1 text-sm md:col-span-2">
+ <span className="text-slate-700 ">Varför avslutas kunden fast bytet står kvar? Lämna tomt om du återtar bytet först.</span>
+ <textarea name="confirmed_switch_reason" minLength={5} maxLength={1000} rows={2} className="rounded-2xl border border-slate-300 bg-white px-4 py-2 text-slate-950 " />
+ </label>
+ )
+}
 
 function EndedByField() {
  return (
@@ -38,6 +51,7 @@ function ActionBanner({ state }: { state: CustomerActionState }) {
  className="rounded-2xl border border-red-300 bg-red-50 px-4 py-3 text-sm font-semibold text-red-800"
  >
  {state.message ?? 'Åtgärden kunde inte slutföras.'}
+ {state.link ? <>{' '}<Link href={state.link.href} className="underline">{state.link.label}</Link></> : null}
  </p>
  )
  }
@@ -388,6 +402,7 @@ export default function CustomerProfileCard({
  </label>
 
  {needsEndedBy(lifecycleState) ? <EndedByField /> : null}
+ {needsSwitchReason(lifecycleState) ? <ConfirmedSwitchReasonField /> : null}
  <label className="flex items-start gap-3 rounded-2xl border border-emerald-100 bg-white/80 px-4 py-3 text-sm text-slate-700 md:col-span-2">
  <input name="create_follow_up_task" type="checkbox" defaultChecked disabled={isArchived} className="mt-1 h-4 w-4 rounded border-emerald-300 text-emerald-700 disabled:cursor-not-allowed disabled:opacity-60" />
  <span>
@@ -470,6 +485,7 @@ export default function CustomerProfileCard({
  />
  </label>
  {needsEndedBy(archiveState) ? <EndedByField /> : null}
+ {needsSwitchReason(archiveState) ? <ConfirmedSwitchReasonField /> : null}
  <label className="grid min-w-0 gap-1 text-sm">
  <span className="text-slate-700 ">Skriv ARKIVERA för att bekräfta</span>
  <input

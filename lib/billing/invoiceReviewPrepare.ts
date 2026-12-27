@@ -1,4 +1,5 @@
 import { isUuid } from '@/lib/validation/uuid'
+import { productionFunctionMissing, productionOffsetEnabled } from '@/lib/production/invoiceOffset'
 import { isSharedBillingFailure } from './monthlyReview'
 import { withBillingLease } from "./monthLease"
 import { withAutomationLock } from '@/lib/automation/locks'
@@ -17,7 +18,9 @@ import {
   loadLockedUnderlayPricingWithCore,
   type UnderlayCorePricingResult,
 } from '@/lib/pricing/underlayPricingAdapter'
+import { LOCKED_INVOICE_FEE_MESSAGE, lockedLinesHaveInvoiceFee } from '@/lib/customer-contracts/invoiceFeeRule'
 import { lockPricingPreview } from '@/lib/pricing/engine'
+import { PricingLockRefusedError } from '@/lib/pricing/lockRefusal'
 import { isReplacedUnderlay } from '@/lib/billing/underlayPeriodOverlap'
 import { emitDomainEvent } from '@/lib/events/domainEvents'
 import { FROZEN_PAYMENT_TERMS_SOURCE } from '@/lib/billing/invoiceApprovalSnapshot'
@@ -219,13 +222,19 @@ async function loadPriceSnapshot(companyId: string, snapshotId: string | null) {
   return (result.data as Row | null) ?? null
 }
 
+/** Ett låst pris ändras inte. Har det en avgift för fakturan blir det ett ärende i stället för en faktura. */
+function withoutInvoiceFee(pricing: UnderlayCorePricingResult): UnderlayCorePricingResult {
+  if (pricing.energyDirection !== 'production' && lockedLinesHaveInvoiceFee(pricing.lines)) throw new LockedInvoiceFeeError(LOCKED_INVOICE_FEE_MESSAGE)
+  return pricing
+}
+
 async function ensureLockedPricing(input: {
   companyId: string
   billingUnderlayId: string
   actorUserId: string | null
 }): Promise<UnderlayCorePricingResult> {
   const existing = await loadLockedUnderlayPricingWithCore(input)
-  if (existing?.locked) return existing
+  if (existing?.locked) return withoutInvoiceFee(existing)
   const calculated = await calculateUnderlayPricingWithCore({
     companyId: input.companyId,
     billingUnderlayId: input.billingUnderlayId,
@@ -241,7 +250,56 @@ async function ensureLockedPricing(input: {
   })
   const locked = await loadLockedUnderlayPricingWithCore(input)
   if (!locked?.locked) throw new DraftReviewError('Prisberäkningen kunde inte verifieras som låst.')
-  return locked
+  return withoutInvoiceFee(locked)
+}
+
+/**
+ * Samma väg som ensureLockedPricing för varje anläggning i samlingsfakturan, men alla priser låses tillsammans:
+ * kan ett pris inte räknas eller låsas är inget nytt pris låst. Ett pris som redan är låst används som det är.
+ */
+async function ensureLockedGroupPricing(input: {
+  companyId: string
+  customerId: string
+  billingMonth: string
+  actorUserId: string
+  members: Array<{ underlayId: string; contractId: string; termsFrozen: boolean }>
+}): Promise<Map<string, UnderlayCorePricingResult>> {
+  const { companyId } = input
+  const prices = new Map<string, UnderlayCorePricingResult>()
+  const load = async (underlayId: string) => {
+    const pricing = await loadLockedUnderlayPricingWithCore({ companyId, billingUnderlayId: underlayId })
+    if (pricing?.locked && pricing.pricingRunId) prices.set(underlayId, withoutInvoiceFee(pricing))
+  }
+  for (const { underlayId } of input.members) await load(underlayId)
+  const unpriced = input.members.filter(({ underlayId }) => !prices.has(underlayId))
+  if (unpriced.length === 0) return prices
+  // Betalvillkoren fryses före den första prisberäkningen, som för en enskild faktura.
+  if (input.members.some(member => !member.termsFrozen)) throw new GroupedDraftError('invoice_group_issuer_terms_missing')
+
+  const runIds: string[] = []
+  // En engångsavgift i ett tidigare underlag i gruppen är inte journalförd förrän priserna låses.
+  const onceChargesByContract = new Map<string, Set<string>>()
+  for (const { underlayId, contractId } of unpriced) {
+    const onceCharges = onceChargesByContract.get(contractId) ?? new Set<string>()
+    onceChargesByContract.set(contractId, onceCharges)
+    const calculated = await calculateUnderlayPricingWithCore({ companyId, billingUnderlayId: underlayId, persist: true, onceCharges })
+    if (calculated.status !== 'success' || !calculated.pricingRunId) throw new GroupedDraftError('invoice_group_price_not_locked')
+    runIds.push(calculated.pricingRunId)
+  }
+  const { data, error } = await supabaseService.rpc('gridex_lock_invoice_group_pricing_v1' as never, {
+    p_company_id: companyId, p_customer_id: input.customerId, p_billing_month: input.billingMonth,
+    p_actor_user_id: input.actorUserId, p_pricing_run_ids: runIds,
+  } as never)
+  if (isSharedBillingFailure(error)) throw error
+  if (error?.message === 'invoice_fee_locked') throw new LockedInvoiceFeeError(LOCKED_INVOICE_FEE_MESSAGE)
+  if (error || (data as { lockedPricingRuns?: unknown } | null)?.lockedPricingRuns !== runIds.length) {
+    throw new GroupedDraftError(readInvoiceGroupPreparationCode(error?.message ?? '') ?? 'invoice_group_price_not_locked')
+  }
+  for (const { underlayId } of unpriced) {
+    await load(underlayId)
+    if (!prices.has(underlayId)) throw new GroupedDraftError('invoice_group_price_not_locked')
+  }
+  return prices
 }
 
 function buildCalculationSnapshot(input: {
@@ -584,9 +642,10 @@ async function createDraft(input: {
 
 // Endast fasta förklaringar, aldrig feltext från prisunderlag eller databasanrop.
 class DraftReviewError extends Error {}
+class LockedInvoiceFeeError extends DraftReviewError {}
 
 function preparationMessage(error: unknown, fallback: string): string {
-  if (error instanceof DraftReviewError || error instanceof InvoiceBillingSettingsNotFrozenError || error instanceof GroupedDraftError) {
+  if (error instanceof DraftReviewError || error instanceof PricingLockRefusedError || error instanceof InvoiceBillingSettingsNotFrozenError || error instanceof GroupedDraftError) {
     return error.message
   }
   return fallback
@@ -667,15 +726,12 @@ async function createGroupedDraft(input: {
     const { delivery } = await loadSharedDraftDelivery({
       companyId: input.companyId, customerId: input.customerId, contractId, underlay, contract,
     })
-    const pricing = await loadLockedUnderlayPricingWithCore({ companyId: input.companyId, billingUnderlayId: underlayId })
-    if (!pricing?.locked || !pricing.pricingRunId) throw new GroupedDraftError('invoice_group_price_not_locked')
     const priceSnapshot = await loadPriceSnapshot(input.companyId,
       text(underlay.contract_price_snapshot_id) ?? text(underlay.pricing_snapshot_id) ?? text(contract.contract_price_snapshot_id))
     if (!priceSnapshot) throw new DraftReviewError('En vald anläggning saknar bekräftade pris- och leveransvillkor.')
     const channel = text(priceSnapshot.invoice_delivery_method)
-    members.push({ underlay, contract, priceSnapshot, pricing, source: {
+    members.push({ underlay, contract, contractId, priceSnapshot, source: {
       underlayId,
-      pricingRunId: pricing.pricingRunId,
       contractUpdatedAt: text(contract.updated_at),
       customerBillingProfileRevision: profile.data.billing_profile_revision,
       siteUpdatedAt: site.data.updated_at,
@@ -690,10 +746,19 @@ async function createGroupedDraft(input: {
   const frozen = input.underlays.some(underlay => !text(underlay.billing_configuration_snapshot_sha256))
     ? await input.freezeConfigurations()
     : null
-  const sources = members.map(({ underlay, contract, priceSnapshot, pricing, source }) => {
-    const configurationSha = text(underlay.billing_configuration_snapshot_sha256) ?? frozen?.get(source.underlayId) ?? null
+  const configurationShaOf = (underlay: Row) =>
+    text(underlay.billing_configuration_snapshot_sha256) ?? frozen?.get(String(underlay.id)) ?? null
+  const prices = await ensureLockedGroupPricing({
+    ...input, actorUserId: input.actorUserId,
+    members: members.map(({ underlay, contractId, source: { underlayId } }) => ({
+      underlayId, contractId, termsFrozen: configurationShaOf(underlay) !== null,
+    })),
+  })
+  const sources = members.map(({ underlay, contract, priceSnapshot, source }) => {
+    const pricing = prices.get(source.underlayId)!
+    const configurationSha = configurationShaOf(underlay)
     const frozenUnderlay = { ...underlay, billing_configuration_snapshot_sha256: configurationSha }
-    return { ...source, calculation: buildCalculationSnapshot({ underlay: frozenUnderlay, contract, priceSnapshot, pricing, billingMonth: input.billingMonth }) }
+    return { ...source, pricingRunId: pricing.pricingRunId, calculation: buildCalculationSnapshot({ underlay: frozenUnderlay, contract, priceSnapshot, pricing, billingMonth: input.billingMonth }) }
   })
 
   // A generated ABI follows the native migration. Supabase already supports
@@ -731,6 +796,21 @@ type PreparationInput = {
   failedCustomerIds?: readonly string[]
 }
 
+/** Kundens produktion läggs på utkastet under samma lås. Ett fel här stoppar beredningen, så att ingen faktura går ut utan avdraget. */
+async function planProductionOffsets(input: PreparationInput, lockToken: string) {
+  if (!productionOffsetEnabled()) return null
+  const { data, error } = await supabaseService.rpc('ediel_plan_production_offsets_v1' as never, {
+    p_company_id: input.companyId, p_billing_month: input.billingMonth, p_actor_user_id: input.actorUserId ?? null,
+    p_lock_token: lockToken, p_customer_id: text(input.customerId),
+  } as never)
+  if (error && productionFunctionMissing(error, 'ediel_plan_production_offsets_v1')) return null
+  if (error) throw error
+  const rows = data as unknown as Array<{ customerId?: string; status?: string }> | null
+  if (!Array.isArray(rows) || rows.some(row => !text(row?.customerId) || !text(row?.status))) throw new Error('production_offset_receipt_invalid')
+  const count = (status: string) => rows.filter(row => row.status === status).length
+  return { planned: count('planned'), failed: count('failed'), waiting: count('waiting'), withoutInvoice: count('without_invoice') }
+}
+
 export async function prepareInvoiceDraftsForReview(input: PreparationInput, run?: { id: string; lockToken: string }) {
   await requireCompanyOperationalForWrites(input.companyId)
   const { billingMonth } = monthParts(input.billingMonth)
@@ -741,7 +821,9 @@ export async function prepareInvoiceDraftsForReview(input: PreparationInput, run
     } as never)
     if (error) throw error
     if (data !== true) throw new MonthIncompleteError()
-    return prepareLockedMonth({ ...input, billingMonth }, Boolean(run))
+    const result = await prepareLockedMonth({ ...input, billingMonth }, Boolean(run))
+    const production = await planProductionOffsets({ ...input, billingMonth }, lockToken)
+    return production ? { ...result, blocked: result.blocked + production.failed, production } : result
   }
   // The monthly owner already holds this lease. Every other caller takes
   // the same lease before reading the last run and keeps it through writes.
@@ -841,8 +923,9 @@ async function prepareLockedMonth(input: PreparationInput, automated: boolean) {
   const groupErrorCodes = new Set<InvoiceGroupPreparationCode>()
   // One freeze per run, shared by every selected group and single invoice of this tenant and month.
   let monthFreeze: Promise<void> | null = null
-  const singles = new Set(ready.map(row => String(row.id)).filter(id => !groupUnderlayIds.has(id)))
-  const freezeMonth = () => (monthFreeze ??= freezeMonthBillingConfiguration(input.companyId, input.billingMonth, singles))
+  // Beredningen räknar priset efter frysningen, både för enskilda fakturor och samlingsfakturor.
+  const pricedAfterFreeze = new Set(ready.map(row => String(row.id)))
+  const freezeMonth = () => (monthFreeze ??= freezeMonthBillingConfiguration(input.companyId, input.billingMonth, pricedAfterFreeze))
   let frozenConfigurations: Promise<Map<string, string>> | null = null
   const freezeConfigurations = () => (frozenConfigurations ??=
     freezeBillingConfigurations(input.companyId, [...groupUnderlayIds], freezeMonth))
@@ -861,7 +944,7 @@ async function prepareLockedMonth(input: PreparationInput, automated: boolean) {
     } catch (error) {
       if (automated && (error instanceof UnconfirmedInvoiceWrite || isSharedBillingFailure(error))) throw error
       failed += 1
-      await review(group[0], 'Samlingsfakturan kunde inte beredas.')
+      await review(group[0], error instanceof LockedInvoiceFeeError ? error.message : 'Samlingsfakturan kunde inte beredas.')
       groupErrorCodes.add(error instanceof GroupedDraftError ? error.code : 'invoice_group_prepare_failed')
       errors.push({ billingUnderlayId: String(group[0].id), error: preparationMessage(error, 'Samlingsfakturan kunde inte beredas.') })
     }
@@ -966,7 +1049,7 @@ async function prepareLockedMonth(input: PreparationInput, automated: boolean) {
     } catch (error) {
       if (automated && (error instanceof UnconfirmedInvoiceWrite || isSharedBillingFailure(error))) throw error
       failed += 1
-      await review(underlay, 'Fakturautkastet kunde inte skapas.')
+      await review(underlay, error instanceof LockedInvoiceFeeError ? error.message : 'Fakturautkastet kunde inte skapas.')
       errors.push({ billingUnderlayId: underlayId, error: preparationMessage(error, 'Fakturautkastet kunde inte skapas.') })
     }
   })

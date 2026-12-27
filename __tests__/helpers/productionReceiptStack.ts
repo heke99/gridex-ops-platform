@@ -14,7 +14,7 @@ export async function seedNetworkCompany(db: PGlite) {
   // ("memory access out of bounds"). Allt annat på tabellen körs, och Postgres i nativeproven kör även den här.
   await db.exec('alter table customer_sites disable trigger trg_customer_sites_refresh_process_summary')
   // Registret som händelsetabellens spärr slår upp i fylls av migreringen, inte av schemafångsten.
-  await db.exec(readFileSync('supabase/migrations/20261001012305_ediel_customer_record_class_retention.sql', 'utf8').match(/^INSERT INTO gridex_ediel_retention\.record_class_catalog[\s\S]*?;$/m)![0])
+  await db.exec(readFileSync('supabase/migrations/20261001012305_ediel_customer_record_class_retention.sql', 'utf8').match(/^INSERT INTO gridex_ediel_retention\.record_class_catalog[\s\S]*?;$/m)![0].replace(/;$/, ' on conflict do nothing;'))
   await quietly(db, `insert into platform_market_actors(id,name,status) values ('${DSO}','Synthetic network','active');
     insert into platform_actor_identifiers(actor_id,identifier_type,identifier_value,is_verified) values ('${DSO}','EdielId','${NETWORK}',true);
     insert into platform_actor_roles(actor_id,actor_role,is_active) values ('${DSO}','grid_owner',true)`)

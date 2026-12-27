@@ -43,7 +43,7 @@ it('sparar antal dagar från bolaget utan standardfrist', async () => {
   expect(io.rpc).not.toHaveBeenCalled()
   io.rpc.mockResolvedValue({data:'saved'})
   await expect(saveSelfBillingSettingsAction(form({...data,objectionDays:'23',objectionFrom:'issuedOn'}))).rejects.toThrow('success=')
-  expect(io.rpc).toHaveBeenCalledWith('ediel_save_self_billing_settings_v1', expect.objectContaining({p_company_id:company,p_settings:expect.objectContaining({objectionDays:23,objectionFrom:'issuedOn'})}))
+  expect(io.rpc).toHaveBeenCalledWith('ediel_save_self_billing_terms_v1', expect.objectContaining({p_company_id:company,p_settings:expect.objectContaining({objectionDays:23,objectionFrom:'issuedOn'})}))
 })
 
 it('kräver besked om elektronisk faktura och bevarar säljarens egen serie', async () => {
@@ -110,6 +110,7 @@ it('visar skilda val för egen faktura, medgivande, återkallelse och invändnin
   const fields = {companyId:company,customerId:'customer'}
   const html = renderToStaticMarkup(React.createElement(AgreementForm,{...fields,configuration:{settings:null,agreement:null,series:null}}))
   expect(html).toContain('own_invoice')
+  expect(renderToStaticMarkup(React.createElement(AgreementForm,{...fields,privateCustomer:true,configuration:{settings:null,agreement:null,series:null}}))).not.toContain('own_invoice')
   expect(html).toContain('revoked')
   expect(html).not.toContain('value="accepted"')
   expect(renderToStaticMarkup(React.createElement(ResponseForm,{...fields,documentId:'id'}))).toContain('objected')

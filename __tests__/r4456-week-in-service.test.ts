@@ -6,7 +6,7 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { agentChain, principals } from './helpers/agentSupplyChain'
 import { gridex, MAILBOX, NETWORK, OPS_ADDRESS, smtpEnvironment } from './helpers/supplyReceptionStack'
 import { inbox } from './helpers/weekMailbox'
-import { applyForwardMigration } from './helpers/forwardMigration'
+import { installJourneyMigrations } from './helpers/collection13Journey'
 import { createNativeRestStack } from './helpers/nativeRestStack'
 import { buildCancellationProspectiveZ04 } from '@/scripts/helpers/ediel-cancellation-prospective-source-2ea'
 import { POST } from '@/app/api/internal/inbound-mail/cron/route'
@@ -128,7 +128,7 @@ beforeAll(async () => {
   const clock = vi.spyOn(Date, 'now').mockImplementation(() => ++installed)
   try {
     await chain.start()
-    await applyForwardMigration(stack.db(), '20270120628001_contrl_source_lookup')
+    await installJourneyMigrations(stack.db())
   } finally { clock.mockRestore() }
   time(0, 0)
   await stack.db().exec(`grant usage on schema extensions to anon, authenticated, service_role;
@@ -228,15 +228,17 @@ it('bevarar varje original och lämnar varje svar en gång efter avbrott', async
   expect(inbox.archived).toEqual([first, second, third, fourth, fifth])
   expect(await retries()).toEqual([])
 
-  expect(await rows(`select t.company_id,t.customer_id,t.status
-    from customer_operation_tasks t join inbound_email_messages m on m.id::text=t.metadata->>'inboundEmailMessageId'
-    where t.task_type='ediel_duplicate_response_held' and m.imap_uid=$1`, [fifth]))
-    .toEqual([{ company_id: own.c.id, customer_id: own.customer, status: 'open' }])
+  // Teknisk Ediel-anvisning s. 43: samma mejl (lika Message-ID och innehåll) är ingen ny överföring, även när mejlservern
+  // lämnar det igen flera dygn senare. Det första mejlet har redan sitt svar. Därför finns inget dubblettsvar att vänta på.
+  expect(await rows('select company_id,processing_status,match_status from inbound_email_messages where imap_uid=$1', [fifth]))
+    .toEqual([{ company_id: null, processing_status: 'processed', match_status: 'same_mail_again' }])
+  expect(await rows(`select t.id from customer_operation_tasks t join inbound_email_messages m on m.id::text=t.metadata->>'inboundEmailMessageId' where m.imap_uid=$1
+    union all select e.id from ediel_unresolved_items e join inbound_email_messages m on m.id=e.inbound_email_message_id where m.imap_uid=$1`, [fifth])).toEqual([])
 
   // A09. Samma tid för två nya kuvert med samma referens ger ingen säker första mottagning.
   time(5, 8)
-  const tied = inbox.deliver(z04(a))
-  const sibling = inbox.duplicate(tied)
+  // Två olika mejl, alltså två överföringar. En kopia av samma mejl får ett svar (r4456-file-contrl-every-family).
+  const wire = z04(a), tied = inbox.deliver(wire), sibling = inbox.deliver(wire)
   expect(await poll()).toMatchObject({ storedEmails: 2, processedJobs: 2 })
   await send(0)
   time(6, 8)
@@ -261,14 +263,12 @@ it('bevarar varje original och lämnar varje svar en gång efter avbrott', async
     .toEqual(inbox.letters.map(({ uid, source, internalDate }) => ({ uid, digest: hash(source), received_at: internalDate })))
   expect(await rows(`select m.imap_uid::int uid,r.classification,r.company_id from gridex_ediel_inbound_receptions.receptions r
     join inbound_email_messages m on m.id=r.inbound_email_message_id order by m.imap_uid`))
-    .toEqual([own, b, c, a, own].map((person, i) => ({
-      uid: i + 1, company_id: person.c.id, classification: i < 4 ? 'first_reception' : 'protocol_duplicate',
-    })))
+    .toEqual([own, b, c, a].map((person, i) => ({ uid: i + 1, company_id: person.c.id, classification: 'first_reception' })))
   expect(await rows(`select m.imap_uid::int uid, j.status,j.attempts_count
     from inbound_processing_jobs j join inbound_email_messages m on m.id=j.inbound_email_message_id
     where j.locked_by is null and j.locked_at is null and j.finished_at is not null order by m.imap_uid`))
     .toEqual(inbox.letters.map(({ uid }) => ({
-      uid, status: uid < fifth ? 'done' : 'manual_review', attempts_count: uid === second ? 2 : 1,
+      uid, status: uid <= fifth ? 'done' : 'manual_review', attempts_count: uid === second ? 2 : 1,
     })))
   expect(await rows(`select p.company_id,p.customer_id,p.status,p.contract_id,f.original_message_id,f.switch_id
     from customer_supply_periods p join gridex_received_sources.normal_switch_confirmations f

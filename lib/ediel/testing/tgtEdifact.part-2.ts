@@ -7,6 +7,7 @@ import { prodatDate203, prodatDate102 } from '@/lib/ediel/prodat/render/dates'
 import { buildProdatDateSegments } from '@/lib/ediel/prodat/render/dateSegments'
 import { serializeTgtUnb } from './tgtEnvelope'
 // Extracted from tgtEdifact.ts; keep public imports on the facade module.
+import { prodatEditionAssociation } from '@/lib/ediel/rulebook/prodatRulePackEdition'
 import type { EdielMessageFamily } from "@/lib/ediel/types"
 
 import { type EdielTgtExpectedStep } from "@/lib/ediel/testing/tgtRegistry"
@@ -735,7 +736,7 @@ export function buildUnh(
     return `UNH+${refs.messageRef}+APERAK:D:96A:UN:E5SE5A`;
   if (family === "UTILTS")
     return `UNH+${refs.messageRef}+UTILTS:D:02B:UN:${version}`;
-  return `UNH+${refs.messageRef}+PRODAT:D:97A:UN:${version === "26A" ? "E2SE6A" : version}`;
+  return `UNH+${refs.messageRef}+PRODAT:D:97A:UN:${prodatEditionAssociation(version)}`;
 }
 
 export function buildInterchange(params: EdifactEnvelopeParams): string {

@@ -364,8 +364,13 @@ describe('bound ACK SMTP From is the original receiving address',()=>{
       .rejects.toThrow('ediel_original_mailbox_smtp_custody_required')
   })
   it('holds a failed proof of mailbox registration while preserving ordinary SMTP fallback',async()=>{
-    io.mailboxError=true
+    const registered=io.mailboxes
+    io.mailboxes=[]
     await expect(resolveTransportSmtpFrom(queued(),smtp)).rejects.toThrow('ediel_original_mailbox_smtp_custody_required')
+    // En läsning som inte svarade säger inget om brevlådan: raden sänds inte, men får försökas igen.
+    io.mailboxes=registered
+    io.mailboxError=true
+    await expect(resolveTransportSmtpFrom(queued(),smtp)).rejects.toThrow('mailbox lookup unavailable')
     await expect(resolveTransportSmtpFrom(queued('PRODAT',app,'Z03'),smtp))
       .resolves.toEqual({from:address,source:'configured_default'})
   })
@@ -437,6 +442,26 @@ describe('technical reply profile lookup after persistence',()=>{
       await expect(resolveSmtpRouteProfile(message)).rejects.toThrow('ediel_ack_route_profile_basis_required')
     }
     expect(io.reads).toEqual([])
+  })
+  // r4456: F-037
+  it('sends a source-bound CONTRL without reference only on its saved profile and unchanged transport',async()=>{
+    const bound={...technical(),application_reference:null,raw_payload:"UNA:+.? 'UNB+UNOC:3+OWN:ZZ+COUNTERPART:ZZ+261222:0800+SVAR1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+FIL1+COUNTERPART:ZZ+OWN:ZZ+1'UNT+3+1'UNZ+1+SVAR1'"}
+    const saved=profile('selected',null,app,null)
+    configure([saved,{...profile('other',null,'23-DDQ-PRODAT',null)},{...profile('utilts',null,'23-DDQ-E66-S',null),encryption_mode:'smime'}])
+    await expect(resolveSmtpRouteProfile(bound)).resolves.toMatchObject({id:'selected'})
+    configure([saved,{...profile('other',null,'23-DDQ-PRODAT',null),encryption_mode:'smime'}])
+    await expect(resolveSmtpRouteProfile(bound)).rejects.toThrow('ediel_ack_route_profile_scope_mismatch')
+    for(const difference of [{smtp_to:'other@example.invalid'},{smtp_from:'other@example.invalid'},{receiver_certificate_id:'other'},{certificate_id:'other'},{smtp_host:'other.example.invalid'}]){
+      configure([saved,{...profile('other',null,'23-DDQ-PRODAT',null),...difference}])
+      await expect(resolveSmtpRouteProfile(bound)).rejects.toThrow('ediel_ack_route_profile_scope_mismatch')
+    }
+    for(const row of [{...saved,receiver_ediel_id:'OTHER'},{...saved,is_enabled:false},{...saved,id:'replacement'},{...saved,company_id:'other'}]){
+      configure([row])
+      await expect(resolveSmtpRouteProfile(bound)).rejects.toThrow('ediel_ack_route_profile_required')
+    }
+    configure([saved])
+    for(const raw_payload of [bound.raw_payload.replace("+SVAR1'",`+SVAR1++${app}'`),bound.raw_payload.replace('+OWN:ZZ+COUNTERPART','+OTHER:ZZ+COUNTERPART'),bound.raw_payload.replace('+CONTRL:','+APERAK:')])
+      await expect(resolveSmtpRouteProfile({...bound,raw_payload})).rejects.toThrow('ediel_ack_route_profile_basis_required')
   })
   const ref='23-DGI-E66-T'
   const draft={companyId:company,ackProfile:{family:'UTILTS_ERR' as const,code:'UTILTS_ERR',environment:'test' as const,applicationReference:ref}}

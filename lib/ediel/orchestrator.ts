@@ -21,6 +21,7 @@ import {resolveSourceQualifiedNegativeFixtureForMessage, sourceQualifiedNegative
 import {loadTgtReportingValidationContext} from '@/lib/ediel/testing/tgtReportingPermissionContext'
 import {loadProdatDateEventValidationContext} from '@/lib/ediel/production/dateEventContext'
 import {loadServiceReportingValidationContext} from '@/lib/ediel/services/reporting'
+import { loadSModeReportingContext } from '@/lib/ediel/energySharing/sModeReporting'
 import {readAcceptedEdielTransportProjection} from '@/lib/ediel/transport/acceptedProjection'
 import {repairAcceptedEdielMessageProjection} from '@/lib/ediel/transport/acceptedProjectionRepair'
 import {projectSentEdielSourceState} from '@/lib/ediel/outbox/projectSentSources'
@@ -176,6 +177,7 @@ export async function sendQueuedEdielMessage(params: {
   const recoveryReporting = await loadRecoveryReportingValidationContext(message, actorUserId)
   const reportingContext=recoveryReporting?.status === 'qualified' ? recoveryReporting.context : message.parsed_payload?.sourcePermissionBasis
     ? await loadServiceReportingValidationContext(message,actorUserId)
+    : message.parsed_payload?.sModeRequestId ? await loadSModeReportingContext(message)
     : await loadTgtReportingValidationContext(message)
   const preflight = preflightEdielMessageRow(message, 'send',dateEventContext,reportingContext,sourceContext.ackSourceQualification,sourceContext.deathStatusContext,sourceContext.prodatCommonHeaderRejectionEvidence,sourceContext.customerMasterdataContext)
   const negativeFixture = await resolveSourceQualifiedNegativeFixtureForMessage({message, actorUserId})

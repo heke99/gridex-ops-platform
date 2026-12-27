@@ -522,6 +522,9 @@ it.each(['file_export', 'capway_aptic'])('reports price review, temporary locks 
   expect(await approveShown(scope)).toMatchObject({
     approved: 0, sent: 0, approvalPriceReview: 0, approvalBusy: 1, failed: 0,
   })
+  // r4456: 40P01, underlaget stoppades samtidigt
+  approvalResponse = { code: '40P01', message: 'deadlock detected' }
+  expect(await approveShown(scope)).toMatchObject({ approved: 0, sent: 0, approvalBusy: 1, failed: 0 })
   approvalResponse = { code: '23514', message: 'invoice_approval_provider_scope_changed' }
   expect(await approveShown(scope)).toMatchObject({
     approved: 0, sent: 0, approvalPriceReview: 0, approvalBusy: 0, approvalProviderReview: 1, failed: 0,

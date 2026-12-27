@@ -14,7 +14,7 @@ export default function SelfBillingDocument({document:d}: {document:Document}) {
   return <article className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 text-sm">
     <h4 className="font-bold">Självfakturering · {kind[d.kind]} {d.number}</h4>
     <p>{d.heading}</p>
-    <p>{d.issuedOn} · {d.electronic ? 'Elektronisk' : 'Papper'}</p>
+    <p>{d.issuedOn} · {d.electronic ? 'Elektronisk' : 'Papper'}{d.sentOn ? ` · skickad ${d.sentOn}` : ''}</p>
     {d.originalNumber && <p>Avser tidigare faktura {d.originalNumber}</p>}
     <div className="grid gap-3 md:grid-cols-2">
       {([d.seller,d.buyer] as const).map((party,index) => <div key={index}>
@@ -37,6 +37,6 @@ export default function SelfBillingDocument({document:d}: {document:Document}) {
     <p className="font-semibold">{d.kind === 'adjustment' ? 'Skillnad' : 'Summa'} {decimal(d.kwh)} kWh · {kronor(d.amountOre)} före moms · Moms {kronor(d.vatOre)} · {kronor(d.totalOre)} inklusive moms</p>
     {d.fees.map((fee,i) => <p key={i}>{fee.description} · {fee.firstDay} – {fee.lastDay} · {money(fee.amountSekExVat)} före moms · Moms {fee.vatPercent} % · {money(fee.vatSek)}</p>)}
     <p>{d.approvalInstructions}</p>
-    {d.objectionUntil && <p>Invänd senast {d.objectionUntil}. {d.objectionInstructions}</p>}
+    {d.objectionInstructions && <p>{d.objectionUntil && `Invänd senast ${d.objectionUntil}. `}{d.objectionInstructions}</p>}
   </article>
 }

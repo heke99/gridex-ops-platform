@@ -195,7 +195,7 @@ export async function saveSharedMailboxProfileAction(formData: FormData) {
     username,
     secret_reference: secretReference,
     is_active: true,
-    poll_interval_minutes: 5,
+    poll_interval_minutes: 1,
     last_error: null,
     metadata: {
       ...existingMetadata,
@@ -335,6 +335,12 @@ export async function reprocessInboundEmailAction(formData: FormData) {
   // Mejlet är färdigbehandlat. Ett ärende om att det inte gick att läsa får då inte stå kvar.
   if (outcome.status !== "manual_review") {
     await closeUnreadableMailCase({ mailId: id, companyId: outcome.companyId, resolution: "mail_became_readable", actorUserId: admin.userId });
+  }
+  // Samma mejl i en andra brevlåda har inget eget innehåll. Bara filens svar kan återstå.
+  if (outcome.sameMailAgain) {
+    const { answerSameMail } = await import("@/lib/inbound-mail/answerSameMail");
+    const [failure] = await answerSameMail([id], admin.userId);
+    if (failure) throw new Error(`Mejlet är redan behandlat, men filens svar kunde inte köas: ${failure}`);
   }
   revalidatePath("/admin/inbound-mail");
   revalidatePath(`/admin/inbound-mail/${id}`);

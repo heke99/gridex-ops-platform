@@ -7,7 +7,7 @@ codebase 2026-07-03 for the historical Ediel notes; the manual pipeline section 
 
 | Pipeline | Mailbox table | Cron | Engine |
 | --- | --- | --- | --- |
-| Ediel/EDIFACT | `ediel_mailboxes` | `/api/internal/inbound-mail/cron?environment=test\|production` every 5 min | `lib/inbound-mail/edielMailboxPoller.ts` → `runInboundEdielMailEngine` |
+| Ediel/EDIFACT | `ediel_mailboxes` | `/api/internal/inbound-mail/cron?environment=test\|production` every 5 min in test, every 2 min in production | `lib/inbound-mail/edielMailboxPoller.ts` → `runInboundEdielMailEngine` |
 | Manual grid-owner | `manual_communication_mailboxes` | `/api/internal/manual-inbound/cron?environment=production` every minute | `lib/inbound-mail/manualMailboxPoller.ts` → `runManualInboundMailEngine` |
 
 Auth: `Authorization: Bearer <CRON_SECRET>` (Vercel-injected) or
@@ -25,11 +25,12 @@ explicitly set to `production` by production jobs. The Ediel route rejects a mis
   folder (`EDIEL_IMAP_ARCHIVE_FOLDER`, default `Ediel-arkiv`).
 - Due-check: `poll_interval_minutes` per mailbox (default 10; bootstrap 5).
 - Batch: `EDIEL_INBOUND_MAILBOX_POLL_LIMIT` (10 mailboxes/run),
-  `EDIEL_INBOUND_MESSAGE_LIMIT_PER_MAILBOX` (25), concurrency 3 mailboxes /
+  `EDIEL_INBOUND_MESSAGE_LIMIT_PER_MAILBOX` (200 in the scheduled run, otherwise 25). The scheduled run stops fetching after 90 s
+  (at least 25 per mailbox) and starts no new answer after 200 s; concurrency 3 mailboxes /
   4 messages (`EDIEL_INBOUND_MAILBOX_CONCURRENCY`,
   `EDIEL_INBOUND_MESSAGE_CONCURRENCY`).
 - Processing jobs: claimed via RPC `claim_inbound_processing_jobs`
-  (`FOR UPDATE SKIP LOCKED`, stale reclaim 10–15 min); max
+  (`FOR UPDATE SKIP LOCKED`, stale reclaim after 6 min); max
   `EDIEL_INBOUND_MAX_JOB_ATTEMPTS` (5) then `failed`.
 - Poll runs are audited in `ediel_inbound_poll_runs`.
 

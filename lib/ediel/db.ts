@@ -759,10 +759,11 @@ async function stableEventId(purpose: string, companyId: string, messageId: stri
 
 export async function createEdielMessageEvent(
   /** `onceKey` needs `eventCompanyId`: the same key on the same message is stored once and never changed. */
-  input: CreateEdielMessageEventInput & { expiryCompanyId?: string; eventCompanyId?: string; onceKey?: string }
+  input: CreateEdielMessageEventInput & { expiryCompanyId?: string; eventCompanyId?: string; onceKey?: string; checkTime?: () => void }
 ): Promise<EdielMessageEventRow> {
   const companyId = input.expiryCompanyId
   const scope = input.eventCompanyId === undefined ? companyId : requireCompanyId(input.eventCompanyId, 'ediel_message_event')
+  input.checkTime?.()
   const parent = await getEdielMessageById(input.edielMessageId, { companyId: scope })
   if (input.eventCompanyId !== undefined && (parent?.company_id !== scope || parent?.id !== input.edielMessageId)) {
     throw new Error('Invalid Ediel message event scope')
@@ -795,6 +796,7 @@ export async function createEdielMessageEvent(
     created_by: input.actorUserId ?? null,
   })
 
+  input.checkTime?.()
   const { data, error } = await supabaseService
     .from('ediel_message_events')
     .insert(payload)
@@ -802,6 +804,9 @@ export async function createEdielMessageEvent(
     .single()
 
   if (error?.code === '23505' && id && input.onceKey !== undefined) {
+    // Replaying the same event normally hits this key. A pause defers the
+    // scoped lookup to the next turn. Only a matching row proves success.
+    input.checkTime?.()
     const existing = await supabaseService.from('ediel_message_events').select('*')
       .eq('id', id).eq('company_id', scope).eq('ediel_message_id', input.edielMessageId)
       .eq('event_type', input.eventType).eq('event_status', input.eventStatus ?? 'info').maybeSingle()
@@ -809,6 +814,7 @@ export async function createEdielMessageEvent(
     if (existing.data) return existing.data as EdielMessageEventRow
   }
   if (error?.code === '23505' && id && companyId && details) {
+    try { input.checkTime?.() } catch { throw error }
     const existing = await supabaseService.from('ediel_message_events').select('*')
       .eq('id', id).eq('company_id', companyId).eq('ediel_message_id', input.edielMessageId)
       .eq('event_type', 'manual_note').eq('event_status', 'error')

@@ -165,7 +165,9 @@ describe('authenticated request boundaries', () => {
       vi.stubEnv('CRON_SECRET', schedulerSecret)
       const response = await call(routes[0], method, { authorization: `Bearer ${schedulerSecret}` }, `environment=${environment}`)
       expect(response.status).toBe(200)
-      expect(engines.inbound).toHaveBeenCalledExactlyOnceWith({ environment, mailboxId: null, force: false, sharedOnly: true, allowMissingMailboxConfig: true, actorUserId: syntheticActorId })
+      expect(engines.inbound).toHaveBeenCalledExactlyOnceWith({ environment, mailboxId: null, force: false, sharedOnly: true, allowMissingMailboxConfig: true, actorUserId: syntheticActorId,
+        // 25.12: E66 behandlas stegvis utan inställningar.
+        resumeDurableE66: true, resumeDurableE66RequestRetry: true })
     })
   }
 

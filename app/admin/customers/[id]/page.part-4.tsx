@@ -6,6 +6,7 @@ import { CustomerNewContractLink } from "@/components/admin/customers/CustomerCo
 import { platformWorkspaceGroups, tenantWorkspaceGroups } from "./workspaceGroups";
 import CustomerVatStatusSection from "@/components/admin/customers/CustomerVatStatusSection";
 import SelfBillingSection from "@/components/admin/customers/SelfBillingSection";
+import ProductionBalanceSection from "@/components/admin/customers/ProductionBalanceSection";
 import CustomerWorkspaceNav from "@/components/admin/customers/CustomerWorkspaceNav";
 import { CUSTOMER_DETAIL_PAGE_READ, CUSTOMER_EMAIL_RESEND, getAdminPageRequirement, hasPermissionRequirement } from "@/lib/admin/accessModel";
 import Link from "next/link"
@@ -970,7 +971,8 @@ export async function CustomerAdminDetailPage({
               )}
               {billingRevisions ? <CustomerBillingProfileHistory revisions={billingRevisions} /> : null}
               {customerCompanyId ? <CustomerVatStatusSection customerId={id} companyId={customerCompanyId} actorUserId={access.userId} canWrite={canEditCustomer} /> : null}
-              {customerCompanyId && canReadBilling ? <SelfBillingSection customerId={id} companyId={customerCompanyId} actorUserId={access.userId} canWrite={access.permissions.includes("billing_underlay.write")} /> : null}
+              {customerCompanyId && canReadBilling ? <SelfBillingSection customerId={id} companyId={customerCompanyId} actorUserId={access.userId} privateCustomer={customer.customer_type === 'private'} canWrite={access.permissions.includes("billing_underlay.write")} /> : null}
+              {customerCompanyId && canReadBilling ? <ProductionBalanceSection customerId={id} companyId={customerCompanyId} actorUserId={access.userId} canWrite={access.permissions.includes("billing_underlay.export")} /> : null}
               {isPlatformAdmin ? (
                 <CustomerContractOfferEligibilityCard
                   customerId={id}
@@ -1417,6 +1419,7 @@ export async function CustomerAdminDetailPage({
             meteringPoints={meteringPoints}
             contracts={customerContracts as CustomerContractRow[]}
             companyEndingWaits={resolvedSearchParams.decision === "waits"}
+            confirmedSwitchAhead={resolvedSearchParams.decision === "confirmed-switch"}
           />
         </SectionAnchor>
       ) : null}

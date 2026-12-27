@@ -23,7 +23,7 @@ export type Outcome = { error: string | null; result: string; writes: string[]; 
 
 export function outcomeKey(outcome: Outcome) { return JSON.stringify([outcome.error, outcome.result, outcome.writes]) }
 export function isEmpty(outcome: Outcome) {
-  return outcome.writes.length === 0 && (outcome.error !== null || /"(?:applied|ok)": false/.test(outcome.result) || /^(null|false|0|\[\]|\{\}|\[null\]|""|\[(\{("[^"]+":(null|0|false),?)+\},?)*\])$/.test(outcome.result))
+  return outcome.writes.length === 0 && (outcome.error !== null || /^\{("[^"]+": ?\[\](, ?)?)+\}$/.test(outcome.result) || /"(?:applied|ok)": false/.test(outcome.result) || /^(null|false|0|\[\]|\{\}|\[null\]|""|\[(\{("[^"]+":(null|0|false),?)+\},?)*\])$/.test(outcome.result))
 }
 
 export class IsolationProbe {
@@ -84,6 +84,10 @@ export class IsolationProbe {
     let raw = ''
     await this.db.exec('savepoint prov')
     try {
+      // nextval rullas inte tillbaka av provets savepoint. Börja på samma
+      // lediga journalnummer så även radens id kan jämföras oförändrat.
+      await this.db.exec(`select setval('gridex_correction_process.facts_id_seq', coalesce(max(id), 0) + 1, false)
+        from gridex_correction_process.facts`)
       const before = await this.counters()
       await this.db.query(`select set_config('request.jwt.claims',$1,true),set_config('row_security','on',true)`, [JSON.stringify(claims)])
       await this.db.exec(`set local role ${role}`)

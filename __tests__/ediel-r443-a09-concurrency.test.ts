@@ -1,4 +1,5 @@
-// PROV.A09. Stop at the actual parse insert. Never simulate reception SQL or dispatch.
+// PROV.A09. Teknisk Ediel-anvisning s. 13 och 25: den senaste filen med samma referens avvisas med negativ CONTRL.
+// Stop at the actual parse insert, or at the hold of the later file. Never simulate reception SQL or dispatch.
 // The worker and manual processor can both see an empty history before either insert.
 import { createHash } from 'node:crypto'
 import { expect, it, vi } from 'vitest'
@@ -35,7 +36,7 @@ async function overlap(same:boolean){
     sender_ediel_id:'90001',interchange_reference:'ORIGINAL',match_payload:{},
     ediel_mailboxes:{id:box,company_id:null,environment:'test',metadata:{scope:'platform_shared'}},
   }))
-  const reads:string[]=[], writes:Write[]=[]
+  const reads:string[]=[], writes:Write[]=[], holds:Row[]=[]
   let arrived!:()=>void, release!:()=>void
   const paused=new Promise<void>(resolve=>{arrived=resolve})
   const resume=new Promise<void>(resolve=>{release=resolve})
@@ -45,13 +46,26 @@ async function overlap(same:boolean){
   })
   io.from.mockImplementation((table:string)=>{
     const filters:Row={}
-    let write:Write|undefined
+    let write:Write|undefined, held:Row|undefined
+    // Ärendet för den avvisade filen. Den första körningen väntar här.
+    const kept=async()=>{
+      if(table==='inbound_processing_jobs'&&!reads.length){reads.push(String(filters.inbound_email_message_id));arrived();await resume}
+      return {data:write?[{id:id(9)}]:[],error:null}
+    }
     const matching=(row:Row)=>Object.entries(filters).every(([k,v])=>row[k]===v)
     return {
-      select(){return this}, order(){return this}, eq(k:string,v:string){filters[k]=v;return this},
+      select(){return this}, order(){return this}, is(){return this}, in(){return this},
+      update(row:Row){held=row;return this},
+      then(resolve:(value:unknown)=>void,reject:(error:unknown)=>void){
+        if(table==='inbound_email_messages')return resolve({data:null,error:null})
+        expect(['inbound_processing_jobs','ediel_unresolved_items']).toContain(table)
+        kept().then(resolve,reject)
+      }, eq(k:string,v:string){filters[k]=v;return this},
       async maybeSingle(){
         expect(table).toBe('inbound_email_messages')
-        return {data:mails.find(matching),error:null}
+        const mail=mails.find(matching)
+        if(held&&mail){expect(mail.company_id).toBeNull();holds.push({id:mail.id,...held});Object.assign(mail,held)}
+        return {data:mail?structuredClone(mail):null,error:null}
       },
       async limit(n:number){
         if(table==='inbound_email_attachments')return {data:[],error:null}
@@ -60,25 +74,17 @@ async function overlap(same:boolean){
           return {data:mails.filter(matching).slice(0,n).map(({id,received_at,received_at_source})=>({id,received_at,received_at_source})),error:null}
         }
         expect(table).toBe('inbound_ediel_parse_results')
-        const mail=reads.length||same?second:first
-        expect(filters).toEqual({company_id:company,inbound_email_message_id:mail,
-          ...(writes.length ? {id:writes[0].id} : {})})
+        // Bara den första filen läses för ett bolag.
+        expect(filters).toEqual({company_id:company,inbound_email_message_id:first})
         expect(n).toBe(1)
-        if(writes.length){
-          expect(same).toBe(true)
-          const won=writes.filter(matching)
-          expect(won).toHaveLength(1)
-          return {data:won,error:null}
-        }
-        reads.push(mail)
-        if(reads.length===1){arrived();await resume}
+        reads.push(first)
+        arrived();await resume
         return {data:[],error:null}
       },
-      insert(row:Write){expect(table).toBe('inbound_ediel_parse_results');write=row;return this},
+      insert(row:Write){write=row;return this},
       async single(){
+        expect(table).toBe('inbound_ediel_parse_results')
         if(!write)throw Error('missing_insert')
-        // The database enforces a unique primary key across concurrent inserts.
-        if(write.id && writes.some(row=>row.id===write?.id)) return {data:null,error:{code:'23505'}}
         writes.push(write)
         throw boundary
       },
@@ -87,36 +93,36 @@ async function overlap(same:boolean){
   const run=async(mail:string,worker:boolean)=>{
     try{
       const result=await processInboundEmailMessage({inboundEmailMessageId:mail,actorUserId:id(worker?5:6),...(worker?{expectedEnvironment:'test' as const}:{})})
-      throw Error('unexpected status '+result.status)
-    }catch(error){if(error!==boundary)throw error}
+      return result.status
+    }catch(error){if(error!==boundary)throw error;return 'parsed'}
   }
   vi.setSystemTime(new Date(at))
-  const worker=run(same?second:first,true)
+  const worker=run(same?second:first,true).catch((error:Error)=>error.message)
   try{
     await Promise.race([paused,worker])
     expect(reads).toHaveLength(1)
     vi.setSystemTime(new Date(later))
-    await run(second,false)
-    expect(writes).toHaveLength(1)
+    expect(await run(second,false)).toBe('manual_review')
+    expect([writes.length,holds.length]).toEqual([0,1])
     release()
-    await worker
+    // Bara en körning får spara filens svar. Den andra stannar.
+    expect(await worker).toBe(same?'inbound_packaging_source_changed':'parsed')
   }finally{release();vi.useRealTimers()}
-  expect(reads).toEqual([same?second:first,second])
-  expect(writes.map(r=>[r.company_id,r.inbound_email_message_id])).toEqual([[company,second],[company,same?second:first]])
-  const plans=writes.map(r=>r.validation_report.interchangeService.ombudContrl)
+  expect(reads).toEqual([same?second:first])
+  expect(writes.map(r=>[r.company_id,r.inbound_email_message_id])).toEqual(same?[]:[[company,first]])
+  expect(holds).toMatchObject([{id:second,match_status:'interchange_file_rejected',processing_status:'manual_review'}])
+  const kept=(holds[0].match_payload as {authorizesBusinessEffect:boolean;interchangeService:{ombudContrl:Plan&Row}})
+  expect(kept.authorizesBusinessEffect).toBe(false)
+  const plans=[kept.interchangeService.ombudContrl,...writes.map(r=>r.validation_report.interchangeService.ombudContrl)]
   const uci=plans.map(p=>tokenizeEdifact(p.rawPayload).segments.find(s=>s.tag==='UCI')?.raw)
   return {plans,uci}
 }
 
 it('A09 worker and direct reprocess on same duplicate must agree on CONTRL bytes across minute boundary',async()=>{
   const {plans,uci}=await overlap(true)
-  expect(uci).toEqual(Array(2).fill('UCI+ORIGINAL+90001:ZZ:S+90002:ZZ:R+4'))
-  for(const plan of plans)expect(plan).toMatchObject({mailboxId:box,environment:'test',sent:false,status:'planned'})
-  expect(plans[0].plannedAt).toBe(later)
-  expect(plans[0].sourceSha256).toBe(plans[1].sourceSha256)
-  expect(plans[0].rawPayload).toEqual(plans[1].rawPayload)
-  expect(plans[0].rawPayloadSha256).toBe(plans[1].rawPayloadSha256)
-  expect(plans[0].plannedAt).toBe(plans[1].plannedAt)
+  expect(uci).toEqual(['UCI+ORIGINAL+90001:ZZ:S+90002:ZZ:R+4'])
+  expect(plans[0]).toMatchObject({mailboxId:box,environment:'test',sent:false,status:'planned',rejectingDefectIds:['A-UNB-DUBBLETT'],plannedAt:later})
+  expect(plans[0].rawPayloadSha256).toBe(createHash('sha256').update(plans[0].rawPayload).digest('hex'))
 })
 
 it('A09 both physical arrivals already retained before two initial reads preserve earlier positive and later negative UCI',async()=>{

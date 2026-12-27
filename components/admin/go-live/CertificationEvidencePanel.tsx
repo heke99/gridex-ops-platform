@@ -10,7 +10,7 @@ function formatDate(value: string | null | undefined) {
 const INPUT = 'rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium'
 const SOURCE: Record<ProductionEvidenceItem['source'], string> = {
   platform: 'Gäller hela plattformen. Registreras och godkänns en gång av en superadmin.',
-  actor_test: 'Läses ur bolagets aktörstester som en superadmin har godkänt.',
+  actor_test: 'Läses ur bolagets aktörstester som en superadmin har godkänt eller intygat.',
   dry_run: 'Bolagets provkörning. Den görs när bolaget godkänns.',
   measured: 'Systemet mäter själv när bolaget godkänns.',
 }
@@ -83,7 +83,7 @@ function RevokeForm({ companyId, type }: { companyId: string; type: PlatformEvid
 export function CertificationEvidencePanel({ companyId, evidence, mayApprove }: { companyId: string; evidence: ProductionEvidence; mayApprove: boolean }) {
   const missing = evidence.items.filter((item) => item.status !== 'met').length
   return (
-    <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+    <section id="bevis" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">Production-evidens</p>
@@ -110,11 +110,12 @@ export function CertificationEvidencePanel({ companyId, evidence, mayApprove }: 
                 </div>
               </summary>
               <div className="mt-4 rounded-xl border border-slate-200 bg-white p-3 text-xs leading-5 text-slate-700">
-                {item.tests?.map((test) => <div key={`${test.actorRole}|${test.messageFamily}`}>{test.actorRole === 'supplier' ? 'Elhandlare' : 'Energitjänsteföretag'}, {test.messageFamily}</div>)}
+                {item.tests?.map((test) => <div key={`${test.actorRole}|${test.messageFamily}`}>{test.actorRole === 'supplier' ? 'Elhandlare' : 'Energitjänsteföretag'}, {test.messageFamily}{test.basis === 'attested' ? ' (intygat av superadmin utan bilaga)' : ''}</div>)}
+                {item.basis === 'attested' ? <div className="font-semibold">Intygat av superadmin utan bilaga.</div> : null}
                 {item.reference ? <div><strong>{platform ? 'Extern referens' : 'Id'}:</strong> {item.reference}</div> : null}
                 {item.document ? <div><strong>Dokument:</strong> {item.document}</div> : null}
                 {item.testedAt ? <div><strong>{item.source === 'measured' ? 'Mätt' : item.source === 'dry_run' ? 'Provkört' : 'Testat'}:</strong> {formatDate(item.testedAt)}</div> : null}
-                {item.approvedAt ? <div><strong>{item.status === 'revoked' ? 'Återkallat' : 'Godkänt'}:</strong> {formatDate(item.approvedAt)}</div> : null}
+                {item.approvedAt ? <div><strong>{item.status === 'revoked' ? 'Återkallat' : item.basis === 'attested' ? 'Intygat' : 'Godkänt'}:</strong> {formatDate(item.approvedAt)}</div> : null}
                 {platform ? <div><strong>Giltigt till:</strong> {item.validUntil ? formatDate(item.validUntil) : 'Inget slutdatum'}</div> : null}
                 {item.faults.map((fault) => <div key={fault} className="font-semibold text-red-800">{faultText(fault)}</div>)}
               </div>

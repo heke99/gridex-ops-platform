@@ -1,3 +1,4 @@
+import { stockholmDayOf } from '@/lib/customers/poaReadiness'
 import { createHash, randomUUID } from 'node:crypto'
 import { attemptWebhookFanoutFastPath, emitDomainEvent, replayScopedDomainEvent } from '@/lib/events/domainEvents'
 import { createOrUpdateCustomerSiteFromAddress } from '@/lib/customer-sites/addressIntake'
@@ -1013,7 +1014,7 @@ async function writePowerOfAttorney(input: {
   const acceptedAt = input.poa.accepted_at
   const now = new Date().toISOString()
   const status = externallySendable ? 'signed' : 'draft'
-  const validFrom = clean(input.poa.valid_from) ?? acceptedAt.slice(0, 10)
+  const validFrom = clean(input.poa.valid_from) ?? stockholmDayOf(acceptedAt)
   const validTo = clean(input.poa.valid_to)
   const captureType = externallySendable
     ? 'structured_complete'

@@ -38,7 +38,7 @@ it('runs every scheduled invocation in chronological order across New Year', asy
           expect(body).toMatchObject({ billingMonth: '2026-12', processed: 3, failed: 0, completed: 3 })
       }
     }
-    expect(runs).toBe(3694)
+    expect(runs).toBe(4018)
     const after = await cron.run('/api/internal/system/health')
     expect(after.body.checks.filter((c: { status: string }) => c.status === 'blocking')).toEqual([
       expect.objectContaining({ check_key: 'queue:ediel_delivery_uncertain', issue_count: 3 }),

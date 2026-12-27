@@ -54,7 +54,7 @@
     "scripts/ediel-at-z03c-supplier-boundary-native.test.ts": "needs the clock controller and its own config from ediel-z03c-supplier-boundary-native.yml",
     "scripts/custody-backup-verify-native.test.ts": "needs a second instance restored from an online backup (scripts/native-stack/custody-backup-restore.sh)",
     "scripts/ediel-case-view-native.test.ts": "second phase needs the browser triage fixture from the ops-hardening.yml producer (GRIDEX_EDIEL_CASE_FIXTURE_PATH)",
-    "scripts/r4456-new-principal-native.test.ts": "needs a separate empty PostgreSQL cluster with a controlled clock and its own config (R4456_NATIVE_PORT, scripts/r4456-new-principal-native.config.mts); the same lifecycle runs on every change in __tests__/r4456-new-principal-lifecycle.test.ts",
+    "scripts/r4456-new-principal-native.test.ts": "needs its own empty PostgreSQL 17 with a controlled clock and runs in r4456-new-principal-native.yml with R4456_SIMULATED_ISSUER 0, 1 and 2; only there are Z03 sent, Z04 received and the switch completed, and the first E66 day received with its invoice underlay, or held when its sender is unknown (2). __tests__/r4456-new-principal-lifecycle.test.ts runs the earlier steps on every change",
     "scripts/ediel-requested-change-browser-native.test.ts": "needs the browser producer test password (GRIDEX_EDIEL_CASE_TEST_PASSWORD); without it, it fails at GoTrue login instead of a guard"
   }
 }

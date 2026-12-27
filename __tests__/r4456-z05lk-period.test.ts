@@ -60,5 +60,6 @@ it.each(principals)('Z05LK binds the exact contract window at month-end for $key
     .toEqual([{sources:count,start:new Date('2026-11-29T23:00Z'),stop:new Date('2026-11-30T23:00Z')}])
   const issues=(await db.query(`select id from ediel_unresolved_items where company_id=$1 and source_message_id=$2
     and issue_type='billing_period_missing' and status='open'`,[c.id,outside])).rows
-  expect(issues.length).toBe(late ? 1 : 24)
+  // Ett ärende per anläggning och månad, inte ett per timme (NY.59).
+  expect(issues.length).toBe(1)
 },240000)

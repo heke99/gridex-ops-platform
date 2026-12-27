@@ -12,12 +12,17 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: io }))
 const companies = ['principal-a', 'principal-b', 'gridex']
 const raw = "UNA:+.? 'UNB+UNOC:3+54321:14+12345:14+260927:1200+I++23-DDQ-PRODAT'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++27'RFF+ACW:D'ERC+42::260'FTX+AAO++314::260+Felaktigt Sekvensnummer 4'UNT+6+1'UNZ+1+I'"
 
-it.each(companies)('records the grid owner rejection and a single urgent task only for %s', async companyId => {
+const awaiting = ['draft', 'prepared', 'queued', 'submitted', 'manual_followup_required']
+const settled = ['accepted', 'completed', 'cancellation_requested', 'cancellation_sent', 'cancelled_before_start', 'failed']
+it.each([...companies.map(company => [company, 'submitted', null] as const), ...awaiting.map(status => ['gridex', status, null] as const),
+  ...settled.map(status => ['gridex', status, null] as const), ['gridex', 'manual_followup_required', '2027-03-01'] as const,
+])('records the grid owner rejection and a single urgent task only for %s when the switch is %s (confirmed %s)', async (companyId, status, confirmed) => {
+  const kept = Boolean(confirmed) || !awaiting.includes(status)
   const customerId = companyId + '-customer'
   const tables: Record<string, Row[]> = {
     customer_operation_tasks: [], ediel_message_events: [],
     // Equal synthetic keys make a forgotten company filter observable.
-    supplier_switch_requests: companies.map(company_id => ({ id: 'switch', company_id, status: 'submitted', prodat_variant: 'L' })),
+    supplier_switch_requests: companies.map(company_id => ({ id: 'switch', company_id, status, confirmed_start_date: confirmed, failed_at: null, prodat_variant: 'L' })),
     ediel_messages: companies.map(company_id => ({ id: 'original', company_id, direction: 'outbound',
       message_family: 'PRODAT', message_code: 'Z03', outbound_request_id: 'outbound', external_reference: 'D' })),
   }
@@ -42,7 +47,11 @@ it.each(companies)('records the grid owner rejection and a single urgent task on
   expect(result).toMatchObject({ status: 'manual_review', matchStatus: 'negative_aperak', inboundEdielMessageId: expect.any(String) })
   expect(tables.customer_operation_tasks).toMatchObject([{ company_id: companyId, customer_id: customerId, status: 'open',
     task_type: 'ediel_negative_aperak', priority: 'urgent', metadata: { inboundEdielMessageId: result.inboundEdielMessageId } }])
-  for (const row of tables.supplier_switch_requests) expect(row.status).toBe(row.company_id === companyId ? 'rejected' : 'submitted')
+  expect(tables.customer_operation_tasks[0].description).toMatch(kept ? /ändras inte/ : /Korrigera/)
+  for (const row of tables.supplier_switch_requests) {
+    expect(row.status).toBe(row.company_id === companyId && !kept ? 'rejected' : status)
+    if (kept) expect(row.failed_at).toBeNull()
+  }
   for (const row of tables.ediel_messages.filter(row => row.direction === 'outbound')) {
     expect(row.ack_outcome).toBe(row.company_id === companyId ? 'negative' : undefined)
   }

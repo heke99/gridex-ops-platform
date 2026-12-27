@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { requireAdminPageAccess } from '@/lib/admin/guards'
-import { supplierTestStatus, agtRowApproved, type AgtApprovalRow } from '@/lib/ediel/tenant/supplierOnboarding'
+import { supplierTestStatus, agtRowApproved, withAttestedTests, type AgtApprovalRow } from '@/lib/ediel/tenant/supplierOnboarding'
+import { readAttestedActorTests } from '@/lib/ediel/productionAttestation'
 import { EDIEL_TRANSPORT_AGENT_RELATION } from '@/lib/ediel/tenant/transportAgentAgreement'
 import { supabaseService } from '@/lib/supabase/service'
 import { getOperationalCompanyScope } from '@/lib/tenant/scope'
@@ -13,6 +14,7 @@ const path = '/admin/ediel/anslutningsstatus'
 const unavailable = <p role="alert">Det gick inte att läsa hela anslutningsstatusen. Försök igen.</p>
 
 function testStatus(row: AgtApprovalRow) {
+  if (row.attested) return 'Intygat av superadmin utan bilaga'
   if (row.needs_retest) return 'Nytt test krävs'
   if (agtRowApproved(row)) return 'Godkänt'
   if (row.portal_status === 'approved') return 'Inväntar godkännande av bevis'
@@ -62,18 +64,19 @@ export default async function ConnectionStatusPage({ searchParams }: { searchPar
   const ids = companies.data.map(row => row.id)
   if (!ids.length) return <Notice><p>Inga bolag att visa. <Link href={path}>Till första sidan</Link></p></Notice>
   const { relations, tests, now } = await readStatus(ids)
+  const attested = await readAttestedActorTests(ids).catch(() => null)
   const deadlines = new Map(await Promise.all(ids.map(async id => {
     const { data, error } = await supabaseService.rpc('gridex_agent_publication_v1', { p_company_id: id })
     return [id, error ? undefined : data] as const
   })))
-  if (relations.error || tests.error || relations.count !== relations.data.length || tests.count !== tests.data.length) return <Notice>{unavailable}</Notice>
+  if (!attested || relations.error || tests.error || relations.count !== relations.data.length || tests.count !== tests.data.length) return <Notice>{unavailable}</Notice>
   return <section className="mx-auto max-w-4xl space-y-5 p-4 sm:p-6">
     <h1 className="text-2xl font-semibold">Anslutningsstatus för Ediel</h1>
     <p>Här visas uppdrag och aktörstest. Ett godkänt test innebär inte att bolaget har startat i produktion.</p>
     {companies.data.map(company => {
       const deadline = deadlines.get(company.id)
       const mandates = relations.data.filter(row => row.company_id === company.id)
-      const approvals = tests.data.filter(row => row.company_id === company.id)
+      const approvals = withAttestedTests(tests.data.filter(row => row.company_id === company.id), attested.filter(row => row.company_id === company.id))
       return <section key={company.id} className="space-y-2 rounded-lg border p-4">
         <h2 className="text-lg font-semibold">{company.name || 'Bolag utan namn'}</h2>
         {deadline === undefined && <p role="alert">Publiceringsfristen kunde inte läsas.</p>}

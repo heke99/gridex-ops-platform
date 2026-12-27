@@ -23,7 +23,7 @@ import type {EdielMessageRow} from '@/lib/ediel/types'
 import {getEdielMessageById} from '@/lib/ediel/db'
 import {tokenizeEdifact,segmentComposite} from '@/lib/ediel/core/edifactTokenizer'
 import {syntheticSwedishOrganizationNumber} from '../../e2e/production/helpers/swedish-organization-number.mjs'
-import {nativeFixtureCompanyIdentitySql} from './native-fixture-company-identity'
+import {nativeFixtureCompanyIdentitySql,withEarlierAgreement} from './native-fixture-company-identity'
 // Legacy random Luhn candidate; it does not reserve database uniqueness.
 // Normal-switch fixtures use the atomic company allocation below instead.
 export function fixtureOrganizationNumber(){
@@ -271,7 +271,7 @@ export async function seedNormalSwitchNativeFixture(input:NormalSwitchFixtureInp
    FROM public.customer_contracts WHERE id=${literal(contractId)} AND status='draft'`)).toEqual(address)
  }
  {
-  const signed=await signInvoiceTestContractCanonically({companyId,customerId,contractId,actorUserId})
+  const signed=await withEarlierAgreement(sql,()=>signInvoiceTestContractCanonically({companyId,customerId,contractId,actorUserId}))
   expect(signed).toMatchObject({status:'signed',signature_snapshot_sha256:expect.stringMatching(/^[a-f0-9]{64}$/)})
   const signedFacts=sql<{old:string;next:string;signedAt:string|null}[]>(`SELECT jsonb_agg(jsonb_build_object(
    'old',old_fact->>'status','next',new_fact->>'status','signedAt',new_fact->>'signed_at') ORDER BY id)

@@ -7,7 +7,9 @@ export const WRONG_RECIPIENT_NOTICE_ISSUE_TYPE = 'ediel_wrong_recipient_notice'
 
 /** SV.11: mejlet bär annat än meddelandet, eller mottagaren är numera vår. Då ligger brevet och innehållet kvar. */
 export const WRONG_RECIPIENT_MAIL_KEPT_ISSUE_TYPE = 'ediel_wrong_recipient_mail_kept'
-const REASON_SHOWN = [UNREADABLE_MAIL_ISSUE_TYPE, WRONG_RECIPIENT_NOTICE_ISSUE_TYPE, WRONG_RECIPIENT_MAIL_KEPT_ISSUE_TYPE]
+/** 20270120656101: databasen öppnar och stänger ärendet. */
+export const SMTP_MAILBOX_DOWN_ISSUE_TYPE = 'ediel_smtp_mailbox_down'
+const REASON_SHOWN = [SMTP_MAILBOX_DOWN_ISSUE_TYPE, UNREADABLE_MAIL_ISSUE_TYPE, WRONG_RECIPIENT_NOTICE_ISSUE_TYPE, WRONG_RECIPIENT_MAIL_KEPT_ISSUE_TYPE]
 
 export type UnattributedNotice = { id: string; environment: string | null; reason: string | null; messageCode: string | null; mailId: string | null; createdAt: string; dueAt: string | null }
 

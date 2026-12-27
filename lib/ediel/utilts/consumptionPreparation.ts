@@ -1,4 +1,4 @@
-import { historicalRequestOwner, requestOwners } from './e66SupplyPeriod'
+import { E66SupplyRead, historicalRequestOwner } from './e66SupplyPeriod'
 import { UTILTS_25_A_5_SOURCE } from '@/lib/ediel/rulebook/utilts25A5'
 import { e66PrecisionHolds } from './quantityPrecision'
 import { tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
@@ -26,17 +26,24 @@ export async function prepareUtiltsConsumptionContracts(input: {
   runtime: UtiltsRuntimeResult
   policy: CanonicalEdielPolicy
   matches: readonly UtiltsTransactionMatch[]
+  /** All IDEs were just read with their site and customer in the same tenant. */
+  pointOwnersRead?: boolean
+  supply?: E66SupplyRead
   dataRequest: GridOwnerDataRequestRow | null
   sentRequestPeriod?: SentE73Period | null
   fallback: { customerId: string | null; siteId: string | null; meteringPointId: string | null; gridOwnerId: string | null }
   allowConsumption: boolean
+  /** Only these IDEs answer dataRequest. Every other IDE belongs to its own owner and to no request. */
+  requestedTransactions?: ReadonlySet<string>
 }): Promise<UtiltsConsumptionContract[]> {
   const { message, runtime, policy } = input
+  const supply = input.supply ?? new E66SupplyRead()
   const companyId = stringOrNull(message.company_id)
   if (!companyId) consumptionConflict('company_missing')
   // Only a correlated E73 supplies a sent period. Period-only projections
   // can be examined without one, but must never become RPC write authority.
   const canBindE66 = !input.dataRequest || !!input.sentRequestPeriod
+  const several = input.requestedTransactions
   const original = message.raw_payload ?? ''
   const { id: sourceId, environment } = message
   const wire = tokenizeEdifact(original)
@@ -73,6 +80,14 @@ export async function prepareUtiltsConsumptionContracts(input: {
     if (owned.length === 1) return owned[0]
     return !reference && sourceTransactions.length === sourceTransactionsPhysical.length ? sourceTransactionsPhysical[index] : undefined
   }
+  // A month has one entry per hour. Its own quantities are read once, not once per hour.
+  type Physical = (typeof sourceTransactionsPhysical)[number]
+  const readings = new Map<Physical, ReturnType<typeof readQuantities>>()
+  const readQuantities = (physical: Physical) => ({
+    held: policy.code === 'E66' && policy.guide.guideRevision === UTILTS_25_A_5_SOURCE.guideRevision && e66PrecisionHolds(physical, wire.una).size > 0,
+    quantities: physical.observations.flatMap(observation => observation.quantities.map(quantity => ({ quantity, observation }))),
+    volumes: physical.observations.flatMap(observation => observation.quantities).filter(quantity => quantity.qualifier === '136').length,
+  })
   const projected = sourceTransactions.flatMap((value, index) => {
     const tx = value as Record<string, unknown>
     if (!input.allowConsumption || !acceptedIds.has(resolveUtiltsTransactionId(physicalUtiltsReference(tx.transactionId), index))) return []
@@ -81,21 +96,22 @@ export async function prepareUtiltsConsumptionContracts(input: {
       const quantities = Array.isArray(tx.quantities) ? tx.quantities.filter(quantity => (quantity as Record<string,unknown>).qualifier === '136') : []
       const physical = physicalFor(tx, index)
       if (!physical) consumptionConflict('physical_quantity_membership')
-      if (policy.code === 'E66' && policy.guide.guideRevision === UTILTS_25_A_5_SOURCE.guideRevision &&
-          e66PrecisionHolds(physical, wire.una).size) consumptionConflict('physical_quantity_precision')
-      const physicalQuantities = physical.observations.flatMap(observation => observation.quantities)
+      const own = readings.get(physical) ?? readQuantities(physical)
+      readings.set(physical, own)
+      if (own.held) consumptionConflict('physical_quantity_precision')
       // U 25-A-5 pp.47–48, 82, 131. One calendar volume spans this IDE's
       // declared interval, even for a shortened month or an irregular year.
       const calendar = policy.code === 'E66' && (resolution === 'P1M' || resolution === 'P1Y')
-      if (calendar && quantities.length && physicalQuantities.filter(q => q.qualifier === '136').length !== 1)
+      if (calendar && quantities.length && own.volumes !== 1)
         consumptionConflict('observation_interval_unresolved')
       const seriesOrdinals = new Map<string | null, number>()
       return quantities.map(quantity => {
-        const source = quantity as Record<string, unknown>, cursor = physicalCursors.get(physical) ?? 0
-        const at = physicalQuantities.findIndex((candidate, position) => position >= cursor && candidate.raw === source.raw && candidate.qualifier === '136')
-        if (at < 0) consumptionConflict('physical_quantity_membership')
+        const source = quantity as Record<string, unknown>
+        let at = physicalCursors.get(physical) ?? 0
+        while (at < own.quantities.length && (own.quantities[at].quantity.raw !== source.raw || own.quantities[at].quantity.qualifier !== '136')) at++
+        if (at >= own.quantities.length) consumptionConflict('physical_quantity_membership')
         physicalCursors.set(physical, at + 1)
-        const observation = physical.observations.find(observation => observation.quantities.includes(physicalQuantities[at]))!
+        const { observation } = own.quantities[at]
         const register = observation.references.find(reference => reference.qualifier === 'AES' && reference.directReferenceSlot)?.value ?? null
         const ordinal = seriesOrdinals.get(register) ?? 0
         seriesOrdinals.set(register, ordinal + 1)
@@ -117,6 +133,9 @@ export async function prepareUtiltsConsumptionContracts(input: {
     const transactionId = resolveUtiltsTransactionId(disposition.transactionId, index)
     const transaction = runtime.facts.transactions[index]
     if (!transaction || resolveUtiltsTransactionId(transaction.transactionId, index) !== transactionId) consumptionConflict('physical_membership')
+    const answers = !several || several.has(transactionId)
+    const request = answers ? input.dataRequest : null
+    const sharedFallback = answers ? input.fallback : { customerId: null, siteId: null, meteringPointId: null, gridOwnerId: null }
     const consume = input.allowConsumption && disposition.disposition === 'accepted'
     const items = consume ? series.filter(item => (item.rawItem.quantity as Record<string,unknown>).qualifier === '136' && (item.transactionReference ?? (runtime.facts.transactions.length === 1 ? transactionId : null)) === transactionId) : []
     let metering = noAttribution(consume ? 'no_eligible_observations' : 'no_consumption')
@@ -130,21 +149,24 @@ export async function prepareUtiltsConsumptionContracts(input: {
           (match.meteringPointId && match.matchStatus !== 'matched'))) consumptionConflict('identity_unsupported')
       // The first pass requires one tenant-local point. A second lookup must
       // never resolve an ambiguous identifier by selecting the first row.
-      const point = match?.meteringPointId ?? await matchMeteringPointIdByIdentifier({
+      // A completed group lookup includes missing customers. Keep that result
+      // instead of reading the same point and site again for every IDE.
+      const complete = e66 && input.pointOwnersRead
+      const point = match?.meteringPointId ?? (complete ? null : await matchMeteringPointIdByIdentifier({
         companyId, identifiers: [identity.point], requireUnique: e66,
-      })
-      let owner = point ? match?.customerId && (!e66 || match.meteringPointId) ? match :
-        await matchSiteAndCustomerForMeteringPoint({ companyId, meteringPointId: point }) : null
-      if (e66 && point && input.dataRequest && input.sentRequestPeriod && owner?.customerId !== input.dataRequest.customer_id) {
+      }))
+      const ownerRead = complete || (match?.customerId && (!e66 || match.meteringPointId))
+      let owner = !point ? null : ownerRead ? match :
+        await matchSiteAndCustomerForMeteringPoint({ companyId, meteringPointId: point })
+      if (e66 && point && request && input.sentRequestPeriod && owner?.customerId !== request.customer_id) {
         owner = await historicalRequestOwner(companyId, point, owner?.gridOwnerId ?? null,
-          input.dataRequest, input.sentRequestPeriod) ?? owner
+          request, input.sentRequestPeriod, supply) ?? owner
       }
       // Message-wide defaults can describe a different IDE.
       const fallback = e66 ? null : input.fallback
       const customer = owner?.customerId ?? fallback?.customerId ?? null
       const site = owner?.siteId ?? fallback?.siteId ?? null
       const gridOwner = owner?.gridOwnerId ?? fallback?.gridOwnerId ?? null
-      const request = input.dataRequest
       if (e66 && request && request.grid_owner_id != null && request.grid_owner_id !== gridOwner)
         throw new Error('utilts_partial_request_scope_conflict')
       if (e66 && request && canBindE66 && (!point || !customer || request.metering_point_id !== point ||
@@ -158,7 +180,7 @@ export async function prepareUtiltsConsumptionContracts(input: {
       metering = {
         capability: point && customer ? 'write' : 'skip', reason: !point ? 'metering_point_not_matched_within_tenant' : !customer ? 'customer_not_matched_for_metering_point' : null,
         customerId: customer, siteId: site, customerSiteId: site,
-        meteringPointId: point, gridOwnerId: gridOwner, sourceRequestId: input.dataRequest?.id ?? null,
+        meteringPointId: point, gridOwnerId: gridOwner, sourceRequestId: request?.id ?? null,
       }
     }
     const physical = sourceTransactionsPhysical[index]
@@ -201,23 +223,25 @@ export async function prepareUtiltsConsumptionContracts(input: {
         registerCode: observation?.references.find(reference => reference.qualifier === 'AES' && reference.directReferenceSlot)?.value ?? null, productCode,
         sourceLineReference: item.externalMeteringPointId ?? stringOrNull(qty.lineReference), externalPoint: item.externalMeteringPointId, gridArea: item.externalGridAreaId }
     })
-    const sentPeriod = input.sentRequestPeriod
+    const sentPeriod = answers ? input.sentRequestPeriod : null
     const hasWholeRequestedObservation = !sentPeriod || observations.some(observation =>
       observation.periodStart >= sentPeriod.from && observation.periodEnd <= sentPeriod.until)
-    let billingAllowed = consume && observations.length > 0 && hasWholeRequestedObservation && input.dataRequest?.request_scope === 'billing_underlay' && Boolean(input.fallback.customerId)
+    // A billing underlay needs the whole period. One of several series never makes one: the
+    // monthly run reads the stored hours instead.
+    let billingAllowed = !several && consume && observations.length > 0 && hasWholeRequestedObservation && input.dataRequest?.request_scope === 'billing_underlay' && Boolean(input.fallback.customerId)
     if (billingAllowed && policy.code === 'E66' && sentPeriod && metering.meteringPointId &&
         Math.floor((Date.parse(sentPeriod.from) + 3600000) / 86400000) !==
         Math.floor((Date.parse(sentPeriod.until) + 3599999) / 86400000)) {
-      const owners = await requestOwners(companyId, metering.meteringPointId, sentPeriod)
+      const owners = await supply.owners(companyId, metering.meteringPointId, sentPeriod)
       if (new Set(owners.values()).size > 1) billingAllowed = false
     }
     const periodStart = consume && billingPeriodStart ? absolute(billingPeriodStart) : null
     const periodEnd = consume && billingPeriodEnd ? absolute(billingPeriodEnd) : null
     const date = periodEnd ?? periodStart
     const billing: UtiltsBillingContext = {
-      ...noAttribution('billing_not_applicable'), ...input.fallback, customerSiteId: input.fallback.siteId,
+      ...noAttribution('billing_not_applicable'), ...sharedFallback, customerSiteId: sharedFallback.siteId,
       capability: billingAllowed ? 'write' : 'skip', reason: billingAllowed ? null : hasWholeRequestedObservation ? 'billing_not_applicable' : 'e66_no_whole_requested_observation',
-      sourceRequestId: input.dataRequest?.id ?? null, requestScope: input.dataRequest?.request_scope ?? null,
+      sourceRequestId: request?.id ?? null, requestScope: request?.request_scope ?? null,
       periodStart, periodEnd, month: date ? new Date(date).getUTCMonth() + 1 : null, year: date ? new Date(date).getUTCFullYear() : null,
       status: 'received', sourceSystem: 'ediel_utilts', currency: 'SEK',
     }

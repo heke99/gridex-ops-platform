@@ -1,5 +1,6 @@
 // lib/ediel/flows/inboundAckProcessing.ts
 
+import { holdContrlAfterResend } from '@/lib/ediel/outbox/holdContrlAfterResend';
 import { qualifyInboundAckSourceCandidates, readInboundAckSourceCorrelation } from '@/lib/ediel/ack/sourceCorrelation';
 import {readCommittedInboundAck} from '@/lib/ediel/ack/committedInboundAck';
 import { supabaseService } from "@/lib/supabase/service";
@@ -30,8 +31,8 @@ import {
   createSupplierSwitchEvent,
   updateSupplierSwitchRequestStatus,
 } from "@/lib/operations/db";
-import type { SupplierSwitchRequestRow } from "@/lib/operations/types";
-import { syncCustomerCaseCancellationAck } from "@/lib/customer-cases/db";
+import { switchAwaitsConfirmation, switchRejectedByAck, type SupplierSwitchRequestRow } from "@/lib/operations/types";
+import { finishDecidedContrlCancellation, syncCustomerCaseCancellationAck } from "@/lib/customer-cases/db";
 import { syncActorTestingForMessage } from "@/lib/ediel/actorTestingEngine";
 
 type InboundAckFamily = Extract<
@@ -319,6 +320,25 @@ async function syncSwitchFromInboundAck(params: {
   const supabase = supabaseService;
 
   if (params.outcome === "negative") {
+    // Mottagningen har redan satt bytet till avvisat för samma slags kvittens. Det slutar här som misslyckat.
+    if (!switchAwaitsConfirmation(current) && !switchRejectedByAck(current)) {
+      // Bytet är redan bekräftat, återtaget eller avslutat. Kvittensen sparas i historiken och ändrar inte läget.
+      await createSupplierSwitchEvent(supabase, {
+        switchRequestId: current.id,
+        companyId: current.company_id,
+        eventType: "ediel_ack_received",
+        eventStatus: current.status,
+        message: `${params.ackMessage.message_family} negativ kvittens mottagen. Bytets läge ändras inte.`,
+        payload: {
+          sourceEdielMessageId: params.sourceMessage.id,
+          ackEdielMessageId: params.ackMessage.id,
+          outboundRequestId: params.outboundRequest?.id ?? null,
+          outcome: params.outcome,
+          failureReason: params.failureReason,
+        },
+      });
+      return current;
+    }
     const updated = await updateSupplierSwitchRequestStatus(supabase, {
       requestId: current.id,
       status: "failed",
@@ -333,6 +353,7 @@ async function syncSwitchFromInboundAck(params: {
 
     await createSupplierSwitchEvent(supabase, {
       switchRequestId: current.id,
+      companyId: current.company_id,
       eventType: "ediel_ack_received",
       eventStatus: "failed",
       message: `${params.ackMessage.message_family} negativ kvittens mottagen. Switch markerad som failed.`,
@@ -443,6 +464,7 @@ async function syncGridOwnerDataRequestFromInboundAck(params: {
 export async function processInboundAckMessage(params: {
   actorUserId: string;
   message: EdielMessageRow;
+  decidedContrlMessageId?: string;
 }): Promise<AckProcessResult> {
   const actorUserId = ensureActorUserId(params.actorUserId);
   const ackMessage = params.message;
@@ -451,6 +473,9 @@ export async function processInboundAckMessage(params: {
     throw new Error(`Meddelande ${ackMessage.id} är inte inbound ack-family.`);
   }
 
+  if (params.decidedContrlMessageId) {
+    return applyDecidedContrl(actorUserId, ackMessage, params.decidedContrlMessageId);
+  }
   const committed=await readCommittedInboundAck({actorUserId,message:ackMessage});
   if(committed) {
     if(committed.kind==='legacy_diagnostic') return {ackMessage,sourceMessage:null,outcome:committed.outcome,finalAckReached:null,wholeSourceRejected:null,sourceAccepted:null,summaryUnavailable:true,outboundRequestId:null,switchRequestId:null,gridOwnerDataRequestId:null};
@@ -520,6 +545,13 @@ export async function processInboundAckMessage(params: {
       switchRequestId: null,
       gridOwnerDataRequestId: null,
     };
+  }
+
+  // Samma fil kan ha sänts två gånger. Då väntar en nekande CONTRL på en persons beslut, och inget avvisas.
+  if (outcome === 'negative' && ackMessage.message_family === 'CONTRL' && ackMessage.company_id && await holdContrlAfterResend({
+    companyId: ackMessage.company_id, ackMessageId: ackMessage.id, messageId: sourceMessage.id, outboundRequestId: null, context: {} })) {
+    return { ackMessage, sourceMessage, outcome, finalAckReached: false, wholeSourceRejected: false, sourceAccepted: false,
+      outboundRequestId: sourceMessage.outbound_request_id, switchRequestId: sourceMessage.switch_request_id, gridOwnerDataRequestId: sourceMessage.grid_owner_data_request_id };
   }
 
   const sourcePatch = await patchSourceMessageFromAck({
@@ -645,4 +677,53 @@ export async function processInboundAckMessage(params: {
     gridOwnerDataRequestId:
       gridOwnerDataRequest?.id ?? sourceMessage.grid_owner_data_request_id,
   };
+}
+
+// An ordinary reread must never replay a business transition. Only an explicit
+// manual rejection may finish an interrupted request, using the original receipt.
+async function applyDecidedContrl(actorUserId: string, ackMessage: EdielMessageRow, decidedContrlMessageId: string): Promise<AckProcessResult> {
+  const companyId = ackMessage.company_id;
+  if (!companyId || ackMessage.message_family !== 'CONTRL' || ackMessage.direction !== 'inbound') {
+    throw new Error('ediel_contrl_decision_failed');
+  }
+  const prior = await readCommittedInboundAck({ actorUserId, message: ackMessage });
+  if (prior && (prior.kind !== 'exact_receipt' || prior.result.outcome !== 'negative' || !prior.result.wholeSourceRejected)) {
+    throw new Error('ediel_contrl_decision_failed');
+  }
+  const sourceMessage = prior ? prior.result.sourceMessage : await findSourceMessageForInboundAck(ackMessage);
+  const hold = { companyId, ackMessageId: ackMessage.id, messageId: sourceMessage?.id ?? null,
+    outboundRequestId: null, context: {}, decidedContrlMessageId };
+  if (!sourceMessage || sourceMessage.id !== decidedContrlMessageId || sourceMessage.company_id !== companyId
+      || (!prior && inferInboundAckOutcome(ackMessage) !== 'negative') || await holdContrlAfterResend(hold)) {
+    throw new Error('ediel_contrl_decision_failed');
+  }
+  const { data, error } = await supabaseService.rpc('gridex_apply_decided_contrl_v1', {
+    p_company_id: companyId, p_environment: ackMessage.environment, p_actor_user_id: actorUserId,
+    p_ack_message_id: ackMessage.id, p_source_message_id: sourceMessage.id,
+  });
+  if (error) throw error;
+  const receipt = data as { version: number; sourceMessage: EdielMessageRow; outboundRequest: OutboundRequestRow | null;
+    outcome: string; wholeSourceRejected: boolean; sourceAccepted: boolean; finalAckReached: boolean;
+    idempotent: boolean; ackFinalized: boolean; cancellationCaseId: string | null } | null;
+  const updated = receipt?.sourceMessage, outboundRequest = receipt?.outboundRequest ?? null;
+  if (!receipt || receipt.version !== 1 || receipt.outcome !== 'negative' || receipt.wholeSourceRejected !== true
+      || receipt.sourceAccepted !== false || typeof receipt.finalAckReached !== 'boolean' || typeof receipt.idempotent !== 'boolean'
+      || typeof receipt.ackFinalized !== 'boolean' || !updated || updated.id !== sourceMessage.id || updated.company_id !== companyId || updated.environment !== ackMessage.environment
+      || updated.direction !== 'outbound' || updated.outbound_request_id !== sourceMessage.outbound_request_id
+      || (outboundRequest?.id ?? null) !== updated.outbound_request_id
+      || (outboundRequest && (outboundRequest.company_id !== companyId || outboundRequest.status !== 'failed'))) {
+    throw new Error('ediel_contrl_decision_failed');
+  }
+  // SQL finalizes both messages, links and history. Only the existing
+  // cancellation job and the optional test hook are external to that write.
+  if (receipt.cancellationCaseId) {
+    await finishDecidedContrlCancellation(receipt.cancellationCaseId, updated, ackMessage);
+  }
+  if (receipt.ackFinalized) {
+    await syncActorTestingAckSafely({ actorUserId, message: ackMessage, phase: "matched_ack" });
+  }
+  return { ackMessage, sourceMessage: updated, outcome: 'negative', finalAckReached: receipt.finalAckReached, wholeSourceRejected: true,
+    sourceAccepted: false, outboundRequestId: updated.outbound_request_id,
+    switchRequestId: resolveSwitchRequestId({ sourceMessage: updated, outboundRequest }),
+    gridOwnerDataRequestId: resolveGridOwnerDataRequestId({ sourceMessage: updated, outboundRequest }) };
 }

@@ -64,18 +64,28 @@ for (const status of ['sending', 'sent', 'delivery_uncertain', 'superseded'] as 
   })
 }
 
-it('queues a new ACK and allows a known failed ACK to be retried under the same lock', async () => {
+it('queues a new ACK but never puts a failed one straight back in the queue', async () => {
   await createOutboxItem(input)
   const newKey = 'tenant-A:test:ack:ack-1'
   expect(state.rows.get(newKey)).toMatchObject({ status: 'queued', company_id: 'tenant-A', ediel_message_id: 'ack-1' })
-  state.rows.set(newKey, { ...state.rows.get(newKey), status: 'failed' })
-  await createOutboxItem(input)
-  expect(state.rows.get(newKey)).toMatchObject({ status: 'queued', ediel_message_id: 'ack-1' })
+  const failed = { ...state.rows.get(newKey), status: 'failed', current_send_attempt_id: 'attempt-1', last_error: 'servern nekade' }
+  state.rows.set(newKey, failed)
+  state.events.length = 0
+  await expect(createOutboxItem(input)).rejects.toThrow('Köa på nytt')
+  expect(state.rows.get(newKey)).toEqual(failed)
   expect(state.rows.size).toBe(1)
+  expect(state.events).toEqual([])
 })
 
-it('does not resurrect a failed ACK that a worker finishes during the conditional retry', async () => {
-  state.rows.set(lockKey, { id: 'outbox-1', lock_key: lockKey, status: 'failed', company_id: 'tenant-A',
+it('still queues a row that was only prepared', async () => {
+  state.rows.set(lockKey, { id: 'outbox-1', lock_key: lockKey, status: 'prepared', company_id: 'tenant-A',
+    environment: 'test', ediel_message_id: 'ack-1', source_message_id: 'source-1', route_profile_id: 'route-A' })
+  await createOutboxItem(input)
+  expect(state.rows.get(lockKey)).toMatchObject({ status: 'queued', last_error: null })
+})
+
+it('does not resurrect a prepared ACK that a worker finishes during the conditional queueing', async () => {
+  state.rows.set(lockKey, { id: 'outbox-1', lock_key: lockKey, status: 'prepared', company_id: 'tenant-A',
     environment: 'test', ediel_message_id: 'ack-1', source_message_id: 'source-1', route_profile_id: 'route-A' })
   state.transitionOnUpdate = true
   const result = await createOutboxItem(input)

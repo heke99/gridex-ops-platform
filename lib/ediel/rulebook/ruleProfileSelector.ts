@@ -1,7 +1,7 @@
 import { evaluateProdatTransactionReason } from '@/lib/ediel/prodat/prodatTransactionReason'
 import {permissionAckFieldsFromPayload} from '@/lib/ediel/prodat/prodatPermissionAckFields'
-import { getRule } from '@/lib/ediel/rules/registry'
-import { requestedEdielCapability, wireEdielCapability } from '@/lib/ediel/core/futureCapabilityPolicy'
+import { prodatEditionKnowsEnergySharing } from './prodatEnergySharingSubtype'
+import { requestedEdielCapability } from '@/lib/ediel/core/futureCapabilityPolicy'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { parseEdifactMessageFacts } from '@/lib/ediel/core/edifactSegments'
 import {
@@ -170,13 +170,7 @@ function sharingReviewRequired(input: ClassifyEdielMessageInput, facts: Canonica
   const ast = parseCanonicalEdifactAst(input.rawPayload ?? input.message?.raw_payload)
   const header = ast.messages[0]?.segments.find(segment => segment.tag === 'UNH')
   const association = canonicalComposite(header, 2, ast.una)[4]
-  const edition = getRule('PRODAT-VERSION-SAND').perioder.find(period =>
-    (period.params.versioner as readonly string[]).includes(association))
-  return Boolean(edition?.giltigFran && wireEdielCapability({
-    messageCode: facts.messageCode,
-    subtypeOrReasonCode: 'S19',
-    referenceDate: edition.giltigFran,
-  }) === 'energy_sharing')
+  return prodatEditionKnowsEnergySharing(association, facts.messageCode)
 }
 
 function prodatPermissionVariant(input: ClassifyEdielMessageInput, code: string | null, facts: CanonicalFacts, fields: ReturnType<typeof permissionAckFieldsFromPayload>): {

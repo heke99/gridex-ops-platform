@@ -4,6 +4,7 @@ import {fixtureOrganizationNumber} from './helpers/ediel-normal-switch-native-fi
 import {supabaseService} from '@/lib/supabase/service'
 import {archiveInvoiceTestCustomerSafely} from '@/lib/ediel/testing/invoiceTestCenterArchive'
 import {signInvoiceTestContractCanonically} from '@/lib/ediel/testing/invoiceTestContractLifecycle'
+import {withEarlierAgreement} from './helpers/native-fixture-company-identity'
 import {literal,sql,seed} from './helpers/correctionContextNative'
 
 // Process-owner deletion and graph-capture cases split from
@@ -31,7 +32,7 @@ it.each([false,true])('the actual invoice-test archive retains committed contrac
    {component_code:'monthly_fee',component_type:'fee',name:'Månadsavgift',calculation_type:'fixed_monthly',amount:49,unit:'sek_month',website_card_visible:true}]}
  const offer={name:`Synthetic archive ${contractId}`,slug:`synthetic-archive-${contractId}`,
   lifecycle_status:'draft',contract_type:'variable_hourly',customer_type:'both',pricing_model:'spot',energy_direction:'consumption',
-  terms_version:'test-v1',spot_markup_ore_per_kwh:4,monthly_fee_sek:49,invoice_fee_sek:19,default_binding_months:0,
+  terms_version:'test-v1',spot_markup_ore_per_kwh:4,monthly_fee_sek:49,invoice_fee_sek:0,default_binding_months:0,
   default_notice_months:1,automatic_renewal:true,automatic_renewal_term_months:12,
   power_of_attorney_required:true,valid_from:'2026-09-24'}
  sql(`INSERT INTO public.admin_users(user_id,role,is_active)
@@ -139,7 +140,7 @@ it.each([false,true])('the actual invoice-test archive retains committed contrac
   AND price_plan_version_id IS NOT NULL AND legal_bundle_version_id IS NOT NULL)
   FROM public.customer_contracts WHERE id=${literal(contractId)}`)).toBe(true)
  if(sign){
-  const signed=await signInvoiceTestContractCanonically({companyId,customerId,contractId,actorUserId})
+  const signed=await withEarlierAgreement(sql,()=>signInvoiceTestContractCanonically({companyId,customerId,contractId,actorUserId}))
   expect(signed).toMatchObject({status:'signed',signature_snapshot_sha256:expect.stringMatching(/^[a-f0-9]{64}$/)})
   const signedFacts=sql<{old:string;next:string;signedAt:string|null}[]>(`SELECT jsonb_agg(jsonb_build_object(
    'old',old_fact->>'status','next',new_fact->>'status','signedAt',new_fact->>'signed_at') ORDER BY id)

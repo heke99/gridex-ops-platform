@@ -16,6 +16,8 @@ export type Document = Customer & Pick<CompensationResult,'lines'|'fees'|'groups
   totalKwh?: string; sharedKwh?: string; unusedSharedKwh?: string
   id: string; statementId: string; supplyPeriodId: string; number: string; issuedOn: string; electronic: boolean
   kind: 'invoice'|'adjustment'|'credit'; originalNumber: string | null; heading: string; firstDay: string; lastDay: string
+  /** Dagen kunden fick självfakturan på papper eller med e-post. Tiden att invända räknas därifrån. */
+  sentOn?: string
   objectionUntil: string | null; objectionInstructions: string | null; approvalInstructions: string; approvalMethod: string
   seller: Party & { vatNumber: string | null }; buyer: Party; point: { facilityId: string; gridArea: string; priceArea: string }
   kwh: string; amountOre: string; vatOre: string; totalOre: string; feeOre: string; feeVatOre: string

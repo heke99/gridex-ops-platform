@@ -3,6 +3,7 @@ import AdminHeader from '@/components/admin/AdminHeader'
 import { isPlatformAdminContext, requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import { billingMeterLabels, fmt, readBillingPage, readBillingRows, statusBadge } from '@/lib/pricing/adminData'
+import { INVOICE_FEE_WAIVED_NOTICE } from '@/lib/customer-contracts/invoiceFeeRule'
 import { formatStatusLabel } from '@/lib/ui/format'
 
 type Props = { params: Promise<{ id: string }>; searchParams?: Promise<{ runPage?: string }> }
@@ -103,6 +104,9 @@ export default async function BillingUnderlayDetailPage({ params, searchParams }
                   ? <>Prisberäkning {isPlatformAdmin ? <span className="font-mono text-xs">{String(debugRun.id)}</span> : null} ({formatStatusLabel(typeof debugRun.status === 'string' ? debugRun.status : null, '—', 'Behöver granskning')}). Rader, pris och moms visas nedan.</>
                   : 'Ingen prisberäkning att visa härledning för ännu.'}
               </p>
+              {Array.isArray(debugRun?.warnings) && debugRun.warnings.includes(INVOICE_FEE_WAIVED_NOTICE) ? (
+                <p className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm">{INVOICE_FEE_WAIVED_NOTICE}. Avtalet har en fakturaavgift som inte tas ut.</p>
+              ) : null}
               {debugLines.length > 0 ? (
                 <div role="region" tabIndex={0} aria-label="Prisrader" className="mt-4 overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">
                   <table className="w-full text-left text-sm">

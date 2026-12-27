@@ -14,6 +14,7 @@ import { Z13_ANSWERED_STATUSES, Z13_UNAPPROVED_STATUSES, z13RepeatEarliestDate }
 import { reviewMissingNetworkStart } from '@/lib/ediel/operations/missingNetworkStart'
 import { sharingStartQuestionOpen } from '@/lib/ediel/operations/sharingStartReviews'
 import { reviewEnergySharingRequest, type EnergySharingRequest } from '@/lib/ediel/energySharing/serviceRequest'
+import { createEnergySharingEndTask, ENERGY_SHARING_END_REVIEW } from '@/lib/ediel/energySharing/endReview'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
 
 export type PrepareServicePermissionParams = {
@@ -120,6 +121,15 @@ async function terminationKey(basis: ServicePermissionOriginBasis): Promise<stri
   return source?.objects?.[0]?.permissionEnd === end ? cycle : `${cycle}:${stockholmDateForInstant(new Date(end))}`
 }
 
+/** D27: databasen håller uppsägningen av en energidelning från före april 2027. Bolaget får ett ärende, en gång. */
+async function reviewSharingEnd(input: PrepareServicePermissionParams, permissionId: string) {
+  const { data, error } = await tenantSelect(input.providerCompanyId, 'ediel_service_assignments', 'customer_id').eq('id', input.assignmentId).maybeSingle()
+  if (error) throw error
+  const customerId = (data as { customer_id?: string } | null)?.customer_id
+  if (!customerId) throw new Error('ediel_service_assignment_not_found')
+  await createEnergySharingEndTask({ companyId: input.providerCompanyId, customerId, actorUserId: input.actorUserId, permissionId })
+}
+
 async function prepare(input: PrepareServicePermissionParams, code: 'Z13' | 'Z18') {
   await assertEdielTenantActor({ companyId: input.providerCompanyId, actorUserId: input.actorUserId, permission: 'metering.write' })
   let permissionId = input.permissionId
@@ -137,7 +147,10 @@ async function prepare(input: PrepareServicePermissionParams, code: 'Z13' | 'Z18
   }
   const origin = { ...input, permissionId, code }
   const basis = await readServicePermissionOrigin(origin)
-  if (basis.status === 'held') return basis
+  if (basis.status === 'held') {
+    if (code === 'Z18' && basis.missing.includes(ENERGY_SHARING_END_REVIEW)) await reviewSharingEnd(input, permissionId)
+    return basis
+  }
   // Energidelning (D26, SV.10, NY.04): bara ett uppdrag som är kopplat till ett ärende prövas här.
   let sharing: EnergySharingRequest | null = null
   if (code === 'Z13' && draftResume?.energySharing) {

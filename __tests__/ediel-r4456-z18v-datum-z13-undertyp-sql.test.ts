@@ -1,4 +1,4 @@
-// r4456: NY.42, NY.43, NY.44, NY.45
+// r4456: NY.42, NY.43, NY.44, NY.45, D27
 // Eget Z18V bär dagens datum när det sänds, och en andra Z13 prövas mot samma undertyp. Det verkliga
 // flödet körs mot databasens egna funktioner i PGlite med hela exportschemat: underlaget,
 // reservationen, bindningen av meddelandet, renderaren och kontrollen före sändning är verkliga.
@@ -28,11 +28,14 @@ import { loadRecoveryReportingValidationContext } from '@/lib/ediel/recovery/rep
 import { executeEdielServiceAdministration } from '@/lib/ediel/services/administration'
 import { gridOwnerStateText, readHistoryPermissionStates } from '@/lib/ediel/services/closeHistoryPermission'
 import { prepareManualServicePermission } from '@/lib/ediel/services/manualPermission'
+import { createZ18TerminationTask } from '@/lib/ediel/services/z18Trigger'
 import type { EdielMessageRow } from '@/lib/ediel/types'
+import { applyForwardMigration } from './helpers/forwardMigration'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 
 const MIGRATION = 'supabase/migrations/20261227800000_ediel_z18v_send_date_z13_subtype.sql'
 const CLOSING = 'supabase/migrations/20261231000000_ediel_close_history_permission_locally.sql'
+const SHARING_END = '20270120659001_energy_sharing_end_held'
 const uid = (n: number) => `d2200000-0000-4000-8000-${String(n).padStart(12, '0')}`
 type Tenant = { company: string, actor: string, provider: string, profile: string, customer: string, ediel: string }
 const tenant = (n: number, ediel: string): Tenant => ({ company: uid(n), actor: uid(n + 1), provider: uid(n + 2), profile: uid(n + 3), customer: uid(n + 4), ediel })
@@ -187,6 +190,7 @@ beforeAll(async () => {
   }
   for (const [actor, value] of Object.entries(DSO_EDIEL)) await seed(`insert into platform_actor_identifiers(actor_id,identifier_type,identifier_value,is_verified) values($1,'EdielId',$2,true)`, [actor, value])
   await db.exec(readFileSync(MIGRATION, 'utf8'))
+  await applyForwardMigration(db, SHARING_END)
 }, 120_000)
 afterAll(async () => { await db?.close() })
 beforeEach(() => {
@@ -275,7 +279,7 @@ describe('NY.43: Z18V bär dagens datum när det sänds', () => {
     expect(error).toBe('ediel_permission_termination_date_not_today')
     expect(await failure(mayLeave(m, message))).toBe(error)
     const fail = async (text: string) => { await db.query(`update ediel_outbox set status='failed',last_error=$2 where ediel_message_id=$1`, [message, text]); await seed(`update ediel_outbox set status='queued' where ediel_message_id=$1`, [message]) }
-    const tasks = () => query(`select company_id,customer_id,status,priority,assigned_to,title,description from customer_operation_tasks where metadata->>'edielMessageId'=$1`, [message])
+    const tasks = () => query(`select company_id,customer_id,status,priority,assigned_to,title,description from customer_operation_tasks where metadata->>'edielMessageId'=$1 and task_type<>'ediel_outbox_unsent'`, [message])
     await fail('ett annat fel')
     expect(await tasks()).toEqual([])
     await fail(`P0001: ${error}`)
@@ -939,5 +943,77 @@ describe('ett Z13VH stängs för hand när Z15VH uteblir', () => {
       await db.exec(definition.replace(body, () => `${body}\n-- annan version\n`))
       await expect(db.exec(readFileSync(CLOSING, 'utf8'))).rejects.toThrow('history_closure_predecessor_required')
     } finally { await db.exec('rollback') }
+  })
+})
+
+describe('D27: avslut av en energidelning som började före den 1 april 2027', () => {
+  const BEFORE = '2027-03-31T21:59:59.999Z', ON = '2027-03-31T22:00:00Z', AFTER = '2027-04-01T12:00:00Z'
+  const HELD = 'energy_sharing_end_review_required', TEXT = 'Avslut av energidelning som började före april behöver kontrolleras.'
+  const sharing = (m: Mission, own: { company?: string } = {}) => seed('insert into energy_sharing_service_links(company_id,case_id,assignment_id,created_by) values($1,gen_random_uuid(),$2,$3)', [own.company ?? m.tenant.company, m.assignment, m.tenant.actor])
+  /** Samma prövning som arbetaren gör när försöket förbereds och börjar. */
+  const queueCheck = (m: Mission, message: string) => query('select public.gridex_energy_sharing_require_send_v1($1,$2)', [m.tenant.company, message])
+  const endedOn = async (when: string, own: { tenant?: Tenant } = {}) => { at(when); return ended({ at: '2027-03-30T09:00:00Z', ...own }) }
+
+  it('före midnatt går uppsägningen som förut', async () => {
+    const m = await endedOn(BEFORE)
+    await sharing(m)
+    const message = await queued(requestZ18(m))
+    expect((await stored(message)).raw_payload).toContain('S17')
+    await expect(queueCheck(m, message)).resolves.toHaveLength(1)
+    expect(ports.task).not.toHaveBeenCalled()
+  })
+  it.each([ON, AFTER])('%s hålls den: inget meddelande, och bolaget får ett ärende', async when => {
+    const m = await endedOn(when)
+    await sharing(m)
+    expect(await requestZ18(m)).toEqual(held(HELD))
+    expect(await messages(m, 'Z18')).toEqual([])
+    expect(ports.createIntent).not.toHaveBeenCalled()
+    expect(ports.task.mock.calls.map(call => call[0])).toEqual([expect.objectContaining({ companyId: A.company, customerId: A.customer, taskType: 'energy_sharing_end_review', priority: 'high', requirePersisted: true, matchDescription: true, description: expect.stringContaining(TEXT) })])
+    expect(ports.task.mock.calls[0][0].description).not.toMatch(/Sänd Z18V/)
+  })
+  it.each([BEFORE, ON, AFTER])('%s: en uppsägning utan energidelning går som vanligt', async when => {
+    const m = await endedOn(when), message = await queued(requestZ18(m))
+    await expect(queueCheck(m, message)).resolves.toHaveLength(1)
+    await expect(mayLeave(m, message)).resolves.toHaveLength(1)
+    expect(ports.task).not.toHaveBeenCalled()
+  })
+  it('en uppsägning som låg i kön vid midnatt lämnas inte ut', async () => {
+    const m = await endedOn(BEFORE)
+    await sharing(m)
+    const message = await queued(requestZ18(m))
+    at(ON)
+    await expect(queueCheck(m, message)).rejects.toThrow(HELD)
+    expect(await requestZ18(m)).toEqual(held(HELD))
+    expect(await messages(m, 'Z18')).toEqual([message])
+  })
+  it('hålls också när delningen begärdes av ett annat uppdrag med samma tillstånd', async () => {
+    const m = await endedOn(ON), first = await mission({ permission: m.permission, status: 'ended' })
+    await sharing(first)
+    expect(await requestZ18(m)).toEqual(held(HELD))
+  })
+  it('två bolag: det ena bolagets delning håller inte det andras uppsägning', async () => {
+    const a = await endedOn(ON), b = await endedOn(ON, { tenant: B })
+    await sharing(a)
+    // En rad i fel bolag med samma uppdrag räknas inte heller.
+    await sharing(b, { company: A.company })
+    expect(await requestZ18(a)).toEqual(held(HELD))
+    await queued(requestZ18(b))
+    expect(ports.task.mock.calls.every(call => call[0].companyId === A.company)).toBe(true)
+  })
+  it('avslutat uppdrag: från april ett ärende för kontroll, före dess och utan delning uppmaningen att sända Z18V', async () => {
+    const end = async (m: Mission) => {
+      ports.task.mockClear()
+      await createZ18TerminationTask({ companyId: m.tenant.company, actorUserId: m.tenant.actor, assignmentId: m.assignment, permissionId: m.permission })
+      return ports.task.mock.calls.map(call => [call[0].taskType, call[0].description.startsWith(TEXT)])
+    }
+    const m = await endedOn(BEFORE), plain = await endedOn(BEFORE)
+    await sharing(m)
+    expect(await end(m)).toEqual([['send_z18_market_termination', false]])
+    at(ON)
+    expect(await end(m)).toEqual([['energy_sharing_end_review', true]])
+    expect(await end(plain)).toEqual([['send_z18_market_termination', false]])
+  })
+  it('ingen roll kan anropa den inre prövningen', async () => {
+    expect(await query(`select r from unnest(array['anon','authenticated','service_role']) r where has_function_privilege(r,'public.gridex_energy_sharing_end_held_v1(uuid,uuid,uuid)','execute')`)).toEqual([])
   })
 })

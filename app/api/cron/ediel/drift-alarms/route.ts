@@ -55,6 +55,8 @@ export async function POST(request: NextRequest) {
     // Svepet ändrar inte driftkontrollernas HTTP-status: dess problem står i sammanfattningen och
     // larmas genom driftlarmen (held_dgi_e66_sweep).
     const heldDgiE66 = await runHeldDgiE66Sweep(environments)
+    // r4456 25.12: filer i de vanliga stegen vars beslut om uppdrag eller energidelning har kommit.
+    const releasedE66 = await runDecidedE66Release(environments)
     // R44.3 D43.5/R21: S-lägets bevakning (utlöpta 21-dagarsspärrar, uteblivet Z15S efter eget Z18S).
     // Före 2027-04-01 och utan bolagets P27-bevis görs ingenting; utfallet står i sammanfattningen.
     const sModeEndWatch = await runSModeEndWatchSweep(environments)
@@ -74,6 +76,7 @@ export async function POST(request: NextRequest) {
       purged,
       purgeError,
       heldDgiE66,
+      releasedE66,
       sModeEndWatch,
       energySharingStartDay,
       runs: runs.map(({ alarms, ...run }) => ({ ...run, alarmKinds: alarms.map((alarm) => alarm.kind) })),
@@ -104,16 +107,36 @@ async function runEnergySharingStartDaySweep(environments: Array<'test' | 'produ
   }
 }
 
+/** Varje väntande fil har ett eget ärende. Ett fel här prövas igen vid nästa körning. */
+async function runDecidedE66Release(environments: Array<'test' | 'production'>) {
+  const summaries = []
+  for (const environment of environments) {
+    try {
+      const { releaseDecidedE66 } = await import('@/lib/ediel/services/releaseDecidedE66')
+      const { resolveConfiguredEdielAutomationActorId } = await import('@/lib/ediel/automationActor')
+      summaries.push({ environment, released: await releaseDecidedE66({ environment, companyId: null, actorUserId: await resolveConfiguredEdielAutomationActorId() }) })
+    } catch (error) {
+      console.error('[ediel-drift-alarms] e66 release failed', { environment, reason: error instanceof Error ? error.message : 'unknown' })
+      summaries.push({ environment, error: 'e66_release_failed' })
+    }
+  }
+  return summaries
+}
+
 async function runHeldDgiE66Sweep(environments: Array<'test' | 'production'>) {
   const summaries = []
   try {
     const { sweepHeldDgiE66, raiseHeldDgiE66SweepAlarms } = await import('@/lib/ediel/services/heldDgiE66Sweep')
+    const { sweepHeldSharingE66 } = await import('@/lib/ediel/services/heldSharingE66Sweep')
     const deadlineMs = Date.now() + HELD_DGI_E66_SWEEP_BUDGET_MS
     for (const environment of environments) {
       const sweep = await sweepHeldDgiE66({ environment, deadlineMs })
-      const alarms = await raiseHeldDgiE66SweepAlarms(sweep)
+      // r4456 25.21: mätvärden som väntade på nätägarens svar om energidelning. Samma larm och samma tidsgräns.
+      const sharing = await sweepHeldSharingE66({ environment, deadlineMs })
+      const alarms = await raiseHeldDgiE66SweepAlarms(sharing.companyIssues.length || sharing.unavailable
+        ? { ...sweep, status: sweep.status === 'failed' ? 'failed' : 'partial', companyIssues: [...sweep.companyIssues, ...sharing.companyIssues] } : sweep)
       const { runs: sweepRuns, ...rest } = sweep
-      summaries.push({ ...rest, alarms, runs: sweepRuns.map((run) => ({
+      summaries.push({ ...rest, alarms, energySharing: { heldFound: sharing.heldFound, reprocessed: sharing.reprocessed.length, failed: sharing.companyIssues.length, ...(sharing.unavailable ? { error: 'held_sharing_e66_unavailable' } : {}) }, runs: sweepRuns.map((run) => ({
         companyId: run.companyId, assignmentId: run.assignmentId, decision: run.decision, status: run.result.status,
         reprocessed: run.result.reprocessed.length, failed: run.result.failed.length, claimedElsewhere: run.result.claimedElsewhere.length })) })
     }

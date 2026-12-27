@@ -12,6 +12,7 @@ export async function persistAtomicOutboundAck(input:CreateEdielMessageInput,aut
  sourceMessage:EdielMessageRow;companyId:string;environment:string;actorUserId:string;ackFamily:AckFamily;
  sequenceField:'relatedTransactionReference'|'utiltsErrSequenceToken'|null;sequenceValue:string|null;
  outcome:'positive'|'negative'|null;commonSmtp?:{from:string;host:string;port:number}
+ checkTime?:()=>void
 }):Promise<EdielMessageRow> {
  assertNoTgtLeakageInProductionInput(input)
  // The native command stores its own answer as not awaiting any answer. A deadline
@@ -30,13 +31,21 @@ export async function persistAtomicOutboundAck(input:CreateEdielMessageInput,aut
   p_source_message_id:authority.sourceMessage.id,p_source_payload_hash:createHash('sha256').update(authority.sourceMessage.raw_payload??'','utf8').digest('hex'),
   p_actor_user_id:authority.actorUserId,p_ack_family:authority.ackFamily,...(rawScope?{}:{p_sequence_field:authority.sequenceField,p_sequence_value:authority.sequenceValue}),
   p_outcome:authority.outcome,p_draft:draft,p_common_smtp:authority.commonSmtp??null})
+ authority.checkTime?.()
  let {data,error,status}=await create()
  // Only a lock that the database itself refused is tried again. Nothing was written, unlike when a commit is uncertain.
  if((error as {code?:unknown}|null)?.code==='55P03'&&status!==0&&![502,503,504].includes(status??0)){
-  await new Promise(resolve=>setTimeout(resolve,50));({data,error,status}=await create())
+  // If the turn ran out, keep the actual lock error and do not start a second write.
+  try { authority.checkTime?.() } catch { throw error }
+  await new Promise(resolve=>setTimeout(resolve,50))
+  try { authority.checkTime?.() } catch { throw error }
+  ;({data,error,status}=await create())
  }
  if(error){
-  if(rawScope)await reviewHeaderEdition(error,authority.sourceMessage,authority.actorUserId)
+  if(rawScope){
+   try { authority.checkTime?.() } catch { throw error }
+   await reviewHeaderEdition(error,authority.sourceMessage,authority.actorUserId)
+  }
   throw error
  }
  const result=data as ({version?:unknown;sourceMessage?:EdielMessageRow;ackMessage?:EdielMessageRow}&Record<string,unknown>)|null

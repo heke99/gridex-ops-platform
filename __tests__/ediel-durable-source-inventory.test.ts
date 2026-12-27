@@ -204,8 +204,14 @@ test('aggregate UTF-8 budget invalidates all rows rather than exposing an earlie
   const rows = Array.from({ length: 17 }, (_, i) => row({ sourceMessageId: `44444444-4444-4444-8444-${String(i).padStart(12, '0')}`, rawPayload: 'A'.repeat(250000) }))
   const result = run(snapshot(rows)); assert.equal(result.status, 'incomplete'); hidden(result)
 })
+test('the last LIN of a message can be at physical index 8192', () => {
+  const rawPayload = wire([...Array(8189).fill('FTX+AAI+++A'), 'LIN+1++MP-A:::9'])
+  const result = run(snapshot([row({ rawPayload })]))
+  assert.equal(result.status, 'enumerated')
+  assert.equal(result.sources[0].occurrences[0].segmentIndex, 8192)
+})
 test('per-wire segment budget invalidates the entire returned inventory', () => {
-  const result = run(snapshot([row({ rawPayload: wire(Array(8190).fill('LIN+1++MP-A:::9')) })]))
+  const result = run(snapshot([row({ rawPayload: wire(['LIN+1++MP-A:::9', ...Array(65531).fill('X')]) })]))
   assert.equal(result.status, 'incomplete'); hidden(result)
 })
 test('aggregate segment budget invalidates the entire returned inventory', () => {

@@ -1,4 +1,5 @@
 import { registerMeaningsFromForm } from '@/lib/ediel/prodat/registerCodeForm'
+import { holdE66WithSeveralSeries } from '@/lib/inbound-mail/e66Steps';
 import { listBusinessAckMessagesForSource } from '@/lib/ediel/inbound/businessAckMessages'
 // Extracted from actions.ts; keep public imports on the facade module.
 import { resolveCertifiedUtiltsAckPlan } from '@/lib/ediel/rulebook/utiltsAckPolicy'
@@ -1073,6 +1074,9 @@ export async function registerInboundUtiltsAction(formData: FormData): Promise<H
     input,
   });
 
+  if (await holdE66WithSeveralSeries(message, context.userId)) {
+    throw new Error("E66 med flera serier behandlas bara serie för serie. Se filens ärende.");
+  }
   const result = await processInboundUtiltsUnderHeldDgiE66Claim(context.userId, message,
     () => requireScopedEdielMessageForAction(message.id, context));
 
@@ -1166,6 +1170,9 @@ export async function processEdielUtiltsBillingAction(formData: FormData): Promi
 
   // Bolagsbunden läsning (samma som övriga meddelandeåtgärder) för att avgöra om E66 hålls.
   const message = await requireScopedEdielMessageForAction(edielMessageId, context);
+  if (await holdE66WithSeveralSeries(message, context.userId)) {
+    throw new Error("E66 med flera serier behandlas bara serie för serie. Se filens ärende.");
+  }
   const result = await processInboundUtiltsUnderHeldDgiE66Claim(context.userId, message,
     () => requireScopedEdielMessageForAction(edielMessageId, context));
 

@@ -30,6 +30,15 @@ export function isProdatEnergySharingToken(messageCode: string | null | undefine
     || getRule(RULE).perioder.some(period => ((period.params.transaktionstyper ?? []) as readonly string[]).includes(t))
 }
 
+/** Sant när originalets egen utgåva (UNH) känner energidelning i meddelandet. Mottagningsdagen avgör inte. */
+export function prodatEditionKnowsEnergySharing(association: string, messageCode: string | null | undefined): boolean {
+  const edition = getRule('PRODAT-VERSION-SAND').perioder.find(period =>
+    (period.params.versioner as readonly string[]).includes(association))
+  return Boolean(edition?.giltigFran && wireEdielCapability({
+    messageCode, subtypeOrReasonCode: 'S19', referenceDate: edition.giltigFran,
+  }) === 'energy_sharing')
+}
+
 export type ProdatEnergySharingSubtypeResolution = Readonly<{
   ok: true
   subtype: typeof PRODAT_ENERGY_SHARING_SUBTYPE

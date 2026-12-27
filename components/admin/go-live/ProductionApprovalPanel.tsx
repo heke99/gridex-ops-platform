@@ -46,7 +46,7 @@ export function ProductionApprovalPanel({ companyId, readiness, options, block }
   return (
     <section aria-labelledby="godkann-bolaget" className="space-y-6 rounded-3xl border border-emerald-300 bg-white p-6 shadow-sm">
       <div className="max-w-3xl">
-        <h2 id="godkann-bolaget" className="text-2xl font-black text-slate-950">Godkänn bolaget för produktion</h2>
+        <h2 id="godkann-bolaget" className="text-2xl font-black text-slate-950">Godkänn med bevis från Edielportalen</h2>
         <p className="mt-2 text-sm font-semibold leading-6 text-slate-900">{block?.text ?? 'Bolagets läge kunde inte läsas.'}</p>
         {complete ? <p className="mt-2 text-sm font-semibold text-amber-900">En avsändarprofil är fortfarande låst. Slutför godkännandet med en ny kontroll och provkörning för rollerna nedan.</p> : null}
         {options && options.ownChanges.length > 0 ? <p className="mt-2 text-sm font-semibold leading-6 text-amber-900">Ändrat sedan det senaste godkännandet: {changedText(options.ownChanges)}. Kontrollera ändringen innan du fortsätter.</p> : null}
@@ -60,7 +60,7 @@ export function ProductionApprovalPanel({ companyId, readiness, options, block }
       <div>
         <h3 className="font-black text-slate-950">Roller som omfattas</h3>
         <p className="mt-1 text-sm text-slate-700">
-          En roll kommer med bara om Edielportalen visar Godkänd och en superadmin har godkänt beviset. <Link href="/admin/ediel/readiness#nya-affarer" className="underline">Registrera och godkänn aktörstester</Link>
+          En roll kommer med bara om en superadmin har godkänt beviset från Edielportalen eller har intygat testet ovan. <Link href="/admin/ediel/readiness#nya-affarer" className="underline">Registrera och godkänn aktörstester</Link>
         </p>
         {options === null ? <p role="alert" className="mt-2 text-sm font-semibold text-red-800">Rollerna kunde inte läsas.</p>
           : options.capabilities.length === 0 ? <p className="mt-2 text-sm font-semibold text-amber-900">Bolaget har ingen roll som elhandlare eller energitjänsteföretag i produktion.</p> : (

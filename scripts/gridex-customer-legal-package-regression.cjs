@@ -106,7 +106,7 @@ assert(
     applications.includes('exactScopesMatch') &&
     applications.includes('existingScopes.every') &&
     applications.includes('.limit(25)') &&
-    applications.includes('validFrom: acceptedAt.slice(0, 10)') &&
+    applications.includes('validFrom: stockholmDayOf(acceptedAt)') &&
     applications.includes('powerOfAttorneyCoverageFromScopes'),
   'website POA path can create or reuse authorization without exact signed evidence',
 )

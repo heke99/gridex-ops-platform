@@ -68,7 +68,6 @@ vi.mock('@/lib/customer-service/supportAttachments', async (original) => ({
 }))
 
 import { CLIENT_REQUEST_ID_PATTERN, clientOrServerRequestId, validClientRequestId } from '@/lib/api/requestId'
-import { API_DOCUMENTATION_VERSION } from '@/lib/integrations/websiteIntegrationContract'
 import { GET as websiteRelease } from '@/app/api/v1/openapi/2026-12-10.1/website-integration-v1.json/route'
 import { GET as customerRelease } from '@/app/api/v1/openapi/2026-12-10.1/customer-portal-v1.json/route'
 import { GET as staffRelease } from '@/app/api/v1/openapi/2026-12-10.1/staff-v1.json/route'
@@ -107,10 +106,8 @@ async function loggedRequestIds() {
 beforeEach(() => { io.afterTasks = []; io.logged = []; io.refuse = false })
 
 describe('documentation release 2026-12-10.1', () => {
-  it('is the current documentation and every current document equals its immutable artifact', () => {
-    expect(API_DOCUMENTATION_VERSION).toBe(VERSION)
+  it('keeps its own version in every immutable artifact', () => {
     for (const name of ['website-integration-v1', 'customer-portal-v1', 'staff-v1', 'poa-archive-v1']) {
-      expect(read(`docs/openapi/${name}.json`)).toBe(read(`docs/openapi/releases/${VERSION}/${name}.json`))
       expect(release(VERSION, name).info.version).toBe(VERSION)
     }
   })

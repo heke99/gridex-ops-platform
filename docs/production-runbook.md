@@ -34,9 +34,9 @@ The table lists the committed UTC cron schedules. [vercel.json](../vercel.json)
 
 | Path | Cron (UTC) | Lock / idempotency | Notes |
 | --- | --- | --- | --- |
-| `/api/internal/inbound-mail/cron?environment=production` | `0-55/5 * * * *` | mailbox `locked_at` optimistic lock, stale 30 min; job claim RPC `claim_inbound_processing_jobs` (SKIP LOCKED) | batch 10 mailboxes / 25 msgs |
+| `/api/internal/inbound-mail/cron?environment=production` | `0-58/2 * * * *` | mailbox lease 120 s with heartbeat; job claim RPC `claim_inbound_processing_jobs` (SKIP LOCKED), released after 6 min | batch 10 mailboxes / 200 msgs |
 | `/api/internal/inbound-mail/cron?environment=test` | `3-58/5 * * * *` | same lease and job claim as production | environment gate: a test original is only stored and acknowledged, never a business effect |
-| `/api/ediel/outbox/process` | `1-56/5 * * * *` | claim RPC / CAS `prepared→sending`; `lock_key` upsert; stale `sending` → `delivery_uncertain` (10 min) | batch 25 |
+| `/api/ediel/outbox/process` | `1-59/2 * * * *` | claim RPC / CAS `prepared→sending`; `lock_key` upsert; stale `sending` → `delivery_uncertain` (10 min) | batch 25, 4 lanes (`EDIEL_OUTBOX_LANES`), 100 s admission |
 | `/api/internal/email/outbox/process` | `2-57/5 * * * *` | `queued→processing` + `lock_token`; stale 15 min → `delivery_uncertain` | retry ≤5, auth mails 1 |
 | `/api/internal/manual-email/outbox/process` | `* * * * *` | `queued→sending` claim; stale 15 min → `delivery_uncertain` (hardening 2026-07-03) | retry ≤5, every minute |
 | `/api/internal/manual-inbound/cron?environment=production` | `* * * * *` | mailbox lock + poll-interval throttle (2026-07-03) | GX-FIR replies only, every minute |

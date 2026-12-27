@@ -6,6 +6,7 @@ export type CustomerActionState = {
   status: "idle" | "success" | "error";
   message?: string;
   code?: string;
+  link?: { href: string; label: string };
 };
 
 export const IDLE_CUSTOMER_ACTION_STATE: CustomerActionState = {

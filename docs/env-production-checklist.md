@@ -75,6 +75,17 @@ Complete inventory from code (grep of `process.env.*`, 2026-07-03). All are
       The account should be a platform-admin service account (row in
       `admin_users`/`user_roles`) so `assertUserCanOperateCompany` allows it
       to run automatic operations for every tenant.
+      From migration `20270120650001` the monthly billing run is refused for
+      a company unless the account is a platform admin with an active staff
+      profile, or an active member of that company. The value is secret and
+      cannot be read back, so check it at `/admin/system-health` (platform
+      admins only), section "Automationskontot", BEFORE applying that
+      migration. The section never shows the account's id or e-mail. It must
+      say "Kontot får köra för alla aktiva bolag."; otherwise it lists the
+      companies that would be refused.
+      A refused company gets one open case on its `/admin/billing` page and
+      the other companies still run. Fix the account's access; the next run
+      (every six hours) retries and closes the case.
 - [ ] Environment defaults: `GRIDEX_EDIEL_ENVIRONMENT`,
       `GRIDEX_CUSTOMER_DATA_EDIEL_ENVIRONMENT`, `GRIDEX_MANUAL_OPS_ENVIRONMENT`
       — must be `production` in the production deployment

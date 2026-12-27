@@ -13,8 +13,8 @@ const MAX_ROWS = 100
 const MAX_WIRE_BYTES = 256 * 1024
 const MAX_TOTAL_BYTES = 1024 * 1024
 const MAX_WIRE_SEGMENTS = 512
-// 31 days of four segments per quarter plus envelope and structural headers.
-const MAX_MONTHLY_E66_SEGMENTS = 16_384
+// UTILTS 25-A-5 section 3.6.20: a transmission holds at most 1 MB and 999 series. The size bounds the segments.
+const MAX_E66_WIRE_BYTES = 1024 * 1024
 const MAX_TOTAL_SEGMENTS = 4096
 const READ_DEADLINE_MS = 2000
 const COLUMNS = 'id,company_id,environment,direction,message_standard,message_family,message_code,metering_point_id,message_received_at,raw_payload,immutable_payload_hash,received_prodat_context:execution_context_snapshot->receivedProdatContext'
@@ -106,16 +106,21 @@ function contextIssue(row: Record<string, unknown>, cutoff: Receipt): string | n
   return null
 }
 
+let lastLargeE66: { raw: string; ast: CanonicalEdifactAst | null } | null = null
+
 /** One supported physical envelope, not a whole-message grammar certificate. */
-export function singleMessage(raw: string, family: 'UTILTS' | 'PRODAT' | 'CONTRL' | 'APERAK', allowMonthlyE66 = false): CanonicalEdifactAst | null {
-  if (Buffer.byteLength(raw, 'utf8') > MAX_WIRE_BYTES) throw new InspectionBudgetExceeded()
+export function singleMessage(raw: string, family: 'UTILTS' | 'PRODAT' | 'CONTRL' | 'APERAK', allowLargeE66 = false): CanonicalEdifactAst | null {
+  // Every series of a file is read by itself. Keep the last large file.
+  if (allowLargeE66 && family === 'UTILTS' && lastLargeE66?.raw === raw) return lastLargeE66.ast
+  const bytes = Buffer.byteLength(raw, 'utf8')
+  if (bytes > (allowLargeE66 && family === 'UTILTS' ? MAX_E66_WIRE_BYTES : MAX_WIRE_BYTES)) throw new InspectionBudgetExceeded()
   const tokens = tokenizeEdifact(raw)
-  if (tokens.segments.length > MAX_WIRE_SEGMENTS) {
+  const large = bytes > MAX_WIRE_BYTES || tokens.segments.length > MAX_WIRE_SEGMENTS
+  if (large) {
     const bgm = tokens.segments.filter(segment => segment.tag === 'BGM')
-    const monthlyE66 = allowMonthlyE66 && family === 'UTILTS' && bgm.length === 1
+    const largeE66 = allowLargeE66 && family === 'UTILTS' && bgm.length === 1
       && segmentComposite(bgm[0], 1, tokens.una)[0] === 'E66'
-      && tokens.segments.length <= MAX_MONTHLY_E66_SEGMENTS
-    if (!monthlyE66) throw new InspectionBudgetExceeded()
+    if (!largeE66) throw new InspectionBudgetExceeded()
   }
   const index = (tag: string) => tokens.segments.filter(segment => segment.tag === tag)
   const unb = index('UNB'), unh = index('UNH'), unt = index('UNT'), unz = index('UNZ')
@@ -129,7 +134,9 @@ export function singleMessage(raw: string, family: 'UTILTS' | 'PRODAT' | 'CONTRL
   if (!scalar(unb[0], 5) || scalar(unb[0], 5) !== scalar(unz[0], 2)) return null
   if (segmentComposite(unh[0], 2, tokens.una)[0] !== family) return null
   const ast = parseCanonicalEdifactAst(raw)
-  return ast.messages.length === 1 && ast.messages[0].family === family ? ast : null
+  const single = ast.messages.length === 1 && ast.messages[0].family === family ? ast : null
+  if (large) lastLargeE66 = { raw, ast: single }
+  return single
 }
 export function legalParty(ast: CanonicalEdifactAst, role: string, boundary: 'IDE' | 'LIN', codes: readonly [string, string]): string | null {
   const segments = ast.messages[0].segments
@@ -168,12 +175,14 @@ function matchedScopes(ast: CanonicalEdifactAst, matches: readonly UtiltsTransac
   return scopes.filter(scope => scopes.every(other => other.meteringPointId !== scope.meteringPointId || (other.objectId === scope.objectId && other.agency === scope.agency)))
 }
 
-async function boundedRead(query: SourceQuery): Promise<QueryResult | null> {
+async function boundedRead(query: SourceQuery, deadline: number): Promise<QueryResult | null> {
+  const remaining = deadline - Date.now()
+  if (remaining <= 0) return null
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     return await Promise.race([
       Promise.resolve(query),
-      new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), READ_DEADLINE_MS) }),
+      new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), remaining) }),
     ])
   } catch { return null } finally { if (timer !== undefined) clearTimeout(timer) }
 }
@@ -202,20 +211,32 @@ export async function readReceivedStructuralSources(input: {
   } catch { return report('not_requested', 'incoming_source_scope_unavailable') }
   if (!sender || !receiver || scopes.length === 0) return report('not_requested', 'incoming_source_scope_unavailable')
   const meteringPointIds = [...new Set(scopes.map(scope => scope.meteringPointId))]
-  let result: QueryResult | null
-  try {
-    const select = tenantDb(message.company_id).from('ediel_messages').select(COLUMNS, { count: 'exact' }) as SourceQuery
-    result = await boundedRead(select.eq('environment', message.environment).eq('direction', 'inbound').eq('message_standard', 'edifact')
-      .eq('message_family', 'PRODAT').in('metering_point_id', meteringPointIds).lte('message_received_at', message.message_received_at).limit(MAX_ROWS + 1))
-  } catch { result = null }
-  if (!result || result.error || !Array.isArray(result.data)) return report('read_failed', 'source_read_failed')
-  const rows = result.data
-  // Validate the entire response boundary BEFORE returning any source ID.
-  if (rows.some(row => !record(row) || row.company_id !== message.company_id || row.environment !== message.environment || row.direction !== 'inbound'
-    || row.message_standard !== 'edifact' || row.message_family !== 'PRODAT' || typeof row.metering_point_id !== 'string' || !meteringPointIds.includes(row.metering_point_id)
-    || !receipt(row.message_received_at) || !notAfter(receipt(row.message_received_at)!, cutoff))) return report('read_failed', 'source_read_failed')
-  if (!Number.isInteger(result.count) || result.count === null || result.count < 0 || result.count > MAX_ROWS || rows.length !== result.count
-    || rows.some(row => !exactId(row.id)) || new Set(rows.map(row => row.id)).size !== rows.length) return report('incomplete', 'source_query_incomplete')
+  // The URL contains all selected UUIDs. Bound each request but keep one
+  // deadline, one row budget and one verdict for the entire source inventory.
+  const deadline = Date.now() + READ_DEADLINE_MS
+  const rows: unknown[] = []
+  const groupSize = 32
+  for (let start = 0; start < meteringPointIds.length; start += groupSize) {
+    if (Date.now() >= deadline) return report('read_failed', 'source_read_failed')
+    const group = meteringPointIds.slice(start, start + groupSize)
+    let result: QueryResult | null
+    try {
+      const select = tenantDb(message.company_id).from('ediel_messages').select(COLUMNS, { count: 'exact' }) as SourceQuery
+      result = await boundedRead(select.eq('environment', message.environment).eq('direction', 'inbound').eq('message_standard', 'edifact')
+        .eq('message_family', 'PRODAT').in('metering_point_id', group).lte('message_received_at', message.message_received_at)
+        .limit(MAX_ROWS + 1 - rows.length), deadline)
+    } catch { result = null }
+    if (Date.now() >= deadline || !result || result.error || !Array.isArray(result.data)) return report('read_failed', 'source_read_failed')
+    // Validate the entire response boundary BEFORE returning any source ID.
+    if (result.data.some(row => !record(row) || row.company_id !== message.company_id || row.environment !== message.environment || row.direction !== 'inbound'
+      || row.message_standard !== 'edifact' || row.message_family !== 'PRODAT' || typeof row.metering_point_id !== 'string' || !group.includes(row.metering_point_id)
+      || !receipt(row.message_received_at) || !notAfter(receipt(row.message_received_at)!, cutoff))) return report('read_failed', 'source_read_failed')
+    if (!Number.isInteger(result.count) || result.count === null || result.count < 0 || result.count > MAX_ROWS - rows.length ||
+      result.data.length !== result.count) return report('incomplete', 'source_query_incomplete')
+    rows.push(...result.data)
+  }
+  if (rows.some(row => !record(row) || !exactId(row.id)) || new Set(rows.map(row => (row as Record<string, unknown>).id)).size !== rows.length)
+    return report('incomplete', 'source_query_incomplete')
   for (const row of rows as Record<string, unknown>[]) {
     const issue = contextIssue(row, cutoff)
     if (issue) return report('read_failed', issue)

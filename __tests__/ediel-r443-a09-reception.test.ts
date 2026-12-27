@@ -89,16 +89,39 @@ it('PROV.A09 retains both arrivals, holds one duplicate response and rejects cro
     await expect(intake(52, '14:35', {observed_mailbox_company_id:other})).rejects.toThrow('verified_imap_mailbox_scope_changed')
     await db.query("insert into public.ediel_messages values ($1,$2,'inbound','edifact','test',$3,'91100','21660','23-DDQ-E66-S','A09','UTILTS','E66',$4)", [message, company, raw, first])
     port.from.mockImplementation((table: string) => {
-      expect(table).toBe('inbound_email_messages')
       const filters = new Map<string,string>()
+      if (table === 'ediel_messages') {
+        // This small fixture stores the link to the original under mailbox_message_id.
+        let ids: string[] = []
+        return {
+          select(columns: string) { expect(columns).toBe('id,inbound_email_message_id'); return this },
+          eq(key: string, value: string) { filters.set(key,value); return this },
+          is(key: string, value: null) { expect([key, value]).toEqual(['company_id', null]); return this },
+          in(key: string, values: string[]) { expect(key).toBe('inbound_email_message_id'); ids = values; return this },
+          order(key: string) { expect(key).toBe('id'); return this },
+          async range(from: number, to: number) {
+            const result = await db.query('select id, mailbox_message_id as inbound_email_message_id from ediel_messages where company_id is not distinct from $1 and direction=$2 and mailbox_message_id=any($3) order by id limit $4 offset $5',
+              [filters.get('company_id') ?? null, filters.get('direction'), ids, to - from + 1, from])
+            return { data: result.rows, error: null }
+          },
+        }
+      }
+      expect(table).toBe('inbound_email_messages')
+      let columns = '', ordered = ''
+      const read = async (count: number, offset = 0) => (await db.query<Record<string, unknown>>(`select ${columns.replace('ediel_mailboxes(email_address)', 'null as ediel_mailboxes').replace('received_at,', 'to_jsonb(received_at) as received_at,')} from public.inbound_email_messages
+        where ${[...filters.keys()].map((key, i) => `${key}::text=$${i + 1}`).join(' and ')} ${ordered && `order by ${ordered}`} limit ${count} offset ${offset}`, [...filters.values()])).rows
       return {
-        select(columns: string) { expect(columns).toBe('id,received_at,received_at_source'); return this },
-        eq(key: string, value: string) { filters.set(key,value); return this },
-        async limit(count: number) {
-          const rows = await db.query('select id,to_jsonb(received_at) as received_at,received_at_source from public.inbound_email_messages where environment=$1 and sender_ediel_id=$2 and interchange_reference=$3 limit $4',
-            [filters.get('environment'), filters.get('sender_ediel_id'), filters.get('interchange_reference'), count])
-          return { data:rows.rows, error:null }
+        select(selected: string) {
+          const identity = 'id,company_id,ediel_mailboxes(email_address),internet_message_id,raw_edifact_payload,raw_mailbox_bytes_sha256,match_status,match_payload'
+          expect(['id,received_at,received_at_source', identity, identity + ',raw_email']).toContain(selected)
+          columns = selected
+          return this
         },
+        order(key: string) { ordered += (ordered && ',') + key; return this },
+        async maybeSingle() { return { data: (await read(2))[0] ?? null, error: null } },
+        eq(key: string, value: string) { filters.set(key,value); return this },
+        async limit(count: number) { return { data: await read(count), error: null } },
+        async range(from: number, to: number) { return { data: await read(to - from + 1, from), error: null } },
       }
     })
     async function checkEnvelope(mail:string, parse:string) {

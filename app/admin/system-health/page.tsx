@@ -3,10 +3,12 @@ import AdminHeader from '@/components/admin/AdminHeader'
 import { isPlatformAdminContext, requireAdminPageAccess } from '@/lib/admin/guards'
 import { humanizeLaunchError, safeCount } from '@/lib/launch/readiness'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { runProductionConsistencyChecks, type ReconciliationCheckResult } from '@/lib/ops/reconciliation'
 import { getOpsHealth } from '@/lib/ops/health'
 import { readContractHealth } from '@/lib/ops/contractHealth'
 import { reconcileWithdrawalEmailAcceptanceAction, requeueUncertainEmailAction } from './actions'
+import { automationAccountPanel } from './automationAccountPanel'
 import { internalJobPanel } from './internalJobPanel'
 import { formatStatusLabel } from '@/lib/ui/format'
 
@@ -49,6 +51,7 @@ type UncertainEmailRow = {
   subject?: string | null
   email_type?: string | null
   withdrawal_uncertain_attempt_id?: string | null
+  delivery_review_id?: string | null
   delivery_uncertain_at?: string | null
   review_state?: 'unknown' | 'unknown_retention' | 'accepted_ready' | 'accepted_review'
   accepted_at?: string | null
@@ -60,15 +63,32 @@ async function loadUncertainEmails(actorUserId: string) {
     supabaseService.rpc('gridex_read_system_health_tenant_email_review_v1', { p_actor_user_id: actorUserId }),
     supabaseService
       .from('manual_email_outbox')
-      .select('id,company_id,to_email,subject,delivery_uncertain_at,last_error')
+      .select('id,company_id,to_email,subject,delivery_uncertain_at,delivery_review_id')
       .eq('status', 'delivery_uncertain')
       .order('delivery_uncertain_at', { ascending: true })
       .limit(20),
   ])
+  const tenantRows = (tenant.data ?? []) as UncertainEmailRow[]
+  // Keep the platform/retention-aware selection. For ordinary mail only,
+  // load the displayed fields and their version together for those IDs.
+  const ordinary = tenantRows.filter(row => row.review_state === 'unknown' && row.email_type !== 'withdrawal_received')
+  const groups = Map.groupBy(ordinary, row => row.company_id)
+  await Promise.all(Array.from(groups, async ([companyId, rows]) => {
+    if (!companyId) return
+    const { data, error } = await tenantSelect(companyId, 'tenant_email_outbox',
+      'id,to_email,subject,email_type,delivery_uncertain_at,delivery_review_id')
+      .in('id', rows.map(row => row.id)).eq('status', 'delivery_uncertain').neq('email_type', 'withdrawal_received')
+    if (error || !data) return
+    for (const row of rows) {
+      const current = (data as UncertainEmailRow[]).find(candidate => candidate.id === row.id)
+      if (current) Object.assign(row, current)
+    }
+  }))
   return {
     tenantReadFailed: Boolean(tenant.error),
+    manualReadFailed: Boolean(manual.error),
     emails: [
-      ...((tenant.data ?? []) as UncertainEmailRow[]).map((row) => ({ ...row, kind: 'tenant' as const })),
+      ...tenantRows.map((row) => ({ ...row, kind: 'tenant' as const })),
       ...((manual.data ?? []) as UncertainEmailRow[]).map((row) => ({ ...row, kind: 'manual' as const })),
     ],
   }
@@ -192,9 +212,9 @@ export default async function SystemHealthPage({ searchParams }: {
     )
   }
 
-  const { emails: uncertainEmails, tenantReadFailed } = isPlatformAdmin
+  const { emails: uncertainEmails, tenantReadFailed, manualReadFailed } = isPlatformAdmin
     ? await loadUncertainEmails(context.userId)
-    : { emails: [], tenantReadFailed: false }
+    : { emails: [], tenantReadFailed: false, manualReadFailed: false }
   const marketPriceHealth = opsHealth?.rows.filter((row) => row.check_key.startsWith('spot_')) ?? []
   const hasMarketPriceReadings = marketPriceHealth.length > 0
   const marketPriceHealthComplete = hasMarketPriceReadings && opsHealth?.checkVersion === 'v5' && opsHealth.schemaReady
@@ -234,6 +254,7 @@ export default async function SystemHealthPage({ searchParams }: {
         ) : null}
       </section>
 
+      {isPlatformAdmin && await automationAccountPanel()}
 
       <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <h2 className="text-lg font-semibold text-slate-950">Marknadspris och tenant-API</h2>
@@ -285,10 +306,11 @@ export default async function SystemHealthPage({ searchParams }: {
         ) : null}
       </section>
 
-      {isPlatformAdmin && (uncertainEmails.length > 0 || tenantReadFailed) ? (
+      {isPlatformAdmin && (uncertainEmails.length > 0 || tenantReadFailed || manualReadFailed) ? (
         <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4 shadow-sm">
           <h2 className="text-lg font-semibold text-slate-950">Avstämning av e-postleveranser</h2>
           {tenantReadFailed ? <p role="alert" className="mt-1 text-sm text-amber-900">Kundmejlens avstämningsunderlag kunde inte läsas.</p> : null}
+          {manualReadFailed ? <p role="alert" className="mt-1 text-sm text-amber-900">Nätägarmejlens avstämningsunderlag kunde inte läsas.</p> : null}
           <div className="mt-3 divide-y divide-amber-200/60">
             {uncertainEmails.map((row) => (
               <div key={`${row.kind}:${row.id}`} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
@@ -319,6 +341,8 @@ export default async function SystemHealthPage({ searchParams }: {
                       Omsändning är spärrad efter gallring · köpost {row.id}
                     </div>
                   </div>
+                ) : row.email_type !== 'withdrawal_received' && row.delivery_review_id === undefined ? (
+                  <p role="alert">Det aktuella transportförsöket kunde inte läsas. Ladda om sidan och granska igen.</p>
                 ) : (
                   <>
                     <div>
@@ -335,7 +359,10 @@ export default async function SystemHealthPage({ searchParams }: {
                       <input type="hidden" name="company_id" value={row.company_id ?? ''} />
                       {row.kind === 'tenant' && row.email_type === 'withdrawal_received' ? (
                         <input type="hidden" name="reviewed_withdrawal_attempt_id" value={row.withdrawal_uncertain_attempt_id ?? ''} />
-                      ) : null}
+                      ) : (
+                        <input type="hidden" name="reviewed_email_attempt_id"
+                          value={row.delivery_review_id ?? `${row.kind}:${row.company_id}:${row.id}`} />
+                      )}
                       <button type="submit" className="rounded-xl bg-slate-950 px-3 py-2 text-xs font-semibold text-white">
                         Köa om efter granskning
                       </button>

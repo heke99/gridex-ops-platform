@@ -64,5 +64,18 @@ describe('canonical billing gate', () => {
     const result = evaluateBillingGate({ normalizedValue: { ...value, period_start: start, period_end: end }, supplyPeriod: ended, supplyPeriodCandidateCount: 1, contract: endingContract, contractCandidateCount: 1, sourceMessage })
     expect(result.eligible, JSON.stringify(result.reasons)).toBe(eligible)
   })
-})
 
+  // r4456: NY.59, PB.04
+  it('lets only production received under the obligation through without a contract', () => {
+    const production = { ...value, direction: 'production' }
+    const received = { ...supply, source_process: 'production_receipt_obligation', contract_id: null, customer_contract_id: null }
+    const codes = (normalizedValue: typeof value, supplyPeriod: Record<string, unknown>) => evaluateBillingGate({ normalizedValue, supplyPeriod, supplyPeriodCandidateCount: 1, contract: null, contractCandidateCount: 0, sourceMessage })
+      .reasons.map(reason => reason.code)
+    expect(codes(production, received)).toEqual([])
+    expect(codes(value, received)).toContain('contract_missing')
+    expect(codes(production, { ...received, source_process: 'supplier_switch_confirmation' })).toContain('contract_missing')
+    expect(codes(production, { ...received, source_process: null })).toContain('contract_missing')
+    expect(codes(production, { ...received, contract_id: 'ct1' })).toContain('contract_missing')
+    expect(codes(production, { ...received, company_id: 'c2' })).not.toEqual([])
+  })
+})

@@ -72,7 +72,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5, 6]
     env:
       NODE_OPTIONS: --max-old-space-size=6144
     steps:
@@ -90,7 +90,7 @@ jobs:
       - name: Run this part of Vitest V8 coverage
         id: coverage-part
         run: >-
-          npm run test:coverage -- --shard=${{ matrix.part }}/4 --reporter=default --reporter=blob
+          npm run test:coverage -- --shard=${{ matrix.part }}/6 --reporter=default --reporter=blob
           --outputFile.blob=e2e-artifacts/coverage-part/blob-${{ matrix.part }}.json
           --coverage.thresholds.statements=0 --coverage.thresholds.branches=0
           --coverage.thresholds.functions=0 --coverage.thresholds.lines=0

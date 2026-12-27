@@ -4,7 +4,8 @@ import { revalidatePath } from 'next/cache'
 import { redirect, unstable_rethrow } from 'next/navigation'
 import { requeueEdielOutboundAction } from '@/app/admin/platform/go-live/edielGateActions'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
-import { requeueRefusal, type RequeueCode } from '@/lib/ediel/outbox/requeueReadiness'
+import { isRequeued, requeueRefusal, type RequeueCode } from '@/lib/ediel/outbox/requeueReadiness'
+import { decideContrlAfterResend, type ContrlDecisionCode } from '@/lib/ediel/outbox/contrlAfterResend'
 import { CONTACT_CHANNELS, readResendContactForOutbox, readWithdrawalWatchForOutbox, recordWithdrawalFact, saveCounterpartyFact, WithdrawalFactError, type WithdrawalContact } from '@/lib/ediel/sla/withdrawalWatch'
 import { getOperationalCompanyScope } from '@/lib/tenant/scope'
 import { stockholmDateTimeInputToUtc } from '@/lib/time/stockholm'
@@ -19,6 +20,7 @@ function contactFacts(form: FormData, instant: (key: string) => string): Withdra
   return {
     contactedAt: instant('contactedAt'), channel, counterpartyContact: text(form, 'counterpartyContact'), reference: text(form, 'reference'), outcome,
     confirmation: text(form, 'confirmation'),
+    ...(text(form, 'resendAgreed') === 'yes' ? { resendAgreed: true } : {}),
     ...(outcome === 'received' ? { reportedReceivedAt: instant('reportedReceivedAt') } : {}),
   }
 }
@@ -60,6 +62,29 @@ export async function recordWithdrawalFactAction(form: FormData): Promise<void> 
   redirect(`${path}?status=${outcome === 'saved' || outcome === 'contact_saved' ? 'ok' : 'error'}&message=${outcome}`)
 }
 
+/** NY.03: en person avgör en nekande CONTRL som kom efter att samma fil hade sänts igen. */
+export async function decideContrlAfterResendAction(form: FormData): Promise<void> {
+  const operator = await requirePlatformAdminActionAccess()
+  const outboxId = text(form, 'outboxId'), attemptId = text(form, 'attemptId'), ackMessageId = text(form, 'ackMessageId'), outcome = text(form, 'decision')
+  if (!isUuid(outboxId) || !isUuid(attemptId) || !isUuid(ackMessageId)) throw new Error('Sändningsförsöket saknas.')
+  const { companyId } = await getOperationalCompanyScope(operator.userId)
+  let result: ContrlDecisionCode = 'ediel_contrl_decision_invalid'
+  if (!companyId || operator.companyId !== companyId) result = 'ediel_contrl_decision_forbidden'
+  else if (outcome === 'first_received' || outcome === 'rejected') {
+    try {
+      result = await decideContrlAfterResend({ companyId, ackMessageId, actorUserId: operator.userId, outcome, note: text(form, 'note') })
+    } catch (error) {
+      unstable_rethrow(error)
+      result = 'ediel_contrl_decision_failed'
+      console.error('[ediel-contrl-after-resend] not confirmed', { ackMessageId, error: error instanceof Error ? error.message : 'unknown' })
+    }
+  }
+  const path = `/admin/ediel/outbox/${outboxId}/attempt/${attemptId}`
+  revalidatePath(path)
+  revalidatePath('/admin/operations/tasks')
+  redirect(`${path}?status=${result === 'contrl_first_received' || result === 'contrl_rejected' ? 'ok' : 'error'}&message=${result}#nekande-svar`)
+}
+
 /** NY.03: köar om det osäkra meddelandet med den befintliga omsändningsåtgärden och visar serverns svar. */
 export async function requeueAttemptAction(form: FormData): Promise<void> {
   const operator = await requirePlatformAdminActionAccess()
@@ -72,7 +97,7 @@ export async function requeueAttemptAction(form: FormData): Promise<void> {
     const request = new FormData()
     request.set('company_id', companyId); request.set('outbox_id', outboxId); request.set('reason', text(form, 'reason'))
     try {
-      await requeueEdielOutboundAction(request)
+      outcome = await requeueEdielOutboundAction(request)
     } catch (error) {
       unstable_rethrow(error)
       outcome = requeueRefusal(error)
@@ -82,5 +107,5 @@ export async function requeueAttemptAction(form: FormData): Promise<void> {
   const path = `/admin/ediel/outbox/${outboxId}/attempt/${attemptId}`
   revalidatePath(path)
   revalidatePath('/admin/ediel/outbox')
-  redirect(`${path}?status=${outcome === 'requeued' ? 'ok' : 'error'}&message=${outcome}#omsandning`)
+  redirect(`${path}?status=${isRequeued(outcome) ? 'ok' : 'error'}&message=${outcome}#omsandning`)
 }

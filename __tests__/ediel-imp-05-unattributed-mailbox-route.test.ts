@@ -18,10 +18,18 @@ const smtp = 'configured@example.invalid'
 const wire = ownerSource().raw_payload!.replace('NAD+DO+54321:160:SVK', 'NAD+DO+98765:160:SVK')
 const hash = createHash('sha256').update(wire).digest('hex')
 const schema = readFileSync('supabase/schema.sql', 'utf8')
+// The capture must include the earlier upgrades even though their SQL is replayed below.
+for (const marker of ['CREATE TRIGGER ediel_outbox_reply_profile_admission ',
+  'CREATE FUNCTION gridex_ediel_technical_ack.reply_reference_matches_v1(',
+  'CREATE FUNCTION gridex_ediel_technical_ack.contrl_route_without_reference_v1(']) {
+  if (!schema.includes(marker)) throw Error(`Missing captured reply route upgrade: ${marker}`)
+}
 const profileValidity = readFileSync('supabase/migrations/20261218000100_ediel_ack_profile_validity.sql', 'utf8')
 const replyRoutes = readFileSync('supabase/migrations/20270102213000_ediel_reply_routes_from_registry.sql', 'utf8')
 const intake = readFileSync('supabase/migrations/20261005043923_ediel_unattributed_technical_intake.sql', 'utf8')
 const forward = readFileSync('supabase/migrations/20261005130401_ediel_imp05_original_mailbox_return_route.sql', 'utf8')
+const contrlWithoutReference = readFileSync('supabase/migrations/20270120647001_contrl_without_application_reference.sql', 'utf8')
+const answeringMailbox = readFileSync('supabase/migrations/20270120677001_cases_stay_unless_pointless.sql', 'utf8')
 const headerNegativeForward = readFileSync('supabase/migrations/20261010102349_ediel_assigned_prodat_header_negative_birth.sql', 'utf8')
 // Exercise the real migration boundary even after the combined schema capture
 // includes that migration. These two byte-exact source definitions match the
@@ -55,22 +63,21 @@ async function installForward() {
     .filter(match => match[0].includes("target_oid:='gridex_ediel_technical_ack.select_configured_reply_route_v2(uuid,jsonb,text,text,text,integer)'::regprocedure;"))
   expect(selectorUpgrades).toHaveLength(1)
   await db.exec(selectorUpgrades[0][0])
-  // Check the previous and migrated selector independently. Match the exact
-  // captured body at its replay step. CI separately requires a current dump.
-  const previous = 'e5ded00091d4cf50ff80ef6cc92ca1d352b2b19c7795e9491dcef874950a5fd1'
-  const readSelector = async () => (await db.query<{ prosrc: string }>(
-    'select prosrc from pg_proc where oid=$1::regprocedure', [forwardFunctions[0][1]])).rows[0].prosrc
-  const predecessor = await readSelector()
-  expect(createHash('sha256').update(predecessor).digest('hex')).toBe(previous)
-  const capturedUpgrade = schema.includes('CREATE TRIGGER ediel_outbox_reply_profile_admission ')
-  if (capturedUpgrade) await db.exec(profileValidity)
-  // 1.16f moves the selector once more. Replay its private helpers and its own
-  // guarded upgrade, limited to the selector, the only target in this fixture.
-  const capturedReplyRoutes = capturedUpgrade && schema.includes('CREATE FUNCTION gridex_ediel_technical_ack.reply_reference_matches_v1(')
-  if (capturedReplyRoutes) {
-    expect(createHash('sha256').update(await readSelector()).digest('hex')).toBe('82b1477014b1a01c476f132f44765d611b15bf616c0ea1f0dec304c9857616d2')
-    await installReplyRoutes()
+  // Replay every selector change in order, checking each predecessor independently of the current capture.
+  const selectorHash = async () => {
+    const { prosrc } = (await db.query<{ prosrc: string }>(
+      'select prosrc from pg_proc where oid=$1::regprocedure', [forwardFunctions[0][1]])).rows[0]
+    return createHash('sha256').update(prosrc).digest('hex')
   }
+  expect(await selectorHash()).toBe('e5ded00091d4cf50ff80ef6cc92ca1d352b2b19c7795e9491dcef874950a5fd1')
+  await db.exec(profileValidity)
+  expect(await selectorHash()).toBe('82b1477014b1a01c476f132f44765d611b15bf616c0ea1f0dec304c9857616d2')
+  await installReplyRoutes()
+  expect(await selectorHash()).toBe('654649931541896cf86ef8409c97a3b8a10ff1164fea90642fd2ef1cd3f51820')
+  await installContrlWithoutReference()
+  expect(await selectorHash()).toBe('04e1d655386e917954df56936264cbd243a8e021e45992fa19f7613ef7a4549e')
+  await installAnsweringMailbox()
+  expect(await selectorHash()).toBe('a19cafbcfcf52d5bf5f4936b8172ce0361940f19b7668b30d2eb5b65aaebeda6')
   // The modeled predecessor must migrate to the actual captured current body.
   // A stale snapshot or a different production correction fails this binding.
   for (const [name, identity] of forwardFunctions) {
@@ -78,19 +85,43 @@ async function installForward() {
     const marker = /\bAS (\$[\w]*\$)/.exec(current)!
     const body = current.slice(marker.index + marker[0].length, current.lastIndexOf(marker[1]))
     const actual = (await db.query<{ prosrc: string }>('select prosrc from pg_proc where oid=$1::regprocedure', [identity])).rows[0].prosrc
-    expect(actual).toBe(body.replace(repeatedFileKey[1], () => repeatedFileKey[0]))
+    expect(actual).toBe(body)
   }
-  if (!capturedUpgrade) await db.exec(profileValidity)
-  expect(createHash('sha256').update(await readSelector()).digest('hex')).toBe(capturedReplyRoutes
-    ? '654649931541896cf86ef8409c97a3b8a10ff1164fea90642fd2ef1cd3f51820' : '82b1477014b1a01c476f132f44765d611b15bf616c0ea1f0dec304c9857616d2')
 }
-// 2.6: ett upprepat original har en egen nyckel. Här finns inga upprepningar, och bara den ändringen backas.
+// 2.6 gives a repeated original its own key before 647001 checks the selector.
 const repeatedFileKey = (() => {
   const match = /select_configured_reply_route_v2\([^']*',\s*'(claim\.physical_key=[^']*)','(claim\.physical_key=[^']*)',1\);/.exec(
     readFileSync('supabase/migrations/20270103150000_ediel_file_contrl_every_family.sql', 'utf8'))
   if (!match || definition('FUNCTION', forwardFunctions[0][0]).split(match[2]).length !== 2) throw Error('Missing actual repeated file key upgrade')
   return [match[1], match[2]] as const
 })()
+// Replays the repeated file key and then the guarded upgrade in 647001, limited to the selector. The guard checks the exact predecessor.
+async function installContrlWithoutReference() {
+  const selector = forwardFunctions[0][1]
+  const { prosrc, definition: current } = (await db.query<{ prosrc: string; definition: string }>(
+    'select prosrc,pg_get_functiondef(oid) definition from pg_proc where oid=$1::regprocedure', [selector])).rows[0]
+  expect(prosrc.split(repeatedFileKey[0])).toHaveLength(2)
+  await db.exec(definition('TABLE', 'gridex_unattributed_intake.repeated_files ('))
+  for (const name of ['is_repeated_v1', 'claim_key_v1']) await db.exec(definition('FUNCTION', `gridex_unattributed_intake.${name}(`))
+  await db.exec(current.replace(repeatedFileKey[0], () => repeatedFileKey[1]))
+  const helper = contrlWithoutReference.indexOf('CREATE FUNCTION gridex_ediel_technical_ack.contrl_route_without_reference_v1(')
+  const start = contrlWithoutReference.indexOf('DO $migration$', helper), end = contrlWithoutReference.indexOf('END $migration$;', start)
+  const upgrade = contrlWithoutReference.slice(helper, end + 'END $migration$;'.length)
+  const targets = /IN SELECT \* FROM \(VALUES\n([\s\S]*?)\) v\(target,fingerprint\) LOOP/.exec(upgrade)
+  const own = targets?.[1].match(/\('gridex_ediel_technical_ack\.select_configured_reply_route_v2\([^)]*\)'::regprocedure,'[0-9a-f]{64}'\)/g)
+  if (helper < 0 || start < 0 || end < 0 || own?.length !== 1) throw Error('Missing actual CONTRL without reference upgrade')
+  await db.exec(upgrade.replace(targets![1], () => own[0]))
+}
+// 677001 changes both mailbox lookups. Replay its helper, revocation and guarded selector edit verbatim.
+async function installAnsweringMailbox() {
+  const helper = 'gridex_ediel_technical_ack.answering_mailbox_v1('
+  expect(definition('FUNCTION', helper, answeringMailbox)).toBe(definition('FUNCTION', helper))
+  const start = answeringMailbox.indexOf(`CREATE FUNCTION ${helper}`)
+  const target = answeringMailbox.indexOf(`target CONSTANT regprocedure := '${forwardFunctions[0][1]}';`, start)
+  const end = answeringMailbox.indexOf('$edit$;', start)
+  if (start < 0 || target < start || end < target) throw Error('Missing actual answering mailbox upgrade')
+  await db.exec(answeringMailbox.slice(start, end + '$edit$;'.length))
+}
 async function installReplyRoutes() {
   const helpersStart = replyRoutes.indexOf('CREATE FUNCTION gridex_ediel_technical_ack.reply_family_v1(')
   const upgradeStart = replyRoutes.indexOf('DO $migration$')
@@ -158,6 +189,9 @@ beforeEach(async () => {
   // 20261227300000 (1.8): the retention check also accepts an erasure receipt from the private intake schema, which the intake migration
   // creates later. Keep the exact captured body; its real receipt reader and table follow directly after that migration.
   await db.exec(`set check_function_bodies=off;${definition('FUNCTION', 'public.ediel_is_qualified_retention_transition_v1(')};reset check_function_bodies`)
+  // 24.3: the ACK readers ask for the environment only within the calling company. Not captured yet when schema.sql is older.
+  const environmentReader = 'gridex_ediel_technical_ack.message_environment_v1('
+  if (schema.includes(`CREATE FUNCTION ${environmentReader}`)) await db.exec(definition('FUNCTION', environmentReader))
   for (const name of [
     'gridex_utilts_binding.wire_tokens_by_split_v1(', 'gridex_ediel_technical_ack.envelope_segments_v1(',
     'gridex_utilts_binding.wire_tokens_v1(', 'gridex_ediel_technical_ack.envelope(', 'gridex_ediel_technical_ack.capture_source(',
@@ -429,6 +463,8 @@ describe('IMP05 protected unattributed original mailbox return route component',
     const before = await Promise.all(existing.map(authority))
     await installForward()
     expect(await Promise.all(existing.map(authority))).toEqual(before)
+    expect((await db.query(`select r from unnest(array['anon','authenticated','service_role']) r
+      where has_function_privilege(r,'gridex_ediel_technical_ack.answering_mailbox_v1(uuid,uuid,text,text,text)','execute')`)).rows).toEqual([])
     const state = (await db.query<Row>(`select t.relrowsecurity,t.relforcerowsecurity,
       t.relowner=c.proowner and c.proowner=a.proowner owner_matches,
       c.prosecdef,c.proconfig,

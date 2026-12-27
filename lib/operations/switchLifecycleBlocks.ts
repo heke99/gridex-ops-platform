@@ -383,7 +383,9 @@ export async function pauseOpenSupplierSwitchesForLifecycleBlock(
       updated_at: now,
     }
 
-    if (nextStatus === 'cancelled_before_start' || nextStatus === 'manual_followup_required') {
+    // Ett bekräftat byte som behöver en handläggare har inte misslyckats.
+    const confirmed = request.status === 'accepted' || Boolean(request.confirmed_start_date)
+    if (!confirmed && (nextStatus === 'cancelled_before_start' || nextStatus === 'manual_followup_required')) {
       patch.failed_at = now
     }
 

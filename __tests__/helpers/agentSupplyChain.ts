@@ -8,6 +8,7 @@ import { expect } from 'vitest'
 import type { NativeRestStack } from './nativeRestStack'
 import { applyPendingMigrations } from './pendingMigrations'
 import { applyForwardMigration, isCaptured } from './forwardMigration'
+import { applyProductionOffset } from './productionOffsetMigrations'
 import { ruleEditionBlock } from './smodeDb'
 import { insertMigrationReferenceRows } from './migrationReferenceRows'
 import { id, gridex, clientA, clientB, NETWORK, type Company } from './supplyReceptionStack'
@@ -56,6 +57,7 @@ async function prepare(db: PGlite) {
   await applyPendingMigrations(db, '20270120580000')
   // Activation also records any interrupted reply. The receipt belongs to 21.0.
   await applyForwardMigration(db, '20270120602000_ediel_prodat_receive_every_subtype')
+  await applyProductionOffset(db)
   for (const file of ['20261001012305_ediel_customer_record_class_retention.sql', '20261001070000_ediel_finance_copy_class_retention.sql'])
     await db.exec(readFileSync('supabase/migrations/' + file, 'utf8').match(/^INSERT INTO gridex_ediel_retention\.\w+_class_catalog[\s\S]*?;/m)![0].replace(/;$/, ' on conflict do nothing;'))
   await insertMigrationReferenceRows(db, ['gridex_ediel_retention.invoice_file_catalog', 'gridex_ediel_readiness.source_editions',
@@ -107,7 +109,7 @@ export function agentChain(stack: NativeRestStack, days: { start: string; end: s
     await db.exec('set session_replication_role=replica')
     try { await db.query(sql, params) } finally { await db.exec('set session_replication_role=origin') }
   }
-  async function switchIn(c: Principal, mode: 'regular' | 'withdrawal' | 'unplanned' = 'regular',
+  async function switchIn(c: Principal, mode: 'regular' | 'withdrawal' | 'unplanned' | 'extra' = 'regular',
     existing?: { customer: string; site: string; pointId: string; identity: string } & (
       { contract: string; point: string; reference: string } | { transferred: true }
     )) {
@@ -115,7 +117,7 @@ export function agentChain(stack: NativeRestStack, days: { start: string; end: s
     const transferred = existing && 'transferred' in existing
     const cancelled = mode === 'withdrawal'
     const start = cancelled ? new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10) : days.start
-    const identity = existing?.identity ?? (cancelled ? '199001011235' : mode === 'unplanned' ? '199001011236' : '199001011234')
+    const identity = existing?.identity ?? (cancelled ? '199001011235' : mode === 'unplanned' ? '199001011236' : mode === 'extra' ? '199001011237' : '199001011234')
     const { customer, site, pointId } = existing ?? { customer: randomUUID(), site: randomUUID(), pointId: randomUUID() }
     const contract = intake?.contract ?? randomUUID()
     const [switchId, z03, request, version] = Array.from({ length: 4 }, () => randomUUID())
@@ -126,7 +128,7 @@ export function agentChain(stack: NativeRestStack, days: { start: string; end: s
     ) : []
     if (intake) expect(drafts).toHaveLength(1)
     const price = intake ? drafts[0].id : randomUUID()
-    const point = intake?.point ?? (mode === 'unplanned' ? '735999888000000093' : cancelled ? ['735999888000000055', '735999888000000062', '735999888000000079', '735999888000000086'][c.n - 1] : ['735999888000000017', '735999888000000024', '735999888000000031', '735999888000000048'][c.n - 1])
+    const point = intake?.point ?? (mode === 'unplanned' ? '735999888000000093' : mode === 'extra' ? '735999888000000109' : cancelled ? ['735999888000000055', '735999888000000062', '735999888000000079', '735999888000000086'][c.n - 1] : ['735999888000000017', '735999888000000024', '735999888000000031', '735999888000000048'][c.n - 1])
     const li = 'LI' + randomUUID().replaceAll('-', '').slice(0, 20)
     const sender = await resolveCanonicalTenantEdielIdentity({ companyId: c.id, environment: 'test' })
     expect(sender).toMatchObject({ legalEdielId: c.ediel, transportEdielId: gridex.ediel, representedByTransportAgent: c.id !== gridex.id })
@@ -144,7 +146,7 @@ export function agentChain(stack: NativeRestStack, days: { start: string; end: s
     })
     const raw = EdifactEnvelopeCodec.encode({
       sender: sender.transportEdielId, receiver: NETWORK, senderQualifier: '14', receiverQualifier: '14', applicationReference: '23-DDQ-PRODAT',
-      acknowledgementRequest: true, environment: 'test', interchangeReference: (transferred ? 'NEW' : cancelled ? 'BACK' : mode === 'unplanned' ? 'FREE' : 'IN') + c.n, messages: [{ messageReference: 'M' + c.n, messageTypeToken: 'PRODAT:D:97A:UN:E2SE6A', businessSegments: rendered.segments }]
+      acknowledgementRequest: true, environment: 'test', interchangeReference: (transferred ? 'NEW' : cancelled ? 'BACK' : mode === 'unplanned' ? 'FREE' : mode === 'extra' ? 'MORE' : 'IN') + c.n, messages: [{ messageReference: 'M' + c.n, messageTypeToken: 'PRODAT:D:97A:UN:E2SE6A', businessSegments: rendered.segments }]
     })
     expect(raw).toContain('NAD+FR+' + c.ediel + ':160:SVK+++++++SE')
     expect(raw).toContain('NAD+Z02+' + c.brp)

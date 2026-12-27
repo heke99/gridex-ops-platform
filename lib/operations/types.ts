@@ -157,6 +157,19 @@ export type SupplierSwitchRequestType =
   | "move_in"
   | "move_out_takeover";
 
+/** Lägen där nätägaren ännu inte har bekräftat bytet. Bara de får bli misslyckade av ett fel på utskicket. */
+export const SWITCH_AWAITING_CONFIRMATION: ReadonlySet<string> = new Set(['draft', 'prepared', 'queued', 'submitted', 'manual_followup_required'])
+/** Startdatumet bekräftas bara av nätägaren (Z04). Därefter är bytet bekräftat, även om det väntar på en handläggare. */
+export const switchAwaitsConfirmation = (request: { status: string; confirmed_start_date?: string | null }) =>
+  SWITCH_AWAITING_CONFIRMATION.has(request.status) && !request.confirmed_start_date
+
+/** Orsaken när en nekande kvittens avvisar bytet. Den skiljer kvittensens steg från nätägarens eget nej (Z04N). */
+export const switchAckRejectionReason = (family: 'CONTRL' | 'APERAK') => `${family} avvisade Ediel-meddelandet.`
+/** Avvisat bara av en kvittens. Behandlingen av kvittensen är inte klar förrän bytet är misslyckat. */
+export const switchRejectedByAck = (request: { status: string; confirmed_start_date?: string | null; failure_reason?: string | null }) =>
+  request.status === 'rejected' && !request.confirmed_start_date
+  && (['CONTRL', 'APERAK'] as const).some((family) => request.failure_reason === switchAckRejectionReason(family))
+
 export type SupplierSwitchRequestStatus =
   | "draft"
   | "queued"

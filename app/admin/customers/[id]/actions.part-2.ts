@@ -1,4 +1,5 @@
 // Extracted from actions.ts; keep public imports on the facade module.
+import { poaSignedAt } from "@/lib/customers/poaReadiness"
 import { resolveSwitchReadinessDate } from '@/lib/operations/switchStartIntent'
 import { revalidatePath } from "next/cache"
 import { randomUUID } from "node:crypto"
@@ -101,7 +102,7 @@ export async function uploadCustomerAuthorizationDocumentAction(
   let savedPowerOfAttorneyId: string | null = null;
 
   if (syncToPowerOfAttorney || documentType === "power_of_attorney") {
-    const signedAtIso = markAsSigned ? (signedDate ?? new Date().toISOString()) : null;
+    const signedAtIso = markAsSigned ? poaSignedAt(signedDate) : null;
     const savedPowerOfAttorney = await savePowerOfAttorney(supabase, {
       customer_id: customerId,
       site_id: siteId,

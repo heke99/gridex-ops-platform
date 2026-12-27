@@ -37,7 +37,7 @@ import {prodatDate203,prodatMarketMinuteToUtc} from '@/lib/ediel/prodat/render/d
 import {assertEdielSmtpReadiness} from '@/lib/ediel/mailReadiness'
 import {nativeSql as sql,literal,nativeActorRoleSql,futureNativeSupplyDate} from './ediel-normal-switch-native-fixture'
 import type {NormalSwitchStageNativeFixture} from './ediel-normal-switch-native-fixture'
-import {nativeFixtureCompanyIdentitySql} from './native-fixture-company-identity'
+import {nativeFixtureCompanyIdentitySql,withEarlierAgreement} from './native-fixture-company-identity'
 import {syntheticSwedishOrganizationNumber} from '../../e2e/production/helpers/swedish-organization-number.mjs'
 import {seedOriginalMailboxNative} from './originalMailboxNative'
 import {buildCancellationProspectiveZ04} from './ediel-cancellation-prospective-source-2ea'
@@ -304,7 +304,7 @@ async function foundation():Promise<Stage>{
   AND price_plan_version_id IS NOT NULL AND legal_bundle_version_id IS NOT NULL)
   FROM public.customer_contracts WHERE id=${literal(contractId)}`)).toBe(true)
  {
-  const signed=await signContractWithRegisteredToken({companyId,customerId,contractId,actorUserId})
+  const signed=await withEarlierAgreement(sql,()=>signContractWithRegisteredToken({companyId,customerId,contractId,actorUserId}))
   expect(signed).toMatchObject({status:'signed',signature_snapshot_sha256:expect.stringMatching(/^[a-f0-9]{64}$/)})
   const signedFacts=sql<{old:string;next:string;signedAt:string|null}[]>(`SELECT jsonb_agg(jsonb_build_object(
    'old',old_fact->>'status','next',new_fact->>'status','signedAt',new_fact->>'signed_at') ORDER BY id)

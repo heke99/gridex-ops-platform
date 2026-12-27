@@ -38,7 +38,9 @@ export function rejectedFileReason(messageCount: number, check: InterchangeFileC
   const shown = check.issues.slice(0, 3).map(issue => issue.message), more = check.issues.length - shown.length
   const why = shown.length ? `Fel: ${shown.join(' ')}${more > 0 ? ` Ytterligare ${more} fel finns.` : ''}`
     : check.outcome === 'unavailable' ? 'Minst ett meddelande har en version som inte kan prövas.' : 'Filens kuvert går inte att besvara med en CONTRL.'
-  return `Filen innehåller ${messageCount} meddelanden och stoppades i sin helhet. Inget av dem har behandlats. ${why} ${replyText(reply, at)}`
+  const stopped = messageCount === 1 ? 'Filen stoppades och innehållet har inte behandlats.'
+    : `Filen innehåller ${messageCount} meddelanden och stoppades i sin helhet. Inget av dem har behandlats.`
+  return `${stopped} ${why} ${replyText(reply, at)}`
 }
 
 /** Filen är felfri men innehåller UTILTS och delas därför inte upp. En person avgör innehållet. */

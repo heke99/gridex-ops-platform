@@ -35,6 +35,10 @@ type WebhookSubscriptionRow = {
 }
 
 type WebhookDeliveryRow = {
+  next_attempt_at?: string | null
+  manual_status?: string | null
+  /** An earlier delivery about the same invoice to the same subscription (20270120670311). */
+  waits_for?: string | null
   id: string
   company_id: string
   webhook_subscription_id: string
@@ -53,6 +57,8 @@ type WebhookDeliveryRow = {
 }
 
 type EnqueueOptions = {
+  /** When the event was due. Sorts it before later events in the same run. */
+  dueAt?: string
   subscriptionIds?: string[]
   force?: boolean
   strict?: boolean
@@ -541,6 +547,7 @@ export async function enqueueWebhookDeliveriesForEventDetailed(event: DomainEven
     max_attempts: subscription.max_attempts,
     target_url: subscription.endpoint_url,
     idempotency_key: `webhook:${subscription.id}:${event.id}`,
+    ...(options.dueAt ? { next_attempt_at: options.dueAt } : {}),
     payload: buildPublicWebhookPayload(event, tenantReference, isPartnerSubscription(subscription) ? 'partner' : 'website'),
   }))
 
@@ -649,6 +656,79 @@ async function releaseUnstartedDeliveries(deliveries: WebhookDeliveryRow[]) {
   }
 }
 
+type EarlierDelivery = { status: string; next_attempt_at: string | null; waits_for: string | null }
+const stoppedOrDelivered = new Set(['sent', 'dead_letter', 'skipped', 'delivery_uncertain'])
+const pendingDeliveryStates = ['queued', 'failed', 'processing', 'blocked_tenant_state']
+
+function invoiceDeliveries(delivery: WebhookDeliveryRow, invoice: string) {
+  return supabaseService.from('webhook_deliveries')
+    .select('id,status,next_attempt_at,waits_for,domain_events!inner(id)')
+    .eq('company_id', delivery.company_id).eq('webhook_subscription_id', delivery.webhook_subscription_id)
+    .eq('domain_events.company_id', delivery.company_id).eq('domain_events.aggregate_type', 'invoice')
+    .eq('domain_events.aggregate_id', invoice)
+}
+
+/** A customer restriction can be lifted after this read, re-queuing the earlier delivery.
+ * The four pending states must match keep_partner_order_tg_v1 (20270120676201). */
+async function heldUntil(delivery: WebhookDeliveryRow): Promise<string | null> {
+  const first = delivery.waits_for
+  if (!first) return null
+  let id = first
+  const aggregate = publicationRecord(delivery.payload?.aggregate)
+  const invoice = aggregate?.type === 'invoice' && typeof aggregate.reference === 'string' ? aggregate.reference : null
+  const seen = new Set([delivery.id])
+  const previous = new Map<string, EarlierDelivery>()
+  const retry = (earlier = 0) => new Date(Math.max(earlier + 1_000, Date.now() + 60_000)).toISOString()
+  const waitFor = (row: EarlierDelivery) => retry(row.status === 'processing' ? 0 : Date.parse(row.next_attempt_at ?? '') || 0)
+  let after: string | undefined
+  // query-loop-budget: bounded-chain max=50 (including the final resend check)
+  for (let reads = 0; id && reads < 50; reads++) {
+    if (reads === 0 || !invoice) {
+      const { data, error } = await supabaseService.from('webhook_deliveries').select('status,next_attempt_at,waits_for')
+        .eq('id', id).eq('company_id', delivery.company_id).eq('webhook_subscription_id', delivery.webhook_subscription_id)
+        .maybeSingle<EarlierDelivery>()
+      if (error) throw error
+      if (!data) return retry()
+      // For a longer chain check this id again in the invoice snapshot, including any manual resend.
+      if (invoice && data.waits_for && stoppedOrDelivered.has(data.status)) continue
+      previous.set(id, data)
+    } else {
+      // An ignored delivery may itself have waited for an earlier event. Read the invoice in pages
+      // and follow only its actual links. Never shorten the chain: a manual resend reuses the same id.
+      const query = invoiceDeliveries(delivery, invoice).order('id').limit(500)
+      if (after) query.gt('id', after)
+      const { data, error } = await query
+      if (error) throw error
+      if (!data?.length) return retry()
+      for (const row of data) previous.set(row.id, row)
+      after = data[data.length - 1].id
+    }
+    while (id) {
+      const row = previous.get(id)
+      if (!row) break
+      if (seen.has(id)) return retry()
+      seen.add(id)
+      if (pendingDeliveryStates.includes(row.status)) return waitFor(row)
+      if (!stoppedOrDelivered.has(row.status)) return retry()
+      if (row.waits_for === null) {
+        if (!invoice || delivery.manual_status === 'resend_requested') return null
+        // A live waiter prevents any new link to its predecessor (20270120676201).
+        // This uninterrupted waiter must therefore follow a reactivated sibling.
+        // Two manual resends have no such order and must not wait on one another.
+        if (reads + 1 >= 50) return retry()
+        const { data, error } = await invoiceDeliveries(delivery, invoice)
+          .eq('waits_for', first).eq('manual_status', 'resend_requested').in('status', pendingDeliveryStates).limit(1)
+        if (error) throw error
+        if (!data) return retry()
+        return data[0] ? waitFor(data[0]) : null
+      }
+      if (!row.waits_for) return retry()
+      id = row.waits_for
+    }
+  }
+  return retry()
+}
+
 async function claimDueDeliveries(limit: number) {
   await recoverStaleDeliveries()
   const now = new Date().toISOString()
@@ -679,7 +759,8 @@ async function claimDueDeliveries(limit: number) {
     .select('*')
 
   if (claimed.error) throw claimed.error
-  const claimedRows = (claimed.data ?? []) as WebhookDeliveryRow[]
+  // The update returns the rows in any order. A receiver gets an earlier event first, for example sent before paid.
+  const claimedRows = ((claimed.data ?? []) as WebhookDeliveryRow[]).sort((a, b) => Date.parse(a.next_attempt_at ?? '') - Date.parse(b.next_attempt_at ?? '') || 0)
   const allowed: WebhookDeliveryRow[] = []
   // One decision per company right after the claim (API-125); the transport step
   // still asks again immediately before each network call.
@@ -781,6 +862,7 @@ export async function dispatchDueWebhookDeliveries(limit = 25, options: { budget
   let failed = 0
   let deliveryUncertain = 0
   let processed = 0
+  let held = 0
 
   // JOBS-01: an unexpected failure outside the per-delivery outcome handling
   // (tenant read, lost lock while finalizing) must not strand the rest of the
@@ -797,7 +879,13 @@ export async function dispatchDueWebhookDeliveries(limit = 25, options: { budget
         // A slow receiver must not keep later jobs locked past the worker budget (API-126).
         const remaining = deliveries.slice(index)
         await releaseUnstartedDeliveries(remaining)
-        return { processed, sent, failed, deliveryUncertain, released: remaining.length }
+        return { processed, sent, failed, deliveryUncertain, released: held + remaining.length }
+      }
+      const waitUntil = await heldUntil(delivery)
+      if (waitUntil) {
+        await finalizeClaimedDelivery(delivery, { status: delivery.attempts > 0 ? 'failed' : 'queued', next_attempt_at: waitUntil, locked_at: null, locked_by: null })
+        held += 1
+        continue
       }
       processed += 1
       const attempts = delivery.attempts + 1
@@ -1119,5 +1207,5 @@ export async function dispatchDueWebhookDeliveries(limit = 25, options: { budget
     throw error
   }
 
-  return { processed, sent, failed, deliveryUncertain, released: 0 }
+  return { processed, sent, failed, deliveryUncertain, released: held }
 }

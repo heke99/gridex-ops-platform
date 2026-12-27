@@ -38,6 +38,11 @@ export function sModeEffectiveAt(at: string | Date): boolean {
   return stockholmDateForInstant(at) >= S_MODE_EFFECTIVE_FROM
 }
 
+/** Z13S och Z18S lämnas och sänds från den 1 april 2027 00:00 normaltid (UTC+1), som tiderna i meddelandet. Databasen har samma gräns. */
+export function sModeSendOpenAt(at: string | Date): boolean {
+  return new Date(at).getTime() >= Date.parse(`${S_MODE_EFFECTIVE_FROM}T00:00:00+01:00`)
+}
+
 export type SharingPurpose = 'data_sharing' | 'history' | 'energy_sharing'
 type Code = 'Z13' | 'Z14' | 'Z15' | 'Z18'
 
@@ -212,7 +217,7 @@ async function assertRenderedSendAllowed(deps: SModeOutboxDeps, message: EdielMe
 }
 
 /**
- * Köpost → befintlig Ediel-utkorg. Avvisas före 2027-04-01 00:00 Europe/Stockholm, utan
+ * Köpost → befintlig Ediel-utkorg. Avvisas före 2027-04-01 00:00 UTC+1, utan
  * bolagets aktiveringsbevis (databasen) och när förmågespärren inte godkänner. Databasens
  * reservation prövar 21-dagarsregeln och F302 på nytt och kan hålla posten (result 'held'). Utkorgens
  * lock_key är köpostens queue_key, så ett omförsök skapar aldrig en andra post.
@@ -222,7 +227,7 @@ export async function handOffSModeRequestToOutbox(deps: SModeOutboxDeps, input: 
   companyId: string, actorUserId: string, environment: 'test' | 'production', requestId: string, preparedMessageId: string
 }) {
   const now = deps.now()
-  if (!sModeEffectiveAt(now)) throw new Error('ediel_smode_before_effective_date')
+  if (!sModeSendOpenAt(now)) throw new Error('ediel_smode_before_effective_date')
   const message = await deps.loadMessage(input.preparedMessageId, input.companyId)
   if (!message || message.company_id !== input.companyId || message.environment !== input.environment
     || message.direction !== 'outbound' || message.message_family !== 'PRODAT' || message.message_code !== 'Z13') {
@@ -263,7 +268,7 @@ export async function handOffSModeEndToOutbox(deps: SModeOutboxDeps, input: {
   companyId: string, actorUserId: string, environment: 'test' | 'production', relationId: string, preparedMessageId: string
 }) {
   const now = deps.now()
-  if (!sModeEffectiveAt(now)) throw new Error('ediel_smode_before_effective_date')
+  if (!sModeSendOpenAt(now)) throw new Error('ediel_smode_before_effective_date')
   const message = await deps.loadMessage(input.preparedMessageId, input.companyId)
   if (!message || message.company_id !== input.companyId || message.environment !== input.environment
     || message.direction !== 'outbound' || message.message_family !== 'PRODAT' || message.message_code !== 'Z18') {

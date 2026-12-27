@@ -27,6 +27,7 @@ import {
   isEdielAckPlaintextTlsFamily,
   resolveRouteTransportSecurityMode,
 } from '@/lib/ediel/partyRegistry'
+import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { replyFamilyOfReference, REPLY_ROUTE_FAMILY } from '@/lib/ediel/replyRoutes'
 
 type ResolveMessageVersionInput = {
@@ -449,6 +450,7 @@ async function resolveAckRoute(
   allowEmptyTechnicalReference = false,
   technicalPair?: { sender: string; receiver: string },
   bound = false,
+  savedWithoutReference?: { profileId: string; sender: string; receiver: string },
 ): Promise<{ profile: EdielRouteProfileRow; runtime: EdielRouteRuntimeRow }> {
   if (!sanitize(scopedCompanyId) || (!['CONTRL', 'APERAK', 'UTILTS_ERR'].includes(selection.family)
     && !(selection.family === 'UTILTS' && selection.code === 'ERR'))
@@ -480,8 +482,13 @@ async function resolveAckRoute(
   const scoped = technicalPair
     ? candidates.eq('sender_ediel_id', technicalPair.sender).eq('receiver_ediel_id', technicalPair.receiver)
     : candidates
-  const { data: profile, error: profileError } = await scoped.maybeSingle()
+  const { data: exact, error: profileError } = await scoped.maybeSingle()
   if (profileError) throw profileError
+  const profile = exact ?? (savedWithoutReference && selection.applicationReference === '' ? savedRouteWithoutReference(
+    await current().eq('sender_ediel_id', savedWithoutReference.sender).eq('receiver_ediel_id', savedWithoutReference.receiver)
+      .or('message_family.is.null,message_family.eq.CONTRL').or('business_code.is.null,business_code.eq.CONTRL'), savedWithoutReference.profileId) : null)
+  // The saved profile keeps its own reference. The receipt has none, like its original.
+  const reference = profile && !exact ? profile.application_reference : selection.applicationReference
   if (!profile && selection.environment === 'production') {
     const reply = await resolveRegistryReplyRoute(await current().is('application_reference', null).eq('message_family', REPLY_ROUTE_FAMILY).maybeSingle(),
       communicationRouteId, scopedCompanyId, selection, bound, technicalPair)
@@ -490,7 +497,7 @@ async function resolveAckRoute(
   if (!profile) throw new Error('ediel_ack_route_profile_required')
   if (!currentAckProfile(profile) || typeof profile.id !== 'string' || !profile.id || profile.company_id !== scopedCompanyId
     || profile.communication_route_id !== communicationRouteId || profile.environment !== selection.environment
-    || profile.application_reference !== selection.applicationReference || profile.is_enabled !== true
+    || profile.application_reference !== reference || profile.is_enabled !== true
     || !(profile.is_active === null || profile.is_active === true)
     || !(profile.message_family === null || profile.message_family === selection.family)
     || !matchesAckBusinessCode(selection.family, selection.code, profile.business_code)) {
@@ -505,12 +512,44 @@ async function resolveAckRoute(
   if (error) throw error
   if (!data || !currentAckProfile(profile) || data.route_profile_id !== profile.id || data.company_id !== scopedCompanyId
     || data.communication_route_id !== communicationRouteId || data.environment !== selection.environment
-    || data.application_reference !== selection.applicationReference || data.is_enabled !== true
+    || data.application_reference !== reference || data.is_enabled !== true
     || !(data.message_family === null || data.message_family === selection.family)
     || !matchesAckBusinessCode(selection.family, selection.code, data.business_code)) {
     throw new Error('ediel_ack_route_profile_scope_mismatch')
   }
   return { profile: profile as EdielRouteProfileRow, runtime: data as EdielRouteRuntimeRow }
+}
+
+/** The saved file is one CONTRL between the row's own technical parties, and its UNB 0026 is missing or empty. */
+function contrlWithoutReference(message: EdielMessageRow): boolean {
+  if (!message.raw_payload) return false
+  const { segments, una } = tokenizeEdifact(message.raw_payload)
+  const only = (tag: string) => { const found = segments.filter(segment => segment.tag === tag); return found.length === 1 ? found[0] : undefined }
+  const unb = only('UNB'), unh = only('UNH')
+  return !!unb && !!unh && !!only('UCI') && segmentComposite(unh, 2, una)[0] === 'CONTRL' && !segmentComposite(unb, 7, una).some(Boolean)
+    && segmentComposite(unb, 2, una)[0] === message.sender_ediel_id && segmentComposite(unb, 3, una)[0] === message.receiver_ediel_id
+}
+
+/** Everything that decides where and how a reply is sent. Same fields as in select_configured_reply_route_v2 (20270120647001). */
+const REPLY_DELIVERY_FIELDS = [
+  'transport_profile_id', 'transport_type', 'transport_mode', 'transport_environment', 'smtp_profile_id', 'smtp_provider',
+  'smtp_host', 'smtp_port', 'smtp_from', 'smtp_to', 'receiver_email', 'mailbox_id',
+  'encryption_mode', 'signing_mode', 'transport_security_mode', 'tls_required', 'certificate_id', 'receiver_certificate_id',
+  'certificate_required', 'certificate_environment', 'security_policy_status', 'allow_unencrypted_test', 'allow_unencrypted_production', 'allow_unencrypted_production_expires_at',
+  'max_payload_bytes', 'split_strategy',
+] as const
+
+/** A saved CONTRL whose original has no UNB 0026. The database chose the profile from the original's parties and family.
+ * Every profile that could have carried it must still give the same transport; otherwise the receipt is held. */
+function savedRouteWithoutReference(found: { data: Record<string, unknown>[] | null; error: unknown }, profileId: string) {
+  if (found.error) throw found.error
+  const rows = found.data ?? [], saved = rows.find(row => row.id === profileId)
+  if (!saved) return null
+  const family = (row: Record<string, unknown>) => replyFamilyOfReference(row.application_reference as string | null)
+  const transport = (row: Record<string, unknown>) => JSON.stringify(REPLY_DELIVERY_FIELDS.map(field => row[field] ?? null))
+  if (rows.some(row => (!sanitize(row.application_reference as string | null) || !sanitize(saved.application_reference as string | null) || family(row) === family(saved))
+    && transport(row) !== transport(saved))) throw new Error('ediel_ack_route_profile_scope_mismatch')
+  return saved as unknown as EdielRouteProfileRow & { business_code: string | null }
 }
 
 /** A receipt route made from the registry has no reference of its own: the receipt repeats the original's. `bound` is a
@@ -565,7 +604,16 @@ export async function resolveQueuedEdielAckRoute(message: EdielMessageRow) {
   const family = message.message_family
   const code = message.message_code
   const environment = message.environment
-  const applicationReference = message.application_reference
+  // Only an already committed technical reply may mirror an explicit empty
+  // UNB 0026. Native technical source validation still runs before delivery.
+  const sourcePrefix = `ediel_ack:${message.related_message_id}:CONTRL:`
+  const sourceBound = !!sanitize(message.related_message_id) && !!message.source_operation_id?.startsWith(sourcePrefix)
+    && message.source_operation_id.length > sourcePrefix.length
+  // The database stores a CONTRL without 0026 only when the original lacks it too, on a route it compared with the
+  // original. The saved file must show the same. Any other reply needs a profile with exactly its own reference.
+  const routeBound = sourceBound && family === 'CONTRL' && code === 'CONTRL' && !message.application_reference
+    && contrlWithoutReference(message)
+  const applicationReference = message.application_reference ?? (routeBound ? '' : null)
   if (message.direction !== 'outbound' || !message.company_id || !message.communication_route_id
     || !message.route_profile_id || typeof applicationReference !== 'string' || !sanitize(message.sender_ediel_id)
     || !sanitize(message.receiver_ediel_id) || !sanitize(message.receiver_email) || message.message_standard !== 'edifact'
@@ -575,17 +623,14 @@ export async function resolveQueuedEdielAckRoute(message: EdielMessageRow) {
   const selection: AckRouteSelection = family === 'UTILTS'
     ? { family, code: 'ERR', environment, applicationReference }
     : { family, code, environment, applicationReference }
-  // Only an already committed technical reply may mirror an explicit empty
-  // UNB 0026. Native technical source validation still runs before delivery.
-  const sourcePrefix = `ediel_ack:${message.related_message_id}:CONTRL:`
-  const sourceBound = !!sanitize(message.related_message_id) && !!message.source_operation_id?.startsWith(sourcePrefix)
-    && message.source_operation_id.length > sourcePrefix.length
   // Atomic ACK persistence copies the reply UNB into these columns. Legal
   // parties and optional parsed projections are not transport identifiers.
   const technicalPair = sourceBound && family === 'CONTRL' && code === 'CONTRL'
     && message.source_operation_id === sourcePrefix + 'message' && message.sender_ediel_id && message.receiver_ediel_id
     ? {sender: message.sender_ediel_id, receiver: message.receiver_ediel_id} : undefined
-  const { profile, runtime } = await resolveAckRoute(message.communication_route_id, message.company_id, selection, sourceBound, technicalPair, true)
+  const { profile, runtime } = await resolveAckRoute(message.communication_route_id, message.company_id, selection, sourceBound, technicalPair, true,
+    routeBound && message.sender_ediel_id && message.receiver_ediel_id
+      ? { profileId: message.route_profile_id, sender: message.sender_ediel_id, receiver: message.receiver_ediel_id } : undefined)
   const originalFrom = await originalEdielAckSmtpFrom(message)
   if (sanitize(profile.smtp_from) && sanitize(profile.smtp_from)?.toLowerCase() !== originalFrom) {
     throw new Error('ediel_original_mailbox_smtp_custody_required')

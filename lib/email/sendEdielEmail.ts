@@ -5,7 +5,8 @@ import nodemailer from 'nodemailer'
 import MailComposer from 'nodemailer/lib/mail-composer'
 import type SMTPTransport from 'nodemailer/lib/smtp-transport'
 import { assertEdielSmtpReadiness, edielSmtpConfig } from '@/lib/ediel/mailReadiness'
-import { SmtpCertificateRejectedBeforeSmtpError } from '@/lib/ediel/transport/smtpOutcome'
+import { SmtpCertificateRejectedBeforeSmtpError, SmtpUnsentError } from '@/lib/ediel/transport/smtpOutcome'
+import { isTemporaryFault } from '@/lib/ediel/transport/temporaryFault'
 import { archiveTransportRawMime, type TransportMimeArchiveContext } from '@/lib/ediel/transport/rawMimeArchive'
 
 /** Optional server-owned authority gate. The existing journal entry must have
@@ -87,7 +88,9 @@ const connectImplicitSmtpTls = (ca?: string[]): NonNullable<SMTPTransport.Option
   const failed = (error: Error) => {
     cleanup()
     socket.destroy()
-    done(SmtpCertificateRejectedBeforeSmtpError.fromTlsHandshake(error))
+    const verified = SmtpCertificateRejectedBeforeSmtpError.fromTlsHandshake(error)
+    // The mail library gets the socket first after TLS. Until then no SMTP command can have been sent.
+    done(verified instanceof SmtpCertificateRejectedBeforeSmtpError ? verified : new SmtpUnsentError('before_implicit_tls', error))
   }
   const closed = () => failed(Object.assign(new Error('SMTP TLS connection closed'), {code:'ECONNECTION', command:'CONN'}))
   const secured = () => {
@@ -127,6 +130,11 @@ export async function sendEdielEmail(input: SendEdielEmailInput, entry?: EdielPr
     secure: config.secure,
     ...(config.secure ? {getSocket: connectImplicitSmtpTls(localIdentity?.ca)} : {}),
     requireTLS: true,
+    // Utan egna gränser väntar biblioteket upp till tio minuter, längre än körningen lever. Då hann
+    // utfallet aldrig sparas. Efter DATA räknas ett avbrott fortfarande som osäkert, aldrig som osänt.
+    connectionTimeout: 30_000,
+    greetingTimeout: 30_000,
+    socketTimeout: 120_000,
     auth: {
       user: config.user ?? '',
       pass: config.password,
@@ -143,7 +151,12 @@ export async function sendEdielEmail(input: SendEdielEmailInput, entry?: EdielPr
     if (localIdentity) binding.localSmtpEndpoint = localIdentity.endpoint
     const finalBinding = finalProviderGate ? structuredClone(binding) : null
     await providerEntry.beforeProviderCall(binding)
-    if (finalProviderGate && finalBinding) await finalProviderGate(Object.freeze(finalBinding))
+    if (finalProviderGate && finalBinding) try {
+      await finalProviderGate(Object.freeze(finalBinding))
+    } catch (error) {
+      // SMTP is only called after this gate. A read that failed for the moment may be tried again; a refusal may not.
+      throw isTemporaryFault(error) ? new SmtpUnsentError('before_provider_call', error) : error
+    }
   }
   if ('raw' in input) {
     // Caller-owned bytes may change while archive/provider gates await I/O.

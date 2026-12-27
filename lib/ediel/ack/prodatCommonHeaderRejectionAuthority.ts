@@ -85,8 +85,9 @@ export function prodatCommonHeaderRejectionQualification(input:{evidence:unknown
  return e.companyId===input.companyId&&e.environment===input.environment&&(!input.sourceMessageId||e.sourceMessageId===input.sourceMessageId)?e:null
 }
 export function commonHeaderOriginalSource(evidence:ProdatCommonHeaderRejectionEvidence):EdielMessageRow|null{return evidenceSources.get(evidence)??null}
-export async function readProdatCommonHeaderRejectionEvidence(input:{companyId:string;environment:'test'|'production';sourceMessageId:string;expectedRawPayload:string;actorUserId:string}){
+export async function readProdatCommonHeaderRejectionEvidence(input:{companyId:string;environment:'test'|'production';sourceMessageId:string;expectedRawPayload:string;actorUserId:string;checkTime?:()=>void}){
  await assertEdielTenantActor({companyId:input.companyId,actorUserId:input.actorUserId,permissionAnyOf:input.environment==='test'?['communication.write','ediel_testing.write']:['communication.write']})
+ input.checkTime?.()
  const {data,error}=await supabaseService.rpc('ediel_read_prodat_common_header_rejection_v1',{p_company_id:input.companyId,p_environment:input.environment,p_source_message_id:input.sourceMessageId})
  if(error)throw Error('ediel_common_header_rejection_basis_required',{cause:error})
  return decode(data,input)

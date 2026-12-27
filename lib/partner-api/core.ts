@@ -957,7 +957,7 @@ async function invoicesForCustomer(request: NextRequest, customerReference: stri
     const cursor = decodePortalCursor({ ...cursorScope, cursor: request.nextUrl.searchParams.get('cursor') })
     let query = supabaseService
       .from('customer_invoices')
-      .select('id,invoice_reference,invoice_number,period_start,period_end,amount_inc_vat,currency,due_date,issued_at,paid_at,status')
+      .select('id,invoice_reference,invoice_number,period_start,period_end,amount_inc_vat,amount_to_pay,currency,due_date,issued_at,paid_at,status')
       .eq('company_id', context.client.company_id)
       .eq('customer_id', customer.id)
       .in('status', [...PARTNER_VISIBLE_INVOICE_STATUSES])
@@ -980,6 +980,7 @@ async function invoicesForCustomer(request: NextRequest, customerReference: stri
       period_start: row.period_start,
       period_end: row.period_end,
       amount: row.amount_inc_vat,
+      ...(row.amount_to_pay == null ? {} : { amount_to_pay: row.amount_to_pay }),
       currency: row.currency,
       due_date: row.due_date,
       invoice_date: row.issued_at,
@@ -1001,7 +1002,7 @@ async function invoicesForCustomer(request: NextRequest, customerReference: stri
 async function resolveInvoice(companyId: string, reference: string) {
   const result = await supabaseService
     .from('customer_invoices')
-    .select('id,customer_id,invoice_reference,invoice_number,period_start,period_end,total_kwh,amount_ex_vat,vat_amount,amount_inc_vat,currency,due_date,issued_at,paid_at,status')
+    .select('id,customer_id,invoice_reference,invoice_number,period_start,period_end,total_kwh,amount_ex_vat,vat_amount,amount_inc_vat,amount_to_pay,currency,due_date,issued_at,paid_at,status')
     .eq('company_id', companyId)
     .eq('invoice_reference', reference)
     .in('status', [...PARTNER_VISIBLE_INVOICE_STATUSES])
@@ -1060,6 +1061,7 @@ async function getInvoice(request: NextRequest, reference: string, pdf: boolean)
       amount_ex_vat: invoice.amount_ex_vat,
       vat_amount: invoice.vat_amount,
       amount: invoice.amount_inc_vat,
+      ...(invoice.amount_to_pay == null ? {} : { amount_to_pay: invoice.amount_to_pay }),
       currency: invoice.currency,
       due_date: invoice.due_date,
       invoice_date: invoice.issued_at,

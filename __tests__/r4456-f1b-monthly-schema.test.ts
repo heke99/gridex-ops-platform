@@ -17,6 +17,7 @@ it('claims one month independently for each company against the full schema with
       await db.query("insert into companies(id,name,status,is_active) values($1,$2,'active',true)",[c.id,c.key])
       await db.query("insert into auth.users(id,email) values($1,$2)",[c.actor,c.actor+'@example.invalid'])
       await db.query("insert into user_profiles(id,email,user_status) values($1,$2,'active')",[c.actor,c.actor+'@example.invalid'])
+      await db.query("insert into company_memberships(company_id,user_id,status,is_active) values($1,$2,'active',true)",[c.id,c.actor])
     }
     await db.exec('set session_replication_role=origin; set role service_role')
     for(const [index,c] of companies.entries()){

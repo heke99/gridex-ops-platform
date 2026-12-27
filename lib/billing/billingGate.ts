@@ -434,7 +434,13 @@ export function evaluateBillingGate(input: {
   const customerId = text(supply.customer_id) ?? text(value.customer_id);
   if (!customerId)
     reasons.push(reason("customer_missing", "Kundkoppling saknas."));
-  if (contractCount === 0)
+  // NY.59/PB.04: production received under the legal obligation (Z04D) has no
+  // customer contract; the company's reception terms set the compensation.
+  const receivedWithoutContract = supplyCount === 1 &&
+    text(value.direction)?.toLowerCase() === "production" &&
+    text(supply.source_process) === "production_receipt_obligation" &&
+    !text(supply.contract_id) && !text(supply.customer_contract_id);
+  if (contractCount === 0 && !receivedWithoutContract)
     reasons.push(
       reason("contract_missing", "Aktivt eller signerat avtal saknas."),
     );

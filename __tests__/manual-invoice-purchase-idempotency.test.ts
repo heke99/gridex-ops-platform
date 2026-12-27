@@ -32,6 +32,7 @@ const updatedAt = '2026-11-20T01:00:02.123456+00:00'
 type Row = Record<string, unknown>
 let item: Row
 let losePartnerReply: boolean
+let amountToPay: number | null
 let failAudit: boolean
 let omitAuditReceipt: boolean
 let loseReservationReply: boolean
@@ -87,6 +88,11 @@ async function databasePort(input: RequestInfo | URL, init?: RequestInit): Promi
     if (loseReservationReply) return Response.json({ code: 'PGRST000', message: 'synthetic lost reservation response' }, { status: 503 })
     return Response.json(true)
   }
+  if (url.pathname === '/rest/v1/customer_invoices') {
+    expect(init?.method).toBe('GET')
+    expect([url.searchParams.get('company_id'), url.searchParams.get('invoice_export_item_id')]).toEqual(['eq.' + scope.company, 'eq.' + scope.item])
+    return Response.json([{ amount_to_pay: amountToPay }])
+  }
   expect(url.pathname).toBe('/rest/v1/invoice_export_items')
   expect(init?.method).toBe('GET')
   if (url.searchParams.get('company_id') !== 'eq.' + item.company_id ||
@@ -127,6 +133,7 @@ beforeEach(() => {
     provider_invoice_guid: scope.partner, provider_status: null, purchase_status: 'service', provider_purchase_confirmed_at: null,
     response_payload: { create_invoice: { invoiceGuids: [scope.partner] }, purchase: null }, updated_at: updatedAt }
   losePartnerReply = false
+  amountToPay = null
   failAudit = false
   omitAuditReceipt = false
   loseReservationReply = false
@@ -276,5 +283,16 @@ it('accepts the ordinary provider unpaid state and binds the observed value to t
   const claim = ports.db.mock.calls.find(([input]) => new URL(String(input)).pathname === '/rest/v1/rpc/gridex_reserve_manual_capway_purchase_v1')
   expect(claim).toBeDefined()
   expect(JSON.parse(String(claim?.[1]?.body))).toMatchObject({ p_expected_provider_status: 'unpaid' })
+  expect(atPartner).toHaveLength(1)
+})
+
+it('never asks the partner to buy an invoice with nothing left to pay, and buys one with a deduction', async () => {
+  amountToPay = 0
+  const refused = await submit()
+  expect(refused.status).toBe(409)
+  expect(await refused.json()).toMatchObject({ code: 'invoice_purchase_nothing_to_pay' })
+  expect([atPartner.length, auditRequests.length]).toEqual([0, 0])
+  amountToPay = 940
+  expect((await submit()).status).toBe(200)
   expect(atPartner).toHaveLength(1)
 })

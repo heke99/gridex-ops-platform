@@ -256,9 +256,21 @@ export function stockholmDayStart(ymd: string, addDays = 0): Date | null {
   return new Date(instant)
 }
 
+/** When a POA was signed: a stated date counts from Swedish midnight, an exact time as it is, otherwise now. */
+export function poaSignedAt(stated: string | null | undefined, now: Date = new Date()): string {
+  const day = clean(stated)
+  return day ? (stockholmDayStart(day)?.toISOString() ?? day) : now.toISOString()
+}
+
 /** Today's Europe/Stockholm calendar date (YYYY-MM-DD). */
 export function stockholmToday(now: Date = new Date()): string {
   return STOCKHOLM_DATE.format(now)
+}
+
+/** The Europe/Stockholm calendar date of a stored time. A date-only value keeps its own day. */
+export function stockholmDayOf(value: string): string {
+  const time = new Date(value)
+  return DATE_ONLY.test(value) || Number.isNaN(time.getTime()) ? value.slice(0, 10) : STOCKHOLM_DATE.format(time)
 }
 
 /** Exclusive end of an inclusive date-only day, or an exact timestamp. */

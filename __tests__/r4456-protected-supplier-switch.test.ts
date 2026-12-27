@@ -99,7 +99,8 @@ describe('leverantörsbyte för en skyddad kund (R19)', () => {
   }, 60_000)
 
   it('den skyddade kundens plats kan inte användas under en annan kund eller från ett annat bolag', async () => {
-    const mismatch = { code: '23503', message: expect.stringContaining('supplier_switch_requests_company_customer_site_rel_fkey') }
+    // 25.23: id som inte hör till kunden och bolaget nekas som om de inte finns, före tabellens egen spärr.
+    const mismatch = { code: 'P0002', message: 'supplier_switch_reference_not_found_for_tenant' }
     expect(await create(ordinary, neighbour, { site_id: openSite(person), metering_point_id: openPoint(person) })).toEqual(mismatch)
     expect(await create(foreignHandler, person, {}, beta)).toEqual(mismatch)
   }, 60_000)

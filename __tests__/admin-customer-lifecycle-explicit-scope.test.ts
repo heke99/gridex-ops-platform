@@ -123,7 +123,20 @@ it.each([
   expect(io.case).not.toHaveBeenCalled()
 })
 
+const switchesAhead = (rows: unknown[]) => io.rpc.mockImplementation(async (name: string) => ({
+  data: name === 'gridex_confirmed_switch_ahead_v1' ? rows : { caseId: intentId, heldUnderlays: 1, existing: false }, error: null,
+}))
+
+it('stops a whole-customer cancellation while a confirmed switch has not started', async () => {
+  switchesAhead([{ id: intentId, startDate: '2027-02-01' }])
+  await expect(registerCustomerLifecycleDecisionAction(form({ decision_type: 'cancelled', scope_target: 'customer:' }))).rejects.toThrow('decision=confirmed-switch')
+  expect(io.rpc.mock.calls.map(([name]) => name)).not.toContain('gridex_register_customer_lifecycle_decision_v1')
+  expect(io.rpc).toHaveBeenCalledWith('gridex_confirmed_switch_ahead_v1', { p_company_id: companyId, p_customer_id: customerId })
+  expect(io.case).not.toHaveBeenCalled()
+})
+
 it('retains a deliberately selected whole-customer cancellation', async () => {
+  switchesAhead([])
   await registerCustomerLifecycleDecisionAction(form({ decision_type: 'cancelled', scope_target: 'customer:' }))
   expect(io.rpc).toHaveBeenCalledWith('gridex_register_customer_lifecycle_decision_v1', expect.objectContaining({
     p_decision_type: 'cancelled', p_scope_type: 'customer', p_scope_id: null,

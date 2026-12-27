@@ -6,11 +6,12 @@
 // archived contract document bytes.
 import { randomBytes, randomUUID } from 'node:crypto'
 import { inflateSync } from 'node:zlib'
-import { beforeAll, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 vi.mock('server-only', () => ({}))
 import { supabaseService } from '@/lib/supabase/service'
 import { ONLINE_POA_TERMS_VERSION, evidenceIpHash, finalizeOnlineContractSignature, hashOnlineSignatureToken, loadOnlineSignatureReceipt } from '@/lib/customer-contracts/onlineSigning'
 import { futureNativeSupplyDate, literal, nativeSql as sql, seedNormalSwitchNativeFixture, type NormalSwitchStageNativeFixture } from './helpers/billing-normal-switch-native-fixture'
+import { restoreInvoiceFeeRule, suspendInvoiceFeeRule } from './helpers/native-fixture-company-identity'
 
 let f: NormalSwitchStageNativeFixture
 const serviceKey = () => {
@@ -21,6 +22,9 @@ const serviceKey = () => {
 // The whole key and its signature segment (a partial JWT leak) are both markers.
 const markers = () => [serviceKey(), serviceKey().split('.').at(-1)!]
 
+// The cases below sign earlier agreements with an invoice fee in several steps. The rule is back when the file is done.
+beforeAll(() => suspendInvoiceFeeRule(sql), 180_000)
+afterAll(() => restoreInvoiceFeeRule(sql), 60_000)
 beforeAll(async () => {
   vi.stubEnv('SIGNATURE_EVIDENCE_SECRET', '')
   f = await seedNormalSwitchNativeFixture({ deferOriginal: true, requestedStartDate: futureNativeSupplyDate() })

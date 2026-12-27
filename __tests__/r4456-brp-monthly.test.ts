@@ -23,6 +23,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
       if(underlayId==='failed') throw Error('unlogged detail')
       return {data:{underlayId,days:[{day:'2027-07-01'}],heldDays:underlayId==='missing'?1:0,settledDays:underlayId==='ok'?1:0}}
     }
+    if(name==='ediel_stale_production_periods_v1') return {data:[]}
     if(args.p_metadata) io.finish(args.p_metadata)
     return {data:'run'}
   },

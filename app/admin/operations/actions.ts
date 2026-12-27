@@ -1,6 +1,7 @@
 //app/admin/operations/actions.ts
 'use server'
 
+import { needsProductionCreditDecision } from '@/lib/billing/productionCreditDecision'
 import { needsUnderlayCorrectionDecision } from '@/lib/billing/underlayCorrectionTask'
 import { randomUUID } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
@@ -187,6 +188,10 @@ export async function updateOperationTaskStatusFromAdminAction(
   // Ett fakturerat underlag med rättad mängd kräver ett beslut; annars förblir månaden öppen.
   if ((status === 'done' || status === 'cancelled') && needsUnderlayCorrectionDecision(task as Parameters<typeof needsUnderlayCorrectionDecision>[0])) {
     throw new Error('Uppgiften kräver ett beslut: fakturan står fast eller fakturan är krediterad.')
+  }
+
+  if ((status === 'done' || status === 'cancelled') && needsProductionCreditDecision(task)) {
+    throw new Error('Uppgiften kräver ett beslut: hela fakturan är krediterad eller bara elen är krediterad.')
   }
 
   if (task.task_type === 'ediel_prodat_edition_expired' && (status === 'done' || status === 'cancelled')) {

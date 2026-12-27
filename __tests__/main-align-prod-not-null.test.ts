@@ -244,9 +244,12 @@ describe('r443 main align prod NOT NULL', () => {
     expect(ddl.match(customerChecks)).toHaveLength(2)
     const schemaStart = schema.indexOf('CREATE FUNCTION public.gridex_create_supplier_switch_v1(')
     const schemaDdl = schema.slice(schemaStart, schema.indexOf('$_$;', schemaStart) + '$_$;'.length)
+    // 25.23: 20270120661001 lägger senare till en rad som nekar id från ett annat bolag.
+    const ownReferences = /  perform gridex_switch_references\.assert_own_v1\(p_company_id, [^\n]*\);\n\n?/g
+    expect(schemaDdl.match(ownReferences)?.length ?? 0).toBeLessThanOrEqual(1)
     // Efter regenerering av schema.sql bär schemats funktion redan kravet; mains funktion är
     // densamma utan det.
-    expect(ddl.replace(guard, '').replace(customerChecks, '').replace('CREATE OR REPLACE FUNCTION', 'CREATE FUNCTION')).toBe(schemaDdl.replace(guard, '').replace(customerChecks, ''))
+    expect(ddl.replace(guard, '').replace(customerChecks, '').replace('CREATE OR REPLACE FUNCTION', 'CREATE FUNCTION')).toBe(schemaDdl.replace(ownReferences, '').replace(guard, '').replace(customerChecks, ''))
 
     const pg = new PGlite()
     db = pg

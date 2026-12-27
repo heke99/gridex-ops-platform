@@ -33,10 +33,19 @@ export async function requeueUncertainEmailAction(formData: FormData): Promise<v
   if (!companyId) throw new Error('company_id saknas')
   if (outboxKind !== 'tenant' && outboxKind !== 'manual') throw new Error('Okänd outbox-typ.')
 
+  // A pre-migration row has no attempt ID until its first update. Require
+  // its explicit marker from the new form. Missing input is never approval.
+  const reviewed = String(formData.get('reviewed_email_attempt_id') ?? '').trim()
+  const reviewedEmailAttemptId = reviewed === `${outboxKind}:${companyId}:${outboxId}` ? null : reviewed
+  if ((outboxKind === 'manual' || !reviewedWithdrawalAttemptId) && reviewedEmailAttemptId !== null &&
+      !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(reviewedEmailAttemptId)) {
+    throw new Error('Ladda om och granska det aktuella transportförsöket före omsändning.')
+  }
+
   const result =
     outboxKind === 'tenant'
-      ? await requeueUncertainTenantEmail({ outboxId, companyId, actorUserId: userId, reviewedWithdrawalAttemptId })
-      : await requeueUncertainManualEmail({ outboxId, companyId, actorUserId: userId })
+      ? await requeueUncertainTenantEmail({ outboxId, companyId, actorUserId: userId, reviewedWithdrawalAttemptId, reviewedEmailAttemptId })
+      : await requeueUncertainManualEmail({ outboxId, companyId, actorUserId: userId, reviewedEmailAttemptId })
 
   if (!result.ok) throw new Error(result.error)
 

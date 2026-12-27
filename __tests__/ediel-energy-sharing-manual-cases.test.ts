@@ -192,7 +192,7 @@ describe('koppling av tjänsteuppdrag', () => {
   })
 
   it('visar när begäran sänds, eller varför den hålls, för rätt ärende', () => {
-    const show = (link: { status: string, missing?: string[], sendDay?: string, reason?: string, lastHold?: string[] }, own = caseId) => renderToStaticMarkup(createElement(ServiceLinks, { caseId, failed: false,
+    const show = (link: { status: string, missing?: string[], sendDay?: string, reason?: string, lastHold?: string[] }, own = caseId) => renderToStaticMarkup(createElement(ServiceLinks, { open: true, caseId, failed: false,
       overview: { links: [{ caseId: own, assignmentId, startDate: '2027-03-01', caseStartDate: null, missing: [], sendDay: null, reason: null, lastAttemptAt: null, lastHold: [], ...link }], options: [] } }))
     const waiting = 'energy_sharing_waiting_for_start_day'
     expect(show({ status: 'authorized' })).toContain('Begäran kan sändas i dag')
@@ -212,7 +212,7 @@ describe('koppling av tjänsteuppdrag', () => {
     expect(show({ status: 'authorized' }, 'ett-annat-arende')).toContain('Ärendet är inte kopplat till något uppdrag')
     expect(show({ status: 'held', missing: ['okänd_kod'] })).not.toContain('okänd_kod')
     expect(show({ status: 'authorized' }, assignmentId)).not.toContain('Start i ärendet')
-    expect(renderToStaticMarkup(createElement(ServiceLinks, { caseId, overview: null, failed: true }))).toContain('kunde inte läsas')
+    expect(renderToStaticMarkup(createElement(ServiceLinks, { open: true, caseId, overview: null, failed: true }))).toContain('kunde inte läsas')
   })
 })
 

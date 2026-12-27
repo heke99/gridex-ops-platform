@@ -126,8 +126,18 @@ async function stopped(db:PGlite, phase:'före'|'paus') {
         }
       }
     }
-    const result = await claimEdielOutboxItemsWithProgress({companyId,environment,workerId:'automation'})
-    expect(result.items).toEqual([])
+    // Som den schemalagda körningen: nästa hämtning görs tills kön är tom. En motpart får ett affärsmeddelande i taget.
+    let blocked=0
+    for (let left=5;;left--) {
+      expect(left).toBeGreaterThan(0)
+      const result = await claimEdielOutboxItemsWithProgress({companyId,environment,workerId:'automation'})
+      expect(result.items).toEqual([])
+      expect(result.blocked).toBe(result.claimed)
+      if (!result.claimed) break
+      blocked+=result.blocked
+    }
+    // De två som togs för hand är redan stoppade.
+    expect(blocked).toBe(2)
     expect((await db.query("select message_family,status from ediel_outbox order by id")).rows).toEqual(
       ['PRODAT','PRODAT','UTILTS','UTILTS'].map(message_family=>({message_family,status:'blocked_tenant_state'})))
   } finally { io.db=db; await db.exec('rollback') }

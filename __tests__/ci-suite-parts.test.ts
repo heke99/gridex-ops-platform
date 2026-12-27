@@ -136,9 +136,11 @@ describe('arbetsflödena', () => {
   type Job = { needs?: string[]; if?: string; strategy?: { 'fail-fast': boolean; matrix: { part: number[] } }; steps: { name?: string; run?: string; env?: Record<string, string> }[] }
   const yaml = createRequire(import.meta.url)('js-yaml') as { load(value: string): { jobs: Record<string, Job> } }
   const jobs = (file: string) => yaml.load(readFileSync(path.resolve('.github/workflows', file), 'utf8')).jobs
-  it.each([['ops-hardening.yml', 'ordinary-unit-part', 'quality-release-gates'], ['full-e2e.yml', 'coverage-part', 'coverage']])('%s: en del som inte är grön gör samlingsjobbet rött', (file, parts, whole) => {
+  it.each([['ops-hardening.yml', 'ordinary-unit-part', 'quality-release-gates', [1, 2, 3, 4]], ['full-e2e.yml', 'coverage-part', 'coverage', [1, 2, 3, 4, 5, 6]]] as const)('%s: en del som inte är grön gör samlingsjobbet rött', (file, parts, whole, part) => {
     const all = jobs(file)
-    expect(all[parts].strategy).toEqual({ 'fail-fast': false, matrix: { part: [1, 2, 3, 4] } })
+    expect(all[parts].strategy).toEqual({ 'fail-fast': false, matrix: { part } })
+    // Nämnaren måste följa antalet delar, annars körs aldrig den sista biten.
+    expect(all[parts].steps.filter(step => step.run?.includes(`\${{ matrix.part }}/${part.length}`))).toHaveLength(1)
     expect(all[whole].needs).toEqual([parts])
     // Utan villkoret hoppas jobbet över när en del är röd, och ett överhoppat jobb räknas inte som rött.
     expect(all[whole].if).toContain('!cancelled()')

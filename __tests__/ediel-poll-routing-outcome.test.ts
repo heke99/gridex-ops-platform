@@ -156,9 +156,15 @@ describe('durable E66 peak review in platform history', () => {
     const scopes = [6, 7, 8, 9].map(n => ({ companyId, mailboxId: `00000000-0000-4000-8000-00000000000${n}` }))
     ports.mailboxes.mockResolvedValue(scopes.map(({ mailboxId }) => ({ id: mailboxId, environment: 'test' })))
     ports.diagnosticMessageIds.mockResolvedValue([heldId])
+    // Each run asks for work, and asks again after the round. By then every file has had its turn.
+    let asked = 0
     ports.rpc.mockImplementation(async name => {
-      if (name === 'gridex_prepare_e66_scheduler_v1') return { data: { scopes, ownedSources: [heldId] }, error: null }
+      if (name === 'gridex_prepare_e66_scheduler_v1') return { data: { scopes: asked++ % 2 === 0 ? scopes : [], ownedSources: [heldId] }, error: null }
       if (name === 'gridex_drain_sealed_e66_request_v1') return { data: null, error: null }
+      if (name === 'gridex_set_e66_stop_v1') return { data: null, error: null }
+      if (name === 'gridex_e66_without_contrl_v1') return { data: [], error: null }
+      if (name === 'gridex_e66_waiting_replies_v1') return { data: [], error: null }
+      if (name === 'gridex_pending_e66_replies_v1') return { data: [], error: null }
       throw new Error(name)
     })
   })
@@ -179,6 +185,38 @@ describe('durable E66 peak review in platform history', () => {
     for (const label of ['Maxeffekt saknas', 'Maxeffekt och energi i samma transaktion',
       'Separat energi kvarhållen', 'Separat energi sparad']) expect(html).toContain(label + ': 1')
     expect(html).not.toContain('Fel vid automatisk behandling')
+  })
+
+  it('shows a confirmed large-file case as a review without an engine failure', async () => {
+    ports.qualify.mockResolvedValue({ state: 'idle' }).mockResolvedValueOnce({ state: 'file_size_review', sourceId: heldId })
+    const result = await resume()
+    expect(result.debug.autoProcessErrors).toEqual([])
+    expect(ports.history).toMatchObject([{ status: 'warning', failed_jobs: 0, metadata: {
+      e66QualificationReviews: { file_size_review: 1 },
+    } }])
+    const html = renderToStaticMarkup(await InboundMailPage())
+    expect(html).toContain('E66-filer över 1 MB som behöver delas upp: 1')
+    expect(html).not.toContain('Fel vid automatisk behandling')
+  })
+
+  it('includes reviews from later rounds and checks the recorded total', async () => {
+    const original = ports.rpc.getMockImplementation()!
+    let round = 0
+    const scopes = [6, 7, 8, 9].map(n => ({ companyId, mailboxId: `00000000-0000-4000-8000-00000000000${n}` }))
+    ports.rpc.mockImplementation(async (name, ...args) => name === 'gridex_prepare_e66_scheduler_v1'
+      ? { data: { scopes: ++round <= 2 ? scopes : [], ownedSources: [heldId] }, error: null }
+      : original(name, ...args))
+    ports.qualify.mockResolvedValue({ state: 'request_review', sourceId: heldId })
+      .mockResolvedValueOnce({ state: 'file_size_review', sourceId: heldId })
+    await resume()
+    expect(ports.history[0].metadata).toMatchObject({
+      e66QualificationReviews: { request_review: 7, file_size_review: 1 }, e66QualificationReviewCount: 8,
+    })
+    const html = renderToStaticMarkup(await InboundMailPage())
+    expect(html).toContain('Kontrollera kopplingen till E73-begäran: 7')
+    expect(html).toContain('E66-filer över 1 MB som behöver delas upp: 1')
+    ports.history[0].metadata = { e66QualificationReviews: { request_review: 7 }, e66QualificationReviewCount: 8 }
+    expect(renderToStaticMarkup(await InboundMailPage())).not.toContain('Kontrollera kopplingen till E73-begäran')
   })
 
   it('distinguishes E73, SG11 and mixed reviews from peak reviews in the same poll', async () => {

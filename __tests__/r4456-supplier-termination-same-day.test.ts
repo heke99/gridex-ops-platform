@@ -534,7 +534,8 @@ describe('ett avtal får bara en Z08H', () => {
         for (const item of items) await sendOutboxItem({ actorUserId: A.registrar, outboxItemId: item.id, workerId: 'prov', alreadyClaimed: true })
         return items.length
       }
-      expect(await round()).toBe(3)
+      // Alla tre går till samma motpart, så de hämtas en i taget. Den ersatta håller inte kvar de andra.
+      expect([await round(), await round(), await round()]).toEqual([1, 1, 1])
       const after = { [a]: ['blocked', REPLACED_RESCISSION_BLOCKER], [b]: ['sent', null], [z03]: ['sent', null] }
       expect(await queue()).toEqual(after)
       expect(went.sort()).toEqual([b, z03].sort())
@@ -582,9 +583,14 @@ describe('ett avtal får bara en Z08H', () => {
     it('ett bolag som inte får sända kan parkera hela omgången, med den ersatta Z08H i den', async () => {
       const { a, b, z03 } = await stopped()
       await lock(true); await lock(false)
-      const { items } = await must(call<{ items: Array<{ id: string }> }>(db, 'service_role', 'gridex_claim_ediel_outbox_progress_v1', { p_environment: 'test', p_company_id: A.company, p_limit: 25, p_worker_id: 'prov' }))
-      expect(items).toHaveLength(3)
-      for (const item of items) expect(await must(call(db, 'service_role', 'canonical_block_claimed_ediel_outbox_item', { p_outbox_item_id: item.id, p_worker_id: 'prov', p_reason: 'syntetiskt' }))).toBe('blocked_tenant_state')
+      const claim = async () => (await must(call<{ items: Array<{ id: string }> }>(db, 'service_role', 'gridex_claim_ediel_outbox_progress_v1', { p_environment: 'test', p_company_id: A.company, p_limit: 25, p_worker_id: 'prov' }))).items
+      // En i taget till samma motpart. En parkerad rad släpper fram nästa, tills kön är tom.
+      const parked: string[] = []
+      for (let items = await claim(); items.length; items = await claim()) for (const item of items) {
+        parked.push(item.id)
+        expect(await must(call(db, 'service_role', 'canonical_block_claimed_ediel_outbox_item', { p_outbox_item_id: item.id, p_worker_id: 'prov', p_reason: 'syntetiskt' }))).toBe('blocked_tenant_state')
+      }
+      expect(new Set(parked).size).toBe(3); expect(parked).toHaveLength(3)
       expect((await rows<{ m: string; status: string }>('select ediel_message_id as m, status from public.ediel_outbox')).map(row => [row.m, row.status]).sort()).toEqual([a, b, z03].map(m => [m, 'blocked_tenant_state']).sort())
     })
   })

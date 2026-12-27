@@ -151,16 +151,28 @@ it('SV.04: riktiga CONTRL med alla spärrar på hämtas efter mottagningstid', a
   await io.db.exec(`update ediel_outbox set status='superseded' where status in ('prepared','queued')`)
   const sent = { ...summer, document: '202707051059' } as const
   const late = await arrive(clientA, ['TES'], sent, '2027-07-05T09:05:00Z'), early = await arrive(clientB, ['TES'], sent, '2027-07-05T09:00:00Z')
-  // Svaren köades när originalen kom in, inte när provet körs.
-  await io.db.exec(`update ediel_outbox set created_at='2027-07-05T09:10:00Z' where status in ('prepared','queued')`)
-  const { rows: claimed } = await io.db.transaction(async tx => {
-    await tx.exec('set local role service_role')
-    const found = await tx.query<{ source: string; family: string }>(`select source_message_id source, message_family family from public.claim_ediel_outbox_items('test',null,10,'prov','10 minutes')`)
+  // Svaren köades när originalen kom in, inte när provet körs. Den inbördes köordningen behålls, så det sena svaret är äldst i kön.
+  await io.db.exec(`update ediel_outbox set created_at='2027-07-05T09:10:00Z'::timestamptz+(created_at-(select min(created_at) from ediel_outbox where status in ('prepared','queued')))
+    where status in ('prepared','queued')`)
+  const rounds = await io.db.transaction(async tx => {
+    const claim = async () => {
+      await tx.exec('set local role service_role')
+      const { rows: found } = await tx.query<{ id: string; source: string; family: string }>(`select id, source_message_id source, message_family family from public.claim_ediel_outbox_items('test',null,10,'prov','10 minutes')`)
+      await tx.exec('reset role')
+      return found
+    }
+    const contrl = await claim(), waiting = await claim()
+    await tx.exec('set local session_replication_role = replica')
+    await tx.query(`update ediel_outbox set status='sent', locked_at=null, locked_by=null where id=any($1::uuid[])`, [contrl.map(row => row.id)])
+    await tx.exec('set local session_replication_role = origin')
+    const aperak = await claim()
     await tx.rollback()
-    return found
+    return { contrl, waiting, aperak }
   })
-  expect(claimed.filter(row => row.family === 'CONTRL').map(row => row.source)).toEqual([early, late])
-  expect(claimed).toHaveLength(4)
+  expect(rounds.contrl.map(row => [row.family, row.source])).toEqual([['CONTRL', early], ['CONTRL', late]])
+  // APERAK väntar medan CONTRL för samma fil är på väg ut och går sedan för båda bolagen.
+  expect(rounds.waiting).toEqual([])
+  expect(rounds.aperak.map(row => [row.family, row.source]).sort()).toEqual([['APERAK', early], ['APERAK', late]].sort())
 }, T)
 
 it('kan rollen inte läsas väljs inget svar', async () => {

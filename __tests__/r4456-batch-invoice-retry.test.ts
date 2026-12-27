@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
+import { platformAdminCheckDdl } from './helpers/platformAdminCheck'
 import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 import { runMonthlyBillingAutomationForCompany } from '@/lib/billing/monthlyAutomation'
 
@@ -46,6 +47,7 @@ beforeAll(async()=>{
     ${['public.customer_data_tasks','public.customer_operation_tasks','public.customer_invoices','public.billing_automation_runs','public.automation_locks',
       'gridex_billing_source.price_series_reservations','gridex_billing_source.price_series_invoice_drafts',
       'gridex_billing_source.price_series_reservation_members'].map(name=>definition('TABLE '+name+' (')).join('\n')}
+    ${platformAdminCheckDdl()}
     alter table automation_locks add primary key(lock_key);
     alter table customer_invoices add primary key(id);
     create table invoice_export_items(id uuid,company_id uuid,billing_underlay_id uuid,status text);
@@ -89,6 +91,7 @@ beforeAll(async()=>{
     end $$;
     create trigger refuse_second before insert on customer_invoices for each row execute function pg_temp.refuse_second();
   `)
+  await db.query("insert into company_memberships(company_id,user_id,status,is_active) values($1,$2,'active',true)",[companyId,actorUserId])
   for(let n=1;n<=3;n++) {
     await db.query('insert into customer_contracts(id,company_id,customer_id) values($1,$2,$3)',[id(n+20),companyId,id(n+10)])
     for(const i of [0,1]) {

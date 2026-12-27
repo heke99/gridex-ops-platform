@@ -1,5 +1,6 @@
 // lib/ediel/operationalBridge.ts
 
+import { holdE66WithSeveralSeries } from '@/lib/inbound-mail/e66Steps'
 import { getEdielMessageById, createEdielMessageEvent } from '@/lib/ediel/db'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { processInboundEdielMessage } from '@/lib/ediel/flows/inboundProcessing'
@@ -190,6 +191,10 @@ export async function processEdielOperationalMessage(params: {
   }
 
   if (message.message_family === 'UTILTS') {
+    if (await holdE66WithSeveralSeries(message, params.actorUserId)) {
+      return { messageId: message.id, kind: 'inbound_utilts' as const, processed: false,
+        summary: 'E66 med flera serier behandlas bara serie för serie. Se filens ärende.' }
+    }
     const utilts = await processInboundUtiltsMessage({
       actorUserId: params.actorUserId,
       edielMessageId: message.id,

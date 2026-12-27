@@ -54,6 +54,9 @@ beforeEach(async () => {
     -- Behörigheten till skyddade kunder (PR #1607) prövas i r443-proven; kunden här är inte skyddad.
     create schema gridex_protected_customers;
     create function gridex_protected_customers.assert_caller_v1(p_company_id uuid, p_customer_id uuid) returns void language sql as 'select';
+    -- Att id hör till bolaget (25.23) prövas i r4456-rpc-company-isolation; id:n här är bolagets egna.
+    create schema gridex_switch_references;
+    create function gridex_switch_references.assert_own_v1(p_company_id uuid, p_customer_id uuid, p_refs jsonb, p_block_source text) returns void language sql as 'select';
   `)
   await db.exec(indexDdl('ux_switch_company_meter_start_contract'))
   await db.exec(functionDdl('gridex_create_supplier_switch_v1'))

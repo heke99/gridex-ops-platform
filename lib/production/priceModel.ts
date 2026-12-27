@@ -32,8 +32,12 @@ const FIELDS: Record<string, string> = {
 export function priceModelFromForm(form: FormData): { model: ProductionPriceModel | null; missing: string[] } {
   const text = (key: string) => String(form.get(`price_${key}`) ?? '').trim()
   if (!text('kind')) return { model: null, missing: ['name', 'fixed', 'adjustment', 'monthly_fee', 'approval'].some(text) ? [FIELDS.kind] : [] }
+  // Påslag och avdrag är två val, så att ingen behöver tänka på minustecken.
+  const direction = text('adjustment_direction'), amount = text('adjustment')
+  const adjustment = !direction ? amount : direction === 'none' ? '0'
+    : /^\d/.test(amount) && (direction === 'surcharge' || direction === 'deduction') ? (direction === 'deduction' && Number(amount.replace(',', '.')) > 0 ? '-' : '') + amount : ''
   const parsed = productionPriceModelSchema.safeParse({
-    kind: text('kind'), ...(text('kind') === 'fixed' ? { fixedOrePerKwh: text('fixed') } : {}), name: text('name'), adjustmentOrePerKwh: text('adjustment'),
+    kind: text('kind'), ...(text('kind') === 'fixed' ? { fixedOrePerKwh: text('fixed') } : {}), name: text('name'), adjustmentOrePerKwh: adjustment,
     monthlyFeeSekExVat: text('monthly_fee'), negativePrice: text('negative') || undefined, sharedUnusedCompensated: text('shared') === 'yes',
     ...(text('partial_month') ? { monthlyFeePartialMonth: text('partial_month') } : {}), ...(text('approval') ? { accountingApproval: text('approval') } : {}),
   })

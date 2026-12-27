@@ -64,14 +64,17 @@ it.each(profiles.flatMap(profile => ['CONN', 'DATA'].map(command => ({ ...profil
     expect(await sendOutboxItem({ ...attempt, workerId })).toMatchObject({ status: 'blocked', error: 'outbox_item_not_claimed_by_worker' })
   }
   const manual = { actorUserId, companyId, outboxId, reason: 'synthetic review' }
+  m.rpc.mockResolvedValue({ data: { state: 'not_applicable' }, error: null })
   await expect(requeueEdielOutboundWithNewInterchange(manual, () => 'ORIG')).rejects.toThrow('ediel_interchange_reference_invalid')
-  expect(m.rpc).not.toHaveBeenCalled()
+  expect(m.rpc.mock.calls.map(call => call[0])).toEqual(['ediel_requeue_bound_outbound_v1'])
+  m.rpc.mockReset()
   expect(m.witness).not.toHaveBeenCalled()
   m.witness.mockResolvedValue({ witnessId: uuid(8) })
-  m.rpc.mockResolvedValue({ data: null, error: { message: 'synthetic_stop_at_db_boundary' } })
+  m.rpc.mockResolvedValueOnce({ data: { state: 'not_applicable' }, error: null }).mockResolvedValue({ data: null, error: { message: 'synthetic_stop_at_db_boundary' } })
   let sequence = 0
   await expect(requeueEdielOutboundWithNewInterchange(manual, () => 'NEW' + ++sequence)).rejects.toThrow('synthetic_stop_at_db_boundary')
-  expect(m.rpc).toHaveBeenCalledExactlyOnceWith('ediel_requeue_outbound_new_interchange_v1', expect.objectContaining({
+  expect(m.rpc.mock.calls.map(call => call[0])).toEqual(['ediel_requeue_bound_outbound_v1', 'ediel_requeue_outbound_new_interchange_v1'])
+  expect(m.rpc).toHaveBeenLastCalledWith('ediel_requeue_outbound_new_interchange_v1', expect.objectContaining({
     p_company_id: companyId, p_actor_user_id: actorUserId, p_outbox_id: outboxId, p_owner_witness_id: uuid(8),
     p_new_interchange_reference: 'NEW1', p_new_raw_payload: raw.replaceAll('ORIG','NEW1').replaceAll('MSG','NEW2').replaceAll('DOC','NEW3').replaceAll('OBJ','NEW4'),
   }))

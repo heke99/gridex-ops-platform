@@ -29,6 +29,11 @@ describe('OPS customer contract audit direct repro', () => {
     expect(publicPortalInvoice(company, { id: customer, total_kwh: null, amount_inc_vat: null })).toMatchObject({ total_kwh: null, amount_inc_vat: null })
     expect(publicPortalMeteringValue(company, { id: customer, quantity_kwh: null }).quantity_kwh).toBeNull()
   })
+  // r4456 25.23
+  it.each([[19, 'consumption', 0], [19, undefined, 0], [19, 'production', 19], [0, 'consumption', 0], [null, 'consumption', null]])(
+    'gives the invoice fee that is charged, not the older agreement text: %s %s -> %s', (fee, direction, charged) => {
+      expect(publicPortalContract(company, { id: customer, invoice_fee_sek: fee, energy_direction: direction }).invoice_fee_sek).toBe(charged)
+    })
   it('uses the existing spot markup when the canonical markup is null', () => {
     expect(publicPortalContract(company, { id: customer, markup_ore_per_kwh: null, spot_markup_ore_per_kwh: 8.5 }).markup_ore_per_kwh).toBe(8.5)
   })

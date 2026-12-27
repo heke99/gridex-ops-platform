@@ -188,6 +188,8 @@ export type BillingUnderlayInput = {
   periodEnd: string;
   activeFrom?: string | null;
   activeTo?: string | null;
+  /** Erbjudandets sista säljdag. Den är inte prisets slutdatum (withoutLastSaleDay). */
+  offerLastSaleDay?: string | null;
   siteCount?: number;
   invoiceCreated?: boolean;
   isFirstContractPeriod?: boolean;

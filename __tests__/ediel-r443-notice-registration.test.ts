@@ -27,6 +27,8 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc, from:
 vi.mock('@/lib/customer-notifications/assignedSupplyInformation', () => ({
   ASSIGNED_SUPPLY_INFO_TASK_TYPE: 'assigned_supply_quarterly_info', sendAssignedSupplyQuarterlyInformation: io.send,
 }))
+// Rutan om fakturaavgift och fakturans hänvisningar har egna prov (r4456-fakturaavgift-och-hanvisningar).
+vi.mock('@/app/admin/operations/lagkrav/invoiceLawPanel', () => ({ invoiceLawPanel: async () => null }))
 vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminTenantReadScope: (scope: unknown) => scope }))
 vi.mock('@/lib/operations/db', () => ({ canWriteOperationTaskCompany: io.writable }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))

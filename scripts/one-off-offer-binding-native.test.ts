@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { beforeAll, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 
 // Real disposable replay, real save/publish/legal/publication functions and
 // every customer_contracts trigger. The existing fixture provisions a tenant
@@ -9,6 +9,7 @@ vi.mock('server-only', () => ({}))
 import { supabaseService } from '@/lib/supabase/service'
 import { recordNativeDynamicPriceConsent } from './helpers/dynamicPriceConsentNative'
 import { futureNativeSupplyDate, literal, nativeSql as sql, seedNormalSwitchNativeFixture, type NormalSwitchStageNativeFixture } from './helpers/ediel-normal-switch-native-fixture'
+import { restoreInvoiceFeeRule, suspendInvoiceFeeRule } from './helpers/native-fixture-company-identity'
 
 type Fixture = NormalSwitchStageNativeFixture
 type Chain = { status: string; contract_offer_id: string | null; contract_publication_version_id: string | null;
@@ -17,6 +18,9 @@ type Chain = { status: string; contract_offer_id: string | null; contract_public
 
 let f: Fixture
 
+// The cases below sign earlier agreements with an invoice fee in several steps. The rule is back when the file is done.
+beforeAll(() => suspendInvoiceFeeRule(sql), 180_000)
+afterAll(() => restoreInvoiceFeeRule(sql), 60_000)
 beforeAll(async () => {
   f = await seedNormalSwitchNativeFixture({ requestedStartDate: futureNativeSupplyDate(), deferOriginal: true })
   grantContractPublishing()

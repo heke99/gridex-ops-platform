@@ -11,9 +11,12 @@ import {
   formatKwh,
   formatPeriod,
   formatInvoiceMoney,
-  invoiceStatusLabel,
+  portalInvoiceListAmount,
+  portalInvoiceStatusLabel,
+  isSettledByProduction,
   invoiceStatusTone,
-  isCancelledOrCreditedInvoice,
+  isClosedInvoice,
+  isPartlyCreditedInvoice,
   PORTAL_CONSUMPTION_BOUNDARY_NOTICE,
   PORTAL_CONSUMPTION_REVIEW_NOTICES,
 } from '@/lib/customer-portal/format'
@@ -187,7 +190,7 @@ export default async function CustomerPortalPage({
             {latestInvoice?.source_system === PRICE_SERIES_TEST_INVOICE_SOURCE ? 'Senaste testfaktura' : 'Senaste faktura'}
           </p>
           <p className="mt-3 text-3xl font-semibold tracking-tight text-slate-950">
-            {formatInvoiceMoney(latestInvoice?.amount_inc_vat, latestInvoice?.currency)}
+            {formatInvoiceMoney(latestInvoice ? portalInvoiceListAmount(latestInvoice) : null, latestInvoice?.currency)}
           </p>
           <p className="mt-2 text-sm text-slate-600">
             {latestInvoice ? formatPeriod(latestInvoice.period_start, latestInvoice.period_end) : 'Ingen faktura ännu'}
@@ -246,13 +249,13 @@ export default async function CustomerPortalPage({
                     </div>
                     <div className="mt-1 text-sm text-slate-500">
                       {formatPeriod(invoice.period_start, invoice.period_end)}
-                      {isCancelledOrCreditedInvoice(invoice.status) ? null : <> · {portalInvoiceDueDateLabel(invoice.source_system)} {formatDate(invoice.due_date)}</>}
+                      {isClosedInvoice(invoice) || isSettledByProduction(invoice) ? null : <> · {portalInvoiceDueDateLabel(invoice.source_system)} {formatDate(invoice.due_date)}</>}
                     </div>
                   </div>
                   <div className="text-right">
-                    <div className="font-semibold text-slate-950">{formatInvoiceMoney(invoice.amount_inc_vat, invoice.currency)}</div>
+                    <div className="font-semibold text-slate-950">{isPartlyCreditedInvoice(invoice) ? 'Kvar att betala ' : null}{formatInvoiceMoney(portalInvoiceListAmount(invoice), invoice.currency)}</div>
                     <span className={`mt-1 inline-flex rounded-full border px-2.5 py-1 text-xs font-medium ${invoiceStatusTone(invoice.status)}`}>
-                      {invoiceStatusLabel(invoice.status)}
+                      {portalInvoiceStatusLabel(invoice)}
                     </span>
                   </div>
                 </div>

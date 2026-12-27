@@ -118,33 +118,35 @@ export type AutomationUserConfigStatus = {
 }
 
 /**
- * Runtime/startup validation for GRIDEX_AUTOMATION_USER_ID.
+ * Runtime/startup validation for GRIDEX_AUTOMATION_USER_ID, or for another setting that names
+ * an account which must exist and be active in the same way.
  * Never throws — used by the customer-operations cron entrypoint so a broken
  * config is loudly visible without stopping unrelated job processing (jobs
  * that need the actor fail fast with the typed configuration blocker).
  */
-export async function validateAutomationUserConfig(): Promise<AutomationUserConfigStatus> {
-  const raw = typeof process.env[AUTOMATION_USER_ENV_KEY] === 'string'
-    ? process.env[AUTOMATION_USER_ENV_KEY]!.trim()
+export async function validateAutomationUserConfig(envKey: string = AUTOMATION_USER_ENV_KEY): Promise<AutomationUserConfigStatus> {
+  const nextAction = envKey === AUTOMATION_USER_ENV_KEY ? AUTOMATION_USER_NEXT_REQUIRED_ACTION : `Configure ${envKey}`
+  const raw = typeof process.env[envKey] === 'string'
+    ? process.env[envKey]!.trim()
     : ''
   if (!raw) {
     return {
       ok: false,
       userId: null,
       issue: 'missing',
-      message: `${AUTOMATION_USER_ENV_KEY} saknas. ${AUTOMATION_USER_NEXT_REQUIRED_ACTION}.`,
+      message: `${envKey} saknas. ${nextAction}.`,
     }
   }
 
   let userId: string | null = null
   try {
-    userId = normalizeUuidOrNull(raw, AUTOMATION_USER_ENV_KEY)
+    userId = normalizeUuidOrNull(raw, envKey)
   } catch {
     return {
       ok: false,
       userId: null,
       issue: 'invalid_uuid',
-      message: `${AUTOMATION_USER_ENV_KEY} är inte ett giltigt UUID.`,
+      message: `${envKey} är inte ett giltigt UUID.`,
     }
   }
   if (!userId) {
@@ -152,7 +154,7 @@ export async function validateAutomationUserConfig(): Promise<AutomationUserConf
       ok: false,
       userId: null,
       issue: 'missing',
-      message: `${AUTOMATION_USER_ENV_KEY} saknas. ${AUTOMATION_USER_NEXT_REQUIRED_ACTION}.`,
+      message: `${envKey} saknas. ${nextAction}.`,
     }
   }
 
@@ -167,7 +169,7 @@ export async function validateAutomationUserConfig(): Promise<AutomationUserConf
           ok: false,
           userId,
           issue: 'user_not_found',
-          message: `${AUTOMATION_USER_ENV_KEY} pekar på en användare som inte finns i auth.users.`,
+          message: `${envKey} pekar på en användare som inte finns i auth.users.`,
         }
       }
       return { ok: false, userId, issue: 'verification_unavailable', message: 'Automationskontots Auth-identitet kunde inte verifieras.' }
@@ -177,7 +179,7 @@ export async function validateAutomationUserConfig(): Promise<AutomationUserConf
         ok: false,
         userId,
         issue: 'user_not_found',
-        message: `${AUTOMATION_USER_ENV_KEY} pekar på en användare som inte finns i auth.users.`,
+        message: `${envKey} pekar på en användare som inte finns i auth.users.`,
       }
     }
 
@@ -189,7 +191,7 @@ export async function validateAutomationUserConfig(): Promise<AutomationUserConf
         ok: false,
         userId,
         issue: 'user_inactive',
-        message: `${AUTOMATION_USER_ENV_KEY} pekar på ett obekräftat, borttaget eller spärrat Auth-konto.`,
+        message: `${envKey} pekar på ett obekräftat, borttaget eller spärrat Auth-konto.`,
       }
     }
 
@@ -206,7 +208,7 @@ export async function validateAutomationUserConfig(): Promise<AutomationUserConf
         ok: false,
         userId,
         issue: 'profile_missing',
-        message: `${AUTOMATION_USER_ENV_KEY} saknar en personalprofil i user_profiles.`,
+        message: `${envKey} saknar en personalprofil i user_profiles.`,
       }
     }
     if (profile.data.user_status !== 'active') {
@@ -214,7 +216,7 @@ export async function validateAutomationUserConfig(): Promise<AutomationUserConf
         ok: false,
         userId,
         issue: 'profile_inactive',
-        message: `${AUTOMATION_USER_ENV_KEY} saknar en aktiv personalprofil i user_profiles.`,
+        message: `${envKey} saknar en aktiv personalprofil i user_profiles.`,
       }
     }
   } catch {

@@ -226,9 +226,14 @@ describe('what is needed before the first supply, also when production contracts
 })
 
 describe('turning production contracts off (NY.60, PB.12)', () => {
+  // 20270120660001 says that the flows exist. These rules concern the time before, so the answer from this migration is put back.
+  beforeEach(async () => {
+    const before = /CREATE FUNCTION gridex_production_settings\.missing_flows_v1\(\)[\s\S]*?\$\$;/.exec(readMigration('20261229100000_ediel_production_company_settings.sql'))![0]
+    await db.exec(before.replace('CREATE FUNCTION', 'CREATE OR REPLACE FUNCTION'))
+  })
   it('saves the shutdown with the shown numbers when nothing is running', async () => {
     const seen = await shutdown(B)
-    expect(seen).toEqual({ counts: { runningContracts: 0, awaitingSignature: 0, pendingZ03L: 0, pendingZ03LK: 0, pendingZ09D: 0, unpaidCompensation: 0, openObjections: null }, missingFlows: [] })
+    expect(seen).toEqual({ counts: { runningContracts: 0, awaitingSignature: 0, pendingZ03L: 0, pendingZ03LK: 0, pendingZ09D: 0, unpaidCompensation: 0, customersWithBalance: 0, openObjections: 0 }, missingFlows: [] })
     const { id: decision } = await decide(B, false, await today(), { seen: seen.counts })
     expect(await value('SELECT shutdown_snapshot FROM gridex_production_settings.offer_decisions WHERE id=$1', [decision])).toEqual(seen)
   })

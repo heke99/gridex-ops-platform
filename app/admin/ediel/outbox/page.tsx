@@ -10,7 +10,9 @@ import { outboxErrorText } from '@/lib/ediel/outbox/errorText'
 import { DELIVERY_UNCERTAIN_OUTBOX_SECTION, isEdielOutboxArchiveHeld, readEdielOutboxReconciliation } from '@/lib/ediel/outbox/readDeliveryUncertain'
 
 import { readPossiblyDelivered } from '@/lib/ediel/sla/withdrawalWatch'
+import { canRequeueFailedRow } from '@/lib/ediel/outbox/requeueReadiness'
 import ProcessOutboxForm from './queue-form'
+import RequeueForm from './RequeueForm'
 
 export const dynamic = 'force-dynamic'
 
@@ -86,6 +88,7 @@ function OutboxRow({ row, possiblyDelivered }: { row: EdielAutomationRow; possib
               <button type="submit" className="rounded-2xl bg-emerald-700 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-800">Skicka denna</button>
             </form>
           ) : null}
+          {typeof row.id === 'string' && canRequeueFailedRow(row, possiblyDelivered ?? null) ? <RequeueForm outboxId={row.id} /> : null}
         </div>
       </td>
     </tr>
@@ -233,7 +236,7 @@ export default async function EdielOutboxPage() {
                     <summary>
                       <time dateTime={run.startedAt}>{run.startedAt}</time>{' · '}
                       {run.environment === 'production' ? 'Produktion' : run.environment === 'test' ? 'Test' : 'Alla miljöer'}{' · '}
-                      {run.stoppedBy === 'dependency_failure' ? 'Avbruten vid gemensamt fel' : run.finishedAt ? 'Avslutad' : 'Avslut ej bekräftat'}
+                      {run.stoppedBy === 'dependency_failure' ? 'Avbruten vid gemensamt fel' : run.stoppedBy === 'smtp_unavailable' ? 'Avbruten: e-postservern gick inte att nå' : run.finishedAt ? 'Avslutad' : 'Avslut ej bekräftat'}
                       {run.remainingReady === null ? '' : ` · ${run.remainingReady} kvar i kön`}
                     </summary>
                     <p>Körningsreferens <code>{run.runId}</code></p>

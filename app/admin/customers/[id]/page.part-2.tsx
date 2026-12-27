@@ -13,6 +13,7 @@ import Link from "next/link"
 
 
 import { COMPANY_DECISION_WAITS_MESSAGE } from "@/lib/customer-contracts/endedBy"
+import { CONFIRMED_SWITCH_DECISION_MESSAGE } from "@/lib/customer-contracts/confirmedSwitchEnding"
 import { createCustomerInternalNoteAction, previewCustomerContractWithdrawalAction, registerCustomerLifecycleDecisionAction, savePowerOfAttorneyScopeAction, saveReviewedCustomerWithdrawalAction } from "./actions"
 import { stockholmDateTimeInputValue } from "@/lib/time/stockholm"
 import { WithdrawalDecisionForm } from './withdrawal-decision-form'
@@ -111,10 +112,12 @@ export function LifecycleDecisionSection({
   meteringPoints,
   contracts,
   companyEndingWaits = false,
+  confirmedSwitchAhead = false,
 }: {
   customerId: string;
   canWrite?: boolean;
   companyEndingWaits?: boolean;
+  confirmedSwitchAhead?: boolean;
   sites: CustomerSiteRow[];
   meteringPoints: MeteringPointRow[];
   contracts: CustomerContractRow[];
@@ -274,6 +277,7 @@ export function LifecycleDecisionSection({
         </p>
       </div>
       {companyEndingWaits ? <p role="alert" className="mt-4 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm font-semibold text-amber-950">{COMPANY_DECISION_WAITS_MESSAGE}</p> : null}
+      {confirmedSwitchAhead ? <p role="alert" className="mt-4 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm font-semibold text-amber-950">{CONFIRMED_SWITCH_DECISION_MESSAGE}</p> : null}
       <div className="mt-5 grid gap-4 xl:grid-cols-3">
         <WithdrawalDecisionForm
           customerId={customerId}

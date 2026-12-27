@@ -48,6 +48,11 @@ async function rpc(name: string, args: Row) {
       return { data: result.rows, error: null }
     } finally { await db().exec('RESET ROLE') }
   }
+  // 25.31: samma fråga som funktionen ställer om Z13-bevakningens rader. Z09-ägaren saknar rader i det här underlaget.
+  if (name === 'gridex_ediel_expectation_scopes_v1') {
+    const result = await db().query(`SELECT DISTINCT company_id, environment, 'business' watch FROM gridex_business_expectations.bindings WHERE company_id=ANY($1::uuid[])`, [args.p_company_ids])
+    return { data: result.rows, error: null }
+  }
   if (name === 'gridex_ediel_z14_reminders_v1') {
     await db().exec('SET LOCAL ROLE service_role')
     try {

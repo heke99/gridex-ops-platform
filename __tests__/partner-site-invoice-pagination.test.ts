@@ -42,6 +42,16 @@ vi.mock('@/lib/supabase/service', async () => {
       rpc: transport.rpc.bind(transport),
       from(table: string) {
         m.tableReads.push(table)
+        if (table === 'customer_invoices') {
+          // Att betala läses bara för sidans egna fakturor i det egna bolaget.
+          return { select: () => ({ eq: (key: string, company: unknown) => {
+            expect(key).toBe('company_id')
+            return { in: async (column: string, ids: string[]) => {
+              expect(column).toBe('id'); expect(ids.length).toBeLessThanOrEqual(100)
+              return { data: m.invoices.filter(row => row.company_id === company && ids.includes(String(row.id))), error: null }
+            } }
+          } }) }
+        }
         const customer = { id: CUSTOMER, company_id: COMPANY, customer_reference: 'customer_public' }
         const site = { id: SITE, company_id: COMPANY, customer_id: m.siteCustomer, facility_reference: 'site_public' }
         const row = table === 'customers' ? customer : table === 'customer_sites' ? site : null
@@ -199,6 +209,12 @@ function siteContracts(count: number) {
   }))
 }
 
+it('shows the amount to pay only on an invoice with a deduction', async () => {
+  m.invoices = [invoice('plain', day(1), { customer: TARGET_CONTRACT }), invoice('deducted', day(2), { customer: TARGET_CONTRACT }, { amount_to_pay: 40 })]
+  const { invoices } = await (await list())!.json()
+  expect(invoices.map((row: Row) => [row.entity_id, row.amount, row.amount_to_pay])).toEqual([['deducted', 100, 40], ['plain', 100, undefined]])
+})
+
 it('returns the invoice on the 3,301st contract with one bounded native page read', async () => {
   m.contracts = siteContracts(3301)
   m.invoices = [
@@ -213,7 +229,7 @@ it('returns the invoice on the 3,301st contract with one bounded native page rea
     references: ['last_contract_invoice', 'first_contract_invoice'],
   })
   expect(response.headers.get('x-gridex-next-cursor')).toBeNull()
-  expect(m.tableReads).toEqual(['customers', 'customer_sites'])
+  expect(m.tableReads).toEqual(['customers', 'customer_sites', 'customer_invoices'])
   expect(requireIntegrationApiAccess).toHaveBeenCalledExactlyOnceWith(expect.any(NextRequest), ['customer_invoices.read'])
   expect(m.rpcCalls).toEqual([{
     method: 'POST',

@@ -321,21 +321,30 @@ it(
     await run(clientA, id)
     expect(await check(clientA, id, 'transition', 'positive')).toEqual(before)
     // Återställ hämtningen utan att kontakta någon transport.
-    const { rows: claimed } = await io.db.transaction(async (tx) => {
-      await tx.exec('set local role service_role')
-      const found = await tx.query<{ source: string; family: string }>(
-        `select source_message_id source, message_family family from public.claim_ediel_outbox_items('test',$1,10,'prov','10 minutes')`,
-        [clientA.id],
+    const rounds = await io.db.transaction(async (tx) => {
+      const claim = async () => {
+        await tx.exec('set local role service_role')
+        const found = await tx.query<{ id: string; source: string; family: string }>(
+          `select id, source_message_id source, message_family family from public.claim_ediel_outbox_items('test',$1,10,'prov','10 minutes')`,
+          [clientA.id],
+        )
+        await tx.exec('reset role')
+        return found.rows.filter((row) => row.source === id)
+      }
+      const contrl = await claim()
+      const waiting = await claim()
+      await tx.exec('set local session_replication_role = replica')
+      await tx.query(
+        `update ediel_outbox set status='sent', locked_at=null, locked_by=null where id=any($1::uuid[])`,
+        [contrl.map((row) => row.id)],
       )
+      await tx.exec('set local session_replication_role = origin')
+      const aperak = await claim()
       await tx.rollback()
-      return found
+      return [contrl, waiting, aperak].map((round) => round.map((row) => row.family))
     })
-    expect(
-      claimed
-        .filter((row) => row.source === id)
-        .map((row) => row.family)
-        .sort(),
-    ).toEqual(['APERAK', 'CONTRL'])
+    // CONTRL går först. APERAK för samma fil väntar tills den är sänd.
+    expect(rounds).toEqual([['CONTRL'], [], ['APERAK']])
   },
   T,
 )

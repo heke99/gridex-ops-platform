@@ -1,6 +1,7 @@
 // r4456: 18.6. Accepted source and verified supply boundary as in billingUnderlayFixture.
 import { ACTOR, bootUnderlayDatabase, db } from './billingUnderlayFixture'
 import { applyForwardMigration } from './forwardMigration'
+import { applyProductionOffset } from './productionOffsetMigrations'
 import { readMigration } from './canonicalPgliteSchema'
 import { createNativeRestStack } from './nativeRestStack'
 import * as canonical from './fullCanonicalSchemaDatabase'
@@ -20,6 +21,7 @@ export async function setupYear() {
     '20270120170001_metering_locked_reads',
     '20270120578001_consumption_day_review',
   ]) await applyForwardMigration(db,migration)
+  await applyProductionOffset(db)
   for (const file of ['20261001012305_ediel_customer_record_class_retention.sql','20261001071000_ediel_invoice_file_copy_class_retention.sql']) {
     await db.exec(readMigration(file).match(/^INSERT INTO gridex_ediel_retention\.\w+_catalog[\s\S]*?;$/m)![0])
   }

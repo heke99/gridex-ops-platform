@@ -21,6 +21,7 @@ let company: string, customer: string
 beforeAll(async () => {
   await stack.start(async db => {
     await applyForwardMigration(db, '20270120593001_admin_page_reads')
+    await applyForwardMigration(db, '20270120657001_production_invoice_offset')
     await db.exec(addProductionConstraints())
     await db.exec(`
       grant select on public.company_dashboard_summary_v to authenticated, service_role;

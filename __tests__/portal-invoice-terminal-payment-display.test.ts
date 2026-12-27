@@ -9,6 +9,8 @@ const fixture = vi.hoisted(() => ({
   reference: 'GRIDEX-SYNTHETIC-INVOICE',
   id: '00000000-0000-4000-8000-000000000082',
   total: 337.50,
+  toPay: undefined as number | undefined,
+  credit: undefined as { credited_amount: number | null; remaining_amount: number | null } | undefined,
   currency: 'SEK',
 }))
 
@@ -51,6 +53,8 @@ function invoice() {
     amount_ex_vat: 270,
     vat_amount: 67.5,
     amount_inc_vat: fixture.total,
+    ...(fixture.toPay === undefined ? {} : { amount_to_pay: fixture.toPay }),
+    ...fixture.credit,
   }
 }
 
@@ -82,6 +86,13 @@ vi.mock('@/lib/customer-portal/db', () => ({
   }),
 }))
 
+// Avdragets egen läsning och uträkning provas i r4456-production-offset-chain.
+vi.mock('@/lib/production/invoiceOffset', async original => ({
+  ...await original<typeof import('@/lib/production/invoiceOffset')>(),
+  readProductionOffsets: async (_companyId: string, ids: string[]) => new Map([[ids[0], (await import('./helpers/productionOffset')).productionOffset({
+    electricityOre: 33750, carryInOre: 25750 - Math.round((fixture.toPay ?? 0) * 100), invoiceId: ids[0] })]]),
+}))
+
 vi.mock('@/app/portal/actions', () => ({ switchPortalAccountAction: async () => undefined }))
 
 import CustomerPortalPage from '@/app/portal/page'
@@ -100,6 +111,47 @@ async function renderInvoice(status: string, providerStatus: string | null = nul
 afterEach(() => {
   fixture.currency = 'SEK'
   fixture.sourceSystem = 'file_export'
+  fixture.toPay = undefined
+  fixture.credit = undefined
+})
+
+// r4456: PB.07
+describe('an invoice with a deduction for production', () => {
+  it('shows what is left to pay in the list and on the page', async () => {
+    fixture.toPay = 257.5
+    const { list, detail } = await renderInvoice('issued')
+    for (const html of [list, detail]) { expect(html).toContain(formatSek(257.5)); expect(html).toContain('Förfallodatum') }
+    expect(list).not.toContain(formatSek(fixture.total)); expect(detail).toContain('Summa el'); expect(detail).toContain(formatSek(fixture.total)); expect(detail).toContain('Produktion')
+  })
+  it('asks for nothing when production covers the invoice, and opens the whole invoice', async () => {
+    fixture.toPay = 0
+    const { list, detail } = await renderInvoice('paid')
+    for (const html of [list, detail]) { expect(html).toContain('Reglerad med produktion'); expect(html).toContain(formatSek(0)); expect(html).not.toContain('Förfallodatum') }
+    expect(detail).toContain('Du behöver inte betala något'); expect(detail).toContain(`/portal/fakturor/${fixture.id}/faktura`)
+  })
+})
+
+// r4456: PB.07, PF.17
+describe('a credited invoice with an amount left to pay', () => {
+  it('is partly credited and shows what is left and the due date on every page', async () => {
+    fixture.toPay = 367.5; fixture.credit = { credited_amount: 337.5, remaining_amount: 30 }
+    const { list, detail } = await renderInvoice('credited')
+    const start = renderToStaticMarkup(await CustomerPortalPage({ searchParams: Promise.resolve({}) }))
+    for (const html of [list, detail, start]) { expect(html).toContain('Delvis krediterad'); expect(html).toContain(formatSek(30)); expect(html).toContain('Förfallodatum'); expect(html).toMatch(/kvar att betala/i) }
+    for (const html of [list, start]) expect(html).not.toContain(formatSek(367.5))
+  })
+  it('says that the credit could not be read, and gives no amount in the lists as if it were certain', async () => {
+    fixture.credit = { credited_amount: null, remaining_amount: null }
+    const { list, detail } = await renderInvoice('credited')
+    const start = renderToStaticMarkup(await CustomerPortalPage({ searchParams: Promise.resolve({}) }))
+    for (const html of [list, detail, start]) { expect(html).toContain('Krediterat belopp kunde inte läsas'); expect(html).not.toContain('>Krediterad<') }
+    for (const html of [list, start]) expect(html).not.toContain(formatSek(fixture.total))
+  })
+  it('is credited, with nothing to pay, when nothing is left', async () => {
+    fixture.credit = { credited_amount: 337.5, remaining_amount: 0 }
+    const { list, detail } = await renderInvoice('credited')
+    for (const html of [list, detail]) { expect(html).toContain('Krediterad'); expect(html).not.toContain('Delvis krediterad'); expect(html).not.toContain('Förfallodatum') }
+  })
 })
 
 describe('customer portal payment display for historical invoices', () => {

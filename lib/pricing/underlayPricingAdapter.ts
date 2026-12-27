@@ -1,5 +1,6 @@
 import { supabaseService } from "@/lib/supabase/service";
 import { calculatePricingPreviewForUnderlay } from "@/lib/pricing/engine";
+import { checkLockedAdditions } from "@/lib/pricing/templateConditions";
 
 /**
  * Adapter that lets billing/export flows consume the Pricing Core
@@ -95,6 +96,7 @@ export async function calculateUnderlayPricingWithCore(input: {
    * the same stored calculation.
    */
   persist?: boolean;
+  onceCharges?: Set<string>;
 }): Promise<UnderlayCorePricingResult> {
   try {
     const [result, flow] = await Promise.all([
@@ -102,6 +104,7 @@ export async function calculateUnderlayPricingWithCore(input: {
         companyId: input.companyId,
         billingUnderlayId: input.billingUnderlayId,
         persist: input.persist ?? true,
+        onceCharges: input.onceCharges,
       }),
       loadUnderlayEnergyFlow(input),
     ]);
@@ -230,7 +233,7 @@ export async function loadLockedUnderlayPricingWithCore(input: {
     loadLockedIntervalEvidence(input.companyId, run.id),
     supabaseService
       .from("billing_underlays")
-      .select("energy_direction,settlement_type")
+      .select("energy_direction,settlement_type,customer_contract_id,contract_id,price_plan_version_id")
       .eq("company_id", input.companyId)
       .eq("id", input.billingUnderlayId)
       .single(),
@@ -238,7 +241,8 @@ export async function loadLockedUnderlayPricingWithCore(input: {
   if (lineError) throw lineError;
   if (underlayError) throw underlayError;
 
-  const warnings = Array.isArray(run.warnings) ? run.warnings.map(String) : [];
+  const checked = await checkLockedAdditions({ companyId: input.companyId, underlay, lines: (lines ?? []) as Record<string, unknown>[] });
+  const warnings = [...new Set([...(Array.isArray(run.warnings) ? run.warnings.map(String) : []), ...checked.warnings])];
   const errors = Array.isArray(run.errors) ? run.errors.map(String) : [];
   return {
     engine: "pricing_core_v1",
@@ -248,7 +252,7 @@ export async function loadLockedUnderlayPricingWithCore(input: {
     subtotalSekExVat: numberValue(run.total_ex_vat) ?? 0,
     vatSek: numberValue(run.vat_amount) ?? 0,
     totalSekIncVat: numberValue(run.total_inc_vat) ?? 0,
-    lines: ((lines ?? []) as Record<string, unknown>[]).map((line, index) => ({
+    lines: checked.lines.map((line, index) => ({
       componentRuleId: `pricing_core:${input.billingUnderlayId}:${String(line.id ?? index)}`,
       componentCode: String(line.line_type ?? "unknown"),
       componentLabel: String(line.description ?? "Prisrad"),

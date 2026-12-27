@@ -126,7 +126,9 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/lib/admin/supplyEndTaskReview') return load('lib/admin/supplyEndTaskReview.ts')
     if (name === '@/lib/billing/monthRecovery') return load('lib/billing/monthRecovery.ts')
     if (name === '@/lib/billing/monthIncomplete') return load('lib/billing/monthIncomplete.ts')
+    if (name === '@/lib/billing/monthlyBillingActorCase') return { readMonthlyBillingActorCase: async () => null }
     if (name === '@/lib/billing/invoiceGroupPreparationFeedback') return load('lib/billing/invoiceGroupPreparationFeedback.ts')
+    if (name === '@/lib/billing/invoiceDraftVoidMessages') return load('lib/billing/invoiceDraftVoidMessages.ts')
     if (name === '@/lib/billing/invoicePaymentPeriod') return load('lib/billing/invoicePaymentPeriod.ts')
     if (name === '@/lib/facility/facilityLookupStatus') return load('lib/facility/facilityLookupStatus.ts')
     if (name === '@/lib/performance/mapWithConcurrency') return load('lib/performance/mapWithConcurrency.ts')
@@ -168,8 +170,13 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/lib/billing/underlayCorrectionTask') return load('lib/billing/underlayCorrectionTask.ts')
     if (name === './UnderlayCorrectionDecision') return load('app/admin/operations/tasks/UnderlayCorrectionDecision.tsx')
     if (name === './correctionActions') return actions
+    if (name === './ProductionCreditDecision') return load('app/admin/operations/tasks/ProductionCreditDecision.tsx')
+    if (name === './productionCreditActions') return actions
+    if (name === '@/lib/billing/productionCreditDecision') return load('lib/billing/productionCreditDecision.ts')
+    if (name === '@/lib/billing/underlayPeriodOverlap') return load('lib/billing/underlayPeriodOverlap.ts')
     if (name === '@/lib/ediel/sla/actorTestWatch') return load('lib/ediel/sla/actorTestWatch.ts')
     if (name === './TaskGuide') return load('app/admin/operations/tasks/TaskGuide.tsx')
+    if (name === '@/app/admin/ediel/outbox/RequeueForm') return { default: () => null }
     if (name === '@/lib/operations/taskGuide') return load('lib/operations/taskGuide.ts')
     if (name === './ActorTestCase') return load('app/admin/operations/tasks/ActorTestCase.tsx')
     if (name === './actorTestActions') return actions
@@ -192,6 +199,9 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/lib/billing/correctedInvoiceHolds') return { listCorrectedInvoiceHolds: async () => [], readCorrectedUnderlayExits: async () => new Map() }
     if (name === './CorrectedInvoiceHolds') return load('app/admin/billing/CorrectedInvoiceHolds.tsx')
     if (name === './RestrictedInvoiceHolds') return load('app/admin/billing/RestrictedInvoiceHolds.tsx')
+    if (name === './InvoiceFileHandoffControl') return load('app/admin/billing/InvoiceFileHandoffControl.tsx')
+    if (name === './invoice-files/handoffActions') return actions
+    if (name === '@/lib/billing/invoiceFileHandoff') return { listInvoiceFileHandoffs: async () => new Map(), invoiceFileHandoffMessage: (code: string) => code }
     if (name === '@/lib/gdpr/invoiceExportRestriction') return {
       INVOICE_RESTRICTED_REVIEW_LABEL: 'Spärrad – för granskning',
       listInvoiceExportRestrictionHolds: async () => records.restrictedHolds ?? [],

@@ -1,6 +1,6 @@
 import { settlementRecipientReview } from '@/lib/ediel/utilts/settlementRecipientReview'
 import { matchesSentE73Reply } from '@/lib/ediel/utilts/e73ReplyBinding'
-import {prepareSourceAckDraft} from '@/lib/ediel/ack/prepareSourceAckDraft'
+import {prepareSourceAckDraft, readRetainedE66FileAck} from '@/lib/ediel/ack/prepareSourceAckDraft'
 // Extracted from utiltsDataRequest.ts; keep public imports on the facade module.
 
 
@@ -10,7 +10,7 @@ import { e66PrecisionHolds } from '@/lib/ediel/utilts/quantityPrecision'
 import { runUtiltsRuntimeForMessage, utiltsRuntimeSegments, type UtiltsRuntimeFactProjection, type UtiltsRuntimeResult } from '@/lib/ediel/utiltsEngine'
 import { localEdifactDateTimeToUtc, parseEdifactTimezoneOffsetFromSegments } from '@/lib/ediel/utilts/timezone'
 import { stockholmDateForInstant, strictIsoDate } from '@/lib/time/stockholm'
-import { historicalRequestOwner } from '../utilts/e66SupplyPeriod'
+import { historicalRequestOwner, type E66SupplyRead } from '../utilts/e66SupplyPeriod'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { createEdielMessageEvent, linkEdielMessage } from '@/lib/ediel/db'
@@ -24,7 +24,7 @@ import type { GridOwnerDataRequestRow, MeteringValueRow, OutboundRequestRow } fr
 import type { EdielMessageRow } from '@/lib/ediel/types'
 
 
-import { findE66GridOwnerDataRequest, findMatchingGridOwnerDataRequest, matchMeteringPointForEdielMessage, matchMeteringPointIdByIdentifier, matchSiteAndCustomerForMeteringPoint, type E66RequestReferenceIssue } from '@/lib/ediel/matching'
+import { findE66GridOwnerDataRequest, findMatchingGridOwnerDataRequest, matchE66Points, matchMeteringPointForEdielMessage, matchMeteringPointIdByIdentifier, matchSiteAndCustomerForMeteringPoint, type E66RequestReferenceIssue } from '@/lib/ediel/matching'
 import { utiltsTgtSelections, utiltsTgtReplyCase, getUtiltsAckTransactionTargets, shouldUseTransactionScopedPositiveAperak, type EdielAckScope, type EdielAperakApplicationError } from '@/lib/ediel/ack'
 import { ingestBoundUtiltsMetering, createBoundUtiltsBilling } from '@/lib/ediel/utilts/consumptionSinks'
 import { finalizeUtiltsTransactionAck, resolveUtiltsTransactionId, type UtiltsTransactionPersistenceResult } from '@/lib/ediel/utilts/transactionPersistence'
@@ -602,7 +602,16 @@ export async function maybeCreateBillingUnderlay(params: {
   return createBoundUtiltsBilling({ ...params, existingBillingUnderlayId: stringOrNull(ensureJson(params.dataRequest.response_payload).billingUnderlayId) })
 }
 
-export async function createAckIfMissing(params: {
+async function e66ReplyMayQueue(source: EdielMessageRow): Promise<boolean> {
+  const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (
+    name: 'gridex_e66_reply_may_queue_v1', args: { p_company: string | null; p_source: string },
+  ) => PromiseLike<{ data: unknown; error: { message: string } | null }>
+  const { data, error } = await rpc('gridex_e66_reply_may_queue_v1', { p_company: source.company_id ?? null, p_source: source.id })
+  if (error) throw new Error(`e66_reply_age_unavailable:${error.message}`)
+  return data === true
+}
+
+type UtiltsAckRequest = {
   actorUserId: string
   sourceMessage: EdielMessageRow
   ackFamily: 'CONTRL' | 'APERAK' | 'UTILTS_ERR'
@@ -612,7 +621,11 @@ export async function createAckIfMissing(params: {
   ackScope?: EdielAckScope | null
   relatedTransactionReference?: string | null
   utiltsHeaderRejected?: boolean
-}) {
+  /** Answers already read for this file, family and actor. */
+  savedAnswers?: Parameters<typeof prepareSourceAckDraft>[0]['savedAnswers']
+}
+
+export async function createAckIfMissing(params: UtiltsAckRequest) {
   // A prior draft can enter the outbox before the database finalizer is called.
   const source = params.sourceMessage
   const code = source.message_code
@@ -622,10 +635,16 @@ export async function createAckIfMissing(params: {
     && settlementRecipientReview(source.raw_payload ?? '', code)) {
     throw new Error('utilts_settlement_recipient_review')
   }
-  const prepared=await prepareSourceAckDraft(params)
+  return persistUtiltsAck(params, await prepareSourceAckDraft(params))
+}
+
+async function persistUtiltsAck(params: UtiltsAckRequest, prepared: Awaited<ReturnType<typeof prepareSourceAckDraft>>) {
+  const source = params.sourceMessage
   // Fynd 025: only an own unqueued draft (queueRepair) re-enters the queue
   // branch; every other existing original is returned untouched.
   if(prepared.kind==='existing'&&prepared.queueRepair!==true)return prepared.message
+  // An E66 reply drafted before the transport step existed is never sent by a rerun.
+  if(prepared.kind==='existing'&&source.message_code==='E66'&&!await e66ReplyMayQueue(source))return prepared.message
 
   const ackMessage = prepared.kind==='existing' ? prepared.message : await createCanonicalAckMessage({
     actorUserId: params.actorUserId,
@@ -772,7 +791,25 @@ export function sourceRequestsApplicationAcknowledgement(sourceMessage: EdielMes
   return String(bgm?.elements[4] ?? '').trim().toUpperCase() === 'AB'
 }
 
+/** The national errors that the reply for one series carries. An error without a reference applies to every series. */
+export function utiltsSeriesReplyErrors(
+  ackPlan: Pick<ReturnType<typeof runUtiltsRuntimeForMessage>['ackPlan'], 'utiltsErrDetails' | 'aperakApplicationErrors'>,
+  transactionReference: string,
+) {
+  const own = (item: { referenceNumber?: string | null; lineItemReference?: string | null }) => {
+    const reference = physicalUtiltsReference(item.referenceNumber ?? item.lineItemReference)
+    return reference === null || reference === transactionReference
+  }
+  return {
+    codes: ackPlan.utiltsErrDetails.filter(own).map(detail => detail.code),
+    applicationErrors: ackPlan.aperakApplicationErrors.filter(own),
+  }
+}
+
 export async function createUtiltsRuntimeAcks(params: {
+  /** Durable E66 replies can stop between series. Their next read selects unfinalized rows. */
+  waitingReplyDeadline?: number
+  pointCheckpoint?: () => Promise<void>
   actorUserId: string
   sourceMessage: EdielMessageRow
   ackPlan: ReturnType<typeof runUtiltsRuntimeForMessage>['ackPlan']
@@ -780,6 +817,24 @@ export async function createUtiltsRuntimeAcks(params: {
   testCaseCode?: string | null
 }) {
   const createdIds: string[] = []
+  const expired = () => params.waitingReplyDeadline !== undefined && Date.now() >= params.waitingReplyDeadline
+  const fileReply = async (input: UtiltsAckRequest & {
+    ackFamily: 'CONTRL' | 'APERAK'; outcome: 'positive' | 'negative'
+  }) => {
+    if (params.waitingReplyDeadline === undefined || input.sourceMessage.message_code !== 'E66') return createAckIfMissing(input)
+    // This reading belongs only to this source, actor and file-level reply.
+    const savedAnswers = {}
+    const retained = await readRetainedE66FileAck({ ...input, expired, savedAnswers })
+    if (expired()) return null
+    if (retained) return persistUtiltsAck(input, retained)
+    return createAckIfMissing({ ...input, savedAnswers })
+  }
+  const mayStartSeries = async () => {
+    if (expired()) return false
+    // Saving a checkpoint can itself consume the remaining time.
+    if (params.pointCheckpoint) await params.pointCheckpoint()
+    return !expired()
+  }
   const transactionDispositions = params.transactionDispositions ?? []
   const hasSyntaxRejection = transactionDispositions.some((item) => item.disposition === 'syntax_rejected')
   const headerRejection = !hasSyntaxRejection ? params.ackPlan.utiltsHeaderRejection : undefined
@@ -790,28 +845,35 @@ export async function createUtiltsRuntimeAcks(params: {
     throw new Error('utilts_header_ack_plan_inconsistent')
   }
 
+  if (expired()) return createdIds
   if (params.ackPlan.shouldSendContrl && params.ackPlan.contrlOutcome) {
-    const contrl = await createAckIfMissing({
+    const contrl = await fileReply({
       actorUserId: params.actorUserId,
       sourceMessage: params.sourceMessage,
       ackFamily: 'CONTRL',
       outcome: params.ackPlan.contrlOutcome,
       messageText: params.ackPlan.reason,
     })
+    if (!contrl) return createdIds
     createdIds.push(contrl.id)
   }
 
+  if (expired()) return createdIds
   if (headerRejection) {
     const companyId = stringOrNull(params.sourceMessage.company_id)
     if (!companyId) throw new Error('UTILTS huvudkvittens saknar tenantkoppling')
-    const aperak = await createAckIfMissing({
+    const aperak = await fileReply({
       actorUserId: params.actorUserId, sourceMessage: params.sourceMessage,
       ackFamily: 'APERAK', outcome: 'negative', messageText: params.ackPlan.reason,
       applicationErrors: headerRejection.applicationErrors, ackScope: 'message',
       relatedTransactionReference: null, utiltsHeaderRejected: true,
     })
+    if (!aperak) return createdIds
     createdIds.push(aperak.id)
+    // A resumed turn reuses this message-level APERAK. Only unfinished
+    // series are linked to it, and each link has its own durable receipt.
     for (const [index, disposition] of transactionDispositions.entries()) {
+      if (!await mayStartSeries()) break
       await finalizeUtiltsTransactionAck({ companyId, environment: params.sourceMessage.environment,
         sourceMessageId: params.sourceMessage.id,
         transactionId: resolveUtiltsTransactionId(disposition.transactionId, index),
@@ -823,7 +885,21 @@ export async function createUtiltsRuntimeAcks(params: {
     const companyId = stringOrNull(params.sourceMessage.company_id)
     if (!companyId) throw new Error('UTILTS transaktionskvittens saknar tenantkoppling')
 
+    // The answers to the other series of the file are read once per call. A series that is
+    // answered here is read again, and the database refuses a second answer in any case.
+    const read = new Map<string, { savedAnswers: NonNullable<Parameters<typeof createAckIfMissing>[0]['savedAnswers']>; answered: Set<string> }>()
+    // A file that is answered a few series at a time does not read the answers to all its other series.
+    const references = params.pointCheckpoint
+      ? transactionDispositions.map((item, index) => resolveUtiltsTransactionId(item.transactionId, index)) : undefined
+    const savedAnswersFor = (family: 'APERAK' | 'UTILTS_ERR', reference: string) => {
+      let own = read.get(family)
+      if (!own || own.answered.has(reference)) read.set(family, own = { savedAnswers: { references }, answered: new Set() })
+      own.answered.add(reference)
+      return own.savedAnswers
+    }
+
     for (const [dispositionIndex, disposition] of transactionDispositions.entries()) {
+      if (!await mayStartSeries()) break
       // Unknown internal evidence is not a national rejection and must never
       // fall through to positive APERAK, even when the sender requested one.
       if (disposition.disposition === 'internal_review' || disposition.responseType === 'none') continue
@@ -835,12 +911,7 @@ export async function createUtiltsRuntimeAcks(params: {
       if (disposition.disposition === 'processability_rejected') {
         // Match disposition attribution: unreferenced functional issues apply to
         // every transaction, so keep those codes on each transaction-scoped ERR.
-        const codes = params.ackPlan.utiltsErrDetails
-          .filter((detail) => {
-            const reference = physicalUtiltsReference(detail.referenceNumber ?? detail.lineItemReference)
-            return reference === null || reference === transactionReference
-          })
-          .map((detail) => detail.code)
+        const { codes } = utiltsSeriesReplyErrors(params.ackPlan, transactionReference)
         const utiltsErr = await createAckIfMissing({
           actorUserId: params.actorUserId,
           sourceMessage: params.sourceMessage,
@@ -849,6 +920,7 @@ export async function createUtiltsRuntimeAcks(params: {
           messageText: (codes.length > 0 ? codes : ['E14']).join('|'),
           ackScope: 'transaction',
           relatedTransactionReference: transactionReference,
+          savedAnswers: savedAnswersFor('UTILTS_ERR', transactionReference),
         })
         createdIds.push(utiltsErr.id)
         await finalizeUtiltsTransactionAck({
@@ -863,10 +935,7 @@ export async function createUtiltsRuntimeAcks(params: {
       }
 
       if (disposition.disposition === 'guide_rejected') {
-        const applicationErrors = params.ackPlan.aperakApplicationErrors.filter((item) => {
-          const reference = physicalUtiltsReference(item.referenceNumber ?? item.lineItemReference)
-          return reference === null || reference === transactionReference
-        })
+        const { applicationErrors } = utiltsSeriesReplyErrors(params.ackPlan, transactionReference)
         const aperak = await createAckIfMissing({
           actorUserId: params.actorUserId,
           sourceMessage: params.sourceMessage,
@@ -876,6 +945,7 @@ export async function createUtiltsRuntimeAcks(params: {
           applicationErrors,
           ackScope: 'transaction',
           relatedTransactionReference: transactionReference,
+          savedAnswers: savedAnswersFor('APERAK', transactionReference),
         })
         createdIds.push(aperak.id)
         await finalizeUtiltsTransactionAck({
@@ -898,6 +968,7 @@ export async function createUtiltsRuntimeAcks(params: {
           messageText: 'OK',
           ackScope: 'transaction',
           relatedTransactionReference: transactionReference,
+          savedAnswers: savedAnswersFor('APERAK', transactionReference),
         })
         createdIds.push(aperak.id)
         await finalizeUtiltsTransactionAck({
@@ -974,11 +1045,16 @@ export async function createUtiltsRuntimeAcks(params: {
   return createdIds
 }
 
-export async function matchUtiltsTransactionsForTenant(params: {
+type TenantMatchInput = {
   onPointReadError?: (point: string) => void
+  mayReadPoints?: () => boolean
   message: EdielMessageRow
   facts: ReturnType<typeof runUtiltsRuntimeForMessage>['facts']
-}): Promise<UtiltsTransactionMatch[]> {
+}
+
+export function matchUtiltsTransactionsForTenant(params: TenantMatchInput & { mayReadPoints?: undefined }): Promise<UtiltsTransactionMatch[]>
+export function matchUtiltsTransactionsForTenant(params: TenantMatchInput): Promise<UtiltsTransactionMatch[] | null>
+export async function matchUtiltsTransactionsForTenant(params: TenantMatchInput): Promise<UtiltsTransactionMatch[] | null> {
   const companyId = stringOrNull(params.message.company_id)
   if (!companyId) return []
 
@@ -990,6 +1066,14 @@ export async function matchUtiltsTransactionsForTenant(params: {
         gridAreaId: params.facts.gridAreaId,
       }]
 
+  const registry = params.onPointReadError && params.facts.messageCode === 'E66' && transactions.length > 1
+    ? await matchE66Points({
+        companyId, identifiers: transactions.flatMap(tx => stringOrNull(tx.meterPointId) ?? []),
+        mayRead: params.mayReadPoints ?? (() => true), onPointReadError: params.onPointReadError,
+      })
+    : undefined
+  if (registry === null) return null
+
   const matches: UtiltsTransactionMatch[] = []
   for (const [transactionIndex, transaction] of transactions.entries()) {
     const transactionReference = resolveUtiltsTransactionId(
@@ -998,8 +1082,11 @@ export async function matchUtiltsTransactionsForTenant(params: {
     )
     const externalMeteringPointId = stringOrNull(transaction.meterPointId)
     const externalGridAreaId = stringOrNull(transaction.gridAreaId)
+    const registered = externalMeteringPointId ? registry?.get(externalMeteringPointId) : undefined
     let meteringPointId: string | null
-    if (!externalMeteringPointId) {
+    if (registry) {
+      meteringPointId = registered?.meteringPointId ?? null
+    } else if (!externalMeteringPointId) {
       meteringPointId = transactions.length === 1 ? stringOrNull(params.message.metering_point_id) : null
     } else {
       try {
@@ -1013,9 +1100,9 @@ export async function matchUtiltsTransactionsForTenant(params: {
         meteringPointId = null
       }
     }
-    const siteAndCustomer = meteringPointId
+    const siteAndCustomer = registered ?? (meteringPointId
       ? await matchSiteAndCustomerForMeteringPoint({ meteringPointId, companyId })
-      : null
+      : null)
 
     matches.push({
       transactionReference,
@@ -1062,6 +1149,19 @@ function readE66DeliveryPeriods(source: UtiltsMatchingFacts) {
     return start && end && start < end ? [{start, end}] : []
   })
   return periods.length===source.facts.transactions.length ? periods : null
+}
+
+function transactionFacts(source: UtiltsMatchingFacts, keep: (id: string) => boolean): UtiltsMatchingFacts {
+  return { ...source, facts: { ...source.facts,
+    transactions: source.facts.transactions.filter(row => row.transactionId && keep(row.transactionId)) } }
+}
+
+function transactionsWithin(source: UtiltsMatchingFacts, period: SentE73Period): string[] {
+  return source.facts.transactions.flatMap(({ transactionId }) => {
+    const delivered = transactionId ? readE66DeliveryPeriods(transactionFacts(source, id => id === transactionId)) : null
+    return transactionId && delivered?.some(row => Date.parse(row.end) > Date.parse(period.from) && Date.parse(row.start) < Date.parse(period.until))
+      ? [transactionId] : []
+  })
 }
 
 async function readE66RequestPeriodMatch(
@@ -1141,7 +1241,13 @@ export type InboundUtiltsCanonicalLinks = {
   siteAndCustomer: Awaited<ReturnType<typeof matchSiteAndCustomerForMeteringPoint>>
   matchedDataRequest: GridOwnerDataRequestRow | null
   requestReview: E66RequestCorrelationReview | null
+  /** The file refers to no request, but one is open for the point. The values are stored and a person is told. */
+  openRequestNotReferenced?: boolean
   sentRequestPeriod: SentE73Period | null
+  /** The IDEs of a file with several series that answer the matched request. */
+  requestedTransactions?: string[]
+  /** The file could not be tied to a request. It is read as an ordinary delivery, and the reason is recorded. */
+  requestDeviation?: E66RequestReferenceIssue
 }
 
 /** Read-only canonical business links for one received UTILTS source. Writes
@@ -1149,9 +1255,14 @@ export type InboundUtiltsCanonicalLinks = {
 export async function readInboundUtiltsCanonicalLinks(params: {
   actorUserId: string
   message: EdielMessageRow
+  supply?: E66SupplyRead
   transactionMatches?: readonly UtiltsTransactionMatch[]
   /** Pure fact projection (projectUtiltsRuntimeFacts) or a runtime result. */
   projection?: UtiltsRuntimeFactProjection | UtiltsRuntimeResult
+  /** The caller stores each series on its own, so one of several points may be the requested one. */
+  severalSeries?: boolean
+  /** The caller records the deviation itself, and no request is bound. */
+  receiveWithoutRequest?: boolean
 }): Promise<InboundUtiltsCanonicalLinks> {
   const {message} = params
   const provisionalRuntime = params.projection ? utiltsMatchingFacts(params.projection) : undefined
@@ -1163,26 +1274,37 @@ export async function readInboundUtiltsCanonicalLinks(params: {
   const physicalPoints = new Set(physicalMatches.map(match => match.meteringPointId))
   const exactPoint = physicalMatches.length && physicalPoints.size===1 ? physicalMatches[0].meteringPointId : null
   const transactionMeteringPointId = params.transactionMatches?.find(match => match.meteringPointId)?.meteringPointId ?? null
-  const meteringPointId = isE66 ? exactPoint : await matchMeteringPointForEdielMessage(message) ?? transactionMeteringPointId
+  let meteringPointId = isE66 ? exactPoint : await matchMeteringPointForEdielMessage(message) ?? transactionMeteringPointId
   let siteAndCustomer = await matchSiteAndCustomerForMeteringPoint({meteringPointId,companyId:message.company_id ?? null})
   const requestReferences = isE66 ? readOriginalE66RequestReferences(message) : []
   const reference = requestReferences.length===1 ? requestReferences[0] : null
+  const severalSeries = Boolean(params.severalSeries && isE66 && reference && physicalMatches.length>1)
   const e66 = isE66 && message.company_id ? await findE66GridOwnerDataRequest({
     companyId:message.company_id,environment:message.environment,actorUserId:params.actorUserId,
     reference,hasAmbiguousReferences:requestReferences.length>1,meteringPointId,
+    ...(severalSeries ? {meteringPointIds:[...physicalPoints].filter(point => point !== null)} : {}),
   }) : null
   const requestCandidate = e66 ? e66.request : await findMatchingGridOwnerDataRequest(
     meteringPointId && !message.metering_point_id ? {...message,metering_point_id:meteringPointId} : message,
   )
-  const periodMatch = requestCandidate && provisionalRuntime
-    ? await readE66RequestPeriodMatch(provisionalRuntime,requestCandidate,message,params.actorUserId)
+  if (severalSeries && requestCandidate && meteringPointId !== requestCandidate.metering_point_id) {
+    meteringPointId = requestCandidate.metering_point_id
+    siteAndCustomer = await matchSiteAndCustomerForMeteringPoint({meteringPointId,companyId:message.company_id ?? null})
+  }
+  // Series for another point cannot say anything about the requested period.
+  const pointTransactions = new Set(physicalMatches.flatMap(match =>
+    match.meteringPointId === requestCandidate?.metering_point_id && match.transactionReference ? [match.transactionReference] : []))
+  const requestFacts = provisionalRuntime && severalSeries && requestCandidate
+    ? transactionFacts(provisionalRuntime, id => pointTransactions.has(id)) : provisionalRuntime
+  const periodMatch = requestCandidate && requestFacts
+    ? await readE66RequestPeriodMatch(requestFacts,requestCandidate,message,params.actorUserId)
     : null
   let issue: E66RequestReferenceIssue | null = e66?.issue ?? null
   if (isE66 && requestCandidate) {
     if (!issue && !periodMatch?.disjoint && periodMatch?.sentPeriod && meteringPointId && message.company_id &&
         siteAndCustomer?.customerId !== requestCandidate.customer_id) {
       siteAndCustomer = await historicalRequestOwner(message.company_id, meteringPointId, siteAndCustomer?.gridOwnerId ?? null,
-        requestCandidate, periodMatch.sentPeriod) ?? siteAndCustomer
+        requestCandidate, periodMatch.sentPeriod, params.supply) ?? siteAndCustomer
     }
     if (siteAndCustomer?.customerId !== requestCandidate.customer_id ||
       (requestCandidate.site_id !== null && siteAndCustomer?.siteId !== requestCandidate.site_id)) issue='point_mismatch'
@@ -1192,7 +1314,7 @@ export async function readInboundUtiltsCanonicalLinks(params: {
   const matchedDataRequest = issue || periodMatch?.disjoint ? null : requestCandidate
   const sourcePeriods = issue && provisionalRuntime ? readE66DeliveryPeriods(provisionalRuntime) : null
   const sourcePeriod = sourcePeriods?.length===1 ? sourcePeriods[0] : null
-  const requestReview: E66RequestCorrelationReview | null = issue ? {
+  const requestReview: E66RequestCorrelationReview | null = issue && !params.receiveWithoutRequest ? {
     reason:issue,requestReference:reference,pointReference:physicalMatches[0]?.externalMeteringPointId ?? null,
     periodFrom:sourcePeriod?.start ?? null,periodUntil:sourcePeriod?.end ?? null,
   } : null
@@ -1202,7 +1324,11 @@ export async function readInboundUtiltsCanonicalLinks(params: {
     siteAndCustomer,
     matchedDataRequest,
     requestReview,
+    ...(e66 && 'openRequest' in e66 && e66.openRequest ? { openRequestNotReferenced: true } : {}),
     sentRequestPeriod: matchedDataRequest ? periodMatch?.sentPeriod ?? null : null,
+    ...(severalSeries && matchedDataRequest && periodMatch?.sentPeriod && requestFacts
+      ? {requestedTransactions: transactionsWithin(requestFacts, periodMatch.sentPeriod)} : {}),
+    ...(issue && params.receiveWithoutRequest ? {requestDeviation: issue} : {}),
   }
 }
 
@@ -1229,13 +1355,18 @@ export async function persistUtiltsSourceLink(params: {
 export async function linkInboundUtiltsMessageCanonically(params: {
   actorUserId: string
   message: EdielMessageRow
+  supply?: E66SupplyRead
   transactionMatches?: readonly UtiltsTransactionMatch[]
   projection?: UtiltsRuntimeFactProjection | UtiltsRuntimeResult
   persistSourceLink?: boolean
+  severalSeries?: boolean
+  receiveWithoutRequest?: boolean
 }): Promise<InboundUtiltsCanonicalLinks> {
   const links = await readInboundUtiltsCanonicalLinks({
     actorUserId: params.actorUserId, message: params.message, transactionMatches: params.transactionMatches,
-    projection: params.projection,
+    supply: params.supply,
+    projection: params.projection, ...(params.severalSeries ? { severalSeries: true } : {}),
+    ...(params.receiveWithoutRequest ? { receiveWithoutRequest: true } : {}),
   })
   if (params.persistSourceLink !== false && !manualS07(params.message, params.projection?.facts.messageCode)) await persistUtiltsSourceLink({actorUserId: params.actorUserId, message: params.message, links})
   return links

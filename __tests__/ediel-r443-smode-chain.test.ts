@@ -75,6 +75,7 @@ const { recordSModeActivationAction, revokeSModeActivationAction } = await impor
 
 const BEFORE = '2027-03-31T21:59:59Z'
 const MIDNIGHT = '2027-03-31T22:00:00Z'
+const SEND_OPEN = '2027-03-31T23:00:00Z' // 1 april 00:00 i UTC+1: då får Z13S och Z18S lämnas
 const AFTER = '2027-04-02T08:00:00Z'
 const PAST_END = '2027-05-02T08:00:00Z'
 let db: PGlite
@@ -177,7 +178,7 @@ describe('hela kedjan ärende → utkorg → svar → Z18S → bevakning', { tim
     const requestId = String(((prepared as { data: Row }).data.request as Row).id)
     // 2. Köpost → befintlig utkorg via den riktiga spärren (ingen injicerad spärr).
     const message = await preparedMessage(db, companyA, {}, { requestId })
-    const handed = await sMode.handOffSModeRequestToOutbox(outboxDeps(MIDNIGHT), { ...command, requestId, preparedMessageId: message })
+    const handed = await sMode.handOffSModeRequestToOutbox(outboxDeps(SEND_OPEN), { ...command, requestId, preparedMessageId: message })
     expect(handed).toMatchObject({ result: 'sent', request: { status: 'sent', outbox_message_id: message } })
     expect(await sMode.handOffSModeRequestToOutbox(outboxDeps(AFTER), { ...command, requestId, preparedMessageId: message })).toMatchObject({ result: 'existing' })
     const [z13Outbox] = await rows(db, 'ediel_outbox')

@@ -52,7 +52,7 @@ it('täcker alla scheman i två sex timmars avbrott och fångar de längsta luck
     ['/api/cron/analytics/monthly','2027-03-01T04:50:00.000Z'],
     ['/api/cron/forecast/run','2027-02-08T04:05:00.000Z'],
   ])
-  expect(gaps.find(r=>r.path==='/api/ediel/outbox/process')?.lost).toHaveLength(72)
+  expect(gaps.find(r=>r.path==='/api/ediel/outbox/process')?.lost).toHaveLength(180)
   expect(gaps.find(r=>r.path==='/api/cron/billing/monthly')?.lost).toHaveLength(1)
   expect(gaps.find(r=>r.path==='/api/cron/ediel/ack-deadlines')?.lost).toHaveLength(360)
 })

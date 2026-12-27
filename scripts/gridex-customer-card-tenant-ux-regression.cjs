@@ -191,7 +191,8 @@ const archiveMigration = read('supabase/migrations/20261002200000_atomic_custome
 // The whole archive graph is one transaction; no best-effort cascade may remain.
 assert(archiveFunction.includes('.rpc("gridex_archive_customer_v1"'), 'archive action delegates the whole graph to gridex_archive_customer_v1')
 assert(archiveFunction.indexOf('assertUserCanOperateCompany') < archiveFunction.indexOf('gridex_archive_customer_v1'), 'archive action checks tenant access before the RPC')
-assert(archiveFunction.includes('if (error) throw error'), 'archive RPC failure fails the action')
+// Ett bekräftat leverantörsbyte får ett eget besked först. Alla andra fel går vidare.
+assert(/if \(error\) \{\s*throwIfConfirmedSwitch\(error, customerId\);\s*throw error;\s*\}/.test(archiveFunction), 'archive RPC failure fails the action')
 for (const token of ['runBestEffortCustomerArchiveStep', 'getBestEffortArchiveIds', '.from("customer_sites")', '.from("metering_points")', '.from("supplier_switch_requests")']) {
   assert(!archiveFunction.includes(token), `archive action no longer writes ${token} outside the transaction`)
 }

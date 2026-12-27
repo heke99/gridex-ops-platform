@@ -29,6 +29,9 @@ beforeAll(async()=>{
       invoice_export_target_system,billing_provider_environment) values($1,$2,'active',true,true,true,'file_export','test')`,[c.id,c.key])
     await db.query('insert into auth.users(id,email) values($1,$2)',[c.actor,c.actor+'@example.invalid'])
     await db.query("insert into user_profiles(id,email,user_status) values($1,$2,'active')",[c.actor,c.actor+'@example.invalid'])
+    await db.query("insert into company_memberships(company_id,user_id,status,is_active) values($1,$2,'active',true)",[c.id,c.actor])
+    // Körningen för alla bolag görs av samma handläggare, som därför är aktiv medlem i vart och ett.
+    if(c!==gridex)await db.query("insert into company_memberships(company_id,user_id,status,is_active) values($1,$2,'active',true)",[c.id,gridex.actor])
   }
   await db.exec('set session_replication_role=origin; set role service_role')
 },180_000)
@@ -43,8 +46,9 @@ it('keeps A’s lease intact and still prepares B after A is busy',async()=>{
   const result=await runMonthlyBillingAutomation({billingMonth,actorUserId})
   expect(result).toMatchObject({billingMonth,processed:3,completed:2,completedWithBlockers:0,failed:0,busy:1,results:[
     {companyId:gridex.id,status:'completed',prepared:1},
-    {companyId:clientA.id,status:'busy',automationRunId:null,error:expect.stringMatching(/pågår/)},
+    // A har en start sedan tidigare. Bolag som aldrig körts går före.
     {companyId:clientB.id,status:'completed',prepared:1},
+    {companyId:clientA.id,status:'busy',automationRunId:null,error:expect.stringMatching(/pågår/)},
   ]})
   expect(JSON.stringify(result)).not.toContain(token)
   expect((await db.query(`select company_id,status,export_requested,export_confirmed from billing_automation_runs
@@ -68,13 +72,14 @@ it('isolates a rejected start and records a preparation failure without stopping
   io.prepare.mockRejectedValueOnce(new Error('Förberedelsen avbröts.'))
   const result=await runMonthlyBillingAutomation({billingMonth,actorUserId:gridex.actor})
   expect(result).toMatchObject({billingMonth,processed:3,completed:1,busy:0,failed:2,results:[
-    {companyId:gridex.id,status:'failed',automationRunId:null,error:expect.any(String)},
-    {companyId:clientA.id,status:'failed',error:'Förberedelsen avbröts.'},
+    // A har väntat längst sedan sin senaste start och går först.
+    {companyId:clientA.id,status:'failed',automationRunId:null,error:expect.any(String)},
+    {companyId:gridex.id,status:'failed',error:'Förberedelsen avbröts.'},
     {companyId:clientB.id,status:'completed',prepared:1},
   ]})
   expect(JSON.stringify(result)).not.toContain('test internal details')
   expect((await db.query('select company_id,status,failure_reason from billing_automation_runs where period_month=$1 order by company_id',[billingMonth])).rows)
-    .toEqual([{company_id:clientA.id,status:'failed',failure_reason:'Förberedelsen avbröts.'},
+    .toEqual([{company_id:gridex.id,status:'failed',failure_reason:'Förberedelsen avbröts.'},
       {company_id:clientB.id,status:'completed',failure_reason:null}])
 })
 

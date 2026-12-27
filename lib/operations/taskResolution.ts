@@ -1,3 +1,4 @@
+import { powerOfAttorneyIsWithinValidity } from '@/lib/customers/poaReadiness'
 import type {
   CustomerOperationTaskRow,
   PowerOfAttorneyRow,
@@ -14,18 +15,8 @@ function isSignedPowerOfAttorney(
   if (poa.scope !== 'supplier_switch') return false
   if (poa.status !== 'signed') return false
 
-  const validFrom = poa.valid_from ? new Date(poa.valid_from) : null
-  const validTo = poa.valid_to ? new Date(poa.valid_to) : null
-
-  if (validFrom && !Number.isNaN(validFrom.getTime()) && validFrom > now) {
-    return false
-  }
-
-  if (validTo && !Number.isNaN(validTo.getTime()) && validTo < now) {
-    return false
-  }
-
-  return true
+  // Kundens datum är svenska kalenderdagar, och den sista dagen räknas med.
+  return powerOfAttorneyIsWithinValidity(poa, now)
 }
 
 function getSiteForTask(

@@ -116,6 +116,9 @@ describe('documentation releases preserve the business wire revision', () => {
             expect(withoutDescriptions(actual.properties![field])).toEqual({ type: ['number', 'null'] })
             delete actual.properties![field]
           }
+          // 2026-12-25.1: only on invoices with a deduction for the customer's own production.
+          expect(withoutDescriptions(actual.properties!.amount_to_pay)).toEqual({ type: 'number', minimum: 0 })
+          delete actual.properties!.amount_to_pay
         }
         // API-178 variant: the mounted route always rejected null elements with 422; 2026-12-01.2 documents it.
         if (name === 'customer-portal-v1' && schema === 'CustomerNotificationReadRequest') {

@@ -88,6 +88,7 @@ function form(values: Record<string, string | File>): FormData {
 type Attempt = (side: Side) => Promise<unknown>
 const load = <T,>(path: () => Promise<T>, run: (actions: T, side: Side) => unknown): Attempt => async side => run(await path(), side)
 const signature = () => import('@/app/admin/customers/[id]/contracts/[contractId]/signature/actions')
+const production = () => import('@/app/admin/billing/production/actions'), balance = () => import('@/app/admin/customers/[id]/production-balance-actions'), idle = { status: 'idle' as const, message: '' }
 const customer = (side: Side) => ({ customer_id: id(side, 'c2'), company_id: company(side), expected_company_id: company(side) })
 const contract = (side: Side) => ({ ...customer(side), contract_id: id(side, 'c3'), customer_contract_id: id(side, 'c3') })
 
@@ -121,6 +122,17 @@ const MEMBER: Record<string, Attempt> = {
   registerCurrentSupplierResponseAction: load(() => import('@/app/admin/customers/[id]/actions'), (actions, side) => actions.registerCurrentSupplierResponseAction(form({ ...customer(side), customer_site_id: id(side, 'c9'), site_id: id(side, 'c9') }))),
   uploadCustomerAuthorizationDocumentAction: load(() => import('@/app/admin/customers/[id]/document-actions'), (actions, side) => actions.uploadCustomerAuthorizationDocumentAction(null as never, form({ ...customer(side), site_id: id(side, 'c9'), file: file() }))),
   registerProductionReceiptAction: load(() => import('@/app/admin/operations/tasks/productionReceiptAction'), (actions, side) => actions.registerProductionReceiptAction(null, form({ task_id: id(side, 'ca') }))),
+  saveSettlementSettingsAction: load(production, (actions, side) => actions.saveSettlementSettingsAction(idle, form({ expected_company_id: company(side), mode: 'deduct', surplus: 'next_invoice', valid_from: '2027-01-01' }))),
+  saveCompanyTermsAction: load(production, (actions, side) => actions.saveCompanyTermsAction(idle, form({ expected_company_id: company(side), kind: 'receipt_terms' }))),
+  saveCompanyCompensationAction: load(production, (actions, side) => actions.saveCompanyCompensationAction(idle, form({ expected_company_id: company(side) }))),
+  saveCompanySelfBillingAction: load(production, (actions, side) => actions.saveCompanySelfBillingAction(idle, form({ expected_company_id: company(side), termsText: 'Prov', approvalMethod: 'explicit', approvalInstructions: 'Prov' }))),
+  proposePayoutsAction: load(production, (actions, side) => actions.proposePayoutsAction(idle, form({ expected_company_id: company(side) }))),
+  sendSpecificationAction: load(production, (actions, side) => actions.sendSpecificationAction(idle, form({ expected_company_id: company(side), item_id: id(side, 'd4'), method: 'email' }))),
+  bookProductionBalanceAction: load(balance, (actions, side) => actions.bookProductionBalanceAction(null as never, form({ ...customer(side), request_id: id(side, 'd1'), kind: 'correction', direction: 'add', amount: '1', reason: 'Prov' }))),
+  proposeProductionPayoutAction: load(balance, (actions, side) => actions.proposeProductionPayoutAction(null as never, form({ ...customer(side), request_id: id(side, 'd1'), reason: 'final' }))),
+  approveProductionPayoutAction: load(balance, (actions, side) => actions.approveProductionPayoutAction(null as never, form({ ...customer(side), payout_id: id(side, 'd2'), account_last_digits: '1234', account_checked: 'yes' }))),
+  completeProductionPayoutAction: load(balance, (actions, side) => actions.completeProductionPayoutAction(null as never, form({ ...customer(side), payout_id: id(side, 'd2'), outcome: 'confirmed', reference: 'Prov' }))),
+  approveProductionWithoutInvoiceAction: load(balance, (actions, side) => actions.approveProductionWithoutInvoiceAction(null as never, form({ ...customer(side), billing_month: '2026-12', sha256: 'a'.repeat(64) }))),
 }
 const verifyGridOwner = load(() => import('@/app/admin/customers/[id]/actions'), (actions, side) => actions.verifyCustomerSiteGridOwnerManually(
   form({ ...customer(side), customer_site_id: id(side, 'c9'), grid_owner_id: id(side, 'ce'), grid_area_code: 'TST' })))

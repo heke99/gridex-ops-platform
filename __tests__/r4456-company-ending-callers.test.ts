@@ -7,7 +7,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 
-const ENDING_FUNCTIONS = ['gridex_archive_customer_v1', 'gridex_close_customer_lifecycle_v1', 'gridex_register_customer_lifecycle_decision_v1', 'gridex_record_customer_contract_event_v1', 'gridex_end_customer_on_request_v1']
+const ENDING_FUNCTIONS = ['gridex_archive_customer_v1', 'gridex_end_customer_keep_switch_v1', 'gridex_close_customer_lifecycle_v1', 'gridex_register_customer_lifecycle_decision_v1', 'gridex_record_customer_contract_event_v1', 'gridex_end_customer_on_request_v1']
 // Händelser som inte avslutar ett avtal. En händelse som inte står här räknas.
 const HARMLESS = ['signature_requested', 'signature_failed', 'signature_retry_requested', 'signed', 'activated', 'updated', 'created', 'termination_notice_received']
 
@@ -38,6 +38,8 @@ it('alla anrop som kan avsluta ett avtal är kända och frågar först', () => {
     'components/admin/customers/contracts/actions.ts': ['addCustomerContractEvent SUPPLIER_TERMINATION_WITHDRAWAL_EVENT', 'addCustomerContractEvent cancelled', 'addCustomerContractEvent terminalEvent', 'addCustomerContractEvent terminated', 'addCustomerContractEvent variabel'],
     // Själva skrivningen. Den används bara genom anropen ovan.
     'lib/customer-contracts/db.ts': ['gridex_record_customer_contract_event_v1'],
+    // Samma avslut när bytet står kvar. Anropas bara från de två kundkortsvägarna ovan, efter requireCompanyMayEndCustomer.
+    'lib/customer-contracts/confirmedSwitchEnding.ts': ['gridex_end_customer_keep_switch_v1'],
     // Tar bara emot kunden och ett byte som orsak.
     'lib/customer-contracts/waitingNewBusiness.ts': ['gridex_end_customer_on_request_v1'],
   })

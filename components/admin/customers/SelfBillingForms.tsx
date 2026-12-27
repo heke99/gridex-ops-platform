@@ -14,7 +14,7 @@ function Submit({state,pending,title}:{state:CustomerActionState;pending:boolean
   return <>{state.message && <p role={state.status === 'error'?'alert':'status'}>{state.message}</p>}
     <button className="rounded-xl bg-slate-900 px-4 py-2 font-semibold text-white disabled:opacity-50" disabled={pending}>{pending?'Sparar…':title}</button></>
 }
-export function AgreementForm({configuration:{settings,series},...scope}: Scope & {configuration:Configuration}) {
+export function AgreementForm({configuration:{settings,series},privateCustomer=false,...scope}: Scope & {configuration:Configuration;privateCustomer?:boolean}) {
   const [state,action,pending] = useActionState(recordSelfBillingAgreementAction,idle)
   const [choice,setChoice] = useState('')
   return <form className={box} action={action}>
@@ -22,14 +22,14 @@ export function AgreementForm({configuration:{settings,series},...scope}: Scope 
     <label>Kundens val<select name="choice" value={choice} onChange={e=>setChoice(e.target.value)} required>
       <option value="" disabled>Välj</option>
       {settings && <option value="accepted">Godkänner självfakturering</option>}
-      <option value="own_invoice">Vill skicka egen faktura</option><option value="revoked">Återkallar medgivandet</option>
+      {!privateCustomer && <option value="own_invoice">Vill skicka egen faktura</option>}<option value="revoked">Återkallar medgivandet</option>
     </select></label>
     <label>Datum för kundens beslut<input name="agreedOn" type="date" required/></label>
     <label>Referens till skriftligt bevis<input name="evidenceReference" required/></label>
     {settings && choice==='accepted' && <>
       <input type="hidden" name="settingsId" value={settings.id}/>
       <p className="whitespace-pre-line">{settings.termsText}</p><p>{settings.approvalInstructions}</p>
-      {settings.approvalMethod==='silent' && <p>{settings.objectionDays} dagar från fakturadagen. {settings.objectionInstructions}</p>}
+      {settings.approvalMethod==='silent' && <p>{settings.objectionDays} dagar från den dag fakturan skickas. {settings.objectionInstructions}</p>}
       <label>Har kunden godkänt elektronisk faktura?<select name="electronicConsent" required defaultValue="">
         <option value="" disabled>Välj</option><option value="yes">Ja</option><option value="no">Nej</option>
       </select></label>

@@ -78,13 +78,13 @@ function loadModule(relative, mocks = {}) {
 function applyFilters(rows, filters) {
   return rows.filter((row) =>
     filters.every(([column, value]) => {
-      if (value === null) return row[column] === null || row[column] === undefined
-      return row[column] === value
+      const actual = column.startsWith('metadata->>') ? row.metadata?.[column.slice('metadata->>'.length)] : row[column]
+      return value === null ? actual == null : actual === value
     }),
   )
 }
 
-function makeSupabaseMock(fixtures, recorder) {
+function makeSupabaseMock(fixtures, recorder, beforeUpdate) {
   function thenable(result) {
     return {
       eq() {
@@ -99,16 +99,19 @@ function makeSupabaseMock(fixtures, recorder) {
     from(table) {
       const state = { table, filters: [] }
       const builder = {
-        select() {
+        select(columns) {
+          state.columns = columns
           return builder
         },
         insert(payload) {
           recorder.push({ op: 'insert', table, payload })
           if (table === 'communication_log_events') {
+            const id = 'event-' + payload.provider_event_id
+            fixtures[table].push({ ...payload, id, processed_at: null })
             return {
               select(columns) {
                 if (columns !== 'id') throw new Error('Expected the stored event ID')
-                return { maybeSingle: async () => ({ data: { id: 'event-' + payload.provider_event_id }, error: null }) }
+                return { maybeSingle: async () => ({ data: { id }, error: null }) }
               },
             }
           }
@@ -117,9 +120,21 @@ function makeSupabaseMock(fixtures, recorder) {
         update(payload) {
           const updateState = { filters: [] }
           recorder.push({ op: 'update', table, payload, state: updateState })
+          const apply = () => {
+            beforeUpdate?.(table)
+            const rows = applyFilters(fixtures[table] || [], updateState.filters)
+              .filter(row => !updateState.allowed || row.delivery_status == null || updateState.allowed.includes(row.delivery_status))
+            for (const row of rows) Object.assign(row, payload)
+            return rows
+          }
           const updateBuilder = {
             eq(column, value) {
               updateState.filters.push([column, value])
+              return updateBuilder
+            },
+            is(column, value) {
+              if (value !== null) throw new Error('Expected IS NULL')
+              updateState.filters.push([column, null])
               return updateBuilder
             },
             or(condition) {
@@ -128,19 +143,14 @@ function makeSupabaseMock(fixtures, recorder) {
               updateState.allowed = predecessor[1].split(',')
               return updateBuilder
             },
-            in(column, values) {
-              if (column !== 'status') throw new Error('Expected request status guard')
-              updateState.statuses = values
-              return updateBuilder
-            },
             async select(columns) {
-              if (columns !== 'id') throw new Error('Expected changed IDs')
-              const rows = applyFilters(fixtures[table] || [], updateState.filters)
-                .filter(row => !updateState.allowed || row.delivery_status == null || updateState.allowed.includes(row.delivery_status))
-                .filter(row => !updateState.statuses || updateState.statuses.includes(row.status))
-              return { data: rows.map(row => ({ id: row.id })), error: null }
+              const expected = table === 'manual_email_outbox' ? 'id,sent_at' : 'id'
+              if (columns !== expected) throw new Error(`Expected ${expected} on ${table}`)
+              const data = apply().map(row => Object.fromEntries(columns.split(',').map(key => [key, row[key]])))
+              return { data, error: null }
             },
             then(resolve) {
+              apply()
               return Promise.resolve({ data: null, error: null }).then(resolve)
             },
           }
@@ -168,7 +178,12 @@ function makeSupabaseMock(fixtures, recorder) {
         },
         maybeSingle() {
           const rows = applyFilters(fixtures[table] || [], state.filters)
-          return Promise.resolve({ data: rows[0] ?? null, error: null })
+          if (rows.length > 1) throw new Error('Expected at most one matching row')
+          const row = rows[0]
+          const selected = row && state.columns !== '*'
+            ? Object.fromEntries(state.columns.split(',').map(key => [key, row[key]]))
+            : row
+          return Promise.resolve({ data: structuredClone(selected ?? null), error: null })
         },
         then(resolve) {
           const rows = applyFilters(fixtures[table] || [], state.filters)
@@ -277,15 +292,20 @@ async function main() {
   // 5) Resend webhook verification + event handling (Task D/I)
   // -------------------------------------------------------------------------
   const recorder = []
+  const sentAt = '2026-04-04T10:00:00.000Z'
+  const updatedAt = '2026-04-04T10:00:01.000Z'
+  const link = { manual_email_outbox_id: 'outbox-1', manual_email_provider_message_id: 're_abc', manual_email_sent_at: sentAt }
   const fixtures = {
     communication_logs: [],
     communication_log_events: [],
-    manual_email_outbox: [{ id: 'outbox-1', company_id: 'c1', request_id: 'req-1', status: 'sent', provider_message_id: 're_abc' }],
-    grid_owner_information_requests: [{ id: 'req-1', company_id: 'c1', customer_id: 'cust-1', customer_site_id: 'site-1', status: 'waiting_manual_response', metadata: {} }],
+    manual_email_outbox: [{ id: 'outbox-1', company_id: 'c1', request_id: 'req-1', status: 'sent', sent_at: sentAt, delivery_status: 'sent', provider_message_id: 're_abc' }],
+    grid_owner_information_requests: [{ id: 'req-1', company_id: 'c1', customer_id: 'cust-1', customer_site_id: 'site-1', status: 'waiting_manual_response', updated_at: updatedAt, metadata: { ...link } }],
     customer_sites: [{ id: 'site-1', company_id: 'c1' }],
   }
+  const original = structuredClone(fixtures)
+  let race
   const webhook = loadModule('lib/email/resendWebhookEvents.ts', {
-    '@/lib/supabase/service': { supabaseService: makeSupabaseMock(fixtures, recorder) },
+    '@/lib/supabase/service': { supabaseService: makeSupabaseMock(fixtures, recorder, table => race?.(table)) },
     '@/lib/events/domainEvents': { emitDomainEvent: async () => undefined },
     './communicationLogs': {
       markCommunicationBounced: async () => undefined,
@@ -343,12 +363,24 @@ async function main() {
   // process bounced -> updates manual_email_outbox by provider_message_id and flags request
   const bouncedResult = await webhook.processResendWebhookEvent(verifiedEvent, headers)
   ok(bouncedResult.ok === true && bouncedResult.matchedManualOutboxId === 'outbox-1', 'webhook matches manual_email_outbox by provider_message_id')
+  const guarded = (write, filters) => write && Object.entries(filters).every(([key, expected]) =>
+    write.state.filters.some(([column, value]) => column === key && value === expected))
   const outboxUpdate = recorder.find((r) => r.op === 'update' && r.table === 'manual_email_outbox')
+  ok(guarded(outboxUpdate, { company_id: 'c1', id: 'outbox-1', request_id: 'req-1', provider_message_id: 're_abc', status: 'sent' }),
+    'delivery status belongs to the same company, request and confirmed dispatch')
   ok(outboxUpdate && outboxUpdate.state.allowed?.join(',') === 'sent,delivery_delayed,delivered,bounced' && outboxUpdate.payload.delivery_status === 'bounced' && outboxUpdate.payload.last_error_code === 'delivery_failed', 'webhook sets manual_email_outbox delivery_status=bounced + last_error_code')
   const requestUpdate = recorder.find((r) => r.op === 'update' && r.table === 'grid_owner_information_requests')
-  ok(requestUpdate && requestUpdate.state.statuses?.includes('waiting_manual_response') && requestUpdate.payload.status === 'needs_review' && requestUpdate.payload.last_error_code === 'delivery_failed', 'webhook flags linked request needs_review + delivery_failed')
+  ok(guarded(requestUpdate, {
+    company_id: 'c1', id: 'req-1', status: 'waiting_manual_response', updated_at: updatedAt,
+    'metadata->>manual_email_outbox_id': 'outbox-1', 'metadata->>manual_email_provider_message_id': 're_abc',
+    'metadata->>manual_email_sent_at': sentAt, 'metadata->>last_follow_up_outbox_id': null,
+    'metadata->>last_follow_up_provider_message_id': null, 'metadata->>last_follow_up_sent_at': null,
+  }) && requestUpdate.payload.status === 'needs_review' && requestUpdate.payload.last_error_code === 'delivery_failed',
+  'webhook flags only the linked waiting request for the exact dispatch and version')
   const siteUpdate = recorder.find((r) => r.op === 'update' && r.table === 'customer_sites')
-  ok(siteUpdate && /kontaktväg/i.test(String(siteUpdate.payload.next_action)), 'webhook sets site next action to check contact path')
+  ok(guarded(siteUpdate, { company_id: 'c1', id: 'site-1' }) && /kontaktväg/i.test(String(siteUpdate.payload.next_action)), 'webhook sets site next action to check contact path')
+  ok(fixtures.manual_email_outbox[0].delivery_status === 'bounced' && fixtures.grid_owner_information_requests[0].status === 'needs_review' &&
+    fixtures.customer_sites[0].facility_data_status === 'needs_review', 'bounce changes the outbox, waiting request and site')
 
   ok(recorder.some(row => row.op === 'insert' && row.table === 'communication_log_events' &&
     row.payload.company_id === 'c1' && row.payload.provider_event_id === evtId),
@@ -356,6 +388,61 @@ async function main() {
   ok(recorder.some(row => row.op === 'update' && row.table === 'communication_log_events' &&
     row.state.filters.some(([column, value]) => column === 'id' && value === 'event-' + evtId)),
   'the webhook updates the event returned by the insert')
+  const processed = recorder.length
+  const replay = await webhook.processResendWebhookEvent(verifiedEvent, headers)
+  ok(replay.duplicate && recorder.length === processed, 'a completed bounce cannot trigger another write')
+
+  Object.assign(fixtures, structuredClone(original))
+  const retry = fixtures.manual_email_outbox[0]
+  retry.status = 'sending'
+  const pending = await webhook.processResendWebhookEvent(verifiedEvent, headers)
+  ok(pending.pendingCorrelation && !fixtures.communication_log_events[0].processed_at &&
+    fixtures.grid_owner_information_requests[0].status === 'waiting_manual_response',
+  'an unconfirmed retry holding the same receipt leaves the event pending')
+  retry.status = 'sent'
+  const confirmed = await webhook.processResendWebhookEvent(verifiedEvent, headers)
+  ok(!confirmed.duplicate && retry.delivery_status === 'bounced' &&
+    fixtures.grid_owner_information_requests[0].status === 'needs_review' &&
+    fixtures.communication_log_events.length === 1 && fixtures.communication_log_events[0].processed_at,
+  'the confirmed retry applies the pending event exactly once')
+
+  // Change a single field between the lookup and the corresponding write.
+  // Each test starts from a fresh, valid dispatch.
+  const concurrentBounce = async (target, change) => {
+    Object.assign(fixtures, structuredClone(original))
+    recorder.length = 0
+    race = (table) => {
+      if (table !== target) return
+      race = undefined
+      change(fixtures[table][0])
+    }
+    await webhook.processResendWebhookEvent(verifiedEvent, headers)
+    if (race) throw new Error(`No update attempted on ${target}`)
+  }
+  for (const [field, value] of Object.entries({
+    company_id: 'c2', request_id: 'req-2', provider_message_id: 're_new', status: 'sending',
+  })) {
+    await concurrentBounce('manual_email_outbox', row => { row[field] = value })
+    ok(fixtures.manual_email_outbox[0].delivery_status === 'sent' &&
+      fixtures.grid_owner_information_requests[0].status === 'waiting_manual_response' &&
+      !fixtures.customer_sites[0].next_action, `stale bounce leaves a changed ${field} alone`)
+  }
+  await concurrentBounce('grid_owner_information_requests', row => {
+    row.metadata.last_follow_up_outbox_id = 'outbox-2'
+    row.metadata.last_follow_up_provider_message_id = 're_new'
+    row.metadata.last_follow_up_sent_at = '2026-04-04T10:00:02.000Z'
+  })
+  ok(fixtures.manual_email_outbox[0].delivery_status === 'bounced' &&
+    fixtures.grid_owner_information_requests[0].status === 'waiting_manual_response' &&
+    !fixtures.customer_sites[0].next_action, 'a later reminder owns the request while the original receipt keeps its bounce')
+  await concurrentBounce('grid_owner_information_requests', row => {
+    row.updated_at = '2026-04-04T10:00:03.000Z'
+    row.metadata.note = 'saved during scheduling'
+  })
+  const current = fixtures.grid_owner_information_requests[0]
+  ok(current.status === 'needs_review' && current.last_error_code === 'delivery_failed' &&
+    current.metadata.note === 'saved during scheduling' && fixtures.customer_sites[0].facility_data_status === 'needs_review' &&
+    fixtures.communication_log_events[0].processed_at, 'a concurrent edit on the same dispatch preserves the note and the bounce')
 
   // unknown event type does not crash and is acknowledged
   const unknownEvent = { type: 'domain.created', created_at: new Date().toISOString(), data: {} }

@@ -48,6 +48,7 @@ vi.mock('@/__tests__/helpers/newPrincipalPlatform', async (original) => {
       return actual.customerFiles
     },
     advancePrincipalClock: (await import('./helpers/newPrincipalNativeDatabase')).nativeClock,
+    platform: (db: Parameters<typeof actual.platform>[0]) => actual.platform(db, true),
     useNativeTransportProof: true,
     acceptIncoming: (source: Buffer) => inbox.sources.push({ uid: ++inbox.serial, source }),
   }

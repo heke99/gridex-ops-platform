@@ -13,6 +13,7 @@ import { MASTERDATA_PERMISSIONS } from "@/lib/admin/masterdataPermissions"
 
 import { supabaseService } from "@/lib/supabase/service"
 import { companyEndingRefusal } from "@/lib/customer-contracts/waitingNewBusiness"
+import { hasConfirmedSwitchAhead } from "@/lib/customer-contracts/confirmedSwitchEnding"
 import { syncCustomerOperationsForCustomer } from "@/lib/operations/db"
 
 
@@ -175,63 +176,6 @@ export async function insertLifecycleFollowUpTask(params: {
     });
   } catch (error) {
     if (!isDatabaseShapeError(error)) throw error;
-  }
-}
-
-export async function cancelOpenSwitchRequestsForLifecycleDecision(params: {
-  actorUserId: string;
-  companyId: string | null;
-  customerId: string;
-  scopeType: string;
-  scopeId: string | null;
-  reason: string;
-}) {
-  const openStatuses = [
-    "draft",
-    "queued",
-    "submitted",
-    "accepted",
-    "cancellation_requested",
-    "cancellation_sent",
-    "manual_followup_required",
-  ];
-  try {
-    let selectQuery = supabaseService
-      .from("supplier_switch_requests")
-      .select("id")
-      .eq("customer_id", params.customerId)
-      .in("status", openStatuses);
-    if (params.companyId)
-      selectQuery = selectQuery.eq("company_id", params.companyId);
-    if (params.scopeType === "site" && params.scopeId)
-      selectQuery = selectQuery.eq("site_id", params.scopeId);
-    if (params.scopeType === "metering_point" && params.scopeId)
-      selectQuery = selectQuery.eq("metering_point_id", params.scopeId);
-
-    const { data, error } = await selectQuery;
-    if (error) throw error;
-    const ids = (data ?? [])
-      .map((row: { id: string }) => row.id)
-      .filter(Boolean);
-    if (ids.length === 0) return 0;
-
-    let updateQuery = supabaseService
-      .from("supplier_switch_requests")
-      .update({
-        status: "failed",
-        failed_at: new Date().toISOString(),
-        failure_reason: params.reason,
-        updated_by: params.actorUserId,
-      })
-      .in("id", ids);
-    if (params.companyId)
-      updateQuery = updateQuery.eq("company_id", params.companyId);
-    const { error: updateError } = await updateQuery;
-    if (updateError) throw updateError;
-    return ids.length;
-  } catch (error) {
-    if (!isDatabaseShapeError(error)) throw error;
-    return 0;
   }
 }
 
@@ -626,6 +570,10 @@ export async function registerCustomerLifecycleDecisionAction(
   // NY.68: ett tecknat avtal som bolaget avvisar eller avbryter väntar på ett godkänt aktörstest. Kundens ånger går alltid.
   if (decisionType !== "withdrawal" && await companyEndingRefusal({ companyId, customerId, contractId: selectedContractId, endedBy: "supplier" })) {
     redirect(`/admin/customers/${encodeURIComponent(customer.id)}?tab=lifecycle-decisions&decision=waits#lifecycle-decisions`);
+  }
+  // Ett bekräftat byte som inte har börjat återtas först. Kundens ånger går alltid.
+  if (decisionType !== "withdrawal" && scopeType === "customer" && await hasConfirmedSwitchAhead({ companyId, customerId })) {
+    redirect(`/admin/customers/${encodeURIComponent(customer.id)}?tab=lifecycle-decisions&decision=confirmed-switch#lifecycle-decisions`);
   }
 
   let switchContext: Record<string, unknown> | null = null;

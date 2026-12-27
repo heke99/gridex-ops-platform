@@ -4,6 +4,7 @@ import { verifyElRegistryActor } from '@/lib/actor-registry/registryMarketSource
 import { revalidatePath } from 'next/cache'
 import { redirect, unstable_rethrow } from 'next/navigation'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
+import { retryProductionApprovalAfterSave } from '@/lib/ediel/productionApprovalRetry'
 import { supabaseService } from '@/lib/supabase/service'
 import { materializePlatformActorRoute, materializeCompanyGridOwnerRoute } from '@/lib/ediel/routeMaterializer'
 import { approveFirstProductionSend, firstSendCompletionPath } from '@/lib/ediel/productionSendApproval'
@@ -854,6 +855,7 @@ export async function openCompanyProductionRoutesAction(formData: FormData) {
   const context = await requirePlatformAdminActionAccess()
   const companyId = normalizeUuidOrNull(value(formData, 'companyId'), 'company_id')
   if (!companyId) redirectWithStatus('error', 'missing_company')
+  retryProductionApprovalAfterSave(companyId)
 
   const { openCompanyProductionRoutes } = await import('@/lib/ediel/productionRouteOpening')
   const outcome = await openCompanyProductionRoutes({ companyId, actorUserId: context.userId }).catch((error: unknown) => {

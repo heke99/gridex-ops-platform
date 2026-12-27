@@ -569,9 +569,11 @@ async function terminalizeExhaustedJobs(limit: number): Promise<number> {
   return Number(data ?? 0) || 0
 }
 
-export async function processCustomerOperationJobs(input: { workerId: string; limit?: number } = { workerId: 'customer-operation-worker' }) {
+export async function processCustomerOperationJobs(input: { workerId: string; limit?: number; claimUntil?: number } = { workerId: 'customer-operation-worker' }) {
   const limit = Math.min(Math.max(input.limit ?? 20, 1), 100)
-  const exhaustedTerminalized = await terminalizeExhaustedJobs(limit)
+  // Only new work has a deadline. Once a claim starts, finish the job and persist its result even if the lock arrives late.
+  const mayClaim = () => input.claimUntil === undefined || Date.now() < input.claimUntil
+  const exhaustedTerminalized = mayClaim() ? await terminalizeExhaustedJobs(limit) : 0
   const concurrency = Math.max(1, Math.min(Math.floor(Number(process.env.CUSTOMER_OPERATION_JOB_CONCURRENCY ?? 3)) || 1, limit))
 
   // A job is claimed (attempt charged, lock taken) only when a worker slot is
@@ -582,7 +584,7 @@ export async function processCustomerOperationJobs(input: { workerId: string; li
   let schemaMissing = false
   let claimError: unknown = null
   async function claimOne(): Promise<JobRow | null> {
-    if (drained || remaining <= 0) return null
+    if (drained || remaining <= 0 || !mayClaim()) return null
     remaining -= 1
     const { data, error } = await supabaseService.rpc('gridex_claim_customer_operation_jobs', {
       p_worker_id: input.workerId,

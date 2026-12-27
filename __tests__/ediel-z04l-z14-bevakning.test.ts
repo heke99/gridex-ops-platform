@@ -97,7 +97,7 @@ beforeAll(async () => {
       metadata jsonb NOT NULL DEFAULT '{}',created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now());
     CREATE TABLE ediel_messages(id uuid PRIMARY KEY,company_id uuid,environment text,direction text,message_family text,message_code text,
       outbound_request_id uuid,related_message_id uuid,transaction_reference text,sender_ediel_id text,receiver_ediel_id text,ack_outcome text,
-      message_sent_at timestamptz,message_received_at timestamptz,raw_payload text);
+      message_sent_at timestamptz,message_received_at timestamptz,raw_payload text,switch_request_id uuid);
     ALTER TABLE outbound_requests ADD COLUMN receiver_ediel_id text;
     CREATE TABLE companies(id uuid PRIMARY KEY);INSERT INTO companies VALUES('${companyA}'),('${companyB}');
     CREATE TABLE metering_points(id uuid PRIMARY KEY,company_id uuid,UNIQUE(company_id,id));
@@ -112,6 +112,7 @@ beforeAll(async () => {
   await db().exec(migration('20261223200200_ediel_z03l_reception_deadlines.sql'))
   await db().exec(migration('20261226900000_ediel_rule_review_edition_kept.sql'))
   await db().exec(migration('20270120540300_ediel_rule_review_by_edition.sql'))
+  await db().exec(migration('20270120655101_z03l_corrected_switch_withdrawn.sql'))
 }, 30_000)
 beforeEach(async () => { port.lage = null; port.edition = null; port.timeline = null; await db().exec('BEGIN') })
 afterEach(async () => { await db().exec('ROLLBACK;RESET ROLE') })
@@ -420,6 +421,21 @@ describe('T25, T05 och KQ7 från nätföretagets styrkta mottagning', () => {
     expect(await createInboundOverdueTasks({ checkedAt: '2027-01-13T08:09:10.123456Z' })).toMatchObject({ z04Overdue: 0 })
     expect(await createInboundOverdueTasks({ checkedAt: '2027-01-13T08:09:10.123457Z' })).toMatchObject({ z04Overdue: 1 })
   })
+
+  // r4456: 25.18. En rättad Z03 har en egen utskicksrad utan bytet som källa.
+  it.each([['cancellation_sent', companyA, true], ['submitted', companyA, false], ['cancellation_sent', companyB, false]])(
+    'rättad Z03 för ett byte i läget %s, bolag %s: återtaget %s', async (status, owner, withdrawn) => {
+      const id = await sentZ03l('2027-01-12T08:00:00Z')
+      await inbound('CONTRL', null, id, '2027-01-12T08:04:00Z', '270112:0903')
+      const switchId = uid(serial++)
+      await db().query('INSERT INTO supplier_switch_requests VALUES($1,$2,$3)', [switchId, owner, status])
+      await db().query("UPDATE outbound_requests SET source_type='manual',source_id=$2 WHERE id=$1", [id, uid(serial++)])
+      await db().query('UPDATE ediel_messages SET switch_request_id=$2 WHERE id=$1', [origin, switchId])
+      const read = (await db().query<{ value: Row }>('SELECT gridex_z03l_reception_v1($1,$2) value', [companyA, id])).rows[0].value
+      expect(read.withdrawn).toBe(withdrawn)
+      await watch('2027-01-14T10:00:00Z')
+      expect((await reviews(id)).T25?.status === 'late').toBe(!withdrawn)
+    })
 
   it('ett annat bolags kvittens styrker aldrig mottagningen', async () => {
     const id = await sentZ03l('2027-01-12T08:00:00Z')

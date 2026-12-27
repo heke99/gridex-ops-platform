@@ -33,6 +33,7 @@ beforeAll(async()=>{
   await db.exec(`create role service_role;
     ${table('customer_data_tasks')}
     ${table('customer_operation_tasks')}
+    ${table('billing_automation_runs')}
     create table companies(id uuid, status text default 'active', is_active boolean default true,
       billing_automation_enabled boolean default true, invoice_export_enabled boolean default true,
       invoice_export_target_system text default 'file_export', billing_provider_environment text default 'test');
@@ -54,6 +55,7 @@ afterAll(async()=>{ await db.close() })
 
 it('lämnar ett bestående ärende, bereder övriga utkast och går vidare till tredje bolaget',async()=>{
   io.rpc.mockImplementation(async(name,args)=>{
+    if(name==='ediel_stale_production_periods_v1') return {data:[]}
     if(name==='gridex_begin_monthly_billing_run_v1') return {data:args.p_company_id}
     if(name==='gridex_finish_monthly_billing_run_v1') return {data:args.p_run_id}
     throw Error(name)
@@ -98,6 +100,7 @@ it('kundärenden vid BRP-fel hålls isär mellan tre bolag även med samma lokal
 
 it('räknar den felande kreditavstämningen en gång i både rapport och journal',async()=>{
   io.rpc.mockReset().mockImplementation(async(name,args)=>{
+    if(name==='ediel_stale_production_periods_v1') return {data:[]}
     if(name==='gridex_begin_monthly_billing_run_v1') return {data:args.p_company_id}
     if(name==='gridex_finish_monthly_billing_run_v1') return {data:args.p_run_id}
     throw Error(name)

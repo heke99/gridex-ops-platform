@@ -116,13 +116,15 @@ beforeAll(async () => {
   await applyForwardMigration(io.db, '20270120520000_last_resort_area_hold.sql')
   await applyForwardMigration(io.db, '20270120521000_ediel_outbox_contrl_order.sql')
   await applyForwardMigration(io.db, '20270120540200_ediel_wrong_recipient_answer_hold.sql')
+  await applyForwardMigration(io.db, '20270120669001_wrong_recipient_resent_content.sql')
+  await applyForwardMigration(io.db, '20270120666001_cases_outlive_customer_ending.sql')
   // Driftens villkor för svarsfristen. Det saknas i schema.sql: utan det märks inte att ett svar aldrig kan sparas i drift.
   const ackDue = [...ALIGNMENT.matchAll(/\$q\$(CHECK \(\(\(ack_due_at IS NULL\)[^$]*)\$q\$/g)].at(-1)![1]
   await io.db.exec(`alter table ediel_messages add constraint ediel_messages_ack_due_requires_pending_ack ${ackDue}`)
   settingAtBirth = await rows('select enabled, updated_by from ediel_wrong_recipient_erasure_settings')
   const generator = createRequire(import.meta.url)('../scripts/generate-ediel-rule-edition-sql.cjs') as { buildEdition: (root: string) => unknown; renderBlock: (edition: unknown) => string }
   await io.db.exec(generator.renderBlock(generator.buildEdition(process.cwd())))
-  await insertMigrationReferenceRows(io.db, ['gridex_ediel_ack_guide.editions', 'gridex_ediel_ack_guide.edition_extensions', 'gridex_ediel_ack_guide.err_reason_source_editions',
+  await insertMigrationReferenceRows(io.db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog', 'gridex_ediel_ack_guide.editions', 'gridex_ediel_ack_guide.edition_extensions', 'gridex_ediel_ack_guide.err_reason_source_editions',
     'gridex_ediel_common_header.source_editions', 'public.ediel_rule_packs', 'public.ediel_rule_pack_sources'])
   await io.db.exec('select gridex_ediel_wire_namespace.inspect_legacy_v1()')
   const route = (n: number, family: string) => `insert into communication_routes(id,company_id,route_name,route_scope,environment_type,target_email,is_active,target_system) values ('${id(n)}','${COMPANY}','${family}','ediel_ack','production','sender@example.invalid',true,'production_ediel');
@@ -236,15 +238,22 @@ describe('SV.11 rätt adress, fel juridisk mottagare', () => {
     // 20270120541400 lade senare till mottagna leveranser först i samma kö. Den delen tas bort före och läggs tillbaka efter.
     const reception = readFileSync('supabase/migrations/20270120541400_supply_reception_alarm.sql', 'utf8')
     const receptionRows = /\$addition\$([\s\S]*?)\$addition\$/.exec(reception)![1]
+    // Samma sak gäller larmen om osända meddelanden (20270120656001) och brevlådan (20270120656101).
+    const parts = /    -- Utgående meddelanden som säkert är osända\.[\s\S]*?(?=    -- T24: nätföretagets besked inom 24 timmar)/
+    const [{ sql: current }] = await rows<{ sql: string }>(`select pg_get_functiondef('${inner.name}'::regprocedure) sql`)
+    const laterParts = parts.exec(current)?.[0] ?? ''
     const added = `WHEN i.extracted_identifiers #>> '{responseRisk,cause}' = 'wrong_recipient' THEN 'wrong_recipient' `
     await io.db.exec('begin')
     try {
       // Köns form före ändringen: samma resultat igen, med samma ägare och rättigheter.
+      if (laterParts) await replaceBody(laterParts, '')
       await replaceBody(receptionRows, '')
       await replaceBody(added, '')
       await io.db.exec(migration)
       await io.db.exec(reception)
+      if (laterParts) await replaceBody('    -- T24: nätföretagets besked inom 24 timmar', `${laterParts}    -- T24: nätföretagets besked inom 24 timmar`)
       expect(await rows(queues)).toEqual(before)
+      if (laterParts) await replaceBody(laterParts, '')
       await replaceBody(receptionRows, '')
       await replaceBody(added, 'WHEN false THEN NULL ')
       await expect(io.db.exec(migration)).rejects.toThrow('ops_alarm_wrong_recipient_prerequisite_changed')
@@ -256,7 +265,7 @@ describe('SV.11 rätt adress, fel juridisk mottagare', () => {
     await answer(z04())
     await io.db.exec(`create or replace function prov_stopp() returns trigger language plpgsql as $$ begin raise exception 'prov_stopp'; end $$; create trigger prov_stopp before update on ediel_unresolved_items for each row execute function prov_stopp()`)
     try {
-      await io.db.exec(`alter table ediel_messages disable trigger all; alter table ediel_messages enable trigger gridex_close_wrong_recipient_case;
+      await io.db.exec(`alter table ediel_messages disable trigger all; alter table ediel_messages enable trigger gridex_close_wrong_recipient_case; alter table ediel_messages enable trigger gridex_close_wrong_recipient_resent_case;
         update ediel_messages set message_sent_at=now() where message_family='APERAK'; alter table ediel_messages enable trigger all`)
     } finally { await io.db.exec('drop trigger prov_stopp on ediel_unresolved_items; alter table ediel_messages enable trigger all') }
     expect(await rows(`select message_sent_at is not null sent from ediel_messages where message_family='APERAK'`)).toEqual([{ sent: true }])
@@ -266,7 +275,7 @@ describe('SV.11 rätt adress, fel juridisk mottagare', () => {
   it('ärendet stängs när svaret är sänt, men uppgiften att underrätta avsändaren står kvar', async () => {
     await answer(z04())
     const [ack] = await acks()
-    await io.db.exec(`alter table ediel_messages disable trigger all; alter table ediel_messages enable trigger gridex_close_wrong_recipient_case;
+    await io.db.exec(`alter table ediel_messages disable trigger all; alter table ediel_messages enable trigger gridex_close_wrong_recipient_case; alter table ediel_messages enable trigger gridex_close_wrong_recipient_resent_case;
       update ediel_messages set message_sent_at=now() where id='${ack.id}'; alter table ediel_messages enable trigger all`)
     expect((await cases()).map(item => [item.issue_type, item.status])).toEqual([['tenant_unresolved', 'resolved'], ['ediel_wrong_recipient_notice', 'open']])
   }, 60_000)
@@ -424,7 +433,7 @@ describe('SV.11 och IN.09: innehållet tas bort när svaret är sänt, men inte 
   const enable = () => saveWrongRecipientErasureSetting({ enabled: true, reason: 'Godkänt av ägaren', actorUserId: OPERATOR })
   const markSent = async (where = 'true', outbox = 'sent') => {
     await seed(`update ediel_outbox set status='${outbox}' where ediel_message_id in (select id from ediel_messages where direction='outbound' and ${where})`)
-    await io.db.exec(`alter table ediel_messages disable trigger all; alter table ediel_messages enable trigger gridex_close_wrong_recipient_case;
+    await io.db.exec(`alter table ediel_messages disable trigger all; alter table ediel_messages enable trigger gridex_close_wrong_recipient_case; alter table ediel_messages enable trigger gridex_close_wrong_recipient_resent_case;
     update ediel_messages set message_sent_at=now(),status='sent' where direction='outbound' and ${where}; alter table ediel_messages enable trigger all`)
   }
   /** Tabellerna där meddelandets anläggning fortfarande går att läsa. */
@@ -902,25 +911,54 @@ describe('SV.11 och IN.09: innehållet tas bort när svaret är sänt, men inte 
     const run = async (original?: { id: string }) => { if (original) await processInboundEdielMessage({ actorUserId: OPERATOR, edielMessageId: original.id }) }
     const at = (seconds: number) => new Date(Date.now() - 100_000 + seconds * 1000)
 
-    it('båda i samma hämtning: ett svar, båda ärendena stängs och båda mejlen töms', async () => {
+    const CASES = ['wrong_recipient', 'interchange_file_rejected']
+    const states = async () => (await cases()).filter(item => CASES.includes(item.cause!)).map(item => item.status)
+    const inOrder = () => rows<{ id: string; emptied: boolean }>(`select m.id, m.raw_payload is null emptied from ediel_messages m join inbound_email_messages i on i.id=m.inbound_email_message_id where m.direction='inbound' order by i.received_at`)
+    const contrls = () => rows<{ outcome: string }>(`select c.ack_outcome outcome from ediel_messages c join ediel_messages m on m.id=c.related_message_id join inbound_email_messages i on i.id=m.inbound_email_message_id
+      where c.message_family='CONTRL' and c.direction='outbound' order by i.received_at`)
+
+    // T 24-A-7 s. 13 och 25: ett nytt mejl med en redan använd referens får negativ CONTRL. Innehållet får ändå inte ligga kvar.
+    it('båda i samma hämtning: ett APERAK, negativ CONTRL på det andra, båda ärendena stängs och båda mejlen och originalen töms', async () => {
       const wire = z04()
       await receive(wire, undefined, 41, '', at(1))
       await receive(wire, undefined, 42, 'b', at(2))
-      const all = await originals()
-      expect(all).toHaveLength(1)
-      await run(all[0])
+      const all = await inOrder()
+      expect(all).toHaveLength(2)
+      for (const original of all) await run(original)
       expect(await acks()).toHaveLength(1)
-      expect((await cases()).filter(item => item.cause === 'wrong_recipient').map(item => item.status)).toEqual(['open', 'open'])
+      expect(await contrls()).toEqual([{ outcome: 'positive' }, { outcome: 'negative' }])
+      expect(await states()).toEqual(['open', 'open'])
       await enable()
       await markSent()
-      expect((await cases()).filter(item => item.cause === 'wrong_recipient').map(item => item.status)).toEqual(['resolved', 'resolved'])
+      expect(await states()).toEqual(['resolved', 'resolved'])
       expect(await erase()).toBe(2)
       expect(await traces()).toEqual([])
-      expect(await rows('select is_copy from gridex_unattributed_intake.wrong_recipient_erasures order by 1')).toEqual([{ is_copy: false }, { is_copy: true }])
+      expect((await inOrder()).map(original => original.emptied)).toEqual([true, true])
+      expect(await rows('select is_copy from gridex_unattributed_intake.wrong_recipient_erasures')).toEqual([{ is_copy: false }, { is_copy: false }])
+      // Breven får också tas bort ur brevlådan.
+      await seed(`update ediel_mailboxes set locked_by='arbetare',locked_at='2026-12-24T10:00:00+00:00'`)
+      expect(await rows(`select x->>'uid' uid from jsonb_array_elements(ediel_wrong_recipient_mail_due_v1('${MAILBOX}','arbetare','2026-12-24T10:00:00+00:00','${SCOPE}','INBOX',7,'{41,42}')) x order by 1`)).toEqual([{ uid: '41' }, { uid: '42' }])
       expect(await erase()).toBe(0)
     }, 90_000)
 
-    it.each([['efter svaret', false], ['efter tömningen', true]])('kopian kommer %s: inget nytt svar, inget öppet ärende om svarstid, och kopian töms', async (_label, emptied) => {
+    it.each([['det första mejlets svar', 'first', ['resolved', 'open'], 1], ['det andra mejlets CONTRL', 'second', ['open', 'open'], 0]] as const)('bara %s är sänt: resten väntar', async (_label, sent, status, emptied) => {
+      const wire = z04()
+      await receive(wire, undefined, 41, '', at(1))
+      await receive(wire, undefined, 42, 'b', at(2))
+      const [first, second] = await inOrder()
+      await run(first)
+      await enable()
+      await markSent(`related_message_id='${sent === 'first' ? first.id : second.id}'`)
+      expect(await states()).toEqual(status)
+      expect(await erase()).toBe(emptied)
+      expect((await inOrder())[1].emptied).toBe(false)
+      await markSent(`message_sent_at is null`)
+      expect(await states()).toEqual(['resolved', 'resolved'])
+      expect(await erase()).toBe(2 - emptied)
+      expect(await traces()).toEqual([])
+    }, 90_000)
+
+    it.each([['efter svaret', false], ['efter tömningen', true]])('ett nytt mejl kommer %s: inget nytt APERAK, och det töms när dess CONTRL är sänd', async (_label, emptied) => {
       const wire = z04()
       await receive(wire, undefined, 41, '', at(1))
       await run((await originals())[0])
@@ -930,9 +968,47 @@ describe('SV.11 och IN.09: innehållet tas bort när svaret är sänt, men inte 
       await receive(wire, undefined, 42, 'b', at(2))
       if (!emptied) for (const original of await originals()) await run(original)
       expect(await acks()).toHaveLength(1)
-      expect((await cases()).filter(item => item.cause).map(item => item.status)).toEqual(['resolved', 'resolved'])
+      expect(await contrls()).toEqual([{ outcome: 'positive' }, { outcome: 'negative' }])
+      expect(await states()).toEqual(['resolved', 'open'])
+      await markSent('message_sent_at is null')
+      expect(await states()).toEqual(['resolved', 'resolved'])
       expect(await erase()).toBe(emptied ? 1 : 2)
       expect(await traces()).toEqual([])
+      expect((await inOrder()).map(original => original.emptied)).toEqual([true, true])
+    }, 90_000)
+
+    it.each([['före svaret', 'before'], ['efter svaret', 'answered'], ['efter tömningen', 'emptied']] as const)('samma mejl läst en gång till %s: inget nytt svar, inget öppet ärende, och även den raden töms', async (_label, when) => {
+      const wire = z04()
+      const again = async () => {
+        const mail = await store(wire, undefined, 42, '', at(2))
+        expect(await processInboundEmailMessage({ inboundEmailMessageId: mail, actorUserId: OPERATOR })).toMatchObject({ status: 'processed', companyId: null })
+        // Kopian är klar i brevlådan även när det första mejlets innehåll är tömt, men inte om innehållet var ett annat.
+        await seed(`update ediel_mailboxes set locked_by='arbetare',locked_at='2026-12-24T10:00:00+00:00'`)
+        const done = async () => (await io.db.transaction(async tx => {
+          await tx.exec('set local role service_role')
+          return tx.query<{ ok: boolean }>(`select gridex_can_acknowledge_verified_imap_source_v1($1,'arbetare','2026-12-24T10:00:00+00:00',$2,$3,'INBOX',7,42,$4) ok`,
+            [MAILBOX, mail, SCOPE, sha256])
+        })).rows[0].ok
+        const [{ sha256 }] = await rows<{ sha256: string }>(`select raw_mailbox_bytes_sha256 sha256 from inbound_email_messages where id='${mail}'`)
+        expect(await done()).toBe(true)
+        if (when === 'emptied') {
+          await seed(`update inbound_email_messages set match_payload=match_payload||'{"payloadSha256":"${'0'.repeat(64)}"}' where match_status='wrong_recipient_erased'`)
+          expect(await done()).toBe(false)
+        }
+      }
+      await receive(wire, undefined, 41, '', at(1))
+      if (when === 'before') await again()
+      await run((await originals())[0])
+      await enable()
+      await markSent()
+      if (when === 'emptied') expect(await erase()).toBe(1)
+      if (when !== 'before') await again()
+      expect(await acks()).toHaveLength(1)
+      expect(await contrls()).toEqual([{ outcome: 'positive' }])
+      expect(await states()).toEqual(['resolved'])
+      expect(await erase()).toBe(when === 'emptied' ? 1 : 2)
+      expect(await traces()).toEqual([])
+      expect(await rows('select is_copy from gridex_unattributed_intake.wrong_recipient_erasures order by 1')).toEqual([{ is_copy: false }, { is_copy: true }])
     }, 90_000)
 
     it('samma sekund går inte att ordna: inget svar, men ett ärende per mejl', async () => {

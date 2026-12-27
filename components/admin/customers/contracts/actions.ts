@@ -10,6 +10,13 @@ import { redirect } from 'next/navigation'
 import { toInternalContractCreateError } from '@/lib/customer-contracts/internalPublicationRpcError'
 import { autoSendSigningLinkAfterCreate } from '@/lib/customer-contracts/autoSendSigningLink'
 import { SIGNED_AGREEMENT_WAITING_MESSAGE, SupplierTerminationWaitingError, companyEndingRefusal, getNewBusinessWait } from '@/lib/customer-contracts/waitingNewBusiness'
+import {
+  INVOICE_FEE_REFUSED_MESSAGE,
+  OFFER_INVOICE_FEE_REFUSED_MESSAGE,
+  invoiceFeeRefused,
+  offerFeeRows,
+  isInvoiceFeeRefusal,
+} from '@/lib/customer-contracts/invoiceFeeRule'
 import { importSignedAgreementForContract } from '@/lib/customer-contracts/importSignedAgreement'
 import { STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE } from '@/lib/customer-legal/dynamicPriceConsent'
 import { isDynamicPriceContract } from '@/lib/customer-legal/obligations'
@@ -368,7 +375,7 @@ async function completeContractSigningChoice(input: {
         error: error instanceof Error ? error.message : String(error),
       })
       param = 'warning'
-      message = SIGNED_AGREEMENT_IMPORT_FAILED_MESSAGE
+      message = isInvoiceFeeRefusal(error) ? INVOICE_FEE_REFUSED_MESSAGE : SIGNED_AGREEMENT_IMPORT_FAILED_MESSAGE
     }
     revalidatePath(`/admin/customers/${input.customerId}`)
     revalidatePath(signaturePath)
@@ -603,6 +610,7 @@ function supplierTerminationMessage(error: unknown, days?: Parameters<typeof rev
     ?? 'Uppsägningen kunde inte registreras. Kontrollera avtalet och försök igen.'
 }
 
+/** Läses med användarens egen behörighet. Utan svar stoppas inget här, men databasens spärr gäller ändå. */
 export async function createContractFromOfferAction(formData: FormData) {
   const guard = await requireAdminActionAccess(['contracts.write'])
 
@@ -637,6 +645,9 @@ export async function createContractFromOfferAction(formData: FormData) {
   }
   const consentError = staffDynamicPriceConsentError(formData, signingChoice, offer.contract_type)
   if (consentError) return consentError
+  if (invoiceFeeRefused({ energyDirection: offer.energy_direction, invoiceFeeSek: offer.invoice_fee_sek, components: offerFeeRows(offer), agreedOn: signingChoice.signedDate })) {
+    return { status: 'invalid' as const, message: OFFER_INVOICE_FEE_REFUSED_MESSAGE, field: 'contract_offer_id' }
+  }
   const status: CustomerContractRow['status'] = signingChoice.createStatus
   const siteId = parseStringOrNull(formData.get('site_id'))
   const meteringPointId = parseStringOrNull(formData.get('metering_point_id'))
@@ -1050,6 +1061,9 @@ export async function createContractAction(formData: FormData) {
   const variableFeeOrePerKwh = parseNumberOrNull(formData.get('variable_fee_ore_per_kwh'))
   const monthlyFeeSek = parseNumberOrNull(formData.get('monthly_fee_sek'))
   const invoiceFeeSek = parseNumberOrNull(formData.get('invoice_fee_sek'))
+  if (invoiceFeeRefused({ invoiceFeeSek, agreedOn: signingChoice.signedDate })) {
+    return { status: 'invalid' as const, message: INVOICE_FEE_REFUSED_MESSAGE, field: 'invoice_fee_sek' }
+  }
   const greenFeeMode = parseGreenFeeMode(formData.get('green_fee_mode'))
   const greenFeeValue = parseNumberOrNull(formData.get('green_fee_value'))
   const discountValue = parseNumberOrNull(formData.get('discount_value'))

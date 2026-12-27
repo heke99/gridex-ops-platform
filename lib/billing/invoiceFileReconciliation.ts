@@ -97,7 +97,7 @@ export async function runInvoiceFileReconciliation() {
   return { status: hasRetry ? completed > 0 ? 'partial' as const : 'failed' as const : 'completed' as const, period, legacy }
 }
 
-export async function loadInvoiceFileEffects(companyId: string, fileId: string, rowCount: number) {
+export async function loadInvoiceFileEffects(companyId: string, fileId: string, rowCount: number, environment: string) {
   const { data, error } = await supabaseService.rpc('gridex_read_invoice_export_effects_v1', {
     p_company_id: companyId,
     p_file_id: fileId,
@@ -106,7 +106,8 @@ export async function loadInvoiceFileEffects(companyId: string, fileId: string, 
   const receipt = data && typeof data === 'object' ? data as Record<string, unknown> : {}
   const status = receipt.status as (typeof legacyStatuses)[number]
   const { expectedEventCount, eventCount, missingFanoutCount } = receipt
-  if (receipt.fileId !== fileId || !legacyStatuses.includes(status) || expectedEventCount !== rowCount ||
+  // A confirmed file in the test environment has no events.
+  if (receipt.fileId !== fileId || !legacyStatuses.includes(status) || (expectedEventCount !== rowCount && !(environment === 'test' && expectedEventCount === 0)) ||
       typeof eventCount !== 'number' || !Number.isSafeInteger(eventCount) || eventCount < 0 || eventCount > rowCount ||
       typeof missingFanoutCount !== 'number' || !Number.isSafeInteger(missingFanoutCount) || missingFanoutCount < 0 || missingFanoutCount > rowCount) {
     throw new Error('invoice_file_invalid_effects_receipt')

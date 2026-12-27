@@ -26,6 +26,7 @@ export async function createProposalDraft(f: Facts, selection: Selection, propos
   const result = proposal.code === 'Z09B' ? await prepareAndQueueBrpChangeZ09(input) : await prepareAndQueueProductionContractZ09(input)
   if (result.status === 'held') {
     if (result.missing.includes(REVIEWED_SOURCE_CHANGED)) return { stop: '', changed: true }
+    if (result.missing.includes('z09b_plan_notice_passed')) return { stop: 'Sista dagen att anmäla bytet av balansansvarig har passerat. En person behöver ta ställning.' }
     return { stop: result.missing.includes('z09b_month_start_required')
       ? 'Bytet av balansansvarig måste gälla från den första i en månad.'
       : 'Underlaget räcker inte för ett utkast. Kontrollera händelsens original, avtalet, balansansvarig och nätägaren.' }
