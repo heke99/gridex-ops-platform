@@ -4,15 +4,50 @@ BEGIN;
 SET LOCAL lock_timeout='5s';
 SET LOCAL check_function_bodies=on;
 
+-- Knyt förberedelsen till den aktuella juridiska aktören. Ett ombud måste
+-- dessutom ha en verifierad, giltig transportidentitet för just mandatet.
+CREATE FUNCTION gridex_ediel_readiness.verified_grid_owner_sender_v1(
+ p_company_id uuid, p_role text, p_legal text, p_unb text
+) RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE legal record; agent record; observed timestamptz:=clock_timestamp(); today date:=(observed AT TIME ZONE 'Europe/Stockholm')::date;
+BEGIN
+ SELECT i.actor_id,i.identifier_value INTO STRICT legal FROM public.tenant_actor_identifiers i
+  WHERE i.company_id=p_company_id AND i.environment='production' AND i.identifier_type='EdielId'
+   AND i.valid_from<=observed AND (i.valid_to IS NULL OR observed<i.valid_to);
+ IF legal.identifier_value IS DISTINCT FROM p_legal OR NOT EXISTS(SELECT FROM public.tenant_actor_roles r
+  WHERE r.company_id=p_company_id AND r.actor_id=legal.actor_id AND r.environment='production'
+   AND gridex_ediel_readiness.new_business_role_v1(r.role_code)=p_role
+   AND r.valid_from<=observed AND (r.valid_to IS NULL OR observed<r.valid_to))
+ THEN RETURN NULL; END IF;
+ BEGIN
+ SELECT r.id,r.counterparty_actor_id,r.mandate_roles,i.identifier_value,i.is_verified INTO STRICT agent
+  FROM public.tenant_counterparty_relations r LEFT JOIN public.platform_actor_identifiers i
+   ON i.actor_id=r.counterparty_actor_id AND i.identifier_type='EdielId'
+    AND (i.valid_from IS NULL OR i.valid_from<=today) AND (i.valid_to IS NULL OR i.valid_to>=today)
+  WHERE r.company_id=p_company_id AND r.environment='production' AND r.relation_type='ediel_transport_agent'
+   AND r.is_enabled AND r.valid_from<=observed AND (r.valid_to IS NULL OR observed<r.valid_to);
+ EXCEPTION WHEN no_data_found THEN
+  IF p_unb IS DISTINCT FROM p_legal THEN RETURN NULL; END IF;
+  RETURN jsonb_build_object('legal',legal.actor_id,'transport',legal.actor_id);
+ END;
+ IF agent.is_verified IS NOT TRUE OR agent.identifier_value IS DISTINCT FROM p_unb
+  OR agent.counterparty_actor_id=legal.actor_id OR p_unb=p_legal
+  OR NOT EXISTS(SELECT FROM unnest(agent.mandate_roles) m WHERE gridex_ediel_readiness.new_business_role_v1(m)=p_role)
+ THEN RETURN NULL; END IF;
+ RETURN jsonb_build_object('legal',legal.actor_id,'transport',agent.counterparty_actor_id,'mandate',agent.id);
+EXCEPTION WHEN no_data_found OR too_many_rows THEN RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION gridex_ediel_readiness.verified_grid_owner_sender_v1(uuid,text,text,text) FROM PUBLIC,anon,authenticated,service_role;
+
 -- Före drift får bara ett nytt, uttryckligt intyg förbereda en saknad väg.
 -- Efter drift används bolagets eget godkännande. Roller, brevlåda, ombud och
 -- koder kontrolleras på nytt vid skrivningen, även när två bolag har samma ombud.
 CREATE FUNCTION gridex_ediel_readiness.verified_grid_owner_targets_v1(
- p_company_id uuid, p_actor_user_id uuid, p_capability_fingerprint text, p_route_id uuid
+ p_company_id uuid, p_actor_user_id uuid, p_capability_fingerprint text, p_route_id uuid, p_check_profile uuid DEFAULT NULL
 ) RETURNS SETOF jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
  company record; cap jsonb; options jsonb; identity_now jsonb; setting public.ediel_actor_settings%rowtype;
- responsible uuid; family text; role_key text; sender_sub text; v_mailbox text; identity_unb text;
+ responsible uuid; family text; role_key text; sender_sub text; v_mailbox text; identity_unb text; sender_proof jsonb;
  live boolean:=p_actor_user_id IS NULL;
 BEGIN
  IF NOT live AND (p_company_id IS NULL OR gridex_ediel_readiness.actor_is_super_admin_v1(p_actor_user_id) IS NOT TRUE)
@@ -42,7 +77,9 @@ BEGIN
    -- Ett nytt giltigt intyg för just familjen är då enda grunden. I ett
    -- bolag i drift kan intyget redan vara markerat som behandlat.
    IF NOT live OR cap->'ready' IS DISTINCT FROM 'true'::jsonb THEN
-    IF cap->'missing' IS DISTINCT FROM '["production_route_missing"]'::jsonb OR NOT EXISTS(
+    IF (CASE WHEN p_check_profile IS NULL THEN cap->'missing' IS DISTINCT FROM '["production_route_missing"]'::jsonb
+      ELSE cap->'ready' IS DISTINCT FROM 'true'::jsonb OR NOT cap->'routes' @> jsonb_build_array(jsonb_build_object('id',p_check_profile)) END)
+     OR NOT EXISTS(
      SELECT FROM gridex_ediel_readiness.production_attestations a WHERE a.company_id=company.id
       AND a.actor_role=role_key AND a.message_family=family AND a.ended_at IS NULL
       AND cap->>'evidenceReference'='intyg:'||a.id::text AND gridex_ediel_readiness.actor_is_super_admin_v1(a.attested_by)
@@ -56,6 +93,8 @@ BEGIN
     OR jsonb_array_length(identity_now->'unbEdielIds') IS DISTINCT FROM 1
     OR jsonb_array_length(identity_now->'edielAddresses') IS DISTINCT FROM 1 THEN CONTINUE; END IF;
    identity_unb:=identity_now#>>'{unbEdielIds,0}';
+   sender_proof:=gridex_ediel_readiness.verified_grid_owner_sender_v1(company.id,role_key,company.production_ediel_id,split_part(identity_unb,':',1));
+   IF sender_proof IS NULL THEN CONTINUE; END IF;
    v_mailbox:=identity_now#>>'{edielAddresses,0}';
    IF (v_mailbox ~ '^[^[:space:]@<>]+@[^[:space:]@<>]+\.[^[:space:]@<>]+$') IS NOT TRUE
     OR (SELECT count(*) FROM public.ediel_mailboxes m WHERE m.environment='production' AND m.is_active
@@ -86,6 +125,7 @@ BEGIN
      AND (r.application_reference IS NULL OR r.application_reference LIKE CASE role_key WHEN 'supplier' THEN '23-DDQ-%' ELSE '23-DGI-%' END)
    )
    SELECT jsonb_build_object('company',company.id,'owner',g.id,'registry',r.id,'actor',r.actor_id,'sender',company.production_ediel_id,
+     'senderProof',sender_proof,'attestation',CASE WHEN cap->>'basis'='attested' THEN cap->>'evidenceReference' END,
      'approver',responsible,'live',live,'stateVersion',company.state_version,'mailbox',v_mailbox,'setting',setting.id,'role',role_key,'family',family,
      'unb',identity_unb,'senderSubaddress',sender_sub,'receiver',r.interchange_party_id,'address',r.communication_address,'subaddress',nullif(r.subaddress,''),
      'application',r.application_reference,'code',coalesce(nullif(r.metadata->>'message_code',''),own.message_code),'codes',cap->'codes',
@@ -125,7 +165,7 @@ BEGIN
      AND (nullif(r.metadata->>'message_code','') IS NULL OR cap->'codes' ? (r.metadata->>'message_code'))
      AND EXISTS(SELECT FROM public.platform_actor_identifiers i WHERE i.actor_id=r.actor_id AND i.identifier_type='EdielId'
        AND i.identifier_value=r.party_id AND i.is_verified AND (i.valid_from IS NULL OR i.valid_from<=current_date) AND (i.valid_to IS NULL OR i.valid_to>=current_date))
-     AND (own.id IS NULL OR (live AND own.is_enabled AND own.is_active AND NOT own.is_production_ready AND
+     AND ((own.id IS NULL AND p_check_profile IS NULL) OR ((live OR own.id=p_check_profile) AND own.is_enabled AND own.is_active AND NOT own.is_production_ready AND
       ((own.metadata->'preparedForApproval'='true' AND own.production_mode='shadow' AND own.actor_setting_id=setting.id)
       OR (own.production_mode='disabled' AND NOT own.metadata ? 'preparedForApproval' AND NOT own.metadata ? 'quarantineReason'
         AND own.metadata->>'sender_settings_id'=setting.id::text AND (own.actor_setting_id IS NULL OR own.actor_setting_id=setting.id)
@@ -149,7 +189,7 @@ BEGIN
   END LOOP;
  END LOOP;
 END $$;
-REVOKE ALL ON FUNCTION gridex_ediel_readiness.verified_grid_owner_targets_v1(uuid,uuid,text,uuid) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION gridex_ediel_readiness.verified_grid_owner_targets_v1(uuid,uuid,text,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 
 -- Rotera även när ett certifikat saknas. Ett hinder i en väg får inte ta
 -- hela nästa omgång eller hålla tillbaka ett annat bolag.
@@ -230,7 +270,7 @@ DECLARE
  v_sender text:=p_candidate->>'sender'; v_sender_sub text:=p_candidate->>'senderSubaddress'; v_mailbox text:=p_candidate->>'mailbox';
  v_family text:=p_candidate->>'family'; v_code text:=p_candidate->>'code';
  v_scope text:=p_projection->>'scope'; v_ack text:=p_projection->>'ack'; v_app text:=p_projection->>'application';
- v_meta jsonb; v_source jsonb; v_name text; v_owner_name text;
+ v_meta jsonb; v_source jsonb; v_previous jsonb; v_mapping uuid; v_name text; v_owner_name text;
  held constant jsonb:='{"status":"held"}';
 BEGIN
  IF NOT v_live AND (p_company_id IS NULL OR gridex_ediel_readiness.actor_is_super_admin_v1(p_actor_user_id) IS NOT TRUE)
@@ -270,6 +310,10 @@ BEGIN
  v_meta:=jsonb_build_object('platform_actor_route_id',v_registry,'platform_market_actor_id',v_actor,'sender_settings_id',v_setting,
    'materialized_from','platform_actor_routes','environment','production','message_code',v_code,'sourceSha256',v_source->>'sourceSha256',
    'blank_subaddress_requires_review',false,'receiver_subaddress_status',CASE WHEN v_sub IS NULL THEN 'not_required_confirmed' ELSE 'known' END);
+ IF NOT v_live OR p_candidate->>'prepared' IS NOT NULL THEN
+  v_meta:=v_meta||jsonb_build_object('senderProof',p_candidate->'senderProof','attestation',p_candidate->'attestation',
+    'receiverFingerprint',lower(replace(p_certificate_fingerprint,':','')),'owner',v_owner,'scope',v_scope);
+ END IF;
  IF v_profile IS NULL THEN
   INSERT INTO public.communication_routes(company_id,route_name,is_active,route_scope,route_type,grid_owner_id,target_system,endpoint,
     target_email,auth_config,supported_payload_version,environment_type,market_party_role,counterparty_ediel_id,route_group,supported_message_families,supported_message_codes)
@@ -290,7 +334,7 @@ BEGIN
 
   INSERT INTO public.company_market_party_routes(company_id,market_party_id,message_family,message_code,environment,platform_actor_route_id,
    communication_route_id,route_profile_id,active,metadata)
-   VALUES(p_company_id,v_actor,v_family,v_code,'production',v_registry,v_channel,v_profile,true,v_meta);
+   VALUES(p_company_id,v_actor,v_family,v_code,'production',v_registry,v_channel,v_profile,true,v_meta) RETURNING id INTO v_mapping;
  ELSIF p_candidate->'materialized'='true' THEN
   -- Både TypeScript-koden och den äldre SQL-generatorn skapade aktiva
   -- profiler med production_mode='disabled'. Manuell avstängning använder
@@ -334,12 +378,23 @@ BEGIN
  ELSE
   -- Vår oförändrade förberedelse får öppnas först efter bolagets normala godkännande.
   IF NOT v_live THEN RETURN held; END IF;
-  SELECT r.id INTO v_channel FROM public.communication_routes r
+  -- En ny registerfil får förnya beviset om exakt samma väg fortfarande
+  -- gäller. Bind den tidigare källan till samma aktör och hela överföringen.
+  SELECT r.id,m.id,r.auth_config INTO v_channel,v_mapping,v_previous FROM public.communication_routes r
    JOIN public.company_market_party_routes m ON m.communication_route_id=r.id AND m.company_id=r.company_id
+   JOIN gridex_registry_import.route_market_sources prior ON prior.route_id=v_registry AND prior.actor_id=v_actor
+    AND prior.market='EL' AND prior.source_sha256=r.auth_config->>'sourceSha256' AND prior.wire_tuple=v_source->'wire'
    WHERE r.company_id=p_company_id AND r.is_active AND r.environment_type='production' AND r.grid_owner_id=v_owner
-    AND r.target_email=v_address AND r.endpoint=v_address AND r.route_scope=v_scope AND r.auth_config=v_meta
+    AND r.target_email=v_address AND r.endpoint=v_address AND r.route_scope=v_scope AND r.auth_config-'sourceSha256'=v_meta-'sourceSha256'
     AND m.route_profile_id=v_profile AND m.active AND m.market_party_id=v_actor AND m.platform_actor_route_id=v_registry
-    AND m.message_family=v_family AND m.environment='production' AND m.metadata=v_meta FOR SHARE;
+    AND r.route_type='ediel_partner' AND r.target_system='production_ediel' AND r.counterparty_ediel_id=v_receiver
+    AND r.market_party_role='grid_owner' AND r.route_group='grid_owner' AND r.supported_payload_version=v_family
+    AND r.supported_message_families=jsonb_build_array(v_family) AND r.supported_message_codes=CASE WHEN v_code IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(v_code) END
+    AND m.message_family=v_family AND m.message_code IS NOT DISTINCT FROM v_code AND m.environment='production' AND m.metadata=r.auth_config
+    AND EXISTS(SELECT FROM public.audit_logs a WHERE a.company_id=p_company_id AND a.entity_type='ediel_route_profile'
+     AND a.entity_id=v_profile::text AND a.action='verified_grid_owner_route_prepared' AND a.metadata->'preparation'=r.auth_config
+     AND a.metadata->>'communicationRouteId'=r.id::text AND a.metadata->>'mappingId'=m.id::text)
+   FOR UPDATE OF r,m;
   IF NOT FOUND THEN RETURN held; END IF;
   UPDATE public.ediel_route_profiles p SET production_mode='live',is_production_ready=true,metadata=v_meta
    WHERE p.id=v_profile AND p.company_id=p_company_id AND p.communication_route_id=v_channel AND p.route_version=1
@@ -350,8 +405,12 @@ BEGIN
     AND p.receiver_ediel_id=v_receiver AND p.receiver_subaddress IS NOT DISTINCT FROM v_sub AND p.receiver_certificate_id=p_certificate_id
     AND p.receiver_email=v_address AND p.smtp_to=v_address AND p.ack_mode=v_ack AND p.tls_required AND p.encryption_mode='smime'
     AND p.transport_security_mode='required_encrypted' AND p.certificate_required AND NOT p.allow_unencrypted_production
-    AND p.metadata=v_meta||'{"preparedForApproval":true}';
+    AND p.metadata=v_previous||'{"preparedForApproval":true}';
   IF NOT FOUND THEN RETURN held; END IF;
+  IF v_previous<>v_meta THEN
+   UPDATE public.communication_routes SET auth_config=v_meta WHERE id=v_channel AND company_id=p_company_id;
+   UPDATE public.company_market_party_routes SET metadata=v_meta WHERE id=v_mapping AND company_id=p_company_id;
+  END IF;
  END IF;
  IF v_live AND gridex_ediel_readiness.open_verified_grid_owner_reply_v1(p_company_id,(p_candidate->>'approver')::uuid,
   v_registry,v_family,p_projection->'smtp') IS NOT TRUE THEN RAISE EXCEPTION 'verified_reply_route_held' USING ERRCODE='GX084'; END IF;
@@ -362,12 +421,90 @@ BEGIN
  THEN RAISE EXCEPTION 'verified_route_state_changed'; END IF;
  INSERT INTO public.audit_logs(company_id,actor_user_id,entity_type,entity_id,action,metadata)
   VALUES(p_company_id,p_actor_user_id,'ediel_route_profile',v_profile,CASE WHEN v_live THEN 'verified_grid_owner_route_opened' ELSE 'verified_grid_owner_route_prepared' END,
-    jsonb_build_object('platformActorRouteId',v_registry,'communicationRouteId',v_channel,'receiverCertificateId',p_certificate_id,'stateVersion',p_candidate->'stateVersion'));
+    jsonb_build_object('platformActorRouteId',v_registry,'communicationRouteId',v_channel,'receiverCertificateId',p_certificate_id,'stateVersion',p_candidate->'stateVersion',
+      'mappingId',v_mapping,'preparation',CASE WHEN NOT v_live THEN v_meta END));
  RETURN jsonb_build_object('status',CASE WHEN v_live THEN 'opened' ELSE 'prepared' END,'companyId',p_company_id,'routeProfileId',v_profile);
 -- Återställ även huvudvägen när den nya kvittensen inte godkänns.
 EXCEPTION WHEN SQLSTATE 'GX084' THEN RETURN held;
 END $$;
 REVOKE ALL ON FUNCTION public.ediel_open_verified_grid_owner_route_v1(uuid,uuid,text,jsonb,uuid,text,jsonb) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.ediel_open_verified_grid_owner_route_v1(uuid,uuid,text,jsonb,uuid,text,jsonb) TO service_role;
+
+-- Samma lås som vid godkännandet av den första sändningen hålls redan här.
+-- Pröva bara vägar skapade av den nya förberedelsen, fram till den första
+-- öppningen. Äldre vägar och bolag utan förberedelser påverkas inte.
+CREATE FUNCTION gridex_ediel_readiness.guard_prepared_grid_owner_activation_v1(
+ p_company_id uuid,p_actor_user_id uuid,p_capability_fingerprint text
+) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE pending record; v_source jsonb; target jsonb;
+BEGIN
+ FOR pending IN
+  SELECT p.id,a.metadata->'preparation' AS proof,a.metadata->>'mappingId' AS mapping,(a.metadata->>'platformActorRouteId')::uuid AS registry,
+   (a.metadata->>'communicationRouteId')::uuid AS channel,(a.metadata->>'receiverCertificateId')::uuid AS certificate
+  FROM public.ediel_route_profiles p JOIN public.audit_logs a
+   ON a.company_id=p.company_id AND a.entity_id=p.id::text AND a.entity_type='ediel_route_profile'
+    AND a.action='verified_grid_owner_route_prepared' AND a.metadata->'preparation' IS NOT NULL
+  WHERE p.company_id=p_company_id AND p.environment='production' AND p.is_active AND p.is_enabled
+   AND NOT EXISTS(SELECT FROM public.audit_logs o WHERE o.company_id=p_company_id AND o.entity_type='ediel_route_profile'
+      AND o.entity_id=p.id::text AND o.action='verified_grid_owner_route_opened')
+  ORDER BY p.id FOR SHARE OF p
+ LOOP
+  -- route_source_v1 låser bland annat behörigheter, mandat, identiteter och
+  -- registerkällan till transaktionens slut. Pröva intyget först efter låsen.
+  v_source:=gridex_registry_import.route_source_v1(pending.registry);
+  IF (v_source->>'status'='source_qualified' AND v_source->>'market'='EL' AND v_source->'roles' ? 'grid_owner') IS NOT TRUE
+  THEN RAISE EXCEPTION 'verified_route_preparation_changed'; END IF;
+  PERFORM 1 FROM gridex_ediel_readiness.production_attestations WHERE company_id=p_company_id AND ended_at IS NULL FOR SHARE;
+  PERFORM 1 FROM public.ediel_route_profiles p
+   JOIN public.communication_routes cr ON cr.company_id=p.company_id AND cr.id=p.communication_route_id AND cr.id=pending.channel
+   JOIN public.company_market_party_routes m ON m.route_profile_id=p.id AND m.company_id=p.company_id
+    AND m.communication_route_id=cr.id AND m.active AND m.environment='production' AND m.message_family=p.message_family
+    AND m.market_party_id::text=v_source->>'actorId' AND m.platform_actor_route_id=pending.registry
+    AND m.message_code IS NOT DISTINCT FROM p.message_code AND m.id::text=pending.mapping
+   JOIN gridex_registry_import.route_market_sources prior ON prior.route_id=pending.registry AND prior.actor_id=m.market_party_id
+    AND prior.market='EL' AND prior.source_sha256=pending.proof->>'sourceSha256' AND prior.wire_tuple=v_source->'wire'
+   JOIN public.ediel_actor_settings st ON st.id=p.actor_setting_id AND st.company_id=p.company_id AND st.is_active AND st.environment='production'
+   JOIN public.ediel_mailboxes mb ON mb.id=p.mailbox_id AND mb.is_active AND mb.environment='production'
+    AND lower(btrim(mb.email_address))=p.mailbox AND (mb.company_id=p.company_id OR (mb.company_id IS NULL AND mb.is_shared_platform_mailbox))
+   JOIN public.grid_owners g ON g.id=cr.grid_owner_id AND (g.company_id=p.company_id OR g.company_id IS NULL)
+    AND g.platform_market_actor_id=m.market_party_id AND g.ediel_id=p.receiver_ediel_id
+   JOIN public.ediel_certificates c ON c.id=p.receiver_certificate_id AND c.id=pending.certificate
+   WHERE p.id=pending.id AND p.company_id=p_company_id AND p.route_version=1 AND p.production_mode='shadow' AND NOT p.is_production_ready
+    AND p.metadata=pending.proof||'{"preparedForApproval":true}' AND cr.auth_config=pending.proof AND m.metadata=pending.proof
+    AND p.receiver_ediel_id=v_source->>'legalEdielId' AND p.receiver_email=cr.target_email AND p.smtp_to=cr.target_email
+    AND cr.endpoint=cr.target_email AND cr.is_active AND cr.environment_type='production' AND cr.market_party_role='grid_owner'
+    AND cr.target_email=v_source#>>'{wire,address}' AND cr.counterparty_ediel_id=p.receiver_ediel_id
+    AND cr.route_type='ediel_partner' AND cr.target_system='production_ediel' AND cr.route_group='grid_owner'
+    AND cr.route_scope=pending.proof->>'scope' AND cr.grid_owner_id::text=pending.proof->>'owner'
+    AND cr.supported_payload_version=p.message_family AND cr.supported_message_families=jsonb_build_array(p.message_family)
+    AND cr.supported_message_codes=CASE WHEN p.message_code IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(p.message_code) END
+    AND p.tls_required AND p.encryption_mode='smime' AND p.transport_security_mode='required_encrypted' AND p.certificate_required
+    AND NOT p.allow_unencrypted_production AND NOT p.is_test_route AND p.is_production_route
+    AND c.id IN (SELECT * FROM gridex_certificate_trust.valid_recipient_certificates_v1(p_company_id,'production',p.receiver_ediel_id))
+    AND gridex_certificate_trust.certificate_fingerprint_v1(c)=pending.proof->>'receiverFingerprint'
+    AND gridex_ediel_readiness.certificate_is_fetched_v1(c)
+   FOR SHARE OF p,cr,m,st,mb,g,c;
+  IF NOT FOUND THEN RAISE EXCEPTION 'verified_route_preparation_changed'; END IF;
+  SELECT x INTO target FROM gridex_ediel_readiness.verified_grid_owner_targets_v1(
+    p_company_id,p_actor_user_id,p_capability_fingerprint,pending.registry,pending.id) x WHERE x->>'prepared'=pending.id::text;
+  IF NOT FOUND OR target->'senderProof' IS DISTINCT FROM pending.proof->'senderProof'
+    OR target->'attestation' IS DISTINCT FROM pending.proof->'attestation'
+    OR target->'owner' IS DISTINCT FROM pending.proof->'owner'
+    OR target->'setting' IS DISTINCT FROM pending.proof->'sender_settings_id'
+    OR target->'actor' IS DISTINCT FROM pending.proof->'platform_market_actor_id'
+  THEN RAISE EXCEPTION 'verified_route_preparation_changed'; END IF;
+ END LOOP;
+END $$;
+REVOKE ALL ON FUNCTION gridex_ediel_readiness.guard_prepared_grid_owner_activation_v1(uuid,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Behåll befintliga aktiveringsvillkor, signatur och rättigheter.
+DO $install$
+DECLARE current_def text := pg_get_functiondef('public.ediel_activate_company_production_v1(text,uuid,uuid,bigint,uuid,uuid,uuid,text,text)'::regprocedure);
+ anchor text:='options:=public.ediel_production_activation_options_v1(p_actor_user_id,p_company_id,p_capability_fingerprint);';
+BEGIN
+ IF cardinality(string_to_array(current_def,anchor))<>2 THEN RAISE EXCEPTION 'verified_grid_owner_activation_unrecognized'; END IF;
+ EXECUTE replace(current_def,anchor,
+  'PERFORM gridex_ediel_readiness.guard_prepared_grid_owner_activation_v1(p_company_id,p_actor_user_id,p_capability_fingerprint);'||chr(10)||' '||anchor);
+END $install$;
 
 COMMIT;
