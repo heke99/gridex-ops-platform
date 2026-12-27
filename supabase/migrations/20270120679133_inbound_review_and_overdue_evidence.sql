@@ -14,7 +14,21 @@ BEGIN
     SELECT FROM public.inbound_email_messages m WHERE m.company_id = NEW.company_id AND m.id = mail_id::uuid
   )) OR (NEW.ediel_message_id IS NOT NULL AND NOT EXISTS (
     SELECT FROM public.ediel_messages e WHERE e.company_id = NEW.company_id AND e.id = NEW.ediel_message_id
-      AND (mail_id IS NULL OR e.inbound_email_message_id = mail_id::uuid)
+      AND (mail_id IS NULL OR e.inbound_email_message_id = mail_id::uuid
+        -- A held duplicate references the original, not the new envelope.
+        OR NEW.issue_type = 'inbound_duplicate_response_held'
+        -- Exact ACK replays may also arrive in another envelope. Both the
+        -- company and the original EDIFACT must still match.
+        OR (e.direction = 'inbound' AND e.message_family IN ('CONTRL','APERAK')
+          AND nullif(e.raw_payload,'') IS NOT NULL AND EXISTS (
+            SELECT FROM public.inbound_email_messages m
+            WHERE m.company_id = e.company_id AND m.id = mail_id::uuid AND m.environment = e.environment
+              AND (m.raw_edifact_payload = e.raw_payload OR EXISTS (
+                SELECT FROM public.inbound_ediel_parse_results p
+                WHERE p.company_id = m.company_id AND p.inbound_email_message_id = m.id
+                  AND p.message_family = e.message_family AND p.message_code = e.message_code AND p.raw_payload = e.raw_payload
+              ))
+          )))
   )) THEN
     RAISE EXCEPTION 'inbound_review_source_scope_required' USING ERRCODE = '23514';
   END IF;
@@ -30,7 +44,10 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.gridex_inbound_review_before_insert_v1() FROM PUBLIC, anon, authenticated;
 CREATE TRIGGER gridex_inbound_review_before_insert BEFORE INSERT ON public.ediel_manual_review_items
-FOR EACH ROW WHEN (NEW.payload->>'createdBy' = 'inbound_mail_task')
+-- Canonical reviews must be checked before ON CONFLICT, including legacy
+-- writers whose payload does not carry an inbound_mail_task marker.
+FOR EACH ROW WHEN (NEW.payload->>'createdBy' = 'inbound_mail_task'
+  OR (NEW.company_id IS NOT NULL AND NEW.ediel_message_id IS NOT NULL))
 EXECUTE FUNCTION public.gridex_inbound_review_before_insert_v1();
 
 -- Check under an identity lock so two mail workers cannot both read an empty queue.
