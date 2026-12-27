@@ -24,6 +24,7 @@ export const UNDERLAY_DECISION_MESSAGES: Readonly<Record<string, string>> = {
   billing_correction_task_not_found: 'Uppgiften hittades inte i bolaget.',
   billing_correction_already_decided: 'Uppgiften är redan avgjord. Ladda om sidan.',
   billing_correction_decision_not_applicable: 'Uppgiften kan inte avgöras med ett fakturabeslut. Ladda om sidan.',
+  billing_correction_full_credit_required: 'Det går inte att bekräfta att hela fakturan är krediterad. Kontrollera kreditfakturans nummer och belopp. Uppgiften är fortfarande öppen.',
   billing_correction_invoice_not_issued: 'Det finns ingen utfärdad faktura eller skickad export att låta stå fast eller kreditera. Makulera utkastet eller släpp priset i uppgiften om det går. Är perioden låst öppnar du den och beräknar månaden på nytt.',
   void_draft: 'Fakturautkastet är makulerat. Beräkna månadens underlag på nytt.',
   cancel_export: 'Exporten är avbruten. Beräkna månadens underlag på nytt.',

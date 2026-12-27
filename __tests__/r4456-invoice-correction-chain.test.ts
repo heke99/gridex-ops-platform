@@ -25,6 +25,7 @@ beforeAll(async () => {
   await applyForwardMigration(db,'20270120000001_billing_month_preparation_guard')
   await applyForwardMigration(db,'20261226500000_corrected_underlay_exits')
   await applyForwardMigration(db,'20270120587001_single_credit_completion')
+  await applyForwardMigration(db,'20270120679111_correction_full_credit')
   await db.exec("select set_config('request.jwt.claims','{\"role\":\"service_role\"}',false)")
   for (const file of ['20261001012305_ediel_customer_record_class_retention.sql','20261001071000_ediel_invoice_file_copy_class_retention.sql']) {
     await db.exec(readMigration(file).match(/^INSERT INTO gridex_ediel_retention\.\w+_catalog[\s\S]*?;$/m)![0])
@@ -97,6 +98,25 @@ it.each([
   }
   await expect(calculate([segment])).rejects.toThrow('billing_source_finalized_underlay_requires_correction')
   const {task} = await one<{task:string}>("select id task from customer_operation_tasks where company_id=$1 and customer_id=$2 and status='open' and task_type='billing_underlay_correction_review'",[company,who.id])
+  const tryDecision = (tenant: string, reference: string) => service(
+    `select public.gridex_decide_billing_underlay_correction_v1($1,$2,$3,'credited','Intern anteckning',$4) r`,
+    [tenant,task,ACTOR,reference])
+  await expect(tryDecision(companies[(i+1)%3],'KR-000001')).rejects.toThrow('billing_correction_task_not_found')
+  await expect(tryDecision(company,'KR-000001')).rejects.toThrow('billing_correction_full_credit_required')
+  expect(await rows('select status from customer_operation_tasks where company_id=$1 and id=$2',
+    [company,task])).toEqual([{status:'open'}])
+  // Roll back a real partial credit before the existing complete journey.
+  const invoiceLine = await one<{id:string}>('select id from customer_invoice_lines where company_id=$1 and invoice_id=$2',[company,invoice])
+  await db.exec('begin; set local role service_role')
+  try {
+    const partial = await one<{number:string}>(
+      `select public.gridex_issue_single_invoice_credit_v1($1,$2,$3,$4,'Delkredit',$5)->>'creditNumber' as number`,
+      [company,invoice,finance,'partial:'+task,JSON.stringify([{line_id:invoiceLine.id,amount_ex_vat:'20.00'}])])
+    expect(partial.number).toMatch(/^KR-/)
+    await expect(db.query(
+      `select public.gridex_decide_billing_underlay_correction_v1($1,$2,$3,'credited','Delkredit räcker inte',$4)`,
+      [company,task,ACTOR,partial.number])).rejects.toThrow('billing_correction_full_credit_required')
+  } finally { await db.exec('rollback') }
   const credit = () => service<{creditNumber:string; existing:boolean}>(`select public.gridex_issue_single_invoice_credit_v1($1,$2,$3,$4,'Internt skäl för kredit',null) r`,[company,invoice,finance,'case:'+task])
   const receipt = await credit()
   expect(receipt).toMatchObject({creditNumber:'KR-000001',existing:false,originalStatus:'credited'})
@@ -110,9 +130,13 @@ it.each([
   const pending = (await getPortalInvoiceDetail(context,invoice)).invoice!
   expect(pending.credited_amount).toBe(125)
   expect(portalInvoiceCreditLine(pending)).not.toContain('Nätbolaget')
+  await expect(tryDecision(company,'KR-999999')).rejects.toThrow('billing_correction_full_credit_required')
+  await seed(`insert into customer_invoices(company_id,customer_id,billing_underlay_id,invoice_reference,partner_invoice_reference,status)
+      values($1,$2,$3,'VOID-187','VOID-187','void')`,[company,who.id,basis])
   const decide = () => service(`select public.gridex_decide_billing_underlay_correction_v1($1,$2,$3,'credited','Intern anteckning',$4) r`,[company,task,ACTOR,receipt.creditNumber])
   expect(await decide()).toMatchObject({replayed:false})
   expect(await decide()).toMatchObject({replayed:true})
+  await seed(`delete from customer_invoices where company_id=$1 and invoice_reference='VOID-187' and status='void'`,[company])
   expect(await rows('select status from customer_operation_tasks where company_id=$1 and customer_id=$2 and id=$3',
     [company,who.id,task])).toEqual([{status:'done'}])
   const [replacement] = await calculate([segment])
