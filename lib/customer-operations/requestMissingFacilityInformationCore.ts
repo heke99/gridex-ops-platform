@@ -1055,11 +1055,39 @@ export async function requestMissingFacilityInformation(
   let emailOutboxId: string | null = null
   let alreadyQueued = false
 
-  // Existing outbox rows for this request decide whether a new e-mail may be
-  // queued. Only a queued/sending row means "already queued"; a sent, failed,
-  // blocked or uncertain row never silently masks the review signal.
+  // The worker persists the receipt before updating the request. A retry of
+  // this lookup must not open another provider key in that gap, or if the
+  // projection failed or the request is held for an independent review.
   const existingOutbox = await readRequestOutboxRows({ companyId: input.companyId, requestId })
-  let activeOutbox = existingOutbox.find((row) => ACTIVE_OUTBOX_STATUSES.has(String(row.status)))
+  const originals = existingOutbox.filter(row => !clean(jsonObject(row.recipient_resolution)?.follow_up_kind)
+    && !clean(row.idempotency_key)?.startsWith('manual-facility-follow-up:'))
+  const requestStatus = clean(request.status) ?? ''
+  const recipientResolution = resolveManualRecipient(contact)
+  const recipient = recipientResolution.selected_to_email ?? contact.email
+  const poaId = String(poa.id)
+  const receipt = originals.find(row => matchesOriginalSend(row, request, recipient, poaId))
+  if (receipt) {
+    const failed = NEGATIVE_DELIVERIES.has(String(receipt.delivery_status))
+    const unconfirmed = !clean(receipt.provider_message_id) && !clean(receipt.sent_at) && !CONVERSATION_STATUSES.has(requestStatus)
+    const held = failed || unconfirmed || requestStatus === 'needs_review' || existingOutbox.some(row => row.status === 'delivery_uncertain')
+    if (held) {
+      const code = failed ? 'delivery_failed' : 'manual_email_not_queued'
+      const message = failed ? 'E-post till nätägaren kunde inte levereras. Kontrollera kontaktväg.'
+        : 'Ett tidigare utskick finns registrerat. Granska ärendet innan nytt utskick.'
+      return {
+        status: 'needs_review', requestId, caseReference, channel: 'manual_email',
+        emailOutboxId: clean(receipt.id), poaId: clean(poa.id),
+        nextAction: { code, message }, blockers: [{ code, message }],
+      }
+    }
+    return {
+      status: 'waiting_manual_response', requestId, caseReference, channel: 'manual_email',
+      emailOutboxId: clean(receipt.id), poaId: clean(poa.id),
+      nextAction: { code: 'manual_request_in_progress', message: 'Begäran är redan skickad till nätägaren. Invänta svar.' },
+      blockers: [],
+    }
+  }
+  let activeOutbox = originals.find((row) => ACTIVE_OUTBOX_STATUSES.has(String(row.status)))
   const activeAttachments = Array.isArray(activeOutbox?.attachments) ? activeOutbox.attachments as JsonRecord[] : []
   const staleAttachment = activeAttachments.some((attachment) => String(attachment.kind ?? '').startsWith('power_of_attorney')
     && (clean(attachment.poa_id) !== clean(poa.id) || (attachment.poa_evidence_fingerprint && attachment.poa_evidence_fingerprint !== poaMailEvidenceFingerprint(poa))))
@@ -1076,7 +1104,6 @@ export async function requestMissingFacilityInformation(
     }
     activeOutbox = undefined
   }
-  const requestStatus = clean(request.status) ?? ''
   if (!activeOutbox && CONVERSATION_STATUSES.has(requestStatus)) {
     // The grid owner already has this request; the follow-up watchdog owns
     // reminders. Never queue a duplicate from a repeated trigger.
@@ -1102,7 +1129,6 @@ export async function requestMissingFacilityInformation(
     }
   }
 
-  const recipientResolution = resolveManualRecipient(contact)
   if (!activeOutbox && !recipientResolution.externally_sendable && (recipientResolution.environment === 'production' || !recipientResolution.selected_to_email)) {
     const code = recipientResolution.environment === 'production' ? 'production_safe_recipient_override' : 'manual_ops_environment_not_production'
     const message = recipientResolution.environment === 'production'
@@ -1324,20 +1350,48 @@ export async function requestMissingFacilityInformation(
 
 const ACTIVE_OUTBOX_STATUSES: ReadonlySet<string> = new Set(['queued', 'sending'])
 const CONVERSATION_STATUSES: ReadonlySet<string> = new Set(['manual_email_sent', 'waiting_manual_response', 'manual_response_received'])
+const NEGATIVE_DELIVERIES = new Set(['failed', 'bounced', 'suppressed', 'complained'])
+
+function matchesOriginalSend(row: JsonRecord, request: JsonRecord, recipient: string, poaId: string): boolean {
+  if (row.status !== 'sent') return false
+  const address = clean(row.actual_recipient_email) ?? clean(row.to_email)
+  if (address && address.toLowerCase() !== recipient.toLowerCase()) return false
+  // A negative delivery notice requires contact review. Resolving a
+  // separate reply or replacing a POA cannot undo that notice.
+  if (NEGATIVE_DELIVERIES.has(String(row.delivery_status))) return true
+  const reply = jsonObject(jsonObject(request.metadata)?.counterparty_reply)
+  if (reply?.requires_review === false) {
+    // A replacement for the rejected POA, or an operator's resolution of
+    // a later reply, may authorize a new dispatch to the same contact.
+    const evidence = Array.isArray(row.attachments) ? row.attachments.find(item => clean(item?.poa_id)) : null
+    const sentPoa = clean(evidence?.poa_id) ?? clean(request.poa_id)
+    if (reply.resolved_with_poa_id === poaId && sentPoa && sentPoa !== poaId && reply.poa_id === sentPoa) return false
+    const reviewedAt = Date.parse(String(reply.reviewed_at))
+    if (clean(reply.reviewed_by) && (clean(reply.resolution_note)?.length ?? 0) >= 8 &&
+        reviewedAt <= Date.now() && Date.parse(String(row.sent_at)) < reviewedAt) return false
+  }
+  return true
+}
 
 async function readRequestOutboxRows(input: { companyId: string; requestId: string }): Promise<JsonRecord[]> {
-  const { data, error } = await supabaseService
-    .from('manual_email_outbox')
-    .select('id,status,idempotency_key,to_email,created_at,attachments')
-    .eq('company_id', input.companyId)
-    .eq('request_id', input.requestId)
-    .order('created_at', { ascending: false })
-    .limit(50)
-  if (error) {
-    if (missingSchema(error)) return []
-    throw error
+  const rows: JsonRecord[] = []
+  const pageSize = 50
+  // An old original still counts even after later reminders. Read in a
+  // stable order across pages, including rows created at the same instant.
+  for (;;) {
+    const { data, error } = await supabaseService
+      .from('manual_email_outbox')
+      .select('id,status,delivery_status,provider_message_id,idempotency_key,to_email,actual_recipient_email,recipient_resolution,sent_at,created_at,attachments')
+      .eq('company_id', input.companyId)
+      .eq('request_id', input.requestId)
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(rows.length, rows.length + pageSize - 1)
+    if (error) throw error
+    const page = (data ?? []) as JsonRecord[]
+    rows.push(...page)
+    if (page.length < pageSize) return rows.reverse()
   }
-  return Array.isArray(data) ? (data as JsonRecord[]) : data ? [data as JsonRecord] : []
 }
 
 async function patchSiteNextAction(input: {
