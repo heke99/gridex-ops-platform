@@ -24,15 +24,16 @@ vi.mock('@/lib/energy/opsPrecisionGridOwnerResolution', () => ({
   DEFAULT_OPS_PAPILITE_GRID_OWNER_MIN_CONFIDENCE: 0.95, resolveOpsPapiliteGridOwnerForSite: io.resolution,
 }))
 vi.mock('@/lib/energy/lantmaterietExactAddress', () => ({ lantmaterietExactAddressConfigured: () => false }))
-vi.mock('@/lib/energy/resolver', () => ({}))
 
 import { ensureFacilityLookupAutomation } from '@/lib/customer-operations/facilityLookupAutomation'
+import { resolveEnergyContext } from '@/lib/energy/resolver'
 import { requeueUncertainManualEmail, processManualEmailOutbox } from '@/lib/email/manualEmailOutbox'
 import { processPendingExactAddressResolutions } from '@/lib/energy/pendingExactAddressResolution'
 
 let db: PGlite
 beforeAll(async () => {
   vi.stubEnv('MANUAL_GRID_OWNER_SAFE_RECIPIENT', '')
+  vi.stubEnv('PAPILITE_API_KEY', '')
   db = await createFullCanonicalDatabase()
   // The canonical export excludes private functions. Exercise the original
   // resolution guard from its migration for both site bindings.
@@ -46,10 +47,11 @@ beforeAll(async () => {
 }, 180_000)
 afterAll(async () => { vi.unstubAllEnvs(); await db?.close() })
 
-async function fixture() {
-  const companyId = randomUUID(), customerId = randomUUID(), siteId = randomUUID()
+async function fixture(uppercaseSite = false) {
+  const companyId = randomUUID(), customerId = randomUUID()
+  const siteId = uppercaseSite ? randomUUID().replace(/^./, 'a') : randomUUID()
   const owner = randomUUID(), other = randomUUID(), poa = randomUUID()
-  const args = { companyId, customerId, siteId, source: 'customer_data_request_automation' }
+  const args = { companyId, customerId, siteId: uppercaseSite ? siteId.toUpperCase() : siteId, source: 'customer_data_request_automation' }
   await db.exec(`set request.jwt.claims='{"role":"service_role"}';
     set session_replication_role=replica;
     insert into companies(id,name,status) values ('${companyId}','Test','active');
@@ -98,7 +100,8 @@ async function fixture() {
   const request = first.requestId!
   const read = async () => (await db.query<{
     id: string; delivery_review_id: string | null; status: string; queue: string; metadata: Record<string, unknown>
-  }>(`select r.status,r.grid_owner_id,r.site_address_hash,r.last_error_code,r.metadata,o.id,o.delivery_review_id,
+  }>(`select r.status,r.grid_owner_id,r.site_address_hash,r.last_error_code,r.metadata,r.dispatch_status,r.dispatch_error_code,
+      r.sent_at,o.id,o.delivery_review_id,o.idempotency_key,
       o.status as queue,o.actual_recipient_email,o.provider_message_id,o.last_error,o.reviewed_delivery_attempts,
       o.attachments->0->>'poa_id' as poa from grid_owner_information_requests r
       join manual_email_outbox o on o.company_id=r.company_id and o.request_id=r.id
@@ -188,6 +191,83 @@ it('allows a current reviewed attempt and keeps the existing verified contact ch
   expect(io.send).toHaveBeenCalledWith(expect.objectContaining({ to: 'updated@example.invalid' }))
 })
 
+it.each(['original', 'reassigned'])('checks an uppercase site UUID from the actual queue writer (%s)', async mode => {
+  const f = await fixture(true)
+  expect(f.original).toMatchObject({ idempotency_key: expect.stringContaining(':' + f.siteId.toUpperCase() + ':') })
+  const approve = await f.uncertain()
+  if (mode === 'reassigned') {
+    await f.bind(f.other)
+    await db.query('update grid_owner_information_requests set grid_owner_id=$1 where id=$2 and company_id=$3',
+      [f.other, f.request, f.companyId])
+  }
+  const result = await approve()
+  const out = await f.send()
+  if (mode === 'reassigned') {
+    expect(io.send).not.toHaveBeenCalled()
+    expect(result.ok).toBe(false)
+    expect(out.sent).toBe(0)
+    expect(await f.read()).toMatchObject([{ queue: 'delivery_uncertain', actual_recipient_email: 'owner@example.invalid' }])
+  } else {
+    expect(result.ok).toBe(true)
+    expect(out.sent).toBe(1)
+    expect(io.send).toHaveBeenCalledWith(expect.objectContaining({ to: 'owner@example.invalid' }))
+  }
+})
+
+it.each(['owner', 'hash', 'foreign company', 'other site', 'other request', 'other type', 'other prefix'])(
+  'matches only the UUID fields of an older attempt without regard to case (%s)', async mode => {
+    const f = await fixture()
+    const approve = await f.uncertain()
+    const key = [
+      mode === 'other prefix' ? 'MANUAL-FACILITY-REQUEST' : 'manual-facility-request',
+      (mode === 'foreign company' ? randomUUID() : f.companyId).toUpperCase(),
+      (mode === 'other site' ? randomUUID() : f.siteId).toUpperCase(),
+      (mode === 'hash' ? f.owner : f.other).toUpperCase(),
+      mode === 'hash' ? 'a' : 'A',
+      mode === 'other type' ? 'FACILITY_IDENTIFIER_LOOKUP' : 'facility_identifier_lookup',
+      (mode === 'other request' ? randomUUID() : f.request).toUpperCase(),
+      'attempt:2:0123456789abcdef',
+    ].join(':')
+    await db.query(`insert into manual_email_outbox
+      select (jsonb_populate_record(null::manual_email_outbox, to_jsonb(o) || jsonb_build_object(
+        'id',$1::uuid,'idempotency_key',$2::text,'provider_idempotency_key',$1::text,'status','failed',
+        'delivery_review_id',null,'delivery_uncertain_at',null))).*
+      from manual_email_outbox o where o.id=$3 and o.company_id=$4`, [randomUUID(), key, f.original.id, f.companyId])
+    const allowed = mode !== 'owner' && mode !== 'hash'
+    expect((await approve()).ok).toBe(allowed)
+    expect((await f.send()).sent).toBe(allowed ? 1 : 0)
+  })
+
+it('preserves an uncertain attempt across a lookup miss and a new resolution of the same owner', async () => {
+  const f = await fixture()
+  const approve = await f.uncertain()
+  const [before] = await f.read()
+  expect(before).toMatchObject({ status: 'needs_review', dispatch_status: 'failed', dispatch_error_code: 'delivery_uncertain' })
+  const miss = await resolveEnergyContext({ companyId: f.companyId, customerId: f.customerId, customerSiteId: f.siteId,
+    street: 'Test 1', postalCode: '12345', city: 'Test', country: 'SE' })
+  expect(miss.resolutionStatus).toBe('needs_review')
+  await f.resolve(f.owner)
+  expect(await f.read()).toEqual([before])
+  expect(await f.auto()).toMatchObject({
+    status: 'needs_review', requestId: f.request, blockers: [{ code: 'manual_email_delivery_uncertain' }],
+  })
+  expect((await f.send()).scanned).toBe(0)
+  expect((await approve()).ok).toBe(true)
+  const receipt = randomUUID()
+  io.send.mockResolvedValueOnce({ providerMessageId: receipt })
+  const delivery = await f.send()
+  expect(delivery).toMatchObject({ sent: 1, errors: [] })
+  expect(await f.read()).toMatchObject([{
+    queue: 'sent', provider_message_id: receipt, status: 'waiting_manual_response',
+    sent_at: expect.any(Date), dispatch_status: 'waiting_response', dispatch_error_code: null,
+    metadata: { manual_email_outbox_id: f.original.id, manual_email_provider_message_id: receipt },
+    reviewed_delivery_attempts: [{ delivery_review_id: before.delivery_review_id }],
+  }])
+  expect((await f.auto()).status).toBe('waiting_response')
+  expect((await f.send()).sent).toBe(0)
+  expect(io.send).toHaveBeenCalledTimes(1)
+})
+
 it('compares serialized metadata as JSONB, still rejecting a concurrent change', async () => {
   const f = await fixture()
   const conditional = (metadata: unknown) => f.client.from('grid_owner_information_requests').update({ updated_at: new Date().toISOString() })
@@ -196,16 +276,16 @@ it('compares serialized metadata as JSONB, still rejecting a concurrent change',
   expect(await conditional(f.original.metadata)).toMatchObject({ data: [{ id: f.request }], error: null })
 })
 
-it.each(['address', 'owner', 'restored', 'marker', 'occupied'])(
+it.each(['address', 'owner', 'owner with uppercase site', 'restored', 'marker', 'occupied'])(
   'checks a row already approved and queued by an older worker (%s)', async mode => {
-    const f = await fixture()
+    const f = await fixture(mode === 'owner with uppercase site')
     const approve = await f.uncertain()
     if (mode === 'address' || mode === 'restored') {
       await f.move('B')
       if (mode === 'restored') await f.move('A')
       await f.bind(f.owner)
     }
-    if (mode === 'owner') {
+    if (mode === 'owner' || mode === 'owner with uppercase site') {
       await f.bind(f.other)
       await db.query('update grid_owner_information_requests set grid_owner_id=$1 where id=$2', [f.other, f.request])
       // This is the only outbox row. A query for earlier rows returns none.

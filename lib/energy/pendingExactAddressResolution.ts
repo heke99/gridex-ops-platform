@@ -132,7 +132,9 @@ async function reconcileUnsentFacilityRequest(input: {
     let mail = supabaseService.from('manual_email_outbox').select('request_id')
       .eq('company_id', input.companyId).eq('request_id', requestId).eq('external_delivery', true)
     if (!request.grid_owner_id || request.grid_owner_id === input.gridOwnerId) {
-      mail = mail.in('status', ['queued', 'sending', 'sent', 'delivered'])
+      // The exact delivery review must survive even a lookup of the same
+      // owner. Otherwise its eventual receipt cannot advance this request.
+      mail = mail.in('status', ['queued', 'sending', 'sent', 'delivered', 'delivery_uncertain'])
     }
     const linked = await mail.limit(1)
     if (linked.error) throw linked.error

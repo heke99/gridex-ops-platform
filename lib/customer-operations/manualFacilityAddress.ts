@@ -1,5 +1,5 @@
 import { tenantSelect, type TenantSelectQuery, type TenantUpdateQuery } from '@/lib/supabase/tenantQuery'
-import { UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
+import { canonicalUuidOrText, UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
 
 type Row = Record<string, unknown>
 export const SITE_ADDRESS_REVIEW = {
@@ -27,19 +27,22 @@ function invalidated(row: Row) {
     (row.address_stale === true && row.address_stale_reason === SITE_ADDRESS_REVIEW.code)
 }
 
-// A previous resolver could reassign a request after its message was queued.
-// Only use an original key in the exact format generated for this request.
-// An unfamiliar legacy key carries no address evidence.
+function sameId(left: unknown, right: unknown) {
+  return typeof left === 'string' && typeof right === 'string' && left.length > 0 &&
+    canonicalUuidOrText(left) === canonicalUuidOrText(right)
+}
+
+// The writer may have embedded an input UUID before PostgreSQL canonicalized it.
+// Only the identifiers have UUID semantics. Preserve the hash (including any
+// colons), request type and literal parts of the key exactly.
 function originalBinding(companyId: string, row: Row, key: unknown) {
-  const core = text(key)?.replace(/:attempt:\d+:[a-f0-9]{16}$/, '')
-  const prefix = `manual-facility-request:${companyId}:${row.customer_site_id}:`
-  const suffix = `:${row.request_type}:${row.id}`
-  if (!core?.startsWith(prefix) || !core.endsWith(suffix)) return null
-  const binding = core.slice(prefix.length, -suffix.length)
-  const split = binding.indexOf(':')
-  const owner = binding.slice(0, split)
-  if (split <= 0 || !UUID_PATTERN.test(owner) || !text(binding.slice(split + 1))) return null
-  return { owner: owner.toLowerCase(), hash: binding.slice(split + 1) }
+  if (typeof key !== 'string') return null
+  const core = key.replace(/:attempt:\d+:[a-f0-9]{16}$/, '')
+  const [prefix, company, site, owner, ...rest] = core.split(':')
+  if (prefix !== 'manual-facility-request' || !sameId(company, companyId) || !sameId(site, row.customer_site_id) ||
+      !UUID_PATTERN.test(owner) || !sameId(rest.at(-1), row.id) || rest.at(-2) !== row.request_type) return null
+  const hash = rest.slice(0, -2).join(':')
+  return text(hash) ? { owner, hash } : null
 }
 
 // PostgREST may return fewer rows than requested. Continue from the last
@@ -103,7 +106,7 @@ export async function manualFacilityIssue(companyId: string, row: Row, options: 
     const original = originalBinding(companyId, row, key.idempotency_key)
     if (!original) continue
     if (hash && hash !== original.hash) return SITE_ADDRESS_REVIEW
-    if (owner && owner.toLowerCase() !== original.owner) return OWNER_REVIEW
+    if (owner && !sameId(owner, original.owner)) return OWNER_REVIEW
     hash ??= original.hash
   }
   let site = options.site
@@ -113,11 +116,11 @@ export async function manualFacilityIssue(companyId: string, row: Row, options: 
     if (current.error) throw current.error
     site = (current.data as Row | null) ?? undefined
   }
-  if (!site || site.company_id !== companyId || site.customer_id !== row.customer_id || site.id !== row.customer_site_id) return null
+  if (!site || !sameId(site.company_id, companyId) || !sameId(site.customer_id, row.customer_id) || !sameId(site.id, row.customer_site_id)) return null
   if (hash && ((text(site.address_hash) && hash !== text(site.address_hash)) || await changedSince(companyId, row, hash))) {
     return SITE_ADDRESS_REVIEW
   }
-  if (!options.unboundDraft && owner && text(site.grid_owner_id) && owner !== text(site.grid_owner_id)) return OWNER_REVIEW
+  if (!options.unboundDraft && owner && text(site.grid_owner_id) && !sameId(owner, site.grid_owner_id)) return OWNER_REVIEW
   return null
 }
 
