@@ -32,7 +32,8 @@ function rowType(name: string) {
 }
 
 const tables = ['ediel_messages', 'ediel_route_profiles', 'communication_routes', 'company_market_party_routes',
-  'tenant_actor_identifiers', 'tenant_actor_roles', 'tenant_counterparty_relations', 'platform_actor_identifiers']
+  'tenant_actor_identifiers', 'tenant_actor_roles', 'tenant_counterparty_relations', 'platform_actor_identifiers',
+  'platform_actor_routes']
 const insert = (table: string, value: Record<string, unknown>) => {
   if (!tables.includes(table)) throw Error('Unknown fixture table')
   return db.query('INSERT INTO public.' + table + ' SELECT * FROM jsonb_populate_record(null::public.' + table + ', $1::jsonb)',
@@ -63,6 +64,12 @@ beforeAll(async () => {
       SELECT EXISTS(SELECT FROM public.source_result WHERE company_id=$1 AND owner=$2 AND registry=$3
         AND receiver=$4 AND address=$5 AND qualified AND $6->>'ok'='true')
     $$;
+    CREATE FUNCTION gridex_ediel_readiness.legacy_utilts_setting_v1(uuid,text)
+    RETURNS uuid LANGUAGE sql AS $$ SELECT '${id(30)}'::uuid WHERE $1='${id(2)}'::uuid $$;
+    CREATE FUNCTION gridex_ediel_readiness.grid_owner_utilts_mailbox_v1(uuid,uuid)
+    RETURNS TABLE(mailbox_id uuid, mailbox text) LANGUAGE sql AS $$
+      SELECT '${id(31)}'::uuid, 'sender@example.invalid'::text WHERE $1='${id(2)}'::uuid AND $2='${id(30)}'::uuid
+    $$;
     CREATE FUNCTION gridex_transport_exception.prodat_plaintext_without_certificate_v1(uuid,public.ediel_messages)
     RETURNS boolean LANGUAGE sql AS 'SELECT false';
     ${before}
@@ -91,6 +98,7 @@ const profile = {
   transport_security_mode: 'unencrypted', encryption_mode: 'none', certificate_required: false,
   signing_mode: 'none', allow_unencrypted_production: false, application_reference: null,
   production_mode: 'live', is_production_ready: true,
+  mailbox: 'sender@example.invalid', mailbox_id: id(31), actor_setting_id: id(30),
 }
 const message = {
   ...common, id: id(5), message_family: 'UTILTS', message_standard: 'edifact', message_code: 'E73',
@@ -105,6 +113,7 @@ beforeEach(async () => {
   await db.exec('TRUNCATE ' + tables.join(',') + ',source_result')
   await insert('ediel_route_profiles', profile)
   await insert('communication_routes', channel)
+  await insert('platform_actor_routes', { id: id(9), actor_id: id(8), environment: 'production', message_family: 'UTILTS', metadata: {} })
   await insert('company_market_party_routes', mapping)
   await insert('ediel_messages', message)
   await insert('tenant_actor_identifiers', { ...valid, id: id(11), actor_id: id(10), identifier_type: 'EdielId', identifier_value: '99001' })
@@ -131,6 +140,13 @@ describe('Förberedelse av produktionsförsök till nätägare', () => {
     await expect(prepare()).rejects.toThrow('transport_exception_actual_approved_plaintext_source_required')
     await prepare('ediel-smime-enveloped')
     expect((await db.query('SELECT * FROM gridex_transport_exception.operations')).rows).toEqual([])
+  })
+
+  it('tillåter en uttrycklig E73 när kopplingen stämmer med registervägen', async () => {
+    await db.exec("UPDATE platform_actor_routes SET metadata=jsonb_build_object('message_code','E73'); UPDATE company_market_party_routes SET message_code='E73'")
+    await prepare()
+    await db.exec("UPDATE platform_actor_routes SET metadata='{}'::jsonb")
+    await expect(prepare()).rejects.toThrow(refusal)
   })
 
   it('skiljer på bolag och ombud och kräver en enda giltig identitet', async () => {
@@ -162,6 +178,12 @@ describe('Förberedelse av produktionsförsök till nätägare', () => {
     "UPDATE ediel_messages SET application_reference='23-DGI-E66-S'",
     "UPDATE ediel_messages SET unb_sender_subaddress='X'",
     "UPDATE ediel_route_profiles SET production_mode='disabled'",
+    "UPDATE ediel_route_profiles SET is_production_route=false",
+    "UPDATE ediel_route_profiles SET mailbox=NULL",
+    "UPDATE ediel_route_profiles SET mailbox_id=gen_random_uuid()",
+    "UPDATE ediel_route_profiles SET actor_setting_id=gen_random_uuid()",
+    "UPDATE ediel_route_profiles SET metadata=jsonb_build_object('sender_settings_id',gen_random_uuid())",
+    "UPDATE ediel_messages SET sender_email='other@example.invalid'",
     "UPDATE ediel_route_profiles SET is_production_ready=false",
     "UPDATE ediel_route_profiles SET receiver_subaddress='X'",
     "UPDATE ediel_route_profiles SET subaddress_required=true",
@@ -172,6 +194,12 @@ describe('Förberedelse av produktionsförsök till nätägare', () => {
     "UPDATE ediel_route_profiles SET tls_required=NULL",
     "UPDATE ediel_route_profiles SET encryption_mode='smime'",
     "UPDATE tenant_actor_roles SET role_code='energy_service_company'",
+    "DELETE FROM platform_actor_routes",
+    "UPDATE platform_actor_routes SET actor_id=gen_random_uuid()",
+    "UPDATE platform_actor_routes SET environment='test'",
+    "UPDATE platform_actor_routes SET message_family='PRODAT'",
+    "UPDATE platform_actor_routes SET metadata=jsonb_build_object('message_code','E73')",
+    "UPDATE company_market_party_routes SET metadata=jsonb_build_object('message_code','E73')",
     "UPDATE company_market_party_routes SET active=false",
     "UPDATE company_market_party_routes SET market_party_id=gen_random_uuid()",
     "INSERT INTO company_market_party_routes SELECT * FROM company_market_party_routes",
@@ -179,6 +207,34 @@ describe('Förberedelse av produktionsförsök till nätägare', () => {
     await prepare()
     await db.exec(sql)
     await expect(prepare()).rejects.toThrow(refusal)
+  })
+
+  it('godtar en brevlåda utan lagrat id bara vid exakt träff på aktiv adress och rätt inställning', async () => {
+    await db.query("UPDATE ediel_route_profiles SET actor_setting_id=NULL,mailbox_id=NULL,metadata=jsonb_build_object('sender_settings_id',$1::text)",[id(30)])
+    await prepare()
+    await db.exec("UPDATE ediel_route_profiles SET mailbox='other@example.invalid'")
+    await expect(prepare()).rejects.toThrow(refusal)
+  })
+
+  it('lämnar annan äldre parts kanal till den ordinarie kvittensprövningen', async () => {
+    await db.exec(`
+      UPDATE ediel_messages SET message_family='CONTRL',message_code='CONTRL',grid_owner_id=NULL,route_profile_id=NULL;
+      UPDATE communication_routes SET grid_owner_id=NULL,market_party_role=NULL,route_group=NULL,route_scope='ediel_ack';
+      UPDATE ediel_route_profiles SET message_family='CONTRL',production_mode='disabled',is_production_ready=false;
+    `)
+    await prepare()
+    await db.exec('UPDATE ediel_route_profiles SET tls_required=false')
+    await expect(prepare()).rejects.toThrow('transport_exception_actual_approved_plaintext_source_required')
+    await db.exec("UPDATE ediel_route_profiles SET tls_required=true,message_family='EDIEL_ACK'")
+    await expect(prepare()).rejects.toThrow(ackRefusal)
+  })
+
+  it.each(['UTILTS_ERR', 'UTILTS'])('kontrollerar även andra profiler för %s med ERR', async family => {
+    await db.query("UPDATE ediel_messages SET message_family=$1,message_code='ERR'", [family])
+    await db.exec("UPDATE ediel_route_profiles SET message_family='EDIEL_ACK'")
+    await prepare()
+    await insert('ediel_route_profiles', { ...profile, id: id(33), tls_required: false })
+    await expect(prepare()).rejects.toThrow('transport_exception_actual_approved_plaintext_source_required')
   })
 
   it.each(['CONTRL', 'APERAK', 'UTILTS_ERR', 'UTILTS'])('kontrollerar kvittens över TLS även utan nätägar-id, %s', async family => {

@@ -47,14 +47,19 @@ function storage(table: string) {
     return { ...row }
   }
   const query = {
-    select: () => query,
+    select: (columns?: string) => {
+      if (table === 'company_market_party_routes') expect(columns?.split(',')).toContain('metadata')
+      return query
+    },
     or: () => query,
     update(values: Row) { patch = values; return query },
     eq(key: string, value: unknown) { filters.push([key, value]); return query },
     async maybeSingle() { return { data: read(), error: null } },
     then(resolve: (result: unknown) => void) {
       const row = read()
-      resolve({ data: row ? [row] : [], error: null })
+      const data = row ? [row] : []
+      if (table === 'ediel_mailboxes' && row?.duplicate) data.push({ ...row, id: uid(99) })
+      resolve({ data, error: null })
     },
   }
   return query
@@ -72,7 +77,9 @@ beforeEach(() => {
   source = { actorId: actor, routeId: registry, market: 'EL', legalEdielId: receiver, roles: ['grid_owner'],
     wire: { actorId: actor, family: 'UTILTS', environment: 'production', subaddress: null, address: smtp,
       partyId: receiver, interchangePartyId: receiver, transport: 'smtp', applicationReference: null } }
-  tables.ediel_route_profiles = { ...current, id: profile, communication_route_id: channel, route_version: 5, metadata,
+  tables.companies = { id: company, production_mailbox: 'sender@example.invalid', ediel_shared_transport_mode: 'shared_platform_mailbox' }
+  tables.ediel_mailboxes = { ...current, id: uid(15), company_id: null, is_shared_platform_mailbox: true, email_address: 'sender@example.invalid' }
+  tables.ediel_route_profiles = { ...current, id: profile, mailbox: 'sender@example.invalid', communication_route_id: channel, route_version: 5, metadata,
     environment_type: 'production', message_family: 'UTILTS', message_standard: 'edifact', payload_format: 'edifact',
     transport_type: 'smtp', sender_ediel_id: '99001', receiver_ediel_id: receiver, application_reference: null,
     is_enabled: true, security_policy_status: 'not_checked', default_test_flag: 0, tls_required: true,
@@ -182,6 +189,7 @@ describe('Nätägarens UTILTS-profil i produktion', () => {
 
   it.each([
     { message_code: 'E73', business_code: 'ERR' }, { message_code: 'ERR', certificate_id: uid(20) },
+    { is_production_route: false }, { mailbox: null }, { mailbox_id: uid(31) }, { mailbox: 'other@example.invalid' },
     { is_enabled: false }, { is_active: false }, { is_test_route: true }, { default_test_flag: 1 },
     { security_policy_status: 'blocked' }, { security_policy_status: null }, { production_mode: 'shadow' },
     { metadata: { quarantineReason: 'held' } }, { metadata: { preparedForApproval: true } },
@@ -202,12 +210,50 @@ describe('Nätägarens UTILTS-profil i produktion', () => {
     ['communication_routes', { route_scope: 'customer_masterdata' }], ['communication_routes', { grid_owner_id: null }],
     ['grid_owners', { manual_review_required: true }], ['grid_owners', { company_id: uid(24) }],
     ['platform_actor_routes', { is_verified: false }], ['platform_actor_routes', { auto_send_allowed: false }],
+    ['ediel_mailboxes', { is_active: false }], ['ediel_mailboxes', { company_id: uid(31) }],
+    ['ediel_mailboxes', { duplicate: true }], ['ediel_mailboxes', { is_shared_platform_mailbox: false }],
+    ['companies', { ediel_shared_transport_mode: 'disabled' }], ['companies', { ediel_shared_transport_mode: 'company_specific_mailbox' }],
+    ['companies', { production_mailbox: 'other@example.invalid' }],
+    ['company_market_party_routes', { metadata: { message_code: 'E73' } }],
     ['platform_actor_routes', { metadata: {} }], ['company_market_party_routes', { message_code: 'E73' }],
     ['communication_routes', { company_id: uid(22) }], ['platform_actor_routes', { registry_market: 'GAS' }], ['company_market_party_routes', { active: false }],
     ['company_market_party_routes', { company_id: uid(24) }], ['company_market_party_routes', { route_profile_id: uid(24) }],
     ['company_market_party_routes', { platform_actor_route_id: uid(24) }], ['company_market_party_routes', { message_code: 'ERR' }],
   ] as const)('kräver rätt koppling i %s för %j', async (table, change) => {
     Object.assign(tables[table], change)
+    expect((await open()).ready).toBe(false)
+    expect(writes).toEqual([])
+  })
+
+  it.each([
+    { tls_required: false }, { tlsRequired: true, tls_required: false }, { encryption_mode: 'smime' },
+    { bilateralSmimeException: true }, { allowNonProdatSmime: true }, { signing_mode: 'smime' },
+    { certificateRequired: true }, { receiver_certificate_id: uid(15) }, { sourceTargetConflict: true },
+    { representation_requires_mandate: true }, { transportSecurityMode: 'encrypted' },
+  ])('stoppar en ändrad registerväg innan bolagets profil godkänns %j', async metadata => {
+    tables.platform_actor_routes.metadata = { subaddress_status: 'not_required_confirmed', ...metadata }
+    expect((await open()).ready).toBe(false)
+    expect(writes).toEqual([])
+  })
+
+  it('godtar bolagets egen brevlåda och kräver en oförändrad avsändarinställning', async () => {
+    tables.companies.ediel_shared_transport_mode = 'company_specific_mailbox'
+    Object.assign(tables.ediel_mailboxes, { company_id: company, is_shared_platform_mailbox: false })
+    tables.ediel_route_profiles.mailbox_id = uid(15)
+    identity.mailbox = 'other@example.invalid'
+    expect((await open()).ready).toBe(false)
+    identity.mailbox = 'sender@example.invalid'
+    expect((await open()).ready).toBe(true)
+    expect(writes).toHaveLength(1)
+  })
+
+  it.each([{ tls_required: false }, { signing_mode: 'smime' }, { encryption_mode: 'smime' },
+    { transport_security_mode: 'encrypted' }, { certificate_required: true }, { certificate_id: uid(15) },
+    { production_mode: 'disabled' }, { is_active: false }])('rapporterar inte en osäker separat kvittensprofil som klar %j', async delta => {
+    Object.assign(tables.ediel_route_profiles, { message_family: 'EDIEL_ACK', production_mode: 'live', is_production_ready: true })
+    expect((await check()).ready).toBe(true)
+    Object.assign(tables.ediel_route_profiles, delta)
+    expect((await check()).ready).toBe(false)
     expect((await open()).ready).toBe(false)
     expect(writes).toEqual([])
   })

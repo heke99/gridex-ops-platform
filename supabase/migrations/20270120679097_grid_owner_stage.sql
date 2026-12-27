@@ -54,6 +54,7 @@ DECLARE
  registry_id uuid;
  actor_id uuid;
  legal_id text;
+ selected_setting uuid;
 BEGIN
  IF (m.direction='outbound' AND m.environment='production' AND m.message_family='UTILTS'
    AND m.message_code='E73' AND m.message_standard='edifact' AND m.test_flag=0
@@ -72,6 +73,8 @@ BEGIN
  registry_id:=(source->>'routeId')::uuid;
  actor_id:=(source->>'actorId')::uuid;
  IF registry_id IS NULL OR actor_id IS NULL THEN RETURN false; END IF;
+ selected_setting:=gridex_ediel_readiness.legacy_utilts_setting_v1(m.company_id,m.application_reference);
+ IF selected_setting IS NULL THEN RETURN false; END IF;
  SELECT p.sender_ediel_id INTO STRICT legal_id FROM public.ediel_route_profiles p
  JOIN public.communication_routes r ON r.company_id=p.company_id AND r.id=p.communication_route_id
  JOIN public.company_market_party_routes link ON link.company_id=r.company_id AND link.communication_route_id=r.id
@@ -79,7 +82,14 @@ BEGIN
  WHERE p.company_id=m.company_id AND p.id=m.route_profile_id AND r.id=m.communication_route_id
   AND r.grid_owner_id=m.grid_owner_id AND r.route_group='grid_owner' AND r.endpoint=r.target_email
   AND r.target_email=m.receiver_email AND p.receiver_ediel_id=m.receiver_ediel_id
-  AND p.is_production_ready AND p.production_mode='live'
+  AND p.is_production_ready AND p.production_mode='live' AND p.is_production_route IS NOT FALSE
+  AND (p.actor_setting_id=selected_setting OR (p.actor_setting_id IS NULL AND p.metadata->>'sender_settings_id'=selected_setting::text))
+  AND coalesce(p.metadata->>'sender_settings_id',selected_setting::text)=selected_setting::text
+  AND coalesce(p.metadata->>'actor_setting_id',selected_setting::text)=selected_setting::text
+  AND EXISTS(SELECT FROM gridex_ediel_readiness.grid_owner_utilts_mailbox_v1(m.company_id,selected_setting) box
+    WHERE box.mailbox=p.mailbox AND box.mailbox<>lower(r.target_email)
+      AND (p.mailbox_id IS NULL OR p.mailbox_id=box.mailbox_id)
+      AND (nullif(btrim(m.sender_email),'') IS NULL OR lower(btrim(m.sender_email))=box.mailbox))
   AND (p.application_reference IS NULL OR p.application_reference=m.application_reference)
   AND (p.valid_from IS NULL OR p.valid_from<=clock_timestamp()) AND (p.valid_to IS NULL OR p.valid_to>clock_timestamp())
   AND gridex_ediel_readiness.grid_owner_utilts_tls_v1(p,r)
@@ -106,8 +116,9 @@ DECLARE
    IF (m.message_family IN ('CONTRL','APERAK','UTILTS_ERR') OR (m.message_family='UTILTS' AND m.message_code='ERR'))
     AND (m.grid_owner_id IS NOT NULL OR EXISTS(
      SELECT FROM public.communication_routes cr WHERE cr.id=m.communication_route_id AND cr.company_id=c
-      AND (cr.route_scope='ediel_ack' OR cr.grid_owner_id IS NOT NULL OR cr.market_party_role='grid_owner'))
-     OR EXISTS(SELECT FROM public.ediel_route_profiles ep WHERE ep.id=m.route_profile_id AND ep.company_id=c
+      AND (cr.grid_owner_id IS NOT NULL OR cr.market_party_role='grid_owner' OR cr.route_group='grid_owner'))
+     OR EXISTS(SELECT FROM public.ediel_route_profiles ep WHERE ep.company_id=c
+      AND (ep.id=m.route_profile_id OR ep.communication_route_id=m.communication_route_id)
       AND (ep.message_family='EDIEL_ACK' OR ep.metadata->>'materialized_from'='ediel_reply_routes'))) THEN
     IF (b IS NOT NULL AND b<>'null'::jsonb) OR coalesce(i#>>'{binding,mimeMode}','') NOT IN
       ('ediel-singlepart-base64','ediel-singlepart-lines','ediel-singlepart-compact','ediel-multipart-validation-base64','nodemailer-attachment')
@@ -127,7 +138,9 @@ DECLARE
       AND (ep.valid_from IS NULL OR ep.valid_from<=clock_timestamp()) AND (ep.valid_to IS NULL OR ep.valid_to>clock_timestamp())
      FOR SHARE OF ep,cr;
     IF NOT FOUND THEN RAISE EXCEPTION 'ediel_ack_plaintext_verified_tls_route_required'; END IF;
-    IF m.message_family='UTILTS' AND m.message_code='ERR' THEN RETURN; END IF;
+    -- Apply the existing channel-wide TLS check to both persisted forms
+    -- of an ERR receipt. Only the local copy changes, never the message.
+    IF m.message_family='UTILTS' AND m.message_code='ERR' THEN m.message_family:='UTILTS_ERR'; END IF;
    ELSIF m.message_family='UTILTS' AND m.message_code IS DISTINCT FROM 'ERR'
     AND (m.grid_owner_id IS NOT NULL OR EXISTS(
       SELECT FROM public.communication_routes cr WHERE cr.id=m.communication_route_id AND cr.company_id=c

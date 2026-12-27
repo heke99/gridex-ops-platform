@@ -6,7 +6,7 @@ import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { requireOperationalCompanyId } from '@/lib/tenant/scope'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import { getEdielRouteProfileByCommunicationRouteId } from '@/lib/ediel/db'
-import { saveCommunicationRoute } from '@/lib/cis/db'
+import { communicationRouteWriteConditions, saveCommunicationRoute } from '@/lib/cis/db'
 import { resolveCanonicalActorContext } from '@/lib/ediel/core/actorRegistry'
 import { buildDefaultApplicationReference } from '@/lib/ediel/config'
 import { gridOwnerE73Reference, gridOwnerReceiptTlsAllowed } from '@/lib/ediel/gridOwnerTransport'
@@ -117,7 +117,7 @@ async function assertCommunicationRouteBelongsToCompany(
 ) {
   const { data, error } = await supabase
     .from('communication_routes')
-    .select('id,company_id,grid_owner_id,market_party_role,route_group,environment_type,route_type,target_system,route_scope,is_active,target_email,endpoint,counterparty_ediel_id,auth_config')
+    .select('id,company_id,grid_owner_id,market_party_role,route_group,environment_type,route_type,target_system,route_scope,is_active,target_email,endpoint,counterparty_ediel_id,auth_config,updated_at')
     .eq('company_id', companyId)
     .eq('id', routeId)
     .maybeSingle()
@@ -740,13 +740,13 @@ export async function quickFixEdielRouteActivationAction(formData: FormData) {
   const channel = await assertCommunicationRouteBelongsToCompany(supabase, routeId, companyId)
   const existingProfile = await getEdielRouteProfileByCommunicationRouteId(routeId, { companyId })
   protectRegisteredReceipt(channel, existingProfile)
-  if (existingProfile?.metadata?.quarantineReason || (activateRoute && !channel.is_active && channel.environment_type === 'production'
-    && channel.route_scope === 'meter_values' && (channel.grid_owner_id || channel.market_party_role === 'grid_owner' || channel.route_group === 'grid_owner'))) {
+  if (existingProfile?.metadata?.quarantineReason) {
     throw new Error('Öppna spärrade vägar genom den ordinarie kontrollen.')
   }
 
   if (activateRoute) {
-    const { error } = await supabase
+    const conditions = communicationRouteWriteConditions(channel, { is_active: true })
+    let query = supabase
       .from('communication_routes')
       .update({
         is_active: true,
@@ -754,8 +754,12 @@ export async function quickFixEdielRouteActivationAction(formData: FormData) {
       })
       .eq('company_id', companyId)
       .eq('id', routeId)
-
+    for (const [key, value] of conditions) {
+      query = value == null ? query.is(key, null) : query.eq(key, value)
+    }
+    const { data, error } = await query.select('id').maybeSingle()
     if (error) throw error
+    if (!data) throw new Error('Vägen har ändrats. Läs in den på nytt.')
   }
 
   await upsertEdielRouteProfileLocal({

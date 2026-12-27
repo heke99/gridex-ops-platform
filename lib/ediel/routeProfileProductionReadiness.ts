@@ -351,6 +351,22 @@ export async function evaluateRouteProfileProductionReadiness(
   }
 }
 
+// Compare every spelling accepted by grid_owner_utilts_tls_v1. A
+// contradictory declaration must never be treated as an absent declaration.
+const registryTlsValues = new Map<string, unknown>([
+  ['tlsrequired', true], ['bilateralsmimeexception', false], ['allownonprodatsmime', false],
+  ['encryptionmode', 'none'], ['signingmode', 'none'], ['transportsecuritymode', 'unencrypted'],
+  ['certificaterequired', false], ['receivercertificateid', null], ['certificateid', null],
+])
+
+function registryTlsReady(record: JsonRecord): boolean {
+  return Object.entries(record).every(([key, value]) => {
+    const name = key.replaceAll('_', '').toLowerCase()
+    return !registryTlsValues.has(name) || registryTlsValues.get(name) === value
+  }) && (record.sourceTargetConflict ?? false) === false
+    && (record.representation_requires_mandate ?? false) === false
+}
+
 // A network E73 profile can be prepared without a recipient certificate.
 // Its approval still binds the current company, actor, registry source,
 // communication route and exactly one active company mapping.
@@ -370,7 +386,7 @@ async function evaluateNetworkRequest(
     route.company_id !== companyId || route.environment_type !== 'production' || profile.environment_type !== 'production' ||
     route.route_group !== 'grid_owner' || route.market_party_role !== 'grid_owner' || route.is_active !== true ||
     profile.is_active !== true || profile.is_enabled !== true || profile.is_test_route === true ||
-    profile.transport_profile_id != null || profile.transport_type !== 'smtp' ||
+    profile.is_production_route === false || profile.transport_profile_id != null || profile.transport_type !== 'smtp' ||
     (profile.direction != null && profile.direction !== 'outbound') ||
     typeof profile.route_version !== 'number' || 'preparedForApproval' in saved || 'quarantineReason' in saved ||
     (!live && (!approval || !text(input.actorUserId) || profile.production_mode !== 'disabled' || profile.is_production_ready !== false))) {
@@ -430,20 +446,42 @@ async function evaluateNetworkRequest(
 
   const db = tenantDb(companyId).unscoped()
   const { getPlatformActorRoute } = await import('@/lib/ediel/routeMaterializer')
-  const [partner, registry, mapping] = await Promise.all([
+  const [partner, registry, mapping, company, mailboxes] = await Promise.all([
     db.from('grid_owners')
       .select('id,company_id,ediel_id,platform_market_actor_id,actor_registry_status,manual_review_required,manual_review_reason,excluded_from_electricity_scope,utilts_ready_for_metering_flow,default_utilts_subaddress')
       .eq('id', ownerId).eq('environment', 'production').eq('is_active', true).eq('lifecycle_status', 'active')
       .eq('not_seen_in_latest_import', false).or(`company_id.eq.${companyId},company_id.is.null`).maybeSingle(),
     getPlatformActorRoute(source.routeId),
     db.from('company_market_party_routes')
-      .select('id,company_id,route_profile_id,communication_route_id,platform_actor_route_id,market_party_id,active,message_family,message_code,environment')
+      .select('id,company_id,route_profile_id,communication_route_id,platform_actor_route_id,market_party_id,active,message_family,message_code,environment,metadata')
       .eq('company_id', companyId)
-      .or(`route_profile_id.eq.${profile.id},communication_route_id.eq.${route.id},and(market_party_id.eq.${source.actorId},message_family.eq.UTILTS,environment.eq.production)`)
+      .or([`route_profile_id.eq.${profile.id}`, `communication_route_id.eq.${route.id}`,
+        `and(market_party_id.eq.${source.actorId},message_family.eq.UTILTS,or(environment.eq.production,and(environment.is.null,metadata->>environment.eq.production)))`,
+        `and(platform_actor_route_id.eq.${source.routeId},or(message_family.is.null,message_family.neq.EDIEL_ACK))`,
+      ].join(','))
       .maybeSingle(),
+    db.from('companies').select('id,production_mailbox,ediel_shared_transport_mode').eq('id', companyId).maybeSingle(),
+    db.from('ediel_mailboxes').select('id,company_id,email_address,is_shared_platform_mailbox')
+      .eq('environment', 'production').eq('is_active', true)
+      .or(`company_id.eq.${companyId},and(company_id.is.null,is_shared_platform_mailbox.eq.true)`),
   ])
-  if (partner.error || mapping.error) throw partner.error ?? mapping.error
+  const error = partner.error ?? mapping.error ?? company.error ?? mailboxes.error
+  if (error) throw error
   const owner = partner.data, link = mapping.data
+  const mailbox = lower(profile.mailbox)
+  const mode = company.data?.ediel_shared_transport_mode
+  const boxes = (mailboxes.data ?? []).filter(box => lower(box.email_address) === mailbox &&
+    (box.company_id === companyId || (box.company_id === null && box.is_shared_platform_mailbox === true)))
+  if (!company.data || company.data.id !== companyId || !['shared_platform_mailbox', 'company_specific_mailbox'].includes(mode ?? '') ||
+    boxes.length !== 1 || (mode === 'company_specific_mailbox' && boxes[0].company_id !== companyId) ||
+    !/^[^\s@<>;,]+@[^\s@<>;,]+\.[^\s@<>;,]+$/.test(mailbox) || profile.mailbox !== mailbox || mailbox === lower(route.target_email) ||
+    (profile.mailbox_id != null && profile.mailbox_id !== boxes[0].id) ||
+    (text(actor.mailbox) && lower(actor.mailbox) !== mailbox) ||
+    (actorRole === 'supplier' && text(company.data.production_mailbox) && lower(company.data.production_mailbox) !== mailbox)) {
+    return held('missing_production_transport', 'Kontrollera bolagets aktiva Ediel-brevlåda och avsändaradress.')
+  }
+  const registerCode = registry?.metadata?.message_code ?? ''
+  const effectiveCode = link?.message_code ?? metadata(link?.metadata).message_code ?? ''
   const day = new Date().toISOString().slice(0, 10)
   if (!owner || owner.id !== ownerId || owner.platform_market_actor_id !== source.actorId || owner.ediel_id !== profile.receiver_ediel_id ||
     owner.actor_registry_status !== 'verified' || owner.manual_review_required !== false || owner.manual_review_reason != null ||
@@ -456,7 +494,8 @@ async function evaluateNetworkRequest(
     registry.application_reference !== source.wire.applicationReference || lower(registry.communication_type) !== 'smtp' ||
     registry.subaddress !== null || registry.metadata?.subaddress_status !== 'not_required_confirmed' ||
     (registry.metadata?.blank_subaddress_requires_review ?? false) !== false ||
-    (registry.metadata?.message_code ?? null) !== (link?.message_code ?? null) ||
+    !registryTlsReady(metadata(registry.metadata)) ||
+    registerCode !== (link?.message_code ?? '') || registerCode !== effectiveCode ||
     (registry.valid_from != null && registry.valid_from > day) || (registry.valid_to != null && registry.valid_to < day) ||
     !link || link.company_id !== companyId || link.active !== true || link.communication_route_id !== route.id ||
     link.route_profile_id !== profile.id || link.market_party_id !== source.actorId || link.platform_actor_route_id !== source.routeId ||
@@ -495,7 +534,12 @@ async function evaluateOnce(
 
   if (upper(profile.message_family) === REPLY_ROUTE_FAMILY) {
     // TR.11: a receipt has other rules than a business message. This check never changes such a route.
-    const ready = profile.is_enabled === true && profile.is_production_ready === true
+    const production = environmentFor(profile) === 'production'
+    const ready = profile.is_enabled === true && profile.is_production_ready === true && (!production ||
+      (profile.environment === 'production' && profile.production_mode === 'live' && profile.is_active === true &&
+        profile.is_test_route !== true && profile.is_production_route !== false && profile.default_test_flag === 0 &&
+        profile.transport_security_mode === 'unencrypted' &&
+        gridOwnerReceiptTlsAllowed(profile as Parameters<typeof gridOwnerReceiptTlsAllowed>[0])))
     return { routeProfileId: input.routeProfileId, ready, status: ready ? 'ready' : 'blocked', warnings: [], updates: {}, evidence: {},
       blockers: ready ? [] : [{ code: 'reply_route_closed', message: 'Kvittensrutten är stängd. Pröva den med knappen för bolagets produktionsrutter.', severity: 'blocking' }] }
   }

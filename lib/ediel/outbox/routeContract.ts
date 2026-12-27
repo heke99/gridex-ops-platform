@@ -1,3 +1,4 @@
+import { receiptTransportFamily } from '@/lib/ediel/transport/gridOwnerUtilts'
 import { EDIEL_SYSTEM_TEST_PACKAGES } from '@/lib/ediel/systemTestPackages'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import {
@@ -65,7 +66,7 @@ function same(a: unknown, b: unknown): boolean {
 }
 
 function requestTypeFor(message: EdielMessageRow): 'supplier_switch' | 'customer_masterdata' | 'metering_access' | 'meter_values' | 'billing_underlay' | 'ediel_ack' {
-  const family = upper(message.message_family)
+  const family = upper(receiptTransportFamily(message))
   const code = upper(message.message_code)
   if (family === 'PRODAT' && code === 'Z01') return 'customer_masterdata'
   if (family === 'PRODAT' && ['Z13', 'Z18'].includes(String(code))) return 'metering_access'
@@ -80,7 +81,7 @@ function effectiveRuntimeSubaddress(runtime: EdielRouteRuntimeRow): string | nul
 }
 
 function certificateRequired(runtime: EdielRouteRuntimeRow, message: EdielMessageRow): boolean {
-  const security = evaluateProductionTransportSecurity({ runtime, messageFamily: message.message_family })
+  const security = evaluateProductionTransportSecurity({ runtime, messageFamily: receiptTransportFamily(message) })
   const smime = clean(runtime.encryption_mode)?.toLowerCase() === 'smime'
   return runtime.certificate_required === true || smime || security.issues.some((issue) => issue.key === 'certificate_missing')
 }
@@ -255,7 +256,7 @@ export async function evaluateEdielRouteContract(message: EdielMessageRow): Prom
     return { ok: false, blocker: 'route_runtime_application_reference_mismatch', fingerprint: null, routeId, receiverEdielId, receiverSubaddress, receiverEmail: null, certificateId: null, certificateFingerprint: null, checks: [] }
   }
 
-  const transport = evaluateProductionTransportSecurity({ runtime, messageFamily: message.message_family })
+  const transport = evaluateProductionTransportSecurity({ runtime, messageFamily: receiptTransportFamily(message) })
   const certId = clean(runtime.receiver_certificate_id) ?? clean(runtime.certificate_id)
   let plaintext = false
   const otherFailure = transport.issues.find((issue) => issue.severity === 'error' && (certId || issue.key !== 'certificate_missing'))
