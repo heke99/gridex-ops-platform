@@ -3,7 +3,7 @@
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { UTILTS_25_A_3_STATIC_APPLICATION_REFERENCES } from '@/lib/ediel/rulebook/utiltsApplicationReference'
-import { approveFully, begin, CLIENT_A, CLIENT_B, decide, EDIEL_ID, GRIDEX, OUTSIDER, PLATFORM_ADMIN, refusal, rollback, seed, uid } from './helpers/newBusinessGateDatabase'
+import { approveFully, begin, CLIENT_A, CLIENT_B, decide, EDIEL_ID, GRIDEX, OUTSIDER, PLATFORM_ADMIN, refusal, rollback, seed, SHARED_ADDRESS, uid } from './helpers/newBusinessGateDatabase'
 import { CERTIFICATE, createQuarantineDatabase, NETWORK, NETWORK_ACTOR, NETWORK_ADDRESS, OWNER, PROFILE, profileRow, QUARANTINE, registerSource, registerVerifiedNetwork, REGISTRY_ROUTE, release, ROUTE } from './helpers/quarantinedUtiltsRoutes'
 import { beforeNetworkTransport, materializer, prepareNetworkTransport } from './helpers/utiltsRouteTransportMigration'
 
@@ -28,6 +28,9 @@ const readiness = () => one(`select to_jsonb(v) v from public.gridex_company_rou
   where company_id=$1 and platform_actor_route_id=$2 and grid_owner_id=$3 and sender_settings_id=$4`, [CLIENT_A, REGISTRY_ROUTE, OWNER, uid(740)])
 
 describe('the migration', () => {
+  it.each(['anon', 'authenticated', 'service_role'])('keeps mailbox resolution private for %s', async role => {
+    expect(await one("select has_function_privilege($1,'gridex_ediel_readiness.grid_owner_utilts_mailbox_v1(uuid,uuid)','execute') v", [role])).toBe(false)
+  })
   it('leaves every closed route as it was', async () => {
     for (const company of [GRIDEX, CLIENT_A, CLIENT_B]) expect(await profileRow(db, company)).toMatchObject({ is_enabled: false, application_reference: '23-DDQ-PRODAT', encryption_mode: 'none', route_version: 1, metadata: { quarantineReason: QUARANTINE } })
   })
@@ -180,6 +183,7 @@ describe('a route created from the registry', () => {
     const rows = await materialize(CLIENT_A)
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({ company_id: CLIENT_A, sender_ediel_id: EDIEL_ID[CLIENT_A], receiver_ediel_id: NETWORK,
+      mailbox: SHARED_ADDRESS, mailbox_id: uid(41), is_production_route: true,
       smtp_to: NETWORK_ADDRESS, receiver_email: NETWORK_ADDRESS, application_reference: null, sender_subaddress: null,
       metadata: { receiver_subaddress_status: 'not_required_confirmed' },
       encryption_mode: 'none', signing_mode: 'none', tls_required: true, transport_security_mode: 'unencrypted',
@@ -205,17 +209,40 @@ describe('a route created from the registry', () => {
     expect(await mappings(CLIENT_A)).toMatchObject([{ active: true, message_family: 'UTILTS', route_profile_id: business?.id,
       communication_route_id: business?.communication_route_id, platform_actor_route_id: REGISTRY_ROUTE, market_party_id: NETWORK_ACTOR }])
   })
-  it('repairs only a missing link of an active automatic profile awaiting approval', async () => {
+  const pending = async (extra = '') => {
     await registerVerifiedNetwork(db, CLIENT_A)
     await seed(db, `update communication_routes set auth_config=auth_config||'{"materialized_from":"gridex_materialize_company_operational_routes"}'
         where id='${ROUTE[CLIENT_A]}';
-      update ediel_route_profiles set is_enabled=true,application_reference=null,
+      update ediel_route_profiles set is_enabled=true,application_reference=null,${extra}
         metadata=(metadata-'quarantineReason')||'{"platform_market_actor_id":"${NETWORK_ACTOR}","sender_settings_id":"${uid(740)}"}'
         where id='${PROFILE[CLIENT_A]}'`)
+  }
+  it('repairs only a missing link of an active automatic profile awaiting approval', async () => {
+    await pending(`mailbox='${SHARED_ADDRESS}',mailbox_id='${uid(41)}',is_production_route=true,actor_setting_id='${uid(740)}',
+      smtp_to='${NETWORK_ADDRESS}',receiver_email='${NETWORK_ADDRESS}',transport_security_mode='unencrypted',`)
     const before = await profileRow(db, CLIENT_A)
     expect(await materialize(CLIENT_A)).toEqual([before])
     expect(await mappings(CLIENT_A)).toMatchObject([{ communication_route_id: ROUTE[CLIENT_A], route_profile_id: PROFILE[CLIENT_A],
       market_party_id: NETWORK_ACTOR, platform_actor_route_id: REGISTRY_ROUTE, environment: 'production', message_family: 'UTILTS', active: true }])
+  })
+  it.each([false, true])('fills only missing details on the same pending automatic route, live=%s', async active => {
+    await pending()
+    if (active) await live(CLIENT_A)
+    const before = await profileRow(db, CLIENT_A)
+    const other = await profileRow(db, CLIENT_B)
+    const rows = await materialize(CLIENT_A)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ ...before, updated_at: expect.anything(), route_version: expect.any(Number),
+      mailbox: SHARED_ADDRESS, mailbox_id: active ? null : uid(41), is_production_route: true, actor_setting_id: uid(740),
+      smtp_to: NETWORK_ADDRESS, receiver_email: NETWORK_ADDRESS, transport_security_mode: 'unencrypted' })
+    expect(await mappings(CLIENT_A)).toMatchObject([{ communication_route_id: ROUTE[CLIENT_A], route_profile_id: PROFILE[CLIENT_A], active: true }])
+    expect(await profileRow(db, CLIENT_B)).toEqual(other)
+  })
+  it.each(["mailbox='other@example.invalid'", `mailbox_id='${uid(42)}'`, 'is_production_route=false'])('never changes the pending route with %s', async changed => {
+    await pending(`${changed},`)
+    const before = await profileRow(db, CLIENT_A)
+    expect(await materialize(CLIENT_A)).toEqual([before])
+    expect(await mappings(CLIENT_A)).toEqual([])
   })
   it.each(["application_reference='23-DGI-E66-S'", "metadata=metadata-'subaddress_status'",
     `metadata=metadata||'{"blank_subaddress_requires_review":true}'`])('requires explicit proof for the address and reference %s', async change => {
@@ -280,6 +307,47 @@ describe('stored sender and register code through the real readiness view', () =
     expect(await create(code)).toEqual([])
     expect(await z01()).toEqual(before)
   })
+  it('uses the exact company mailbox ahead of a different shared address, never an address from another tenant', async () => {
+    await seed(db, `insert into ediel_mailboxes(id,company_id,environment,mailbox_name,email_address,is_active,is_shared_platform_mailbox)
+      values ('${uid(42)}','${CLIENT_A}','production','Egen','A@example.invalid',true,false),
+             ('${uid(43)}','${CLIENT_B}','production','Annan','a@example.invalid',true,false);
+      update companies set production_mailbox='a@example.invalid',ediel_shared_transport_mode='company_specific_mailbox'
+        where id='${CLIENT_A}';
+      update ediel_actor_settings set mailbox='A@example.invalid' where id='${uid(740)}'`)
+    const result = await create()
+    expect(result).toMatchObject([{ result_status: 'materialized' }])
+    expect(await one('select to_jsonb(p) v from ediel_route_profiles p where p.id=$1', [result[0].ediel_route_profile_id])).toMatchObject({
+      mailbox: 'a@example.invalid', mailbox_id: uid(42), is_production_route: true, is_production_ready: false,
+    })
+  })
+  it('binds the shared address without adding a new company-owned mailbox id in live mode', async () => {
+    await live(CLIENT_A)
+    const result = await create()
+    expect(result).toMatchObject([{ result_status: 'materialized' }])
+    expect(await one('select to_jsonb(p) v from ediel_route_profiles p where p.id=$1', [result[0].ediel_route_profile_id])).toMatchObject({
+      mailbox: SHARED_ADDRESS, mailbox_id: null, is_production_route: true, is_production_ready: false, production_mode: 'disabled',
+    })
+  })
+  it.each([
+    "update ediel_mailboxes set is_active=false",
+    "update ediel_mailboxes set is_shared_platform_mailbox=false",
+    `update ediel_mailboxes set company_id='${CLIENT_B}'`,
+    "update ediel_mailboxes set environment='test'",
+    "update ediel_mailboxes set email_address='invalid'",
+    `update ediel_mailboxes set email_address='${NETWORK_ADDRESS}'`,
+    `update ediel_actor_settings set mailbox='other@example.invalid' where company_id='${CLIENT_A}'`,
+    `update companies set production_mailbox='other@example.invalid' where id='${CLIENT_A}'`,
+    `update companies set ediel_shared_transport_mode='disabled' where id='${CLIENT_A}'`,
+    `update companies set ediel_shared_transport_mode='company_specific_mailbox' where id='${CLIENT_A}'`,
+    ...[SHARED_ADDRESS.toUpperCase(), 'other@example.invalid'].map(address =>
+      `insert into ediel_mailboxes(id,company_id,environment,mailbox_name,email_address,is_active,is_shared_platform_mailbox)
+        values ('${uid(42)}',null,'production','Dubblett','${address}',true,true)`),
+  ])('refuses to materialize without a unique eligible mailbox, %s', async change => {
+    await seed(db, change)
+    expect(await create()).toEqual([])
+    expect(await mappings(CLIENT_A)).toEqual([])
+    expect(await one('select count(*)::int v from communication_routes where company_id=$1', [CLIENT_A])).toBe(0)
+  })
   it('requires an unambiguous active role for a generic route and binds DDQ to the supplier only', async () => {
     await anotherRole()
     expect(await create()).toEqual([])
@@ -337,6 +405,7 @@ describe('release of verified EL routes without a bilateral agreement', () => {
     const other = await profileRow(db, CLIENT_B)
     expect(await tryRoute(company)).toEqual({ status: 'opened', blockers: [] })
     expect(await profileRow(db, company)).toMatchObject({ company_id: company, sender_ediel_id: EDIEL_ID[company],
+      mailbox: SHARED_ADDRESS, mailbox_id: uid(41), is_production_route: true,
       receiver_ediel_id: NETWORK, smtp_to: NETWORK_ADDRESS, receiver_email: NETWORK_ADDRESS, message_family: 'UTILTS',
       is_enabled: true, application_reference: null, encryption_mode: 'none', tls_required: true, transport_security_mode: 'unencrypted',
       certificate_required: false, receiver_certificate_id: null, certificate_id: null, allow_unencrypted_production: false,
@@ -346,6 +415,32 @@ describe('release of verified EL routes without a bilateral agreement', () => {
       market_party_id: NETWORK_ACTOR, platform_actor_route_id: REGISTRY_ROUTE, environment: 'production', message_family: 'UTILTS', active: true }])
     expect(await one('select count(*)::int v from ediel_messages')).toBe(0)
     expect(await one('select count(*)::int v from ediel_outbox')).toBe(0)
+  })
+  it.each([null, uid(41)])('preserves the approved mailbox id %s at release for a live company', async id => {
+    await registerVerifiedNetwork(db, CLIENT_A)
+    await live(CLIENT_A)
+    if (id) await seed(db, `update ediel_route_profiles set mailbox_id='${id}' where id='${PROFILE[CLIENT_A]}'`)
+    expect(await tryRoute(CLIENT_A)).toEqual({ status: 'opened', blockers: [] })
+    expect(await profileRow(db, CLIENT_A)).toMatchObject({ mailbox: SHARED_ADDRESS, mailbox_id: id,
+      is_production_route: true, production_mode: 'disabled', is_production_ready: false })
+  })
+  it.each([
+    `update ediel_mailboxes set company_id='${CLIENT_B}'`,
+    `update ediel_mailboxes set is_active=false`,
+    `insert into ediel_mailboxes(id,company_id,environment,mailbox_name,email_address,is_active,is_shared_platform_mailbox)
+       values ('${uid(42)}','${CLIENT_A}','production','Dubblett','${SHARED_ADDRESS}',true,false)`,
+    `update ediel_route_profiles set mailbox_id='${uid(42)}' where id='${PROFILE[CLIENT_A]}'`,
+    `update ediel_route_profiles set mailbox='other@example.invalid' where id='${PROFILE[CLIENT_A]}'`,
+    `update ediel_route_profiles set is_production_route=false where id='${PROFILE[CLIENT_A]}'`,
+  ])('preserves quarantine on conflicting mailbox or production flag, %s', async change => {
+    await registerVerifiedNetwork(db, CLIENT_A)
+    await seed(db, change)
+    const before = await profileRow(db, CLIENT_A)
+    expect((await tryRoute(CLIENT_A)).status).toBe('held')
+    expect(await profileRow(db, CLIENT_A)).toMatchObject({
+      mailbox_id: before.mailbox_id, mailbox: before.mailbox, is_production_route: before.is_production_route, is_enabled: false,
+      metadata: { quarantineReason: QUARANTINE } })
+    expect(await mappings(CLIENT_A)).toEqual([])
   })
   it('keeps one exact existing link and needs no metadata on that row', async () => {
     await registerVerifiedNetwork(db, CLIENT_A)

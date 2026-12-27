@@ -43,6 +43,46 @@ END $$;
 REVOKE ALL ON FUNCTION gridex_ediel_readiness.legacy_utilts_setting_v1(uuid,text)
  FROM PUBLIC,anon,authenticated,service_role;
 
+-- Samma brevlåda som för godkännandet. Den egna används i första hand.
+-- En delad adress ger ingen rätt att välja någon annans bolagsrad.
+CREATE FUNCTION gridex_ediel_readiness.grid_owner_utilts_mailbox_v1(p_company uuid,p_setting uuid)
+RETURNS TABLE(mailbox_id uuid,mailbox text)
+LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog AS $$
+DECLARE
+ role_key text; sender_id text; sender_mail text; company_mail text; transport text;
+ identity_now jsonb; chosen text; selected_id uuid; own_box boolean;
+BEGIN
+ SELECT gridex_ediel_readiness.new_business_role_v1(a.actor_role),a.actor_ediel_id,
+   lower(nullif(btrim(a.mailbox),'')),lower(nullif(btrim(c.production_mailbox),'')),c.ediel_shared_transport_mode
+  INTO STRICT role_key,sender_id,sender_mail,company_mail,transport
+  FROM public.ediel_actor_settings a JOIN public.companies c ON c.id=a.company_id
+  JOIN public.canonical_ediel_profile_identities i ON i.company_id=a.company_id AND i.environment='production'
+   AND i.profile_id=a.id AND gridex_ediel_readiness.new_business_role_v1(i.actor_role)=gridex_ediel_readiness.new_business_role_v1(a.actor_role)
+  WHERE a.id=p_setting AND a.company_id=p_company AND a.environment='production' AND a.is_active
+   AND (a.valid_from IS NULL OR a.valid_from<=current_date) AND (a.valid_to IS NULL OR a.valid_to>=current_date)
+   AND c.production_ediel_id=a.actor_ediel_id AND c.ediel_shared_transport_mode IN ('shared_platform_mailbox','company_specific_mailbox')
+  FOR SHARE OF a,c,i;
+ identity_now:=gridex_ediel_readiness.current_portal_identity_v1(p_company,role_key,'UTILTS');
+ chosen:=identity_now#>>'{edielAddresses,0}';
+ IF identity_now->>'legalEdielId' IS DISTINCT FROM sender_id
+   OR jsonb_array_length(identity_now->'edielAddresses') IS DISTINCT FROM 1
+   OR (chosen ~ '^[^[:space:]@<>;,]+@[^[:space:]@<>;,]+\.[^[:space:]@<>;,]+$') IS NOT TRUE
+   OR (sender_mail IS NOT NULL AND sender_mail<>chosen)
+   OR (role_key='supplier' AND company_mail IS NOT NULL AND company_mail<>chosen)
+ THEN RETURN; END IF;
+ -- Två rader för samma adress är också tvetydigt, även om en delas.
+ SELECT m.id,m.company_id IS NOT NULL INTO STRICT selected_id,own_box
+  FROM public.ediel_mailboxes m WHERE m.environment='production' AND m.is_active
+   AND lower(btrim(m.email_address))=chosen
+   AND (m.company_id=p_company OR (m.company_id IS NULL AND m.is_shared_platform_mailbox))
+  FOR SHARE;
+ IF transport='company_specific_mailbox' AND NOT own_box THEN RETURN; END IF;
+ RETURN QUERY SELECT selected_id,chosen;
+EXCEPTION WHEN no_data_found OR too_many_rows THEN RETURN;
+END $$;
+REVOKE ALL ON FUNCTION gridex_ediel_readiness.grid_owner_utilts_mailbox_v1(uuid,uuid)
+ FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE FUNCTION gridex_ediel_readiness.legacy_grid_owner_utilts_source_v1(
  p_company uuid, p_owner uuid, p_registry uuid, p_receiving_id text, p_address text, p_source jsonb
 ) RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $$
@@ -182,6 +222,17 @@ BEGIN
    AND gridex_ediel_readiness.new_business_status_v1(p_company_id,gridex_ediel_readiness.new_business_role_v1(a.actor_role),'UTILTS')->>'status'='approved')
    THEN blockers:=blockers||'actor_test_not_approved'::text;
   END IF;
+  SELECT b.mailbox_id,b.mailbox INTO intended.mailbox_id,intended.mailbox
+   FROM gridex_ediel_readiness.grid_owner_utilts_mailbox_v1(p_company_id,selected_setting) b;
+  IF NOT FOUND OR p.is_production_route IS FALSE
+    OR (p.mailbox_id IS NOT NULL AND p.mailbox_id IS DISTINCT FROM intended.mailbox_id)
+    OR (p.mailbox IS NOT NULL AND lower(btrim(p.mailbox)) IS DISTINCT FROM intended.mailbox)
+    OR lower(btrim(r.target_email))=intended.mailbox
+   THEN blockers:=blockers||'route_settings_wrong'::text; END IF;
+  -- Ett nytt mailbox_id är en ändring av bolagets eget godkända underlag.
+  -- I drift bevaras id och den entydiga adressen kontrolleras även vid sändning.
+  IF EXISTS(SELECT FROM public.ediel_production_state st WHERE st.company_id=p_company_id AND st.state='live')
+   THEN intended.mailbox_id:=p.mailbox_id; END IF;
   -- En tidigare automatisk profil kan sakna själva kopplingsraden.
   -- Skapa bara den saknade raden efter alla ordinarie kontroller.
   IF cardinality(blockers)=0 THEN
@@ -210,6 +261,9 @@ BEGIN
     $new$  application_reference=CASE WHEN network THEN intended.application_reference END,message_code=CASE WHEN btrim(message_code) IN ('E66','S02') THEN NULL ELSE message_code END,
   business_code=CASE WHEN btrim(business_code) IN ('E66','S02') THEN NULL ELSE business_code END,
   actor_setting_id=CASE WHEN network THEN selected_setting ELSE actor_setting_id END,
+  mailbox=CASE WHEN network THEN intended.mailbox ELSE mailbox END,
+  mailbox_id=CASE WHEN network THEN intended.mailbox_id ELSE mailbox_id END,
+  is_production_route=CASE WHEN network THEN true ELSE is_production_route END,
   encryption_mode=CASE WHEN network THEN 'none' ELSE 'smime' END,certificate_required=NOT network,allow_unencrypted_production=false,
   smtp_to=CASE WHEN network THEN intended.smtp_to ELSE smtp_to END,
   transport_security_mode=CASE WHEN network THEN 'unencrypted' WHEN lower(btrim(transport_security_mode)) IN ('unencrypted','none','plain') THEN 'required_encrypted' ELSE transport_security_mode END,$new$),
@@ -243,6 +297,9 @@ BEGIN
   v_utilts_source jsonb;
   v_utilts_profile public.ediel_route_profiles%rowtype;
   v_utilts_channel public.communication_routes%rowtype;
+  v_utilts_mailbox_id uuid;
+  v_utilts_mailbox text;
+  v_utilts_live boolean;
   v_verified_utilts boolean;$new$),
    ($old$    if p_dry_run then$old$,
     $new$    if v_registry_utilts then
@@ -261,6 +318,10 @@ BEGIN
       if r.sender_settings_id is distinct from gridex_ediel_readiness.legacy_utilts_setting_v1(r.company_id,v_application_reference)
         or not exists(select from public.ediel_actor_settings a where a.id=r.sender_settings_id and a.actor_ediel_id=v_sender_ediel_id)
        then continue; end if;
+      select b.mailbox_id,b.mailbox into v_utilts_mailbox_id,v_utilts_mailbox
+        from gridex_ediel_readiness.grid_owner_utilts_mailbox_v1(r.company_id,r.sender_settings_id) b;
+      if not found or lower(btrim(v_platform.communication_address))=v_utilts_mailbox then continue; end if;
+      v_utilts_live := exists(select from public.ediel_production_state st where st.company_id=r.company_id and st.state='live');
       v_verified_utilts := v_sender_ediel_id ~ '^[0-9]{5}$' and v_sender_ediel_id <> v_receiver_ediel_id
         and nullif(v_platform.metadata->>'message_code','') is not distinct from v_message_code
         and v_receiver_ediel_id=r.grid_owner_ediel_id and coalesce(v_message_code,'E73')='E73'
@@ -269,8 +330,8 @@ BEGIN
         and v_application_reference is not distinct from nullif(v_utilts_source#>>'{wire,applicationReference}','')
         and gridex_ediel_readiness.legacy_grid_owner_utilts_source_v1(
           r.company_id,r.grid_owner_id,r.platform_actor_route_id,v_receiver_ediel_id,v_platform.communication_address,v_utilts_source);
-      -- På en äldre automatisk profil får bara en saknad kopplingsrad kompletteras.
-      -- En stängd, ofullständig eller manuellt ändrad profil kräver separat prövning.
+      -- På en äldre automatisk profil kompletteras bara luckor med samma verifierade uppgifter.
+      -- En stängd eller avvikande profil kräver separat prövning.
       select ep.* into v_utilts_profile from public.ediel_route_profiles ep
       join public.communication_routes cr on cr.id=ep.communication_route_id and cr.company_id=ep.company_id
       where v_verified_utilts and ep.company_id=r.company_id and ep.environment='production' and ep.message_family='UTILTS'
@@ -281,6 +342,9 @@ BEGIN
         and not ep.metadata ? 'quarantineReason' and not ep.metadata ? 'preparedForApproval'
         and ep.is_active and ep.is_enabled and ep.production_mode='disabled' and not ep.is_production_ready
         and ep.security_policy_status in ('not_checked','approved') and ep.transport_profile_id is null
+        and ep.is_production_route is not false
+        and (ep.mailbox_id is null or ep.mailbox_id=v_utilts_mailbox_id)
+        and (ep.mailbox is null or lower(btrim(ep.mailbox))=v_utilts_mailbox)
         and ep.sender_ediel_id=v_sender_ediel_id and ep.own_ediel_id=v_sender_ediel_id
         and ep.receiver_ediel_id=v_receiver_ediel_id and ep.counterparty_ediel_id=v_receiver_ediel_id
         and coalesce(ep.receiver_email,v_platform.communication_address)=v_platform.communication_address
@@ -296,7 +360,7 @@ BEGIN
       if v_utilts_profile.id is not null then
         select cr.* into v_utilts_channel from public.communication_routes cr
          where cr.id=v_utilts_profile.communication_route_id and cr.company_id=r.company_id;
-        -- Bedöm paret med samma regler som vid godkännande. Profilen sparas inte här.
+        -- Bedöm paret med samma regler som vid godkännande. Profilen förblir stängd för sändning.
         v_utilts_profile.security_policy_status:='approved';
         v_utilts_profile.receiver_email:=v_platform.communication_address;
         v_utilts_profile.smtp_to:=v_platform.communication_address;
@@ -325,6 +389,17 @@ BEGIN
     $new$    if v_registry_utilts and v_utilts_profile.id is not null then
       v_comm_route_id := v_utilts_profile.communication_route_id;
       v_route_profile_id := v_utilts_profile.id;
+      -- Bara identiska, låsta automatiska profiler som saknar kopplingsrad når hit.
+      -- Behåll bolagets befintliga id i drift, precis som vid öppning ur karantän.
+      update public.ediel_route_profiles ep set
+        mailbox=coalesce(ep.mailbox,v_utilts_mailbox),
+        mailbox_id=case when v_utilts_live then ep.mailbox_id else v_utilts_mailbox_id end,
+        is_production_route=true, actor_setting_id=r.sender_settings_id,
+        smtp_to=v_platform.communication_address, receiver_email=v_platform.communication_address,
+        transport_security_mode='unencrypted', updated_at=v_now
+       where ep.company_id=r.company_id and ep.id=v_route_profile_id and ep.communication_route_id=v_comm_route_id
+         and (ep.mailbox is null or (not v_utilts_live and ep.mailbox_id is null) or ep.is_production_route is null
+           or ep.actor_setting_id is null or ep.smtp_to is null or ep.receiver_email is null or ep.transport_security_mode is null);
     else
     -- ---- communication_routes ----$new$),
    ($old$    -- ---- company_market_party_routes ----$old$,
@@ -368,11 +443,15 @@ BEGIN
     else
       update public.communication_routes$new$),
    ($old$        default_message_version, mailbox, encryption_mode, transport_type,$old$,
-    $new$        default_message_version, mailbox, encryption_mode, transport_type,
+    $new$        default_message_version, mailbox, mailbox_id, is_production_route, encryption_mode, transport_type,
         transport_security_mode, receiver_email, smtp_to, actor_setting_id,$new$),
-   ($old$        case when upper(coalesce(r.message_family, '')) = 'PRODAT' or (upper(coalesce(r.message_family, '')) = 'UTILTS' and v_env = 'production' and upper(coalesce(v_message_code, '')) <> 'ERR') then 'smime' else 'none' end,
+   ($old$        null,
+        case when upper(coalesce(r.message_family, '')) = 'PRODAT' or (upper(coalesce(r.message_family, '')) = 'UTILTS' and v_env = 'production' and upper(coalesce(v_message_code, '')) <> 'ERR') then 'smime' else 'none' end,
         'smtp',$old$,
-    $new$        case when upper(coalesce(r.message_family, '')) = 'PRODAT' then 'smime' else 'none' end,
+    $new$        case when v_registry_utilts then v_utilts_mailbox end,
+        case when v_registry_utilts and not v_utilts_live then v_utilts_mailbox_id end,
+        case when v_registry_utilts then true end,
+        case when upper(coalesce(r.message_family, '')) = 'PRODAT' then 'smime' else 'none' end,
         'smtp',
         case when v_registry_utilts then 'unencrypted' end,
         case when v_registry_utilts then v_platform.communication_address end,
