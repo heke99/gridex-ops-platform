@@ -201,6 +201,19 @@ const confirmedPartnerExport = `
     from public.billing_export_run_items i where i.company_id=t.company_id and i.blocker_case_id=t.id`
 
 export const CASES: Record<string, Case | Case[]> = {
+  // Handläggaren saknar rätt att ändra utkast. En behörig aktör når själva
+  // offertuppslaget. Vid byte av bolag prövar testet handläggaren igen.
+  gridex_upsert_internal_contract_offer_v3: {
+    actor: 'platform',
+    args: pick => ({
+      p_offer_id: pick('contract_offers'),
+      p_payload: { energy_direction: 'production' },
+      p_pricing_snapshot: {
+        snapshot_schema: 'gridex_contract_pricing_v6_selection', energy_direction: 'production',
+        price_options: [{}], commercial_components: [], invoice_delivery_methods: ['email'],
+      },
+    }),
+  },
   // The withdrawal intent is keyed by the customer case ID.
   // Both companies have publishable portal receipts. Only the case ID changes.
   gridex_publish_withdrawal_confirmation_v1: {
