@@ -98,7 +98,7 @@ beforeAll(async () => {
   // A fresh schema capture already includes the repair. Always install
   // the real pre-repair adapter from its defining migration for this test.
   const source = read('supabase/migrations/20260730220000_canonical_price_option_publication_api_completion.sql')
-  const adapter = source.match(/create or replace function public\.gridex_onboard_customer_graph\(.*?\n\$\$;/s)
+  const adapter = source.match(/create or replace function public\.gridex_onboard_customer_graph\([\s\S]*?\n\$\$;/)
   assert.ok(adapter)
   await db.exec(adapter[0])
   await query("INSERT INTO companies(id,name) VALUES ($1,'A'),($2,'B')", [a, b])
