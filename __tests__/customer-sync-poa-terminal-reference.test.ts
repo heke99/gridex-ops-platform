@@ -16,6 +16,7 @@ type Row = Record<string, unknown>
 const database = vi.hoisted(() => ({
   tables: {} as Record<string, Row[]>,
   sideEffects: [] as string[],
+  poaReads: [] as Array<{ columns: string[]; ids: unknown[] }>,
   beforePoaUpdate: null as null | (() => void),
 }))
 
@@ -33,8 +34,16 @@ function query(table: string) {
   let maximum = Infinity
   let patch: Row | null = null
   let inserted: Row | null = null
-  const matching = () =>
-    database.tables[table].filter((row) => filters.every((filter) => filter(row))).slice(offset, offset + maximum)
+  let columns = ['*']
+  const matching = () => {
+    const rows = database.tables[table].filter((row) => filters.every((filter) => filter(row))).slice(offset, offset + maximum)
+    if (table !== 'powers_of_attorney' || patch || inserted) return rows
+    database.poaReads.push({ columns, ids: rows.map(row => row.id) })
+    // Model the database projection so the reference check cannot accidentally
+    // use signer or document data that it never requested.
+    if (columns.includes('*')) return rows
+    return rows.map(row => Object.fromEntries(columns.map(field => [field, row[field]])))
+  }
   const applyPatch = (rows: Row[]) => {
     for (const row of rows) {
       Object.assign(row, patch)
@@ -42,7 +51,10 @@ function query(table: string) {
     }
   }
   const port = {
-    select: () => port,
+    select: (selection = '*') => {
+      columns = selection.split(',').map(field => field.trim())
+      return port
+    },
     eq: (field: string, value: unknown) => {
       filters.push((row) => row[field] === value)
       return port
@@ -195,6 +207,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-12-27T09:00:00Z'))
   database.sideEffects = []
+  database.poaReads = []
   database.beforePoaUpdate = null
   database.tables = {
     customer_contracts: [
@@ -324,6 +337,46 @@ it('preserves a revoked row from a different company when the same reference is 
   await syncTenantCustomerRecords({ client, identity, payload: payload() })
   expect(powersOfAttorney()[0]).toEqual(saved)
   expect(powersOfAttorney()[1]).toMatchObject({ id: 'mine', status: 'signed' })
+})
+
+describe('tenant sync reads of power of attorney references', () => {
+  it('only reads identifiers for a conflicting reference and stops before document history', async () => {
+    const other = endedPoa({ id: 'other-contract', contract_id: 'other', status: 'draft' })
+    database.tables.powers_of_attorney = [other]
+    const before = structuredClone(other)
+
+    await expect(syncTenantCustomerRecords({ client, identity, payload: payload() })).rejects.toMatchObject({
+      status: 409,
+      code: 'POWER_OF_ATTORNEY_REFERENCE_CONFLICT',
+    })
+    expect(database.poaReads).toEqual([{ columns: ['id', 'contract_id', 'scope'], ids: [other.id] }])
+    expect(powersOfAttorney()).toEqual([before])
+    expect(database.sideEffects).toEqual([])
+  })
+
+  it('keeps company, customer, contract and scope on every history page', async () => {
+    const unrelated = [
+      endedPoa({ id: 'foreign', company_id: 'other-company', status: 'signed' }),
+      endedPoa({ id: 'other-customer', customer_id: 'other-customer', status: 'signed' }),
+      endedPoa({ id: 'other-contract', reference: 'other-contract', contract_id: 'other', status: 'signed' }),
+      endedPoa({ id: 'other-scope', reference: 'other-scope', scope: 'facility_information_lookup', status: 'signed' }),
+    ]
+    const later = unrelated.map(row => ({ ...row, id: `later-${row.id}`, reference: `later-${row.id}` }))
+    const saved = structuredClone([...unrelated, ...later])
+    const page = Array.from({ length: 50 }, (_, n) =>
+      endedPoa({ id: 'past-' + n, reference: 'other-' + n, status: 'signed' }),
+    )
+    const mine = endedPoa({ id: 'mine', status: 'draft', signed_at: null })
+    database.tables.powers_of_attorney = [...unrelated, ...page, ...later, mine]
+
+    const result = await syncTenantCustomerRecords({ client, identity, payload: payload() })
+
+    expect(database.poaReads[0]).toEqual({ columns: ['id', 'contract_id', 'scope'], ids: [mine.id] })
+    expect(database.poaReads.slice(1).map(read => read.ids)).toEqual([page.map(row => row.id), [mine.id]])
+    expect([...unrelated, ...later]).toEqual(saved)
+    expect(mine.status).toBe('signed')
+    expect(result.summary.powers_of_attorney).toEqual({ created: 0, updated: 1, skipped: 0 })
+  })
 })
 
 it('will not create a replacement from an old acceptance without a reference', async () => {
