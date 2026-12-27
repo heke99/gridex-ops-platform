@@ -499,6 +499,61 @@ async function markClaimedRowFailed(input: {
   return query.select('id').maybeSingle()
 }
 
+// A retry approved before reviewed_delivery_attempts existed can carry the
+// only copy of an earlier receipt. Keep its technical ID on the same row,
+// never as the current receipt or as evidence that a review was approved.
+function retainLegacyReceipts(resolution: JsonRecord, claim: JsonRecord, current: string) {
+  const prior = resolution.legacy_provider_message_ids
+  const ids = new Set(Array.isArray(prior) ? prior : [])
+  if (claim.provider_message_id) ids.add(claim.provider_message_id)
+  ids.delete(current)
+  if (Array.isArray(claim.reviewed_delivery_attempts)) {
+    for (const attempt of claim.reviewed_delivery_attempts) ids.delete(jsonObject(attempt)?.provider_message_id)
+  }
+  const result = { ...resolution }
+  if (ids.size) result.legacy_provider_message_ids = [...ids]
+  else if (Array.isArray(prior)) delete result.legacy_provider_message_ids
+  return result
+}
+
+function guardAcceptance(update: TenantUpdateQuery, claim: JsonRecord) {
+  let guarded = update.eq('locked_at', claim.locked_at)
+  for (const key of ['attempts', 'provider_message_id', 'provider_idempotency_key', 'delivery_status', 'last_error_code']) {
+    guarded = claim[key] == null ? guarded.is(key, null) : guarded.eq(key, claim[key])
+  }
+  return guarded
+}
+
+// gridex_commit_customer_site_address cancels both queued and sending rows.
+// Only the latter retain this worker's reservation. The provider may already
+// have accepted that attempt. Keep the address decision on the request and
+// store the receipt only on the exact invalidated outbox row.
+const ADDRESS_INVALIDATION = 'Begäran ogiltigförklarades eftersom anläggningsadressen ändrades.'
+
+async function saveAddressInvalidatedReceipt(
+  companyId: string, id: string, workerId: string, claim: JsonRecord, recipient: string, sent: JsonRecord,
+) {
+  if (!claim.request_id || !claim.locked_at || !claim.idempotency_key || claim.locked_by !== workerId) return false
+  // Compare the destination locally, keeping it out of the filter URL.
+  const current = await tenantSelect(companyId, 'manual_email_outbox', 'to_email,actual_recipient_email,updated_at')
+    .eq('id', id).eq('request_id', claim.request_id).eq('status', 'failed')
+    .eq('locked_by', workerId).eq('locked_at', claim.locked_at).eq('last_error', ADDRESS_INVALIDATION).maybeSingle()
+  if (current.error) throw current.error
+  const row = current.data as unknown as JsonRecord | null
+  if (!row?.updated_at || clean(row.to_email) !== recipient ||
+      clean(row.actual_recipient_email)?.toLowerCase() !== recipient.toLowerCase()) return false
+
+  const update = tenantUpdate(companyId, 'manual_email_outbox', {
+    ...sent, last_error_code: 'site_address_changed', next_attempt_at: null,
+    recipient_resolution: { ...jsonObject(sent.recipient_resolution), stale_reason: 'site_address_changed' },
+  }).eq('id', id).eq('request_id', claim.request_id).eq('external_delivery', true)
+    .eq('status', 'failed').eq('last_error', ADDRESS_INVALIDATION).eq('updated_at', row.updated_at)
+    .eq('locked_by', workerId).eq('idempotency_key', claim.idempotency_key).is('sent_at', null)
+  const saved = await guardAcceptance(update, claim).select('id').maybeSingle()
+  if (saved.error) throw saved.error
+  return Boolean(saved.data)
+}
+
 // A provider acceptance may only complete this worker's attempt. When the
 // database reply is lost, prove what was stored before trying the fallback.
 // The provider call is deliberately outside this bounded write retry.
@@ -506,6 +561,8 @@ async function storeManualAcceptance(input: {
   companyId: string
   id: string
   workerId: string
+  claim: JsonRecord
+  recipient: string
   attempts: number
   providerMessageId: string
   recipientResolution: JsonRecord
@@ -515,22 +572,29 @@ async function storeManualAcceptance(input: {
   const at = new Date().toISOString()
   const receipt = {
     provider_message_id: providerMessageId, attempts,
-    recipient_resolution: input.recipientResolution,
+    recipient_resolution: retainLegacyReceipts(input.recipientResolution, input.claim, providerMessageId),
     locked_at: null, locked_by: null, updated_at: at,
   }
+  const sent = {
+    status: 'sent', delivery_status: 'sent', sent_at: at, delivery_uncertain_at: null,
+    attachments: purgeAttachmentContent(input.attachments, at),
+  }
   const write = async (values: JsonRecord) => {
-    const stored = await tenantUpdate(companyId, 'manual_email_outbox', { ...receipt, ...values })
+    const update = tenantUpdate(companyId, 'manual_email_outbox', { ...receipt, ...values })
       .eq('id', id).eq('status', 'sending').eq('locked_by', workerId)
-      .select('id,delivery_review_id').maybeSingle()
+    const stored = await guardAcceptance(update, input.claim).select('id,delivery_review_id').maybeSingle()
     if (stored.error) throw stored.error
     return stored.data as JsonRecord | null
   }
   const readBack = async () => {
-    const row = await tenantSelect(companyId, 'manual_email_outbox', 'status,sent_at,delivery_uncertain_at,delivery_review_id')
+    const row = await tenantSelect(companyId, 'manual_email_outbox',
+      'status,sent_at,delivery_uncertain_at,delivery_review_id,stale_reason:recipient_resolution->>stale_reason')
       .eq('id', id).eq('provider_message_id', providerMessageId).eq('attempts', attempts).maybeSingle()
     if (row.error) throw row.error
     const value = row.data as unknown as JsonRecord | null
-    if (value?.status === 'sent' && Date.parse(String(value.sent_at)) === Date.parse(at)) return { status: 'sent' } as const
+    if (value?.status === 'sent' && Date.parse(String(value.sent_at)) === Date.parse(at)) {
+      return { status: 'sent', addressRecovery: value.stale_reason === 'site_address_changed' } as const
+    }
     if (value?.status === 'delivery_uncertain' && Date.parse(String(value.delivery_uncertain_at)) === Date.parse(at)) {
       return { status: 'delivery_uncertain', message, reviewId: clean(value.delivery_review_id) } as const
     }
@@ -540,11 +604,7 @@ async function storeManualAcceptance(input: {
   let message = 'Skickad e-post kunde inte slutmarkeras atomiskt.'
   let canWrite = true
   try {
-    if (await write({
-      status: 'sent', delivery_status: 'sent', sent_at: at,
-      last_error: null, last_error_code: null, delivery_uncertain_at: null,
-      attachments: purgeAttachmentContent(input.attachments, at),
-    })) return { status: 'sent' } as const
+    if (await write({ ...sent, last_error: null, last_error_code: null })) return { status: 'sent', addressRecovery: false } as const
     canWrite = false
   } catch (error) {
     message = errorMessage(error)
@@ -560,17 +620,23 @@ async function storeManualAcceptance(input: {
     try {
       const confirmed = await readBack()
       if (confirmed) return confirmed
-      if (!canWrite) break
     } catch (error) {
       failure = errorMessage(error)
       if (!canWrite) continue
     }
     try {
-      const saved = await write(uncertain)
-      if (saved) return { status: 'delivery_uncertain', message, reviewId: clean(saved.delivery_review_id) } as const
-      // Zero rows forbids further writes. Still check for a lost reply.
-      canWrite = false
-      failure = 'claim_lost_before_uncertain_persistence'
+      if (canWrite) {
+        const saved = await write(uncertain)
+        if (saved) return { status: 'delivery_uncertain', message, reviewId: clean(saved.delivery_review_id) } as const
+        canWrite = false
+        failure = 'claim_lost_before_uncertain_persistence'
+      }
+      // Zero rows ends normal writes. Only a proven address cancellation
+      // with the original lock can still complete the accepted delivery.
+      if (await saveAddressInvalidatedReceipt(companyId, id, workerId, input.claim, input.recipient, { ...receipt, ...sent })) {
+        return { status: 'sent', addressRecovery: true } as const
+      }
+      break
     } catch (error) {
       failure = errorMessage(error)
     }
@@ -643,15 +709,18 @@ export async function processManualEmailOutbox(input?: {
       continue
     }
 
-    const claim = await supabaseService
+    let reservationQuery = supabaseService
       .from('manual_email_outbox')
       .update({ status: 'sending', locked_at: new Date().toISOString(), locked_by: workerId, updated_at: new Date().toISOString() })
       .eq('company_id', companyId)
       .eq('id', id)
       .eq('status', 'queued')
       .eq('external_delivery', true)
-      .select('*')
-      .maybeSingle()
+    // A changed route must not get past the environment check above.
+    const mode = recipientResolution.resolution_mode
+    reservationQuery = mode == null ? reservationQuery.is('recipient_resolution->>resolution_mode', null)
+      : reservationQuery.eq('recipient_resolution->>resolution_mode', mode)
+    const claim = await reservationQuery.select('*').maybeSingle()
     if (claim.error) {
       const attempts = Number(row.attempts ?? 0) + 1
       const message = errorMessage(claim.error)
@@ -697,6 +766,7 @@ export async function processManualEmailOutbox(input?: {
     }
     result.claimed += 1
     row = claim.data as JsonRecord
+    recipientResolution = jsonObject(row.recipient_resolution) ?? {}
 
     try {
       let toEmail = clean(row.to_email)
@@ -933,7 +1003,7 @@ export async function processManualEmailOutbox(input?: {
       providerAccepted = true
 
       const stored = await storeManualAcceptance({
-        companyId, id, workerId, attempts: Number(row.attempts ?? 0) + 1, providerMessageId,
+        companyId, id, workerId, claim: row, recipient: toEmail, attempts: Number(row.attempts ?? 0) + 1, providerMessageId,
         attachments: row.attachments,
         recipientResolution: { ...recipientResolution, rfc_message_id: normalizeRfcMessageId(rfcMessageId), rfc_message_id_header: rfcMessageId },
       })
@@ -953,7 +1023,7 @@ export async function processManualEmailOutbox(input?: {
       }
 
       try {
-        await advanceLinkedRequest({
+        if (!stored.addressRecovery) await advanceLinkedRequest({
           companyId,
           requestId,
           outboxId: id,

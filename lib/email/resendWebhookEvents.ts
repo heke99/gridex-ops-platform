@@ -380,7 +380,7 @@ async function applyManualOutboxStatus(
     .eq('status', 'sent')
   const result = await (row.request_id ? dispatch.eq('request_id', row.request_id) : dispatch.is('request_id', null))
     .or(`delivery_status.is.null,delivery_status.in.(${MANUAL_ALLOWED_PREDECESSORS[target].join(',')})`)
-    .select('id,sent_at')
+    .select('id,sent_at,stale_reason:recipient_resolution->>stale_reason')
   if (result.error) {
     if (isMissingSchema(result.error)) return row.id
     throw result.error
@@ -391,7 +391,9 @@ async function applyManualOutboxStatus(
   // Resend may return that very same ID. Leave the event replayable until a
   // send is confirmed, even if a previous attempt supplied the matching ID.
   if (!transitioned && row.status !== 'sent') return null
-  if (transitioned && negativeDelivery && row.request_id) {
+  // An acceptance recovered after an address change belongs to its outbox
+  // only. A late bounce must not change a later dispatch on the request.
+  if (transitioned && negativeDelivery && row.request_id && result.data?.[0]?.stale_reason !== 'site_address_changed') {
     const sentAt = result.data?.[0]?.sent_at
     const projection = await flagRequestDeliveryFailed(row.company_id, row.request_id, row.id, providerMessageId, sentAt, eventErrorMessage(event))
     if (projection === 'pending') return null
