@@ -25,18 +25,24 @@ async function closedRoutes(companyId: string): Promise<Row[]> {
   return [...(quarantined.data ?? []), ...(closed.data ?? [])] as unknown as Row[]
 }
 
-/** Out of the quarantine. The database checks everything and decides. Here the certificate is found and tested as at sending. */
+/** The database verifies the registry and the company. Only other recipients use a certificate for UTILTS. */
 async function releaseQuarantined(input: { companyId: string; actorUserId: string; row: Row }): Promise<string[]> {
   const db = tenantDb(input.companyId).unscoped()
   const { data: profile, error } = await db.from('ediel_route_profiles').select('*').eq('company_id', input.companyId).eq('id', input.row.id).maybeSingle()
   if (error) throw error
   if (!profile) return [utiltsRouteBlockerText('changed')]
   const current = profile as unknown as Record<string, unknown> & { id: string; communication_route_id: string | null; route_version: number }
+  if (current.route_version !== input.row.route_version) return [utiltsRouteBlockerText('changed')]
   const route = current.communication_route_id
-    ? await db.from('communication_routes').select('target_email').eq('company_id', input.companyId).eq('id', current.communication_route_id).maybeSingle() : null
+    ? await db.from('communication_routes').select('target_email,grid_owner_id,market_party_role,route_group').eq('company_id', input.companyId).eq('id', current.communication_route_id).maybeSingle() : null
   if (route?.error) throw route.error
-  const found = await findRecipientCertificate({ profile: { ...current, company_id: input.companyId } as never, receiverEdielId: text(current.receiver_ediel_id),
-    receiverEmail: text((route?.data as { target_email?: unknown } | null | undefined)?.target_email), environment: 'production', messageFamily: 'UTILTS', search: true })
+  const channel = route?.data
+  if (!channel) return [utiltsRouteBlockerText('route_settings_wrong')]
+  // A hint only. The locked rows and the verified EL source decide in the RPC.
+  const owner = channel.grid_owner_id != null || channel.market_party_role === 'grid_owner' || channel.route_group === 'grid_owner'
+  const found = owner ? { certificate: null, problem: null, message: null }
+    : await findRecipientCertificate({ profile: { ...current, company_id: input.companyId } as never, receiverEdielId: text(current.receiver_ediel_id),
+      receiverEmail: text(channel.target_email), environment: 'production', messageFamily: 'UTILTS', search: true })
   const rpc = db.rpc.bind(db) as unknown as (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>
   const released = await rpc('ediel_release_utilts_route_v1', { p_actor_user_id: input.actorUserId, p_company_id: input.companyId, p_route_profile_id: current.id,
     p_route_version: current.route_version, p_certificate_id: found.certificate?.id ?? null, p_certificate_problem: found.problem })

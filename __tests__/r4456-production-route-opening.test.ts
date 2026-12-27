@@ -16,13 +16,15 @@ import { loadProductionRouteOverview } from '@/lib/ediel/productionRouteOverview
 import { approveRouteProfileForProduction, evaluateRouteProfileProductionReadiness } from '@/lib/ediel/routeProfileProductionReadiness'
 import { begin, CLIENT_A, CLIENT_B, EDIEL_ID, GRIDEX, PLATFORM_ADMIN, rollback, seed, uid } from './helpers/newBusinessGateDatabase'
 import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteServiceClient'
-import { CERTIFICATE, createQuarantineDatabase, NETWORK, NETWORK_ADDRESS, PROFILE, profileRow, ROUTE } from './helpers/quarantinedUtiltsRoutes'
+import { CERTIFICATE, createQuarantineDatabase, NETWORK, NETWORK_ADDRESS, PROFILE, profileRow, registerVerifiedNetwork, ROUTE } from './helpers/quarantinedUtiltsRoutes'
+
+import { prepareNetworkTransport } from './helpers/utiltsRouteTransportMigration'
 
 let db: PGlite
 const SETTING: Record<string, string> = { [GRIDEX]: uid(751), [CLIENT_A]: uid(752) }
 const PRODAT = uid(761), PRODAT_ROUTE = uid(762), PRODAT_ADDRESS = 'prodat@motpart.example'
 beforeAll(async () => {
-  db = await createQuarantineDatabase(); await prepareServiceRole(db)
+  db = await createQuarantineDatabase(); await prepareNetworkTransport(db); await prepareServiceRole(db)
   await seed(db, Object.entries(SETTING).map(([company, id]) => `
     insert into ediel_actor_settings(id,company_id,environment,is_active,actor_role,role,ediel_id,actor_ediel_id,actor_name,production_send_lock_enabled,first_production_send_approved)
       values ('${id}','${company}','production',true,'electricity_supplier','electricity_supplier','${EDIEL_ID[company]}','${EDIEL_ID[company]}','Bolag',true,true);
@@ -177,4 +179,28 @@ it('a route that is ready gets a newly found certificate before the message is p
   await evaluateRouteProfileProductionReadiness({ routeProfileId: PRODAT, applyFixes: false, approveProduction: false }); expect((await row(PRODAT)).receiver_certificate_id).toBeNull()
   expect(await evaluateRouteProfileProductionReadiness({ routeProfileId: PRODAT, searchDirectory: true })).toMatchObject({ ready: true })
   expect(await row(PRODAT)).toMatchObject({ receiver_certificate_id: CERTIFICATE[GRIDEX], is_production_ready: true })
+})
+
+describe('a quarantined grid-owner route', () => {
+  it('never asks the certificate directory for the network, even without a recipient certificate', async () => {
+    await registerVerifiedNetwork(db, CLIENT_A)
+    refused()
+    const { results } = await open(CLIENT_A)
+    expect(results).toHaveLength(1)
+    expect(results[0]).toMatchObject({ routeProfileId: PROFILE[CLIENT_A], opened: true, reasons: [] })
+    expect(await profileRow(db, CLIENT_A)).toMatchObject({ company_id: CLIENT_A, sender_ediel_id: EDIEL_ID[CLIENT_A],
+      is_production_ready: true, tls_required: true, encryption_mode: 'none', certificate_required: false, receiver_certificate_id: null })
+    expect(io.resolve).not.toHaveBeenCalled()
+    expect(io.search).not.toHaveBeenCalled()
+    expect((await db.query('select from ediel_outbox')).rows).toEqual([])
+  })
+  it('keeps a route with a mismatched EL binding closed without attempting S/MIME', async () => {
+    await registerVerifiedNetwork(db, CLIENT_A)
+    await seed(db, `update communication_routes set grid_owner_id=null where id='${ROUTE[CLIENT_A]}'`)
+    const { results } = await open(CLIENT_A)
+    expect(results[0]).toMatchObject({ routeProfileId: PROFILE[CLIENT_A], opened: false })
+    expect((await profileRow(db, CLIENT_A)).is_enabled).toBe(false)
+    expect(io.resolve).not.toHaveBeenCalled()
+    expect(io.search).not.toHaveBeenCalled()
+  })
 })

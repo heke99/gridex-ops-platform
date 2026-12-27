@@ -11,7 +11,7 @@ export const CERTIFICATE: Record<string, string> = { [GRIDEX]: uid(731), [CLIENT
 
 /** Transportgrenens rättning av samma funktion ingår i schema.sql först efter nästa fångst. */
 export async function applyRouteMigrations(db: PGlite) {
-  const { rows: [{ encrypted }] } = await db.query<{ encrypted: boolean }>(`select prosrc like '%required_encrypted%' as encrypted from pg_proc
+  const { rows: [{ encrypted }] } = await db.query<{ encrypted: boolean }>(`select (prosrc like '%required_encrypted%' or prosrc like '%legacy_grid_owner_utilts_source_v1%') as encrypted from pg_proc
     where oid='public.gridex_materialize_company_operational_routes(uuid,text,text,uuid,uuid,text,boolean)'::regprocedure`)
   if (!encrypted) await db.exec(readFileSync('supabase/migrations/20270102203000_ediel_utilts_routes_encrypted_in_production.sql', 'utf8'))
   const { rows: [{ released }] } = await db.query<{ released: boolean }>(`select to_regprocedure('public.ediel_release_utilts_route_v1(uuid,uuid,uuid,integer,uuid,text)') is not null as released`)
@@ -23,10 +23,11 @@ export async function applyRouteMigrations(db: PGlite) {
 }
 
 /** Registret pekar på källans rad. Efter en ändring av rutten i registret måste källan skrivas om, som vid en ny inläsning. */
-export const registerSource = (db: PGlite) => seed(db, `
+export const registerSource = (db: PGlite, gridOwner = false) => seed(db, `
   delete from gridex_registry_import.route_market_current; delete from gridex_registry_import.route_market_sources; delete from gridex_registry_import.market_current;
   delete from gridex_registry_import.market_records; delete from gridex_registry_import.normalized_batches; delete from gridex_registry_import.batches;
-  with rec as (select jsonb_build_object('edielId','${NETWORK}','market','EL','countryCode','SE','name','Syntetiskt nät') as record),
+  with rec as (select jsonb_build_object('edielId','${NETWORK}','market','EL','countryCode','SE','name','Syntetiskt nät')
+      || case when ${gridOwner} then '{"roles":["grid_owner"]}'::jsonb else '{}'::jsonb end as record),
    src as (select encode(sha256('kalla'::bytea),'hex') as sha, encode(sha256(convert_to(record::text,'UTF8')),'hex') as record_sha, record, jsonb_build_array(record) as records from rec),
    b as (insert into gridex_registry_import.batches(source_sha256,normalized_sha256,source_bytes,source_kind,actor_user_id,import_run_id,ui_run_id,result)
     select sha,encode(sha256(convert_to(records::text,'UTF8')),'hex'),'kalla'::bytea,'csv','${PLATFORM_ADMIN}','${uid(702)}','${uid(703)}','{}' from src),
@@ -67,3 +68,23 @@ export async function release(db: PGlite, company: string, options: { by?: strin
     [options.by ?? PLATFORM_ADMIN, company, profile, version, options.certificate === undefined ? CERTIFICATE[company] : options.certificate, options.certificate === null ? 'missing' : null])).rows[0].v
 }
 export const profileRow = async (db: PGlite, company: string) => (await db.query<Record<string, unknown> & { metadata: Record<string, unknown> }>('select * from ediel_route_profiles where id=$1', [PROFILE[company]])).rows[0]
+
+export const OWNER = uid(741)
+
+/** Påhittad nätägare för den aktuella EL-källan, utan certifikat eller ombudsbyte. */
+export async function registerVerifiedNetwork(db: PGlite, company: string) {
+  await seed(db, `
+    update platform_market_actors set country_code='SE',match_status='verified',not_seen_in_latest_import=false where id='${NETWORK_ACTOR}';
+    insert into platform_actor_roles(actor_id,actor_role,role_source,is_active) values ('${NETWORK_ACTOR}','grid_owner','xml_import',true);
+    update platform_actor_routes set metadata='{"market":"EL","subaddress_status":"not_required_confirmed"}' where id='${REGISTRY_ROUTE}';
+    insert into grid_owners(id,owner_code,name,ediel_id,platform_market_actor_id,environment,is_active,actor_registry_status,
+      lifecycle_status,country,duplicate_count,not_seen_in_latest_import,manual_review_required,manual_review_reason,excluded_from_electricity_scope,
+      utilts_ready_for_metering_flow,verification_metadata)
+    values ('${OWNER}','SYN','Syntetiskt nät','${NETWORK}','${NETWORK_ACTOR}','production',true,'verified','active','SE',0,false,false,null,false,true,
+      '{"verified_registry_routes":["${REGISTRY_ROUTE}"]}');
+    update communication_routes set grid_owner_id='${OWNER}',market_party_role='grid_owner',route_group='grid_owner',
+      auth_config='{"platform_actor_route_id":"${REGISTRY_ROUTE}","platform_market_actor_id":"${NETWORK_ACTOR}"}'
+      where id='${ROUTE[company]}' and company_id='${company}';
+    delete from ediel_certificates where company_id='${company}'`)
+  await registerSource(db, true)
+}

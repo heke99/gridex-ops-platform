@@ -3,11 +3,12 @@
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { UTILTS_25_A_3_STATIC_APPLICATION_REFERENCES } from '@/lib/ediel/rulebook/utiltsApplicationReference'
-import { approveFully, begin, CLIENT_A, CLIENT_B, decide, EDIEL_ID, GRIDEX, OUTSIDER, refusal, rollback, seed, uid } from './helpers/newBusinessGateDatabase'
-import { CERTIFICATE, createQuarantineDatabase, NETWORK, NETWORK_ACTOR, NETWORK_ADDRESS, PROFILE, profileRow, QUARANTINE, registerSource, REGISTRY_ROUTE, release, ROUTE } from './helpers/quarantinedUtiltsRoutes'
+import { approveFully, begin, CLIENT_A, CLIENT_B, decide, EDIEL_ID, GRIDEX, OUTSIDER, PLATFORM_ADMIN, refusal, rollback, seed, uid } from './helpers/newBusinessGateDatabase'
+import { CERTIFICATE, createQuarantineDatabase, NETWORK, NETWORK_ACTOR, NETWORK_ADDRESS, OWNER, PROFILE, profileRow, QUARANTINE, registerSource, registerVerifiedNetwork, REGISTRY_ROUTE, release, ROUTE } from './helpers/quarantinedUtiltsRoutes'
+import { beforeNetworkTransport, materializer, prepareNetworkTransport } from './helpers/utiltsRouteTransportMigration'
 
 let db: PGlite
-beforeAll(async () => { db = await createQuarantineDatabase() }, 300_000)
+beforeAll(async () => { db = await createQuarantineDatabase(); await prepareNetworkTransport(db) }, 300_000)
 afterAll(() => db?.close())
 beforeEach(() => begin(db))
 afterEach(() => rollback(db))
@@ -130,7 +131,7 @@ describe('a route created from the registry', () => {
   async function materialize(company: string, family = 'UTILTS') {
     await seed(db, `insert into ediel_actor_settings(id,company_id,environment,is_active,actor_role,role,ediel_id,actor_ediel_id,actor_name,sender_subaddress) values ('${uid(740)}','${company}','production',true,'electricity_supplier','electricity_supplier','${EDIEL_ID[company]}','${EDIEL_ID[company]}','Bolag','GENERELL') on conflict do nothing;
       insert into grid_owners(id,owner_code,name,ediel_id,platform_market_actor_id,environment,is_active) values ('${uid(741)}','SYN','Syntetiskt nät','${NETWORK}','${NETWORK_ACTOR}','production',true) on conflict do nothing;
-      update communication_routes set grid_owner_id='${uid(741)}',auth_config='{"platform_actor_route_id":"${REGISTRY_ROUTE}"}' where id='${ROUTE[company]}'`)
+      update communication_routes set grid_owner_id='${uid(741)}',auth_config='{"platform_actor_route_id":"${REGISTRY_ROUTE}"}' where grid_owner_id is null and id='${ROUTE[company]}'`)
     // The readiness view, with one row that waits to be created.
     const columns = await db.query<{ n: string; t: string }>(`select attname n,format_type(atttypid,atttypmod) t from pg_attribute where attrelid='${VIEW}'::regclass and attnum>0`)
     const values: Record<string, string> = { company_id: company, sender_settings_id: uid(740), platform_actor_route_id: REGISTRY_ROUTE, grid_owner_id: uid(741), grid_owner_name: 'Syntetiskt nät', grid_owner_ediel_id: NETWORK,
@@ -139,20 +140,101 @@ describe('a route created from the registry', () => {
     await db.query('select * from public.gridex_materialize_company_operational_routes($1,$2,$3,$4,$5,null,false)', [company, 'production', family, uid(741), REGISTRY_ROUTE])
     return (await db.query<Record<string, unknown>>('select * from ediel_route_profiles where company_id=$1 order by created_at desc, id', [company])).rows
   }
-  it('has no reference and no subaddress for UTILTS', async () => {
+  describe('20270102212000 before the network transport change', () => {
+    beforeEach(async () => {
+      const current = await one<string>('select pg_get_functiondef($1::regprocedure) v', [materializer])
+      await db.exec(beforeNetworkTransport(current))
+    })
+    it('has no reference and no subaddress for UTILTS', async () => {
+      await seed(db, `delete from ediel_route_profiles where company_id='${CLIENT_A}'; delete from communication_routes where company_id='${CLIENT_A}'`)
+      const rows = await materialize(CLIENT_A)
+      expect(rows).toHaveLength(1)
+      expect(rows[0]).toMatchObject({ message_family: 'UTILTS', application_reference: null, sender_sub_address: null, sender_subaddress: null, own_subaddress: null, encryption_mode: 'smime', receiver_ediel_id: NETWORK, sender_ediel_id: '11001' })
+    })
+    it('never opens a quarantined route', async () => {
+      const rows = await materialize(GRIDEX)
+      expect(rows).toHaveLength(1)
+      expect(rows[0]).toMatchObject({ id: PROFILE[GRIDEX], updated_at: expect.anything(), application_reference: null, is_enabled: false, metadata: { quarantineReason: QUARANTINE } })
+    })
+    it('keeps the company as sender and the route open', async () => {
+      await release(db, CLIENT_A); await materialize(CLIENT_A)
+      expect(await profileRow(db, CLIENT_A)).toMatchObject({ sender_ediel_id: '11001', own_ediel_id: '11001', sender_subaddress: null, is_enabled: true, application_reference: null })
+    })
+  })
+
+  it('creates a TLS profile only for a verified current grid owner and awaits production approval', async () => {
+    await registerVerifiedNetwork(db, CLIENT_A)
     await seed(db, `delete from ediel_route_profiles where company_id='${CLIENT_A}'; delete from communication_routes where company_id='${CLIENT_A}'`)
     const rows = await materialize(CLIENT_A)
     expect(rows).toHaveLength(1)
-    expect(rows[0]).toMatchObject({ message_family: 'UTILTS', application_reference: null, sender_sub_address: null, sender_subaddress: null, own_subaddress: null, encryption_mode: 'smime', receiver_ediel_id: NETWORK, sender_ediel_id: '11001' })
+    expect(rows[0]).toMatchObject({ company_id: CLIENT_A, sender_ediel_id: EDIEL_ID[CLIENT_A], receiver_ediel_id: NETWORK,
+      smtp_to: NETWORK_ADDRESS, receiver_email: NETWORK_ADDRESS, application_reference: null, sender_subaddress: null,
+      encryption_mode: 'none', signing_mode: 'none', tls_required: true, transport_security_mode: 'unencrypted',
+      certificate_required: false, receiver_certificate_id: null, certificate_id: null, allow_unencrypted_production: false,
+      production_mode: 'disabled', is_production_ready: false })
   })
-  it('never opens a quarantined route', async () => {
-    const rows = await materialize(GRIDEX)
-    expect(rows).toHaveLength(1)
-    expect(rows[0]).toMatchObject({ id: PROFILE[GRIDEX], updated_at: expect.anything(), application_reference: null, is_enabled: false, metadata: { quarantineReason: QUARANTINE } })
+  it('refuses to create a new profile when the source has no grid-owner role', async () => {
+    await seed(db, `delete from ediel_route_profiles where company_id='${CLIENT_A}'; delete from communication_routes where company_id='${CLIENT_A}'`)
+    expect(await materialize(CLIENT_A)).toEqual([])
+    expect(await one('select count(*)::int v from communication_routes where company_id=$1', [CLIENT_A])).toBe(0)
   })
-  it('keeps the company as sender and the route open', async () => {
-    await release(db, CLIENT_A); await materialize(CLIENT_A)
-    expect(await profileRow(db, CLIENT_A)).toMatchObject({ sender_ediel_id: '11001', own_ediel_id: '11001', sender_subaddress: null, is_enabled: true, application_reference: null })
+  it('leaves quarantine intact and never reactivates a disabled channel', async () => {
+    await registerVerifiedNetwork(db, GRIDEX)
+    await seed(db, `update communication_routes set is_active=false where id='${ROUTE[GRIDEX]}'`)
+    const before = await profileRow(db, GRIDEX)
+    expect(await materialize(GRIDEX)).toEqual([before])
+    expect(await one('select is_active v from communication_routes where id=$1', [ROUTE[GRIDEX]])).toBe(false)
+  })
+})
+
+describe('release of verified EL routes without a bilateral agreement', () => {
+  const tryRoute = (company: string) => one<{ status: string; blockers: string[] }>(
+    'select public.ediel_release_utilts_route_v1($1,$2,id,route_version,null,null) v from ediel_route_profiles where id=$3',
+    [PLATFORM_ADMIN, company, PROFILE[company]])
+
+  it.each([GRIDEX, CLIENT_A])('binds only the verified route of %s, leaving dispatch disabled', async company => {
+    await registerVerifiedNetwork(db, company)
+    const other = await profileRow(db, CLIENT_B)
+    expect(await tryRoute(company)).toEqual({ status: 'opened', blockers: [] })
+    expect(await profileRow(db, company)).toMatchObject({ company_id: company, sender_ediel_id: EDIEL_ID[company],
+      receiver_ediel_id: NETWORK, smtp_to: NETWORK_ADDRESS, receiver_email: NETWORK_ADDRESS, message_family: 'UTILTS',
+      is_enabled: true, application_reference: null, encryption_mode: 'none', tls_required: true, transport_security_mode: 'unencrypted',
+      certificate_required: false, receiver_certificate_id: null, certificate_id: null, allow_unencrypted_production: false,
+      production_mode: 'disabled', is_production_ready: false, metadata: { releasedQuarantineReason: QUARANTINE } })
+    expect(await profileRow(db, CLIENT_B)).toEqual(other)
+    expect(await one('select count(*)::int v from ediel_messages')).toBe(0)
+    expect(await one('select count(*)::int v from ediel_outbox')).toBe(0)
+  })
+  it('keeps the exact registered application when supplied', async () => {
+    await registerVerifiedNetwork(db, CLIENT_A)
+    await seed(db, `update platform_actor_routes set application_reference='23-DDQ-E66-T' where id='${REGISTRY_ROUTE}'`)
+    await registerSource(db, true)
+    expect((await tryRoute(CLIENT_A)).status).toBe('opened')
+    expect((await profileRow(db, CLIENT_A)).application_reference).toBe('23-DDQ-E66-T')
+  })
+  it.each(['tls_required=false', "signing_mode='smime'", "encryption_mode='smime'", 'certificate_required=true',
+    "transport_security_mode='needs_verification'", "receiver_email='annan@motpart.example'", 'default_test_flag=1',
+    "receiver_sub_address='EL'", "business_code='ERR'", "sender_ediel_id='99999'"])('holds a conflicting profile with %s', async change => {
+    await registerVerifiedNetwork(db, GRIDEX)
+    await seed(db, `update ediel_route_profiles set ${change} where id='${PROFILE[GRIDEX]}'`)
+    const before = await profileRow(db, GRIDEX)
+    expect((await tryRoute(GRIDEX)).status).toBe('held')
+    const after = await profileRow(db, GRIDEX)
+    expect(after).toMatchObject({ is_enabled: false, metadata: { quarantineReason: QUARANTINE },
+      encryption_mode: before.encryption_mode, receiver_email: before.receiver_email, tls_required: before.tls_required })
+  })
+  it.each(['manual_review_required=true', 'is_active=false', 'not_seen_in_latest_import=true', 'utilts_ready_for_metering_flow=false'])('respects %s on the owner', async change => {
+    await registerVerifiedNetwork(db, GRIDEX)
+    await seed(db, `update grid_owners set ${change} where id='${OWNER}'`)
+    expect((await tryRoute(GRIDEX)).blockers).toContain('registry_route_not_verified')
+    expect((await profileRow(db, GRIDEX)).is_enabled).toBe(false)
+  })
+  it('cannot release by supplying another certificate id or losing the binding', async () => {
+    await registerVerifiedNetwork(db, GRIDEX)
+    expect((await release(db, GRIDEX, { certificate: CERTIFICATE[CLIENT_A] })).blockers).toContain('transport_security_unverified')
+    await seed(db, `update communication_routes set grid_owner_id=null where id='${ROUTE[GRIDEX]}'`)
+    expect((await tryRoute(GRIDEX)).blockers).toContain('registry_route_not_verified')
+    expect((await profileRow(db, GRIDEX)).is_enabled).toBe(false)
   })
 })
 

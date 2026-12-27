@@ -1,5 +1,5 @@
 // r4456: TR.11, NY.55
-// Ruttprofilen som administratören sparar för hand: UTILTS i produktion krypteras alltid. Databasen är utbytt.
+// Administratören förbereder en profil. Nätägarens EL-källa prövas separat i databasen.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const io = vi.hoisted(() => ({ written: [] as Record<string, unknown>[], filters: [] as unknown[][], existing: null as Record<string, unknown> | null, route: {} as Record<string, unknown> }))
@@ -38,7 +38,7 @@ const save = async (values: Record<string, string | undefined>) => {
 }
 beforeEach(() => { io.written = []; io.existing = null; io.route = { id: ROUTE, company_id: COMPANY } })
 
-describe('UTILTS-rutten som sparas för hand', () => {
+describe('UTILTS för andra mottagare än registrerade nätägare', () => {
   it.each([{}, { transportSecurityMode: 'unencrypted' }, { businessCode: 'E66' }, { messageFamily: 'utilts' }])('krypteras i produktion: %o', async values => {
     expect(await save(values)).toMatchObject({ company_id: COMPANY, encryption_mode: 'smime', transport_security_mode: 'required_encrypted', certificate_required: true, allow_unencrypted_production: false })
   })
@@ -72,5 +72,59 @@ describe('UTILTS-rutten som sparas för hand', () => {
     io.route = { id: ROUTE, company_id: OTHER }
     await expect(save({})).rejects.toThrow()
     expect(io.written).toEqual([])
+  })
+})
+
+describe('UTILTS till en registrerad nätägare utan bilateralt avtal', () => {
+  const values = { defaultTestFlag: '0', receiverEdielId: '91101', senderEdielId: '11001', businessCode: 'E73' }
+  const address = 'nat@motpart.example'
+  const existing = { id: 'existing', company_id: COMPANY, communication_route_id: ROUTE, route_version: 3, environment: 'production',
+    message_family: 'UTILTS', is_active: true, is_enabled: true, production_mode: 'disabled', security_policy_status: 'not_checked',
+    transport_type: 'smtp', tls_required: true, certificate_required: false, encryption_mode: 'none', receiver_email: address,
+    default_test_flag: 0, message_standard: 'edifact', payload_format: 'edifact' }
+  beforeEach(() => {
+    Object.assign(io.route, { grid_owner_id: 'grid', market_party_role: 'grid_owner', route_group: 'grid_owner', environment_type: 'production',
+      route_scope: 'meter_values', route_type: 'ediel_partner', target_system: 'production_ediel', target_email: address, endpoint: address,
+      counterparty_ediel_id: '91101', is_active: true })
+  })
+  it('förbereder en profil med TLS och kräver godkännande före utskick', async () => {
+    expect(await save(values)).toMatchObject({ message_family: 'UTILTS', encryption_mode: 'none', signing_mode: 'none',
+      tls_required: true, transport_security_mode: 'unencrypted', certificate_id: null, receiver_certificate_id: null, certificate_required: false,
+      smtp_to: address, receiver_email: address, application_reference: null, sender_sub_address: null, allow_unencrypted_production: false,
+      is_production_ready: false, production_mode: 'disabled', security_policy_status: 'not_checked' })
+  })
+  it('behåller en giltig referens vid ändring', async () => {
+    io.existing = { ...existing, application_reference: '23-DDQ-E66-T' }
+    expect(await save(values)).toMatchObject({ application_reference: '23-DDQ-E66-T', encryption_mode: 'none', tls_required: true })
+  })
+  it.each([{ receiverEdielId: '91102' }, { businessCode: 'E66' }, { encryptionMode: 'smime' }, { encryptionMode: 'pgp' },
+    { receiverCertificateId: 'x' }, { certificateRequired: 'true' }, { signingMode: 'smime' }, { transportSecurityMode: 'needs_verification' },
+    { transportSecurityMode: 'required_encrypted' }, { senderSubAddress: 'TEST' }, { receiverSubAddress: 'TEST' },
+    { defaultTestFlag: '1' }, { applicationReference: '23-DDQ-PRODAT' }])('nekar motstridiga uppgifter %o', async changed => {
+    await expect(save({ ...values, ...changed })).rejects.toThrow()
+    expect(io.written).toEqual([])
+  })
+  it.each([{ grid_owner_id: null }, { market_party_role: 'supplier' }, { route_scope: 'ediel_ack' }, { is_active: false },
+    { company_id: OTHER }, { target_email: 'annan@motpart.example' }])('nekar en annan väg %o', async changed => {
+    Object.assign(io.route, changed)
+    await expect(save(values)).rejects.toThrow()
+    expect(io.written).toEqual([])
+  })
+  it.each([{ certificate_id: 'x' }, { transport_security_mode: 'encrypted' }, { security_policy_status: 'needs_verification' },
+    { production_mode: 'live' }, { tls_required: false }, { is_enabled: false }, { metadata: { quarantineReason: 'x' } }])('skriver aldrig över %o', async changed => {
+    io.existing = { ...existing, ...changed }
+    await expect(save(values)).rejects.toThrow()
+    expect(io.written).toEqual([])
+  })
+  it.each([{ businessCode: 'ERR' }, { messageFamily: 'PRODAT' }, { environment: 'test' }])('låter inte formuläret byta avtal för en befintlig väg %o', async changed => {
+    io.existing = existing
+    await expect(save({ ...values, ...changed })).rejects.toThrow()
+    expect(io.written).toEqual([])
+  })
+  it('låter AGT och kvittenser använda sin egen inställning', async () => {
+    for (const change of [{ environment: 'test' }, { businessCode: 'ERR' }]) {
+      io.written = []
+      expect(await save({ ...values, ...change })).toMatchObject({ encryption_mode: 'none', security_policy_status: 'test_unencrypted_allowed' })
+    }
   })
 })
