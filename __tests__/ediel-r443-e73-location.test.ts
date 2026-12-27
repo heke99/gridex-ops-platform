@@ -185,6 +185,7 @@ it('FK-U-F-064-1-13/E73', async ({ task }) => {
     const ref = 'RFF+' + requested
     expect(payload).toContain(applicationReference)
     expect(compare(s, b, payload)).toEqual(match)
+    if (role === 'DGI') expect(compare(s, b, payload.replace(applicationReference, '23-DGI-E66-S'))).toEqual(held)
     for (const wrong of refs.filter(r => r !== applicationReference)) {
       expect(compare(s, b, payload.replace(applicationReference, wrong))).toEqual(held)
     }
@@ -498,8 +499,10 @@ describe('AV07 live source selection with synthetic database ports', () => {
       rows.tenant_counterparty_relations = [relation]
       const records = {
         identifiers: [legal], relations: [relation],
-        transportIdentifiers: [{ valid_from:'2026-11-01', valid_to:'2026-12-01', is_verified:true, identifier_value:'11111' }],
+        transportIdentifiers: [{ id:id(65), actor_id:id(61), identifier_type:'EdielId', valid_from:'2026-11-01',
+          valid_to:'2026-12-01', is_verified:true, identifier_value:'11111' }],
       }
+      rows.platform_actor_identifiers.push({ ...records.transportIdentifiers[0] })
       ports.identity.mockImplementation(async ({asOf}) => ({
         identity: { ...identity, environment:'production', transportActorId:id(61), transportEdielId:'11111',
           transportRelationId:relation.id, representedByTransportAgent:true },
@@ -539,6 +542,30 @@ describe('AV07 live source selection with synthetic database ports', () => {
         }
         await expect(verify('send','11111')).rejects.toThrow('utilts_e73_agreement_required')
       })
+    it.each(['11111','33333'])('stoppar ett andra aktivt Ediel-id för ombudet (%s)', async alias => {
+      const current = delegate().transportIdentifiers[0]
+      await verify('queue','11111')
+      rows.platform_actor_identifiers.push({ ...current, id:id(66), identifier_type:'ediel_id', identifier_value:alias })
+      await expect(verify('send','11111')).rejects.toThrow('utilts_e73_agreement_required')
+    })
+    it('omprövar alias, giltighet, verifiering och samma valda id före avlämning', async () => {
+      const current = delegate().transportIdentifiers[0]
+      const alias = { ...current, id:id(66), identifier_type:'ediel_id', valid_to:'2026-11-10', is_verified:false }
+      rows.platform_actor_identifiers.push(alias)
+      await verify('send','11111')
+      alias.valid_to = '2026-11-11'
+      await expect(verify('send','11111')).rejects.toThrow('utilts_e73_agreement_required')
+      alias.valid_to = '2026-11-10'
+      const selected = rows.platform_actor_identifiers.find(row => row.id === id(65))!
+      selected.id = id(67)
+      await expect(verify('send','11111')).rejects.toThrow('utilts_e73_agreement_required')
+    })
+    it('stoppar DGI-E66-S före källkontroll även med generisk profil', async () => {
+      rows.ediel_route_profiles[0].application_reference = null
+      await expect(assertE73RequestAgreement({ ...production,stage:'prepare',
+        expected:{ ...expected,applicationReference:'23-DGI-E66-S' } })).rejects.toThrow('utilts_e73_agreement_required')
+      expect(ports.identity).not.toHaveBeenCalled()
+    })
     it('tillåter en generisk profil enbart med rätt referens i E73', async () => {
       rows.ediel_route_profiles[0].application_reference = null
       await expect(verify('send')).resolves.toMatchObject({ certificateId: null })
@@ -551,6 +578,11 @@ describe('AV07 live source selection with synthetic database ports', () => {
       ['ediel_route_profiles', 'transport_type', 'other'],
       ['ediel_route_profiles', 'is_test_route', true],
       ['ediel_route_profiles', 'smtp_to', null],
+      ['ediel_route_profiles', 'own_ediel_id', '33333'],
+      ['ediel_route_profiles', 'counterparty_ediel_id', '33333'],
+      ['ediel_route_profiles', 'own_subaddress', 'other'],
+      ['ediel_route_profiles', 'counterparty_subaddress', 'other'],
+      ['ediel_route_profiles', 'subaddress_required', true],
       ['ediel_route_profiles', 'tls_required', null],
       ['ediel_route_profiles', 'encryption_mode', 'smime'],
       ['ediel_route_profiles', 'transport_security_mode', 'needs_verification'],

@@ -713,6 +713,10 @@ describe('DGI över TLS till nätägare', () => {
         "UPDATE tenant_counterparty_relations SET edi_agreement_reference=NULL",
         "INSERT INTO tenant_counterparty_relations SELECT * FROM tenant_counterparty_relations",
         "UPDATE platform_actor_identifiers SET is_verified=false WHERE identifier_value='22222'",
+        `INSERT INTO platform_actor_identifiers(id,actor_id,identifier_type,identifier_value,is_verified,valid_from)
+          VALUES ('${id(51)}','${id(31)}','ediel_id','22222',true,current_date)`,
+        `INSERT INTO platform_actor_identifiers(id,actor_id,identifier_type,identifier_value,is_verified,valid_from)
+          VALUES ('${id(52)}','${id(31)}','ediel_id','33333',true,current_date)`,
         "UPDATE ediel_route_profiles SET receiver_email='other@example.invalid'",
         "UPDATE ediel_route_profiles SET receiver_certificate_id='${id(28)}'",
         "UPDATE ediel_route_profiles SET company_id='${id(44)}'",
@@ -743,6 +747,16 @@ describe('DGI över TLS till nätägare', () => {
     } finally { await db.exec('ROLLBACK') }
   })
 
+  it('nekar DGI-E66-S även med generisk produktionsprofil', async () => {
+    await db.exec('BEGIN')
+    try {
+      const row = await production('V')
+      await db.exec('UPDATE ediel_route_profiles SET application_reference=NULL')
+      await expect(insert('ediel_messages',{ ...row, application_reference:'23-DGI-E66-S',
+        raw_payload:row.raw_payload.replace('23-DGI-E66-T','23-DGI-E66-S') }))
+        .rejects.toThrow('utilts_e73_application_reference_mismatch')
+    } finally { await db.exec('ROLLBACK') }
+  })
   it('binder egen sändning till bolagets eget id och stoppar vid nytt ombud', async () => {
     await db.exec('BEGIN')
     try {
@@ -771,15 +785,20 @@ describe('DGI över TLS till nätägare', () => {
       RESET ROLE;
       CREATE TABLE gridex_ediel_transport.attempts(id uuid,company_id uuid,environment text,message_id uuid,classification text,
         binding jsonb,provider_result jsonb,observed_at timestamptz,entered_at timestamptz);
+      CREATE TABLE gridex_ediel_transport.same_file_requeues_v1(company_id uuid,message_id uuid,created_at timestamptz,
+        may_have_left boolean,stopped_at timestamptz);
       CREATE SCHEMA gridex_outbound_dispatch;
       CREATE TABLE gridex_outbound_dispatch.attempts(id uuid,company_id uuid,environment text,message_id uuid,binding jsonb);
       CREATE TABLE gridex_outbound_dispatch.originals(company_id uuid,environment text,message_id uuid,payload_hash text,raw_payload text);
       CREATE TABLE gridex_outbound_dispatch.events(attempt_id uuid,company_id uuid,environment text,message_id uuid,kind text,
         facts jsonb,observed_at timestamptz);
     `)
-    await db.exec(part('20260930204937_ediel_shared_accepted_source_basis',
-      'CREATE FUNCTION gridex_ediel_transport.accepted_source_basis_v1(', 'END $$;')
-      .replace('CREATE FUNCTION','CREATE OR REPLACE FUNCTION'))
+    for (const name of ['confirmed_missing_at_v1','current_receipts_v1','accepted_source_projection_current_v1','accepted_source_basis_v1']) {
+      const start = schema.indexOf('CREATE FUNCTION gridex_ediel_transport.' + name + '(')
+      const end = schema.indexOf('$$;',start)
+      if (start < 0 || end < 0) throw new Error('Missing receipt function ' + name)
+      await db.exec(schema.slice(start,end+3).replace('CREATE FUNCTION','CREATE OR REPLACE FUNCTION'))
+    }
     await db.exec('SET LOCAL ROLE service_role')
     await insert('ediel_messages',{ ...row, test_flag: 0, immutable_rendered_at: new Date().toISOString(),
       immutable_payload_hash: createHash('sha256').update(row.raw_payload).digest('hex') })
@@ -813,6 +832,43 @@ describe('DGI över TLS till nätägare', () => {
       expect((await db.query("SELECT expected_receiver_certificate_id FROM ediel_messages WHERE message_code='E73'")).rows)
         .toEqual([{expected_receiver_certificate_id:id(28)}])
       await expect(markEncrypted(29)).rejects.toThrow(denied)
+    } finally { await db.exec('ROLLBACK') }
+  })
+  // Ett direkt profilbyte utanför karantänsläppet ska inte kunna skriva om
+  // ett redan observerat försök eller tillskriva det dagens certifikat.
+  it.each([true,false])('bevarar tidigare S/MIME-kvitto efter profilbyte till TLS (sparat certifikat %s)', async saved => {
+    await db.exec('BEGIN')
+    try {
+      const row = await delegatedDgi('V')
+      await db.exec(`UPDATE ediel_route_profiles SET route_version=1,certificate_required=true,
+        transport_security_mode='required_encrypted',encryption_mode='smime'`)
+      await record(row,'ediel-smime-enveloped')
+      if (saved) await markEncrypted(28)
+      await install()
+      await db.exec(`CREATE TABLE ediel_route_history(route_profile_id uuid,company_id uuid,route_version integer,
+        snapshot jsonb,change_reason text,created_by uuid, UNIQUE(route_profile_id,route_version))`)
+      await db.exec(part('20260930165148_ediel_monotonic_route_security_dependencies',
+        'CREATE FUNCTION public.gridex_version_ediel_route_profile_v2()', 'EXECUTE FUNCTION public.gridex_version_ediel_route_profile_v2();'))
+      await db.exec(`
+        UPDATE ediel_route_profiles SET receiver_certificate_id=NULL,certificate_id=NULL,certificate_required=false,
+          transport_security_mode='unencrypted',encryption_mode='none',tls_required=true;
+        SET LOCAL ROLE service_role;
+        UPDATE ediel_messages SET status='acknowledged' WHERE message_code='E73';
+        SAVEPOINT held;
+      `)
+      await expect(markEncrypted(saved ? 29 : 28)).rejects.toThrow(denied)
+      await db.exec('ROLLBACK TO SAVEPOINT held; RESET ROLE')
+      const result = await db.query(`SELECT m.status, m.was_smime_encrypted, m.expected_receiver_certificate_id,
+        p.receiver_certificate_id AS current_id, h.snapshot->>'receiver_certificate_id' AS historical_id,
+        a.binding->>'mimeMode' AS original_mode, m.message_sent_at=a.observed_at AS same_time,
+        gridex_ediel_transport.accepted_source_basis_v1(m)->>'attemptId' AS receipt
+        FROM ediel_messages m JOIN ediel_route_profiles p ON p.company_id=m.company_id AND p.id=m.route_profile_id
+        JOIN ediel_route_history h ON h.company_id=m.company_id AND h.route_profile_id=p.id AND h.route_version=1
+        JOIN gridex_ediel_transport.attempts a ON a.message_id=m.id AND a.company_id=m.company_id AND a.environment=m.environment
+        WHERE m.message_code='E73'`)
+      expect(result.rows).toEqual([{ status:'acknowledged', was_smime_encrypted:saved ? true : null,
+        expected_receiver_certificate_id:saved ? id(28) : null, current_id:null, historical_id:id(28),
+        original_mode:'ediel-smime-enveloped', same_time:true, receipt:id(95) }])
     } finally { await db.exec('ROLLBACK') }
   })
   it('kräver rätt förbild och öppnar ingen ny rätt att anropa funktionerna', async () => {

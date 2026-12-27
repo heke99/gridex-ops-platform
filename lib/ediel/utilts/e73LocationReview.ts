@@ -103,6 +103,7 @@ export function reviewE73Locations(s: E73LocationScope, b: E73LocationSource | n
       const reference = segmentComposite(envelopes[0], 7, una)
       const applicationReference = reference[0]
       if (reference.length !== 1 || !applicationReference || applicationReference.split('-')[1] !== b.role
+        || (b.role === 'DGI' && applicationReference !== '23-DGI-E66-T')
         || resolveVerifiedUtiltsApplicationReference({
           messageCode: 'E73', requestedMessageCode: b.requested, applicationReference,
         }) !== applicationReference) return verdict(false)
@@ -270,6 +271,20 @@ async function checkE73Sender(input: {
         typeof day === 'string' && day <= today && parseSourceReceiptInstant(day + 'T00:00:00Z') !== null)) throw denied
     const active = evidence.records.transportIdentifiers.filter(row => at.active(row, true))
     if (active.length !== 1 || active[0].is_verified !== true || active[0].identifier_value !== transportSender) throw denied
+    if (environment === 'production') {
+      // The canonical selector reads EdielId. The DGI gate also counts the
+      // older ediel_id spelling. A second active row must stop both roles.
+      const { supabaseService: db } = await import('@/lib/supabase/service')
+      const aliases = await db.from('platform_actor_identifiers')
+        .select('id,actor_id,identifier_type,identifier_value,is_verified,valid_from,valid_to', { count:'exact' })
+        .eq('actor_id',transportActorId).limit(100)
+      if (aliases.error || !aliases.data || aliases.count !== aliases.data.length) throw denied
+      const current = aliases.data.filter(row =>
+        ['edielid','ediel_id'].includes(String(row.identifier_type).toLowerCase()) && at.active(row, true))
+      if (current.length !== 1 || !current[0].id || current[0].id !== active[0].id ||
+        current[0].actor_id !== transportActorId || current[0].identifier_value !== transportSender ||
+        current[0].is_verified !== true) throw denied
+    }
     return actors
   } catch {
     throw denied
@@ -356,6 +371,8 @@ export async function assertE73RequestAgreement(input: RequestCheck) {
     resolveVerifiedUtiltsApplicationReference({messageCode:'E73', requestedMessageCode:requested, applicationReference:app}) !== app) throw denied
   const role = app.split('-')[1]
   if (role !== 'DDQ' && role !== 'DGI') throw denied
+  // E73 with DGI requests E66-T for both qualified metering intervals.
+  if (role === 'DGI' && app !== '23-DGI-E66-T') throw denied
   const codes = e73RequestCodes(requested, role)
   const raw = stage === 'recovery' ? m?.raw_payload : input.raw
   if (sealed && (original?.error || !m || (stage !== 'recovery' && m.id !== input.messageId) ||
@@ -394,6 +411,9 @@ export async function assertE73RequestAgreement(input: RequestCheck) {
     if (route.data.market_party_role !== 'grid_owner' || route.data.counterparty_ediel_id !== receiver ||
       p.environment_type !== 'production' || p.is_test_route === true || p.transport_type !== 'smtp' ||
       p.sender_ediel_id === receiver || p.smtp_to !== p.receiver_email ||
+      (p.own_ediel_id?.trim() && p.own_ediel_id !== p.sender_ediel_id) ||
+      (p.counterparty_ediel_id?.trim() && p.counterparty_ediel_id !== receiver) ||
+      p.own_subaddress?.trim() || p.counterparty_subaddress?.trim() || p.subaddress_required === true ||
       p.receiver_certificate_id !== null || p.certificate_id !== null ||
       (m && (m.test_flag !== 0 || m.sender_sub_address?.trim() || m.receiver_sub_address?.trim())) ||
       m?.expected_receiver_certificate_id != null || m?.was_smime_encrypted === true || m?.cms_expected_receiver_present === true ||
@@ -505,7 +525,6 @@ export async function assertE73RequestAgreement(input: RequestCheck) {
   const { objectId, periodStart, periodEnd } = structure
   if (dgi) {
     // V48-UTILTS-F02 and F20. The qualified Z14 decoder admits only 15 or 60 minutes.
-    if (app !== '23-DGI-E66-T') throw denied
     if (input.dgiSource !== undefined && !isDeepStrictEqual(input.dgiSource,dgi.source)) throw denied
   }
   if (sealed) {
