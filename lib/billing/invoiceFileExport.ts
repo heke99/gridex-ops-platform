@@ -952,7 +952,7 @@ export async function createInvoiceFile(input: CreateInvoiceFileInput) {
     }
     intentScope = withoutHeldInvoiceExports(requestedScope, held)
     heldForReview = heldCount(requestedScope, intentScope)
-    if (intentScope.selection.length + (intentScope.groups?.length ?? 0) === 0) {
+    if (heldForReview > 0 && intentScope.selection.length + (intentScope.groups?.length ?? 0) === 0) {
       throw new InvoiceProviderConfigError('invoice_file_all_restricted', 'Alla valda fakturor är spärrade för granskning (GDPR art. 18). Ingen fil skapades.')
     }
     input = { ...input, exportIntentScope: intentScope }
