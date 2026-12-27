@@ -9,7 +9,7 @@ import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteService
 const io = vi.hoisted(() => ({
   db: null as unknown as PGlite, platform: true, send: vi.fn(), failAfterSend: false,
   beforeWrite: vi.fn(), beforeRequestWrite: vi.fn(), beforeSiteWrite: vi.fn(), beforeCustomerWrite: vi.fn(),
-  restriction: vi.fn(), failReviewRead: false, failedReads: 0,
+  restriction: vi.fn(), failReviewRead: false, failedReads: 0, currentContact: null as string | null,
 }))
 vi.mock('server-only', () => ({}))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
@@ -38,13 +38,13 @@ vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: as
 vi.mock('@/lib/tenant/operationPolicy', () => ({ getTenantOperationDecision: async () => ({ allowed: true }) }))
 vi.mock('@/lib/gdpr/restriction', () => ({ isOutboundItemProcessingRestricted: io.restriction }))
 vi.mock('@/lib/email/manualOperationsMailbox', () => ({
-  resolveManualMailboxEnvironment: () => 'test', isEdielReservedSender: async () => false,
+  resolveManualMailboxEnvironment: () => io.currentContact ? 'production' : 'test', isEdielReservedSender: async () => false,
   resolveManualOperationsMailbox: async () => ({ fromEmail: 'sender@example.invalid', replyToEmail: null }),
 }))
 vi.mock('@/lib/customer-operations/manualGridOwnerSendGuards', async original => ({
   ...await original<object>(),
   readPowerOfAttorneyForSend: async () => ({ id: id(90), status: 'signed', signed_at: '2025-01-01T10:00:00Z', valid_from: '2025-01-01', valid_to: '2099-01-01', reference: 'test-poa' }),
-  findGridOwnerManualContact: async () => ({ email: 'grid@example.invalid', contactChannelId: id(91) }),
+  findGridOwnerManualContact: async () => ({ email: io.currentContact ?? 'grid@example.invalid', contactChannelId: id(91) }),
 }))
 vi.mock('@/lib/customer-operations/requestMissingFacilityInformationCore', () => ({
   resolveManualRecipient: () => ({ selected_to_email: 'grid@example.invalid', resolution_mode: 'synthetic', environment: 'test' }),
@@ -71,6 +71,7 @@ vi.mock('@/app/admin/system-health/internalJobPanel', () => ({ internalJobPanel:
 
 import SystemHealthPage from '@/app/admin/system-health/page'
 import { requeueUncertainEmailAction as requeue } from '@/app/admin/system-health/actions'
+import { ResendEmailProvider } from '@/lib/email/providers/resendProvider'
 import { processManualEmailOutbox } from '@/lib/email/manualEmailOutbox'
 import { processResendWebhookEvent } from '@/lib/email/resendWebhookEvents'
 import { runManualGridOwnerFollowUpWatchdog as schedule } from '@/lib/customer-operations/manualGridOwnerFollowUps'
@@ -87,6 +88,7 @@ beforeAll(async () => {
   await applyForwardMigration(io.db, '20270120679071_email_review_attempt')
   await prepareServiceRole(io.db)
   await insertMigrationReferenceRows(io.db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog'])
+  await insertMigrationReferenceRows(io.db, ['gridex_ediel_retention.record_class_catalog'], file => file.startsWith('20261001012305_'))
   await io.db.exec(`set request.jwt.claims='{"role":"service_role"}';
     set session_replication_role=replica;
     insert into auth.users(id) values ('${actor}');
@@ -102,6 +104,7 @@ afterAll(async () => { await io.db?.close() })
 
 beforeEach(async () => {
   io.platform = true
+  io.currentContact = null
   io.send.mockReset()
   io.failAfterSend = false
   io.beforeWrite.mockReset()
@@ -528,6 +531,232 @@ const linkedState = async () => (await io.db.query(`select s.next_action, s.faci
   c.latest_customer_action, c.updated_at from customer_sites s join customers c on c.id=s.customer_id and c.company_id=s.company_id
   where s.id=$1`, [linkedSite])).rows[0]
 
+async function prepareAddressChange() {
+  await prepareSiteDispatch()
+  await io.db.query(`update customer_sites set address_hash='before' where company_id=$1 and id=$2`, [company, linkedSite])
+  await io.db.query(`update grid_owner_information_requests set request_type='facility_identifier_lookup',site_address_hash='before'
+    where company_id=$1 and id=$2`, [company, requestId])
+}
+
+const changeAddress = () => io.db.query(`select public.gridex_commit_customer_site_address(
+  $1,$2,$3,'Test 2','12345','Test','SE',null,null,'Test 2','after','manual_intake',null)`, [company, customer, linkedSite])
+
+it('does not claim a real contact in preview when the route changes after scanning', async () => {
+  await prepareAddressChange()
+  io.beforeWrite.mockImplementationOnce(() => {}) // stale-claim sweep before the queue scan
+  interruptWrite(io.beforeWrite, () => io.db.query(`update manual_email_outbox
+    set recipient_resolution='{"resolution_mode":"real_grid_owner_contact"}' where id=$1`, [ids.manual]))
+  try {
+    expect(await tick()).toMatchObject({ scanned: 1, claimed: 0, sent: 0 })
+    expect(await snapshot('manual')).toMatchObject({ status: 'queued', locked_by: null })
+    expect(io.send).not.toHaveBeenCalled()
+  } finally { vi.restoreAllMocks() }
+})
+
+it.each(['sent', 'same id', 'address change', 'uncertain then reviewed'])(
+  'retains a receipt on a manual retry queued before review history existed (%s)', async mode => {
+    await prepareAddressChange()
+    // The old approval changed status, leaving the receipt on the queue row.
+    // The review migration leaves these already queued rows untouched.
+    await io.db.query(`update manual_email_outbox set provider_message_id='legacy-receipt',
+      delivery_status='queued', attempts=1 where id=$1`, [ids.manual])
+    await io.db.query("update grid_owner_information_requests set status='needs_review' where id=$1", [requestId])
+    const receipt = mode === 'same id' ? 'legacy-receipt' : 'new-acceptance'
+    io.send.mockImplementationOnce(async () => {
+      if (mode === 'address change') await changeAddress()
+      if (mode === 'uncertain then reviewed') io.failAfterSend = true
+      return { providerMessageId: receipt }
+    })
+    io.beforeWrite.mockImplementationOnce(() => {}) // stale-claim sweep before the queue scan
+    interruptWrite(io.beforeWrite, () => io.db.query(`update manual_email_outbox
+      set recipient_resolution='{"selected_to_email":"grid@example.invalid","source":"after_scan"}' where id=$1`, [ids.manual]))
+    try {
+      const retry = mode === 'uncertain then reviewed'
+      expect(await tick()).toMatchObject(retry ? { deliveryUncertain: 1 } : { sent: 1 })
+      const initial = await snapshot('manual')
+      expect(initial).toMatchObject({
+        status: retry ? 'delivery_uncertain' : 'sent', provider_message_id: receipt, attempts: 2,
+        reviewed_delivery_attempts: null, recipient_resolution: { source: 'after_scan', selected_to_email: 'grid@example.invalid' },
+      })
+      expect(JSON.stringify(initial).split('legacy-receipt')).toHaveLength(2)
+      if (retry) {
+        await requeue(await reviewForm('manual'))
+        io.send.mockResolvedValueOnce({ providerMessageId: 'approved-acceptance' })
+        expect(await tick()).toMatchObject({ sent: 1 })
+        const latest = await snapshot('manual')
+        expect(latest).toMatchObject({ provider_message_id: 'approved-acceptance', attempts: 3,
+          reviewed_delivery_attempts: [{ provider_message_id: receipt }],
+          recipient_resolution: { legacy_provider_message_ids: ['legacy-receipt'] } })
+        expect(JSON.stringify(latest).split(receipt)).toHaveLength(2)
+      }
+      if (receipt !== 'legacy-receipt') {
+        const current = await snapshot('manual'), decision = await requestState()
+        await notice('email.bounced', 'legacy-receipt')
+        expect(await snapshot('manual')).toEqual(current)
+        expect(await requestState()).toEqual(decision)
+      }
+      expect(io.send).toHaveBeenCalledTimes(retry ? 2 : 1)
+    } finally { vi.restoreAllMocks() }
+  })
+
+it('does not send if the address changes before transport', async () => {
+  await prepareAddressChange()
+  io.restriction.mockImplementationOnce(async () => { await changeAddress(); return false })
+  expect(await tick()).toMatchObject({ sent: 0, skipped: 1 })
+  expect(io.send).not.toHaveBeenCalled()
+  expect(await snapshot('manual')).toMatchObject({ status: 'failed', provider_message_id: null })
+  expect(await requestState()).toMatchObject({ status: 'needs_review', last_error_code: 'site_address_changed' })
+})
+
+it('keeps a newer outbox version if it changes during address recovery', async () => {
+  await prepareAddressChange()
+  let latest: unknown
+  io.send.mockImplementationOnce(async () => {
+    await changeAddress()
+    io.beforeWrite.mockImplementationOnce(() => {})
+    interruptWrite(io.beforeWrite, async () => {
+      await io.db.query("update manual_email_outbox set updated_at=updated_at+interval '1 second' where id=$1", [ids.manual])
+      latest = await snapshot('manual')
+    })
+    return { providerMessageId: 'old-receipt' }
+  })
+  try {
+    expect(await tick()).toMatchObject({ sent: 0, deliveryUncertain: 1 })
+    expect(latest).toBeDefined()
+    expect(await snapshot('manual')).toEqual(latest)
+    expect(io.send).toHaveBeenCalledTimes(1)
+  } finally { vi.restoreAllMocks() }
+})
+
+it('a late bounce on an address-invalidated acceptance cannot affect another active dispatch', async () => {
+  await prepareAddressChange()
+  io.send.mockImplementationOnce(async () => {
+    await changeAddress()
+    return { providerMessageId: 'obsolete-receipt' }
+  })
+  expect(await tick()).toMatchObject({ sent: 1 })
+  await io.db.query(`update grid_owner_information_requests set status='manual_email_queued',
+    dispatch_status='queued',last_error_code=null,updated_at=clock_timestamp() where id=$1`, [requestId])
+  const active = await requestState()
+  expect(await notice('email.bounced', 'obsolete-receipt')).toMatchObject({ tracked: true })
+  expect(await snapshot('manual')).toMatchObject({ delivery_status: 'bounced', provider_message_id: 'obsolete-receipt' })
+  expect(await requestState()).toEqual(active)
+})
+
+it('keeps the new dispatch and customer decision when the site returns to its former address', async () => {
+  await prepareAddressChange()
+  io.send.mockImplementationOnce(async () => {
+    await changeAddress()
+    return { providerMessageId: 'earlier-acceptance' }
+  }).mockResolvedValueOnce({ providerMessageId: 'later-acceptance' })
+  expect(await tick()).toMatchObject({ sent: 1 })
+  const later = id(208)
+  await io.db.exec(`select public.gridex_commit_customer_site_address('${company}','${customer}','${linkedSite}',
+    'Test 1','12345','Test','SE',null,null,'Test 1','before','manual_intake',null);
+    -- Fixture for completed grid area verification after the second change.
+    set session_replication_role=replica;
+    update customer_sites set grid_owner_id='${id(206)}',grid_area_code='ABC',resolution_status='grid_area_master_validated'
+      where id='${linkedSite}' and company_id='${company}';
+    set session_replication_role=origin;
+    insert into grid_owner_information_requests(id,company_id,customer_id,customer_site_id,grid_owner_id,
+      request_type,status,requires_poa,channel,site_address_hash)
+      values ('${later}','${company}','${customer}','${linkedSite}','${id(206)}',
+        'facility_lookup','manual_email_queued',false,'manual_email','before');
+    insert into manual_email_outbox(company_id,request_id,to_email,actual_recipient_email,from_email,subject,
+      idempotency_key,status,external_delivery,next_attempt_at)
+      values ('${company}','${later}','grid@example.invalid','grid@example.invalid','sender@example.invalid',
+        'New','distinct-request','queued',true,now()-interval '1 minute');`)
+  try {
+    expect(await tick()).toMatchObject({ sent: 1, errors: [] })
+    const active = await linkedState()
+    expect(await notice('email.bounced', 'earlier-acceptance')).toMatchObject({ tracked: true })
+    expect(await notice('email.delivered', 'later-acceptance')).toMatchObject({ tracked: true })
+    expect(await linkedState()).toEqual(active)
+    expect(await requestState()).toMatchObject({ status: 'needs_review', last_error_code: 'site_address_changed' })
+    expect((await io.db.query(`select r.status, o.delivery_status from grid_owner_information_requests r
+      join manual_email_outbox o on o.company_id=r.company_id and o.request_id=r.id where r.id=$1`, [later])).rows)
+      .toEqual([{ status: 'waiting_manual_response', delivery_status: 'delivered' }])
+    expect(io.send).toHaveBeenCalledTimes(2)
+  } finally {
+    await io.db.query('delete from manual_email_outbox where request_id=$1', [later])
+    await io.db.query('delete from grid_owner_information_requests where id=$1', [later])
+  }
+})
+
+it.each(['accepted', 'reviewed', 'same receipt', 'rejected writes', 'lost reply', 'early failure', 'late failure', 'new decision'])(
+  'retains a provider acceptance during a site address change (%s)', async mode => {
+    await prepareAddressChange()
+    const reviewed = mode === 'reviewed' || mode === 'same receipt'
+    if (reviewed) {
+      await uncertain('manual')
+      await requeue(await reviewForm('manual'))
+    }
+    const receipt = mode === 'same receipt' ? 'saved-receipt' : 'address-change-receipt'
+    let decision: unknown, site: unknown, interrupted = false
+    io.send.mockImplementationOnce(async () => {
+      await changeAddress()
+      if (mode === 'new decision') {
+        await io.db.query("update grid_owner_information_requests set last_error_code='poa_not_valid' where id=$1", [requestId])
+      }
+      decision = await requestState()
+      site = await linkedState()
+      if (mode === 'early failure') await notice('email.failed', receipt)
+      if (mode === 'rejected writes') {
+        const fail = () => { interrupted = true; throw new Error('simulated_write_failure') }
+        io.beforeWrite.mockImplementationOnce(fail).mockImplementationOnce(fail)
+      }
+      if (mode === 'lost reply') {
+        const commit = io.db.transaction.bind(io.db)
+        io.beforeWrite.mockImplementationOnce(() => {}).mockImplementationOnce(() => {
+          vi.spyOn(io.db, 'transaction').mockImplementationOnce(async callback => {
+            await commit(callback)
+            interrupted = true
+            throw new Error('simulated_lost_write_reply')
+          })
+        })
+      }
+      return { providerMessageId: receipt }
+    })
+    try {
+      const result = await tick()
+      expect(decision, result.errors.join(' ')).toMatchObject({ status: 'needs_review', metadata: { stale: true, stale_reason: 'site_address_changed' } })
+      expect(result).toMatchObject({ sent: 1, deliveryUncertain: 0, errors: [] })
+      if (mode === 'lost reply' || mode === 'rejected writes') expect(interrupted).toBe(true)
+      if (mode === 'late failure') await notice('email.failed', receipt)
+      const failed = mode.endsWith('failure')
+      if (failed) expect(await notice('email.failed', receipt)).toMatchObject({ duplicate: true })
+      else expect(await notice('email.delivered', receipt)).toMatchObject({ tracked: true })
+      expect(await snapshot('manual')).toMatchObject({
+        status: 'sent', provider_message_id: receipt, attempts: 1, delivery_status: failed ? 'failed' : 'delivered',
+        locked_by: null, locked_at: null, recipient_resolution: { stale_reason: 'site_address_changed' },
+        reviewed_delivery_attempts: reviewed ? [{ provider_message_id: 'saved-receipt' }] : null,
+      })
+      expect(await tick()).toMatchObject({ scanned: 0 })
+      expect(await requestState()).toEqual(decision)
+      expect(await linkedState()).toEqual(site)
+      expect(io.send).toHaveBeenCalledTimes(1)
+    } finally { vi.restoreAllMocks() }
+  })
+
+it.each(["locked_by='other-worker'", "locked_at=locked_at+interval '1 second'", 'attempts=attempts+1',
+  "last_error='Different failure'", "last_error_code='delivery_failed'", "provider_message_id='newer'", "delivery_status='delivered'",
+  "to_email='new@example.invalid',actual_recipient_email='new@example.invalid'", 'request_id=null',
+  "request_id=null,company_id='" + other + "'"])('an address change cannot release another attempt (%s)', async changed => {
+  await prepareAddressChange()
+  let after: unknown
+  io.send.mockImplementationOnce(async () => {
+    await changeAddress()
+    await io.db.query(`update manual_email_outbox set ${changed} where id=$1`, [ids.manual])
+    after = await snapshot('manual')
+    return { providerMessageId: 'old-receipt' }
+  })
+  expect(await tick()).toMatchObject({ sent: 0, deliveryUncertain: 1 })
+  expect(after).toBeDefined()
+  expect(await snapshot('manual')).toEqual(after)
+  expect(await requestState()).toMatchObject({ status: 'needs_review', last_error_code: 'site_address_changed' })
+  expect(io.send).toHaveBeenCalledTimes(1)
+})
+
 function interruptWrite(mock: typeof io.beforeSiteWrite, change: () => Promise<unknown>, after = false) {
   const commit = io.db.transaction.bind(io.db)
   mock.mockImplementationOnce(() => {
@@ -872,4 +1101,131 @@ it('matches a reviewed hold projected while the approved second attempt is in tr
       dispatch_error_code: null, metadata: { manual_email_provider_message_id: 'later' } })
     expect(io.send).toHaveBeenCalledTimes(2)
   } finally { accepted.resolve(); vi.restoreAllMocks() }
+})
+
+// Use the actual provider adapter and SDK. Only the HTTP peer is synthetic.
+// It can accept the payload even if the worker never receives a readable id.
+function manualTransport(remote: typeof fetch, configured = true) {
+  vi.stubGlobal('fetch', remote)
+  vi.stubEnv('RESEND_API_KEY', configured ? 'local-test-only' : '')
+  const adapter = new ResendEmailProvider()
+  io.send.mockImplementation(adapter.sendEmail.bind(adapter))
+}
+
+it.each(['timeout', 'missing', 'blank', 'broken', 'unavailable', 'prior', 'after_commit', 'interrupted', 'changed_site'])(
+  'requires review after a missing transport receipt (%s)', async mode => {
+    await prepareAddressChange()
+    await io.db.query("update manual_email_outbox set recipient_resolution=jsonb_build_object('resolution_mode','real_grid_owner_contact') where id=$1", [ids.manual])
+    let previous: FormData | undefined
+    if (mode === 'prior') {
+      await uncertain('manual')
+      previous = await reviewForm('manual')
+      await requeue(previous)
+    }
+    const approvalsBefore = await approvals('manual')
+    io.currentContact = 'first@example.invalid'
+    const received: string[] = []
+    const remote = vi.fn<typeof fetch>(async (_url, init) => {
+      received.push(String(JSON.parse(String(init?.body)).to))
+      if (mode === 'changed_site') await changeAddress()
+      if (mode === 'interrupted') io.beforeWrite.mockImplementationOnce(() => { throw new Error('brief failure') })
+      if (mode === 'after_commit') {
+        const commit = io.db.transaction.bind(io.db)
+        io.beforeWrite.mockImplementationOnce(() => {
+          vi.spyOn(io.db, 'transaction').mockImplementationOnce(async callback => {
+            await commit(callback)
+            throw new Error('lost write reply')
+          })
+        })
+      }
+      if (mode === 'missing') return Response.json({})
+      if (mode === 'blank') return Response.json({ id: '   ' })
+      if (mode === 'broken') return new Response('{')
+      if (mode === 'unavailable') return new Response('', { status: 503 })
+      throw new Error('response lost after acceptance')
+    })
+    manualTransport(remote)
+    try {
+      const first = await tick()
+      io.currentContact = 'second@example.invalid'
+      const start = Date.now()
+      for (const minutes of [1, 16, 1500]) {
+        vi.setSystemTime(start + minutes * 60_000)
+        await tick()
+        await processManualEmailOutbox()
+      }
+      expect(received).toEqual(['first@example.invalid'])
+      expect(remote).toHaveBeenCalledOnce()
+      expect(first).toMatchObject({ deliveryUncertain: 1, failed: 0, sent: 0 })
+      const held = await snapshot('manual') as Record<string, unknown>
+      expect(held).toMatchObject({
+        status: 'delivery_uncertain', delivery_status: 'delivery_uncertain', delivery_review_id: expect.any(String),
+        provider_message_id: null, attempts: 1, sent_at: null, locked_by: null, next_attempt_at: null,
+        recipient_resolution: { rfc_message_id: expect.any(String) },
+      })
+      expect(await approvals('manual')).toBe(approvalsBefore)
+      if (previous) {
+        expect(held.reviewed_delivery_attempts).toMatchObject([{ provider_message_id: 'saved-receipt' }])
+        await expect(requeue(previous)).rejects.toThrow()
+        expect(await snapshot('manual')).toEqual(held)
+      }
+      if (mode === 'changed_site') {
+        expect(await requestState()).toMatchObject({ status: 'needs_review', last_error_code: 'site_address_changed' })
+        await expect(requeue(await reviewForm('manual'))).rejects.toThrow()
+      } else {
+        expect(await requestState()).toMatchObject({
+          status: 'needs_review', dispatch_error_code: 'delivery_uncertain',
+          metadata: { manual_email_review_outbox_id: ids.manual, manual_email_review_id: held.delivery_review_id },
+        })
+      }
+    } finally { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllEnvs(); vi.unstubAllGlobals() }
+  })
+
+it('keeps a confirmed before-request failure retryable', async () => {
+  await prepareManualDispatch()
+  const transport = vi.fn<typeof fetch>(async () => Response.json({ id: 'after-configuration' }))
+  manualTransport(transport, false)
+  try {
+    expect(await tick()).toMatchObject({ deliveryUncertain: 0, failed: 1, sent: 0 })
+    expect(transport).not.toHaveBeenCalled()
+    expect(await snapshot('manual')).toMatchObject({ status: 'queued', attempts: 1, last_error_code: 'send_retry' })
+    vi.stubEnv('RESEND_API_KEY', 'local-test-only')
+    vi.setSystemTime(Date.now() + 16 * 60_000)
+    expect(await tick()).toMatchObject({ sent: 1 })
+    expect(transport).toHaveBeenCalledOnce()
+    expect(await snapshot('manual')).toMatchObject({ status: 'sent', provider_message_id: 'after-configuration' })
+  } finally { vi.useRealTimers(); vi.unstubAllEnvs(); vi.unstubAllGlobals() }
+})
+
+it('does not repeat an accepted message after all local writes failed and its lock expired', async () => {
+  await prepareManualDispatch()
+  const accepted: string[] = []
+  io.send.mockImplementation(async () => {
+    accepted.push('accepted')
+    await io.db.exec('create function public.reject_receipt_test() returns trigger language plpgsql as $$ begin raise exception \'write outage\'; end; $$; ' +
+      'create trigger reject_receipt_test before update on public.manual_email_outbox for each row execute function public.reject_receipt_test()')
+    return { providerMessageId: 'accepted' }
+  })
+  try {
+    expect(await tick()).toMatchObject({ sent: 0, failed: 0, deliveryUncertain: 1 })
+    expect(await snapshot('manual')).toMatchObject({ status: 'sending', provider_message_id: null })
+  } finally {
+    await io.db.exec('drop trigger if exists reject_receipt_test on public.manual_email_outbox; drop function if exists public.reject_receipt_test()')
+  }
+  const start = Date.now()
+  try {
+    for (const minutes of [1, 14, 16, 60, 1500, 10080]) {
+      vi.setSystemTime(start + minutes * 60_000)
+      for (const result of await Promise.all([tick(), processManualEmailOutbox()])) {
+        expect(result).toMatchObject({ scanned: 0, claimed: 0, sent: 0 })
+      }
+      expect(await snapshot('manual')).toMatchObject({ status: minutes < 15 ? 'sending' : 'delivery_uncertain' })
+    }
+    const held = await snapshot('manual') as Record<string, unknown>
+    expect(held.delivery_review_id).toEqual(expect.any(String))
+    expect(await requestState()).toMatchObject({ status: 'needs_review', dispatch_error_code: 'delivery_uncertain',
+      metadata: { manual_email_review_outbox_id: ids.manual, manual_email_review_id: held.delivery_review_id } })
+    expect(accepted).toEqual(['accepted'])
+    expect(io.send).toHaveBeenCalledOnce()
+  } finally { vi.useRealTimers() }
 })

@@ -181,9 +181,40 @@ assert(edielOutbox.indexOf('const transportDecision = await getTenantOperationDe
 const manualEmail = read('lib/email/manualEmailOutbox.ts')
 assert((manualEmail.match(/getTenantOperationDecision/g) ?? []).length >= 2, 'Manual email is not guarded at claim and pretransport')
 assert(manualEmail.includes("status: 'delivery_uncertain'"), 'Manual email lacks uncertain-delivery handling')
-assert(manualEmail.includes('deliveryPersisted = true'), 'Manual email cannot distinguish provider acceptance from local terminal persistence')
 assert(manualEmail.includes("status: 'blocked_tenant_state'"), 'Manual email does not preserve tenant-blocked rows')
 assert(!manualEmail.includes('assertOutboundAllowed'), 'Manual email still uses the legacy outbound guard')
+
+// Exercise the worker against the local schema with a simulated provider.
+// Check each result so a skipped or renamed case cannot silently pass this gate.
+const receiptSuite = '__tests__/system-health-email-review.test.ts'
+const receiptCases = [
+  'preserves the manual receipt if the provider accepted before a local failure and a new send follows a fresh review',
+  ...['two_errors', 'lost_sent_reply', 'lost_sent_with_reads', 'lost_uncertain_reply']
+    .map(mode => 'saves an acceptance without sending again (' + mode + ')'),
+  'keeps the previous receipt and makes a persistent outage visible without changing the request or sending again',
+  'retains a provider acceptance during a site address change (lost reply)',
+  ...['timeout', 'missing', 'blank', 'broken', 'unavailable', 'prior', 'after_commit', 'interrupted', 'changed_site']
+    .map(mode => 'requires review after a missing transport receipt (' + mode + ')'),
+  'keeps a confirmed before-request failure retryable',
+  'does not repeat an accepted message after all local writes failed and its lock expired',
+]
+const receipts = require('node:child_process').spawnSync(process.execPath, [
+  path.join(root, 'node_modules/vitest/vitest.mjs'), 'run', '--maxWorkers=1', '--allowOnly=false', '--reporter=json',
+  receiptSuite,
+], {
+  cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'],
+  env: { ...process.env, NODE_OPTIONS: [process.env.NODE_OPTIONS, '--require=./scripts/lib/unit-loopback-network-boundary.cjs'].filter(Boolean).join(' ') },
+})
+if (receipts.error) throw receipts.error
+if (!receipts.stdout.trim()) throw new Error('Manual email receipt verification returned no report, exit ' + receipts.status + ', signal ' + receipts.signal)
+const report = JSON.parse(receipts.stdout)
+assert(receipts.status === 0 && report.success, 'Manual email receipt verification failed')
+const results = report.testResults.find(suite => suite.name === path.join(root, receiptSuite))?.assertionResults ?? []
+assert(results.every(test => test.status === 'passed'), 'Manual email suite contains a failed or skipped test')
+const passed = new Set(results.filter(test => test.status === 'passed').map(test => test.fullName))
+for (const name of receiptCases) assert(passed.has(name), 'Manual email receipt check missing or failed: ' + name)
+console.log('Manual email receipt checks passed: ' + receiptCases.filter(name => passed.has(name)).length + '/' + receiptCases.length)
+console.log('Manual email review suite passed: ' + results.filter(test => test.status === 'passed').length + '/' + results.length)
 
 const webhooks = read('lib/integrations/webhooks.ts')
 assert((webhooks.match(/getTenantOperationDecision/g) ?? []).length >= 3, 'Webhook delivery is not guarded at claim and pretransport')

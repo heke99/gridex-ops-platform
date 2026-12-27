@@ -22,6 +22,7 @@
 
 import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
+import { guardFacilityAddress, manualFacilityIssue } from './manualFacilityAddress'
 import { assertOutboundAllowed } from '@/lib/platform/outboundFreeze'
 import { emitCustomerOperationEvent } from '@/lib/customers/customerOperationEvents'
 import { canonicalUuidOrText, postgrestEq, quotePostgrestValue, UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
@@ -395,11 +396,12 @@ export function resolveManualRecipient(contact: {
   }
 }
 
-async function findOpenManualRequest(input: { companyId: string; siteId: string; requestType: string; gridOwnerId: string; siteAddressHash: string }) {
+async function findOpenManualRequest(input: { companyId: string; customerId: string; siteId: string; requestType: string; gridOwnerId: string; siteAddressHash: string }) {
   const { data, error } = await supabaseService
     .from('grid_owner_information_requests')
     .select('*')
     .eq('company_id', input.companyId)
+    .eq('customer_id', input.customerId)
     .eq('customer_site_id', input.siteId)
     .eq('request_type', input.requestType)
     .eq('grid_owner_id', input.gridOwnerId)
@@ -573,7 +575,8 @@ export async function requestMissingFacilityInformation(
     siteAddressHash: string
   }): Promise<RequestMissingFacilityInformationResult> => {
     const now2 = new Date().toISOString()
-    let request = await findOpenManualRequest({ companyId: input.companyId, siteId: input.siteId, requestType, gridOwnerId: input2.gridOwnerId, siteAddressHash: input2.siteAddressHash })
+    const lookup = { companyId: input.companyId, customerId: input.customerId, siteId: input.siteId, requestType, gridOwnerId: input2.gridOwnerId, siteAddressHash: input2.siteAddressHash }
+    let request = await findOpenManualRequest(lookup)
     if (!request) {
       const inserted = await supabaseService
         .from('grid_owner_information_requests')
@@ -606,17 +609,20 @@ export async function requestMissingFacilityInformation(
         .maybeSingle()
       if (inserted.error) {
         if (isUniqueViolation(inserted.error)) {
-          request = await findOpenManualRequest({ companyId: input.companyId, siteId: input.siteId, requestType, gridOwnerId: input2.gridOwnerId, siteAddressHash: input2.siteAddressHash })
+          request = await findOpenManualRequest(lookup)
+          if (request && await manualFacilityIssue(input.companyId, request)) return blocked(input2.status, input2.code, input2.message)
         } else {
           throw inserted.error
         }
       } else {
         request = (inserted.data as JsonRecord | null) ?? null
       }
+    } else if (await manualFacilityIssue(input.companyId, request)) {
+      return blocked(input2.status, input2.code, input2.message)
     } else {
       // Only move pre-send/blocked rows into the (possibly different) blocked
       // status; never downgrade a queued/waiting conversation.
-      const blockedUpdate = await supabaseService
+      const update = supabaseService
         .from('grid_owner_information_requests')
         .update({
           status: input2.status,
@@ -632,20 +638,28 @@ export async function requestMissingFacilityInformation(
         .eq('company_id', input.companyId)
         .eq('id', String(request.id))
         .in('status', ['draft', 'ready_to_send', 'ready_to_send_manual_email', 'blocked_missing_poa', 'blocked_missing_grid_owner_contact', 'blocked_missing_manual_mailbox'])
-        .select('id')
+      const blockedUpdate = await guardFacilityAddress(update, request).select('id')
       if (blockedUpdate.error) throw blockedUpdate.error
-      if (!blockedUpdate.data?.length) throw new Error('Blockerad nätägarbegäran kunde inte uppdateras för rätt tenant.')
+      if (!blockedUpdate.data?.length) {
+        const current = await findOpenManualRequest(lookup)
+        if (current && await manualFacilityIssue(input.companyId, current)) return blocked(input2.status, input2.code, input2.message)
+        throw new Error('Blockerad nätägarbegäran kunde inte uppdateras för rätt tenant.')
+      }
+      request = { ...request, last_error_code: input2.code }
     }
     const requestId = request ? String(request.id) : null
     let caseReference = request ? clean(request.case_reference) : null
-    if (requestId && !caseReference) {
+    if (request && requestId && !caseReference) {
       caseReference = caseReferenceFor(requestId)
-      await supabaseService
+      const update = supabaseService
         .from('grid_owner_information_requests')
         .update({ case_reference: caseReference, updated_at: new Date().toISOString() })
         .eq('company_id', input.companyId)
         .eq('id', requestId)
         .is('case_reference', null)
+      const saved = await guardFacilityAddress(update, request).select('id')
+      if (saved.error) throw saved.error
+      if (!saved.data?.length) return blocked(input2.status, input2.code, input2.message)
     }
     return {
       status: input2.status,
@@ -768,7 +782,11 @@ export async function requestMissingFacilityInformation(
   }
 
   // Create or reuse the manual information request (idempotent per open site/type).
-  let request = await findOpenManualRequest({ companyId: input.companyId, siteId: input.siteId, requestType, gridOwnerId, siteAddressHash })
+  const lookup = { companyId: input.companyId, customerId: input.customerId, siteId: input.siteId, requestType, gridOwnerId, siteAddressHash }
+  const changedAddress = (issue: { code: string; message: string }) => blocked('needs_review', issue.code, issue.message)
+  let request = await findOpenManualRequest(lookup)
+  const priorIssue = request && await manualFacilityIssue(input.companyId, request, { site })
+  if (priorIssue) return changedAddress(priorIssue)
   const reusedRequest = Boolean(request)
   const initialRequestMetadata = request?.metadata ?? null
   const requestMetadata = (request?.metadata as JsonRecord | null) ?? {}
@@ -785,7 +803,7 @@ export async function requestMissingFacilityInformation(
     request = { ...request, metadata: { ...requestMetadata, counterparty_reply: { ...previousReply, requires_review: false, resolved_with_poa_id: poa.id, resolved_at: now } } }
   }
   if (request) {
-    const updated = await supabaseService
+    const update = supabaseService
       .from('grid_owner_information_requests')
       .update({
         grid_owner_id: gridOwnerId,
@@ -797,9 +815,14 @@ export async function requestMissingFacilityInformation(
       })
       .eq('company_id', input.companyId)
       .eq('id', String(request.id))
-      .select('id')
+    const updated = await guardFacilityAddress(update, request).select('id')
     if (updated.error) throw updated.error
-    if (!updated.data?.length) throw new Error('Befintligt nätägarärende kunde inte uppdateras för rätt tenant.')
+    if (!updated.data?.length) {
+      const current = await findOpenManualRequest(lookup)
+      const currentIssue = current && await manualFacilityIssue(input.companyId, current)
+      if (currentIssue) return changedAddress(currentIssue)
+      throw new Error('Befintligt nätägarärende kunde inte uppdateras för rätt tenant.')
+    }
     request = { ...request, grid_owner_id: gridOwnerId, grid_area_code: clean(site.grid_area_code), price_area: requestPriceArea, site_address_hash: siteAddressHash }
   }
   if (!request) {
@@ -842,7 +865,9 @@ export async function requestMissingFacilityInformation(
     if (inserted.error) {
       // Lost a concurrent race on the open-request unique index -> reuse winner.
       if (isUniqueViolation(inserted.error)) {
-        request = await findOpenManualRequest({ companyId: input.companyId, siteId: input.siteId, requestType, gridOwnerId, siteAddressHash })
+        request = await findOpenManualRequest(lookup)
+        const winnerIssue = request && await manualFacilityIssue(input.companyId, request)
+        if (winnerIssue) return changedAddress(winnerIssue)
       } else {
         throw inserted.error
       }
@@ -868,12 +893,22 @@ export async function requestMissingFacilityInformation(
   let caseReference = clean(request.case_reference)
   if (!caseReference) {
     caseReference = caseReferenceFor(requestId)
-    await supabaseService
+    const update = supabaseService
       .from('grid_owner_information_requests')
       .update({ case_reference: caseReference, updated_at: new Date().toISOString() })
       .eq('company_id', input.companyId)
       .eq('id', requestId)
       .is('case_reference', null)
+    const saved = await guardFacilityAddress(update, request).select('id')
+    if (saved.error) throw saved.error
+    if (!saved.data?.length) {
+      const current = await findOpenManualRequest(lookup)
+      const currentIssue = current && await manualFacilityIssue(input.companyId, current)
+      if (currentIssue) return changedAddress(currentIssue)
+      if (current?.id !== request.id || current?.case_reference !== caseReference) {
+        return blocked('needs_review', 'request_changed_before_queue', 'Begäran har ändrats. Granska den aktuella begäran.')
+      }
+    }
   }
 
   // Protected identity: always manual review, never auto-send a manual e-mail.
@@ -1065,6 +1100,13 @@ export async function requestMissingFacilityInformation(
     companyId: input.companyId, requestId, request, poaId: clean(poa.id),
     recipient: recipientResolution.selected_to_email ?? contact.email, atSend: false,
   })
+  // The address and request can both change during authorization checks.
+  const latest = await findOpenManualRequest(lookup)
+  if (!latest || latest.id !== request.id || latest.customer_id !== request.customer_id) {
+    return blocked('needs_review', 'request_changed_before_queue', 'Begäran har ändrats. Granska den aktuella begäran.')
+  }
+  const addressIssue = await manualFacilityIssue(input.companyId, latest)
+  if (addressIssue) return changedAddress(addressIssue)
   if (receipt) {
     const unconfirmed = !clean(receipt.provider_message_id) && !clean(receipt.sent_at) && !CONVERSATION_STATUSES.has(requestStatus)
     const held = issue.code === 'delivery_failed' || unconfirmed || requestStatus === 'needs_review' || existingOutbox.some(row => row.status === 'delivery_uncertain')
@@ -1213,7 +1255,7 @@ export async function requestMissingFacilityInformation(
   // outbox row backs it (fresh insert or an active row). Requests parked in
   // needs_review or a persisted blocked_missing_* state advance too: all gates
   // passed and an e-mail row is queued, so leaving the old blocker would lie.
-  let requestUpdateQuery = supabaseService
+  const queuedRequest = supabaseService
     .from('grid_owner_information_requests')
     .update({
       channel: 'manual_email',
@@ -1242,7 +1284,7 @@ export async function requestMissingFacilityInformation(
       'draft', 'ready_to_send', 'ready_to_send_manual_email', 'needs_review', 'manual_email_queued',
       'blocked_missing_poa', 'blocked_missing_grid_owner_contact', 'blocked_missing_manual_mailbox',
     ])
-    .select('id')
+  let requestUpdateQuery = guardFacilityAddress(queuedRequest, request).select('id')
   requestUpdateQuery = queueMetadataSnapshot === null
     ? requestUpdateQuery.is('metadata', null)
     : requestUpdateQuery.eq('metadata', JSON.stringify(queueMetadataSnapshot))
@@ -1257,6 +1299,9 @@ export async function requestMissingFacilityInformation(
       }).eq('company_id', input.companyId).eq('request_id', requestId).eq('id', emailOutboxId).eq('status', 'queued')
       if (cancelled.error) throw cancelled.error
     }
+    const current = await findOpenManualRequest(lookup)
+    const currentIssue = current && await manualFacilityIssue(input.companyId, current)
+    if (currentIssue) return changedAddress(currentIssue)
     const message = 'Ärendet ändrades medan utskicket förbereddes. Det senaste svaret och eventuella spärrar har bevarats; granska ärendet.'
     return { status: 'needs_review', requestId, caseReference, channel: 'manual_email', emailOutboxId, poaId: clean(poa.id),
       nextAction: { code: 'request_changed_before_queue', message }, blockers: [{ code: 'request_changed_before_queue', message }] }

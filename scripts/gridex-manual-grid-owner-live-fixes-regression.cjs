@@ -144,9 +144,11 @@ function makeSupabaseMock(fixtures, recorder, beforeUpdate) {
               return updateBuilder
             },
             async select(columns) {
-              const expected = table === 'manual_email_outbox' ? 'id,sent_at' : 'id'
+              const expected = table === 'manual_email_outbox' ? 'id,sent_at,stale_reason:recipient_resolution->>stale_reason' : 'id'
               if (columns !== expected) throw new Error(`Expected ${expected} on ${table}`)
-              const data = apply().map(row => Object.fromEntries(columns.split(',').map(key => [key, row[key]])))
+              const data = apply().map(row => table === 'manual_email_outbox'
+                ? { id: row.id, sent_at: row.sent_at, stale_reason: row.recipient_resolution?.stale_reason ?? null }
+                : { id: row.id })
               return { data, error: null }
             },
             then(resolve) {
@@ -419,6 +421,20 @@ async function main() {
     await webhook.processResendWebhookEvent(verifiedEvent, headers)
     if (race) throw new Error(`No update attempted on ${target}`)
   }
+  await concurrentBounce('manual_email_outbox', row => {
+    row.recipient_resolution = { stale_reason: 'site_address_changed' }
+  })
+  ok(fixtures.manual_email_outbox[0].delivery_status === 'bounced' &&
+    fixtures.grid_owner_information_requests[0].status === 'waiting_manual_response' &&
+    !fixtures.customer_sites[0].next_action && fixtures.communication_log_events[0].processed_at,
+  'an address-invalidated receipt keeps its bounce without changing a current request or site')
+  await concurrentBounce('manual_email_outbox', row => {
+    row.recipient_resolution = { stale_reason: 'unrelated' }
+  })
+  ok(fixtures.manual_email_outbox[0].delivery_status === 'bounced' &&
+    fixtures.grid_owner_information_requests[0].last_error_code === 'delivery_failed' &&
+    fixtures.customer_sites[0].facility_data_status === 'needs_review',
+  'an unrelated recipient field does not suppress a current bounce')
   for (const [field, value] of Object.entries({
     company_id: 'c2', request_id: 'req-2', provider_message_id: 're_new', status: 'sending',
   })) {

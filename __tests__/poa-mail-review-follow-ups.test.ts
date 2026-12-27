@@ -104,6 +104,24 @@ describe('#7 reminder and escalation', () => {
       expect(db.tables.manual_email_outbox).toHaveLength(0)
     }
   })
+  it.each(['address', 'owner', 'invalidated', 'current'])('checks the bound facility before reminders (%s)', async mode => {
+    const db = seed({ request: { request_type: 'facility_lookup', site_address_hash: 'A',
+      metadata: mode === 'invalidated' ? { stale: true, stale_reason: 'site_address_changed' } : {} } })
+    Object.assign(db.tables.customer_sites[0], { customer_id: 'cu-1',
+      address_hash: mode === 'address' ? 'B' : 'A', grid_owner_id: mode === 'owner' ? 'other' : GO })
+    port.db = db
+    const result = await runManualGridOwnerFollowUpWatchdog({ now: new Date('2026-10-09T10:00:00Z') })
+    expect(result.errors).toHaveLength(0)
+    if (mode === 'current') {
+      expect(result.reminders).toBe(1)
+      expect(db.tables.manual_email_outbox).toHaveLength(1)
+    } else {
+      expect(result.needsReview).toBe(1)
+      expect(db.tables.manual_email_outbox).toHaveLength(0)
+      expect(request(db)).toMatchObject({ status: 'needs_review', next_follow_up_at: null,
+        last_error_code: mode === 'owner' ? 'grid_owner_verification_required' : 'site_address_changed' })
+    }
+  })
   it('only schedules before the reminder is due', async () => {
     const db = seed()
     port.db = db
