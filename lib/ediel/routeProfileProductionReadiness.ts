@@ -427,6 +427,7 @@ async function evaluateNetworkRequest(
   if (selected.company_id !== companyId || selected.environment !== 'production' || actor.actorRole !== actorRole ||
     !/^[0-9]{5}$/.test(actor.senderEdielId) || selected.id !== actor.actor.id || actor.legalActorEdielId !== profile.sender_ediel_id ||
     actor.legalActorEdielId === profile.receiver_ediel_id || actor.senderEdielId === profile.receiver_ediel_id ||
+    (profile.actor_setting_id == null && saved.sender_settings_id == null) ||
     [profile.actor_setting_id, saved.sender_settings_id, saved.actor_setting_id].some(id => id != null && id !== selected.id)) {
     return held('sender_mismatch', 'Kontrollera bolagets eget Ediel-id och eventuellt ombud.')
   }
@@ -470,9 +471,15 @@ async function evaluateNetworkRequest(
   const owner = partner.data, link = mapping.data
   const mailbox = lower(profile.mailbox)
   const mode = company.data?.ediel_shared_transport_mode
-  const boxes = (mailboxes.data ?? []).filter(box => lower(box.email_address) === mailbox &&
+  // current_portal_identity_v1 gives the company's own active addresses
+  // precedence over shared ones before checking the selected address.
+  const available = (mailboxes.data ?? []).filter(box => text(box.email_address) &&
     (box.company_id === companyId || (box.company_id === null && box.is_shared_platform_mailbox === true)))
+  const own = available.filter(box => box.company_id === companyId)
+  const preferred = own.length ? own : available
+  const boxes = available.filter(box => lower(box.email_address) === mailbox)
   if (!company.data || company.data.id !== companyId || !['shared_platform_mailbox', 'company_specific_mailbox'].includes(mode ?? '') ||
+    preferred.length !== 1 || lower(preferred[0].email_address) !== mailbox ||
     boxes.length !== 1 || (mode === 'company_specific_mailbox' && boxes[0].company_id !== companyId) ||
     !/^[^\s@<>;,]+@[^\s@<>;,]+\.[^\s@<>;,]+$/.test(mailbox) || profile.mailbox !== mailbox || mailbox === lower(route.target_email) ||
     (profile.mailbox_id != null && profile.mailbox_id !== boxes[0].id) ||

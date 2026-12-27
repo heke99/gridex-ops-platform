@@ -59,6 +59,7 @@ function storage(table: string) {
       const row = read()
       const data = row ? [row] : []
       if (table === 'ediel_mailboxes' && row?.duplicate) data.push({ ...row, id: uid(99) })
+      if (table === 'ediel_mailboxes' && row?.additional) data.push({ ...row, id: uid(98), ...row.additional as Row })
       resolve({ data, error: null })
     },
   }
@@ -234,6 +235,30 @@ describe('Nätägarens UTILTS-profil i produktion', () => {
     tables.platform_actor_routes.metadata = { subaddress_status: 'not_required_confirmed', ...metadata }
     expect((await open()).ready).toBe(false)
     expect(writes).toEqual([])
+  })
+
+  it.each([{ company_id: company }, { company_id: null }])('väljer adress efter bolag före delning %j', async extra => {
+    tables.ediel_mailboxes.additional = { ...extra, email_address: 'another@example.invalid' }
+    expect((await open()).ready).toBe(false)
+    expect(writes).toEqual([])
+    if (extra.company_id === null) {
+      tables.ediel_mailboxes.company_id = company
+      expect((await open()).ready).toBe(true)
+    }
+  })
+
+  it('kräver en sparad avsändarinställning även när bara en inställning finns', async () => {
+    const saved = { platform_actor_route_id: registry, platform_market_actor_id: actor }
+    tables.ediel_route_profiles.metadata = saved
+    expect((await open()).ready).toBe(false)
+    tables.ediel_route_profiles.metadata = { ...saved, actor_setting_id: setting }
+    expect((await open()).ready).toBe(false)
+    tables.ediel_route_profiles.metadata = { ...saved, sender_settings_id: setting, actor_setting_id: uid(22) }
+    expect((await open()).ready).toBe(false)
+    expect(writes).toEqual([])
+    tables.ediel_route_profiles.metadata = saved
+    tables.ediel_route_profiles.actor_setting_id = setting
+    expect((await open()).ready).toBe(true)
   })
 
   it('godtar bolagets egen brevlåda och kräver en oförändrad avsändarinställning', async () => {

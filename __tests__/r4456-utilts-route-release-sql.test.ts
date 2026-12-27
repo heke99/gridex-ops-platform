@@ -225,6 +225,19 @@ describe('a route created from the registry', () => {
     expect(await mappings(CLIENT_A)).toMatchObject([{ communication_route_id: ROUTE[CLIENT_A], route_profile_id: PROFILE[CLIENT_A],
       market_party_id: NETWORK_ACTOR, platform_actor_route_id: REGISTRY_ROUTE, environment: 'production', message_family: 'UTILTS', active: true }])
   })
+  it('normalizes the verified sender address when only its capitalization differs', async () => {
+    await pending(`mailbox='${SHARED_ADDRESS.toUpperCase()}',mailbox_id='${uid(41)}',is_production_route=true,actor_setting_id='${uid(740)}',
+      smtp_to='${NETWORK_ADDRESS}',receiver_email='${NETWORK_ADDRESS}',transport_security_mode='unencrypted',`)
+    expect(await materialize(CLIENT_A)).toMatchObject([{ mailbox: SHARED_ADDRESS, mailbox_id: uid(41) }])
+    expect(await mappings(CLIENT_A)).toHaveLength(1)
+  })
+  it('does not complete a pending link that records a different actor setting', async () => {
+    await pending()
+    await seed(db, `update ediel_route_profiles set metadata=metadata||'{"actor_setting_id":"${uid(739)}"}' where id='${PROFILE[CLIENT_A]}'`)
+    const before = await profileRow(db, CLIENT_A)
+    expect(await materialize(CLIENT_A)).toEqual([before])
+    expect(await mappings(CLIENT_A)).toEqual([])
+  })
   it.each([false, true])('fills only missing details on the same pending automatic route, live=%s', async active => {
     await pending()
     if (active) await live(CLIENT_A)
@@ -477,9 +490,9 @@ describe('release of verified EL routes without a bilateral agreement', () => {
     expect((await tryRoute(CLIENT_A)).status).toBe('held')
     expect((await profileRow(db, CLIENT_A)).is_enabled).toBe(false)
   })
-  it('does not reassign an existing sender, even with a valid current role', async () => {
+  it.each(['sender_settings_id','actor_setting_id'])('does not reassign an existing sender via %s, even with a valid current role', async key => {
     await registerVerifiedNetwork(db, CLIENT_A)
-    await seed(db, `update ediel_route_profiles set metadata=metadata||'{"sender_settings_id":"${uid(739)}"}' where id='${PROFILE[CLIENT_A]}'`)
+    await seed(db, `update ediel_route_profiles set metadata=metadata||'{"${key}":"${uid(739)}"}' where id='${PROFILE[CLIENT_A]}'`)
     expect((await tryRoute(CLIENT_A)).blockers).toContain('sender_identity_unresolved')
     expect((await profileRow(db, CLIENT_A)).is_enabled).toBe(false)
     expect(await mappings(CLIENT_A)).toEqual([])

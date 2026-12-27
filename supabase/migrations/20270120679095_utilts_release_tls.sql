@@ -214,6 +214,7 @@ BEGIN
   selected_setting:=gridex_ediel_readiness.legacy_utilts_setting_v1(p_company_id,nullif(wire->>'applicationReference',''));
   IF selected_setting IS NULL OR (p.actor_setting_id IS NOT NULL AND p.actor_setting_id<>selected_setting)
     OR coalesce(p.metadata->>'sender_settings_id',selected_setting::text) IS DISTINCT FROM selected_setting::text
+    OR coalesce(p.metadata->>'actor_setting_id',selected_setting::text) IS DISTINCT FROM selected_setting::text
     OR NOT EXISTS(SELECT FROM public.ediel_actor_settings a WHERE a.id=selected_setting AND a.actor_ediel_id=p.sender_ediel_id
        AND (intended.application_reference IS NULL OR gridex_ediel_readiness.new_business_role_v1(a.actor_role)
          =gridex_ediel_readiness.new_business_role_v1(split_part(intended.application_reference,'-',2))))
@@ -338,6 +339,7 @@ BEGIN
         and ep.metadata->>'platform_actor_route_id'=r.platform_actor_route_id::text
         and ep.metadata->>'materialized_from' in ('gridex_materialize_company_operational_routes','platform_actor_routes')
         and ep.metadata->>'sender_settings_id'=r.sender_settings_id::text and (ep.actor_setting_id is null or ep.actor_setting_id=r.sender_settings_id)
+        and coalesce(ep.metadata->>'actor_setting_id',r.sender_settings_id::text)=r.sender_settings_id::text
         and ep.metadata->>'platform_market_actor_id'=v_platform.actor_id::text
         and not ep.metadata ? 'quarantineReason' and not ep.metadata ? 'preparedForApproval'
         and ep.is_active and ep.is_enabled and ep.production_mode='disabled' and not ep.is_production_ready
@@ -392,13 +394,13 @@ BEGIN
       -- Bara identiska, låsta automatiska profiler som saknar kopplingsrad når hit.
       -- Behåll bolagets befintliga id i drift, precis som vid öppning ur karantän.
       update public.ediel_route_profiles ep set
-        mailbox=coalesce(ep.mailbox,v_utilts_mailbox),
+        mailbox=v_utilts_mailbox,
         mailbox_id=case when v_utilts_live then ep.mailbox_id else v_utilts_mailbox_id end,
         is_production_route=true, actor_setting_id=r.sender_settings_id,
         smtp_to=v_platform.communication_address, receiver_email=v_platform.communication_address,
         transport_security_mode='unencrypted', updated_at=v_now
        where ep.company_id=r.company_id and ep.id=v_route_profile_id and ep.communication_route_id=v_comm_route_id
-         and (ep.mailbox is null or (not v_utilts_live and ep.mailbox_id is null) or ep.is_production_route is null
+         and (ep.mailbox is distinct from v_utilts_mailbox or (not v_utilts_live and ep.mailbox_id is null) or ep.is_production_route is null
            or ep.actor_setting_id is null or ep.smtp_to is null or ep.receiver_email is null or ep.transport_security_mode is null);
     else
     -- ---- communication_routes ----$new$),
