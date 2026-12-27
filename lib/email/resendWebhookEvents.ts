@@ -369,20 +369,32 @@ async function applyManualOutboxStatus(
   // Monotonic guard: only move forward from an allowed predecessor so an
   // out-of-order event never downgrades delivered/terminal state or clears an
   // error. NULL (never reported) is always an allowed predecessor.
-  const result = await supabaseService
+  const providerMessageId = emailIdFromEvent(event)
+  if (!providerMessageId || !row.company_id) return null
+  const dispatch = supabaseService
     .from('manual_email_outbox')
     .update(update)
+    .eq('company_id', row.company_id)
     .eq('id', row.id)
+    .eq('provider_message_id', providerMessageId)
+    .eq('status', 'sent')
+  const result = await (row.request_id ? dispatch.eq('request_id', row.request_id) : dispatch.is('request_id', null))
     .or(`delivery_status.is.null,delivery_status.in.(${MANUAL_ALLOWED_PREDECESSORS[target].join(',')})`)
-    .select('id')
+    .select('id,sent_at')
   if (result.error) {
     if (isMissingSchema(result.error)) return row.id
     throw result.error
   }
   const transitioned = Array.isArray(result.data) && result.data.length > 0
 
-  if (transitioned && negativeDelivery && row.request_id && row.company_id) {
-    await flagRequestDeliveryFailed(row.company_id, row.request_id, eventErrorMessage(event))
+  // An approved retry retains the old receipt during queueing and sending.
+  // Resend may return that very same ID. Leave the event replayable until a
+  // send is confirmed, even if a previous attempt supplied the matching ID.
+  if (!transitioned && row.status !== 'sent') return null
+  if (transitioned && negativeDelivery && row.request_id) {
+    const sentAt = result.data?.[0]?.sent_at
+    const projection = await flagRequestDeliveryFailed(row.company_id, row.request_id, row.id, providerMessageId, sentAt, eventErrorMessage(event))
+    if (projection === 'pending') return null
   }
 
   return row.id
@@ -422,14 +434,16 @@ const DELIVERY_FAILURE_FLAGGABLE_REQUEST_STATUSES = [
   'waiting_manual_response',
 ]
 
-async function flagRequestDeliveryFailed(companyId: string, requestId: string, message: string | null) {
+async function flagRequestDeliveryFailed(
+  companyId: string, requestId: string, outboxId: string, providerMessageId: string, sentAt: unknown, message: string | null,
+) {
   const now = new Date().toISOString()
   const tenantMessage =
     'E-post till nätägaren kunde inte levereras. Kontrollera kontaktväg.'
 
   const { data, error } = await supabaseService
     .from('grid_owner_information_requests')
-    .select('id,company_id,customer_id,customer_site_id,metadata,status')
+    .select('id,company_id,customer_id,customer_site_id,metadata,status,updated_at')
     .eq('company_id', companyId)
     .eq('id', requestId)
     .maybeSingle()
@@ -445,13 +459,29 @@ async function flagRequestDeliveryFailed(companyId: string, requestId: string, m
       ? (request.metadata as Record<string, unknown>)
       : {}
 
+  // The request retains the original dispatch and the latest reminder.
+  // A corrected direct send may be more recent than that reminder.
+  const directAt = Date.parse(String(baseMetadata.manual_email_sent_at))
+  const reminderAt = Date.parse(String(baseMetadata.last_follow_up_sent_at))
+  const hasReminder = baseMetadata.last_follow_up_outbox_id || baseMetadata.last_follow_up_provider_message_id
+  const latest = hasReminder && !(directAt > reminderAt) ? 'last_follow_up' : 'manual_email'
+  const latestOutbox = baseMetadata[`${latest}_outbox_id`]
+  const latestReceipt = baseMetadata[`${latest}_provider_message_id`]
+  if ((latestOutbox && latestOutbox !== outboxId) || (latestReceipt && latestReceipt !== providerMessageId)) {
+    // The sender stores the receipt before updating the request. An event
+    // in that gap must still be replayable after the request is linked.
+    const linkedAt = latest === 'last_follow_up' ? reminderAt : directAt
+    if (!(linkedAt > Date.parse(String(sentAt)))) return 'pending'
+    return
+  }
+
   // A retry after a failed site write finds the request already flagged by
   // this delivery failure; it must still repair the site follow-up.
   const alreadyFlaggedByDeliveryFailure =
     request.status === 'needs_review' && baseMetadata.delivery_failed === true
   if (!alreadyFlaggedByDeliveryFailure) {
     if (!DELIVERY_FAILURE_FLAGGABLE_REQUEST_STATUSES.includes(String(request.status ?? ''))) return
-    if (!(await flagRequestRow(companyId, requestId, baseMetadata, message ?? tenantMessage, now))) return
+    if (!(await flagRequestRow(companyId, requestId, request, baseMetadata, message ?? tenantMessage, now))) return
   }
 
   const siteId = typeof request.customer_site_id === 'string' ? request.customer_site_id : null
@@ -470,11 +500,12 @@ async function flagRequestDeliveryFailed(companyId: string, requestId: string, m
 async function flagRequestRow(
   companyId: string,
   requestId: string,
+  request: Record<string, unknown>,
   baseMetadata: Record<string, unknown>,
   errorMessage: string,
   now: string,
 ): Promise<boolean> {
-  const update = await supabaseService
+  let dispatch = supabaseService
     .from('grid_owner_information_requests')
     .update({
       status: 'needs_review',
@@ -486,8 +517,13 @@ async function flagRequestRow(
     })
     .eq('company_id', companyId)
     .eq('id', requestId)
-    .in('status', DELIVERY_FAILURE_FLAGGABLE_REQUEST_STATUSES)
-    .select('id')
+    .eq('status', request.status)
+  if (request.updated_at) dispatch = dispatch.eq('updated_at', request.updated_at)
+  for (const key of ['manual_email_outbox_id', 'manual_email_provider_message_id', 'last_follow_up_outbox_id', 'last_follow_up_provider_message_id']) {
+    const column = `metadata->>${key}`
+    dispatch = baseMetadata[key] == null ? dispatch.is(column, null) : dispatch.eq(column, baseMetadata[key])
+  }
+  const update = await dispatch.select('id')
   if (update.error) {
     if (isMissingSchema(update.error)) return false
     throw update.error
@@ -556,11 +592,19 @@ async function applyResendWebhookEvent(
     existing,
   }))
 
+  // Status application is idempotent (monotonic guards), so a retry after a
+  // partial failure safely re-applies it. The processed marker is written last.
+  let matchedManualOutboxId: string | null = null
+  if (known) {
+    await stage('communication_status_failed', () => applyCommunicationStatus(event, log))
+    matchedManualOutboxId = await stage('manual_outbox_status_failed', () => applyManualOutboxStatus(event, manualOutbox))
+  }
+
   // A delivery event can arrive before the sender has stored the provider
   // message id. Keep it stored but unprocessed so it is not lost as a
   // duplicate; replayPendingResendEventsForMessage applies it once the sender
   // stores the id. Unmatched events never change any tenant row.
-  if (known && providerMessageId && !log && !manualOutbox) {
+  if (known && providerMessageId && !log && !matchedManualOutboxId) {
     // The sender may have linked the receipt and already replayed an empty
     // queue between our lookup and INSERT. Recheck once after the event is
     // durable. The normal duplicate check also covers a concurrent replay.
@@ -578,13 +622,6 @@ async function applyResendWebhookEvent(
     }
   }
 
-  // Status application is idempotent (monotonic guards), so a retry after a
-  // partial failure safely re-applies it. The processed marker is written last.
-  let matchedManualOutboxId: string | null = null
-  if (known) {
-    await stage('communication_status_failed', () => applyCommunicationStatus(event, log))
-    matchedManualOutboxId = await stage('manual_outbox_status_failed', () => applyManualOutboxStatus(event, manualOutbox))
-  }
   await stage('event_mark_processed_failed', () => markProviderEventProcessed(eventRowId))
 
   return {
