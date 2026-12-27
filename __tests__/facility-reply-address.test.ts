@@ -7,14 +7,22 @@ import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
 import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteServiceClient'
 import { seedTwoTenants } from './helpers/twoTenantNativeSql'
 
-const io = vi.hoisted(() => ({ client: null as unknown, event: vi.fn(), completed: vi.fn(), next: vi.fn() }))
+const io = vi.hoisted(() => ({
+  client: null as unknown, event: vi.fn(), completed: vi.fn(), next: vi.fn(),
+  supplier: vi.fn(), intake: vi.fn(), workflow: vi.fn(),
+}))
 vi.mock('@/lib/supabase/service', () => ({ get supabaseService() { return io.client } }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('@/lib/customer-operations/customerProcessEvents', () => ({
   emitCustomerProcessEvent: io.event, emitFacilityLookupCompletedEvent: io.completed,
 }))
 vi.mock('@/lib/customer-operations/customerProcessNextStepEngine', () => ({ evaluateAndRunNextCustomerStep: io.next }))
-import { completeFacilityLookup, markFacilityLookupSentManually } from '@/lib/facility/facilityLookupWorkflow'
+vi.mock('@/lib/customer-operations/ensureManualSupplierInformation', () => ({ ensureManualSupplierInformationForSite: io.supplier }))
+vi.mock('@/lib/customer-operations/customerIntakeOrchestrator', () => ({ evaluateCustomerIntake: io.intake }))
+vi.mock('@/lib/website/customerApplicationWorkflowBridge', () => ({ transitionCorrelatedCustomerApplicationWorkflow: io.workflow }))
+vi.mock('@/lib/customer-operations/supplierSwitchOrchestration', () => ({ reconcileSupplierSwitchAfterCustomerDataChange: vi.fn() }))
+import { continueManualCommercialReply, readAppliedManualReplyContext } from '@/lib/inbound-mail/manualReplyApplication'
+import { completeFacilityLookup, FacilityLookupPostCommitError, markFacilityLookupSentManually } from '@/lib/facility/facilityLookupWorkflow'
 
 let db: PGlite
 const companyId = randomUUID(), actorUserId = randomUUID(), other = randomUUID(), owner = randomUUID()
@@ -27,11 +35,17 @@ beforeAll(async () => {
   await insertMigrationReferenceRows(db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog'])
   await insertMigrationReferenceRows(db, ['gridex_ediel_retention.record_class_catalog'], file => file.startsWith('20261001012305_'))
   await seedTwoTenants(db, { companyA: companyId, companyB: other, adminA: actorUserId, adminB: randomUUID() }, ['customers.write'])
+  const actor = randomUUID()
   await db.exec(`
     set request.jwt.claims='{"role":"service_role"}';
     set session_replication_role=replica;
-    insert into grid_owners(id,company_id,name,owner_code,verified_for_customer_flow,verification_status,technical_owner_only)
-      values ('${owner}','${companyId}','Test','SXA',true,'verified',false);
+    update companies set is_active=true,lifecycle_status='active' where id='${companyId}';
+    insert into platform_market_actors(id,name,match_status,verified_at) values ('${actor}','Test','verified',now());
+    insert into platform_actor_roles(actor_id,actor_role) values ('${actor}','grid_owner');
+    insert into grid_owners(id,company_id,name,owner_code,verified_for_customer_flow,verification_status,technical_owner_only,
+      is_active,platform_market_actor_id) values ('${owner}','${companyId}','Test','SXA',true,'verified',false,true,'${actor}');
+    insert into grid_owner_contact_channels(grid_owner_id,company_id,channel_type,email,is_enabled,is_verified,verified_at)
+      values ('${owner}','${companyId}','facility_information_request','owner@example.invalid',true,true,now());
     set session_replication_role=origin;
     insert into platform_grid_owners(id,name,ops_grid_owner_id) values ('${owner}','Test','${owner}');
     insert into platform_grid_areas(grid_area_code,grid_area_name,grid_owner_id,price_area) values('ABC','Test','${owner}','SE3');
@@ -90,6 +104,9 @@ function noContinuation() {
   expect(io.event).not.toHaveBeenCalled()
   expect(io.completed).not.toHaveBeenCalled()
   expect(io.next).not.toHaveBeenCalled()
+  expect(io.supplier).not.toHaveBeenCalled()
+  expect(io.intake).not.toHaveBeenCalled()
+  expect(io.workflow).not.toHaveBeenCalled()
 }
 
 it.each(['mark', 'complete'] as const)('rejects a stale manual form (%s) and keeps a pending meter intact', async action => {
@@ -234,5 +251,70 @@ it('does not repeat the manual sent event when only the site changed after the f
   const before = await f.snapshot()
   await expect(f.mark()).rejects.toThrow(/Anläggningsadressen/)
   noContinuation()
+  expect(await f.snapshot()).toEqual(before)
+})
+
+// An interrupted automatic reply replays the saved application. Its original
+// completion was a new write, so only the wrapper identifies this as a retry.
+it.each(['unchanged', 'moved', 'returned', 'invalidated'] as const)('resumes an applied automatic reply only for its address (%s)', async mode => {
+  const f = await fixture('waiting_manual_response')
+  const poaId = randomUUID(), inboundId = randomUUID(), sourceHash = 'f'.repeat(64)
+  const scope = { companyId, customerId: f.customerId, siteId: f.siteId, requestId: f.requestId, inboundId }
+  await db.exec(`
+    set session_replication_role=replica;
+    insert into powers_of_attorney(id,company_id,customer_id,customer_site_id,site_id,scope,status,signed_at)
+      values ('${poaId}','${companyId}','${f.customerId}','${f.siteId}','${f.siteId}','supplier_switch','signed',now());
+    update grid_owner_information_requests set poa_id='${poaId}',created_by='${actorUserId}'
+      where company_id='${companyId}' and id='${f.requestId}';
+    insert into manual_inbound_messages(id,company_id,request_id,customer_id,customer_site_id,grid_owner_id,
+      from_email,resolution_status,extracted_payload)
+      values ('${inboundId}','${companyId}','${f.requestId}','${f.customerId}','${f.siteId}','${owner}',
+        'owner@example.invalid','matched',
+        '{"sender_credible":true,"sender_verification":{"status":"verified"},"manual_automation":{"sourceHash":"${sourceHash}"}}');
+    set session_replication_role=origin;`)
+
+  io.completed.mockRejectedValueOnce(new Error('interrupted after SQL'))
+  await expect(completeFacilityLookup({
+    companyId, requestId: f.requestId, source: 'system', facilityId: f.id, meteringPointId: f.id,
+    gridAreaCode: 'ABC', priceAreaCode: 'SE3', automaticInbound: { inboundId, sourceHash },
+  })).rejects.toBeInstanceOf(FacilityLookupPostCommitError)
+  const original = await readAppliedManualReplyContext(scope)
+  expect(original?.application).toMatchObject({ applied: true, sourceHash, result: { alreadyCompleted: false, facilityId: f.id } })
+  expect(original?.automation.continuation).toBeUndefined()
+  vi.clearAllMocks()
+
+  if (mode === 'moved' || mode === 'returned') await f.move()
+  if (mode === 'returned') await f.move('hash:A')
+  if (mode === 'invalidated') await db.query(`update grid_owner_information_requests
+    set metadata=metadata || '{"stale":true,"stale_reason":"site_address_changed"}'::jsonb where company_id=$1 and id=$2`,
+  [companyId, f.requestId])
+
+  const before = await f.snapshot()
+  const rpc = vi.fn(client.rpc)
+  io.client = { ...client, rpc }
+  io.supplier.mockResolvedValue({ status: 'waiting_response' })
+  io.intake.mockResolvedValue({ nextAction: 'start_supplier_switch', state: 'ready_for_supplier_switch' })
+  io.next.mockResolvedValue({ decision: 'prepare_supplier_switch', supplierSwitchRequestId: randomUUID() })
+  if (mode === 'unchanged') {
+    await continueManualCommercialReply(scope)
+    await continueManualCommercialReply(scope)
+    expect(io.completed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      requestId: f.requestId, payload: expect.objectContaining({ already_completed: false }),
+    }))
+    expect(io.supplier).toHaveBeenCalledOnce()
+    expect(io.intake).toHaveBeenCalledOnce()
+    expect(io.next).toHaveBeenCalledOnce()
+    expect(io.workflow).toHaveBeenCalledOnce()
+  } else {
+    await expect(continueManualCommercialReply(scope)).rejects.toThrow(/Anläggningsadressen/)
+    noContinuation()
+  }
+  expect(rpc).toHaveBeenCalledOnce()
+  expect(await rpc.mock.results[0].value).toMatchObject({
+    error: null, data: { ok: true, alreadyApplied: true, alreadyCompleted: false },
+  })
+  const resumed = await readAppliedManualReplyContext(scope)
+  expect(resumed?.automation.continuation).toMatchObject({ status: mode === 'unchanged' ? 'completed' : 'failed' })
+  expect(resumed?.application).toEqual(original?.application)
   expect(await f.snapshot()).toEqual(before)
 })

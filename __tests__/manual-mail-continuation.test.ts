@@ -37,6 +37,7 @@ function application(kind: 'commercial' | 'facility'): Row {
 function seed(kind: 'commercial' | 'facility' = 'commercial', applied = true): void {
   const committed = application(kind)
   io.db = createFakeDb({
+    customer_sites: [{ id: 'site-a', company_id: 'tenant-a', customer_id: 'customer-a', grid_owner_id: 'owner-a', address_hash: 'address-a' }],
     grid_owner_information_requests: [{ id: 'request-a', company_id: 'tenant-a', customer_id: 'customer-a', customer_site_id: 'site-a',
       created_by: 'request-author', request_type: kind === 'commercial' ? 'current_supplier_contract_information_request' : 'facility_identifier_lookup',
       status: applied ? 'completed' : 'waiting_manual_response', metadata: {}, parsed_payload: applied ? committed : {}, grid_owner_id: 'owner-a',
