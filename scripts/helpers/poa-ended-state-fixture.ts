@@ -50,14 +50,17 @@ export function poaEndedStateFixture(withHistory = false) {
       INSERT INTO powers_of_attorney(id,company_id,customer_id,status) VALUES
         (90,90,9,'signed'),(91,90,9,'signed'),(92,92,9,'signed');
       INSERT INTO customer_authorization_documents(id,company_id,customer_id,power_of_attorney_id)
-        VALUES(90,90,9,90),(91,90,9,91),(92,92,9,92);
+        VALUES(90,90,9,90),(91,90,9,91),(92,92,9,92),(96,90,9,NULL),(97,90,9,NULL),(98,90,9,NULL);
       INSERT INTO authorization_scopes(id,company_id,customer_id,authorization_document_id,status,metadata)
         VALUES(90,90,9,90,'active','{"power_of_attorney_id":"90"}'),
               (91,90,9,91,'active','{"powerOfAttorneyId":"90","power_of_attorney_id":"91"}'),
               (92,92,9,92,'active','{"power_of_attorney_id":"90"}'),
               (93,90,9,NULL,'active','{"power_of_attorney_id":"90"}'),
               (94,90,9,90,'active','{}'),
-              (95,90,9,NULL,'active','{"powerOfAttorneyId":"90"}');
+              (95,90,9,NULL,'active','{"powerOfAttorneyId":"90"}'),
+              (96,90,9,96,'active','{"powerOfAttorneyId":"90"}'),
+              (97,90,9,97,'active','{"power_of_attorney_id":"90"}'),
+              (98,90,9,98,'active','{"power_of_attorney_id":"91"}');
     ` : ''}
     ${readFileSync('supabase/migrations/20270120679101_poa_ended_state.sql', 'utf8')}`
 }

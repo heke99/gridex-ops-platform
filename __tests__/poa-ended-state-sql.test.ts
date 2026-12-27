@@ -131,16 +131,17 @@ it('does not mix companies, customers, contracts, documents or disjoint scopes',
 
 it('revokes historical grants by the bound document or the legacy id and preserves other mandates', async () => {
   const snapshot = () => db.query(
-    'SELECT id,status,revoked_at IS NOT NULL AS stamped FROM authorization_scopes WHERE id BETWEEN 90 AND 95 ORDER BY id',
+    'SELECT id,status,revoked_at IS NOT NULL AS stamped FROM authorization_scopes WHERE id BETWEEN 90 AND 98 ORDER BY id',
   )
-  expect((await snapshot()).rows).toEqual([90,91,92,93,94,95].map(id => ({ id, status: 'active', stamped: false })))
+  const ids = [90,91,92,93,94,95,96,97,98]
+  expect((await snapshot()).rows).toEqual(ids.map(id => ({ id, status: 'active', stamped: false })))
   await db.exec("UPDATE powers_of_attorney SET status='revoked' WHERE id=90 AND company_id=90")
-  expect((await snapshot()).rows).toEqual([90,91,92,93,94,95].map(id => {
-    const stamped = id !== 91 && id !== 92
+  expect((await snapshot()).rows).toEqual(ids.map(id => {
+    const stamped = ![91,92,98].includes(id)
     return { id, status: stamped ? 'revoked' : 'active', stamped }
   }))
-  const active = await db.query("SELECT id FROM authorization_scopes WHERE customer_id=9 AND company_id=90 AND status='active' AND revoked_at IS NULL")
-  expect(active.rows).toEqual([{ id: 91 }])
+  const active = await db.query("SELECT id FROM authorization_scopes WHERE customer_id=9 AND company_id=90 AND status='active' AND revoked_at IS NULL ORDER BY id")
+  expect(active.rows).toEqual([{ id: 91 }, { id: 98 }])
   await expect(db.exec("UPDATE authorization_scopes SET status='active',revoked_at=NULL WHERE id=90")).rejects.toThrow(conflict)
   await expect(db.exec("UPDATE authorization_scopes SET status='active' WHERE id=91")).rejects.toThrow(conflict)
 })

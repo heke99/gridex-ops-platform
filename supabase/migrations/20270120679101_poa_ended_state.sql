@@ -182,8 +182,8 @@ CREATE TRIGGER authorization_scopes_require_current_poa_tg
   EXECUTE FUNCTION public.gridex_require_current_scope_poa_v1();
 
 -- Preserve owner, ACL and the definer path. Revoke a grant by its document
--- within this company and customer, or by the historical metadata key on
--- a document-less grant. Never write another mandate's attached document.
+-- within this company and customer. For a legacy grant without a linked
+-- mandate use the recorded reference, never override another mandate.
 DO $precondition$
 BEGIN
   IF NOT EXISTS (
@@ -218,7 +218,10 @@ BEGIN
        OR EXISTS (
          SELECT FROM public.customer_authorization_documents d
          WHERE d.company_id=NEW.company_id AND d.customer_id=NEW.customer_id
-           AND d.id=s.authorization_document_id AND d.power_of_attorney_id=NEW.id
+           AND d.id=s.authorization_document_id
+           AND (d.power_of_attorney_id=NEW.id
+                OR (d.power_of_attorney_id IS NULL AND
+                  coalesce(s.metadata->>'powerOfAttorneyId',s.metadata->>'power_of_attorney_id')=NEW.id::text))
        )
      )
      AND (s.status IS DISTINCT FROM 'revoked' OR s.revoked_at IS NULL);
