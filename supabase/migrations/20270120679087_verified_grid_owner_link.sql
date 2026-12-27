@@ -59,18 +59,19 @@ BEGIN
     AND EXISTS (SELECT FROM public.platform_actor_identifiers k
       WHERE k.actor_id=a.id AND k.identifier_type='EdielId' AND k.identifier_value=g.ediel_id AND k.is_verified
        AND (k.valid_from IS NULL OR k.valid_from<=current_date) AND (k.valid_to IS NULL OR k.valid_to>=current_date))
-    AND EXISTS (SELECT FROM public.platform_actor_certificates c
-      WHERE c.actor_id=a.id AND (c.ediel_id=g.ediel_id OR c.ediel_id IS NULL) AND c.environment='production'
-       AND c.purpose='encryption' AND c.status IN ('valid','expires_soon') AND nullif(btrim(c.raw_certificate_pem),'') IS NOT NULL
-       AND nullif(btrim(c.fingerprint_sha256),'') IS NOT NULL
-       AND (c.valid_from IS NULL OR c.valid_from<=now()) AND c.valid_to>now())
+
     AND NOT conflicts.blocked
     AND NOT EXISTS (SELECT FROM public.grid_owner_verification_reviews x WHERE (x.platform_market_actor_id=a.id OR x.grid_owner_id=g.id)
       AND x.severity='blocking' AND x.status IN ('open','acknowledged'))
     AND NOT EXISTS (SELECT FROM public.platform_actor_import_issues x WHERE x.actor_id=a.id AND x.severity='blocking' AND x.status IN ('open','acknowledged'))
     AND NOT EXISTS (SELECT FROM unnest(ARRAY[g.org_number,g.organization_number]) v
      WHERE nullif(btrim(v),'') IS NOT NULL AND translate(v,' -','') IS DISTINCT FROM translate(a.org_number,' -',''))) AS eligible,
-   paths.prodat,paths.utilts
+   paths.prodat,paths.utilts,
+    EXISTS (SELECT FROM public.platform_actor_certificates c
+      WHERE c.actor_id=a.id AND (c.ediel_id=g.ediel_id OR c.ediel_id IS NULL) AND c.environment='production'
+       AND c.purpose='encryption' AND c.status IN ('valid','expires_soon') AND nullif(btrim(c.raw_certificate_pem),'') IS NOT NULL
+       AND nullif(btrim(c.fingerprint_sha256),'') IS NOT NULL
+       AND (c.valid_from IS NULL OR c.valid_from<=now()) AND c.valid_to>now()) AS prodat_certificate
   FROM public.grid_owners g JOIN public.actor_readiness_status r ON r.platform_market_actor_id=g.platform_market_actor_id
   JOIN public.platform_market_actors a ON a.id=r.platform_market_actor_id
   CROSS JOIN LATERAL (
@@ -83,6 +84,7 @@ BEGIN
            AND (nullif(btrim(g.communication_email),'') IS NULL OR lower(g.communication_email)=lower(t.communication_address))
            AND (nullif(btrim(g.default_prodat_subaddress),'') IS NULL OR g.default_prodat_subaddress=t.subaddress))=1 AS prodat,
           count(*) FILTER(WHERE t.message_family='UTILTS' AND nullif(btrim(t.subaddress),'') IS NULL
+           AND gridex_registry_import.grid_owner_utilts_tls_v1(t.metadata)
            AND nullif(btrim(g.default_utilts_subaddress),'') IS NULL)=1 AS utilts
    FROM public.platform_actor_routes t
    WHERE t.actor_id=a.id AND t.status='active' AND t.is_verified AND t.environment='production'
@@ -110,7 +112,7 @@ BEGIN
   WHERE g.company_id IS NULL AND g.environment='production' AND (p_actor_id IS NULL OR a.id=p_actor_id)
   ORDER BY g.id FOR UPDATE OF g
  ), checked AS (
-  SELECT s.*,coalesce(eligible AND NOT manual_hold AND prodat AND can_switch,false) AS switch_ok,
+  SELECT s.*,coalesce(eligible AND NOT manual_hold AND prodat AND can_switch AND prodat_certificate,false) AS switch_ok,
    coalesce(eligible AND NOT manual_hold AND utilts AND can_meter,false) AS meter_ok
   FROM scoped s
  )
@@ -451,6 +453,7 @@ BEGIN
      AND (NOT r.auto_send_allowed OR (r.is_verified AND a.match_status='verified'))
      AND NOT r.metadata @> '{"sourceTargetConflict":true}'
      AND (r.message_family<>'UTILTS' OR (nullif(btrim(r.subaddress),'') IS NULL AND
+       gridex_registry_import.grid_owner_utilts_tls_v1(r.metadata) AND
        (r.application_reference IS NULL OR gridex_registry_import.utilts_request_application_v1(r.application_reference))))) IS NOT TRUE
     THEN RAISE EXCEPTION 'ediel_registry_grid_owner_route_conflict';
   END IF;
@@ -491,11 +494,11 @@ BEGIN
  IF (ready.ediel_id=legal AND translate(ready.org_number,' -','')=org AND ready.is_electricity_grid_owner_scope
     AND (NOT 'PRODAT'=ANY(families) OR gridex_ediel_readiness.verified_grid_owner_family_v1(ready,NULL,'PRODAT'))
     AND (NOT 'UTILTS'=ANY(families) OR gridex_ediel_readiness.verified_grid_owner_family_v1(ready,NULL,'UTILTS'))) IS NOT TRUE
-   OR NOT EXISTS (SELECT FROM public.platform_actor_certificates c
+   OR ('PRODAT'=ANY(families) AND NOT EXISTS (SELECT FROM public.platform_actor_certificates c
      WHERE c.actor_id=a.id AND (c.ediel_id=legal OR c.ediel_id IS NULL) AND c.environment='production'
       AND c.purpose='encryption' AND c.status IN ('valid','expires_soon') AND nullif(btrim(c.raw_certificate_pem),'') IS NOT NULL
       AND nullif(btrim(c.fingerprint_sha256),'') IS NOT NULL
-      AND (c.valid_from IS NULL OR c.valid_from<=clock_timestamp()) AND c.valid_to>clock_timestamp()) THEN
+      AND (c.valid_from IS NULL OR c.valid_from<=clock_timestamp()) AND c.valid_to>clock_timestamp())) THEN
   RAISE EXCEPTION 'ediel_registry_grid_owner_not_ready';
  END IF;
 

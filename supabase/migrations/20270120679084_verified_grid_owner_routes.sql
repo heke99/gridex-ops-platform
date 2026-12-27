@@ -4,6 +4,28 @@ BEGIN;
 SET LOCAL lock_timeout='5s';
 SET LOCAL check_function_bodies=on;
 
+-- No bilateral S/MIME profile is configured for a production network.
+-- A contrary transport setting must be reviewed before materialisation.
+CREATE FUNCTION gridex_registry_import.grid_owner_utilts_tls_v1(p_metadata jsonb)
+RETURNS boolean LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path=pg_catalog AS $$
+ SELECT CASE WHEN p_metadata IS NOT NULL AND jsonb_typeof(p_metadata) IS DISTINCT FROM 'object' THEN false
+  ELSE NOT EXISTS(SELECT FROM jsonb_each(coalesce(p_metadata,'{}'::jsonb)) e(k,v)
+   WHERE CASE lower(replace(k,'_',''))
+     WHEN 'tlsrequired' THEN v<>'true'::jsonb
+     WHEN 'bilateralsmimeexception' THEN v<>'false'::jsonb
+     WHEN 'allownonprodatsmime' THEN v<>'false'::jsonb
+     WHEN 'encryptionmode' THEN v<>'"none"'::jsonb
+     WHEN 'signingmode' THEN v<>'"none"'::jsonb
+     WHEN 'transportsecuritymode' THEN v<>'"unencrypted"'::jsonb
+     WHEN 'certificaterequired' THEN v<>'false'::jsonb
+     WHEN 'receivercertificateid' THEN v<>'null'::jsonb
+     WHEN 'certificateid' THEN v<>'null'::jsonb
+     ELSE false END)
+ END
+$$;
+REVOKE ALL ON FUNCTION gridex_registry_import.grid_owner_utilts_tls_v1(jsonb)
+ FROM PUBLIC,anon,authenticated,service_role;
+
 -- Knyt förberedelsen till den aktuella juridiska aktören. Ett ombud måste
 -- dessutom ha en verifierad, giltig transportidentitet för just mandatet.
 CREATE FUNCTION gridex_ediel_readiness.verified_grid_owner_sender_v1(
@@ -119,10 +141,11 @@ CREATE FUNCTION gridex_ediel_readiness.verified_grid_owner_binding_v1(
   AND (SELECT count(*) FROM public.platform_actor_identifiers k WHERE k.actor_id=a.id AND lower(k.identifier_type) IN ('edielid','ediel_id'))=1
   AND NOT EXISTS(SELECT FROM public.platform_actor_import_issues x WHERE x.actor_id=a.id AND x.severity='blocking'
    AND x.status IN ('open','acknowledged'))
-  AND EXISTS(SELECT FROM public.platform_actor_certificates x WHERE x.actor_id=a.id AND (x.ediel_id=r.party_id OR x.ediel_id IS NULL)
+  AND CASE WHEN r.message_family='UTILTS' THEN gridex_registry_import.grid_owner_utilts_tls_v1(r.metadata)
+   ELSE EXISTS(SELECT FROM public.platform_actor_certificates x WHERE x.actor_id=a.id AND (x.ediel_id=r.party_id OR x.ediel_id IS NULL)
     AND x.environment='production' AND x.purpose='encryption' AND x.status IN ('valid','expires_soon')
     AND nullif(btrim(x.raw_certificate_pem),'') IS NOT NULL AND nullif(btrim(x.fingerprint_sha256),'') IS NOT NULL
-    AND (x.valid_from IS NULL OR x.valid_from<=clock_timestamp()) AND x.valid_to>clock_timestamp())
+    AND (x.valid_from IS NULL OR x.valid_from<=clock_timestamp()) AND x.valid_to>clock_timestamp()) END
 $$;
 REVOKE ALL ON FUNCTION gridex_ediel_readiness.verified_grid_owner_binding_v1(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 
@@ -136,13 +159,13 @@ CREATE FUNCTION gridex_ediel_readiness.verified_grid_owner_family_v1(
  SELECT (v.is_electricity_grid_owner_scope AND v.ediel_id IS NOT NULL AND CASE
    WHEN v.open_blocking_conflicts=0 THEN CASE p_family
     WHEN 'PRODAT' THEN v.can_start_supplier_switch
-    WHEN 'UTILTS' THEN v.can_use_for_utilts AND v.has_valid_utilts_certificate END
+    WHEN 'UTILTS' THEN v.can_use_for_utilts END
    WHEN v.open_blocking_conflicts>0 AND v.open_blocking_conflicts=(
      SELECT count(*) FROM public.actor_registry_conflicts x WHERE x.actor_id=v.platform_market_actor_id
       AND x.status='open' AND x.severity='blocking' AND x.company_id IS NOT NULL AND x.company_id IS DISTINCT FROM p_company_id)
    THEN CASE p_family
     WHEN 'PRODAT' THEN v.blocking_reasons=ARRAY['open_blocking_conflicts']::text[] AND v.has_prodat_route AND v.has_valid_prodat_certificate
-    WHEN 'UTILTS' THEN v.has_utilts_route AND v.has_safe_subaddress AND v.has_contact_path AND v.has_valid_utilts_certificate END
+    WHEN 'UTILTS' THEN v.has_utilts_route AND v.has_safe_subaddress AND v.has_contact_path END
  END) IS TRUE
 $$;
 REVOKE ALL ON FUNCTION gridex_ediel_readiness.verified_grid_owner_family_v1(public.actor_readiness_status,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
@@ -185,7 +208,7 @@ BEGIN
  IF NOT live AND (p_company_id IS NULL OR gridex_ediel_readiness.actor_is_super_admin_v1(p_actor_user_id) IS NOT TRUE)
  THEN RAISE EXCEPTION 'verified_route_approval_forbidden' USING ERRCODE='42501'; END IF;
  FOR company IN
-  SELECT c.id,c.production_ediel_id,c.production_mailbox,s.first_live_send_approved_by,s.approved_by,s.state_version
+  SELECT c.id,c.production_ediel_id,c.production_mailbox,c.ediel_shared_transport_mode,s.first_live_send_approved_by,s.approved_by,s.state_version
   FROM public.companies c LEFT JOIN public.ediel_production_state s ON s.company_id=c.id
   WHERE (p_company_id IS NULL OR c.id=p_company_id)
    AND c.status='active' AND c.is_active AND NOT c.is_paused AND c.lifecycle_status NOT IN ('suspended','closing','closed')
@@ -229,6 +252,10 @@ BEGIN
    IF sender_proof IS NULL THEN CONTINUE; END IF;
    v_mailbox:=identity_now#>>'{edielAddresses,0}';
    IF (v_mailbox ~ '^[^[:space:]@<>]+@[^[:space:]@<>]+\.[^[:space:]@<>]+$') IS NOT TRUE
+    OR (family='UTILTS' AND (company.ediel_shared_transport_mode NOT IN ('shared_platform_mailbox','company_specific_mailbox')
+       OR (company.ediel_shared_transport_mode='company_specific_mailbox' AND NOT EXISTS(
+         SELECT FROM public.ediel_mailboxes m WHERE m.environment='production' AND m.is_active
+           AND m.company_id=company.id AND lower(btrim(m.email_address))=v_mailbox))))
     OR (SELECT count(*) FROM public.ediel_mailboxes m WHERE m.environment='production' AND m.is_active
       AND lower(btrim(m.email_address))=v_mailbox AND (m.company_id=company.id OR (m.company_id IS NULL AND m.is_shared_platform_mailbox)))<>1
    THEN CONTINUE; END IF;
@@ -266,12 +293,12 @@ BEGIN
      -- Kontrollera att villkoren på just det mottagarcertifikat som valdes
      -- är oförändrade efter applikationens certifikatkontroll. Flera samtidiga
      -- certifikat är tillåtna. Inget certifikatmaterial lämnar databasen här.
-     'receiverScopes',(SELECT jsonb_object_agg(c.id::text,encode(sha256(convert_to(jsonb_build_array(
+     'receiverScopes',CASE WHEN family='UTILTS' THEN '{}'::jsonb ELSE (SELECT jsonb_object_agg(c.id::text,encode(sha256(convert_to(jsonb_build_array(
        c.owner_subaddress,c.message_type,c.message_family,c.encryption_status,c.metadata->'owner_subaddress',c.metadata->'ownerSubaddress',
        c.metadata->'messageType',c.metadata->'messageFamily',c.metadata->'businessCode')::text,'UTF8')),'hex'))
        FROM public.ediel_certificates c WHERE c.environment='production' AND c.owner_ediel_id=r.party_id
         AND (c.company_id=company.id OR (c.company_id IS NULL AND c.scope='platform_shared'))
-        AND c.usage='outbound_recipient' AND gridex_ediel_readiness.certificate_is_fetched_v1(c)),
+        AND c.usage='outbound_recipient' AND gridex_ediel_readiness.certificate_is_fetched_v1(c)) END,
      'materialized',own.id IS NOT NULL AND own.production_mode='disabled',
      'source',src.source_sha256,'prepared',own.id,'version',own.route_version)
     FROM eligible r
@@ -298,7 +325,11 @@ BEGIN
      AND lower(r.communication_type)='smtp' AND r.communication_address ~ '^[^[:space:]@<>;,]+@[^[:space:]@<>;,]+\.[^[:space:]@<>;,]+$'
      AND lower(r.communication_address)<>v_mailbox
      AND CASE WHEN family='UTILTS' THEN nullif(r.subaddress,'') IS NULL
-       AND (r.application_reference IS NULL OR gridex_registry_import.utilts_request_application_v1(r.application_reference))
+       AND applications ? 'E73' AND cap->'codes' ? 'E73'
+       AND coalesce(nullif(r.metadata->>'message_code',''),'E73')='E73'
+       AND (own.message_code IS NULL OR own.message_code='E73')
+       AND (r.application_reference IS NULL OR (gridex_registry_import.utilts_request_application_v1(r.application_reference)
+        AND (split_part(r.application_reference,'-',2)='DDQ' OR r.application_reference='23-DGI-E66-T')))
       ELSE nullif(r.subaddress,'') IS NULL OR (r.subaddress=btrim(r.subaddress) AND nullif(btrim(r.subaddress),'') IS NOT NULL) END
      AND cap->'codes' ? coalesce(nullif(r.metadata->>'message_code',''),own.message_code,cap#>>'{codes,0}')
      AND applications ? coalesce(nullif(r.metadata->>'message_code',''),own.message_code,cap#>>'{codes,0}')
@@ -325,7 +356,14 @@ BEGIN
       OR (own.production_mode='disabled' AND NOT own.metadata ? 'preparedForApproval' AND NOT own.metadata ? 'quarantineReason'
         AND own.metadata->>'sender_settings_id'=setting.id::text AND (own.actor_setting_id IS NULL OR own.actor_setting_id=setting.id)
         AND own.metadata->>'platform_market_actor_id'=r.actor_id::text AND own.receiver_ediel_id=r.interchange_party_id
-        AND own.sender_ediel_id=company.production_ediel_id AND own.encryption_mode='smime' AND NOT own.allow_unencrypted_production
+        AND own.sender_ediel_id=company.production_ediel_id AND NOT own.allow_unencrypted_production
+        AND CASE WHEN family='PRODAT' THEN own.encryption_mode='smime'
+         ELSE own.encryption_mode='none' AND own.tls_required AND coalesce(own.signing_mode,'none')='none'
+          AND own.transport_security_mode='unencrypted' AND own.certificate_required IS FALSE
+          AND own.certificate_id IS NULL AND own.receiver_certificate_id IS NULL
+          AND own.security_policy_status IN ('not_checked','approved')
+          AND coalesce(own.metadata->>'actor_setting_id',setting.id::text)=setting.id::text
+          AND gridex_registry_import.grid_owner_utilts_tls_v1(own.metadata) END
         AND (own.message_code IS NULL OR cap->'codes' ? own.message_code)
         AND EXISTS(SELECT FROM public.communication_routes cr JOIN public.company_market_party_routes mr
            ON mr.company_id=cr.company_id AND mr.communication_route_id=cr.id AND mr.active AND mr.route_profile_id=own.id
@@ -425,6 +463,7 @@ DECLARE
  v_receiver text:=p_candidate->>'receiver'; v_address text:=p_candidate->>'address'; v_sub text:=p_candidate->>'subaddress';
  v_sender text:=p_candidate->>'sender'; v_sender_sub text:=p_candidate->>'senderSubaddress'; v_mailbox text:=p_candidate->>'mailbox';
  v_family text:=p_candidate->>'family'; v_code text:=p_candidate->>'code';
+ v_meter boolean:=v_family='UTILTS';
  v_scope text:=p_projection->>'scope'; v_ack text:=p_projection->>'ack'; v_app text:=p_projection->>'application';
  v_meta jsonb; v_source jsonb; v_previous jsonb; v_mapping uuid; v_version integer; v_related text; v_name text; v_owner_name text;
  held constant jsonb:='{"status":"held"}';
@@ -454,21 +493,28 @@ BEGIN
     WHEN 'PRODAT' THEN v_scope IN ('supplier_switch','metering_access','customer_masterdata')
      AND gridex_ediel_readiness.verified_grid_owner_applications_v1(p_candidate->>'role',v_family)
         ->coalesce(v_code,p_candidate#>>'{codes,0}') ? v_app
-    WHEN 'UTILTS' THEN v_scope='meter_values' AND v_app IS NOT DISTINCT FROM p_candidate->>'application' END)
+    WHEN 'UTILTS' THEN v_scope='meter_values' AND v_app IS NOT DISTINCT FROM p_candidate->>'application'
+     AND coalesce(v_code,'E73')='E73' AND p_candidate->'codes' ? 'E73' END)
    IS NOT TRUE THEN RETURN held; END IF;
 
  PERFORM 1 FROM public.ediel_production_state WHERE company_id=p_company_id FOR UPDATE;
  PERFORM 1 FROM public.ediel_actor_settings WHERE company_id=p_company_id AND id=v_setting FOR SHARE;
  PERFORM 1 FROM gridex_ediel_readiness.production_attestations WHERE company_id=p_company_id AND ended_at IS NULL FOR SHARE;
  SELECT g.name INTO v_owner_name FROM public.grid_owners g WHERE g.id=v_owner AND (g.company_id=p_company_id OR g.company_id IS NULL) FOR SHARE;
- PERFORM 1 FROM public.ediel_certificates c WHERE c.id=p_certificate_id
-  AND c.id IN (SELECT * FROM gridex_certificate_trust.valid_recipient_certificates_v1(p_company_id,'production',v_receiver))
-  AND gridex_certificate_trust.certificate_fingerprint_v1(c)=lower(replace(p_certificate_fingerprint,':',''))
-  AND gridex_ediel_readiness.certificate_is_fetched_v1(c)
-  FOR SHARE;
- IF NOT FOUND THEN RETURN held; END IF;
+ IF v_meter THEN
+  -- A recipient certificate is a conflicting request for this family.
+  IF p_certificate_id IS NOT NULL OR p_certificate_fingerprint IS NOT NULL
+    OR p_candidate->'receiverScopes' IS DISTINCT FROM '{}'::jsonb THEN RETURN held; END IF;
+ ELSE
+  PERFORM 1 FROM public.ediel_certificates c WHERE c.id=p_certificate_id
+   AND c.id IN (SELECT * FROM gridex_certificate_trust.valid_recipient_certificates_v1(p_company_id,'production',v_receiver))
+   AND gridex_certificate_trust.certificate_fingerprint_v1(c)=lower(replace(p_certificate_fingerprint,':',''))
+   AND gridex_ediel_readiness.certificate_is_fetched_v1(c)
+   FOR SHARE;
+  IF NOT FOUND THEN RETURN held; END IF;
 
- IF p_candidate->'receiverScopes'->>p_certificate_id::text IS NULL THEN RETURN held; END IF;
+  IF p_candidate->'receiverScopes'->>p_certificate_id::text IS NULL THEN RETURN held; END IF;
+ END IF;
  IF NOT EXISTS(SELECT FROM gridex_ediel_readiness.verified_grid_owner_targets_v1(p_company_id,p_actor_user_id,p_capability_fingerprint,v_registry) x
    WHERE x=p_candidate) THEN RETURN held; END IF;
 
@@ -498,7 +544,9 @@ BEGIN
    is_test_route,is_production_route,production_mode,is_production_ready,metadata)
   VALUES(p_company_id,v_setting,v_channel,'production','production',v_name,'email',v_ack,v_ack,0,v_sender,v_sender,v_sender_sub,v_sender_sub,v_sender_sub,
    v_receiver,v_receiver,v_sub,v_sub,v_sub,v_owner_name,'fixed_counterparty',v_address,v_address,v_app,v_family,v_code,
-   CASE WHEN NOT v_live THEN v_mailbox_id END,v_mailbox,'smime','smtp','required_encrypted',true,true,p_certificate_id,'approved',true,true,false,CASE WHEN NOT v_live THEN true END,
+   CASE WHEN NOT v_live THEN v_mailbox_id END,v_mailbox,CASE WHEN v_meter THEN 'none' ELSE 'smime' END,'smtp',
+   CASE WHEN v_meter THEN 'unencrypted' ELSE 'required_encrypted' END,true,NOT v_meter,p_certificate_id,
+   'approved',true,true,false,CASE WHEN NOT v_live THEN true END,
    CASE WHEN v_live THEN 'live' ELSE 'shadow' END,v_live,CASE WHEN v_live THEN v_meta ELSE v_meta||'{"preparedForApproval":true}' END)
   RETURNING id,route_version INTO v_profile,v_version;
 
@@ -524,12 +572,15 @@ BEGIN
   UPDATE public.ediel_route_profiles p SET production_mode=CASE WHEN v_live THEN 'live' ELSE 'shadow' END,is_production_ready=v_live,
     is_test_route=CASE WHEN v_live THEN p.is_test_route ELSE false END,is_production_route=CASE WHEN v_live THEN p.is_production_route ELSE true END,
     receiver_source=CASE WHEN v_live THEN p.receiver_source ELSE 'fixed_counterparty' END,
-    mailbox_id=CASE WHEN v_live THEN p.mailbox_id ELSE v_mailbox_id END,mailbox=CASE WHEN v_live THEN p.mailbox ELSE v_mailbox END,
-    receiver_certificate_id=p_certificate_id,certificate_required=true,security_policy_status='approved',
-    smtp_to=v_address,receiver_email=v_address,transport_security_mode='required_encrypted',
+    mailbox_id=CASE WHEN v_live THEN p.mailbox_id ELSE v_mailbox_id END,
+    mailbox=CASE WHEN v_live AND NOT v_meter THEN p.mailbox ELSE v_mailbox END,
+    receiver_certificate_id=p_certificate_id,certificate_required=NOT v_meter,security_policy_status='approved',
+    smtp_to=v_address,receiver_email=v_address,transport_security_mode=CASE WHEN v_meter THEN 'unencrypted' ELSE 'required_encrypted' END,
     actor_setting_id=v_setting,ack_mode=v_ack,ack_policy=v_ack,metadata=p.metadata||jsonb_build_object('sourceSha256',v_source->>'sourceSha256',
-      'receiver_certificate_status','approved','receiver_certificate_problem',NULL,'receiver_certificate_id',p_certificate_id,
-      'receiver_certificate_fingerprint',p_certificate_fingerprint,'production_readiness_blockers','[]'::jsonb)
+      'production_readiness_blockers','[]'::jsonb)
+     ||CASE WHEN v_meter THEN '{}'::jsonb ELSE jsonb_build_object(
+       'receiver_certificate_status','approved','receiver_certificate_problem',NULL,'receiver_certificate_id',p_certificate_id,
+       'receiver_certificate_fingerprint',p_certificate_fingerprint) END
      ||CASE WHEN v_live THEN '{}'::jsonb ELSE jsonb_build_object('preparedForApproval',true,'verifiedGridOwnerProof',v_meta) END
    WHERE p.id=v_profile AND p.company_id=p_company_id AND p.communication_route_id=v_channel AND p.route_version::text=p_candidate->>'version'
     AND p.metadata->>'platform_actor_route_id'=v_registry::text AND p.metadata->>'platform_market_actor_id'=v_actor::text
@@ -544,8 +595,13 @@ BEGIN
     AND p.receiver_ediel_id=v_receiver AND p.counterparty_ediel_id=v_receiver AND p.receiver_subaddress IS NOT DISTINCT FROM v_sub
     AND p.receiver_sub_address IS NOT DISTINCT FROM v_sub AND (p.receiver_certificate_id IS NULL OR p.receiver_certificate_id=p_certificate_id)
     AND coalesce(p.receiver_email,v_address)=v_address AND coalesce(p.smtp_to,v_address)=v_address
-    AND p.ack_mode IN ('contrl_and_aperak',v_ack) AND p.tls_required AND p.encryption_mode='smime' AND p.transport_type='smtp'
-    AND coalesce(p.transport_security_mode,'required_encrypted') IN ('encrypted','required_encrypted') AND NOT p.allow_unencrypted_production
+    AND p.ack_mode IN ('contrl_and_aperak',v_ack) AND p.tls_required AND p.transport_type='smtp'
+    AND NOT p.allow_unencrypted_production AND coalesce(p.signing_mode,'none')='none'
+    AND CASE WHEN v_meter THEN p.encryption_mode='none' AND p.transport_security_mode='unencrypted'
+       AND p.certificate_required IS FALSE AND p.receiver_certificate_id IS NULL AND p.security_policy_status IN ('not_checked','approved')
+       AND coalesce(p.metadata->>'actor_setting_id',v_setting::text)=v_setting::text
+       AND gridex_registry_import.grid_owner_utilts_tls_v1(p.metadata)
+     ELSE p.encryption_mode='smime' AND coalesce(p.transport_security_mode,'required_encrypted') IN ('encrypted','required_encrypted') END
     AND (v_live OR p.receiver_source IS NULL OR p.receiver_source='fixed_counterparty')
     AND (p.valid_from IS NULL OR p.valid_from<=now()) AND (p.valid_to IS NULL OR p.valid_to>now())
    RETURNING route_version INTO v_version;
@@ -596,9 +652,13 @@ BEGIN
     AND NOT p.is_test_route AND p.is_production_route AND p.production_mode='shadow' AND NOT p.is_production_ready
     AND p.message_family=v_family AND p.message_code IS NOT DISTINCT FROM v_code AND p.application_reference IS NOT DISTINCT FROM v_app
     AND p.sender_ediel_id=v_sender AND p.sender_subaddress IS NOT DISTINCT FROM v_sender_sub AND p.mailbox=v_mailbox AND p.mailbox_id=v_mailbox_id
-    AND p.receiver_ediel_id=v_receiver AND p.receiver_subaddress IS NOT DISTINCT FROM v_sub AND p.receiver_certificate_id=p_certificate_id
-    AND p.receiver_email=v_address AND p.smtp_to=v_address AND p.ack_mode=v_ack AND p.tls_required AND p.encryption_mode='smime'
-    AND p.transport_security_mode='required_encrypted' AND p.certificate_required AND NOT p.allow_unencrypted_production
+    AND p.receiver_ediel_id=v_receiver AND p.receiver_subaddress IS NOT DISTINCT FROM v_sub
+    AND p.receiver_certificate_id IS NOT DISTINCT FROM p_certificate_id AND p.certificate_id IS NULL
+    AND p.receiver_email=v_address AND p.smtp_to=v_address AND p.ack_mode=v_ack AND p.tls_required AND NOT p.allow_unencrypted_production
+    AND coalesce(p.signing_mode,'none')='none' AND p.security_policy_status='approved'
+    AND CASE WHEN v_meter THEN p.encryption_mode='none' AND p.transport_security_mode='unencrypted'
+      AND p.certificate_required IS FALSE AND gridex_registry_import.grid_owner_utilts_tls_v1(p.metadata)
+     ELSE p.encryption_mode='smime' AND p.transport_security_mode='required_encrypted' AND p.certificate_required END
     AND p.metadata->'preparedForApproval'='true' AND coalesce(p.metadata->'verifiedGridOwnerProof',p.metadata-'preparedForApproval')=v_previous
    RETURNING route_version INTO v_version;
   IF NOT FOUND THEN RETURN held; END IF;
@@ -677,7 +737,6 @@ BEGIN
     AND lower(btrim(mb.email_address))=p.mailbox AND (mb.company_id=p.company_id OR (mb.company_id IS NULL AND mb.is_shared_platform_mailbox))
    JOIN public.grid_owners g ON g.id=cr.grid_owner_id AND (g.company_id=p.company_id OR g.company_id IS NULL)
     AND g.platform_market_actor_id=m.market_party_id AND g.ediel_id=p.receiver_ediel_id
-   JOIN public.ediel_certificates c ON c.id=p.receiver_certificate_id AND c.id=pending.certificate
    WHERE p.id=pending.id AND p.company_id=p_company_id AND p.route_version=pending.version AND p.production_mode='shadow' AND NOT p.is_production_ready
     AND p.metadata->'preparedForApproval'='true' AND coalesce(p.metadata->'verifiedGridOwnerProof',p.metadata-'preparedForApproval')=pending.proof
     AND pending.related=encode(sha256(convert_to(jsonb_build_array(cr.auth_config,m.metadata)::text,'UTF8')),'hex')
@@ -688,19 +747,29 @@ BEGIN
     AND cr.route_scope=pending.proof->>'scope' AND cr.grid_owner_id::text=pending.proof->>'owner'
     AND cr.supported_payload_version=p.message_family AND cr.supported_message_families=jsonb_build_array(p.message_family)
     AND cr.supported_message_codes=CASE WHEN p.message_code IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(p.message_code) END
-    AND p.tls_required AND p.encryption_mode='smime' AND p.transport_security_mode='required_encrypted' AND p.certificate_required
-    AND NOT p.allow_unencrypted_production AND NOT p.is_test_route AND p.is_production_route
-    AND c.id IN (SELECT * FROM gridex_certificate_trust.valid_recipient_certificates_v1(p_company_id,'production',p.receiver_ediel_id))
-    AND gridex_certificate_trust.certificate_fingerprint_v1(c)=pending.proof->>'receiverFingerprint'
-    AND gridex_ediel_readiness.certificate_is_fetched_v1(c)
-   FOR SHARE OF p,cr,m,st,mb,g,c;
+    AND p.tls_required AND coalesce(p.signing_mode,'none')='none' AND p.security_policy_status='approved'
+    AND NOT p.allow_unencrypted_production AND NOT p.is_test_route AND p.is_production_route AND p.certificate_id IS NULL
+    AND CASE p.message_family
+     WHEN 'UTILTS' THEN p.encryption_mode='none' AND p.transport_security_mode='unencrypted' AND p.certificate_required IS FALSE
+       AND p.receiver_certificate_id IS NULL AND pending.certificate IS NULL
+       AND pending.proof->>'receiverFingerprint' IS NULL AND pending.proof->>'receiverScope' IS NULL
+       AND gridex_registry_import.grid_owner_utilts_tls_v1(p.metadata)
+     WHEN 'PRODAT' THEN p.encryption_mode='smime' AND p.transport_security_mode='required_encrypted'
+       AND p.certificate_required AND p.receiver_certificate_id=pending.certificate
+       AND EXISTS(SELECT FROM public.ediel_certificates c WHERE c.id=p.receiver_certificate_id
+         AND c.id IN (SELECT * FROM gridex_certificate_trust.valid_recipient_certificates_v1(p_company_id,'production',p.receiver_ediel_id))
+         AND gridex_certificate_trust.certificate_fingerprint_v1(c)=pending.proof->>'receiverFingerprint'
+         AND gridex_ediel_readiness.certificate_is_fetched_v1(c) FOR SHARE OF c)
+     ELSE false END
+   FOR SHARE OF p,cr,m,st,mb,g;
   IF NOT FOUND THEN RAISE EXCEPTION 'verified_route_preparation_changed'; END IF;
   SELECT x INTO target FROM gridex_ediel_readiness.verified_grid_owner_targets_v1(
     p_company_id,p_actor_user_id,p_capability_fingerprint,pending.registry,pending.id) x WHERE x->>'prepared'=pending.id::text;
   IF NOT FOUND OR target->'senderProof' IS DISTINCT FROM pending.proof->'senderProof'
     OR target->'attestation' IS DISTINCT FROM pending.proof->'attestation'
     OR target->'owner' IS DISTINCT FROM pending.proof->'owner'
-    OR target->'receiverScopes'->pending.certificate::text IS DISTINCT FROM pending.proof->'receiverScope'
+    OR (pending.certificate IS NOT NULL AND target->'receiverScopes'->pending.certificate::text IS DISTINCT FROM pending.proof->'receiverScope')
+    OR (pending.certificate IS NULL AND (target->>'family' IS DISTINCT FROM 'UTILTS' OR target->'receiverScopes' IS DISTINCT FROM '{}'::jsonb))
     OR target->'setting' IS DISTINCT FROM pending.proof->'sender_settings_id'
     OR target->'actor' IS DISTINCT FROM pending.proof->'platform_market_actor_id'
   THEN RAISE EXCEPTION 'verified_route_preparation_changed'; END IF;
