@@ -19,7 +19,7 @@ BEGIN
     AND status='active' AND lifecycle_status='active' AND suspended_at IS NULL FOR SHARE;
   IF NOT FOUND OR public.gridex_actor_has_company_permission(p_actor_user_id,p_company_id,'masterdata.write') IS NOT TRUE
     OR public.gridex_actor_has_company_permission(p_actor_user_id,p_company_id,'billing_underlay.write') IS NOT TRUE
-    THEN RETURN 'held'; END IF;
+    THEN RETURN NULL; END IF;
   SELECT * INTO t FROM public.customer_operation_tasks WHERE company_id=p_company_id AND id=p_task_id
     AND task_type IN ('billing_export_blocker','final_invoice_pending') AND customer_id IS NOT NULL
     AND status IN ('open','in_progress','blocked','action_required') AND resolved_at IS NULL FOR UPDATE;

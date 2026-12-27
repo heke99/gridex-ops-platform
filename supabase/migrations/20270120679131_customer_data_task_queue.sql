@@ -104,4 +104,66 @@ BEGIN
       WHERE company_id=item.company_id AND id=item.id AND operation_task_id IS NULL;
   END LOOP;
 END $$;
+
+-- Match evaluateSiteSwitchReadiness again under lock. A site-level task
+-- has no authoritative link to a specific switch, so mandates are excluded.
+CREATE FUNCTION public.gridex_resolve_readiness_task_v1(
+  p_company_id uuid, p_customer_id uuid, p_site_id uuid, p_task_id uuid, p_actor_user_id uuid,
+  p_task_type text, p_expected_status text, p_version timestamptz, p_task_point_id uuid, p_candidate_id uuid
+) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog SET lock_timeout='3s' AS $$
+DECLARE
+  site record;
+  point record;
+  resolved boolean;
+BEGIN
+  IF auth.role() IS DISTINCT FROM 'service_role' THEN RAISE insufficient_privilege; END IF;
+  PERFORM FROM public.companies WHERE id=p_company_id AND is_active AND NOT is_paused
+    AND status='active' AND lifecycle_status='active' AND suspended_at IS NULL FOR SHARE;
+  IF NOT FOUND OR public.gridex_actor_has_company_permission(p_actor_user_id,p_company_id,'masterdata.write') IS NOT TRUE
+    THEN RETURN false; END IF;
+  PERFORM FROM public.customers WHERE company_id=p_company_id AND id=p_customer_id FOR SHARE;
+  IF NOT FOUND THEN RETURN false; END IF;
+  PERFORM FROM public.customer_operation_tasks WHERE id=p_task_id AND company_id=p_company_id AND customer_id=p_customer_id
+    AND site_id=p_site_id AND metering_point_id IS NOT DISTINCT FROM p_task_point_id
+    AND task_type=p_task_type AND metadata->>'readinessCode'=p_task_type AND updated_at=p_version
+    AND status=p_expected_status AND status IN ('open','in_progress','blocked','action_required') AND resolved_at IS NULL
+    FOR UPDATE;
+  IF NOT FOUND THEN RETURN false; END IF;
+
+  -- Hold the parent against new references, and the existing point set
+  -- against a concurrent status change or reassignment.
+  SELECT * INTO site FROM public.customer_sites WHERE company_id=p_company_id AND customer_id=p_customer_id
+    AND id=p_site_id AND is_active AND archived_at IS NULL FOR UPDATE;
+  IF NOT FOUND THEN RETURN false; END IF;
+  PERFORM FROM public.metering_points WHERE company_id=p_company_id AND site_id=p_site_id ORDER BY id FOR SHARE;
+  SELECT * INTO point FROM public.metering_points
+    WHERE company_id=p_company_id AND site_id=p_site_id AND (customer_id=p_customer_id OR customer_id IS NULL)
+    ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'pending_validation' THEN 1 ELSE 2 END,
+      created_at DESC,id DESC LIMIT 1 FOR SHARE;
+  IF point.id IS DISTINCT FROM p_candidate_id OR (p_task_point_id IS NOT NULL AND point.id IS DISTINCT FROM p_task_point_id)
+    OR (point.id IS NOT NULL AND (point.customer_id IS DISTINCT FROM p_customer_id OR point.archived_at IS NOT NULL
+      OR point.status NOT IN ('active','pending_validation') OR point.customer_site_id<>p_site_id))
+    OR (point.id IS NULL AND p_task_type NOT IN ('current_supplier_missing','move_in_date_missing'))
+    THEN RETURN false; END IF;
+  resolved:=CASE p_task_type
+    WHEN 'metering_point_missing' THEN point.id IS NOT NULL
+    WHEN 'meter_point_id_missing' THEN point.meter_point_id ~ '[^[:space:]]'
+      OR (point.ediel_reference ~ '[^[:space:]]' AND (point.facility_data_verified_at IS NOT NULL
+        OR lower(btrim(point.verification_status)) IN ('verified','confirmed','validated')))
+    WHEN 'grid_owner_missing' THEN coalesce(point.grid_owner_id,site.grid_owner_id) IS NOT NULL
+    WHEN 'grid_area_missing' THEN point.grid_area_code ~ '[^[:space:]]' OR site.grid_area_code ~ '[^[:space:]]'
+    WHEN 'price_area_missing' THEN point.price_area_code ~ '[^[:space:]]' OR site.price_area_code ~ '[^[:space:]]'
+    WHEN 'current_supplier_missing' THEN site.current_supplier_unknown OR site.current_supplier_name ~ '[^[:space:]]'
+    WHEN 'move_in_date_missing' THEN site.move_in_date IS NOT NULL
+    ELSE false END;
+  IF resolved IS NOT TRUE THEN RETURN false; END IF;
+  UPDATE public.customer_operation_tasks SET status='done',resolved_at=now(),updated_at=now(),updated_by=p_actor_user_id
+    WHERE company_id=p_company_id AND id=p_task_id AND status=p_expected_status AND updated_at=p_version
+      AND public.gridex_actor_has_company_permission(p_actor_user_id,p_company_id,'masterdata.write') IS TRUE;
+  RETURN FOUND;
+END $$;
+REVOKE ALL ON FUNCTION public.gridex_resolve_readiness_task_v1(uuid,uuid,uuid,uuid,uuid,text,text,timestamptz,uuid,uuid)
+  FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_resolve_readiness_task_v1(uuid,uuid,uuid,uuid,uuid,text,text,timestamptz,uuid,uuid)
+  TO service_role;
 COMMIT;

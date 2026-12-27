@@ -1,8 +1,10 @@
+import { PGlite } from '@electric-sql/pglite'
+import { tableDdl, readMigration } from './helpers/canonicalPgliteSchema'
 import { expect, it, vi } from 'vitest'
 import { createFakeSupabase } from './helpers/supabaseMock'
 import { runNightlyReadinessTasks } from '@/lib/operations/readinessTaskSweep'
 
-const io = vi.hoisted(() => ({ from: vi.fn() }))
+const io = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: io }))
 const id = (n: number) => '13800000-0000-4000-8000-' + String(n).padStart(12, '0')
 const night = new Date('2027-01-03T02:01:00Z')
@@ -35,6 +37,14 @@ function setup(failure?: string) {
   }
   const db = createFakeSupabase({ tables, errorsByTable: failure ? { [failure]:{code:'test'} } : {} })
   io.from.mockImplementation(db.client.from)
+  io.rpc.mockReset().mockImplementation(async (name:string, args:Record<string,string>)=>{
+    if (name==='gridex_actor_has_company_permission') return {data:args.p_company_id===id(1)}
+    if (name!=='gridex_resolve_readiness_task_v1') throw Error('unexpected command')
+    const row=tasks.find(t=>t.id===args.p_task_id)
+    if (!row) return {data:false}
+    row.status='done'
+    return {data:true}
+  })
   return { tasks,points,powers,requests,companies:tables.companies,calls:db.calls }
 }
 
@@ -43,10 +53,12 @@ it('repeats the actual site check and closes only the verified issue on the same
   expect(await run()).toMatchObject({closed:2,failed:0})
   expect(tasks.filter(t => t.status==='done').map(t => t.id)).toEqual([id(10),id(15)])
   expect(await run()).toMatchObject({closed:0})
-  for (const call of calls.filter(c => c.operation==='update')) {
-    expect(call.filters.map(f => f.column)).toEqual(expect.arrayContaining(
-      ['company_id','customer_id','site_id','task_type','status','updated_at','metadata->>readinessCode']))
-  }
+  expect(calls.every(c=>c.operation==='select')).toBe(true)
+  expect(io.rpc).toHaveBeenCalledWith('gridex_resolve_readiness_task_v1',{
+    p_company_id:id(1),p_customer_id:id(2),p_site_id:id(3),p_task_id:id(10),p_actor_user_id:id(100),
+    p_task_type:'grid_owner_missing',p_expected_status:'in_progress',p_version:night.toISOString(),
+    p_candidate_id:id(4),p_task_point_id:null,
+  })
 })
 it('keeps dependent tasks open if the candidate is gone and never substitutes another point', async () => {
   const {points} = setup()
@@ -84,3 +96,73 @@ it('leaves paused companies untouched',async()=>{
   expect(await run()).toMatchObject({checked:0,closed:0})
   expect(tasks.every(t=>t.status==='in_progress')).toBe(true)
 })
+
+it('checks masterdata.write for each company before reading its queue',async()=>{
+  const { companies,calls,tasks } = setup()
+  Object.assign(companies[1],{is_active:true,lifecycle_status:'active'})
+  await run()
+  expect(io.rpc).toHaveBeenCalledWith('gridex_actor_has_company_permission',{
+    p_actor_user_id:id(100),p_company_id:id(9),p_permission:'masterdata.write',
+  })
+  expect(calls.filter(c=>c.table==='customer_operation_tasks')).toHaveLength(1)
+  expect(tasks.find(t=>t.company_id===id(9))?.status).toBe('in_progress')
+})
+
+it('closes atomically only with the current permission, active company and matching live evidence',async()=>{
+  const db=new PGlite()
+  try {
+    await db.exec(`
+      create role anon; create role authenticated; create role service_role;
+      create schema auth;
+      create function auth.role() returns text language sql as $$select current_setting('role')$$;
+      create table companies(id uuid,is_active boolean,is_paused boolean,status text,lifecycle_status text,suspended_at timestamptz);
+      create table customers(id uuid,company_id uuid);
+      create table customer_sites(id uuid,company_id uuid,customer_id uuid,grid_owner_id uuid,price_area_code text,
+        grid_area_code text,current_supplier_name text,current_supplier_unknown boolean,move_in_date date,
+        is_active boolean default true,archived_at timestamptz);
+      create table metering_points(id uuid,company_id uuid,customer_id uuid,site_id uuid,customer_site_id uuid,
+        grid_owner_id uuid,price_area_code text,grid_area_code text,meter_point_id text,ediel_reference text,
+        verification_status text,facility_data_verified_at timestamptz,status text,created_at timestamptz default now(),
+        archived_at timestamptz);
+      create table grants_for_actor(actor uuid,company uuid,permission text);
+      create function gridex_actor_has_company_permission(uuid,uuid,text) returns boolean language sql as $$
+        select exists(select from public.grants_for_actor where actor=$1 and company=$2 and permission=$3) $$;
+      ${tableDdl('public.customer_data_tasks')}
+      ${tableDdl('public.customer_operation_tasks')}
+      ${readMigration('20270120679131_customer_data_task_queue.sql')}
+      insert into companies values ('${id(1)}',true,false,'active','active',null);
+      insert into customers values ('${id(2)}','${id(1)}');
+      insert into customer_sites(id,company_id,customer_id) values ('${id(3)}','${id(1)}','${id(2)}');
+      insert into metering_points(id,company_id,customer_id,site_id,grid_owner_id,status)
+        values ('${id(4)}','${id(1)}','${id(2)}','${id(3)}','${id(6)}','active');
+      insert into customer_operation_tasks(id,company_id,customer_id,site_id,status,task_type,metadata,title,updated_at)
+        values ('${id(10)}','${id(1)}','${id(2)}','${id(3)}','in_progress','grid_owner_missing',
+          '{"readinessCode":"grid_owner_missing"}','Test','${night.toISOString()}');
+      insert into grants_for_actor values ('${id(100)}','${id(1)}','masterdata.write'),
+        ('${id(100)}','${id(9)}','masterdata.write');
+    `)
+    const invoke = async (version=night.toISOString(),point=id(4))=>{
+      await db.exec('set role service_role')
+      try {
+        return (await db.query<{ok:boolean}>(`select public.gridex_resolve_readiness_task_v1(
+          p_company_id=>'${id(1)}',p_customer_id=>'${id(2)}',p_site_id=>'${id(3)}',p_task_id=>'${id(10)}',
+          p_actor_user_id=>'${id(100)}',p_task_type=>'grid_owner_missing',p_expected_status=>'in_progress',
+          p_version=>$1,p_task_point_id=>null,p_candidate_id=>$2) as ok`,[version,point])).rows[0].ok
+      } finally { await db.exec('reset role') }
+    }
+    await db.exec(`delete from grants_for_actor where company='${id(1)}'`)
+    expect(await invoke()).toBe(false)
+    await db.exec(`insert into grants_for_actor values ('${id(100)}','${id(1)}','masterdata.write');
+      update companies set is_paused=true`)
+    expect(await invoke()).toBe(false)
+    await db.exec('update companies set is_paused=false; update metering_points set grid_owner_id=null')
+    expect(await invoke()).toBe(false)
+    await db.exec(`update metering_points set grid_owner_id='${id(6)}'`)
+    expect(await invoke('2026-01-03T02:01:00Z')).toBe(false)
+    expect(await invoke(night.toISOString(),id(7))).toBe(false)
+    expect(await invoke()).toBe(true)
+    expect(await invoke()).toBe(false)
+    expect((await db.query('select status,updated_by from customer_operation_tasks')).rows)
+      .toEqual([{status:'done',updated_by:id(100)}])
+  } finally { await db.close() }
+},30_000)

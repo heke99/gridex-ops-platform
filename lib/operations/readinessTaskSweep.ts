@@ -19,7 +19,7 @@ async function check(company: string, customer: string, site: string, now: Date)
     supabaseService.from('customer_sites').select('*').eq('company_id', company)
       .eq('customer_id', customer).eq('id', site).maybeSingle(),
     supabaseService.from('metering_points').select('*', { count:'exact' }).eq('company_id', company)
-      .eq('site_id', site).order('created_at', { ascending:false }),
+      .eq('site_id', site).order('created_at', { ascending:false }).order('id', { ascending:false }),
   ])
   // An incomplete page can hide the actual candidate.
   if (location.error || points.error || !points.data || points.count !== points.data.length) {
@@ -37,16 +37,16 @@ function resolved(task: Candidate, result: SwitchReadinessResult) {
   return !result.issues.some(issue => issue.taskType === task.task_type)
 }
 
-async function closeTask(company: string, site: string, task: Candidate, actor: string, now: Date) {
-  let update = supabaseService.from('customer_operation_tasks')
-    .update({status:'done', resolved_at:now.toISOString(), updated_by:actor})
-    .eq('company_id', company).eq('customer_id', task.customer_id).eq('site_id', site).eq('id', task.id)
-    .eq('task_type', task.task_type).eq('metadata->>readinessCode', task.task_type)
-    .eq('status', task.status).eq('updated_at', task.updated_at)
-  update = task.metering_point_id ? update.eq('metering_point_id',task.metering_point_id) : update.is('metering_point_id',null)
-  const {data,error} = await update.select('id')
-  if (error) throw error
-  return data?.length === 1 && data[0].id === task.id
+async function closeTask(company: string, task: Candidate, actor: string, result: SwitchReadinessResult) {
+  // The evaluator's result is a proposal. Only the locked database check
+  // can close this version against the same candidate and current rights.
+  const {data,error} = await supabaseService.rpc('gridex_resolve_readiness_task_v1', {
+    p_company_id:company, p_customer_id:task.customer_id, p_site_id:task.site_id, p_task_id:task.id,
+    p_actor_user_id:actor, p_task_type:task.task_type, p_expected_status:task.status, p_version:task.updated_at,
+    p_task_point_id:task.metering_point_id, p_candidate_id:result.candidateMeteringPointId,
+  })
+  if (error || typeof data!=='boolean') throw new Error('Beredskapsuppgiften kunde inte prövas.')
+  return data
 }
 
 // The existing customer operations job runs every five minutes. 03:00 local
@@ -70,6 +70,16 @@ export async function runNightlyReadinessTasks(input: {actorUserId:string; now?:
     for (const {id:company} of companies.data) {
       if (!company || (companyCursor && company <= companyCursor)) throw new Error('Bolagslistan kunde inte läsas i ordning.')
       companyCursor=company
+      try {
+        const {data,error} = await supabaseService.rpc('gridex_actor_has_company_permission', {
+          p_actor_user_id:input.actorUserId, p_company_id:company, p_permission:'masterdata.write',
+        })
+        if (error || typeof data!=='boolean') { result.failed++; continue }
+        if (!data) continue
+      } catch {
+        result.failed++
+        continue
+      }
       let cursor: string | undefined
       while (true) {
         let query = supabaseService.from('customer_operation_tasks')
@@ -91,7 +101,7 @@ export async function runNightlyReadinessTasks(input: {actorUserId:string; now?:
             const current = checks.get(key) ?? check(company,task.customer_id,task.site_id,now)
             checks.set(key,current)
             const readiness = await current
-            if (readiness && resolved(task,readiness) && await closeTask(company,task.site_id,task,input.actorUserId,now)) result.closed++
+            if (readiness && resolved(task,readiness) && await closeTask(company,task,input.actorUserId,readiness)) result.closed++
           } catch {
             // Report the failure to the cron owner without logging customer information.
             result.failed++
