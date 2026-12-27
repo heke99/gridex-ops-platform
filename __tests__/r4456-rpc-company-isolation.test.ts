@@ -109,6 +109,42 @@ describe('bolagsgränsen i databasfunktionerna', () => {
     }
   }, 120_000)
 
+  it.each([
+    ['gridex_resolve_billing_case_v1', 'resolved', 'customer_cases', 'held'],
+    ['gridex_resolve_billing_task_v1', 'resolved', 'customer_operation_tasks', 'held'],
+    ['gridex_resolve_readiness_task_v1', true, 'customer_operation_tasks', false],
+    ['gridex_finish_ediel_follow_up_v1', true, 'ediel_manual_review_items', false],
+    ['gridex_record_inbound_overdue_task_v1', true, 'customer_operation_tasks', false],
+  ] as const)('%s ändrar bara det egna bolagets ärende', async (name, success, table, rejected) => {
+    const calls = await run(name)
+    expect(calls.map(call => call.role)).toEqual(['service_role'])
+    const { own, probes } = calls[0].result
+    expect(own.error).toBeNull()
+    expect(JSON.parse(own.result)).toBe(success)
+    expect(own.writes.filter(row => row.startsWith(`+public.${table} `))).toHaveLength(1)
+    expect(probes.length).toBeGreaterThan(0)
+    for (const { foreign, unknown } of probes) for (const result of [foreign, unknown]) {
+      expect(result.error).toBeNull()
+      expect(JSON.parse(result.result)).toBe(rejected)
+      expect(result.writes).toEqual([])
+    }
+  }, 120_000)
+
+  it('räknar endast mättid för rätt kombination av bolag, kund och mätpunkt', async () => {
+    const calls = await run('gridex_metering_day_state_v1')
+    expect(calls.map(call => call.role)).toEqual(['service_role'])
+    const { own, probes } = calls[0].result
+    expect(own.error).toBeNull()
+    expect(JSON.parse(own.result)).toEqual([{ coverage_seconds: 3600, final_seconds: 3600 }])
+    expect(probes).toHaveLength(3)
+    for (const { foreign, unknown } of probes) for (const result of [foreign, unknown]) {
+      expect(result.error).toBeNull()
+      const [row] = JSON.parse(result.result)
+      expect([null, 0]).toContain(row.coverage_seconds)
+      expect([null, 0]).toContain(row.final_seconds)
+    }
+  }, 120_000)
+
   // Namnen är kända före databasen. Ett namn som rollerna inte får köra har inga körningar att pröva.
   it.each(NAMES)('%s', async name => {
     const signatures = surface.filter(item => item.name === name)

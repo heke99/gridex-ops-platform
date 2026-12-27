@@ -180,6 +180,26 @@ const raisedCredit = `${invoiceItem}; update public.invoice_export_items set pro
 const unbooked = `delete from gridex_production_settings.settled_invoices; delete from gridex_production_settings.credit_ledger; delete from gridex_production_settings.invoice_offsets;
   update public.customer_invoices set status='paid',partner_invoice_reference=id::text; update gridex_production_settings.compensation_statements set period_month='2026-11',supersedes_id=null,invoiceable=true,holds='[]',alert=null,amount_ore=100,result='{"amountSekIncVat":1,"feesSekIncVat":0,"lines":[{"vatStatus":"exempt"}]}'`
 
+/** Samma bekräftade partnerexport, exportpost, kundärende och uppgift i vartdera bolaget. */
+const confirmedPartnerExport = `
+  update public.billing_export_runs set status='sent';
+  update public.customer_cases c set status='open',case_type='technical_blocker',source='batch_2c_operations',
+    reason_category='partner_export',metadata=jsonb_build_object('partner_export_id',e.id)
+    from public.partner_exports e where e.company_id=c.company_id;
+  update public.partner_exports e set customer_case_id=c.id,customer_id=c.customer_id,site_id=c.site_id,
+    metering_point_id=c.metering_point_id,status='sent',sent_at=now(),last_partner_response_at=now(),
+    partner_response_log='[{"ok":true}]' from public.customer_cases c where c.company_id=e.company_id;
+  update public.billing_export_run_items i set customer_id=e.customer_id,site_id=e.site_id,metering_point_id=e.metering_point_id,
+    billing_underlay_id=e.billing_underlay_id,partner_export_id=e.id,blocker_case_id=t.id,billing_export_run_id=r.id,
+    export_run_id=r.id,status='ready',readiness_status='ready',export_status='sent',sent_at=e.sent_at,
+    partner_result_type='accepted',last_partner_response_at=e.last_partner_response_at,partner_response_log=e.partner_response_log
+    from public.partner_exports e join public.billing_export_runs r on r.company_id=e.company_id
+    join public.customer_operation_tasks t on t.company_id=e.company_id where i.company_id=e.company_id;
+  update public.customer_operation_tasks t set status='open',task_type='billing_export_blocker',customer_id=i.customer_id,
+    site_id=i.site_id,metering_point_id=i.metering_point_id,metadata=jsonb_build_object(
+      'source','billing_export_blocker','exportRunItemId',i.id,'exportRunId',i.billing_export_run_id)
+    from public.billing_export_run_items i where i.company_id=t.company_id and i.blocker_case_id=t.id`
+
 export const CASES: Record<string, Case | Case[]> = {
   // The withdrawal intent is keyed by the customer case ID.
   // Both companies have publishable portal receipts. Only the case ID changes.
@@ -406,6 +426,31 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_read_protected_identities_v1: { prepare: () => both('public.customer_protected_identities', 'revoked_at=null') },
   gridex_staff_protected_customer_denied_v1: { args: () => ({ p_subject: 'card' }), prepare: () => both('public.customer_protected_identities', 'revoked_at=null') },
   gridex_release_consumption_day_v1: { args: () => ({ p_version: 'v1' }), prepare: () => both('gridex_billing_source.consumption_reviews', "version='v1',released_at=null,reason='annual_limit'") },
+  gridex_resolve_billing_case_v1: { args: pick => ({ p_case_id: pick('customer_cases') }), prepare: () => confirmedPartnerExport },
+  gridex_resolve_billing_task_v1: { prepare: () => confirmedPartnerExport },
+  gridex_resolve_readiness_task_v1: {
+    args: pick => ({ p_task_type: 'price_area_missing', p_expected_status: 'open', p_version: '2026-12-01T00:00:00Z',
+      p_task_point_id: pick('metering_points'), p_candidate_id: pick('metering_points') }),
+    prepare: () => `update public.customer_sites set status='active',archived_at=null;
+      update public.customer_operation_tasks t set status='open',task_type='price_area_missing',updated_at='2026-12-01T00:00:00Z',
+        customer_id=m.customer_id,site_id=m.site_id,metering_point_id=m.id,metadata='{"readinessCode":"price_area_missing"}'
+        from public.metering_points m where m.company_id=t.company_id`,
+  },
+  gridex_finish_ediel_follow_up_v1: platform({
+    args: pick => ({ p_item: pick('ediel_manual_review_items'), p_type: 'ediel_negative_aperak', p_version: '2026-12-01T00:00:00Z' }),
+    prepare: () => `${message('APERAK', 'APERAK', 'inbound', "ack_outcome='negative'")};
+      update public.ediel_manual_review_items i set status='open',issue_type='ediel_negative_aperak',
+        updated_at='2026-12-01T00:00:00Z',ediel_message_id=m.id from public.ediel_messages m where m.company_id=i.company_id`,
+  }),
+  gridex_record_inbound_overdue_task_v1: {
+    args: pick => ({ p_request_id: pick('outbound_requests'), p_monitor: 'ack_overdue', p_checked_at: '2026-12-01T10:00:00Z', p_deadline_minutes: 60 }),
+    prepare: () => both('public.outbound_requests', "status='sent',sent_at='2026-12-01T08:00:00Z',acknowledged_at=null"),
+  },
+  gridex_metering_day_state_v1: {
+    args: () => ({ p_from: '2026-12-01T00:00:00Z', p_to: '2026-12-02T00:00:00Z' }),
+    prepare: () => `update public.normalized_metering_values set period_start='2026-12-01T00:00:00Z',
+      period_end='2026-12-01T01:00:00Z',source_type='test',quality_status='final',source_metering_value_id=null,source_message_id=null`,
+  },
   gridex_resolve_ediel_review_v1: { actor: 'platform', args: pick => ({ p_item: pick('ediel_manual_review_items'), p_version: '2026-12-01T00:00:00Z' }), prepare: () => "update public.ediel_manual_review_items i set status='open',updated_at='2026-12-01T00:00:00Z',ediel_message_id=m.id from public.ediel_messages m where m.company_id=i.company_id" },
   gridex_resolve_expired_prodat_task_v1: { args: () => ({ p_version: '2026-12-01T00:00:00Z' }), prepare: () => both('public.customer_operation_tasks', `status='open',updated_at='2026-12-01T00:00:00Z',task_type='ediel_prodat_edition_expired',metadata=jsonb_build_object('edielMessageId',(select m.id from public.ediel_messages m where m.company_id=customer_operation_tasks.company_id limit 1))`) + '; ' + message('PRODAT', 'Z03', 'outbound') },
   gridex_set_metering_archive_access_v1: { args: pick => ({ p_user_id: pick('gridex_ediel_ack_replay.metering_archive_decisions', 'user_id') }), prepare: () => both('public.company_memberships', "membership_role='owner'") + `; update gridex_ediel_ack_replay.metering_archive_decisions set user_id=case company_id when '${COMPANY.A}'::uuid then '${COLLEAGUE.A}'::uuid else '${COLLEAGUE.B}'::uuid end` },
