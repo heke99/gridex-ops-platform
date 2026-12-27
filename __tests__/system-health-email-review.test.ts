@@ -36,6 +36,21 @@ vi.mock('@/lib/tenant/operationPolicy', () => ({ getTenantOperationDecision: asy
 vi.mock('@/lib/gdpr/restriction', () => ({ isOutboundItemProcessingRestricted: io.restriction }))
 vi.mock('@/lib/email/manualOperationsMailbox', () => ({
   resolveManualMailboxEnvironment: () => 'test', isEdielReservedSender: async () => false,
+  resolveManualOperationsMailbox: async () => ({ fromEmail: 'sender@example.invalid', replyToEmail: null }),
+}))
+vi.mock('@/lib/customer-operations/manualGridOwnerSendGuards', async original => ({
+  ...await original<object>(),
+  readPowerOfAttorneyForSend: async () => ({ id: id(90), status: 'signed', signed_at: '2025-01-01T10:00:00Z', valid_from: '2025-01-01', valid_to: '2099-01-01', reference: 'test-poa' }),
+  findGridOwnerManualContact: async () => ({ email: 'grid@example.invalid', contactChannelId: id(91) }),
+}))
+vi.mock('@/lib/customer-operations/requestMissingFacilityInformationCore', () => ({
+  resolveManualRecipient: () => ({ selected_to_email: 'grid@example.invalid', resolution_mode: 'synthetic', environment: 'test' }),
+}))
+vi.mock('@/lib/customers/poaEvidenceCompletion', () => ({
+  ensurePoaVerificationReference: async () => ({ id: id(90), reference: 'test-poa', evidence_payload: { verification_reference: 'test' } }),
+}))
+vi.mock('@/lib/ediel/calendar/marketCalendar', () => ({
+  addBusinessDays: async (start: Date, count: number) => new Date(start.getTime() + count * 86_400_000),
 }))
 vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
 vi.mock('@/lib/admin/guards', () => ({
@@ -55,6 +70,7 @@ import SystemHealthPage from '@/app/admin/system-health/page'
 import { requeueUncertainEmailAction as requeue } from '@/app/admin/system-health/actions'
 import { processManualEmailOutbox } from '@/lib/email/manualEmailOutbox'
 import { processResendWebhookEvent } from '@/lib/email/resendWebhookEvents'
+import { runManualGridOwnerFollowUpWatchdog as schedule } from '@/lib/customer-operations/manualGridOwnerFollowUps'
 
 const id = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0')
 const company = id(1), other = id(2), actor = id(3), customer = id(4), log = id(5)
@@ -94,7 +110,7 @@ beforeEach(async () => {
     delete from gridex_case_confirmation.withdrawal_provider_acceptances where outbox_id='${ids.tenant}';
     delete from gridex_case_confirmation.withdrawal_provider_entries where outbox_id='${ids.tenant}';
     delete from tenant_email_outbox where id='${ids.tenant}';
-    delete from manual_email_outbox where id='${ids.manual}';
+    delete from manual_email_outbox where id='${ids.manual}' or request_id='${requestId}';
     delete from communication_log_events where provider_event_id like 'review-%';
     delete from grid_owner_information_requests where id='${requestId}';
     insert into tenant_email_outbox(id,company_id,customer_id,communication_log_id,email_type,to_email,subject,html_body,status)
@@ -482,6 +498,78 @@ it.each(['before', 'after'])('handles a current failure %s a new direct dispatch
     expect(await requestState()).toMatchObject({ status: 'needs_review', last_error_code: 'delivery_failed',
       metadata: { manual_email_provider_message_id: 'saved-receipt', last_follow_up_provider_message_id: 'reminder' } })
     expect((await io.db.query('select processed_at is not null processed from communication_log_events')).rows).toEqual([{ processed: true }])
+    expect(io.send).toHaveBeenCalledTimes(1)
+  } finally { vi.restoreAllMocks() }
+})
+
+function betweenRequestReadAndWrite(change: () => Promise<unknown>) {
+  const commit = io.db.transaction.bind(io.db)
+  io.beforeRequestWrite.mockImplementationOnce(() => {
+    vi.spyOn(io.db, 'transaction').mockImplementationOnce(async callback => {
+      await change()
+      return commit(callback)
+    })
+  })
+}
+
+it.each(['email.failed', 'email.suppressed', 'email.complained', 'email.bounced'])(
+  'keeps the active %s when a reminder is scheduled and sends no reminder at its due date', async type => {
+    vi.stubEnv('MANUAL_GRID_OWNER_SAFE_RECIPIENT', 'safe@example.invalid')
+    try {
+      await prepareManualDispatch()
+      await io.db.exec(`set session_replication_role=replica;
+        update grid_owner_information_requests set poa_id='${id(90)}',grid_owner_id='${id(92)}' where id='${requestId}';
+        update companies set org_number='559999-9984' where id='${company}';
+        set session_replication_role=origin;`)
+      io.send.mockResolvedValueOnce({ providerMessageId: 'saved-receipt' }).mockResolvedValueOnce({ providerMessageId: 'reminder' })
+      expect(await tick()).toMatchObject({ sent: 1 })
+      betweenRequestReadAndWrite(async () => {
+        expect(await schedule({ now: new Date(Date.now() + 10_000) })).toMatchObject({ scheduled: 1 })
+      })
+      expect(await notice(type)).toMatchObject({ tracked: true })
+      const duplicate = await notice(type)
+      const request = await requestState() as { next_follow_up_at: Date }
+      const due = new Date(request.next_follow_up_at.getTime() + 10_000)
+      const reminders = await schedule({ now: due })
+      vi.setSystemTime(new Date(due.getTime() + 5_000))
+      await tick()
+      expect(io.send).toHaveBeenCalledTimes(1)
+      expect(reminders).toMatchObject({ scanned: 0, reminders: 0 })
+      expect(request).toMatchObject({ status: 'needs_review', last_error_code: 'delivery_failed' })
+      expect(await snapshot('manual')).toMatchObject({ provider_message_id: 'saved-receipt', delivery_status: type.slice(6) })
+      expect(duplicate).toMatchObject({ duplicate: true })
+    } finally { vi.restoreAllMocks(); vi.unstubAllEnvs(); vi.useRealTimers() }
+  })
+
+it.each([true, false])('keeps an operator note while applying the current failure (timestamp changed %s)', async changed => {
+  await prepareManualDispatch()
+  io.send.mockResolvedValueOnce({ providerMessageId: 'saved-receipt' })
+  expect(await tick()).toMatchObject({ sent: 1 })
+  betweenRequestReadAndWrite(() => io.db.query(`update grid_owner_information_requests
+    set metadata=metadata || '{"operator_note":"kept"}'::jsonb, updated_at=case when $1 then clock_timestamp() else updated_at end
+    where id=$2 and company_id=$3`, [changed, requestId, company]))
+  try {
+    await notice('email.failed')
+    expect(await requestState()).toMatchObject({ status: 'needs_review', last_error_code: 'delivery_failed',
+      metadata: { operator_note: 'kept', manual_email_provider_message_id: 'saved-receipt' } })
+    expect(await notice('email.failed')).toMatchObject({ duplicate: true })
+  } finally { vi.restoreAllMocks() }
+})
+
+it('does not acknowledge a negative notice if the active request keeps changing', async () => {
+  await prepareManualDispatch()
+  io.send.mockResolvedValueOnce({ providerMessageId: 'saved-receipt' })
+  expect(await tick()).toMatchObject({ sent: 1 })
+  for (let n = 0; n < 3; n++) {
+    betweenRequestReadAndWrite(() => io.db.query(`update grid_owner_information_requests
+      set updated_at=updated_at+interval '1 second' where id=$1 and company_id=$2`, [requestId, company]))
+  }
+  try {
+    await expect(notice('email.failed')).rejects.toMatchObject({ stage: 'manual_outbox_status_failed' })
+    expect((await io.db.query('select processed_at from communication_log_events')).rows).toEqual([{ processed_at: null }])
+    expect(await notice('email.failed')).toMatchObject({ tracked: true, duplicate: false })
+    expect(await requestState()).toMatchObject({ status: 'needs_review', last_error_code: 'delivery_failed' })
+    expect(await notice('email.failed')).toMatchObject({ duplicate: true })
     expect(io.send).toHaveBeenCalledTimes(1)
   } finally { vi.restoreAllMocks() }
 })

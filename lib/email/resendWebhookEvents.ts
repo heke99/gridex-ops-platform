@@ -436,14 +436,15 @@ const DELIVERY_FAILURE_FLAGGABLE_REQUEST_STATUSES = [
 
 async function flagRequestDeliveryFailed(
   companyId: string, requestId: string, outboxId: string, providerMessageId: string, sentAt: unknown, message: string | null,
-) {
+  retries = 2,
+): Promise<'pending' | void> {
   const now = new Date().toISOString()
   const tenantMessage =
     'E-post till nätägaren kunde inte levereras. Kontrollera kontaktväg.'
 
   const { data, error } = await supabaseService
     .from('grid_owner_information_requests')
-    .select('id,company_id,customer_id,customer_site_id,metadata,status,updated_at')
+    .select('id,company_id,customer_id,customer_site_id,metadata,status,dispatch_status,last_error_code,updated_at')
     .eq('company_id', companyId)
     .eq('id', requestId)
     .maybeSingle()
@@ -477,11 +478,23 @@ async function flagRequestDeliveryFailed(
 
   // A retry after a failed site write finds the request already flagged by
   // this delivery failure; it must still repair the site follow-up.
-  const alreadyFlaggedByDeliveryFailure =
-    request.status === 'needs_review' && baseMetadata.delivery_failed === true
+  const alreadyFlaggedByDeliveryFailure = request.status === 'needs_review' &&
+    ((request.dispatch_status === 'failed' && request.last_error_code === 'delivery_failed') ||
+      (request.last_error_code == null && baseMetadata.delivery_failed === true))
   if (!alreadyFlaggedByDeliveryFailure) {
     if (!DELIVERY_FAILURE_FLAGGABLE_REQUEST_STATUSES.includes(String(request.status ?? ''))) return
-    if (!(await flagRequestRow(companyId, requestId, request, baseMetadata, message ?? tenantMessage, now))) return
+    const changed = await flagRequestRow(companyId, requestId, request, baseMetadata, message ?? tenantMessage, now)
+    if (changed === null) return
+    if (!changed) {
+      // Scheduling a reminder or recording a note can change updated_at
+      // without changing the dispatch. Recheck both the receipt and request.
+      // Persistent conflicts must leave the event available for redelivery.
+      if (!retries) throw new Error('manual_delivery_request_changed')
+      const current = await findManualOutboxByProviderMessageId(providerMessageId)
+      if (!current || current.id !== outboxId || current.company_id !== companyId ||
+          current.request_id !== requestId || current.status !== 'sent') return 'pending'
+      return flagRequestDeliveryFailed(companyId, requestId, outboxId, providerMessageId, sentAt, message, retries - 1)
+    }
   }
 
   const siteId = typeof request.customer_site_id === 'string' ? request.customer_site_id : null
@@ -504,7 +517,9 @@ async function flagRequestRow(
   baseMetadata: Record<string, unknown>,
   errorMessage: string,
   now: string,
-): Promise<boolean> {
+): Promise<boolean | null> {
+  // The status and error code identify this transition. Do not copy the
+  // metadata snapshot back over a concurrently saved operator note.
   let dispatch = supabaseService
     .from('grid_owner_information_requests')
     .update({
@@ -512,23 +527,22 @@ async function flagRequestRow(
       dispatch_status: 'failed',
       last_error_code: 'delivery_failed',
       last_error_message: errorMessage,
-      metadata: { ...baseMetadata, delivery_failed: true },
       updated_at: now,
     })
     .eq('company_id', companyId)
     .eq('id', requestId)
     .eq('status', request.status)
   if (request.updated_at) dispatch = dispatch.eq('updated_at', request.updated_at)
-  for (const key of ['manual_email_outbox_id', 'manual_email_provider_message_id', 'last_follow_up_outbox_id', 'last_follow_up_provider_message_id']) {
+  for (const key of ['manual_email_outbox_id', 'manual_email_provider_message_id', 'manual_email_sent_at',
+    'last_follow_up_outbox_id', 'last_follow_up_provider_message_id', 'last_follow_up_sent_at']) {
     const column = `metadata->>${key}`
     dispatch = baseMetadata[key] == null ? dispatch.is(column, null) : dispatch.eq(column, baseMetadata[key])
   }
   const update = await dispatch.select('id')
   if (update.error) {
-    if (isMissingSchema(update.error)) return false
+    if (isMissingSchema(update.error)) return null
     throw update.error
   }
-  // Raced with a completion: the guard matched nothing, leave the site alone.
   return Array.isArray(update.data) && update.data.length > 0
 }
 
