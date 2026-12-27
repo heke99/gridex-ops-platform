@@ -65,7 +65,7 @@ const daysInMonth = (day: string) => new Date(Date.UTC(Number(day.slice(0, 4)), 
 const refused = (hold: CompensationHold): CompensationResult =>
   ({ lines: [], fees: [], groups: [], amountSekExVat: null, amountSekIncVat: null, feesSekIncVat: null, invoiceable: false, holds: [hold] })
 
-export function calculateCompensation(input: CompensationInput): CompensationResult {
+export function calculateCompensation(input: CompensationInput, lockedModel?: ProductionPriceModel): CompensationResult {
   if (input.firstDay > input.lastDay || input.firstDay.slice(0, 7) !== input.lastDay.slice(0, 7)) throw new Error('compensation_period_invalid')
   const period = days(input.firstDay, input.lastDay)
   const withoutModel = period.find(day => !modelOn(day, input.models))
@@ -126,8 +126,20 @@ export function calculateCompensation(input: CompensationInput): CompensationRes
   const holds: CompensationHold[] = []
   const totals = { 25: BigInt(0), 0: BigInt(0) }
   let total = BigInt(0)
-  const lines = parts.map((part): CompensationLine => {
-    const amount = invoiceMinorUnits(divideInvoiceDecimals(part.ore, invoiceDecimal(100))), kind = part.status?.status ?? null
+  // A new default version still needs a line for reconciliation. For a single
+  // signed price and VAT decision, round the running total just as before the split.
+  let runningOre = zero, allocated = BigInt(0)
+  const lines = parts.map((part, index): CompensationLine => {
+    const previous = parts[index - 1]
+    if (!lockedModel || part.model.model !== lockedModel || previous?.model.model !== lockedModel ||
+        previous.status !== part.status) {
+      runningOre = zero
+      allocated = BigInt(0)
+    }
+    runningOre = addInvoiceDecimals(runningOre, part.ore)
+    const rounded = invoiceMinorUnits(divideInvoiceDecimals(runningOre, invoiceDecimal(100)))
+    const amount = rounded - allocated, kind = part.status?.status ?? null
+    allocated = rounded
     total += amount
     let vatPercent: 25 | 0 | null = null, vat: bigint | null = null
     if (kind === 'taxable' || kind === 'exempt') {
@@ -152,7 +164,8 @@ export function calculateCompensation(input: CompensationInput): CompensationRes
   const spans: Array<{ row: CompensationInput['models'][number]; first: string; last: string; count: number }> = []
   for (const day of period) {
     const row = modelOn(day, input.models)!, last = spans.at(-1)
-    if (last?.row === row) { last.last = day; last.count++ } else spans.push({ row, first: day, last: day, count: 1 })
+    // Keep daily version IDs for reconciliation, but one signed price has one fee period.
+    if (last && (last.row === row || (lockedModel && last.row.model === lockedModel && row.model === lockedModel))) { last.last = day; last.count++ } else spans.push({ row, first: day, last: day, count: 1 })
   }
   const charged = spans.filter(span => Number(span.row.model.monthlyFeeSekExVat) > 0)
   // A full monthly fee together with another model in the same month is not decided by the company's setting.

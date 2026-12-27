@@ -620,24 +620,28 @@ for(const [field,from,to] of [
   await expect(insert('ediel_messages',{...row,raw_payload:row.raw_payload.replace(from,to)})).rejects.toThrow(denied)
 }))
 
+async function delegatedDgi(variant:'V'|'VH') {
+  const row = await seed(variant,'production')
+  await reviewedTransportMandate('production')
+  await db.exec(`
+    SET LOCAL TIME ZONE 'Europe/Stockholm';
+    UPDATE tenant_message_capabilities SET environment='production';
+    INSERT INTO tenant_actor_identifiers VALUES ('${id(2)}','production','${id(10)}','EdielId','12345',now(),null,true);
+    INSERT INTO tenant_actor_roles VALUES
+      ('${id(2)}','production','${id(10)}','electricity_supplier',now(),null),
+      ('${id(2)}','production','${id(10)}','energy_service_company',now(),null);
+    INSERT INTO platform_actor_identifiers(id,actor_id,identifier_type,identifier_value,is_verified,valid_from,valid_to)
+      VALUES ('${id(32)}','${id(31)}','EdielId','11111',true,current_date-1,current_date),
+             ('${id(34)}','${id(31)}','EdielId','22222',true,current_date,null);
+    UPDATE ediel_route_profiles SET sender_ediel_id='22222';
+  `)
+  return {...row,rule_pack_checksum:'pack',sender_ediel_id:'22222',raw_payload:row.raw_payload.replace('12345:ZZ','22222:ZZ')}
+}
+
 it.each(['V','VH'] as const)('binds production-format E73 to the same AV07 mandate at readiness and queue %s', async variant => {
   await db.exec('BEGIN')
   try {
-    const row = await seed(variant,'production')
-    await reviewedTransportMandate('production')
-    await db.exec(`
-      SET LOCAL TIME ZONE 'Europe/Stockholm';
-      UPDATE tenant_message_capabilities SET environment='production';
-      INSERT INTO tenant_actor_identifiers VALUES ('${id(2)}','production','${id(10)}','EdielId','12345',now(),null,true);
-      INSERT INTO tenant_actor_roles VALUES
-        ('${id(2)}','production','${id(10)}','electricity_supplier',now(),null),
-        ('${id(2)}','production','${id(10)}','energy_service_company',now(),null);
-      INSERT INTO platform_actor_identifiers(id,actor_id,identifier_type,identifier_value,is_verified,valid_from,valid_to)
-        VALUES ('${id(32)}','${id(31)}','EdielId','11111',true,current_date-1,current_date),
-               ('${id(34)}','${id(31)}','EdielId','22222',true,current_date,null);
-      UPDATE ediel_route_profiles SET sender_ediel_id='22222';
-    `)
-    const delegated = {...row,rule_pack_checksum:'pack',sender_ediel_id:'22222',raw_payload:row.raw_payload.replace('12345:ZZ','22222:ZZ')}
+    const delegated = await delegatedDgi(variant)
     const scope = await db.query('SELECT gridex_ediel_readiness.source_scope(jsonb_populate_record(null::ediel_messages,$1::jsonb)) AS proof',
       [JSON.stringify(delegated)])
     expect(scope.rows).toMatchObject([{proof:{actorId:id(10),actorRole:'energy_service_company',assignmentId:id(16),transportEdielId:'22222'}}])
@@ -653,6 +657,231 @@ it.each(['V','VH'] as const)('binds production-format E73 to the same AV07 manda
     await db.exec('ROLLBACK TO SAVEPOINT expired; SET LOCAL ROLE service_role')
     await expect(db.exec("UPDATE ediel_messages SET status='queued' WHERE message_code='E73'")).rejects.toThrow(denied)
   } finally { await db.exec('ROLLBACK') }
+})
+
+describe('DGI över TLS till nätägare', () => {
+  const migration = '20270120679096_utilts_e73_tls'
+  async function install() {
+    await db.exec('RESET ROLE; CREATE SCHEMA gridex_registry_import')
+    await db.exec(part('20270102212000_ediel_release_quarantined_utilts_routes',
+      'CREATE OR REPLACE FUNCTION gridex_registry_import.utilts_request_application_v1(', '$$;'))
+    await db.exec(part('20270120679094_grid_owner_transport',
+      'CREATE FUNCTION gridex_ediel_readiness.grid_owner_utilts_tls_v1(', '$$;'))
+    await db.exec(`
+      REVOKE ALL ON FUNCTION gridex_registry_import.utilts_request_application_v1(text) FROM PUBLIC,anon,authenticated,service_role;
+      REVOKE ALL ON FUNCTION gridex_ediel_readiness.grid_owner_utilts_tls_v1(ediel_route_profiles,communication_routes)
+        FROM PUBLIC,anon,authenticated,service_role;
+    `)
+    await db.exec(sql(migration))
+  }
+  async function production(variant:'V'|'VH') {
+    const row = await delegatedDgi(variant)
+    await install()
+    await db.exec(`
+      UPDATE communication_routes SET route_scope='meter_values',route_type='ediel_partner',target_system='production_ediel',
+        market_party_role='grid_owner',counterparty_ediel_id='54321',target_email='grid@example.invalid';
+      UPDATE ediel_route_profiles SET environment_type='production',sender_ediel_id='12345',default_test_flag=0,is_test_route=false,
+        direction='outbound',message_standard='edifact',payload_format='edifact',message_family='UTILTS',transport_type='smtp',
+        message_code='E73',business_code='E73',application_reference='${row.application_reference}',smtp_to=receiver_email,
+        security_policy_status='approved',tls_required=true,transport_security_mode='unencrypted',encryption_mode='none',
+        signing_mode='none',certificate_required=false,receiver_certificate_id=NULL,certificate_id=NULL,allow_unencrypted_production=false;
+      SET LOCAL ROLE service_role;
+    `)
+    return { ...row, test_flag: 0 }
+  }
+
+  it.each(['V','VH'] as const)('kräver TLS, rätt motpart och aktuell E73-behörighet vid varje försök med %s', async variant => {
+    await db.exec('BEGIN')
+    try {
+      const row = await production(variant)
+      if (variant === 'VH') await db.exec('UPDATE ediel_route_profiles SET application_reference=NULL')
+      await insert('ediel_messages',row)
+      const queue = () => db.query("UPDATE ediel_messages SET status='queued' WHERE message_code='E73' RETURNING id")
+      expect((await queue()).rows).toEqual([{id:id(7)}])
+      await assertQueuedGate('DGI')
+      for (const change of [
+        'UPDATE ediel_route_profiles SET tls_required=false',
+        'UPDATE ediel_route_profiles SET tls_required=NULL',
+        "UPDATE ediel_route_profiles SET encryption_mode='smime'",
+        "UPDATE ediel_route_profiles SET application_reference='23-DDQ-E66-S'",
+        "UPDATE ediel_route_profiles SET sender_ediel_id='22222'",
+        "UPDATE tenant_actor_identifiers SET identifier_value='22222'",
+        "INSERT INTO tenant_actor_identifiers SELECT * FROM tenant_actor_identifiers",
+        "UPDATE tenant_actor_roles SET valid_to=now() WHERE role_code='energy_service_company'",
+        "UPDATE tenant_counterparty_relations SET is_enabled=false",
+        "UPDATE tenant_counterparty_relations SET svk_approved_on=NULL",
+        "UPDATE tenant_counterparty_relations SET edi_agreement_reference=NULL",
+        "INSERT INTO tenant_counterparty_relations SELECT * FROM tenant_counterparty_relations",
+        "UPDATE platform_actor_identifiers SET is_verified=false WHERE identifier_value='22222'",
+        `INSERT INTO platform_actor_identifiers(id,actor_id,identifier_type,identifier_value,is_verified,valid_from)
+          VALUES ('${id(51)}','${id(31)}','ediel_id','22222',true,current_date)`,
+        `INSERT INTO platform_actor_identifiers(id,actor_id,identifier_type,identifier_value,is_verified,valid_from)
+          VALUES ('${id(52)}','${id(31)}','ediel_id','33333',true,current_date)`,
+        "UPDATE ediel_route_profiles SET receiver_email='other@example.invalid'",
+        `UPDATE ediel_route_profiles SET receiver_certificate_id='${id(28)}'`,
+        `UPDATE ediel_route_profiles SET company_id='${id(44)}'`,
+        'UPDATE ediel_route_profiles SET valid_to=now()',
+        "UPDATE communication_routes SET target_email='other@example.invalid'",
+        `UPDATE communication_routes SET grid_owner_id='${id(44)}'`,
+        "UPDATE communication_routes SET market_party_role='supplier'",
+        "UPDATE tenant_counterparty_relations SET mandate_roles=ARRAY['electricity_supplier']",
+        "UPDATE tenant_bilateral_agreements SET terms=jsonb_set(terms,'{queryRight}','false')",
+        "UPDATE tenant_bilateral_agreements SET terms=jsonb_set(terms,'{receiveRight}','false')",
+        "UPDATE tenant_bilateral_agreements SET terms=terms-'seriesId'",
+        'UPDATE tenant_bilateral_agreements SET valid_to=now()',
+        'UPDATE ediel_data_access_grants SET revoked_at=now()',
+        'UPDATE decisions SET allowed=false',
+        'UPDATE decisions SET authorized=false',
+        "UPDATE ediel_messages SET immutable_payload_hash=repeat('b',64) WHERE message_code='Z13'",
+        "UPDATE decisions SET proof=proof-'sourcePayloadHash'",
+      ]) {
+        await db.exec('RESET ROLE; SAVEPOINT mutation')
+        await db.exec(change)
+        await db.exec('SET LOCAL ROLE service_role')
+        await expect(queue(), change).rejects.toThrow(denied)
+        await db.exec('ROLLBACK TO SAVEPOINT mutation; RELEASE SAVEPOINT mutation; SET LOCAL ROLE service_role')
+      }
+      expect((await queue()).rows).toEqual([{id:id(7)}])
+      await db.exec('UPDATE tenant_message_capabilities SET bilateral=false')
+      await expect(queue()).rejects.toThrow(/utilts_e73_(agreement_required|bilateral_capability_invalid)/)
+    } finally { await db.exec('ROLLBACK') }
+  })
+
+  it('nekar DGI-E66-S även med generisk produktionsprofil', async () => {
+    await db.exec('BEGIN')
+    try {
+      const row = await production('V')
+      await db.exec('UPDATE ediel_route_profiles SET application_reference=NULL')
+      await expect(insert('ediel_messages',{ ...row, application_reference:'23-DGI-E66-S',
+        raw_payload:row.raw_payload.replace('23-DGI-E66-T','23-DGI-E66-S') }))
+        .rejects.toThrow('utilts_e73_application_reference_mismatch')
+    } finally { await db.exec('ROLLBACK') }
+  })
+  it('binder egen sändning till bolagets eget id och stoppar vid nytt ombud', async () => {
+    await db.exec('BEGIN')
+    try {
+      const row = await production('V')
+      await db.exec('UPDATE tenant_counterparty_relations SET is_enabled=false')
+      await insert('ediel_messages',{ ...row, sender_ediel_id:'12345', raw_payload:row.raw_payload.replace('22222:ZZ','12345:ZZ') })
+      await db.exec("UPDATE ediel_messages SET status='queued' WHERE message_code='E73'")
+      await db.exec('UPDATE tenant_counterparty_relations SET is_enabled=true')
+      await expect(db.exec("UPDATE ediel_messages SET status='queued' WHERE message_code='E73'")).rejects.toThrow(denied)
+    } finally { await db.exec('ROLLBACK') }
+  })
+
+  it('låter inte TLS ersätta ett saknat provcertifikat', () => trial(async row => {
+    await install()
+    await db.exec('SET LOCAL ROLE service_role')
+    await insert('ediel_messages',row)
+    await db.exec("UPDATE ediel_messages SET status='queued' WHERE message_code='E73'")
+    await db.exec('UPDATE ediel_route_profiles SET receiver_certificate_id=NULL,tls_required=true')
+    await expect(db.exec("UPDATE ediel_messages SET status='queued' WHERE message_code='E73'")).rejects.toThrow(denied)
+  }))
+
+  // Använd den verkliga kvittensfunktionen med en lokal, syntetisk attempts-rad.
+  // Den tomma Z08-journalen finns bara för funktionens kontroll av dubbla kvittenser.
+  async function record(row:Awaited<ReturnType<typeof delegatedDgi>>, mode:string) {
+    await db.exec(`
+      RESET ROLE;
+      CREATE TABLE gridex_ediel_transport.attempts(id uuid,company_id uuid,environment text,message_id uuid,classification text,
+        binding jsonb,provider_result jsonb,observed_at timestamptz,entered_at timestamptz);
+      CREATE TABLE gridex_ediel_transport.same_file_requeues_v1(company_id uuid,message_id uuid,created_at timestamptz,
+        may_have_left boolean,stopped_at timestamptz);
+      CREATE SCHEMA gridex_outbound_dispatch;
+      CREATE TABLE gridex_outbound_dispatch.attempts(id uuid,company_id uuid,environment text,message_id uuid,binding jsonb);
+      CREATE TABLE gridex_outbound_dispatch.originals(company_id uuid,environment text,message_id uuid,payload_hash text,raw_payload text);
+      CREATE TABLE gridex_outbound_dispatch.events(attempt_id uuid,company_id uuid,environment text,message_id uuid,kind text,
+        facts jsonb,observed_at timestamptz);
+    `)
+    for (const name of ['confirmed_missing_at_v1','current_receipts_v1','accepted_source_projection_current_v1','accepted_source_basis_v1']) {
+      const start = schema.indexOf('CREATE FUNCTION gridex_ediel_transport.' + name + '(')
+      const end = schema.indexOf('$$;',start)
+      if (start < 0 || end < 0) throw new Error('Missing receipt function ' + name)
+      await db.exec(schema.slice(start,end+3).replace('CREATE FUNCTION','CREATE OR REPLACE FUNCTION'))
+    }
+    await db.exec('SET LOCAL ROLE service_role')
+    await insert('ediel_messages',{ ...row, test_flag: 0, immutable_rendered_at: new Date().toISOString(),
+      immutable_payload_hash: createHash('sha256').update(row.raw_payload).digest('hex') })
+    await db.exec('RESET ROLE')
+    await db.query(`INSERT INTO gridex_ediel_transport.attempts
+      SELECT '${id(95)}',company_id,environment,id,'accepted',
+        jsonb_build_object('originalHash',immutable_payload_hash,'to',receiver_email,'mimeMode',$1::text),
+        jsonb_build_object('accepted',jsonb_build_array(receiver_email),'rejected','[]'::jsonb),now(),now()
+      FROM ediel_messages WHERE message_code='E73'`,[mode])
+    await db.exec(`SET LOCAL ROLE service_role;
+      UPDATE ediel_messages SET status='sent',message_sent_at=now() WHERE message_code='E73';`)
+  }
+  it('tillåter inte att ett TLS-kvitto blir S/MIME efter byte av profil', async () => {
+    await db.exec('BEGIN')
+    try {
+      await record(await production('V'),'ediel-singlepart-base64')
+      await db.exec(`
+        UPDATE ediel_messages SET was_smime_encrypted=false WHERE message_code='E73';
+        UPDATE ediel_route_profiles SET receiver_certificate_id='${id(28)}',encryption_mode='smime';
+      `)
+      await expect(markEncrypted(28)).rejects.toThrow(denied)
+    } finally { await db.exec('ROLLBACK') }
+  })
+  it('bevarar komplettering av ett äldre accepterat S/MIME-försök i rätt bolag', async () => {
+    await db.exec('BEGIN')
+    try {
+      await record(await delegatedDgi('V'),'ediel-smime-enveloped')
+      await install()
+      await db.exec('SET LOCAL ROLE service_role')
+      await markEncrypted(28)
+      expect((await db.query("SELECT expected_receiver_certificate_id FROM ediel_messages WHERE message_code='E73'")).rows)
+        .toEqual([{expected_receiver_certificate_id:id(28)}])
+      await expect(markEncrypted(29)).rejects.toThrow(denied)
+    } finally { await db.exec('ROLLBACK') }
+  })
+  // Ett direkt profilbyte utanför karantänsläppet ska inte kunna skriva om
+  // ett redan observerat försök eller tillskriva det dagens certifikat.
+  it.each([true,false])('bevarar tidigare S/MIME-kvitto efter profilbyte till TLS (sparat certifikat %s)', async saved => {
+    await db.exec('BEGIN')
+    try {
+      const row = await delegatedDgi('V')
+      await db.exec(`UPDATE ediel_route_profiles SET route_version=1,certificate_required=true,
+        transport_security_mode='required_encrypted',encryption_mode='smime'`)
+      await record(row,'ediel-smime-enveloped')
+      if (saved) await markEncrypted(28)
+      await install()
+      await db.exec(`CREATE TABLE ediel_route_history(route_profile_id uuid,company_id uuid,route_version integer,
+        snapshot jsonb,change_reason text,created_by uuid, UNIQUE(route_profile_id,route_version))`)
+      await db.exec(part('20260930165148_ediel_monotonic_route_security_dependencies',
+        'CREATE FUNCTION public.gridex_version_ediel_route_profile_v2()', 'EXECUTE FUNCTION public.gridex_version_ediel_route_profile_v2();'))
+      await db.exec(`
+        UPDATE ediel_route_profiles SET receiver_certificate_id=NULL,certificate_id=NULL,certificate_required=false,
+          transport_security_mode='unencrypted',encryption_mode='none',tls_required=true;
+        SET LOCAL ROLE service_role;
+        UPDATE ediel_messages SET status='acknowledged' WHERE message_code='E73';
+        SAVEPOINT held;
+      `)
+      await expect(markEncrypted(saved ? 29 : 28)).rejects.toThrow(denied)
+      await db.exec('ROLLBACK TO SAVEPOINT held; RESET ROLE')
+      const result = await db.query(`SELECT m.status, m.was_smime_encrypted, m.expected_receiver_certificate_id,
+        p.receiver_certificate_id AS current_id, h.snapshot->>'receiver_certificate_id' AS historical_id,
+        a.binding->>'mimeMode' AS original_mode, m.message_sent_at=a.observed_at AS same_time,
+        gridex_ediel_transport.accepted_source_basis_v1(m)->>'attemptId' AS receipt
+        FROM ediel_messages m JOIN ediel_route_profiles p ON p.company_id=m.company_id AND p.id=m.route_profile_id
+        JOIN ediel_route_history h ON h.company_id=m.company_id AND h.route_profile_id=p.id AND h.route_version=1
+        JOIN gridex_ediel_transport.attempts a ON a.message_id=m.id AND a.company_id=m.company_id AND a.environment=m.environment
+        WHERE m.message_code='E73'`)
+      expect(result.rows).toEqual([{ status:'acknowledged', was_smime_encrypted:saved ? true : null,
+        expected_receiver_certificate_id:saved ? id(28) : null, current_id:null, historical_id:id(28),
+        original_mode:'ediel-smime-enveloped', same_time:true, receipt:id(95) }])
+    } finally { await db.exec('ROLLBACK') }
+  })
+  it('kräver rätt förbild och öppnar ingen ny rätt att anropa funktionerna', async () => {
+    await db.exec('BEGIN')
+    try {
+      await install()
+      const {rows} = await db.query(`SELECT role FROM unnest(ARRAY['anon','authenticated','service_role']) role
+        WHERE has_function_privilege(role,'gridex_utilts_binding.dgi_e73_authorized_v1(public.ediel_messages,uuid)','EXECUTE')
+           OR has_function_privilege(role,'gridex_utilts_binding.dgi_e73_guard_v1()','EXECUTE')`)
+      expect(rows).toEqual([])
+      await expect(db.exec(sql(migration))).rejects.toThrow('ediel_e73_tls_prerequisite_changed')
+    } finally { await db.exec('ROLLBACK') }
+  })
 })
 
 it.each([
