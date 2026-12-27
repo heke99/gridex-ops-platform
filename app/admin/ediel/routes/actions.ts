@@ -9,7 +9,7 @@ import { getEdielRouteProfileByCommunicationRouteId } from '@/lib/ediel/db'
 import { saveCommunicationRoute } from '@/lib/cis/db'
 import { resolveCanonicalActorContext } from '@/lib/ediel/core/actorRegistry'
 import { buildDefaultApplicationReference } from '@/lib/ediel/config'
-import { gridOwnerE73Reference } from '@/lib/ediel/gridOwnerTransport'
+import { gridOwnerE73Reference, gridOwnerReceiptTlsAllowed } from '@/lib/ediel/gridOwnerTransport'
 import { invalidateEdielAgtReadiness } from '@/lib/ediel/testing/retestInvalidation'
 import type {
   EdielEncryptionMode,
@@ -129,6 +129,21 @@ async function assertCommunicationRouteBelongsToCompany(
   return data
 }
 
+// Registrerade kvittenser öppnas och ändras genom den ordinarie prövningen.
+// Referensen hämtas från det meddelande som kvitteras.
+function protectRegisteredReceipt(
+  route: Awaited<ReturnType<typeof assertCommunicationRouteBelongsToCompany>>,
+  profile: Awaited<ReturnType<typeof getEdielRouteProfileByCommunicationRouteId>>,
+  requested = false
+) {
+  const production = route?.environment_type === 'production' || route?.target_system === 'production_ediel' || profile?.environment === 'production'
+  const receipt = route?.route_scope === 'ediel_ack' || profile?.message_family === 'EDIEL_ACK'
+    || profile?.metadata?.materialized_from === 'ediel_reply_routes'
+  if (!requested && !(production && receipt)) return
+  if (profile && !gridOwnerReceiptTlsAllowed(profile)) throw new Error('Vägen kräver TLS utan S/MIME. Kontrollera kvittensprofilen.')
+  throw new Error('Använd den ordinarie prövningen av registrerade kvittensvägar.')
+}
+
 async function getActorDefaults(environment: 'test' | 'production', companyId: string | null | undefined, messageFamily: string | null) {
   try {
     return await resolveCanonicalActorContext(environment, companyId, null, messageFamily?.toUpperCase() === 'UTILTS' ? 'UTILTS' : 'PRODAT')
@@ -234,7 +249,7 @@ async function upsertEdielRouteProfileLocal(input: {
   const existingBusiness = existing?.environment === 'production' && existing.message_family === 'UTILTS'
     && coalesceString(existing.business_code, existing.message_code)?.toUpperCase() !== 'ERR'
   const production = input.environment === 'production' || input.environmentType === 'production' || existing?.environment === 'production'
-  const route = production ? await assertCommunicationRouteBelongsToCompany(supabase, input.communicationRouteId, input.companyId) : null
+  const route = await assertCommunicationRouteBelongsToCompany(supabase, input.communicationRouteId, input.companyId)
   const ownerChannel = !!route && (route.grid_owner_id != null || route.market_party_role === 'grid_owner' || route.route_group === 'grid_owner')
   const gridOwner = ownerChannel && (business || existingBusiness)
   const receiptFamily = family === 'EDIEL_ACK' || family === 'CONTRL' || family === 'APERAK' || family === 'UTILTS_ERR'
@@ -244,7 +259,6 @@ async function upsertEdielRouteProfileLocal(input: {
   const encryptedUtilts = business && !gridOwner
   const current = existing as (typeof existing & { route_version: number; receiver_email?: string; production_mode: string; is_test_route?: boolean; transport_profile_id?: string }) | null
   if (current?.metadata?.quarantineReason && current.environment === 'production' && current.message_family === 'UTILTS') throw new Error('Öppna spärrade vägar genom den ordinarie kontrollen.')
-  if (receipt && family && !receiptFamily) throw new Error('En kvittensväg kan bara användas för kvittenser.')
   const knownSecurityState = current?.security_policy_status === 'not_checked' || current?.security_policy_status === 'approved'
     || (!gridOwner && receipt && current?.security_policy_status === 'test_unencrypted_allowed')
   if ((gridOwner || receipt) && (input.allowUnencryptedProduction || input.certificateRequired || input.receiverCertificateId || input.certificateId
@@ -254,6 +268,8 @@ async function upsertEdielRouteProfileLocal(input: {
       || current.transport_profile_id || current.allow_unencrypted_production || !knownSecurityState)))) {
     throw new Error('Vägen kräver TLS utan S/MIME. Kontrollera befintligt avtal och säkerhetsinställningar.')
   }
+  protectRegisteredReceipt(route, existing, production && family === 'EDIEL_ACK')
+  if (receipt && family && !receiptFamily) throw new Error('En kvittensväg kan bara användas för kvittenser.')
   const legalSender = coalesceString(actorDefaults?.legalActorEdielId)
   // Detta förbereder en profil. Godkännandet prövar nätägaren och adressen mot EL-registret.
   if (gridOwner && route) {
@@ -551,7 +567,8 @@ export async function saveEdielCommunicationRouteAction(formData: FormData) {
   }
 
   if (id) {
-    await assertCommunicationRouteBelongsToCompany(supabase, id, companyId)
+    const channel = await assertCommunicationRouteBelongsToCompany(supabase, id, companyId)
+    protectRegisteredReceipt(channel, await getEdielRouteProfileByCommunicationRouteId(id, { companyId }))
   }
 
   const saved = await saveCommunicationRoute({
@@ -690,7 +707,8 @@ export async function quickFixEdielTargetEmailAction(formData: FormData) {
   }
 
   const { supabase, userId, companyId } = await getActorContext()
-  await assertCommunicationRouteBelongsToCompany(supabase, routeId, companyId)
+  const channel = await assertCommunicationRouteBelongsToCompany(supabase, routeId, companyId)
+  protectRegisteredReceipt(channel, await getEdielRouteProfileByCommunicationRouteId(routeId, { companyId }))
 
   const { error } = await supabase
     .from('communication_routes')
@@ -698,6 +716,7 @@ export async function quickFixEdielTargetEmailAction(formData: FormData) {
       target_email: targetEmail,
       updated_by: userId,
     })
+    .eq('company_id', companyId)
     .eq('id', routeId)
 
   if (error) throw error
@@ -720,9 +739,9 @@ export async function quickFixEdielRouteActivationAction(formData: FormData) {
   const { supabase, userId, companyId } = await getActorContext()
   const channel = await assertCommunicationRouteBelongsToCompany(supabase, routeId, companyId)
   const existingProfile = await getEdielRouteProfileByCommunicationRouteId(routeId, { companyId })
+  protectRegisteredReceipt(channel, existingProfile)
   if (existingProfile?.metadata?.quarantineReason || (activateRoute && !channel.is_active && channel.environment_type === 'production'
-    && (channel.route_scope === 'ediel_ack' || (channel.route_scope === 'meter_values'
-      && (channel.grid_owner_id || channel.market_party_role === 'grid_owner' || channel.route_group === 'grid_owner'))))) {
+    && channel.route_scope === 'meter_values' && (channel.grid_owner_id || channel.market_party_role === 'grid_owner' || channel.route_group === 'grid_owner'))) {
     throw new Error('Öppna spärrade vägar genom den ordinarie kontrollen.')
   }
 

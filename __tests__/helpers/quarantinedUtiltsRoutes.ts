@@ -74,6 +74,15 @@ export const OWNER = uid(741)
 /** Påhittad nätägare för den aktuella EL-källan, utan certifikat eller ombudsbyte. */
 export async function registerVerifiedNetwork(db: PGlite, company: string) {
   await seed(db, `
+    update companies set production_ediel_id='${EDIEL_ID[company]}' where id='${company}';
+    update tenant_actor_roles r set actor_id=i.actor_id from tenant_actor_identifiers i
+     where i.company_id='${company}' and i.environment='production' and i.identifier_type='EdielId'
+       and r.company_id=i.company_id and r.environment=i.environment and r.role_code='electricity_supplier';
+    insert into ediel_actor_settings(id,company_id,environment,is_active,actor_role,role,ediel_id,actor_ediel_id,actor_name)
+     select '${uid(740)}','${company}','production',true,'electricity_supplier','electricity_supplier','${EDIEL_ID[company]}','${EDIEL_ID[company]}','Bolag'
+     where not exists(select from ediel_actor_settings where company_id='${company}' and environment='production');
+    insert into canonical_ediel_profile_identities(company_id,environment,actor_role,profile_id)
+     select company_id,environment,actor_role,id from ediel_actor_settings where company_id='${company}' and environment='production';
     update platform_market_actors set country_code='SE',match_status='verified',not_seen_in_latest_import=false where id='${NETWORK_ACTOR}';
     insert into platform_actor_roles(actor_id,actor_role,role_source,is_active) values ('${NETWORK_ACTOR}','grid_owner','xml_import',true);
     update platform_actor_routes set metadata='{"market":"EL","subaddress_status":"not_required_confirmed"}' where id='${REGISTRY_ROUTE}';

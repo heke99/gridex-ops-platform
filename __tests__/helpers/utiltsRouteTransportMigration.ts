@@ -33,6 +33,7 @@ export async function prepareNetworkTransport(db: PGlite) {
       'gridex_registry_import.verified_grid_owner_group_v1',
       'gridex_ediel_readiness.verified_grid_owner_binding_v1',
       'gridex_ediel_readiness.verified_grid_owner_family_v1',
+      'gridex_ediel_readiness.verified_grid_owner_sender_v1',
     ]],
     ['20270120679094_grid_owner_transport', ['gridex_ediel_readiness.grid_owner_utilts_tls_v1']],
   ]

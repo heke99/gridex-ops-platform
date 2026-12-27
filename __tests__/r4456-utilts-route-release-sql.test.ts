@@ -20,6 +20,12 @@ const addMapping = (company: string, id: number, code: string | null = null) => 
       route_profile_id,environment,message_family,message_code,active) values($1,$2,$3,$4,$5,$6,'production','UTILTS',$7,true)`,
   [uid(id),company,NETWORK_ACTOR,REGISTRY_ROUTE,ROUTE[company],PROFILE[company],code])
 const live = (company: string) => seed(db, `insert into ediel_production_state(company_id,state) values ('${company}','live') on conflict (company_id) do update set state='live'`)
+const requireE73 = async () => {
+  await seed(db, `update platform_actor_routes set metadata=metadata||'{"message_code":"E73"}' where id='${REGISTRY_ROUTE}'`)
+  await registerSource(db, true)
+}
+const readiness = () => one(`select to_jsonb(v) v from public.gridex_company_route_readiness_v v
+  where company_id=$1 and platform_actor_route_id=$2 and grid_owner_id=$3 and sender_settings_id=$4`, [CLIENT_A, REGISTRY_ROUTE, OWNER, uid(740)])
 
 describe('the migration', () => {
   it('leaves every closed route as it was', async () => {
@@ -234,6 +240,93 @@ describe('a route created from the registry', () => {
   })
 })
 
+describe('stored sender and register code through the real readiness view', () => {
+  const create = async (code: string | null = null) => (await db.query<Record<string, unknown>>(
+    'select * from public.gridex_materialize_company_operational_routes($1,$2,$3,$4,$5,$6,false)',
+    [CLIENT_A, 'production', 'UTILTS', OWNER, REGISTRY_ROUTE, code])).rows
+  const anotherRole = () => seed(db, `insert into ediel_actor_settings(id,company_id,environment,is_active,actor_role,role,ediel_id,actor_ediel_id,
+      actor_name,production_send_lock_enabled,first_production_send_approved)
+    values ('${uid(739)}','${CLIENT_A}','production',true,'energy_service_company','energy_service_company','66001','66001','Annan roll',false,true)`)
+  beforeEach(async () => {
+    await registerVerifiedNetwork(db, CLIENT_A)
+    await seed(db, `delete from ediel_route_profiles where company_id='${CLIENT_A}';
+      delete from communication_routes where company_id='${CLIENT_A}';
+      update ediel_actor_settings set application_reference='23-DDQ-PRODAT',default_application_reference='23-DDQ-PRODAT'
+       where id='${uid(740)}'`)
+  })
+  it.each([null, 'E73'])('prepares %s once without touching either Z01 record', async code => {
+    if (code) await requireE73()
+    await seed(db, `insert into outbound_requests(id,company_id,customer_id,grid_owner_id,request_type,status)
+       values ('${uid(871)}','${CLIENT_A}','${uid(870)}','${OWNER}','customer_masterdata','queued');
+      insert into customer_info_requests(id,company_id,customer_id,grid_owner_id,status,blocker_code)
+       values ('${uid(872)}','${CLIENT_A}','${uid(870)}','${OWNER}','route_missing','operational_route_missing')`)
+    const z01 = () => one(`select jsonb_build_array(to_jsonb(o),to_jsonb(c)) v from outbound_requests o,customer_info_requests c
+      where o.id=$1 and c.id=$2`, [uid(871),uid(872)])
+    const before = await z01()
+    expect(await create(code === null ? 'E73' : null)).toEqual([])
+    expect(await mappings(CLIENT_A)).toEqual([])
+    const result = await create(code)
+    expect(result).toMatchObject([{ result_status: 'materialized', message_code: code,
+      repaired_outbound_count: 0, repaired_customer_info_count: 0 }])
+    expect(await z01()).toEqual(before)
+    expect(await one('select to_jsonb(p) v from ediel_route_profiles p where p.id=$1', [result[0].ediel_route_profile_id])).toMatchObject({
+      actor_setting_id: uid(740), company_id: CLIENT_A, sender_ediel_id: EDIEL_ID[CLIENT_A], application_reference: null,
+      message_code: code, environment: 'production', tls_required: true, certificate_required: false, default_test_flag: 0,
+      security_policy_status: 'not_checked', production_mode: 'disabled', is_production_ready: false,
+      metadata: { sender_settings_id: uid(740), receiver_subaddress_status: 'not_required_confirmed' },
+    })
+    expect(await mappings(CLIENT_A)).toMatchObject([{ message_code: code, active: true, route_profile_id: result[0].ediel_route_profile_id }])
+    expect(await readiness()).toMatchObject({ operational_route_ready: true, message_code: code, ediel_route_profile_id: result[0].ediel_route_profile_id })
+    expect(await create(code)).toEqual([])
+    expect(await z01()).toEqual(before)
+  })
+  it('requires an unambiguous active role for a generic route and binds DDQ to the supplier only', async () => {
+    await anotherRole()
+    expect(await create()).toEqual([])
+    expect(await mappings(CLIENT_A)).toEqual([])
+    await seed(db, `update platform_actor_routes set application_reference='23-DDQ-E66-T' where id='${REGISTRY_ROUTE}'`)
+    await registerSource(db, true)
+    const result = await create()
+    expect(result).toMatchObject([{ result_status: 'materialized', details: { production_send_lock_status: 'locked', send_ready: false } }])
+    expect(await one('select to_jsonb(p) v from ediel_route_profiles p where p.id=$1', [result[0].ediel_route_profile_id])).toMatchObject({
+      actor_setting_id: uid(740), sender_ediel_id: EDIEL_ID[CLIENT_A], application_reference: '23-DDQ-E66-T',
+    })
+    expect(await readiness()).toMatchObject({ operational_route_ready: true, sender_settings_id: uid(740) })
+  })
+  it.each(["role='energy_service_company'", "environment='test'", 'valid_to=current_date-1', 'valid_from=current_date+1',
+    "actor_ediel_id='54321'", 'is_active=false'])('refuses a sender with %s', async change => {
+    await seed(db, `update ediel_actor_settings set ${change} where id='${uid(740)}'`)
+    expect(await create()).toEqual([])
+    expect(await mappings(CLIENT_A)).toEqual([])
+    expect(await one('select count(*)::int v from communication_routes where company_id=$1', [CLIENT_A])).toBe(0)
+  })
+  it('refuses a missing canonical binding, even for an active sender', async () => {
+    await seed(db, `delete from canonical_ediel_profile_identities where company_id='${CLIENT_A}'`)
+    expect(await create()).toEqual([])
+    expect(await mappings(CLIENT_A)).toEqual([])
+  })
+  it('selects the confirmed energy service role for DGI', async () => {
+    await seed(db, `update ediel_actor_settings set actor_role='energy_service_company',role='energy_service_company' where id='${uid(740)}';
+      update canonical_ediel_profile_identities set actor_role='energy_service_company' where profile_id='${uid(740)}';
+      update tenant_actor_roles set role_code='energy_service_company' where company_id='${CLIENT_A}';
+      update tenant_counterparty_relations set mandate_roles=array['energy_service_company'] where company_id='${CLIENT_A}';
+      update platform_actor_routes set application_reference='23-DGI-E66-T' where id='${REGISTRY_ROUTE}'`)
+    await registerSource(db, true)
+    const result = await create()
+    expect(result).toMatchObject([{ result_status: 'materialized' }])
+    expect(await one('select to_jsonb(p) v from ediel_route_profiles p where p.id=$1', [result[0].ediel_route_profile_id])).toMatchObject({
+      actor_setting_id: uid(740), sender_ediel_id: EDIEL_ID[CLIENT_A], application_reference: '23-DGI-E66-T',
+      security_policy_status: 'not_checked', production_mode: 'disabled', is_production_ready: false,
+    })
+  })
+  it('does not use a supplier setting for DGI', async () => {
+    await seed(db, `update platform_actor_routes set application_reference='23-DGI-E66-T' where id='${REGISTRY_ROUTE}'`)
+    await registerSource(db, true)
+    expect(await create()).toEqual([])
+    expect(await mappings(CLIENT_A)).toEqual([])
+  })
+})
+
 describe('release of verified EL routes without a bilateral agreement', () => {
   const tryRoute = (company: string) => one<{ status: string; blockers: string[] }>(
     'select public.ediel_release_utilts_route_v1($1,$2,id,route_version,null,null) v from ediel_route_profiles where id=$3',
@@ -256,10 +349,45 @@ describe('release of verified EL routes without a bilateral agreement', () => {
   })
   it('keeps one exact existing link and needs no metadata on that row', async () => {
     await registerVerifiedNetwork(db, CLIENT_A)
+    await requireE73()
     await addMapping(CLIENT_A, 850, 'E73')
     const before = await mappings(CLIENT_A)
     expect(await tryRoute(CLIENT_A)).toEqual({ status: 'opened', blockers: [] })
     expect(await mappings(CLIENT_A)).toEqual(before)
+  })
+  it.each([null, 'E73'])('uses register code %s on a missing link independently of the profile code', async code => {
+    await registerVerifiedNetwork(db, CLIENT_A)
+    if (code) await requireE73()
+    else await seed(db, `update ediel_route_profiles set message_code='E73' where id='${PROFILE[CLIENT_A]}'`)
+    expect(await tryRoute(CLIENT_A)).toEqual({ status: 'opened', blockers: [] })
+    expect(await mappings(CLIENT_A)).toMatchObject([{ message_code: code, active: true, route_profile_id: PROFILE[CLIENT_A] }])
+    expect(await readiness()).toMatchObject({ operational_route_ready: true, message_code: code, ediel_route_profile_id: PROFILE[CLIENT_A] })
+    expect(await profileRow(db, CLIENT_A)).toMatchObject({ actor_setting_id: uid(740), metadata: { sender_settings_id: uid(740) } })
+  })
+  it.each([null, 'E73'])('never opens against a link that is missing in the view for register code %s', async code => {
+    await registerVerifiedNetwork(db, CLIENT_A)
+    if (code) await requireE73()
+    await addMapping(CLIENT_A, 850, code === null ? 'E73' : null)
+    const before = await mappings(CLIENT_A)
+    expect(await readiness()).toMatchObject({ company_market_party_route_id: null, operational_route_ready: false })
+    expect((await tryRoute(CLIENT_A)).blockers).toContain('registry_route_not_verified')
+    expect(await mappings(CLIENT_A)).toEqual(before)
+    expect((await profileRow(db, CLIENT_A)).is_enabled).toBe(false)
+  })
+  it('respects the effective code read from link metadata by the view', async () => {
+    await registerVerifiedNetwork(db, CLIENT_A)
+    await addMapping(CLIENT_A, 850)
+    await seed(db, `update company_market_party_routes set metadata='{"message_code":"E73"}' where id='${uid(850)}'`)
+    expect(await readiness()).toMatchObject({ company_market_party_route_id: null })
+    expect((await tryRoute(CLIENT_A)).status).toBe('held')
+    expect((await profileRow(db, CLIENT_A)).is_enabled).toBe(false)
+  })
+  it('does not reassign an existing sender, even with a valid current role', async () => {
+    await registerVerifiedNetwork(db, CLIENT_A)
+    await seed(db, `update ediel_route_profiles set metadata=metadata||'{"sender_settings_id":"${uid(739)}"}' where id='${PROFILE[CLIENT_A]}'`)
+    expect((await tryRoute(CLIENT_A)).blockers).toContain('sender_identity_unresolved')
+    expect((await profileRow(db, CLIENT_A)).is_enabled).toBe(false)
+    expect(await mappings(CLIENT_A)).toEqual([])
   })
   it('refuses to infer a missing link on a manual route', async () => {
     await registerVerifiedNetwork(db, CLIENT_A)

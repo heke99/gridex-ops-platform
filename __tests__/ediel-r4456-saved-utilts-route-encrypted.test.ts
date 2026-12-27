@@ -25,7 +25,7 @@ vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () =
     const result = () => ({ data: table === 'communication_routes' && Object.entries(filters).every(([key, value]) => io.route[key] === value) ? io.route : null, error: null })
     const query = {
       select: () => query, eq: (key: string, value: unknown) => { filters[key] = value; return query }, is: () => query, order: () => query, limit: () => query,
-      insert: (row: Record<string, unknown>) => { if (table === 'ediel_route_profiles') io.written.push(row); return query }, update: (row: Record<string, unknown>) => { if (table === 'ediel_route_profiles') io.written.push(row); return query },
+      insert: (row: Record<string, unknown>) => { if (table === 'ediel_route_profiles' || table === 'communication_routes') io.written.push(row); return query }, update: (row: Record<string, unknown>) => { if (table === 'ediel_route_profiles' || table === 'communication_routes') io.written.push(row); return query },
       maybeSingle: async () => result(), single: async () => table === 'communication_routes' ? result() : { data: { id: 'new' }, error: null },
       then: (resolve: (value: unknown) => unknown) => Promise.resolve(result()).then(resolve),
     }
@@ -33,7 +33,8 @@ vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () =
   },
 }) }))
 
-import { createEdielBootstrapRouteAction, saveEdielRouteProfileAction } from '@/app/admin/ediel/routes/actions'
+import { createEdielBootstrapRouteAction, saveEdielRouteProfileAction, saveEdielCommunicationRouteAction,
+  quickFixEdielTargetEmailAction, quickFixEdielRouteActivationAction, quickFixEdielProfileBasicsAction } from '@/app/admin/ediel/routes/actions'
 
 const save = async (values: Record<string, string | undefined>) => {
   const form = new FormData()
@@ -45,6 +46,41 @@ beforeEach(() => {
   io.written = []; io.existing = null; io.route = { id: ROUTE, company_id: COMPANY }
   io.actor = { legalActorEdielId: '11001', senderEdielId: '54321' }
   io.saveChannel.mockReset().mockResolvedValue({ id: ROUTE })
+})
+
+describe('redan registrerad kvittens i produktion', () => {
+  const receiptForm = () => {
+    const form = new FormData()
+    for (const [k, v] of Object.entries({ id: ROUTE, routeId: ROUTE, activateRoute: 'true', enableEdiel: 'true',
+      route_scope: 'meter_values', route_name: 'E73', route_type: 'ediel_partner', target_system: 'production_ediel',
+      targetEmail: 'ny@motpart.example', is_active: 'true' })) form.set(k, v)
+    return form
+  }
+  beforeEach(() => {
+    Object.assign(io.route, { route_scope: 'ediel_ack', environment_type: 'production' })
+    io.existing = { id: 'existing', company_id: COMPANY, communication_route_id: ROUTE, environment: 'production',
+      message_family: 'EDIEL_ACK', application_reference: null, tls_required: true, transport_security_mode: 'unencrypted',
+      encryption_mode: 'none', signing_mode: 'none', certificate_required: false, security_policy_status: 'approved',
+      is_active: true, metadata: { materialized_from: 'ediel_reply_routes', replyFamily: 'UTILTS' } }
+  })
+  it.each([false, true])('bevarar referens, godkännande, adress och aktivering när is_enabled är %s', async active => {
+    io.route.is_active = active
+    io.existing = { ...io.existing, is_enabled: active, is_production_ready: active }
+    await expect(save({ messageFamily: 'EDIEL_ACK', isEnabled: String(active) })).rejects.toThrow('ordinarie prövningen')
+    await expect(save({ messageFamily: 'UTILTS', businessCode: 'ERR' })).rejects.toThrow('ordinarie prövningen')
+    await expect(save({ environment: 'test', messageFamily: 'CONTRL' })).rejects.toThrow('ordinarie prövningen')
+    for (const action of [saveEdielCommunicationRouteAction, quickFixEdielTargetEmailAction, quickFixEdielRouteActivationAction, quickFixEdielProfileBasicsAction]) {
+      await expect(action(receiptForm())).rejects.toThrow('ordinarie prövningen')
+    }
+    expect(io.saveChannel).not.toHaveBeenCalled()
+    expect(io.written).toEqual([])
+  })
+  it('kontrollerar TLS och certifikatkravet före spärren för vanliga ändringar', async () => {
+    await expect(save({ messageFamily: 'EDIEL_ACK', encryptionMode: 'smime' })).rejects.toThrow('TLS utan S/MIME')
+    io.existing = { ...io.existing, tls_required: false }
+    await expect(quickFixEdielRouteActivationAction(receiptForm())).rejects.toThrow('TLS utan S/MIME')
+    expect(io.written).toEqual([])
+  })
 })
 
 describe('UTILTS för andra mottagare än registrerade nätägare', () => {
