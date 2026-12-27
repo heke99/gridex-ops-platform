@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, it, vi } from 'vitest'
@@ -213,6 +214,16 @@ it('carries the admin price through a local signature and calculates with it aft
   const db = await createNewBusinessDatabase()
   try {
     await prepareSigning(db)
+    // The schema capture has no reference rows. Run the same rule inserts
+    // and updates used by the offer writer in a provisioned installation.
+    const { topLevelStatements } = await import('./helpers/forwardMigration')
+    const statements = [
+      'supabase/migrations/20260714160000_canonical_contract_runtime_completion.sql',
+      'supabase/migrations/20260716140000_contract_legal_publication_single_source_completion.sql',
+    ].flatMap(file => topLevelStatements(readFileSync(file, 'utf8')))
+      .filter(sql => /^(?:insert into|update) public\.legal_requirement_rules\b/i.test(sql))
+    expect(statements).toHaveLength(3)
+    for (const sql of statements) await db.exec(sql)
     await applyForwardMigration(db, '20270120679121_production_offer_price_at_save')
     const asService = () => db.exec(`select set_config('request.jwt.claims','{"role":"service_role"}',false); set role service_role`)
     const write = (company: string, snapshot = selected) => db.query<{ result: { ok: boolean; offer: { id: string } } }>(
