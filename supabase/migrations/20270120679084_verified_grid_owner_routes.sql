@@ -88,6 +88,7 @@ CREATE FUNCTION gridex_ediel_readiness.verified_grid_owner_binding_v1(
  JOIN public.platform_market_actors a ON a.id=r.actor_id AND a.country_code='SE' AND NOT a.not_seen_in_latest_import
  JOIN gridex_registry_import.route_market_current c ON c.route_id=r.id
  JOIN gridex_registry_import.route_market_sources z USING(route_id,source_sha256)
+ JOIN gridex_registry_import.batches basis ON basis.source_sha256=c.source_sha256
  JOIN gridex_registry_import.market_current m ON m.actor_id=a.id AND m.market='EL' AND m.source_sha256=c.source_sha256
  JOIN gridex_registry_import.market_records b ON b.actor_id=m.actor_id AND b.market=m.market
    AND b.source_sha256=m.source_sha256 AND b.record_sha256=z.record_sha256
@@ -95,6 +96,19 @@ CREATE FUNCTION gridex_ediel_readiness.verified_grid_owner_binding_v1(
    AND (g.platform_market_actor_id=a.id OR btrim(g.ediel_id)=r.party_id)
  WHERE r.id=p_route_id AND z.actor_id=a.id AND z.market='EL' AND z.wire_tuple=gridex_registry_import.route_tuple_v1(r)
   AND b.record->>'countryCode'=a.country_code AND b.record->>'edielId'=r.party_id AND b.record->'roles' ? 'grid_owner'
+  -- EL och GAS har separata aktuella rader. En senare deklaration för
+  -- samma identitet kan därför finnas utan att den äldre EL-raden
+  -- ändrats. Pröva bara faktiska deklarationer inom importens rollurval.
+  -- Avgränsa filerna innan deras poster läses, normalt finns ingen nyare.
+  AND NOT EXISTS(
+    WITH newer AS MATERIALIZED (
+      SELECT n.records,public.gridex_grid_owner_name_key(a.name) AS name_key
+      FROM gridex_registry_import.batches d JOIN gridex_registry_import.normalized_batches n USING(source_sha256)
+      WHERE d.source_kind='companies_xml' AND d.created_at>=basis.created_at AND d.source_sha256<>basis.source_sha256
+    )
+    SELECT FROM newer d CROSS JOIN LATERAL jsonb_array_elements(d.records) item
+    WHERE item->>'edielId'=r.party_id OR translate(item->>'orgNumber',' -','')=translate(a.org_number,' -','')
+       OR public.gridex_grid_owner_name_key(item->>'name')=d.name_key)
   AND translate(b.record->>'orgNumber',' -','') IS NOT DISTINCT FROM translate(a.org_number,' -','')
   AND (a.org_number IS NULL OR translate(a.org_number,' -','') ~ '^[0-9]{10}$')
   AND (r.metadata->>'market' IS NULL OR r.metadata->>'market'='EL')

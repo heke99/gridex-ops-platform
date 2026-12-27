@@ -144,7 +144,9 @@ BEGIN
   AND coalesce(nullif(upper(btrim(cert.metadata->>'businessCode')),''),'*') IN ('*','Z03');
  v_source:=gridex_registry_import.dispatch_source_v1(p_company_id,v_route.channel,v_route.profile,'production','PRODAT',v_route.application_reference);
  IF (v_source->>'routeId'=v_route.registry::text AND v_source->>'sourceSha256'=v_route.source AND v_source->>'market'='EL'
-  AND v_source->>'actorId'=v_route.actor::text AND v_source->>'legalEdielId'=v_route.ediel_id AND v_source->'roles' ? 'grid_owner')
+  AND v_source->>'actorId'=v_route.actor::text AND v_source->>'legalEdielId'=v_route.ediel_id AND v_source->'roles' ? 'grid_owner'
+  -- En ny deklaration kan ha hunnit in före registerlåset i dispatch_source_v1.
+  AND gridex_ediel_readiness.verified_grid_owner_binding_v1(p_company_id,v_route.registry,p_grid_owner_id))
  IS NOT TRUE THEN RETURN NULL; END IF;
  RETURN jsonb_build_object('companyId',p_company_id,'gridOwnerId',p_grid_owner_id,'registryRouteId',v_route.registry,
   'routeProfileId',v_route.profile,'communicationRouteId',v_route.channel,'sourceSha256',v_route.source,
