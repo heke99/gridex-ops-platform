@@ -11,6 +11,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { gridexBusinessMessageLabel } from '@/lib/ediel/businessLabels'
 import { formatAdminDateTime } from '@/lib/ui/format'
+import AckReviewProposal from './AckReviewProposal'
 
 export const dynamic = 'force-dynamic'
 
@@ -23,7 +24,7 @@ function statusLabel(status: string | null | undefined): string {
     acknowledged: 'Mottagandet bekräftat', failed: 'Misslyckat', cancelled: 'Avbrutet',
     parsed: 'Inläst', validated: 'Kontrollerat',
   }
-  return labels[String(status ?? '')] ?? 'Status behöver granskas'
+  return status && Object.hasOwn(labels, status) ? labels[status] : 'Status behöver granskas'
 }
 
 function statusTone(status: string | null | undefined): string {
@@ -142,6 +143,8 @@ export default async function MessageDetailPage({ params }: Props) {
             </p>
           ) : null}
         </section>
+
+        <AckReviewProposal message={message} messageId={id} scope={scope} />
 
         {/* Key information — visible to all admins */}
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
