@@ -98,6 +98,20 @@ async function getPublicContracts(request: NextRequest) {
 
   let currentTenantReference: string | null = null
   try {
+    const branch = <T,>(name: string, work: Promise<T>) => {
+      const branchStart = Date.now()
+      return work.then((value) => { timings[`load_${name}`] = Date.now() - branchStart; return value })
+    }
+    const loadTenant = () => branch('tenant', loadExternalTenantReference(auth.context.companyId).then((reference) => {
+      currentTenantReference = reference
+      return reference
+    }))
+    // Unconditional reads always need a live company check. Start it after
+    // authentication alongside the fingerprint, never on a possible 304.
+    const earlyTenant = !query.diagnostics && !request.headers.has('if-none-match') ? loadTenant() : null
+    // Observe an early rejection while awaiting the fingerprint. Promise.all
+    // below still awaits the original promise and propagates the tenant error.
+    void earlyTenant?.catch(() => undefined)
     const { data: fingerprintRows, error: fingerprintError } = await supabaseService.rpc('public_contract_feed_fingerprint_v1', {
       p_company_id: auth.context.companyId,
       p_customer_type: query.customerType,
@@ -107,6 +121,8 @@ async function getPublicContracts(request: NextRequest) {
     lap('fingerprint')
     const fingerprintRow = (Array.isArray(fingerprintRows) ? fingerprintRows[0] : fingerprintRows) as {
       fingerprint?: string | null
+      publication_revision?: number | null
+      publication_updated_at?: string | null
     } | null
     const fingerprint = String(fingerprintRow?.fingerprint ?? '').trim()
     if (!/^[a-f0-9]{32}$/.test(fingerprint)) {
@@ -142,31 +158,24 @@ async function getPublicContracts(request: NextRequest) {
       return new NextResponse(null, { status: 304, headers: earlyHeaders })
     }
 
-    // These reads are independent once the feed fingerprint misses. Starting
-    // them together removes an avoidable network/database waterfall from the
-    // website checkout path without changing freshness or validation rules.
-    // Each branch's own duration is logged (load_revision/load_tenant/load_offers) so the critical
-    // path inside 'load' can be measured before anything is optimized.
+    // The fingerprint RPC reads the revision and timestamp from the same
+    // tenant/channel row in one snapshot. Keep the direct read as a fallback
+    // for incomplete responses and for the uncached diagnostics path.
+    const { publication_revision: revisionNumber, publication_updated_at: updatedAt } = fingerprintRow ?? {}
+    const revisionRead = !query.diagnostics
+      && typeof revisionNumber === 'number' && Number.isSafeInteger(revisionNumber) && revisionNumber >= 0
+      && (updatedAt === null || (typeof updatedAt === 'string' && Number.isFinite(Date.parse(updatedAt))))
+      ? Promise.resolve({ revision: revisionNumber, updatedAt })
+      : loadPublicationRevision(auth.context.companyId, 'website')
     let offersCache: 'hit' | 'miss' | 'shared' | 'bypass' = 'bypass'
-    const branch = <T,>(name: string, work: Promise<T>) => {
-      const branchStart = Date.now()
-      return work.then((value) => { timings[`load_${name}`] = Date.now() - branchStart; return value })
-    }
     const [revision, tenantReference, publishedOffers] = await Promise.all([
-      branch('revision', loadPublicationRevision(auth.context.companyId, 'website')),
-      // Catalogue output only needs identity. The full integration-context
-      // loader also evaluates automation/mail/facility readiness, whose result
-      // was discarded here. Keep its live active-company identity check while
-      // avoiding that unrelated database fan-out on every catalogue miss.
-      branch('tenant', loadExternalTenantReference(auth.context.companyId).then((reference) => {
-        currentTenantReference = reference
-        return reference
-      })),
+      branch('revision', revisionRead),
+      earlyTenant ?? loadTenant(),
       // The validated offers are memoized per instance on the fingerprint ETag
       // (the same key the 304 branch above trusts). Recomputing them ran the
       // planning-heavy canonical views on every full read and saturated the
       // database under concurrent traffic; auth, fingerprint, tenant identity
-      // and revision reads above and beside this still run per request.
+      // and publication revision are still checked per request.
       // Operator diagnostics always read fresh.
       branch('offers', query.diagnostics
         ? loadPublicContracts({ client: auth.client, customerType: query.customerType })
@@ -342,7 +351,7 @@ async function getPublicContracts(request: NextRequest) {
       ...(diagnosticsPayload ? { diagnostics: diagnosticsPayload } : {}),
       request_id: currentRequestId,
     }
-    const representationEtag = buildPublicContractRepresentationEtag({
+    const responseEtag = query.diagnostics ? buildPublicContractRepresentationEtag({
       organizationReference,
       channel: 'website',
       customerType: query.customerType,
@@ -351,8 +360,7 @@ async function getPublicContracts(request: NextRequest) {
       feedState: data.length === 0 ? 'canonical_empty' : 'contracts_present',
       emptyFeedAuthorization,
       ...(diagnosticsPayload ? { diagnostics: diagnosticsPayload } : {}),
-    })
-    const responseEtag = query.diagnostics ? representationEtag : fingerprintEtag
+    }) : fingerprintEtag
     lap('build')
     headers.ETag = responseEtag
 
