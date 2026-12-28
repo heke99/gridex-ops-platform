@@ -1,3 +1,4 @@
+import type { Z01TestBinding } from '@/lib/grid-owners/platformGridOwnerResolver'
 // Extracted from automation.ts; keep public imports on the facade module.
 import { randomUUID } from 'crypto'
 import { supabaseService } from '@/lib/supabase/service'
@@ -925,9 +926,10 @@ export async function resolveCustomerSiteGridOwner(input: {
   facilityId?: string | null
   meteringPointId?: string | null
   knownGridOwnerId?: string | null
+  z01Test?: boolean
   operationId?: string | null
   customerOperationJobId?: string | null
-}): Promise<{ state: 'verified' | 'suggested' | 'needs_review'; result: EnergyResolverResult }> {
+}): Promise<{ state: 'verified' | 'suggested' | 'needs_review'; result: EnergyResolverResult; z01TestBinding?: Z01TestBinding }> {
   const { data, error } = await supabaseService
     .from('customer_sites')
     .select('id,company_id,customer_id,street,postal_code,city,country,address_status,address_verified_at,grid_area_code,facility_id,price_area_code,grid_owner_id')
@@ -1041,12 +1043,18 @@ export async function resolveCustomerSiteGridOwner(input: {
         meteringPointId: input.meteringPointId ?? null,
       })
 
+  let z01TestBinding: Z01TestBinding | undefined
   // Kontrollera också bolagets aktuella val. En gammal träff på
   // anläggningen eller i adressregistret får inte gå förbi en lokal
   // spärr. Ingen Z03-väg krävs för att identifiera nätägaren.
   if (resolved.gridOwnerId && resolved.automationAllowed && resolved.gridOwnerVerificationStatus === 'verified') {
-    const { intakeGridOwnerEdielId } = await import('@/lib/grid-owners/platformGridOwnerResolver')
-    const edielId = await intakeGridOwnerEdielId(input.companyId, resolved.gridOwnerId).catch(() => null)
+    const { intakeGridOwnerEdielId, verifiedZ01TestGridOwner } = await import('@/lib/grid-owners/platformGridOwnerResolver')
+    if (input.z01Test && resolved.gridOwnerId === site.grid_owner_id && knownGridOwnerId === site.grid_owner_id
+      && knownVerification?.verificationStatus === 'verified' && knownVerification.verifiedForCustomerFlow) {
+      z01TestBinding = await verifiedZ01TestGridOwner(input.companyId, resolved.gridOwnerId).catch(() => null) ?? undefined
+    }
+    const edielId = input.z01Test ? z01TestBinding?.edielId
+      : await intakeGridOwnerEdielId(input.companyId, resolved.gridOwnerId).catch(() => null)
     if (!edielId || (knownGridOwnerId && (resolved.gridOwnerId !== knownGridOwnerId || edielId !== knownVerification?.edielId))) {
       resolved.automationAllowed = false
       resolved.resolutionStatus = 'needs_review'
@@ -1124,5 +1132,5 @@ export async function resolveCustomerSiteGridOwner(input: {
     idempotencyKey: `facility.grid-owner-verified:${input.siteId}:${resolved.gridOwnerId}:${resolved.gridAreaCode ?? ''}`,
   })
 
-  return { state: 'verified', result: resolved }
+  return { state: 'verified', result: resolved, ...(z01TestBinding && { z01TestBinding }) }
 }

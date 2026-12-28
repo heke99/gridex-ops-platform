@@ -1,3 +1,4 @@
+import { postgrestEq, UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 
@@ -246,4 +247,112 @@ export async function verifiedIntakeGridOwners(companyId: string, ownerId: strin
 export async function intakeGridOwnerEdielId(companyId: string, ownerId: string): Promise<string | null> {
   const choices = await verifiedIntakeGridOwners(companyId, ownerId)
   return choices.length === 1 ? choices[0].edielId : null
+}
+
+export type Z01TestBinding = Readonly<{
+  companyId: string; ownerId: string; edielId: string; senderEdielId: string
+  routeProfileId: string; communicationRouteId: string; sourceSha256: string
+}>
+
+/** A bilateral Z01 test uses the site's own test distributor. This proof
+ * cannot admit an intake owner, a switch or a production destination. */
+export async function verifiedZ01TestGridOwner(companyId: string, ownerId: string): Promise<Z01TestBinding | null> {
+  if (process.env.GRIDEX_CUSTOMER_DATA_EDIEL_ENVIRONMENT !== 'test'
+    || (process.env.GRIDEX_EDIEL_ENVIRONMENT !== undefined && process.env.GRIDEX_EDIEL_ENVIRONMENT !== 'test')
+    || !UUID_PATTERN.test(companyId) || !UUID_PATTERN.test(ownerId)) return null
+
+  const db = tenantDb(companyId).unscoped()
+  const scoped = <C extends string>(table: string, columns: C) => db.from(table).select(columns).eq('company_id', companyId)
+  const { resolveCustomerInfoOperationEnvironment } = await import('@/lib/ediel/customerInfoEnvironmentResolver')
+  // An explicit override alone must not select test over a viable production lane.
+  const environment = await resolveCustomerInfoOperationEnvironment({ companyId, messageFamily: 'PRODAT', messageCode: 'Z01' })
+  if (environment.status !== 'resolved' || environment.environment !== 'test'
+    || !environment.routeProfileId || !environment.actorSettingId) return null
+
+  const [company, tenant, owner, verification, setting, profile] = await Promise.all([
+    db.from('companies').select('id').eq('id', companyId).eq('status', 'active').eq('is_active', true).eq('is_paused', false).single(),
+    scoped('tenant_ediel_profiles', 'environment,valid_from,valid_to').eq('market', 'electricity').eq('is_enabled', true).single(),
+    scoped('grid_owners', 'ediel_id,platform_market_actor_id').eq('id', ownerId).eq('environment', 'test').eq('country', 'SE')
+      .eq('is_active', true).eq('lifecycle_status', 'active').eq('technical_owner_only', false)
+      .eq('excluded_from_electricity_scope', false).eq('not_seen_in_latest_import', false)
+      .eq('manual_review_required', false).is('manual_review_reason', null).eq('duplicate_count', 0)
+      .in('actor_registry_status', ['under_review', 'verified']).in('verification_status', ['needs_ediel_id', 'verified']).single(),
+    scoped('gridex_verified_grid_owners_v', 'ediel_id').eq('grid_owner_id', ownerId).eq('environment', 'test')
+      .eq('verification_status', 'verified').eq('verified_for_customer_flow', true).eq('can_use_for_prodat', true)
+      .eq('duplicate_count', 1).single(),
+    scoped('ediel_actor_settings', 'id,ediel_id,actor_ediel_id').eq('environment', 'test').eq('is_active', true).single(),
+    scoped('ediel_route_profiles', 'id,communication_route_id,actor_setting_id,sender_ediel_id,receiver_ediel_id,smtp_to,receiver_email,valid_from,valid_to')
+      .eq('environment', 'test').eq('environment_type', 'bilateral_test').eq('is_enabled', true).eq('is_active', true)
+      .eq('is_test_route', true).eq('is_production_route', false).eq('is_production_ready', false).eq('production_mode', 'disabled')
+      .eq('message_family', 'PRODAT').eq('message_code', 'Z01').eq('business_code', 'Z01')
+      .eq('receiver_source', 'selected_metering_point_grid_owner').single(),
+  ])
+  if ([company, tenant, owner, verification, setting, profile].some(r => r.error || !r.data)) return null
+  const p = profile.data, actorId = owner.data?.platform_market_actor_id, edielId = owner.data?.ediel_id
+  const now = Date.now()
+  const current = (row: { valid_from: string | null; valid_to: string | null }) =>
+    (row.valid_from === null || Date.parse(row.valid_from) <= now) && (row.valid_to === null || now < Date.parse(row.valid_to))
+  if (!p || !actorId || !UUID_PATTERN.test(actorId) || !edielId || !/^[0-9]{5}$/.test(edielId)
+    || ['91100', '91109'].includes(edielId) || verification.data?.ediel_id !== edielId
+    || tenant.data?.environment !== 'test' || !current(tenant.data) || !current(p)
+    || setting.data?.id !== environment.actorSettingId || p.id !== environment.routeProfileId
+    || (p.actor_setting_id !== null && p.actor_setting_id !== setting.data.id)
+    || p.sender_ediel_id !== setting.data.ediel_id || p.sender_ediel_id !== setting.data.actor_ediel_id
+    || !/^[0-9]{5}$/.test(p.sender_ediel_id) || p.sender_ediel_id === edielId || p.receiver_ediel_id !== edielId) return null
+
+  // Check global identity uniqueness and local stops independently. A missing
+  // result on a conflict lookup is not evidence that the stop list is empty.
+  const blocking = (table: string) => db.from(table).select('id').eq('severity', 'blocking').in('status', ['open', 'acknowledged'])
+  const byActorOrOwner = (key: string) => [postgrestEq(key, actorId), postgrestEq('grid_owner_id', ownerId)].join(',')
+  const [actor, identity, registry, route, ...stops] = await Promise.all([
+    db.from('platform_market_actors').select('id').eq('id', actorId).eq('status', 'active')
+      .eq('match_status', 'verified').eq('country_code', 'SE').eq('not_seen_in_latest_import', false).single(),
+    db.from('platform_actor_identifiers').select('actor_id,identifier_type,identifier_value,is_verified')
+      .in('identifier_type', ['EdielId', 'ediel_id']).or([postgrestEq('actor_id', actorId), postgrestEq('identifier_value', edielId)].join(',')).single(),
+    db.from('platform_actor_routes').select('id').eq('actor_id', actorId).eq('message_family', 'PRODAT').eq('environment', 'test')
+      .eq('status', 'active').eq('is_verified', true).eq('source', 'xml_import').eq('auto_send_allowed', false).single(),
+    scoped('communication_routes', 'id,target_email').eq('id', p.communication_route_id).eq('grid_owner_id', ownerId)
+      .eq('environment_type', 'bilateral_test').eq('target_system', 'ediel').eq('route_scope', 'customer_masterdata').eq('is_active', true).single(),
+    db.from('tenant_actor_identifiers').select('id').eq('identifier_type', 'EdielId').eq('identifier_value', edielId).limit(1),
+    db.from('grid_owners').select('id').eq('platform_market_actor_id', actorId).neq('id', ownerId)
+      .or('company_id.is.null,' + postgrestEq('company_id', companyId)).limit(1),
+    db.from('platform_actor_routes').select('id').eq('actor_id', actorId).eq('environment', 'production')
+      .ilike('communication_address', p.smtp_to).limit(1),
+    blocking('actor_registry_conflicts').or(byActorOrOwner('actor_id')).or('company_id.is.null,' + postgrestEq('company_id', companyId)).limit(1),
+    blocking('grid_owner_verification_reviews').or(byActorOrOwner('platform_market_actor_id')).limit(1),
+    blocking('platform_actor_import_issues').eq('actor_id', actorId).limit(1),
+  ])
+  if ([actor, identity, registry, route].some(r => r.error || !r.data)
+    || stops.some(r => r.error || !Array.isArray(r.data) || r.data.length !== 0)
+    || identity.data?.actor_id !== actorId || identity.data?.identifier_type !== 'EdielId'
+    || identity.data?.identifier_value !== edielId || identity.data?.is_verified !== true) return null
+
+  const { requireRegistryDispatchSource } = await import('@/lib/actor-registry/registryMarketSource')
+  const source = await requireRegistryDispatchSource({ companyId, communicationRouteId: p.communication_route_id,
+    routeProfileId: p.id, environment: 'test', messageFamily: 'PRODAT', applicationReference: '23-DDQ-PRODAT' })
+  if (source.status !== 'source_qualified' || source.market !== 'EL' || source.wire.actorId !== actorId
+    || source.actorId !== actorId || source.routeId !== registry.data?.id || source.countryCode !== 'SE'
+    || !Array.isArray(source.roles) || !source.roles.includes('grid_owner') || source.legalEdielId !== edielId || source.wire.interchangePartyId !== edielId
+    || source.wire.applicationReference !== '23-DDQ-PRODAT' || source.wire.address !== route.data?.target_email
+    || source.wire.address !== p.smtp_to || source.wire.address !== p.receiver_email) return null
+  return { companyId, ownerId, edielId, senderEdielId: p.sender_ediel_id,
+    routeProfileId: source.routeProfileId, communicationRouteId: source.communicationRouteId, sourceSha256: source.sourceSha256 }
+}
+
+/** Re-read the scoped facility and the immutable source before using a test
+ * route. A prior check or a direct caller's expected tuple is not authority. */
+export async function requireZ01TestBinding(input: {
+  companyId: string; customerId: string | null; siteId: string | null; ownerId: string | null
+  environment: string | null; routeId?: string | null; expected?: Z01TestBinding
+}): Promise<Z01TestBinding> {
+  const { companyId, customerId, siteId, ownerId, expected } = input
+  const stop = 'environment_not_resolved: Verifierad testväg för Z01 saknas eller har ändrats.'
+  if (input.environment !== 'test' || !ownerId || !siteId || !customerId) throw new Error(stop)
+  const { data, error } = await tenantDb(companyId).unscoped().from('customer_sites').select('id')
+    .eq('company_id', companyId).eq('customer_id', customerId).eq('id', siteId).eq('grid_owner_id', ownerId).single()
+  if (error || data?.id !== siteId) throw new Error(stop)
+  const current = await verifiedZ01TestGridOwner(companyId, ownerId).catch(() => null)
+  if (!current || (input.routeId != null && input.routeId !== current.communicationRouteId)
+    || (expected && (Object.keys(current) as (keyof Z01TestBinding)[]).some(k => current[k] !== expected[k]))) throw new Error(stop)
+  return current
 }

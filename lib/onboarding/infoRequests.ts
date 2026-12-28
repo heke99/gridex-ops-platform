@@ -1,3 +1,4 @@
+import type { Z01TestBinding } from '@/lib/grid-owners/platformGridOwnerResolver'
 import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import { applyPermissionMarketSource } from '@/lib/ediel/permissions/permissionMarketTransition';
 import { queueManualSupplierInformationRequest } from '@/lib/customer-operations/manualSupplierInformationRequest';
@@ -1318,6 +1319,7 @@ export async function checkCustomerInfoRequestAuthorization(input: {
 }
 
 export async function queueCustomerInfoRequestForDispatch(input: {
+  z01TestBinding?: Z01TestBinding;
   companyId: string;
   actorUserId: string;
   requestId: string;
@@ -1441,6 +1443,15 @@ export async function queueCustomerInfoRequestForDispatch(input: {
     });
   }
   const dispatchEnvironment = environmentResolution.environment;
+  const expected = input.z01TestBinding;
+  if (expected && (dispatchEnvironment !== "test" || expected.companyId !== companyId
+    || expected.ownerId !== request.grid_owner_id || expected.routeProfileId !== environmentResolution.routeProfileId)) {
+    return blockCustomerInfoRequest({
+      request, companyId, actorUserId, blockerCode: "environment_not_resolved",
+      blockerReason: "Testvägen för Z01 har ändrats sedan anläggningen verifierades.",
+      eventType: "blocked_environment_resolution",
+    });
+  }
   const operationId = normalizeUuidOrNull(request.operation_id, "operation_id");
 
   // Idempotency: if this customer_info_request already points to a pending GODR
@@ -1554,6 +1565,7 @@ export async function queueCustomerInfoRequestForDispatch(input: {
   let z01: Awaited<ReturnType<typeof prepareAndQueueProdatZ01FromDataRequest>>;
   try {
     z01 = await prepareAndQueueProdatZ01FromDataRequest({
+      ...(expected && { z01TestBinding: expected }),
       actorUserId,
       gridOwnerDataRequestId: gridOwnerDataRequest.id,
       environment: dispatchEnvironment,

@@ -1,3 +1,4 @@
+import type { Z01TestBinding } from '@/lib/grid-owners/platformGridOwnerResolver'
 import { readRegistryRouteSource, type SourceQualifiedRegistryRoute } from '@/lib/actor-registry/registryMarketSource';
 import {readZ01OriginalForRequest} from '@/lib/ediel/prodat/z01OriginalReplay'
 import {allocateZ01WireReferences,type Z01WireReferences} from '@/lib/ediel/prodat/z01WireReferences'
@@ -397,6 +398,7 @@ export function buildProdatZ01Draft(params: {
 }
 
 export async function prepareAndQueueProdatZ01FromDataRequest(params: {
+  z01TestBinding?: Z01TestBinding;
   actorUserId: string;
   gridOwnerDataRequestId: string;
   communicationRouteId?: string | null;
@@ -422,6 +424,11 @@ export async function prepareAndQueueProdatZ01FromDataRequest(params: {
     const response=asRecord(dataRequest.response_payload)
     const prior=await readZ01OriginalForRequest({actorUserId,companyId,requestId:dataRequest.id,requestKind:'customer_masterdata',customerId:dataRequest.customer_id,siteId:dataRequest.site_id,operationId,
       environment:params.environment,routeId:params.communicationRouteId,messageIds:[text(response.edielMessageId),text(response.ediel_message_id)],outboundIds:[text(response.outboundRequestId)]})
+    if (prior && params.z01TestBinding && (prior.message.environment !== "test"
+      || prior.message.route_profile_id !== params.z01TestBinding.routeProfileId
+      || prior.message.communication_route_id !== params.z01TestBinding.communicationRouteId)) {
+      throw new Error("environment_not_resolved: Tidigare Z01 tillhör en annan testväg.");
+    }
     if(prior)return {dataRequest,outbound:prior.outbound,message:prior.message,prepared:true,blockerReason:null,blockerCode:null,blockerDetails:null}
   }
 
@@ -542,6 +549,19 @@ export async function prepareAndQueueProdatZ01FromDataRequest(params: {
         })
       : null);
 
+  // A test distributor must stay on the same existing bilateral route, even
+  // for direct calls. Do not materialize an alternative from the registry.
+  const testScope = {
+    companyId, customerId: dataRequest.customer_id, siteId: dataRequest.site_id,
+    ownerId: dataRequest.grid_owner_id, environment: effectiveEnvironment,
+  };
+  let testBinding: Z01TestBinding | undefined;
+  if (params.z01TestBinding || gridOwner?.environment === "test") {
+    const { requireZ01TestBinding } = await import("@/lib/grid-owners/platformGridOwnerResolver");
+    testBinding = await requireZ01TestBinding({
+      ...testScope, routeId: params.communicationRouteId, expected: params.z01TestBinding,
+    });
+  }
   const materializationEnvironment = effectiveEnvironment ?? null;
   const platformActorRouteId = await findVerifiedPlatformActorRoute({
     actorId,
@@ -549,7 +569,7 @@ export async function prepareAndQueueProdatZ01FromDataRequest(params: {
     environment: materializationEnvironment ?? "test",
   });
   const materializedRoute =
-    !params.communicationRouteId &&
+    !testBinding && !params.communicationRouteId &&
     platformActorRouteId &&
     dataRequest.grid_owner_id
       ? await materializeCompanyGridOwnerRoute({
@@ -567,6 +587,7 @@ export async function prepareAndQueueProdatZ01FromDataRequest(params: {
     actorUserId,
     requestType: "customer_masterdata",
     communicationRouteId:
+      testBinding?.communicationRouteId ??
       params.communicationRouteId ??
       materializedRoute?.communicationRouteId ??
       null,
@@ -1048,6 +1069,15 @@ export async function prepareAndQueueProdatZ01FromDataRequest(params: {
     };
   }
 
+  if (testBinding) {
+    if (routeContext.environment !== "test" || routeProfileId !== testBinding.routeProfileId
+      || routeContext.senderEdielId !== testBinding.senderEdielId || routeContext.receiverEdielId !== testBinding.edielId
+      || routeContext.route.id !== testBinding.communicationRouteId || applicationReference !== "23-DDQ-PRODAT") {
+      throw new Error("environment_not_resolved: Testvägen för Z01 har ändrats.");
+    }
+    const { requireZ01TestBinding } = await import("@/lib/grid-owners/platformGridOwnerResolver");
+    await requireZ01TestBinding({ ...testScope, routeId: routeContext.route.id, expected: testBinding });
+  }
   const intent = await createEdielMessageIntent({
     actorUserId,
     companyId,

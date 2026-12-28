@@ -1,7 +1,7 @@
 import {createHash, randomUUID} from 'node:crypto'
 import {expect} from 'vitest'
 import {luhnCheckDigit} from '../../e2e/production/helpers/swedish-organization-number.mjs'
-import {intakeGridOwnerEdielId} from '@/lib/grid-owners/platformGridOwnerResolver'
+import {intakeGridOwnerEdielId, verifiedZ01TestGridOwner} from '@/lib/grid-owners/platformGridOwnerResolver'
 import {supabaseService} from '@/lib/supabase/service'
 import {getEdielMessageById} from '@/lib/ediel/db'
 import {edielSmtpConfig} from '@/lib/ediel/mailReadiness'
@@ -62,7 +62,8 @@ function phaseFailure(phase: string, observations: unknown): never {
   throw new Error(`native_z01_${phase}:${JSON.stringify(observations)}`)
 }
 
-async function importZ01RegistryFixture(f: NormalSwitchStageNativeFixture) {
+export async function importZ01RegistryFixture(f: NormalSwitchStageNativeFixture, owner: 'shared-intake' | 'test-distributor') {
+  const shared = owner === 'shared-intake'
   const adminState = () => sql<{rows: Row[]; allowed: boolean}>(`SELECT jsonb_build_object('rows',
     (SELECT coalesce(jsonb_agg(to_jsonb(a) ORDER BY id),'[]') FROM public.admin_users a WHERE user_id=${literal(f.actorUserId)}),
     'allowed',public.canonical_actor_is_platform_admin(${literal(f.actorUserId)}))`)
@@ -71,46 +72,53 @@ async function importZ01RegistryFixture(f: NormalSwitchStageNativeFixture) {
   const name = sql<string>(`SELECT to_jsonb(name) FROM public.platform_market_actors WHERE id=${literal(f.marketActorId)}`)
   const xmlText = (value: string) => value.replace(/[&<>"']/g, char => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;'}[char]!))
   // This is a declared synthetic registry upload, not an issuer's attestation.
-  // The intake owner is a shared registry identity. The two XML routes
-  // have separate environments and addresses. Only the test route may be
-  // used by this company. Derive a distinct synthetic OrgNo per Ediel ID.
+  // A shared intake identity has separate XML routes. The company-owned
+  // test distributor gets only the test route, never intake approval.
   const orgBase = '5590' + f.receiver
   const route = (environment: 'production' | 'test', mailbox: string) =>
     `<EDIFACTDetails Type="PRODAT"><Environment>${environment}</Environment><ApplicationReference>23-DDQ-PRODAT</ApplicationReference><PartyId>${xmlText(f.receiver)}</PartyId><InterchangePartyId>${xmlText(f.receiver)}</InterchangePartyId><CommunicationAddress Type="SMTP">${mailbox}</CommunicationAddress></EDIFACTDetails>`
-  const xml = `<Market Code="EL" Country="SE"><Company><Name>${xmlText(name)}</Name><Key Type="EdielId">${xmlText(f.receiver)}</Key><Key Type="OrgNo">${orgBase}${luhnCheckDigit(orgBase)}</Key><Role>DSO</Role>${route('test','recipient@example.invalid')}${route('production','grid-production@example.invalid')}</Company></Market>`
+  const xml = `<Market Code="EL" Country="SE"><Company><Name>${xmlText(name)}</Name><Key Type="EdielId">${xmlText(f.receiver)}</Key><Key Type="OrgNo">${orgBase}${luhnCheckDigit(orgBase)}</Key><Role>DSO</Role>${route('test','recipient@example.invalid')}${shared ? route('production','grid-production@example.invalid') : ''}</Company></Market>`
   expect(await intakeGridOwnerEdielId(f.companyId, f.gridId)).toBeNull()
   let importResult: Awaited<ReturnType<typeof importActorRegistryXml>>, verification: Awaited<ReturnType<typeof verifyElRegistryActor>>, routeId: string
   try {
     // Public prospective administrative input, confined to the real
     // producers. No preparation, worker, source reader or send runs as admin.
-    sql(`INSERT INTO public.admin_users(id,user_id,role,is_active,metadata) VALUES(${literal(grantId)},${literal(f.actorUserId)},'super_admin',true,'{"synthetic_native_registry_import":true}')`)
+    sql(`INSERT INTO public.admin_users(id,user_id,role,is_active,metadata) VALUES(${literal(grantId)},${literal(f.actorUserId)},${literal(shared ? 'super_admin' : 'platform_admin')},true,'{"synthetic_native_registry_import":true}')`)
     expect(adminState().allowed).toBe(true)
     importResult = await importActorRegistryXml({xml, uploadedBy: f.actorUserId, sourceFilename: 'synthetic-z01-registry.xml'})
     const routeIds: unknown = Reflect.get(importResult, 'routeIds'), actors: unknown = Reflect.get(importResult, 'actors')
-    if (!Array.isArray(routeIds) || routeIds.length !== 2 || !routeIds.every(id => typeof id === 'string')
+    if (!Array.isArray(routeIds) || routeIds.length !== (shared ? 2 : 1) || !routeIds.every(id => typeof id === 'string')
       || !Array.isArray(actors) || actors.length !== 1) phaseFailure('registry_actual_import_ids_required', importResult)
     const actorId = objectRecord(actors[0]).actorId
     if (typeof actorId !== 'string' || actorId !== f.marketActorId) phaseFailure('registry_import_actor_mismatch', importResult)
     const sources = await Promise.all(routeIds.map(id => requireElRegistryRouteSource(id)))
     const test = sources.find(item => item.wire.environment === 'test')
     const production = sources.find(item => item.wire.environment === 'production')
-    if (!test || !production) phaseFailure('registry_test_and_intake_routes_required', routeIds)
+    if (!test) phaseFailure('registry_test_route_required', routeIds)
     routeId = test.routeId
-    expect(production).toMatchObject({actorId, legalEdielId: f.receiver, sourceSha256: test.sourceSha256,
-      wire: {family: 'PRODAT', partyId: f.receiver, interchangePartyId: f.receiver, address: 'grid-production@example.invalid'}})
     verification = await verifyElRegistryActor({actorUserId: f.actorUserId, actorId, routeId})
     expect(verification).toEqual({actorId, routeIds: [routeId], market: 'EL', autoSendAllowed: false})
-    const approved = await supabaseService.rpc('ediel_verify_registry_grid_owner_v1', {
-      p_actor_user_id: f.actorUserId, p_actor_id: actorId,
-    })
-    if (approved.error) throw approved.error
-    expect(approved.data).toEqual({actorId, gridOwnerId: f.gridId, routeIds: [production.routeId],
-      retainedRouteIds: [], market: 'EL', autoSendAllowed: false})
+    if (shared) {
+      if (!production) phaseFailure('registry_test_and_intake_routes_required', routeIds)
+      expect(production).toMatchObject({actorId, legalEdielId: f.receiver, sourceSha256: test.sourceSha256,
+        wire: {family: 'PRODAT', partyId: f.receiver, interchangePartyId: f.receiver, address: 'grid-production@example.invalid'}})
+      const approved = await supabaseService.rpc('ediel_verify_registry_grid_owner_v1', {
+        p_actor_user_id: f.actorUserId, p_actor_id: actorId,
+      })
+      if (approved.error) throw approved.error
+      expect(approved.data).toEqual({actorId, gridOwnerId: f.gridId, routeIds: [production.routeId],
+        retainedRouteIds: [], market: 'EL', autoSendAllowed: false})
+    }
   } finally {
     sql(`DELETE FROM public.admin_users WHERE id=${literal(grantId)} AND user_id=${literal(f.actorUserId)}`)
     expect(adminState()).toEqual(adminBefore)
   }
-  expect(await intakeGridOwnerEdielId(f.companyId, f.gridId)).toBe(f.receiver)
+  if (!shared) {
+    sql(`UPDATE public.grid_owners SET platform_market_actor_id=${literal(f.marketActorId)}
+      WHERE id=${literal(f.gridId)} AND company_id=${literal(f.companyId)} AND environment='test'
+        AND ediel_id=${literal(f.receiver)} AND platform_market_actor_id IS NULL`)
+  }
+  expect(await intakeGridOwnerEdielId(f.companyId, f.gridId)).toBe(shared ? f.receiver : null)
   const adminAfter = adminState(), source = await requireElRegistryRouteSource(routeId)
   expect(source).toMatchObject({actorId: f.marketActorId, routeId, market: 'EL', countryCode: 'SE', legalEdielId: f.receiver,
     sourceSha256: createHash('sha256').update(xml, 'utf8').digest('hex'), roles: ['grid_owner'],
@@ -127,8 +135,8 @@ async function importZ01RegistryFixture(f: NormalSwitchStageNativeFixture) {
  * receipts, watches or an accepted response. SMTP is the sole injected port.
  */
 export async function createZ01SupplierNativeFixture(variant: 'L' | 'LK', provider: (email: string) => void): Promise<Z01SupplierNativeFixture> {
-  const f = await seedNormalSwitchNativeFixture({deferOriginal: true, gridOwnerFixture: 'shared-intake', requestedStartDate: futureNativeSupplyDate(), provider})
-  const {registry, networkRegistrySource} = await withZ01SupplierCurrentNetworkPrefix(f, () => importZ01RegistryFixture(f))
+  const f = await seedNormalSwitchNativeFixture({deferOriginal: true, gridOwnerFixture: 'test-distributor', requestedStartDate: futureNativeSupplyDate(), provider})
+  const {registry, networkRegistrySource} = await withZ01SupplierCurrentNetworkPrefix(f, () => importZ01RegistryFixture(f, 'test-distributor'))
   const z01RouteId = randomUUID(), z01RouteProfileId = randomUUID(), ackRouteId = randomUUID(), ackRouteProfileId = randomUUID()
   const smtp = edielSmtpConfig()
   // Observe the existing producer's literal signed source through the same real
@@ -166,7 +174,9 @@ export async function createZ01SupplierNativeFixture(variant: 'L' | 'LK', provid
         'PRODAT','Z01','Z01','selected_metering_point_grid_owner','smtp',${literal(registry.source.wire.subaddress)},jsonb_build_object('platform_actor_route_id',${literal(registry.source.routeId)})),
       (${literal(ackRouteProfileId)},${literal(f.companyId)},${literal(ackRouteId)},'Synthetic Z01 reply generic ACK profile','test','edifact',
         ${literal(f.sender)},${literal(f.receiver)},'23-DDQ-PRODAT',true,true,'edifact','unencrypted',
-        'recipient@example.invalid','recipient@example.invalid',${literal(smtp.from)},${literal(smtp.host)},${literal(smtp.port)},NULL,NULL,NULL,NULL,'smtp',NULL,'{}');`)
+        'recipient@example.invalid','recipient@example.invalid',${literal(smtp.from)},${literal(smtp.host)},${literal(smtp.port)},NULL,NULL,NULL,NULL,'smtp',NULL,'{}');
+    UPDATE public.ediel_route_profiles SET is_test_route=true,is_production_route=false,environment_type='bilateral_test'
+      WHERE id=${literal(z01RouteProfileId)} AND company_id=${literal(f.companyId)} AND environment='test';`)
   const dispatchSource = await requireRegistryDispatchSource({companyId: f.companyId, communicationRouteId: z01RouteId,
     routeProfileId: z01RouteProfileId, environment: 'test', messageFamily: 'PRODAT', applicationReference: '23-DDQ-PRODAT'})
   expect(dispatchSource).toMatchObject({...registry.source, companyId: f.companyId, communicationRouteId: z01RouteId,
@@ -174,6 +184,9 @@ export async function createZ01SupplierNativeFixture(variant: 'L' | 'LK', provid
   const environmentResolution = await resolveCustomerInfoOperationEnvironment({companyId: f.companyId,
     explicitEnvironment: 'test', messageFamily: 'PRODAT', messageCode: 'Z01'})
   expect(environmentResolution).toMatchObject({status: 'resolved', environment: 'test', routeProfileId: z01RouteProfileId, blocker: null})
+  expect(await verifiedZ01TestGridOwner(f.companyId, f.gridId)).toMatchObject({
+    edielId: f.receiver, routeProfileId: z01RouteProfileId, communicationRouteId: z01RouteId, sourceSha256: registry.source.sourceSha256,
+  })
   const process = await resolveCustomerSiteProcessContext({companyId: f.companyId, customerId: f.customerId, siteId: f.siteId})
   expect(process.processType, JSON.stringify(process)).toBe(processType)
   await ensureZ01SupplierCanonicalGridPrerequisites(f)
@@ -200,7 +213,7 @@ type CanonicalGridMapping = {rowCount: number; priceCount: number; priceArea: st
 
 // Scope these observations to the exact shared owner of this customer's own site.
 function intakeOwnerPredicate(f: NormalSwitchStageNativeFixture) {
-  return `r.id=${literal(f.gridId)} AND r.company_id IS NULL AND r.environment='production'
+  return `r.id=${literal(f.gridId)} AND r.company_id=${literal(f.companyId)} AND r.environment='test' AND NOT r.technical_owner_only
     AND r.platform_market_actor_id=${literal(f.marketActorId)} AND r.ediel_id=${literal(f.receiver)}
     AND EXISTS(SELECT FROM public.customer_sites s WHERE s.id=${literal(f.siteId)}
       AND s.company_id=${literal(f.companyId)} AND s.customer_id=${literal(f.customerId)} AND s.grid_owner_id=r.id)`

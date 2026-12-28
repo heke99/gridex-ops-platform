@@ -197,6 +197,7 @@ export async function processCustomerDataRequest(job: JobRow): Promise<JobOutcom
   }
 
   const resolved = await resolveCustomerSiteGridOwner({
+    z01Test: process.env.GRIDEX_CUSTOMER_DATA_EDIEL_ENVIRONMENT === 'test',
     companyId: job.company_id,
     customerId: job.customer_id,
     siteId: job.customer_site_id,
@@ -229,6 +230,7 @@ export async function processCustomerDataRequest(job: JobRow): Promise<JobOutcom
   await completeUnpreparedZ01Request(job.company_id, request, { meteringPointId: job.metering_point_id, gridOwnerId })
 
   const dispatch = await queueCustomerInfoRequestForDispatch({
+    ...(resolved.z01TestBinding && { z01TestBinding: resolved.z01TestBinding }),
     companyId: job.company_id,
     actorUserId: actorUserId,
     requestId: String(request.id),
@@ -614,6 +616,7 @@ export async function applyInboundGridOwnerResponse(input: {
     return conflict
   }
   const resolution = await resolveCustomerSiteGridOwner({
+    z01Test: message.environment === 'test',
     companyId: input.companyId,
     customerId: input.customerId,
     siteId: input.siteId,
