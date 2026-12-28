@@ -1,5 +1,6 @@
 // Interna regelprövningar (R44.3): bevakade frister och frågor som en person ska avgöra.
 import Link from 'next/link'
+import { z } from 'zod'
 import { requireAdminPageAccess } from '@/lib/admin/guards'
 import { canOpenAdminHref } from '@/lib/admin/hrefAccess'
 import { edielCodeLabel } from '@/lib/ediel/codeLabels'
@@ -86,6 +87,41 @@ function ReviewSource({ subject, refs, guard }: { subject: string; refs: Review[
   return <>{links.map(link => link && canOpenAdminHref(guard, link.path) ? <p key={link.path} className="text-sm"><Link href={link.path} className="underline">{link.label}</Link></p> : null)}</>
 }
 
+const reportRows = z.array(z.strictObject({ id: z.uuid(), received_at: z.iso.datetime({ offset: true }).nullable() })).max(100)
+
+// Plattformsadmin får bara den begränsade M08-listan. För övriga gäller som tidigare
+// sessionens radregler. Växla aldrig läsväg vid tomt svar eller fel.
+async function reportOptions(supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>,
+  companyId: string, environment: string, isPlatformAdmin: boolean): Promise<ReportOption[] | null> {
+  if (environment !== 'test' && environment !== 'production') return null
+  try {
+    const query = isPlatformAdmin
+      ? supabase.rpc('gridex_m08_report_options_v1', { p_company_id: companyId, p_environment: environment }).select('id,received_at')
+      : supabase.from('inbound_email_messages').select('id,received_at').eq('company_id', companyId).eq('environment', environment)
+    const result = await query.order('received_at', { ascending: false, nullsFirst: false }).order('id').limit(100)
+    if (result.error) return null
+    const rows = reportRows.safeParse(result.data)
+    if (!rows.success) return null
+    return rows.data.map(row => ({ id: row.id, label: `${formatAdminDateTime(row.received_at)} · referens ${row.id.slice(0, 8)}` }))
+  } catch {
+    return null
+  }
+}
+
+function ReviewFacts({ row, reports }: { row: Review, reports: ReportOption[] | null | undefined }) {
+  if (row.status === 'resolved' || row.subject_type === 'supply_settlement_class') return null
+  if (!isDocumentableRule(row.rule_id) && !['Sak.S07', 'J13', 'J12'].includes(row.rule_id)) return null
+  if (row.rule_id === 'M08') {
+    if (!reports) return <p role="alert">Redovisningarna kunde inte läsas. Försök igen innan du sparar uppgifterna.</p>
+    // Ett saknat standardval i en select skulle annars skickas som ”Inte mottagen”.
+    const saved = row.documentation?.reportMessageId
+    if (saved != null && !reports.some(option => option.id === saved)) {
+      return <p role="alert">Den sparade redovisningen finns inte bland de valbara alternativen. Uppgifterna kan inte ändras här.</p>
+    }
+  }
+  return <FactForm reviewId={row.id} ruleId={row.rule_id} documentation={row.documentation} reports={row.rule_id === 'M08' ? reports ?? [] : []} />
+}
+
 export default async function RuleReviewsPage({ searchParams }: { searchParams: Promise<{ error?: string, ok?: string, view?: string, id?: string }> }) {
   const guard = await requireAdminPageAccess({ allOf: [RULE_REVIEW_PERMISSION] })
   const params = await searchParams
@@ -103,13 +139,10 @@ export default async function RuleReviewsPage({ searchParams }: { searchParams: 
     ? await supabase.from('metering_points').select('id,metering_point_id,meter_point_id').eq('company_id', guard.companyId).in('id', pointIds) : { data: [] }
   const pointNumber = new Map(((points ?? []) as { id: string, metering_point_id: string | null, meter_point_id: string | null }[])
     .map(row => [row.id, row.metering_point_id ?? row.meter_point_id ?? null]))
-  // Nätföretagets redovisning av ett mätfel väljs bland bolagets mottagna mejl. Brevet säger inte vilken
-  // kund det gäller, så ämne och avsändare visas inte här: bara tid och referens.
-  const { data: mail } = rows.some(row => row.rule_id === 'M08' && row.status !== 'resolved')
-    ? await supabase.from('inbound_email_messages').select('id,received_at').eq('company_id', guard.companyId)
-      .order('received_at', { ascending: false, nullsFirst: false }).limit(100) : { data: [] }
-  const reports: ReportOption[] = ((mail ?? []) as { id: string, received_at: string | null }[])
-    .map(row => ({ id: row.id, label: `${formatAdminDateTime(row.received_at)} · referens ${row.id.slice(0, 8)}` }))
+  const companyId = guard.companyId
+  const environments = new Set(error ? [] : rows.filter(row => row.rule_id === 'M08' && row.status !== 'resolved').map(row => row.environment))
+  const reports = new Map(await Promise.all([...environments].map(async environment =>
+    [environment, await reportOptions(supabase, companyId, environment, guard.isPlatformAdmin)] as const)))
   return (
     <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
       <h1 className="text-2xl font-semibold">{title}</h1>
@@ -141,7 +174,7 @@ export default async function RuleReviewsPage({ searchParams }: { searchParams: 
               <ReviewSource subject={row.subject_type} refs={row.input_refs} guard={guard} />
               {row.rule_id === 'T24' ? <SwitchLink refs={row.input_refs} guard={guard} /> : null}
               {row.resolution ? <p className="text-sm">Beslut: {row.resolution}{row.resolution_reference ? ` (${row.resolution_reference})` : ''}</p> : null}
-              {row.status !== 'resolved' && (isDocumentableRule(row.rule_id) || ['Sak.S07', 'J13', 'J12'].includes(row.rule_id)) && row.subject_type !== 'supply_settlement_class' ? <FactForm reviewId={row.id} ruleId={row.rule_id} documentation={row.documentation} reports={reports} /> : null}
+              <ReviewFacts row={row} reports={reports.get(row.environment)} />
               {row.status !== 'resolved' && !loggedOnly(row) ? (
                 <div className="flex flex-wrap items-end gap-3 text-sm">
                   {row.responsible_user_id !== guard.userId ? <form action={takeRuleReviewAction}><input type="hidden" name="review_id" value={row.id} /><button type="submit" className="rounded border px-3 py-1">Ta ansvar</button></form> : null}

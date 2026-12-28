@@ -29578,6 +29578,107 @@ CREATE FUNCTION gridex_ediel_inbound_context.immutable() RETURNS trigger
 BEGIN RAISE EXCEPTION 'ediel_original_identity_basis_immutable'; END $$;
 
 --
+-- Name: m08_candidates_v1(uuid, text, uuid); Type: FUNCTION; Schema: gridex_ediel_inbound_context; Owner: -
+--
+
+CREATE FUNCTION gridex_ediel_inbound_context.m08_candidates_v1(p_company_id uuid, p_environment text, p_actor uuid) RETURNS TABLE(id uuid, received_at timestamp with time zone)
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    SET row_security TO 'on'
+    AS $$
+DECLARE
+  observed timestamptz;
+  today date;
+BEGIN
+  observed := clock_timestamp();
+  today := (observed AT TIME ZONE 'Europe/Stockholm')::date;
+  RETURN QUERY
+  WITH open_environments AS MATERIALIZED (
+    -- Mirror the restrictive company and protected-customer SELECT policies.
+    SELECT DISTINCT r.environment
+      FROM public.ediel_rule_reviews r
+     WHERE r.company_id = p_company_id AND r.environment = p_environment AND r.rule_id = 'M08'
+       AND r.status IN ('watch', 'observed', 'action_required', 'late')
+       AND r.resolved_at IS NULL
+       AND (r.metering_point_id IS NULL OR r.metering_point_id NOT IN
+           (SELECT o.id FROM gridex_protected_customers.owned_v1(false) o
+            WHERE o.company_id IN (SELECT gridex_protected_customers.closed_companies_for_v1(p_actor))))
+  )
+  SELECT m.id, m.received_at
+    FROM open_environments e
+    JOIN public.inbound_email_messages m ON m.environment = e.environment AND m.company_id = p_company_id
+    JOIN public.ediel_mailboxes b ON b.id = m.mailbox_id AND b.environment = m.environment AND b.is_active
+   WHERE (
+     -- Ordinary company-owned email, with no evidence of delegated transport.
+     (b.company_id = m.company_id AND NOT b.is_shared_platform_mailbox
+      AND b.metadata->>'scope' IS DISTINCT FROM 'platform_shared'
+      AND NOT EXISTS (
+        SELECT FROM public.tenant_counterparty_relations a
+         WHERE a.company_id = m.company_id AND a.environment = m.environment
+           AND a.relation_type = 'ediel_transport_agent'
+           AND (m.received_at IS NULL OR
+               (a.valid_from <= m.received_at AND (a.valid_to IS NULL OR m.received_at < a.valid_to))))
+      AND NOT EXISTS (
+        SELECT FROM public.ediel_messages x
+         LEFT JOIN gridex_ediel_inbound_context.receipts h ON h.source_message_id = x.id
+         WHERE x.inbound_email_message_id = m.id
+           AND (x.company_id = m.company_id AND x.direction = 'inbound' AND x.environment = m.environment
+                AND h.company_id = m.company_id AND h.environment = m.environment AND h.direction = 'inbound'
+                AND h.status = 'ready' AND h.source_received_at = x.message_received_at
+                -- Same UTF-8 bytes as gridex_ediel_inbound_context.capture().
+                AND nullif(x.raw_payload,'') IS NOT NULL
+                AND h.payload_sha256 = encode(sha256(convert_to(x.raw_payload,'UTF8')),'hex')
+                AND (x.raw_payload_hash IS NULL OR x.raw_payload_hash = h.payload_sha256)
+                AND (x.immutable_payload_hash IS NULL OR x.immutable_payload_hash = h.payload_sha256)
+                AND h.context->>'legalActorId' = h.context->>'transportActorId'
+                AND h.context#>>'{facts,transportRelation,id}' IS NULL) IS NOT TRUE))
+     OR
+     -- A shared mailbox does not identify a company. Require the exact
+     -- recorded transport relation, not another mandate for the same agent.
+     (b.company_id IS NULL AND b.is_shared_platform_mailbox
+      AND m.received_at IS NOT NULL AND isfinite(m.received_at)
+      AND (SELECT count(*) FROM public.ediel_messages x WHERE x.inbound_email_message_id = m.id) = 1
+      AND EXISTS (
+        SELECT FROM public.ediel_messages x
+        JOIN gridex_ediel_inbound_context.receipts h ON h.source_message_id = x.id
+        JOIN public.tenant_counterparty_relations a ON a.id::text = h.context#>>'{facts,transportRelation,id}'
+        JOIN public.platform_actor_identifiers i ON i.actor_id = a.counterparty_actor_id
+        WHERE x.inbound_email_message_id = m.id AND x.company_id = m.company_id
+          AND x.direction = 'inbound' AND x.environment = m.environment
+          AND h.company_id = m.company_id AND h.environment = m.environment AND h.direction = 'inbound'
+          AND h.status = 'ready' AND h.source_received_at = x.message_received_at
+          -- Same UTF-8 bytes as gridex_ediel_inbound_context.capture().
+          AND nullif(x.raw_payload,'') IS NOT NULL
+          AND h.payload_sha256 = encode(sha256(convert_to(x.raw_payload,'UTF8')),'hex')
+          AND (x.raw_payload_hash IS NULL OR x.raw_payload_hash = h.payload_sha256)
+          AND (x.immutable_payload_hash IS NULL OR x.immutable_payload_hash = h.payload_sha256)
+          AND h.context->>'companyId' = m.company_id::text AND h.context->>'environment' = m.environment
+          AND h.context->>'direction' = 'inbound'
+          AND h.context->>'legalActorId' <> h.context->>'transportActorId'
+          AND h.context->>'transportActorId' = a.counterparty_actor_id::text
+          AND a.company_id = m.company_id AND a.environment = m.environment
+          AND a.relation_type = 'ediel_transport_agent' AND a.is_enabled
+          AND a.valid_from <= least(m.received_at,h.observed_at,observed)
+          AND (a.valid_to IS NULL OR greatest(m.received_at,h.observed_at,observed) < a.valid_to)
+          AND nullif(btrim(a.edi_agreement_reference),'') IS NOT NULL
+          AND a.edi_agreement_signed_on <= today AND a.svk_approved_on <= today
+          AND EXISTS (SELECT FROM unnest(a.mandate_roles) role WHERE lower(btrim(role))=lower(h.context->>'actorRole'))
+          AND i.identifier_type = 'EdielId' AND i.is_verified
+          AND i.identifier_value = h.context->>'transportEdielId'
+          AND (i.valid_from IS NULL OR i.valid_from <= today) AND (i.valid_to IS NULL OR today <= i.valid_to)
+          AND NOT EXISTS (
+            SELECT FROM public.tenant_counterparty_relations other
+             WHERE other.company_id = a.company_id AND other.environment = a.environment
+               AND other.relation_type = a.relation_type AND other.is_enabled AND other.id <> a.id
+               AND other.valid_from <= observed AND (other.valid_to IS NULL OR observed < other.valid_to))
+      ))
+   )
+   ORDER BY m.received_at DESC NULLS LAST, m.id ASC
+   LIMIT 100;
+END
+$$;
+
+--
 -- Name: require_ack_v1(public.ediel_messages, public.ediel_messages); Type: FUNCTION; Schema: gridex_ediel_inbound_context; Owner: -
 --
 
@@ -129920,6 +130021,80 @@ BEGIN
     -- Ett stoppat ärende, t.ex. med återkallat mandat, kan avslutas men inte drivas vidare.
     IF v_row.outcome ->> 'result' = 'stopped' THEN RAISE EXCEPTION 'ediel_rule_review_stopped' USING ERRCODE = '55000'; END IF;
     IF jsonb_typeof(p_input -> 'documentation') IS DISTINCT FROM 'object' THEN RAISE EXCEPTION 'ediel_rule_review_invalid' USING ERRCODE = '22023'; END IF;
+    -- Även när rapporten saknas får en skyddad mätpunkt inte skrivas via tjänsterollen.
+    IF v_row.rule_id='M08' AND (v_row.metering_point_id IS NOT NULL AND EXISTS (
+              SELECT FROM gridex_protected_customers.owned_v1(false) o
+              WHERE o.id=v_row.metering_point_id AND o.company_id IN
+                (SELECT gridex_protected_customers.closed_companies_for_v1(p_actor_user_id))))
+    THEN
+      RAISE EXCEPTION 'ediel_rule_review_report_unavailable' USING ERRCODE='55000';
+    END IF;
+    -- Kontrollera både föregående och nytt val efter låset på prövningen.
+    IF v_row.rule_id = 'M08' AND
+       (v_row.documentation->>'reportMessageId' IS NOT NULL OR p_input#>>'{documentation,reportMessageId}' IS NOT NULL) THEN
+      DECLARE
+        refs uuid[];
+        emails uuid[];
+        available uuid[];
+      BEGIN
+        IF current_setting('transaction_isolation') <> 'read committed' THEN
+          RAISE EXCEPTION 'ediel_rule_review_report_unavailable' USING ERRCODE='55000';
+        END IF;
+        BEGIN
+          SELECT array_agg(DISTINCT value::uuid) INTO refs
+            FROM unnest(ARRAY[v_row.documentation->>'reportMessageId', p_input#>>'{documentation,reportMessageId}']) value
+            WHERE value IS NOT NULL;
+        EXCEPTION WHEN invalid_text_representation THEN
+          RAISE EXCEPTION 'ediel_rule_review_report_unavailable' USING ERRCODE='55000';
+        END;
+
+        -- Samma låsordning som vid avslut. En pågående ändring kräver nytt försök.
+        PERFORM 1 FROM public.companies c WHERE c.id=p_company_id FOR SHARE NOWAIT;
+        PERFORM 1 FROM public.tenant_counterparty_relations a
+          WHERE a.company_id=p_company_id AND a.environment=v_row.environment
+            AND a.relation_type='ediel_transport_agent' ORDER BY a.id FOR SHARE NOWAIT;
+        PERFORM 1 FROM public.inbound_email_messages m
+          WHERE m.id=ANY(refs) AND m.company_id=p_company_id AND m.environment=v_row.environment
+          ORDER BY m.id FOR UPDATE NOWAIT;
+        SELECT array_agg(m.id) INTO emails FROM public.inbound_email_messages m
+          WHERE m.id=ANY(refs) AND m.company_id=p_company_id AND m.environment=v_row.environment;
+        PERFORM 1 FROM public.ediel_messages x
+          WHERE x.company_id=p_company_id AND (x.id=ANY(refs) OR x.inbound_email_message_id=ANY(emails))
+          ORDER BY x.id FOR SHARE NOWAIT;
+
+        -- Inkommande Ediel-id utan mejl används även av den interna mätvärdesrutinen.
+        IF EXISTS (
+          SELECT FROM unnest(refs) ref WHERE NOT coalesce(ref=ANY(emails),false)
+            AND (EXISTS (SELECT FROM public.inbound_email_messages m WHERE m.id=ref)
+              OR NOT EXISTS (SELECT FROM public.ediel_messages x
+                WHERE x.id=ref AND x.company_id=p_company_id AND x.environment=v_row.environment
+                  AND x.direction='inbound' AND x.inbound_email_message_id IS NULL))
+        ) THEN
+          RAISE EXCEPTION 'ediel_rule_review_report_unavailable' USING ERRCODE='55000';
+        END IF;
+        IF emails IS NOT NULL THEN
+          PERFORM 1 FROM public.ediel_mailboxes b JOIN public.inbound_email_messages m ON m.mailbox_id=b.id
+            WHERE m.id=ANY(emails) ORDER BY b.id FOR SHARE OF b NOWAIT;
+          PERFORM 1 FROM public.platform_actor_identifiers i JOIN public.tenant_counterparty_relations a
+            ON a.counterparty_actor_id=i.actor_id
+            WHERE a.company_id=p_company_id AND a.environment=v_row.environment
+              AND a.relation_type='ediel_transport_agent' AND i.identifier_type='EdielId'
+            ORDER BY i.id FOR SHARE OF i NOWAIT;
+          IF public.canonical_actor_is_platform_admin(p_actor_user_id) IS NOT TRUE
+            OR NOT EXISTS (SELECT FROM auth.users u WHERE u.id=p_actor_user_id AND u.email_confirmed_at IS NOT NULL)
+            OR public.gridex_actor_has_company_permission(p_actor_user_id,p_company_id,'metering.write') IS NOT TRUE
+            OR v_row.status NOT IN ('watch','observed','action_required','late') OR v_row.resolved_at IS NOT NULL
+          THEN
+            RAISE EXCEPTION 'ediel_rule_review_report_unavailable' USING ERRCODE='55000';
+          END IF;
+          SELECT array_agg(q.id) INTO available
+            FROM gridex_ediel_inbound_context.m08_candidates_v1(p_company_id,v_row.environment,p_actor_user_id) q;
+          IF (emails <@ available) IS NOT TRUE THEN
+            RAISE EXCEPTION 'ediel_rule_review_report_unavailable' USING ERRCODE='55000';
+          END IF;
+        END IF;
+      END;
+    END IF;
     IF v_row.documentation = p_input -> 'documentation' THEN RETURN jsonb_build_object('result', 'unchanged', 'id', v_row.id, 'status', v_row.status); END IF;
     UPDATE public.ediel_rule_reviews r SET documentation = p_input -> 'documentation',
         responsible_user_id = coalesce(r.responsible_user_id, p_actor_user_id)
@@ -150465,6 +150640,49 @@ begin
   return mod(v_sum, 10) = 0;
 end
 $_$;
+
+--
+-- Name: gridex_m08_report_options_v1(uuid, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_m08_report_options_v1(p_company_id uuid, p_environment text) RETURNS TABLE(id uuid, received_at timestamp with time zone)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    SET row_security TO 'on'
+    AS $$
+DECLARE
+  ctx jsonb;
+BEGIN
+  IF (p_company_id IS NOT NULL AND p_environment IN ('test','production')
+      AND current_setting('role', true) = 'authenticated'
+      AND auth.role() = 'authenticated' AND auth.uid() IS NOT NULL
+      AND public.gridex_is_current_session_allowed()
+      AND public.gridex_user_is_platform_admin()
+      AND public.gridex_can_read_company(p_company_id)) IS NOT TRUE THEN
+    RETURN;
+  END IF;
+
+  -- Same company resolution as requireAdminPageAccess, including global
+  -- platform administrators who do not have a company membership.
+  ctx := public.canonical_authenticated_tenant_context(p_company_id);
+  IF (ctx->'authorized' = 'true'::jsonb AND ctx->'access_invariant_ok' = 'true'::jsonb
+      AND ctx->'is_platform_admin' = 'true'::jsonb
+      AND ctx->>'user_id' = auth.uid()::text
+      AND ctx->>'selected_company_id' = p_company_id::text
+      AND ctx#>>'{company,id}' = p_company_id::text
+      AND jsonb_typeof(ctx->'roles') = 'array' AND ctx->'roles' <> '["customer"]'::jsonb
+      AND jsonb_typeof(ctx->'active_permission_keys') = 'array'
+      AND ctx->'active_permission_keys' ? 'metering.write'
+      AND jsonb_typeof(ctx->'denied_permissions') = 'array'
+      AND NOT (ctx->'denied_permissions' ? 'metering.write')) IS NOT TRUE THEN
+    RETURN;
+  END IF;
+
+  RETURN QUERY SELECT q.id,q.received_at
+    FROM gridex_ediel_inbound_context.m08_candidates_v1(p_company_id,p_environment,auth.uid()) q
+    ORDER BY q.received_at DESC NULLS LAST,q.id ASC;
+END
+$$;
 
 --
 -- Name: gridex_make_idempotency_key(text[]); Type: FUNCTION; Schema: public; Owner: -
@@ -315486,6 +315704,12 @@ REVOKE ALL ON FUNCTION gridex_ediel_inbound_context.derive_before_received_err_r
 REVOKE ALL ON FUNCTION gridex_ediel_inbound_context.immutable() FROM PUBLIC;
 
 --
+-- Name: FUNCTION m08_candidates_v1(p_company_id uuid, p_environment text, p_actor uuid); Type: ACL; Schema: gridex_ediel_inbound_context; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_ediel_inbound_context.m08_candidates_v1(p_company_id uuid, p_environment text, p_actor uuid) FROM PUBLIC;
+
+--
 -- Name: FUNCTION require_ack_v1(ack public.ediel_messages, source public.ediel_messages); Type: ACL; Schema: gridex_ediel_inbound_context; Owner: -
 --
 
@@ -334341,6 +334565,13 @@ GRANT ALL ON FUNCTION public.gridex_lookup_pending_staff_identity_binding_v1(p_c
 GRANT ALL ON FUNCTION public.gridex_luhn_valid(p_value text) TO anon;
 GRANT ALL ON FUNCTION public.gridex_luhn_valid(p_value text) TO authenticated;
 GRANT ALL ON FUNCTION public.gridex_luhn_valid(p_value text) TO service_role;
+
+--
+-- Name: FUNCTION gridex_m08_report_options_v1(p_company_id uuid, p_environment text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_m08_report_options_v1(p_company_id uuid, p_environment text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_m08_report_options_v1(p_company_id uuid, p_environment text) TO authenticated;
 
 --
 -- Name: FUNCTION gridex_make_idempotency_key(VARIADIC p_parts text[]); Type: ACL; Schema: public; Owner: -
