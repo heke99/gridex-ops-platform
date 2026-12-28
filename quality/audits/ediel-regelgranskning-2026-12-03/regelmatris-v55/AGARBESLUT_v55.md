@@ -6,12 +6,6 @@ Regeln för alla punkter: källan vinner över ett ägarsvar där källan är en
 
 ## 1. Fattade beslut
 
-### 2026-12-28
-
-Ägaren ändrar **B5** (`V55-BESLUT-UTILTS-SMIME`) och därmed tolkningen av **B3** för UTILTS till nätägare. För dessa meddelanden krävs alltid TLS. S/MIME används dessutom endast när bolaget har en registrerad överenskommelse med den aktuella nätägaren. Saknas ett giltigt mottagarcertifikat för ett avtalat utskick stoppas det. Ingen automatisk övergång till enbart TLS får ske.
-
-Generella tekniska regler 24.A rev. 7 § 3.1 s. 20–21 kräver TLS för automatisk svensk SMTP-trafik och medger bilateral överenskommelse för andra meddelanden än PRODAT. PRODAT behåller sitt certifikatkrav och tidigare särskilda kontroller enligt A.3.2.1. Ett misslyckat kataloguppslag ger inget undantag. Kvittenserna CONTRL, APERAK och UTILTS-ERR går med TLS utan S/MIME. Beslutet ändrar inga andra motparter eller behörigheter.
-
 ### 2026-12-10
 
 Ägaren följer alla rekommendationer Ä1–Ä13 i del 2. Punkterna står kvar nedan som underlag; så här är de införda:
@@ -35,14 +29,14 @@ Generella tekniska regler 24.A rev. 7 § 3.1 s. 20–21 kräver TLS för automat
 |---|---|---|
 | B1 | **Dataskyddsnoteringen för energidelningsregistret är godkänd.** Gallring efter 36 månader. | Gridex egen design (steg 3 i rättningsplanen: "Ägaren har godkänt dataskyddsnoteringen"). Matrisen har ingen rad som anger en gallringstid för energidelningsregistret, och ingen rad nämner 36 månader. `BG-02` säger att bevarandetider beslutas per ändamål och att inget gallras förrän de är fastställda; detta är beslutet för energidelningsregistret. Ingen matrisrad är ändrad. |
 | B2 | **BRP-taket är 15 kalenderdagar utan helgflytt.** Fristen för att återställa balansansvaret är tio vardagar, högst femton kalenderdagar; taket på femton kalenderdagar flyttas inte när sista dagen är en helgdag. | Stämmer med matrisen. `FT-05`, `FT-05-GRIDEX`, `TF-26`, `Z09B-RESTORE-10-WORK-15-CALENDAR`, `Z04A-BALANCE-RESTORE` och `PR-10` anger "tio vardagar, högst femton kalenderdagar" och ingen av dem lägger helgflytt på taket. Helgflytten enligt lag (1930:173) 2 § står bara i tredagarsfristerna för Z04L (`TF-10`, `GT7-02-SVAR`, `Z04L-Z04LK-CONFIRM-3D`, fynd M8). Ingen matrisrad är ändrad. |
-| B3 | **Historik, ändrad för nätägare 2026-12-28. TR-09: följ profilen.** | Profilen är T 24.A r7 §3.1 s. 20: "krypteras samtliga typer av PRODAT-meddelanden. Däremot inte tillhörande kvittenser. Aktörer kan överenskomma bilateralt …". Matrisen följer den redan: PRODAT krypteras, kvittenser (CONTRL, APERAK, UTILTS-ERR) sänds utan S/MIME men med TLS, och UTILTS-affärsmeddelanden behåller S/MIME enligt beslut 2026-12-07 (`V55-BESLUT-UTILTS-SMIME`). Ingen matrisrad är ändrad. Om "följ profilen" är tänkt att ändra beslutet 2026-12-07 om S/MIME för UTILTS behöver ägaren säga det uttryckligen; så är det inte tolkat här. |
+| B3 | **TR-09: följ profilen.** | Profilen är T 24.A r7 §3.1 s. 20: "krypteras samtliga typer av PRODAT-meddelanden. Däremot inte tillhörande kvittenser. Aktörer kan överenskomma bilateralt …". Matrisen följer den redan: PRODAT krypteras, kvittenser (CONTRL, APERAK, UTILTS-ERR) sänds utan S/MIME men med TLS, och UTILTS-affärsmeddelanden behåller S/MIME enligt beslut 2026-12-07 (`V55-BESLUT-UTILTS-SMIME`). Ingen matrisrad är ändrad. Om "följ profilen" är tänkt att ändra beslutet 2026-12-07 om S/MIME för UTILTS behöver ägaren säga det uttryckligen; så är det inte tolkat här. |
 
 ### 2026-12-07 (redan införda i matrisen)
 
 | Nr | Beslut | Rader |
 |---|---|---|
 | B4 | Fält 260 i Z04A följer lagen: kontrollen för anvisad leverantör och sistahandsleverantör gäller från 2027-07-01 (SFS 2026:1282 1 §). | `P27-PF-Z04A-260`, `P27-PF-Z04A-260-SVAR`, `P27-PF-Z04A-260-LUCKA`, `V32-S-01-LUCKA`, `Z04A-P27-ACK` (BESLUT). |
-| B5 | **Historik, ändrad för nätägare 2026-12-28.** UTILTS-affärsmeddelanden behåller S/MIME; systemet kontrollerar inte att den bilaterala överenskommelsen finns. | `V55-BESLUT-UTILTS-SMIME` (BESLUT). |
+| B5 | UTILTS-affärsmeddelanden behåller S/MIME; systemet kontrollerar inte att den bilaterala överenskommelsen finns. | `V55-BESLUT-UTILTS-SMIME` (BESLUT). |
 
 ## 2. Öppna punkter som kräver ägarbeslut
 

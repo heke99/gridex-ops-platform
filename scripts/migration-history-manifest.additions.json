@@ -998,6 +998,7 @@
     "20270120679097_grid_owner_stage.sql": "5198fd761687db0afd7f7490e576c2b6006ba653601ef3e1aa530356a2878def",
     "20270120679098_tenant_provisioning_manual_start_jobs.sql": "ce4e856a5b5fb1015520acbb763c8a94533a2328aea0b5a159c3a1d41433cb2e",
     "20270120679142_grid_owner_utilts_agreement.sql": "75df91e81530bca3d2d68a564a83eeb6be9f958d7f6aa9761e958422b207026e",
-    "20270120679143_shared_ack_mandate_recheck.sql": "d8d6ef29d77172c5426ac72c37c2b85d681f4862a7a82af5887baefbda68bc80"
+    "20270120679143_shared_ack_mandate_recheck.sql": "d8d6ef29d77172c5426ac72c37c2b85d681f4862a7a82af5887baefbda68bc80",
+    "20270120679144_ediel_rule_edition_utilts_agreement.sql": "10a98b3957ba1c1c19caf07d8f9ff79661093c807c18c792d30709e49588ed59"
   }
 }
