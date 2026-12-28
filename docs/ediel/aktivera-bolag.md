@@ -168,7 +168,7 @@ På bolagets sida **/admin/platform/go-live/[companyId]** kontrollerar superadmi
 
 Under **Guidade åtgärder** på bolagets driftsida kan en plattformsadministratör använda **Kör dry run**. Välj en godkänd kombination i **Roll, meddelandetyp och kod**. Välj sedan **Produktionsrutt** för samma bolag och meddelandetyp. En saknad kombination, ett saknat prov eller fel rutt stoppar provkörningen. Följ orsaken på sidan och prova igen efter rättning.
 
-En provkörning ger ingen sändrätt. Bolagets uppgifter, balansansvar, eSett, brevlåda, certifikat och aktiva sändvägar måste stämma. För en fast mottagare behöver adressen vara entydig och mottagarcertifikatet giltigt. En lyckad provkörning öppnar inga rutter.
+En provkörning ger ingen sändrätt. Bolagets uppgifter, balansansvar, eSett, brevlåda, certifikat och aktiva sändvägar måste stämma. För en fast mottagare behöver adressen vara entydig. När S/MIME krävs ska mottagarcertifikatet vara giltigt. En lyckad provkörning öppnar inga rutter.
 
 ## 4. Pröva produktionsrutterna
 
@@ -179,6 +179,8 @@ På **/admin/ediel/actors** granskar en plattformsadministratör aktörerna geme
 Vid ett nytt godkännande med **Godkänn för produktion** förbereder systemet vägar för de godkända rollerna och meddelandetyperna. För bolag i drift kompletterar den schemalagda kontrollen vägarna i omgångar. Den körs var tionde minut. Nya nätägare tas med när den gemensamma kontrollen av bland annat adress, certifikat och sändrätt är klar. Den fullständiga aktörskontrollen körs dagligen. Du behöver inte lägga in nätägaren för varje bolag.
 
 PRODAT och UTILTS prövas var för sig. En nätägare som bara är godkänd för mätvärden kan därför få en UTILTS-väg. Bolagets identitet, roll, eventuella ombud och brevlåda måste fortfarande stämma. En manuell stängning eller en oklar träff lämnas för granskning.
+
+UTILTS till nätägare kräver alltid TLS. Använd dessutom S/MIME om bolaget och nätägaren har kommit överens om det. På **/admin/ediel/routes/legacy** väljer plattformsadministratören rätt bolag och en förberedd, stängd profil för nätägaren. Bekräfta avtalet under **UTILTS till nätägare** och ange avtalsreferensen. Välj `smime` och `required_encrypted`, ange mottagarens publika certifikat-id och markera att certifikat krävs. Spara och pröva profilen separat. Om certifikatet saknas eller är ogiltigt ska sändningen stoppas. Utan avtal lämnar du avtalsfälten tomma. PRODAT följer sina tidigare certifikatregler.
 
 ### Kontrollera kvarvarande rutter
 

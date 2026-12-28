@@ -9,8 +9,10 @@ const schema = readFileSync('supabase/schema.sql', 'utf8')
 const predicate = readFileSync('supabase/migrations/20270120679094_grid_owner_transport.sql', 'utf8')
 const opening = readFileSync('supabase/migrations/20270120679095_utilts_release_tls.sql', 'utf8')
 const migration = readFileSync('supabase/migrations/20270120679097_grid_owner_stage.sql', 'utf8')
+const agreement = readFileSync('supabase/migrations/20270120679142_grid_owner_utilts_agreement.sql', 'utf8')
+const stage = routine('gridex_transport_exception.stage_v1')
 const id = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0')
-const db = new PGlite()
+let db: PGlite
 
 function routine(name: string) {
   const pos = schema.indexOf('CREATE FUNCTION ' + name + '(')
@@ -31,7 +33,7 @@ function rowType(name: string) {
   return 'CREATE TABLE public.' + name + ' (' + columns.join(',') + ');'
 }
 
-const tables = ['ediel_messages', 'ediel_route_profiles', 'communication_routes', 'company_market_party_routes',
+const tables = ['ediel_messages', 'ediel_route_profiles', 'ediel_certificates', 'communication_routes', 'company_market_party_routes',
   'tenant_actor_identifiers', 'tenant_actor_roles', 'tenant_counterparty_relations', 'platform_actor_identifiers',
   'platform_actor_routes']
 const insert = (table: string, value: Record<string, unknown>) => {
@@ -40,10 +42,19 @@ const insert = (table: string, value: Record<string, unknown>) => {
     [JSON.stringify(value)])
 }
 
-beforeAll(async () => {
+async function installThrough79097() {
   const change = migration.split('$checks$')[1]
-  // The actual migration checks the exact pre-change pg_proc body hash.
-  const before = routine('gridex_transport_exception.stage_v1').replace(change, '')
+  // Undo the exact 79142 edit first. 79097 itself checks its prerequisite hash.
+  const sections = agreement.split("('gridex_transport_exception.stage_v1(jsonb,jsonb)',")
+  expect(sections).toHaveLength(2)
+  const delta = sections[1].split(']),')[0]
+  const oldBlock = delta.split('$old$'), newBlock = delta.split('$new$')
+  expect(oldBlock).toHaveLength(3)
+  expect(newBlock).toHaveLength(3)
+  expect(stage.split(newBlock[1])).toHaveLength(2)
+  const prior = stage.replace(newBlock[1], oldBlock[1])
+  expect(prior.split(change)).toHaveLength(2)
+  const before = prior.replace(change, '')
   const pair = topLevelStatements(opening).find(s => s.startsWith('CREATE FUNCTION gridex_ediel_readiness.legacy_utilts_pair_v1('))
   if (!pair) throw Error('Missing route association check')
   await db.exec(`
@@ -77,8 +88,7 @@ beforeAll(async () => {
     ${pair}
     ${migration}
   `)
-}, 120_000)
-afterAll(async () => { await db.close() })
+}
 
 const common = { company_id: id(2), environment: 'production' }
 const valid = { ...common, valid_from: '2021-01-01T00:00:00Z' }
@@ -131,7 +141,34 @@ function prepare(mimeMode = 'ediel-singlepart-base64', transportException: unkno
 const refusal = 'grid_owner_utilts_tls_required'
 const ackRefusal = 'ediel_ack_plaintext_verified_tls_route_required'
 
-describe('Förberedelse av produktionsförsök till nätägare', () => {
+describe.sequential.each(['79097', '79142'])('Förberedelse av produktionsförsök till nätägare i %s', version => {
+  beforeAll(async () => {
+    db = new PGlite()
+    await installThrough79097()
+    if (version === '79142') {
+      await db.exec(`
+        ${routine('gridex_registry_import.grid_owner_utilts_tls_v1')}
+        ${routine('gridex_ediel_readiness.grid_owner_e73_smime_v1')}
+        ${routine('gridex_ediel_readiness.grid_owner_utilts_tls_v1').replace('CREATE FUNCTION', 'CREATE OR REPLACE FUNCTION')}
+        ${stage.replace('CREATE FUNCTION', 'CREATE OR REPLACE FUNCTION')}
+      `)
+    }
+    const result = await db.query<{ sha: string }>(`SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') sha
+      FROM pg_proc WHERE oid='gridex_transport_exception.stage_v1(jsonb,jsonb)'::regprocedure`)
+    expect(result.rows[0].sha).toBe(version === '79097'
+      ? '976c1573cc0053dc1e2ea4c6a822555fa92e491249db2f7deadca370e8e285bc'
+      : 'cfdb3a841a6da01cbc4535567336ab30dbcfd4e4e3ea1cafb5699e693170b73d')
+  }, 120_000)
+  afterAll(async () => { await db.close() })
+
+  if (version === '79142') {
+    it('stoppar ett angivet avtal när profilen fortfarande saknar S/MIME', async () => {
+      await db.exec(`UPDATE ediel_route_profiles SET metadata='{"bilateral_utilts_smime":{}}'`)
+      await expect(prepare()).rejects.toThrow(refusal)
+      await expect(prepare('ediel-smime-enveloped')).rejects.toThrow(refusal)
+    })
+  }
+
   it('accepterar egen E73 över TLS och bevarar kontrollen för PRODAT', async () => {
     await prepare()
     await expect(prepare('ediel-smime-enveloped')).rejects.toThrow(refusal)
