@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { parseBillingMonth } from '../../lib/time/stockholm.ts'
 
 // PR247 verification trigger: dynamic entity URLs are deduplicated by route surface.
 const baseUrl = String(process.env.GRIDEX_E2E_BROWSER_BASE_URL || '').trim()
@@ -22,7 +23,7 @@ const MANUAL_ACTION_TERMS = [
   'review', 'granska', 'skicka', 'submit', 'bekräfta', 'confirm',
 ]
 
-function normalizedInternalUrl(rawHref, currentUrl) {
+function normalizedInternalUrl(rawHref, currentUrl, failures) {
   if (!rawHref) return null
   try {
     const url = new URL(rawHref, currentUrl)
@@ -32,11 +33,42 @@ function normalizedInternalUrl(rawHref, currentUrl) {
     if (SKIP_PATTERNS.some((pattern) => pattern.test(url.pathname))) return null
     url.hash = ''
     const kept = new URLSearchParams()
-    for (const [key, value] of url.searchParams.entries()) if (key === 'tab') kept.append(key, value)
+    let filename = null
+    if (url.pathname === '/admin/billing/production/manadsrapport') {
+      const months = url.searchParams.getAll('manad')
+      try {
+        const month = parseBillingMonth(months.length === 1 ? months[0] : '').value
+        kept.set('manad', month)
+        filename = `produktion-${month}.csv`
+      } catch {
+        failures.push({ url: url.pathname, kind: 'invalid_report_month' })
+        return null
+      }
+    } else if (url.pathname === '/admin/billing/production/utbetalningar') {
+      filename = 'utbetalningar-produktion.csv'
+    } else {
+      for (const [key, value] of url.searchParams.entries()) if (key === 'tab') kept.append(key, value)
+    }
     url.search = kept.toString()
-    return url.toString()
+    return { url: url.toString(), filename }
   } catch {
     return null
+  }
+}
+
+async function checkCsvDownload(page, item) {
+  // Next handles HEAD through the same GET route, keeping CSV contents out of traces.
+  const response = await page.request.head(item.url, { maxRedirects: 0, timeout: 30_000 })
+  try {
+    const headers = response.headers()
+    const status = response.status()
+    const valid = status === 200 && response.url() === item.url
+      && headers['content-type']?.split(';')[0].trim().toLowerCase() === 'text/csv'
+      && headers['content-disposition'] === `attachment; filename="${item.filename}"`
+      && /(?:^|,)\s*no-store\s*(?:,|$)/i.test(headers['cache-control'] || '')
+    return { requested: pagePath(item.url), status, valid }
+  } finally {
+    await response.dispose()
   }
 }
 
@@ -134,6 +166,7 @@ test('zero-admin crawler traverses authenticated OPS and inventories manual inte
   const queuedSurfaces = new Set([routeSurfaceKey(start)])
   const visitedSurfaces = new Set()
   const pages = []
+  const downloads = []
   const failures = []
   const manualSignals = []
 
@@ -141,6 +174,17 @@ test('zero-admin crawler traverses authenticated OPS and inventories manual inte
     const item = queue.shift()
     if (!item || visitedSurfaces.has(item.key)) continue
     visitedSurfaces.add(item.key)
+
+    if (item.filename) {
+      try {
+        const download = await checkCsvDownload(page, item)
+        downloads.push(download)
+        if (!download.valid) failures.push({ url: item.url, kind: 'invalid_csv_download', detail: download.status })
+      } catch {
+        failures.push({ url: item.url, kind: 'download_request_failed' })
+      }
+      continue
+    }
 
     let response = null
     try {
@@ -168,12 +212,12 @@ test('zero-admin crawler traverses authenticated OPS and inventories manual inte
 
     const hrefs = await page.locator('a[href]').evaluateAll((anchors) => anchors.map((anchor) => anchor.getAttribute('href')))
     for (const href of hrefs) {
-      const next = normalizedInternalUrl(href, finalUrl)
+      const next = normalizedInternalUrl(href, finalUrl, failures)
       if (!next) continue
-      const key = routeSurfaceKey(next)
+      const key = routeSurfaceKey(next.url)
       if (!visitedSurfaces.has(key) && !queuedSurfaces.has(key)) {
         queuedSurfaces.add(key)
-        queue.push({ url: next, key })
+        queue.push({ ...next, key })
       }
     }
   }
@@ -184,7 +228,7 @@ test('zero-admin crawler traverses authenticated OPS and inventories manual inte
   const dedupedManualSignals = dedupeSignals(manualSignals)
   const report = {
     schema_version: 4, target_origin: new URL(baseUrl).origin, max_pages: maxPages,
-    pages_visited: visitedSurfaces.size, pages_remaining: queue.length, pages, failures,
+    pages_visited: pages.length, pages_remaining: queue.length, pages, downloads, failures,
     page_errors: pageErrors, console_errors: consoleErrors, request_failures: sameOriginRequestFailures,
     manual_intervention_signal_occurrences: manualSignals.length,
     manual_intervention_unique_signals: dedupedManualSignals,
