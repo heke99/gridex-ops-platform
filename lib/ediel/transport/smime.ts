@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { promisify } from 'util'
-import { formatErrorMessage } from '@/lib/errors'
+import type { InnerSignature } from './sharedSmimeRecipient'
 import { encodeEdifactUnoc } from '@/lib/ediel/core/edifactEncoding'
 import { inspectMimeStructure, isEncryptedMimePart, type MimeEntity } from '@/lib/inbound-mail/mimeStructure'
 import { loadInboundPrivateCertificates, type InboundPrivateCertificateProfile } from '@/lib/ediel/security/privateCertificateStore'
@@ -29,6 +29,7 @@ export function assertSmimeProfileUsable(profile: SmimeCertificateProfile): void
 export type InboundSmimeUnpackResult = {
   detected: boolean
   decryptedText: string | null
+  innerSignature?: InnerSignature
   encryptedPayloadRef: string | null
   securityStatus: 'not_encrypted' | 'decrypted' | 'decrypt_failed'
   validationError: string | null
@@ -145,7 +146,7 @@ function readPkcs7Envelope(asn1: forge.asn1.Asn1): forge.pkcs7.PkcsEnvelopedData
   return envelope
 }
 
-function decryptPkcs7WithProfile(envelope: forge.pkcs7.PkcsEnvelopedData, profile: InboundPrivateCertificateProfile): { text: string; recipientSerialNumber: string | null } {
+function decryptPkcs7WithProfile(envelope: forge.pkcs7.PkcsEnvelopedData, profile: InboundPrivateCertificateProfile): { text: string; content: Buffer; recipientSerialNumber: string | null } {
   const recipient = envelope.findRecipient(profile.certificate) ??
     envelope.recipients.find((candidate) => recipientMatchesProfile(candidate, profile))
 
@@ -158,6 +159,7 @@ function decryptPkcs7WithProfile(envelope: forge.pkcs7.PkcsEnvelopedData, profil
   const utf8 = content.toString('utf8')
   const latin1 = content.toString('latin1')
   return {
+    content,
     text: utf8.includes('UNB+') || utf8.includes('Content-Type:') ? utf8 : latin1,
     recipientSerialNumber: recipientSerial(recipient),
   }
@@ -168,6 +170,7 @@ async function decryptSmimeWithPrivateStore(input: {
   encryptedPayloadRef: string
   environment?: string | null
   companyId?: string | null
+  verifiedReceivedAt?: string
 }): Promise<InboundSmimeUnpackResult> {
   let asn1: forge.asn1.Asn1
   let initialEnvelope: forge.pkcs7.PkcsEnvelopedData
@@ -194,23 +197,46 @@ async function decryptSmimeWithPrivateStore(input: {
     recipientSerials,
   })
   const envelopeRecipients = initialEnvelope.recipients
+  // TR-05: for multiple addressed credentials, try the latest leaf first.
   loaded.profiles.sort((left, right) =>
-    Number(envelopeRecipients.some((r) => recipientMatchesProfile(r, right))) - Number(envelopeRecipients.some((r) => recipientMatchesProfile(r, left))))
+    Number(envelopeRecipients.some((r) => recipientMatchesProfile(r, right))) - Number(envelopeRecipients.some((r) => recipientMatchesProfile(r, left)))
+    || right.certificate.validity.notBefore.getTime() - left.certificate.validity.notBefore.getTime())
   const errors: string[] = []
+  let failedSignature: InnerSignature | undefined
 
   for (const [index, profile] of loaded.profiles.entries()) {
     try {
       // Forge mutates its envelope during decryption, so each retry gets a fresh one.
       const envelope = index === 0 ? initialEnvelope : readPkcs7Envelope(asn1)
       const decrypted = decryptPkcs7WithProfile(envelope, profile)
+      let matchedCompanyId = profile.companyId
+      let decryptedText = decrypted.text
+      let innerSignature: InnerSignature | undefined
+      if (profile.companyId === null && profile.source === 'database_secret_reference') {
+        const { authorizeSharedContent } = await import('./sharedSmimeRecipient')
+        const authorized = await authorizeSharedContent({
+          bytes: decrypted.content, companyId: input.companyId, environment: profile.environment,
+          ownerEdielId: profile.ownerEdielId, ownerSubaddress: profile.ownerSubaddress,
+          verifiedReceivedAt: input.verifiedReceivedAt,
+        })
+        if (!authorized) continue
+        if (authorized.text === null) {
+          failedSignature = authorized.signature
+          continue
+        }
+        matchedCompanyId = input.companyId ?? null
+        decryptedText = authorized.text
+        innerSignature = authorized.signature
+      }
       return {
         detected: true,
-        decryptedText: decrypted.text,
+        decryptedText,
+        ...(innerSignature ? { innerSignature } : {}),
         encryptedPayloadRef: input.encryptedPayloadRef,
         securityStatus: 'decrypted',
         validationError: null,
         matchedCertificateId: profile.id,
-        matchedCompanyId: profile.companyId,
+        matchedCompanyId,
         matchedOwnerEdielId: profile.ownerEdielId,
         matchedOwnerSubaddress: profile.ownerSubaddress,
         recipientFingerprint: profile.fingerprintSha256,
@@ -218,13 +244,13 @@ async function decryptSmimeWithPrivateStore(input: {
         evidence: {
           decryptMethod: 'node_forge_pkcs7',
           certificateSource: profile.source,
-          certificateSourceReference: profile.sourceReference,
+          certificateSourceReference: null,
           certificateWarnings: profile.warnings,
           loadWarnings: loaded.warnings,
         },
       }
-    } catch (error) {
-      errors.push(`${profile.displayName ?? profile.id ?? profile.fingerprintSha256 ?? 'cert'}: ${formatErrorMessage(error, 'Dekryptering misslyckades.')}`)
+    } catch {
+      errors.push('Dekryptering eller kontroll av mottagare misslyckades.')
     }
   }
 
@@ -233,6 +259,7 @@ async function decryptSmimeWithPrivateStore(input: {
     decryptedText: null,
     encryptedPayloadRef: input.encryptedPayloadRef,
     securityStatus: 'decrypt_failed',
+    ...(failedSignature ? { innerSignature: failedSignature } : {}),
     validationError: [
       loaded.profiles.length === 0
         ? 'S/MIME upptäcktes men inget läsbart privat PFX-certifikat finns för miljön/bolaget.'
@@ -253,6 +280,7 @@ export async function unpackInboundSmimeIfNeeded(input: {
   rawEmail: string | null
   environment?: string | null
   companyId?: string | null
+  verifiedReceivedAt?: string
 }): Promise<InboundSmimeUnpackResult> {
   const rawEmail = input.rawEmail ?? ''
   if (!looksLikeSmimeMessage(rawEmail)) {
@@ -272,6 +300,7 @@ export async function unpackInboundSmimeIfNeeded(input: {
     const result = await decryptSmimeWithPrivateStore({
       der: selection.der,
       encryptedPayloadRef,
+      verifiedReceivedAt: input.verifiedReceivedAt,
       environment: input.environment,
       companyId: input.companyId,
     })

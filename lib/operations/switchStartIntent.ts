@@ -9,7 +9,7 @@ type Scope = { companyId: string; customerId: string; siteId: string; pointId: s
 export type SwitchAgreement = SwitchWithdrawalContract & {
   id: string; company_id: string; customer_id: string; customer_site_id: string | null
   site_id: string | null; metering_point_id: string | null; status: string
-  requested_start_mode: string; requested_start_date: string | null
+  requested_start_mode: string; requested_start_date: string | null; metadata?: unknown
   expected_start_at: string | null; starts_at: string | null; calculated_earliest_start_date: string | null
 }
 
@@ -30,7 +30,7 @@ function signedDate(value: unknown, label: string) {
   }
 }
 
-export const switchAgreementColumns = 'id,company_id,customer_id,customer_site_id,site_id,metering_point_id,status,requested_start_mode,requested_start_date,expected_start_at,starts_at,calculated_earliest_start_date,is_distance_agreement,signed_at,signature_snapshot_sha256,withdrawal_information_sent_at,withdrawal_deadline_at'
+export const switchAgreementColumns = 'id,company_id,customer_id,customer_site_id,site_id,metering_point_id,status,requested_start_mode,requested_start_date,expected_start_at,starts_at,calculated_earliest_start_date,is_distance_agreement,signed_at,signature_snapshot_sha256,withdrawal_information_sent_at,withdrawal_deadline_at,metadata'
 
 // Use the same signed contract as readiness. Never substitute another site or
 // point for a missing exact contract, even when both belong to the same customer.

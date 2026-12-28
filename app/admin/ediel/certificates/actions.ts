@@ -6,10 +6,7 @@ import { redirect } from "next/navigation";
 import { createHash } from "crypto";
 import { requirePlatformAdminActionAccess } from "@/lib/admin/guards";
 import { supabaseService } from "@/lib/supabase/service";
-import {
-  importP12Certificate,
-  importPublicCertificatePem,
-} from "@/lib/ediel/security/importP12Certificate";
+import { importPublicCertificatePem } from "@/lib/ediel/security/importP12Certificate";
 import { evaluateCertificateStatus } from "@/lib/ediel/security/certificateStatus";
 import { validateP12FromEnvReferences } from "@/lib/ediel/security/envP12CertificateValidator";
 import { invalidateEdielAgtReadiness } from "@/lib/ediel/testing/retestInvalidation";
@@ -97,11 +94,6 @@ function normalizeScope(
   return "platform_shared";
 }
 
-function isP12File(file: File): boolean {
-  const name = file.name.toLowerCase();
-  return name.endsWith(".p12") || name.endsWith(".pfx");
-}
-
 function isPublicCertificateFile(file: File): boolean {
   const name = file.name.toLowerCase();
   return (
@@ -174,7 +166,7 @@ function normalizeSecretReference(value: string | null): string | null {
     );
   }
   const envName = trimmed.slice(4).trim();
-  if (!/^[A-Z0-9_]+$/.test(envName)) {
+  if (!/^[A-Z_][A-Z0-9_]*$/.test(envName) || envName.startsWith("NEXT_PUBLIC_")) {
     throw new Error(
       "Secret reference har ogiltigt env-namn. Använd bara stora bokstäver, siffror och underscore.",
     );
@@ -237,17 +229,6 @@ function identifierFingerprint(value: string): string {
   return `UNIQUE-ID-${createHash("sha256").update(value).digest("hex").slice(0, 32).toUpperCase()}`;
 }
 
-function decodePastedP12(value: string): Buffer {
-  const compact = value
-    .replace(/-----BEGIN [^-]+-----/g, "")
-    .replace(/-----END [^-]+-----/g, "")
-    .replace(/\s+/g, "");
-  const buffer = Buffer.from(compact, "base64");
-  if (buffer.length === 0)
-    throw new Error("Inklistrad base64 för .p12/.pfx är tom.");
-  return buffer;
-}
-
 function certificateRedirect(
   status: "success" | "error",
   message: string,
@@ -271,59 +252,6 @@ function isSchemaCompatibilityError(error: unknown): boolean {
     /Could not find .* column/i.test(message) ||
     /schema cache/i.test(message)
   );
-}
-
-async function applyCertificateAsMailboxPrivateMaterial(input: {
-  mailboxEmail: string;
-  environment: "test" | "production";
-  certificateId: string;
-  actorUserId: string;
-  source: "file" | "paste";
-}) {
-  const { error } = await supabaseService
-    .from("ediel_mailboxes")
-    .update({
-      encryption_mode: "smime",
-      signing_mode: "smime",
-      certificate_id: input.certificateId,
-      security_status: "private_certificate_configured",
-      updated_at: new Date().toISOString(),
-      metadata: {
-        scope: "platform_shared",
-        shared_transport_only: true,
-        default_certificate_source: input.source,
-        certificate_id: input.certificateId,
-        certificate_usage: "inbound_private_or_sender_signing",
-        warning:
-          "Mailbox certificate is private/sender material and must not be used as outbound recipient certificate.",
-      },
-    })
-    .is("company_id", null)
-    .eq("environment", input.environment)
-    .ilike("email_address", input.mailboxEmail);
-
-  if (error) throw error;
-
-  // Important: never update ediel_route_profiles.certificate_id here.
-  // Route certificate_id is the receiver public encryption certificate, not our mailbox/private P12.
-  await supabaseService
-    .from("ediel_certificate_events")
-    .insert({
-      certificate_id: input.certificateId,
-      company_id: null,
-      event_type: "linked_to_mailbox",
-      message: `Certifikatet sparades som privat mailbox-/signeringsmaterial för ${input.mailboxEmail} (${input.environment}). Det kopplades inte till outbound routes.`,
-      metadata: {
-        mailboxEmail: input.mailboxEmail,
-        environment: input.environment,
-        appliesToRoutesUsingSameMailbox: false,
-        usage: "inbound_private_or_sender_signing",
-      },
-      created_by: input.actorUserId,
-    })
-    .then(({ error }) => {
-      if (error && !isSchemaCompatibilityError(error)) throw error;
-    });
 }
 
 async function invalidateRoutesForCertificateChange(input: {
@@ -366,23 +294,22 @@ async function invalidateRoutesForCertificateChange(input: {
   }
 }
 
-async function insertCertificateRecord(input: {
+async function insertPublicCertificate(input: {
   actorUserId: string;
-  scope: string;
+  scope: "platform_shared";
   environment: "test" | "production";
   displayName: string;
   mailboxEmail: string;
   importSource: "file" | "paste";
   fileName: string | null;
   fileSize: number | null;
-  metadata: Awaited<ReturnType<typeof importP12Certificate>>;
+  metadata: Awaited<ReturnType<typeof importPublicCertificatePem>>;
   status: ReturnType<typeof evaluateCertificateStatus>;
-  usage: CertificateUsage;
+  usage: "outbound_recipient";
   purpose: CertificatePurpose;
   ownerEdielId: string | null;
   ownerSubaddress: string | null;
   messageType: string | null;
-  isPrivateMaterialAvailable: boolean;
 }) {
   const now = new Date().toISOString();
   const richPayload = {
@@ -402,25 +329,25 @@ async function insertCertificateRecord(input: {
     message_type: input.messageType,
     purpose: input.purpose,
     usage: input.usage,
-    is_private_material_available: input.isPrivateMaterialAvailable,
-    source: input.isPrivateMaterialAvailable ? "p12_import" : "pem_import",
+    is_private_material_available: false,
+    has_private_material: false,
+    source: "pem_import",
     needs_verification:
       !input.ownerEdielId ||
       (input.usage === "outbound_recipient" &&
         !input.ownerSubaddress &&
         input.messageType === "PRODAT"),
-    p12_secret_reference: input.metadata.p12SecretReference ?? null,
-    private_key_secret_reference: input.metadata.privateKeySecretReference,
-    p12_alias: input.metadata.p12Alias,
+    p12_secret_reference: null,
+    private_key_secret_reference: null,
+    p12_secret_ref: null,
+    p12_password_secret_ref: null,
+    private_key_secret_ref: null,
+    p12_alias: null,
     valid_from: input.metadata.validFrom,
     valid_to: input.metadata.validTo,
     certificate_valid_from: input.metadata.validFrom,
     certificate_valid_to: input.metadata.validTo,
-    secret_reference:
-      input.metadata.p12SecretReference ??
-      (input.isPrivateMaterialAvailable
-        ? null
-        : `public://ediel-certificates/${input.metadata.fingerprintSha256}/certificate`),
+    secret_reference: `public://ediel-certificates/${input.metadata.fingerprintSha256}/certificate`,
     encryption_status: input.status.isUsableForSmime
       ? "valid"
       : input.status.status,
@@ -444,8 +371,10 @@ async function insertCertificateRecord(input: {
       serialNumber: input.metadata.serialNumber,
       fingerprintSha256: input.metadata.fingerprintSha256,
       publicCertificatePem: input.metadata.publicCertificatePem,
-      p12SecretReference: input.metadata.p12SecretReference,
-      privateKeySecretReference: input.metadata.privateKeySecretReference,
+      publicCertificateOnly: true,
+      p12SecretReference: null,
+      privateKeySecretReference: null,
+      p12Alias: null,
       ownerEdielId: input.ownerEdielId,
       owner_ediel_id: input.ownerEdielId,
       ownerSubaddress: input.ownerSubaddress,
@@ -454,10 +383,9 @@ async function insertCertificateRecord(input: {
       message_type: input.messageType,
       usage: input.usage,
       purpose: input.purpose,
-      isPrivateMaterialAvailable: input.isPrivateMaterialAvailable,
-      source: input.isPrivateMaterialAvailable ? "p12_import" : "pem_import",
-      privateMaterialStoredAsSecretReferenceOnly:
-        input.isPrivateMaterialAvailable,
+      isPrivateMaterialAvailable: false,
+      source: "pem_import",
+      privateMaterialStoredAsSecretReferenceOnly: false,
       passwordStored: false,
       certificateStatus: input.status,
     },
@@ -469,36 +397,10 @@ async function insertCertificateRecord(input: {
     .select("id")
     .single();
 
-  if (!rich.error) return rich.data;
-  if (!isSchemaCompatibilityError(rich.error)) throw rich.error;
-
-  const legacy = await supabaseService
-    .from("ediel_certificates")
-    .insert({
-      company_id: null,
-      certificate_fingerprint: input.metadata.fingerprintSha256,
-      certificate_valid_from: input.metadata.validFrom,
-      certificate_valid_to: input.metadata.validTo,
-      secret_reference:
-        input.metadata.p12SecretReference ??
-        `public://ediel-certificates/${input.metadata.fingerprintSha256}/certificate`,
-      encryption_status: input.status.isUsableForSmime
-        ? "valid"
-        : input.status.status,
-      status:
-        input.status.status === "renewal_available"
-          ? "active"
-          : input.status.status,
-      last_validation_at: now,
-      created_by: input.actorUserId,
-      updated_by: input.actorUserId,
-      metadata: richPayload.metadata,
-    })
-    .select("id")
-    .single();
-
-  if (legacy.error) throw legacy.error;
-  return legacy.data;
+  // The legacy row lacks scope, usage and public PEM. It cannot prove
+  // eligibility for a recipient binding, even when the insert succeeds.
+  if (rich.error) throw rich.error;
+  return rich.data;
 }
 
 async function registerCertificateUniqueIdentifier(input: {
@@ -586,8 +488,9 @@ async function registerCertificateUniqueIdentifier(input: {
 }
 
 async function registerPrivateP12EnvReference(input: {
+  preview: Awaited<ReturnType<typeof validateP12FromEnvReferences>> | null;
   actorUserId: string;
-  scope: string;
+  scope: "platform_shared";
   environment: "test" | "production";
   displayName: string | null;
   mailboxEmail: string;
@@ -603,7 +506,8 @@ async function registerPrivateP12EnvReference(input: {
   actorIdentityModel: CertificateActorIdentityModel;
 }) {
   const now = new Date().toISOString();
-  const fingerprint = envReferenceFingerprint({
+  const { preview } = input;
+  const fingerprint = preview?.fingerprintSha256 ?? envReferenceFingerprint({
     environment: input.environment,
     mailboxEmail: input.mailboxEmail,
     ownerEdielId: input.ownerEdielId,
@@ -614,6 +518,7 @@ async function registerPrivateP12EnvReference(input: {
     input.displayName ??
     `${input.ownerEdielId ?? "Ediel"} inbound P12 env reference`;
   const metadata = {
+    envP12ValidationStatus: "runtime_validation_required",
     displayName,
     mailboxEmail: input.mailboxEmail,
     scope: input.scope,
@@ -647,9 +552,9 @@ async function registerPrivateP12EnvReference(input: {
     environment: input.environment,
     certificate_type: "smime",
     display_name: displayName,
-    subject: `Private P12 env reference for ${input.ownerEdielId ?? input.mailboxEmail}`,
-    issuer: null,
-    serial_number: fingerprint,
+    subject: preview?.subject ?? `Private P12 env reference for ${input.ownerEdielId ?? input.mailboxEmail}`,
+    issuer: preview?.issuer ?? null,
+    serial_number: preview?.serialNumber ?? fingerprint,
     fingerprint_sha256: fingerprint,
     certificate_fingerprint: fingerprint,
     public_certificate_pem: null,
@@ -660,20 +565,20 @@ async function registerPrivateP12EnvReference(input: {
     usage: input.usage,
     is_private_material_available: true,
     source: "p12_env_reference",
-    needs_verification: false,
+    needs_verification: true,
     p12_secret_reference: input.p12SecretReference,
     p12_secret_ref: input.p12SecretReference,
     private_key_secret_reference: input.privateKeySecretReference,
     private_key_secret_ref: input.privateKeySecretReference,
     p12_password_secret_ref: input.passwordSecretReference,
     p12_alias: displayName,
-    valid_from: null,
-    valid_to: null,
-    certificate_valid_from: null,
-    certificate_valid_to: null,
+    valid_from: preview?.validFrom ?? null,
+    valid_to: preview?.validTo ?? null,
+    certificate_valid_from: preview?.validFrom ?? null,
+    certificate_valid_to: preview?.validTo ?? null,
     secret_reference: input.p12SecretReference,
     encryption_status: "configured",
-    status: "active",
+    status: "runtime_validation_required",
     last_validation_at: now,
     created_by: input.actorUserId,
     updated_by: input.actorUserId,
@@ -686,29 +591,8 @@ async function registerPrivateP12EnvReference(input: {
     .select("id")
     .single();
 
-  if (!rich.error) return rich.data;
-  if (!isSchemaCompatibilityError(rich.error)) throw rich.error;
-
-  const legacy = await supabaseService
-    .from("ediel_certificates")
-    .insert({
-      company_id: null,
-      certificate_fingerprint: fingerprint,
-      certificate_valid_from: null,
-      certificate_valid_to: null,
-      secret_reference: input.p12SecretReference,
-      encryption_status: "configured",
-      status: "active",
-      last_validation_at: now,
-      created_by: input.actorUserId,
-      updated_by: input.actorUserId,
-      metadata,
-    })
-    .select("id")
-    .single();
-
-  if (legacy.error) throw legacy.error;
-  return legacy.data;
+  if (rich.error) throw new Error("Det delade certifikatet kunde inte registreras. Kontrollera om det redan finns.");
+  return rich.data;
 }
 
 async function importEdielP12Certificate(
@@ -751,7 +635,7 @@ async function importEdielP12Certificate(
     );
   }
 
-  if (hasEnvReference && (hasFile || pastedCertificate || uniqueIdentifier)) {
+  if (hasEnvReference && (hasFile || pastedCertificate || uniqueIdentifier || password)) {
     throw new Error(
       "Använd antingen env-referens eller uppladdat/inklistrat certifikat, inte båda samtidigt.",
     );
@@ -778,6 +662,18 @@ async function importEdielP12Certificate(
       );
     }
 
+    // Earlier clients could reserve the two deployment references before a
+    // mailbox was configured. Such reservations cannot be used or activated.
+    const reservation = !formData.has("scope") && !formData.has("mailboxEmail")
+      && p12SecretReference === `env:EDIEL_${environment.toUpperCase()}_SMIME_P12_BASE64`
+      && passwordSecretReference === `env:EDIEL_${environment.toUpperCase()}_SMIME_P12_PASSWORD`;
+    // This form has no verified company binding. A missing or ambiguous
+    // scope must not inherit the default for other certificate imports.
+    const scopes = formData.getAll("scope");
+    if (scope !== "platform_shared" || (!reservation && (scopes.length !== 1 || scopes[0] !== "platform_shared"))) {
+      throw new Error("Bolagsbundna P12-certifikat kräver en verifierad bolagskoppling.");
+    }
+
     const ownerEdielId = stringValue(formData, "ownerEdielId");
     const ownerSubaddress = stringValue(formData, "ownerSubaddress");
     const { ombudEdielId, actorIdentityModel } = await resolveCertificateOmbud({
@@ -785,10 +681,25 @@ async function importEdielP12Certificate(
       ownerEdielId,
       environment,
     });
-    const messageType =
-      stringValue(formData, "messageType")?.toUpperCase() ?? "PRODAT";
+    const messageType = formData.has("messageType")
+      ? stringValue(formData, "messageType")?.toUpperCase() ?? null
+      : "PRODAT";
+
+    if (p12SecretReference === passwordSecretReference || privateKeySecretReference) {
+      throw new Error("Ange endast två olika hänvisningar till P12 och lösenord.");
+    }
+    if (!reservation && (!ownerEdielId || !/^\d{5}$/.test(ownerEdielId) || !stringValue(formData, "mailboxEmail"))) {
+      throw new Error("Ange certifikatets ägare och den tekniska brevlådans e-postadress.");
+    }
+    if (usage === "inbound_private" && purpose === "signing") {
+      throw new Error("Välj kryptering för ett certifikat som ska öppna inkommande meddelanden.");
+    }
+    const preview = !reservation ? await validateP12FromEnvReferences({
+      p12SecretReference, passwordSecretReference, displayName, mailboxEmail,
+    }) : null;
 
     const data = await registerPrivateP12EnvReference({
+      preview,
       actorUserId: context.userId,
       scope,
       environment,
@@ -876,63 +787,36 @@ async function importEdielP12Certificate(
     return { id: data.id, mailboxDefaultApplied: false, usage: "outbound_recipient" };
   }
 
-  const importSource: "file" | "paste" = hasFile ? "file" : "paste";
-  const metadata = hasFile
-    ? await (async () => {
-        if (isPublicCertificateFile(file)) {
-          return importPublicCertificatePem({
-            publicCertificatePem: Buffer.from(
-              await file.arrayBuffer(),
-            ).toString("utf8"),
-            displayName,
-          });
-        }
-        if (!isP12File(file)) {
-          throw new Error(
-            "Certifikatuppladdning stöder .p12/.pfx för privata certifikat och .pem/.cer/.crt för mottagarens publika certifikat.",
-          );
-        }
-        if (!password) {
-          throw new Error("PIN/lösenord krävs för att validera P12-filen.");
-        }
-        return importP12Certificate({
-          p12Bytes: Buffer.from(await file.arrayBuffer()),
-          password,
-          displayName,
-        });
-      })()
-    : pastedCertificate?.includes("BEGIN CERTIFICATE")
-      ? await importPublicCertificatePem({
-          publicCertificatePem: pastedCertificate,
-          displayName,
-        })
-      : await (async () => {
-          if (!password) {
-            throw new Error(
-              "PIN/lösenord krävs när inklistrat innehåll är base64-kodad .p12/.pfx.",
-            );
-          }
-          return importP12Certificate({
-            p12Bytes: decodePastedP12(pastedCertificate ?? ""),
-            password,
-            displayName,
-          });
-        })();
+  // Only an environment reference can be resolved again for a private
+  // credential. A raw P12/PFX would leave an unusable database pointer.
+  if (password || (hasFile && !isPublicCertificateFile(file)) ||
+      (pastedCertificate && !pastedCertificate.includes("-----BEGIN CERTIFICATE-----"))) {
+    throw new Error("Registrera P12/PFX med hänvisningar till miljövariabler.");
+  }
+  if (scope !== "platform_shared" || formData.getAll("scope").length !== 1 ||
+      formData.get("scope") !== scope) {
+    throw new Error("Ett mottagarcertifikat för ett bolag eller en sändningsväg kräver verifierad bolagskoppling.");
+  }
+  if (uniqueIdentifier || (hasFile && pastedCertificate) ||
+      ["certificateFile","certificateText","certificateUsage","certificatePurpose"].some(key => formData.getAll(key).length > 1)) {
+    throw new Error("Ange ett enda publikt PEM-certifikat utan annan text eller nycklar.");
+  }
+  const importSource = hasFile ? "file" : "paste";
+  const metadata = await importPublicCertificatePem({
+    publicCertificatePem: hasFile ? await file.text() : pastedCertificate ?? "",
+  });
   const status = evaluateCertificateStatus({
     valid_from: metadata.validFrom,
     valid_to: metadata.validTo,
   });
-  const hasPrivateMaterial = Boolean(
-    metadata.p12SecretReference || metadata.privateKeySecretReference,
-  );
-  const usage = normalizeCertificateUsage(
-    stringValue(formData, "certificateUsage"),
-    hasPrivateMaterial,
-  );
-  const purpose = normalizeCertificatePurpose(
-    stringValue(formData, "certificatePurpose"),
-    usage,
-  );
+  const usage = stringValue(formData, "certificateUsage");
+  if (usage !== "outbound_recipient") {
+    throw new Error("Välj mottagarens publika certifikat för PEM.");
+  }
+  const purpose = normalizeCertificatePurpose(stringValue(formData, "certificatePurpose"), usage);
+  if (purpose === "signing") {
+    throw new Error("Välj kryptering för mottagarens publika certifikat.");
+  }
   const ownerEdielId =
     stringValue(formData, "ownerEdielId") ??
     parseOwnerEdielIdFromSubject(metadata.subject);
@@ -940,18 +824,7 @@ async function importEdielP12Certificate(
   const messageType =
     stringValue(formData, "messageType")?.toUpperCase() ?? null;
 
-  if (hasPrivateMaterial && usage === "outbound_recipient") {
-    throw new Error(
-      "P12/PFX med privat nyckel får inte importeras som mottagarcertifikat. Importera mottagarens publika .cer/.pem som outbound_recipient i stället.",
-    );
-  }
-  if (!hasPrivateMaterial && usage !== "outbound_recipient") {
-    throw new Error(
-      "Publikt PEM/CER utan privat nyckel får bara importeras som mottagarens publika certifikat (usage=outbound_recipient). För inbound_private/sender_signing krävs vårt privata P12/PFX.",
-    );
-  }
-
-  const data = await insertCertificateRecord({
+  const data = await insertPublicCertificate({
     actorUserId: context.userId,
     scope,
     environment,
@@ -971,29 +844,7 @@ async function importEdielP12Certificate(
     ownerEdielId,
     ownerSubaddress,
     messageType,
-    isPrivateMaterialAvailable: hasPrivateMaterial,
   });
-
-  let mailboxDefaultApplied = false;
-  if (
-    hasPrivateMaterial &&
-    (usage === "inbound_private" || usage === "sender_signing")
-  ) {
-    try {
-      await applyCertificateAsMailboxPrivateMaterial({
-        mailboxEmail,
-        environment,
-        certificateId: data.id,
-        actorUserId: context.userId,
-        source: importSource,
-      });
-      mailboxDefaultApplied = true;
-    } catch (error) {
-      unstable_rethrow(error)
-      if (!isSchemaCompatibilityError(error)) throw error;
-      mailboxDefaultApplied = false;
-    }
-  }
 
   await supabaseService
     .from("ediel_certificate_events")
@@ -1001,11 +852,7 @@ async function importEdielP12Certificate(
       certificate_id: data.id,
       company_id: null,
       event_type: "imported",
-      message: mailboxDefaultApplied
-        ? "Privat certifikat importerades och kopplades endast till mailbox/inbound-signering. Inga outbound routes uppdaterades."
-        : usage === "outbound_recipient"
-          ? "Mottagarens publika certifikat importerades. Koppla det till rätt route innan skick."
-          : "Certifikat importerades. Inga outbound routes uppdaterades.",
+      message: "Mottagarens publika certifikat importerades. Kontrollera godkännandet före sändning.",
       metadata: {
         fingerprintSha256: metadata.fingerprintSha256,
         environment,
@@ -1014,13 +861,13 @@ async function importEdielP12Certificate(
         importedByPaste: importSource === "paste",
         mailboxEmail,
         certificateStatus: status,
-        mailboxDefaultApplied,
+        mailboxDefaultApplied: false,
         usage,
         purpose,
         ownerEdielId,
         ownerSubaddress,
         messageType,
-        isPrivateMaterialAvailable: hasPrivateMaterial,
+        isPrivateMaterialAvailable: false,
       },
       created_by: context.userId,
     })
@@ -1037,7 +884,7 @@ async function importEdielP12Certificate(
 
   revalidatePath("/admin/ediel/certificates");
   revalidatePath("/admin/ediel/control-tower");
-  return { id: data.id, mailboxDefaultApplied, usage };
+  return { id: data.id, mailboxDefaultApplied: false, usage };
 }
 
 async function archiveCertificate(input: {
@@ -1153,7 +1000,7 @@ export async function validateEdielP12EnvCertificateAction(formData: FormData) {
   const rich = await supabaseService
     .from("ediel_certificates")
     .select(
-      "id,display_name,scope,environment,usage,purpose,owner_ediel_id,owner_subaddress,message_type,p12_secret_reference,p12_secret_ref,p12_password_secret_ref,secret_reference,metadata,status",
+      "id,display_name,scope,environment,usage,purpose,owner_ediel_id,owner_subaddress,message_type,p12_secret_reference,p12_secret_ref,p12_password_secret_ref,secret_reference,metadata,status,company_id,encryption_status,updated_at,needs_verification,fingerprint_sha256,certificate_fingerprint",
     )
     .eq("id", certificateId)
     .maybeSingle();
@@ -1190,15 +1037,32 @@ export async function validateEdielP12EnvCertificateAction(formData: FormData) {
     );
   }
 
+  const shared = row.scope === "platform_shared" && row.company_id === null
+    && (row.usage === "inbound_private" || row.usage === "sender_signing");
+  const pending = row.status === "runtime_validation_required";
+  const mailboxEmail = shared ? metadataValue(row, "mailboxEmail") : null;
+  const fingerprint = firstString(row.fingerprint_sha256, row.certificate_fingerprint)?.replaceAll(":", "").toUpperCase();
+  if (shared && (!["active", "critical", "expiring", "renewal_available", "runtime_validation_required"].includes(String(row.status))
+    || ["revoked", "suspended", "inactive", "deleted", "archived"].includes(String(row.encryption_status).toLowerCase())
+    || ["crlStatus", "crl_status"].some(key => metadataValue(row, key)?.toLowerCase() === "revoked"))) {
+    certificateRedirect("error", "Detta certifikat kan inte aktiveras.");
+  }
+  if (shared && pending && (!mailboxEmail || !row.owner_ediel_id || !fingerprint || !/^[0-9A-F]{64}$/.test(fingerprint)
+    || stringValue(formData, "expectedFingerprint") !== fingerprint)) {
+    certificateRedirect("error", "Spara certifikatet med giltiga hänvisningar och kontrollera fingeravtrycket före aktivering.");
+  }
+
   let validation;
   try {
     validation = await validateP12FromEnvReferences({
+      mailboxEmail: pending ? mailboxEmail : null,
       p12SecretReference: references.p12SecretReference,
       passwordSecretReference: references.passwordSecretReference,
       displayName: firstString(row.display_name, metadataValue(row, "displayName")),
     });
   } catch (error) {
     unstable_rethrow(error)
+    if (shared && pending) certificateRedirect("error", "Certifikatet kunde inte kontrolleras. Ingen aktivering gjordes.");
     const existingMetadata =
       row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)
         ? (row.metadata as Record<string, unknown>)
@@ -1232,6 +1096,9 @@ export async function validateEdielP12EnvCertificateAction(formData: FormData) {
     row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)
       ? (row.metadata as Record<string, unknown>)
       : {};
+  if (shared && fingerprint && /^[0-9A-F]{64}$/.test(fingerprint) && fingerprint !== validation.fingerprintSha256) {
+    certificateRedirect("error", "Certifikatet har ändrats. Registrera det nya med egna hänvisningar.");
+  }
   const metadata = {
     ...existingMetadata,
     envP12ValidationStatus: "valid",
@@ -1250,7 +1117,7 @@ export async function validateEdielP12EnvCertificateAction(formData: FormData) {
     },
   };
 
-  const richUpdate = await supabaseService
+  const update = supabaseService
     .from("ediel_certificates")
     .update({
       subject: validation.subject,
@@ -1274,6 +1141,15 @@ export async function validateEdielP12EnvCertificateAction(formData: FormData) {
     })
     .eq("id", certificateId);
 
+  // An archive, renewal or revocation concurrent with validation must win.
+  const richUpdate = shared
+    ? await update.eq("status", row.status).eq("updated_at", row.updated_at)
+      .eq("certificate_fingerprint", row.certificate_fingerprint).eq("encryption_status", row.encryption_status)
+      .eq("scope", "platform_shared").is("company_id", null).select("id").maybeSingle()
+    : await update;
+  if (shared && (richUpdate.error || !richUpdate.data)) {
+    certificateRedirect("error", "Certifikatposten kunde inte uppdateras. Läs in sidan igen.");
+  }
   if (richUpdate.error && !isSchemaCompatibilityError(richUpdate.error)) {
     certificateRedirect(
       "error",
@@ -1384,6 +1260,6 @@ export async function importEdielP12CertificateAction(formData: FormData) {
     "success",
     result.usage === "outbound_recipient"
       ? "Mottagarcertifikatet sparades. Koppla det till rätt route innan S/MIME-skick."
-      : "Certifikatet sparades. Det används för inbound S/MIME-dekryptering vid IMAP-synk. Klicka Validera P12 från env för att läsa giltighetstid om certifikatet ligger i Vercel env.",
+      : "Certifikatet sparades. För en delad P12 måste du jämföra SHA-256 med originalet och validera innan certifikatet används.",
   );
 }

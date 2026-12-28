@@ -1,4 +1,5 @@
 // finding: OPS-1811C-15 (artefakthash bunden till lokal release; deployrevision ej bunden)
+import { readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
 import {
@@ -14,7 +15,8 @@ const immutableWebsitePath =
 
 function verifyRelease(
   scenario: 'healthy' | 'other-build' | 'immutable-bytes' | 'immutable-url' | 'immutable-origin'
-    | 'other-commit' | 'missing-commit' | 'manifest-redirect' | 'spec-redirect',
+    | 'other-commit' | 'missing-commit' | 'manifest-redirect' | 'spec-redirect'
+    | 'identity' | 'weak-manifest' | 'weak-companion' | 'changed-304' | 'missing-link-304' | 'compressed',
   options: { baseUrl?: string; args?: string[] } = {},
 ) {
   const preload = String.raw`
@@ -88,7 +90,19 @@ function verifyRelease(
       if (init.redirect !== 'error' && init.redirect !== 'manual') throw new Error('Verifier must reject redirects')
       const headers = { 'content-type': 'application/json', ...(extraHeaders[url.pathname] ?? {}) }
       const condition = new Headers(init.headers).get('if-none-match')
-      if (condition && condition === headers.etag) return new Response(null, { status: 304, headers })
+      const metadata = url.pathname === compatibilityPath || url.pathname.endsWith('/release-manifest.json')
+      if (metadata && scenario === 'identity') {
+        if (new Headers(init.headers).get('accept-encoding') !== 'identity') throw new Error('Expected uncompressed metadata')
+        console.log('Metadata ' + (condition ? 'conditional' : 'initial') + ' ' + url.pathname)
+      }
+      if (scenario === 'weak-manifest' && url.pathname.endsWith('/release-manifest.json')) headers.etag = 'W/' + headers.etag
+      if (scenario === 'weak-companion' && url.pathname === compatibilityPath) headers.etag = 'W/' + headers.etag
+      if (scenario === 'compressed' && url.pathname === compatibilityPath) headers['content-encoding'] = 'br'
+      if (condition && condition === headers.etag) {
+        if (scenario === 'changed-304') headers.etag = '"another"'
+        if (scenario === 'missing-link-304') delete headers.link
+        return new Response(null, { status: 304, headers })
+      }
       // Count release documents once; the compatibility companion and conditional reads are separate checks.
       if (url.pathname !== compatibilityPath) console.log('Fetched ' + url.origin + url.pathname)
       if ((scenario === 'manifest-redirect' && url.pathname.endsWith('/release-manifest.json')) ||
@@ -203,6 +217,42 @@ describe('OpenAPI deployment proof', () => {
       expect(result.stdout).not.toContain('Fetched https://other-release.example.invalid')
     },
   )
+
+  it('requests the identity representation on all four metadata reads', () => {
+    const result = verifyRelease('identity', { args })
+    expect(result.status, result.stderr).toBe(0)
+    for (const stage of ['initial', 'conditional']) {
+      for (const document of ['release-manifest', 'legacy-compatibility']) {
+        expect(result.stdout).toContain('Metadata ' + stage + ' /api/v1/openapi/' + document + '.json')
+      }
+    }
+  })
+
+  it.each([
+    ['weak-manifest', 'ETag mismatch'],
+    ['weak-companion', 'ETag mismatch'],
+    ['changed-304', 'conditional read mismatch'],
+    ['missing-link-304', 'discovery mismatch'],
+    ['compressed', 'unexpected content encoding'],
+  ] as const)('rejects %s even on a matching deployment', (scenario, reason) => {
+    const result = verifyRelease(scenario, { args })
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain(reason)
+  })
+
+  it('sets only the discovery link on conditional manifest reads at the edge', () => {
+    const config = JSON.parse(readFileSync('vercel.json', 'utf8'))
+    expect(config.routes).toEqual([{
+      src: '/api/v1/openapi/release-manifest\\.json',
+      methods: ['GET', 'HEAD'],
+      has: [{ type: 'header', key: 'if-none-match' }],
+      continue: true,
+      transforms: [{
+        type: 'response.headers', op: 'set', target: { key: 'Link' },
+        args: '</api/v1/openapi/legacy-compatibility.json>; rel="related"; type="application/json"',
+      }],
+    }])
+  })
 
   it('preserves static verification with no deployment origin', () => {
     const result = verifyRelease('missing-commit', { baseUrl: '' })

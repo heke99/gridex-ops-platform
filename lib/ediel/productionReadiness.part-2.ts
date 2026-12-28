@@ -180,6 +180,15 @@ export async function getCompanyProductionReadiness(
     // The answer routes to the test system say nothing about whether the company can do business.
     (row) => activeProductionProfile(companyId, row) && !(upper(row.message_family) === "EDIEL_ACK" && text(row.receiver_ediel_id) === "91100"),
   );
+  // En tidsstämpel på en äldre profil får inte gå före den nyss prövade
+  // vägen. Databasen kräver ett eget förberedelsekvitto på samma version.
+  // Ett uttryckligt val av primärprofil har fortfarande företräde nedan.
+  if (options.checkedBy && activeProductionRoutes.some(row => (row.metadata as { preparedForApproval?: boolean } | null)?.preparedForApproval)) {
+    const { readProductionActivationOptions } = await import('./productionActivation')
+    const choices = await readProductionActivationOptions(companyId, options.checkedBy).catch(() => null)
+    const preferred = new Set(choices?.capabilities.flatMap(c => c.routes.filter(r => r.preparedForApproval).map(r => r.id)))
+    if (preferred.size) activeProductionRoutes.sort((a, b) => Number(preferred.has(b.id)) - Number(preferred.has(a.id)))
+  }
   const productionProdatRoute = pickPrimary(
     activeProductionRoutes.filter((row) =>
       routeMatchesMessageFamily(row, "PRODAT"),

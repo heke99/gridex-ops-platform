@@ -171,11 +171,13 @@ describe('generatorn mot incheckat (scripts/generate-ediel-rules.cjs)', () => {
 // rule tree grew to 136 files in steg 6-13. Locally 0.2-0.7 s per test, but under the
 // coverage E2E run two tests with 3-4 generate() calls exceeded vitest's default 5 s.
 describe('urval, sammanslagning och ID-schema', { timeout: 60_000 }, () => {
+  // Den lilla provmatrisen har inga kopplingar till raderna i den låsta v57-exporten.
+  const generateFixture = (exportArg: string) => generator.generate({ root: ROOT, exportArg, overridesDir: tempDir() })
   const X26 = rad({ id: 'P26-X-01', befintligt_id: 'P26-X-01', flik: 'PRODAT per undertyp', rad: 10, utgava: '26.A r4', giltig_fran: '2026-04-01', giltig_till: '2027-03-31' })
   const X27 = rad({ id: 'P27-X-01', befintligt_id: 'P27-X-01', flik: 'PRODAT 27A per undertyp', rad: 11, utgava: '27.A r1', giltig_fran: '2027-04-01', kalla_dokument: 'P 27.A r1' })
 
   it('slår ihop likadana 26.A- och 27.A-rader till en regel med två perioder', () => {
-    const [regel] = regler(generator.generate({ root: ROOT, exportArg: fixtureExport([X26, X27]) }))
+    const [regel] = regler(generateFixture(fixtureExport([X26, X27])))
     expect(regel.id).toBe('P26-X-01')
     expect(regel.perioder.map((p) => [p.giltigFran, p.giltigTill, p.matrisId])).toEqual([
       ['2026-04-01', '2027-03-31', ['P26-X-01']],
@@ -188,7 +190,7 @@ describe('urval, sammanslagning och ID-schema', { timeout: 60_000 }, () => {
     const ed = { flik: 'Fält vid energidelning', falt: '311', roll: 'DDQ och DGI (nämns i raden)', riktning: 'ej angiven' }
     const v = rad({ ...ed, id: 'P26-E2SE6A-Z13V-311-MEDD-ED', befintligt_id: 'P26-E2SE6A-Z13V-311-MEDD-ED', rad: 7, meddelande: 'Z13V', utgava: '26.A r4', giltig_fran: '2027-01-01', giltig_till: '2027-03-31', lucka: ['L-V55-27A-09'], regel: 'Fält 311 i Z13V', forvantat_beteende: 'S17' })
     const s = rad({ ...ed, id: 'P27-E2SE7A-Z13S-311-MEDD', befintligt_id: 'P27-E2SE7A-Z13S-311-MEDD', rad: 575, meddelande: 'Z13S', utgava: '27.A r1', giltig_fran: '2027-04-01', regel: 'Fält 311 i Z13S', forvantat_beteende: 'S19' })
-    const resultat = generator.generate({ root: ROOT, exportArg: fixtureExport([v, s]) })
+    const resultat = generateFixture(fixtureExport([v, s]))
     const [regel, ...ovriga] = regler(resultat)
     expect(ovriga).toEqual([])
     expect(regel.id).toBe('P26-E2SE6A-Z13V-311-MEDD-ED')
@@ -196,41 +198,42 @@ describe('urval, sammanslagning och ID-schema', { timeout: 60_000 }, () => {
     expect(regel.perioder.map((p) => p.matrisId[0])).toEqual(['P26-E2SE6A-Z13V-311-MEDD-ED', 'P27-E2SE7A-Z13S-311-MEDD'])
     expect(resultat.manifest!.regler).toMatchObject({ parade26A27AEnergidelning: 1 })
     // Utan lucka paras raden inte; saknas 27.A-raden varnar generatorn.
-    expect(regler(generator.generate({ root: ROOT, exportArg: fixtureExport([{ ...v, lucka: [] }, s]) }))).toHaveLength(2)
-    expect(generator.generate({ root: ROOT, exportArg: fixtureExport([v]) }).varningar.join()).toContain('saknar en 27.A-rad')
+    expect(regler(generateFixture(fixtureExport([{ ...v, lucka: [] }, s])))).toHaveLength(2)
+    expect(generateFixture(fixtureExport([v])).varningar.join()).toContain('saknar en 27.A-rad')
   })
 
   it('slår inte ihop olika regeltext eller överlappande perioder', () => {
-    const annan = regler(generator.generate({ root: ROOT, exportArg: fixtureExport([X26, { ...X27, regel: 'Annan text' }]) }))
+    const annan = regler(generateFixture(fixtureExport([X26, { ...X27, regel: 'Annan text' }])))
     expect(annan.map((r) => r.id).sort()).toEqual(['P26-X-01', 'P27-X-01'])
-    const overlapp = regler(generator.generate({ root: ROOT, exportArg: fixtureExport([{ ...X26, giltig_till: '2027-04-14' }, X27]) }))
+    const overlapp = regler(generateFixture(fixtureExport([{ ...X26, giltig_till: '2027-04-14' }, X27])))
     expect(overlapp).toHaveLength(2)
   })
 
   it('tar bara med facit.ta_med och vägrar en UTANFÖR-rad i datafilen', () => {
-    const urval = regler(generator.generate({ root: ROOT, exportArg: fixtureExport([X26, rad({ id: 'INFO-1', befintligt_id: 'INFO-1', sakerhet: 'INFO', rad: 2 }), rad({ id: 'PROV-1', befintligt_id: 'PROV-1', sakerhet: 'PROV', rad: 3 })]) }))
+    const urval = regler(generateFixture(fixtureExport([X26, rad({ id: 'INFO-1', befintligt_id: 'INFO-1', sakerhet: 'INFO', rad: 2 }), rad({ id: 'PROV-1', befintligt_id: 'PROV-1', sakerhet: 'PROV', rad: 3 })])))
     expect(urval.map((r) => r.id)).toEqual(['P26-X-01'])
-    const utanfor = generator.generate({ root: ROOT, exportArg: fixtureExport([X26, rad({ id: 'U-1', befintligt_id: 'U-1', sakerhet: 'UTANFÖR', rad: 4 })]) })
+    const utanfor = generateFixture(fixtureExport([X26, rad({ id: 'U-1', befintligt_id: 'U-1', sakerhet: 'UTANFÖR', rad: 4 })]))
     expect(utanfor.fel).toEqual(['matrisraden U-1 är UTANFÖR men ligger i datafilen'])
-    const okand = generator.generate({ root: ROOT, exportArg: fixtureExport([rad({ id: 'Q-1', befintligt_id: 'Q-1', sakerhet: 'TROLIG', rad: 5 })]) })
+    const okand = generateFixture(fixtureExport([rad({ id: 'Q-1', befintligt_id: 'Q-1', sakerhet: 'TROLIG', rad: 5 })]))
     expect(okand.fel).toEqual(['matrisraden Q-1 har okänd säkerhet TROLIG'])
   })
 
   it('vägrar en export vars datafil inte har exportens sha256', () => {
     const dir = fixtureExport([X26])
     writeFileSync(path.join(dir, 'data.jsonl.gz'), gzipSync(Buffer.from(JSON.stringify(X27) + '\n')))
-    expect(() => generator.generate({ root: ROOT, exportArg: dir })).toThrow('ediel_rules_export_sha256')
+    expect(() => generateFixture(dir)).toThrow('ediel_rules_export_sha256')
   })
 
   it('varnar "olåst" när exporten inte är låst', () => {
-    expect(generator.generate({ root: ROOT, exportArg: fixtureExport([X26], { last: false }) }).varningar.join()).toContain('olåst')
-    expect(generator.generate({ root: ROOT, exportArg: fixtureExport([X26]) }).varningar).toEqual([])
+    expect(generateFixture(fixtureExport([X26], { last: false })).varningar.join()).toContain('olåst')
+    expect(generateFixture(fixtureExport([X26])).varningar).toEqual([])
   })
 
   it('ID: unikt och giltigt befintligt_id, annars ankare ur flik och rad', () => {
     const ids = regler(
       generator.generate({
         root: ROOT,
+        overridesDir: tempDir(),
         exportArg: fixtureExport([
           rad({ id: 'A-1', befintligt_id: 'DUBBEL', flik: 'Kvittens och fel', rad: 7, regel: 'Ett' }),
           rad({ id: 'A-2', befintligt_id: 'DUBBEL', flik: 'Kvittens och fel', rad: 8, regel: 'Två' }),
@@ -261,6 +264,7 @@ describe('overrides', { timeout: 60_000 }, () => {
   const rader = [rad({ id: 'O-1', befintligt_id: 'O-1', rad: 1 }), rad({ id: 'O-2', befintligt_id: 'O-2', rad: 2, regel: 'Annan' })]
 
   it.each([
+    ['med ofullständig regeltext', { ...granskad, andring: { regeltext: { beskrivning: 'Ny text', gor: ' ' } } }, 'regeltext kräver'],
     ['utan granskare', { ...granskad, granskare: [] }, 'granskare saknas'],
     ['utan källa', { ...granskad, kalla: { dokument: 'P', avsnitt: '', citat: 'x' } }, 'källa saknas'],
     ['utan motivering', { ...granskad, motivering: ' ' }, 'motivering saknas'],
@@ -275,6 +279,19 @@ describe('overrides', { timeout: 60_000 }, () => {
   it('vägrar en override för en matrisrad som inte finns', () => {
     const resultat = generator.generate({ root: ROOT, exportArg: fixtureExport(rader), overridesDir: overrides([{ matrisId: 'FINNS-INTE', andring: { lage: 'aktiv' }, ...granskad }]) })
     expect(resultat.fel.join('\n')).toContain('matrisraden finns inte i exporten')
+  })
+
+  it('binder det nya ägarbeslutet till enbart nätägare och behåller den granskade källan', () => {
+    const rule = registry.getRule('V55-BESLUT-UTILTS-SMIME')
+    expect(rule.beskrivning).toContain('UTILTS till nätägare kräver alltid TLS')
+    expect(rule.beskrivning).toContain('endast vid registrerad bilateral överenskommelse')
+    expect(rule.beskrivning).toContain('PRODAT kräver fortsatt TLS och certifikat')
+    expect(rule.gor).toContain('Stoppa utskicket utan TLS')
+    expect(rule.gor).toContain('giltigt mottagarcertifikat')
+    expect(rule.perioder[0].kalla.dokument).toContain('2026-12-28')
+    expect(JSON.stringify(rule.perioder[0].avvikelser)).toContain('3.1, s. 20–21')
+    const result = generator.generate({ root: ROOT, exportArg: fixtureExport(rader) })
+    expect(result.fel.join()).toContain('override för V55-BESLUT-UTILTS-SMIME')
   })
 
   it('tillämpar en granskad override och belägger den i perioden', () => {

@@ -1,5 +1,6 @@
 // r4456 24.2
 import { beforeEach, expect, it, vi } from 'vitest'
+import { isCustomerGridOwner } from '@/lib/grid-owners/customerGridOwner'
 import { createFakeDb } from './helpers/poaMailFakeDb'
 import { listIntakeGridOwners, listIntakePriceAreas } from '@/lib/grid-owners/intakeGridOwners'
 
@@ -7,7 +8,8 @@ vi.mock('server-only', () => ({}))
 const access = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/admin/guards', () => ({ requireCompanyOperationalActionAccess: access }))
 const read = vi.hoisted(() => vi.fn())
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: read } }))
+const rpc = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: read, rpc } }))
 
 const actors = ['principal-a', 'principal-b', 'own-trade']
 function owner(id: string, company: string | null, edielId = '51001') {
@@ -29,6 +31,15 @@ beforeEach(() => {
     ...Array.from({ length: 250 }, () => owner('dubbel', null)), owner('dubbel', null, '51002'),
   ] })
   read.mockImplementation(db.client.from)
+  rpc.mockReset().mockImplementation(async (name, { p_company_id, p_grid_owner_id }) => {
+    expect(name).toBe('ediel_verified_intake_grid_owners_v1')
+    expect(p_grid_owner_id).toBeNull()
+    // The test port keeps all original eligibility predicates. The live SQL
+    // and its extra restrictions run in ediel-verified-grid-owner-link.
+    const options = db.tables.gridex_verified_grid_owners_v as ReturnType<typeof owner>[]
+    return { data: options.filter(row => (row.company_id === null || row.company_id === p_company_id) && isCustomerGridOwner(row))
+      .map(row => ({ ...row, id: row.grid_owner_id, edielId: row.ediel_id })), error: null }
+  })
 })
 
 it.each(actors)('visar enbart id och namn för egna och gemensamma verifierade nät i %s', async companyId => {
@@ -50,4 +61,5 @@ it.each([{companyId: actors[1], userId: 'operator'}, {companyId: actors[0], user
     await expect(listIntakeGridOwners(actors[0], 'operator')).rejects.toThrow('Forbidden')
     await expect(listIntakePriceAreas(actors[0], 'operator')).rejects.toThrow('Forbidden')
     expect(read).not.toHaveBeenCalled()
+    expect(rpc).not.toHaveBeenCalled()
   })

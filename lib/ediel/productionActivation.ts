@@ -6,7 +6,7 @@ import { currentEdielCapabilityFingerprint } from '@/lib/ediel/capabilityFingerp
 export type ProductionCapability = {
   actorRole: 'supplier' | 'esco'; messageFamily: 'PRODAT' | 'UTILTS'
   actorTestApproved: boolean; actorTestMessage: string; evidenceReference: string | null; approvedAt: string | null
-  basis?: 'attested'; codes: string[]; routes: Array<{ id: string; name: string; receiverEdielId: string | null }>; missing: string[]; ready: boolean
+  basis?: 'attested'; codes: string[]; routes: Array<{ id: string; name: string; receiverEdielId: string | null; preparedForApproval?: boolean }>; missing: string[]; ready: boolean
 }
 /** heldMessages: meddelanden som sändlåset har stoppat. Databasen köar dem igen när låset släpps, om just de raderna (heldDigest)
  * är bekräftade. ownChanges: egna uppgifter som har ändrats utan nytt godkännande. mayActivate: personen är superadmin. */
@@ -50,6 +50,10 @@ export async function activateCompanyProduction(input: {
   configurationSnapshotId: string; readinessCheckId: string; dryRunId: string; heldDigest: string | null
 }): Promise<{ included: string; requeuedMessages: number }> {
   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>
+  // Både intygsflödet och det manuella godkännandet går genom denna kontroll.
+  const { pendingMeteringAccess, readProductionAttestation } = await import('./productionAttestation')
+  const view = await readProductionAttestation(input.companyId, input.actorUserId)
+  if (!pendingMeteringAccess(view)) throw new Error('Kontrollera SMTP-kontot för bolagets Ediel-brevlåda.')
   const { data, error } = await rpc('ediel_activate_company_production_v1', {
     p_mode: input.mode, p_actor_user_id: input.actorUserId, p_company_id: input.companyId, p_expected_state_version: input.expectedStateVersion,
     p_configuration_snapshot_id: input.configurationSnapshotId, p_readiness_check_id: input.readinessCheckId, p_dry_run_id: input.dryRunId,
@@ -58,6 +62,11 @@ export async function activateCompanyProduction(input: {
   if (error) throw error
   const result = data as { companyId?: unknown; state?: unknown; included?: unknown; requeuedMessages?: unknown } | null
   if (result?.companyId !== input.companyId || result.state !== 'live' || typeof result.included !== 'string' || !Number.isInteger(result.requeuedMessages)) throw new Error('Svaret från databasen kunde inte läsas')
+  // Ett fel efter godkännandet får inte dölja att det redan har lyckats.
+  // Kvarvarande vägar prövas på nytt av det schemalagda jobbet.
+  await import('@/lib/ediel/verifiedGridOwnerRoutes')
+    .then(({ syncVerifiedGridOwnerRoutes }) => syncVerifiedGridOwnerRoutes({ companyId: input.companyId, timeMs: 10_000 }))
+    .catch(() => console.error('[production-activation] verified routes could not be checked'))
   return { included: result.included, requeuedMessages: result.requeuedMessages as number }
 }
 

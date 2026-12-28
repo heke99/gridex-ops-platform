@@ -311,13 +311,55 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  full:
+  # Run the ordinary suite once in four deterministic parts. The full job
+  # verifies their union against this checkout at the original test step.
+  ordinary-unit-part:
+    name: full-unit (${{ matrix.part }})
     if: >-
       github.event_name == 'push' ||
       github.event_name == 'schedule' ||
       (github.event_name == 'workflow_dispatch' && (inputs.mode == 'full' || inputs.mode == 'all'))
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Verify executable PROJECT_E2E P0 contract
+        run: node scripts/gridex-p0-executor.cjs
+      - name: Run one part of the full ordinary suite
+        id: unit
+        env:
+          GRIDEX_E2E_PARENT_MODE: full
+          NODE_OPTIONS: --max-old-space-size=8192 --require=${{ github.workspace }}/scripts/lib/refactor-safe-static-read.cjs --require=${{ github.workspace }}/scripts/lib/unit-loopback-network-boundary.cjs
+        run: node scripts/gridex-ci-ordinary-unit-receipt.cjs --part=${{ matrix.part }}/4
+      - name: Upload this part's execution and per-file receipt
+        if: ${{ always() && steps.unit.outcome != 'skipped' && steps.unit.outcome != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: gridex-full-unit-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.part }}
+          path: e2e-artifacts/ordinary-unit/*.json
+          if-no-files-found: error
+          retention-days: 30
+
+  full:
+    needs: [ordinary-unit-part]
+    if: >-
+      (github.event_name == 'push' ||
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' && (inputs.mode == 'full' || inputs.mode == 'all'))) && !cancelled()
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
@@ -330,10 +372,18 @@ jobs:
       - run: npm ci
       - name: Verify executable PROJECT_E2E P0 contract
         run: node scripts/gridex-p0-executor.cjs
+      - name: Download this attempt's four ordinary test parts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: gridex-full-unit-${{ github.run_id }}-${{ github.run_attempt }}-*
+          path: ${{ runner.temp }}/gridex-full-unit-parts
       - name: Run repository E2E checks and production build
         env:
+          PARTS_RESULT: ${{ needs.ordinary-unit-part.result }}
           NODE_OPTIONS: --max-old-space-size=8192 --require=${{ github.workspace }}/scripts/lib/refactor-safe-static-read.cjs
-        run: node scripts/gridex-full-production-e2e.cjs --mode=full
+        run: |
+          node scripts/gridex-full-production-e2e.cjs --mode=full --unit-parts
+          [[ "$PARTS_RESULT" == success ]] || { echo "Ordinary unit parts ended as: $PARTS_RESULT" >&2; exit 1; }
       - name: Build sanitized AI verification handoff
         if: always()
         run: node scripts/gridex-ai-verification-handoff.cjs

@@ -1,4 +1,5 @@
 // This cron route triggers actor readiness and the durable certificate refresh recovery path.
+import { isUuid } from '@/lib/validation/uuid'
 import { timingSafeEqual } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { internalApiError } from '@/lib/http/apiError'
@@ -57,6 +58,9 @@ export async function POST(request: NextRequest) {
           .then((module) => module.runScheduledCertificateRefreshRecovery({ limit: 50 }))
       : null
 
+    if ((mode === 'full' || mode === 'certificates') && (certificateRecovery?.ok !== true || certificateRecovery.failed !== 0)) {
+      return NextResponse.json({ ok: false, mode, code: 'certificate_recovery_incomplete' }, { status: 503 })
+    }
     const readinessResult = mode === 'certificates'
       ? await operations.refreshActorCertificateStatuses('certificate_refresh')
       : mode === 'apply'
@@ -65,8 +69,16 @@ export async function POST(request: NextRequest) {
           ? await operations.refreshRouteProfileProductionReadiness()
           : await operations.runFullActorAutoReadiness()
 
+    const ok = mode === 'route_profiles'
+      ? 'errors' in readinessResult && Array.isArray(readinessResult.errors) && readinessResult.errors.length === 0
+      : 'ok' in readinessResult && readinessResult.ok === true
+    const lookup = 'external_certificate_lookup' in readinessResult ? readinessResult.external_certificate_lookup : null
+    const lookupOk = mode !== 'certificates' || (lookup && typeof lookup === 'object' && 'failed' in lookup && lookup.failed === 0)
+    const runOk = (mode !== 'apply' && mode !== 'certificates')
+      || ('run_id' in readinessResult && isUuid(readinessResult.run_id))
+    if (!ok || !lookupOk || !runOk) return NextResponse.json({ ok: false, mode, code: 'actor_readiness_incomplete' }, { status: 503 })
     return NextResponse.json({
-      ok: true,
+      ok,
       mode,
       result: {
         certificate_refresh_recovery: certificateRecovery,

@@ -9,7 +9,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { applyPendingMigrations, createIsolationDatabase } from './helpers/companyIsolationDatabase'
-import { IsolationProbe, isEmpty, outcomeKey, UNKNOWN_ID, type Outcome, type Role, type Signature } from './helpers/companyIsolationProbe'
+import { IsolationProbe, isEmpty, outcomeKey, SESSION, UNKNOWN_ID, type Outcome, type Role, type Signature } from './helpers/companyIsolationProbe'
 import { argumentsFor, CASES } from './helpers/rpcCompanyCases'
 import { CHANGED_IN_PLACE, CROSS_COMPANY, WEAK_CONTROL, WITHOUT_ID } from './helpers/rpcCompanyExceptions'
 import { COMPANY, MEMBER, PLATFORM_ADMIN, fixedId, type Row, type SeedGraph } from './helpers/twoCompanySeedGraph'
@@ -89,6 +89,40 @@ describe('bolagsgränsen i databasfunktionerna', () => {
     expect(everyone.rows, 'PUBLIC ska inte ha körrätt').toEqual([])
   })
 
+  it('nekar båda bolagens handläggare tillgång till startkön och knyter varje tjänstejobb till rätt bolag', async () => {
+    const claim = 'public.canonical_claim_company_provisioning_jobs'
+    const { rows } = await db.query(`select r.rolname as role,
+      has_function_privilege(r.oid,'${claim}(text,integer,integer)','execute') as allowed
+      from pg_roles r where r.rolname in ('anon','authenticated','service_role') order by 1`)
+    expect(rows).toEqual([{ role: 'anon', allowed: false }, { role: 'authenticated', allowed: false }, { role: 'service_role', allowed: true }])
+    const sql = `select id, company_id, lease_token from ${claim}('provisioning-isolation', 20, 300)`
+    for (const side of ['A', 'B'] as const) {
+      await db.exec('begin')
+      try {
+        const claims = { sub: MEMBER[side], role: 'authenticated', aud: 'authenticated', aal: 'aal2', session_id: SESSION[side] }
+        await db.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify(claims)])
+        await db.exec('set local role authenticated')
+        await expect(db.query(sql)).rejects.toMatchObject({ code: '42501' })
+      } finally { await db.exec('rollback') }
+    }
+    await db.exec('begin')
+    try {
+      await db.exec('set local role service_role')
+      const jobs = (await db.query<{ id: string; company_id: string; lease_token: string }>(sql)).rows
+      await db.exec('reset role')
+      expect(jobs.map(job => job.company_id).sort()).toEqual([COMPANY.A, COMPANY.B].sort())
+      expect(new Set(jobs.map(job => job.lease_token)).size).toBe(jobs.length)
+      for (const job of jobs) {
+        expect(job.lease_token).toBeTruthy()
+        const stored = await db.query(`select id, company_id, lease_token from public.company_provisioning_jobs
+          where id=$1 and status='processing' and locked_by='provisioning-isolation'`, [job.id])
+        expect(stored.rows).toEqual([job])
+      }
+      await db.exec('set local role service_role')
+      expect((await db.query(sql)).rows).toEqual([])
+    } finally { await db.exec('rollback') }
+  }, 120_000)
+
   it('märker även automatiskt skapade uppdrags-id med rätt bolag', () => {
     for (const side of ['A', 'B'] as const) {
       expect(graph.value('customer_operation_jobs', side, 'operation_id')).toBe(fixedId(side, 'public.customer_operation_jobs.operation_id'))
@@ -165,6 +199,78 @@ describe('bolagsprövningen i tjänstens egna funktioner', () => {
     insert into gridex_ediel_technical_ack.sources(source_message_id,company_id,environment,payload_sha256,observed_at,status,evidence)
       values ('${messageOf('B')}','${COMPANY.B}','test',encode(sha256(convert_to('PROV','UTF8')),'hex'),now(),'ready','{}')`
   const syntax = { p_company_id: COMPANY.A, p_actor_user_id: MEMBER.A, p_phase: 'prepare' }
+
+  it('reserverar aktörsregistret och vägkontrollen för tjänsten', async () => {
+    const names = [
+      'gridex_ediel_platform_recipient_trust_propose_v1', 'gridex_ediel_platform_recipient_trust_overview_v1',
+      'gridex_ediel_platform_recipient_trust_review_v1', 'gridex_ediel_platform_recipient_trust_decide_v1',
+      'ediel_apply_actor_registry_v1', 'ediel_verify_registry_el_actor_v1', 'ediel_verify_registry_grid_owner_v1',
+      'gridex_confirm_safe_blank_route_subaddresses', 'gridex_recalculate_actor_readiness',
+      'gridex_actor_readiness_backfill', 'gridex_apply_actor_auto_send_readiness',
+      'gridex_backfill_grid_owner_verification', 'gridex_complete_grid_owner_readiness',
+      'ediel_verified_grid_owner_routes_v1', 'ediel_open_verified_grid_owner_route_v1',
+      'ediel_verify_imported_grid_owners_v1', 'ediel_verified_grid_owner_switch_v1', 'ediel_verified_intake_grid_owners_v1',
+    ].sort()
+    const { rows } = await db.query(`select p.proname as name, has_function_privilege('anon',p.oid,'execute') as anon,
+      has_function_privilege('authenticated',p.oid,'execute') as member,
+      has_function_privilege('service_role',p.oid,'execute') as service
+      from pg_proc p where p.pronamespace='public'::regnamespace and p.proname=any($1::text[]) order by 1`, [names])
+    expect(rows).toEqual(names.map(name => ({ name, anon: false, member: false, service: true })))
+  })
+
+  it('nekar handläggare i båda bolagen att läsa eller ändra plattformens förtroendeutgåvor', async () => {
+    const prefix = 'gridex_ediel_platform_recipient_trust_'
+    const denied = '42501 ediel_certificate_trust_config_actor_not_authorized'
+    for (const actor of [MEMBER.A, MEMBER.B]) {
+      const by = { p_actor_user_id: actor }
+      expect(await call(prefix + 'overview_v1', by)).toContain(denied)
+      expect(await call(prefix + 'propose_v1', { ...by, p_scope: {}, p_original_register: new TextEncoder().encode('prov'), p_materials: {} })).toContain(denied)
+      for (const proposal of [COMPANY.A, COMPANY.B, '80000000-0000-4000-8000-000000000033']) {
+        const target = { ...by, p_proposal_id: proposal }
+        expect(await call(prefix + 'review_v1', target)).toContain(denied)
+        for (const decision of ['approve', 'reject']) {
+          expect(await call(prefix + 'decide_v1', { ...target, p_decision: decision, p_review_sha256: '0'.repeat(64) })).toContain(denied)
+        }
+      }
+    }
+  }, 120_000)
+
+  it('nekar båda bolagens handläggare att importera eller verifiera en global aktör via tjänsten', async () => {
+    for (const actor of [MEMBER.A, MEMBER.B]) {
+      const args = { p_actor_user_id: actor, p_actor_id: '80000000-0000-4000-8000-000000000002' }
+      const refusal = '42501 ediel_registry_platform_actor_required'
+      expect(await call('ediel_apply_actor_registry_v1', { p_actor_user_id: actor, p_source_base64: 'QQ==',
+        p_source_sha256: '0'.repeat(64), p_source_kind: 'companies_xml', p_source_filename: 'test.xml', p_records: [] })).toContain(refusal)
+      expect(await call('ediel_verify_registry_el_actor_v1', { ...args, p_route_id: null })).toContain(refusal)
+      expect(await call('ediel_verify_registry_grid_owner_v1', args)).toContain(refusal)
+      for (const apply of [false, true]) {
+        expect(await call('ediel_verify_imported_grid_owners_v1', {
+          p_actor_user_id: actor, p_ui_run_id: '80000000-0000-4000-8000-000000000003',
+          p_apply: apply, p_preview_digest: apply ? '1'.repeat(64) : null,
+        })).toMatch(/^42501 /)
+      }
+    }
+  })
+
+  it.each(['ediel_verified_grid_owner_switch_v1', 'ediel_verified_intake_grid_owners_v1'])(
+    '%s ger ingen nätägare i något bolag när underlaget saknas', async name => {
+      const signature = surface.find(item => item.name === name)!
+      const empty = name === 'ediel_verified_grid_owner_switch_v1' ? 'null' : '[]'
+      await db.exec('begin')
+      try {
+        for (const company of [COMPANY.A, COMPANY.B]) {
+          for (const owner of [graph.value('grid_owners', 'A', 'id'), graph.value('grid_owners', 'B', 'id'), UNKNOWN_ID, null]) {
+            const args = { p_company_id: company, p_grid_owner_id: owner }
+            const result = await probe.call(signature, 'service_role', args, [])
+            expect(result).toEqual({ error: null, result: empty, writes: [], touchedB: [], leaked: false })
+            const denied = await probe.call(signature, 'authenticated', args, [])
+            expect(denied.error).toMatch(/^42501 /)
+            expect(denied.writes).toEqual([])
+          }
+        }
+      } finally { await db.exec('rollback') }
+    }, 120_000,
+  )
 
   it.each([
     ['ediel_capture_technical_syntax_ack_basis_v2', 'p_message_id', {}],

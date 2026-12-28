@@ -267,7 +267,7 @@
     {
       "fil": "process.utilts.01.json",
       "regler": 1224,
-      "sha256": "2d54edc5b3fc2bb94577dcd5ce6fd0f4dfcdaf27c6cef98279f1d666ce97c227"
+      "sha256": "336a51395b5a06953d35d91209ccf7e0d03229f5c92e6216b921c325d0c4252d"
     },
     {
       "fil": "process.utilts-err.01.json",
@@ -307,7 +307,7 @@
   ],
   "generator": {
     "fil": "scripts/generate-ediel-rules.cjs",
-    "sha256": "a1037291b737125d608fd2c00440034fe040c0ab5cd6e027d0f14ba3fa4f722c",
+    "sha256": "d3c4a72d672bbf2155c2d5b78b05108c9348f8fe93c42a09bb0fd2a8a29df82e",
     "version": 3
   },
   "kalla": {
@@ -321,8 +321,14 @@
     "versionsId": "regelmatris-v57-omg22-7d8af7263091"
   },
   "overrides": {
-    "antal": 0,
-    "filer": [],
+    "antal": 1,
+    "filer": [
+      {
+        "antal": 1,
+        "fil": "lib/ediel/rules/overrides/utilts-smime.json",
+        "sha256": "87e01b225cfc80ceb25237b1cdf78a4ddeff7bbb52649a0c1b44c880edddf82d"
+      }
+    ],
     "utelamnade": []
   },
   "regler": {

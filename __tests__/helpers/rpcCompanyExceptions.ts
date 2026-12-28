@@ -75,11 +75,26 @@ const each = (reason: string, ...names: string[]) => Object.fromEntries(names.ma
 
 /** Tar inget bolag och väljer själv rader i flera bolag. Får bara fungera för tjänsten. */
 export const CROSS_COMPANY: Record<string, string> = {
+  gridex_ediel_platform_recipient_trust_propose_v1: 'Förslag om gemensamt offentligt mottagarcertifikat. Kräver superadmin och saknar bolagsargument.',
+  gridex_ediel_platform_recipient_trust_overview_v1: 'Översikten för superadmin visar endast gemensamma utgåvor.',
+  gridex_ediel_platform_recipient_trust_review_v1: 'En superadmin läser ett gemensamt förslag. Id avser aldrig bolagets eget register.',
+  gridex_ediel_platform_recipient_trust_decide_v1: 'Beslut av en annan superadmin avser endast plattformens förslag.',
+  ediel_verify_imported_grid_owners_v1: 'Förhandsgranskning och beslut om nätägare i gemensamt register. Endast plattformsadministratör via tjänsten.',
+  ediel_apply_actor_registry_v1: 'Importen gäller det gemensamma aktörsregistret. Saknar bolagsargument och kräver både service_role och aktiv plattformsadministratör.',
+  ediel_verify_registry_el_actor_v1: 'Verifierar ett gemensamt aktörs-id och en registerväg. Kräver service_role och aktiv plattformsadministratör.',
+  ediel_verify_registry_grid_owner_v1: 'Verifierar en nätägare i det gemensamma registret. Egen och annans bolagsrad ska förbli orörda i ediel-verified-grid-owner-link.',
+  gridex_confirm_safe_blank_route_subaddresses: 'Bekräftar tom subadress i det gemensamma registret för en global aktör. Bara service_role.',
+  gridex_recalculate_actor_readiness: 'Uppdaterar kontrollresultat för en global aktör. Separata bolagsrader kontrolleras i ediel-verified-grid-owner-link.',
+  gridex_actor_readiness_backfill: 'Nattjobbet tar bara en körningstyp. Privata nätägare ska förbli orörda.',
+  gridex_apply_actor_auto_send_readiness: 'Körnings-id hör till plattformens registerjobb. Utan id startas en egen körning.',
+  gridex_backfill_grid_owner_verification: 'Kontroll av gemensamma nätägare. Enda argumentet är källans namn.',
+  gridex_complete_grid_owner_readiness: 'Komplettering av gemensamma nätägare. Enda argumentet är källans namn.',
   gridex_list_due_invoice_export_period_reconciliations_v1: 'Nattjobbet hämtar väntande filer för alla bolag. Bara service_role har körrätt.',
   gridex_list_due_invoice_export_legacy_projections_v1: 'Nattjobbet hämtar väntande filer för alla bolag. Bara service_role har körrätt.',
   gridex_claim_inbound_answers_v1: 'Mottagningen hämtar väntande meddelanden för alla bolag i miljön och får bara deras id. Bolaget prövas när varje meddelande besvaras. Bara service_role har körrätt.',
   gridex_finish_inbound_answers_v1: 'Tar bara bort det som den egna körningen håller och svarar med ett antal. Bara service_role har körrätt.',
   gridex_ediel_expectation_scopes_v1: 'Bakgrundskörningen frågar vilka av automationens bolag som har något att bevaka. Bara bolag, miljö och slag svaras. Bara service_role har körrätt.',
+  canonical_claim_company_provisioning_jobs: 'Den gemensamma startkön fördelar jobb mellan bolag. Bara service_role får ta jobb. Behörighet och rätt bolags-id kontrolleras separat.',
   claim_inbound_processing_jobs: 'Jobbkön hämtar nästa jobb oavsett bolag. Bara service_role har körrätt sedan 20270120649001.',
   gridex_energy_sharing_watch_tasks_v1: 'Bevakningen går igenom alla bolag i miljön och lägger varje uppgift i radens eget bolag. Tar inget bolag eller id och svarar bara med antal. Bara service_role har körrätt.',
   ediel_erase_wrong_recipient_content_v1: 'Jobbet tömmer bara besvarade brev som saknar bolag, för mottagaren finns inte hos oss. Tar inget bolag eller id. Bara service_role har körrätt.',
@@ -95,6 +110,9 @@ export const CROSS_COMPANY: Record<string, string> = {
 
 /** Egna id ger samma utfall som okända, så likheten säger mindre. Bolagsprovet och kravet på oförändrade rader hos B gäller ändå. */
 export const WEAK_CONTROL: Record<string, string> = {
+  ediel_verified_grid_owner_switch_v1: 'Saknar godkänd sändningsväg i grundprovet. Både aktivt bolag och byte av nätägare prövas med en riktig väg i ediel-verified-grid-owner-switch.',
+  ediel_verified_intake_grid_owners_v1: 'Saknar verifierat aktörsunderlag i grundprovet. Listan och enskilt val med verkliga registerrader prövas i ediel-verified-grid-owner-link.',
+  ediel_open_verified_grid_owner_route_v1: 'Utan ett godkänt registeroriginal hålls alla vägar tillbaka. Med ett sådant original prövas bytena mellan två bolag i ediel-verified-grid-owner-routes.',
   gridex_ediel_resend_evidence_v1: 'Svarar bara för en rad med ett utgående meddelande. Provraden saknar det. Två bolag prövas i ediel-r4456-resend-proof-of-loss.',
   canonical_actor_is_platform_admin: 'Svarar bara om en person är plattformens administratör. En vanlig handläggare får nej, oavsett bolag.',
   ...each('Kräver ett tolkat och låst Ediel-original. Provraden stannar på källkontrollen, som läser med bolag och id tillsammans.',
@@ -131,6 +149,7 @@ export const WEAK_CONTROL: Record<string, string> = {
 
 /** Tar inget id utöver bolag och handläggare. Prövas med bolag B angivet när funktionen tar en handläggare. Ett skäl som börjar med ! betyder att det egna anropet inte behöver lyckas. */
 export const WITHOUT_ID: Record<string, string> = {
+  ediel_verified_grid_owner_routes_v1: 'Tar bara bolag, ansvarig användare, plattformens kontrollsumma och antal. En vanlig bolagsanvändare får inte läsa andra bolags vägar.',
   gridex_release_decided_e66_v1: 'Tar bara bolag och handläggare. Varje fil som släpps prövas mot handläggarens rätt i filens eget bolag.',
   ...each('Läser eller räknar bara för det angivna bolaget.',
     'ediel_production_payout_overview_v1', 'ediel_production_approved_payouts_v1', 'ediel_production_settlement_history_v1', 'ediel_production_month_report_v1', 'ediel_production_retention_v1', 'ediel_run_production_final_payouts_v1', 'ediel_run_production_specifications_v1',

@@ -101920,6 +101920,165 @@ export type Database = {
         }
         Relationships: []
       }
+      grid_owner_manual_contact_candidates_v1: {
+        Row: {
+          channel_type: string | null
+          company_id: string | null
+          email: string | null
+          grid_owner_id: string | null
+          id: string | null
+          is_enabled: boolean | null
+          is_technical_address: boolean | null
+          is_verified: boolean | null
+          source: string | null
+          verified_at: string | null
+        }
+        Insert: {
+          channel_type?: string | null
+          company_id?: string | null
+          email?: string | null
+          grid_owner_id?: string | null
+          id?: string | null
+          is_enabled?: boolean | null
+          is_technical_address?: never
+          is_verified?: boolean | null
+          source?: string | null
+          verified_at?: string | null
+        }
+        Update: {
+          channel_type?: string | null
+          company_id?: string | null
+          email?: string | null
+          grid_owner_id?: string | null
+          id?: string | null
+          is_enabled?: boolean | null
+          is_technical_address?: never
+          is_verified?: boolean | null
+          source?: string | null
+          verified_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "grid_owner_contact_channels_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "canonical_tenant_effective_legal_sources_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_contact_channels_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "grid_owner_contact_channels_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "company_actor_testing_status_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_contact_channels_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "company_dashboard_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_contact_channels_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_automation_control_center_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_contact_channels_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_batch_2b_live_control_tower_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_contact_channels_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_batch_2c_control_tower_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_contact_channels_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_company_operations_statistics_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_contact_channels_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_contract_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_contact_channels_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_effective_legal_sources_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_contact_channels_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_email_dispatch_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_contact_channels_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "platform_go_live_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_contact_channels_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_contract_offer_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_contact_channels_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_customer_intake_tracking_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_contact_channels_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_event_mail_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_contact_channels_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_integrity_company_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "grid_owner_contact_channels_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_website_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+        ]
+      }
       grid_owner_supplier_switch_readiness_v: {
         Row: {
           actor_name: string | null
@@ -113019,6 +113178,18 @@ export type Database = {
         }
         Returns: Json
       }
+      ediel_open_verified_grid_owner_route_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_candidate: Json
+          p_capability_fingerprint: string
+          p_certificate_fingerprint: string
+          p_certificate_id: string
+          p_company_id: string
+          p_projection: Json
+        }
+        Returns: Json
+      }
       ediel_originate_requested_change_before_scope_fence_v1: {
         Args: {
           p_actor_user_id: string
@@ -115484,12 +115655,42 @@ export type Database = {
         }
         Returns: undefined
       }
+      ediel_verified_grid_owner_routes_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_capability_fingerprint: string
+          p_company_id: string
+          p_limit: number
+        }
+        Returns: Json
+      }
+      ediel_verified_grid_owner_switch_v1: {
+        Args: { p_company_id: string; p_grid_owner_id: string }
+        Returns: Json
+      }
+      ediel_verified_intake_grid_owners_v1: {
+        Args: { p_company_id: string; p_grid_owner_id: string }
+        Returns: Json
+      }
+      ediel_verify_imported_grid_owners_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_apply: boolean
+          p_preview_digest: string
+          p_ui_run_id: string
+        }
+        Returns: Json
+      }
       ediel_verify_registry_el_actor_v1: {
         Args: {
           p_actor_id: string
           p_actor_user_id: string
           p_route_id?: string
         }
+        Returns: Json
+      }
+      ediel_verify_registry_grid_owner_v1: {
+        Args: { p_actor_id: string; p_actor_user_id: string }
         Returns: Json
       }
       ediel_vh_history_delivery_audit_v1: {
@@ -119205,6 +119406,32 @@ export type Database = {
           p_receiver_ediel_id: string
         }
         Returns: string
+      }
+      gridex_ediel_platform_recipient_trust_decide_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_decision: string
+          p_proposal_id: string
+          p_review_sha256: string
+        }
+        Returns: string
+      }
+      gridex_ediel_platform_recipient_trust_overview_v1: {
+        Args: { p_actor_user_id: string }
+        Returns: Json
+      }
+      gridex_ediel_platform_recipient_trust_propose_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_materials: Json
+          p_original_register: string
+          p_scope: Json
+        }
+        Returns: string
+      }
+      gridex_ediel_platform_recipient_trust_review_v1: {
+        Args: { p_actor_user_id: string; p_proposal_id: string }
+        Returns: Json
       }
       gridex_ediel_positive_fixture_prepare_v1: {
         Args: { p_context: Json }

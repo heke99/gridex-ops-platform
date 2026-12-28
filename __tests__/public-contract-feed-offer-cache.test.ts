@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
+import * as contractApi from '@/lib/website/publicContractApi'
 import fixture from '@/docs/fixtures/public-contracts-response-2026-08-04.3.json'
 import {
   createPublicContractOfferCache,
@@ -11,7 +12,7 @@ import type { PublicContractOffer } from '@/lib/website/publicContracts'
 // I/O are synthetic; the assertions count the heavy feed loads that reach the
 // database layer per request.
 const io = vi.hoisted(() => ({
-  auth: vi.fn(), company: vi.fn(), rpc: vi.fn(), offers: vi.fn(), revision: vi.fn(),
+  auth: vi.fn(), company: vi.fn(), rpc: vi.fn(), diagnose: vi.fn(), offers: vi.fn(), revision: vi.fn(),
   log: vi.fn(async (input: unknown) => void input), usage: vi.fn(async () => undefined),
 }))
 vi.mock('@/lib/supabase/service', () => ({
@@ -30,6 +31,7 @@ vi.mock('@/lib/integrations/apiAuth', () => ({
 vi.mock('@/lib/audit/actionLogger', () => ({ scheduleUsageEvent: io.usage }))
 vi.mock('@/lib/website/publicContracts', async original => ({
   ...await original<typeof import('@/lib/website/publicContracts')>(),
+  diagnosePublicContractOffers: io.diagnose,
   listPublicContractOffers: io.offers,
   publicContractResponse: () => fixture.data[0],
 }))
@@ -83,6 +85,76 @@ describe('public contract feed reuses validated offers for an unchanged fingerpr
     expect(loggedCacheStates()).toEqual(['miss', 'hit'])
   })
 
+  it('starts the live company read alongside the fingerprint on unconditional GETs after auth', async () => {
+    let finish!: () => void
+    io.rpc.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ data: [{ fingerprint: 'a'.repeat(32) }], error: null })
+    }))
+    const pending = GET(request())
+    await vi.waitFor(() => expect(io.rpc).toHaveBeenCalledOnce())
+    const readsBeforeFingerprint = io.company.mock.calls.length
+    finish()
+    expect((await pending).status).toBe(200)
+    expect(readsBeforeFingerprint).toBe(1)
+    expect(io.auth.mock.invocationCallOrder[0]).toBeLessThan(io.company.mock.invocationCallOrder[0])
+    expect(io.company).toHaveBeenCalledOnce()
+  })
+
+  it('preserves a fingerprint failure when the parallel company check also fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    io.company.mockResolvedValueOnce({ data: { status: 'suspended' }, error: null })
+    io.rpc.mockImplementationOnce(async () => {
+      await new Promise(resolve => setTimeout(resolve, 0))
+      return { data: null, error: { code: '57014' } }
+    })
+    const response = await GET(request())
+    expect(response.status).toBe(503)
+    expect(response.headers.get('Retry-After')).toBe('2')
+    expect(io.company).toHaveBeenCalledOnce()
+    expect(io.offers).not.toHaveBeenCalled()
+    expect(io.usage).not.toHaveBeenCalled()
+  })
+
+  it('uses the live fingerprint revision on full reads and avoids a second ETag over the body', async () => {
+    const hash = vi.spyOn(contractApi, 'buildPublicContractRepresentationEtag')
+    const row = { fingerprint: 'b'.repeat(32), publication_revision: 23, publication_updated_at: '2026-12-10T12:00:00+00:00' }
+    io.rpc.mockResolvedValue({ data: [row], error: null })
+    for (let index = 0; index < 2; index++) {
+      const response = await GET(request())
+      expect(response.status).toBe(200)
+      expect(response.headers.get('etag')).toMatch(/^"pcf-/)
+      expect((await response.json()).meta).toMatchObject({
+        publication_revision: row.publication_revision, publication_updated_at: row.publication_updated_at,
+      })
+    }
+    expect(io.rpc).toHaveBeenCalledTimes(2)
+    expect(io.company).toHaveBeenCalledTimes(2)
+    expect(io.offers).toHaveBeenCalledTimes(1)
+    expect(io.revision).not.toHaveBeenCalled()
+    expect(hash).not.toHaveBeenCalled()
+    hash.mockRestore()
+  })
+
+  it('accepts the initial revision with no update timestamp', async () => {
+    io.rpc.mockResolvedValueOnce({ data: [{ fingerprint: 'a'.repeat(32), publication_revision: 0, publication_updated_at: null }], error: null })
+    const response = await GET(request())
+    expect((await response.json()).meta).toMatchObject({ publication_revision: 0, publication_updated_at: null })
+    expect(io.revision).not.toHaveBeenCalled()
+  })
+
+  it('keeps the representation ETag and fresh reads for diagnostics', async () => {
+    const diagnostic = new NextRequest('https://unit.test/api/v1/website/public-contracts?diagnostics=true')
+    io.rpc.mockResolvedValueOnce({ data: [{ fingerprint: 'a'.repeat(32), publication_revision: 0, publication_updated_at: null }], error: null })
+    io.diagnose.mockResolvedValueOnce({ total: 1, visible: 1, hidden: 0, offers: [] })
+    const response = await GET(diagnostic)
+    expect(response.status).toBe(200)
+    expect(response.headers.get('etag')).toMatch(/^"contracts-/)
+    expect(io.auth).toHaveBeenCalledWith(diagnostic, ['website_contracts.read', 'website_contracts.diagnostics'])
+    expect(io.diagnose).toHaveBeenCalledOnce()
+    expect(io.revision).toHaveBeenCalledWith(companyA, 'website')
+    expect(publicContractOfferCache.size()).toBe(0)
+  })
+
   it('reloads when the database fingerprint changes', async () => {
     await GET(request())
     fingerprint('b')
@@ -129,6 +201,7 @@ describe('public contract feed reuses validated offers for an unchanged fingerpr
     release([{} as PublicContractOffer])
     const responses = await Promise.all(pending)
     expect(responses.map(response => response.status)).toEqual([200, 200, 200])
+    expect(loggedCacheStates().sort()).toEqual(['miss', 'shared', 'shared'])
     expect(io.offers).toHaveBeenCalledTimes(1)
   })
 
@@ -140,6 +213,102 @@ describe('public contract feed reuses validated offers for an unchanged fingerpr
     expect(io.offers).toHaveBeenCalledTimes(1)
     expect(io.company).toHaveBeenCalledTimes(1)
     expect(publicContractOfferCache.size()).toBe(0)
+  })
+})
+
+describe('renewal of a busy public contract feed', () => {
+  const key = { companyId: companyA, customerType: 'business', feedEtag: '"a"' }
+  const old = [{ id: 'previous' }] as PublicContractOffer[]
+  const fresh = [{ id: 'renewed' }] as PublicContractOffer[]
+  function setup(maxEntries = 4) {
+    let now = 0
+    const cache = createPublicContractOfferCache({ now: () => now, maxEntries })
+    const at = (time: number) => { now = time }
+    let resolve!: (value: PublicContractOffer[]) => void
+    let reject!: (reason: unknown) => void
+    const pending = new Promise<PublicContractOffer[]>((yes, no) => { resolve = yes; reject = no })
+    const loader = vi.fn(async () => fresh).mockResolvedValueOnce(old).mockReturnValueOnce(pending)
+    return { cache, at, loader, resolve, reject }
+  }
+
+  it('lets one caller renew, serves valid hits and joins the same load at the original deadline', async () => {
+    const { cache, at, loader, resolve } = setup()
+    await cache.load(key, loader)
+    at(22_999)
+    expect(await cache.load(key, loader)).toEqual({ offers: old, cache: 'hit' })
+    at(23_000)
+    const renewal = cache.load(key, loader)
+    expect(await cache.load(key, loader)).toEqual({ offers: old, cache: 'hit' })
+    expect(loader).toHaveBeenCalledTimes(2)
+    at(29_999)
+    expect(await cache.load(key, loader)).toEqual({ offers: old, cache: 'hit' })
+    at(30_000)
+    const waiting = cache.load(key, loader)
+    await cache.load({ ...key, feedEtag: '"other"' }, async () => [])
+    const another = cache.load(key, loader)
+    at(31_000)
+    resolve(fresh)
+    expect(await renewal).toEqual({ offers: fresh, cache: 'miss' })
+    for (const result of await Promise.all([waiting, another])) {
+      expect(result).toEqual({ offers: fresh, cache: 'shared' })
+    }
+    expect(await cache.load(key, loader)).toEqual({ offers: fresh, cache: 'hit' })
+    expect(loader).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not renew ahead for sparse callers or let a different key trigger renewal', async () => {
+    const { cache, at, loader } = setup()
+    await cache.load(key, loader)
+    at(22_000)
+    await cache.load(key, loader)
+    at(29_998)
+    for (const other of [{ companyId: companyB }, { customerType: 'private' }, { feedEtag: '"b"' }]) {
+      await cache.load({ ...key, ...other }, async () => fresh)
+    }
+    at(29_999)
+    expect(await cache.load(key, loader)).toEqual({ offers: old, cache: 'hit' })
+    expect(loader).toHaveBeenCalledOnce()
+  })
+
+  it.each([24_000, 30_000])('drops a failed renewal at %i ms without fallback or negative caching', async time => {
+    const { cache, at, loader, reject } = setup()
+    await cache.load(key, loader)
+    at(22_500)
+    await cache.load(key, loader)
+    at(23_000)
+    const renewal = cache.load(key, loader)
+    await Promise.resolve()
+    expect(loader).toHaveBeenCalledTimes(2)
+    at(time)
+    const failure = new Error('read failed')
+    const callers = time < 30_000 ? [renewal] : [renewal, cache.load(key, loader)]
+    reject(failure)
+    for (const call of callers) await expect(call).rejects.toBe(failure)
+    expect(cache.size()).toBe(0)
+    expect(await cache.load(key, loader)).toEqual({ offers: fresh, cache: 'miss' })
+  })
+
+  it.each(['clear', 'evict'])('cannot replace or delete a newer entry after %s', async mode => {
+    const { cache, at, loader, resolve, reject } = setup(1)
+    await cache.load(key, loader)
+    at(22_500)
+    await cache.load(key, loader)
+    at(23_000)
+    const renewal = cache.load(key, loader)
+    await Promise.resolve()
+    expect(loader).toHaveBeenCalledTimes(2)
+    if (mode === 'clear') cache.clear()
+    else await cache.load({ ...key, companyId: companyB }, async () => [])
+    expect((await cache.load(key, loader)).cache).toBe('miss')
+    if (mode === 'clear') {
+      resolve(old)
+      expect((await renewal).offers).toBe(old)
+    } else {
+      reject(new Error('late failure'))
+      await expect(renewal).rejects.toThrow('late failure')
+    }
+    expect(await cache.load(key, loader)).toEqual({ offers: fresh, cache: 'hit' })
+    expect(cache.size()).toBe(1)
   })
 })
 

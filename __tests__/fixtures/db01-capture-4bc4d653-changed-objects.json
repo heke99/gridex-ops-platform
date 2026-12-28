@@ -1,0 +1,102 @@
+{
+ "changed": [
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION grid_owner_e73_smime_v1(p public.ediel_route_profiles, r public.communication_routes)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION guard_grid_owner_e73_agreement_v1()"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "grid_owner_e73_smime_v1(public.ediel_route_profiles, public.communication_routes)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "grid_owner_utilts_tls_v1(public.ediel_route_profiles, public.communication_routes)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "guard_grid_owner_e73_agreement_v1()"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "verified_grid_owner_meter_v1(uuid, uuid, uuid, jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "grid_owner_utilts_tls_v1(jsonb)"
+  ],
+  [
+   "gridex_transport_exception",
+   "FUNCTION",
+   "stage_v1(jsonb, jsonb)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "FUNCTION",
+   "store_retained_smime_projection_v1(public.inbound_email_messages, uuid, uuid, text, text)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "dgi_e73_guard_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_release_utilts_route_v1(uuid, uuid, uuid, integer, uuid, text)"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "ediel_route_profiles gridex_guard_grid_owner_e73_agreement"
+  ]
+ ],
+ "modified": [
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "grid_owner_utilts_tls_v1(public.ediel_route_profiles, public.communication_routes)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "verified_grid_owner_meter_v1(uuid, uuid, uuid, jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "grid_owner_utilts_tls_v1(jsonb)"
+  ],
+  [
+   "gridex_transport_exception",
+   "FUNCTION",
+   "stage_v1(jsonb, jsonb)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "FUNCTION",
+   "store_retained_smime_projection_v1(public.inbound_email_messages, uuid, uuid, text, text)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "dgi_e73_guard_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_release_utilts_route_v1(uuid, uuid, uuid, integer, uuid, text)"
+  ]
+ ],
+ "removed": []
+}

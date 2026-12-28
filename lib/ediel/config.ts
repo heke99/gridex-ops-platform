@@ -1,3 +1,4 @@
+import { gridOwnerReceiptTlsAllowed, gridOwnerUtiltsRoute, gridOwnerUtiltsTlsAllowed } from '@/lib/ediel/gridOwnerTransport'
 import { instantMicros } from '@/lib/time/instantMicros'
 import { isPrescribedEdielResponse } from '@/lib/ediel/prescribedResponse'
 import type { EdielActorRole } from '@/lib/ediel/core/marketRole'
@@ -48,6 +49,7 @@ export type {
 export type EdielRouteRuntimeRow = {
   company_id?: string | null
   route_profile_id: string
+  metadata?: unknown
   communication_route_id: string
   environment: EdielEnvironment
   message_standard: EdielMessageStandard
@@ -182,14 +184,16 @@ export function evaluateProductionTransportSecurity(params: {
     | 'allow_unencrypted_production'
     | 'allow_unencrypted_production_expires_at'
     | 'allow_unencrypted_production_reason'
-  > & { message_family?: string | null; tls_required?: boolean | null }
+  > & Partial<EdielRouteRuntimeRow>
   messageFamily?: string | null
   now?: Date
 }): EdielProductionTransportSecurityResult {
   const runtime = params.runtime
   const issues: EdielRouteRuntimeIssue[] = []
   const overrideActive = hasActiveUnencryptedProductionOverride(runtime, params.now)
-  const family = sanitize(params.messageFamily ?? runtime.message_family)?.toUpperCase()
+  const family = sanitize(params.messageFamily ?? (
+    runtime.message_family === 'UTILTS' && runtime.business_code === 'ERR' ? 'UTILTS_ERR' : runtime.message_family
+  ))?.toUpperCase()
   const transportSecurityMode = resolveRouteTransportSecurityMode({
     transportSecurityMode: runtime.transport_security_mode,
     encryptionMode: runtime.encryption_mode,
@@ -210,8 +214,34 @@ export function evaluateProductionTransportSecurity(params: {
     }
   }
 
-  // TR-09: a receipt may leave without S/MIME, but never without required TLS.
-  if (encryptionMode !== 'smime' && isEdielAckPlaintextTlsFamily(family)) {
+  const receiptRoute = runtime.route_scope === 'ediel_ack' || runtime.message_family === REPLY_ROUTE_FAMILY
+  if (receiptRoute || (runtime.grid_owner_id && isEdielAckPlaintextTlsFamily(family))) {
+    if ((family && family !== REPLY_ROUTE_FAMILY && !isEdielAckPlaintextTlsFamily(family)) ||
+      !gridOwnerReceiptTlsAllowed(runtime)) {
+      issues.push({
+        key: 'grid_owner_receipt_tls_required',
+        severity: 'error',
+        label: 'Kvittensvägen kräver TLS utan S/MIME',
+        resolution: 'Kontrollera kvittensprofilen och obligatorisk TLS före sändning.',
+      })
+    }
+  } else if (runtime.grid_owner_id && family === 'PRODAT' && runtime.tls_required === false) {
+    issues.push({
+      key: 'grid_owner_prodat_tls_required',
+      severity: 'error',
+      label: 'Nätägarens PRODAT-väg kräver TLS',
+      resolution: 'Kontrollera att SMTP kräver TLS vid sändning av PRODAT.',
+    })
+  } else if (gridOwnerUtiltsRoute(runtime, family)) {
+    if (!gridOwnerUtiltsTlsAllowed(runtime)) {
+      issues.push({
+        key: 'grid_owner_utilts_tls_required',
+        severity: 'error',
+        label: 'Nätägarens UTILTS-väg kräver en godkänd TLS-profil',
+        resolution: 'Kontrollera nätägare, adress och obligatorisk TLS. S/MIME kräver avtal med motparten och ett giltigt certifikat.',
+      })
+    }
+  } else if (encryptionMode !== 'smime' && isEdielAckPlaintextTlsFamily(family)) {
     if (!edielAckPlaintextOverTlsAllowed({ messageFamily: family, tlsRequired: runtime.tls_required,
       transportSecurityMode: runtime.transport_security_mode, encryptionMode: runtime.encryption_mode })) {
       issues.push({
@@ -369,6 +399,17 @@ function routeProfileConfigError(code: 'ediel_route_profile_ambiguous' | 'ediel_
   return Object.assign(new Error(code), { code })
 }
 
+// The runtime view coalesces the two certificate columns and omits the
+// bilateral agreement. Recover both from the same company-bound profile.
+function withGridOwnerProtection(route: EdielRouteRuntimeRow, saved: Record<string, unknown>) {
+  if (!gridOwnerUtiltsRoute(route, route.message_family) || route.business_code === 'ERR') return route
+  if ((saved.receiver_certificate_id ?? null) !== (route.receiver_certificate_id ?? null) ||
+    (saved.certificate_id ?? null) !== (route.certificate_id ?? null)) {
+    throw routeProfileConfigError('ediel_route_profile_inactive')
+  }
+  return { ...route, metadata: saved.metadata }
+}
+
 // A route may retain historical/inactive profiles. Without an ACK selection the
 // unscoped runtime lookup must resolve exactly one active profile (explicit
 // true or legacy NULL); it never falls back to an inactive profile and refuses
@@ -379,7 +420,7 @@ async function resolveActiveRouteRuntime(
 ): Promise<EdielRouteRuntimeRow> {
   const profileQuery = supabaseService
     .from('ediel_route_profiles')
-    .select('id,company_id,communication_route_id,is_active')
+    .select('id,company_id,communication_route_id,is_active,metadata,certificate_id,receiver_certificate_id')
     .eq('communication_route_id', communicationRouteId)
     .eq('company_id', scopedCompanyId)
   const { data: profiles, error: profileError } = await profileQuery
@@ -404,7 +445,7 @@ async function resolveActiveRouteRuntime(
     || data.company_id !== scopedCompanyId) {
     throw routeProfileConfigError('ediel_route_profile_inactive')
   }
-  return data as EdielRouteRuntimeRow
+  return withGridOwnerProtection(data as EdielRouteRuntimeRow, profile)
 }
 
 export type EdielAckRouteProfileSelection = {
@@ -688,7 +729,7 @@ export async function getEdielRouteRuntimeByCommunicationRouteId(
     // Never route through an inactive profile, even when it is the only row.
     const activeQuery = supabaseService
       .from('ediel_route_profiles')
-      .select('id,company_id,communication_route_id,is_active')
+      .select('id,company_id,communication_route_id,is_active,metadata,certificate_id,receiver_certificate_id')
       .eq('id', data.route_profile_id)
       .eq('communication_route_id', communicationRouteId)
       .eq('company_id', scopedCompanyId)
@@ -698,6 +739,7 @@ export async function getEdielRouteRuntimeByCommunicationRouteId(
       || owner.company_id !== data.company_id || !(owner.is_active === true || owner.is_active === null)) {
       throw routeProfileConfigError('ediel_route_profile_inactive')
     }
+    return withGridOwnerProtection(data as EdielRouteRuntimeRow, owner)
   }
   return (data as EdielRouteRuntimeRow | null) ?? null
 }

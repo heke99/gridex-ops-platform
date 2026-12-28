@@ -28,13 +28,22 @@ const readiness = (headers: Record<string, string>) => actorReadinessCron(reques
 
 beforeEach(() => {
   for (const name of SECRET_ENV) delete process.env[name]
-  io.apply.mockReset().mockResolvedValue({ applied: 0 })
+  io.apply.mockReset().mockResolvedValue({ ok: true, run_id: 'ba14a349-c964-4696-9aa4-c688bcf2d594', applied: 0 })
 })
 afterEach(() => {
   for (const name of SECRET_ENV) {
     if (saved[name] === undefined) delete process.env[name]
     else process.env[name] = saved[name]
   }
+})
+
+it('holds an authorized readiness run that lacks its persisted run id', async () => {
+  process.env.EDIEL_ACTOR_READINESS_CRON_SECRET = 'synthetic-cron-secret'
+  io.apply.mockResolvedValueOnce({ ok: true, applied: 0 })
+  const response = await readiness({ authorization: 'Bearer synthetic-cron-secret' })
+  expect(io.apply).toHaveBeenCalledOnce()
+  expect(response.status).toBe(503)
+  expect(await response.json()).toMatchObject({ ok: false, code: 'actor_readiness_incomplete' })
 })
 
 describe.each([

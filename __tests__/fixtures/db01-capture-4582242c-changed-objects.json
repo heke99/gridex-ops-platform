@@ -1,0 +1,942 @@
+{
+ "changed": [
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION platform_crl_start_v1(p_pem text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION platform_crls_v1(p_id uuid, p_crls jsonb)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION platform_decide_v1(p_actor uuid, p_proposal uuid, p_decision text, p_review_sha256 text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION platform_fetch_failure_v1(p_source_id uuid, p_code text, p_failed_at timestamp with time zone)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION platform_overview_v1(p_actor uuid)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION platform_proposal_summary_v1(p gridex_certificate_trust.platform_recipient_proposals)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION platform_propose_v1(p_actor uuid, p_scope jsonb, p_original_register bytea, p_materials jsonb)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION platform_public_pem_v1(p_pem text, p_crl boolean)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION platform_read_v1(p_company uuid, p_environment text, p_receiver text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION platform_recipient_binding_v1(p_receiver text, p_fingerprints jsonb, p_read boolean)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION platform_recipient_routes_v1(p_receiver text, p_company uuid)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION platform_review_hash_v1(p gridex_certificate_trust.platform_recipient_proposals)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION platform_review_v1(p_actor uuid, p_proposal uuid)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION platform_snapshot_v1(p_source_id uuid, p_crl_pem text, p_crl_sha256 text, p_this_update timestamp with time zone, p_next_update timestamp with time zone, p_fetched_at timestamp with time zone)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION platform_sources_v1()"
+  ],
+  [
+   "gridex_certificate_trust",
+   "CONSTRAINT",
+   "platform_crl_fetch_alarms platform_crl_fetch_alarms_pkey"
+  ],
+  [
+   "gridex_certificate_trust",
+   "CONSTRAINT",
+   "platform_crl_snapshots platform_crl_snapshots_pkey"
+  ],
+  [
+   "gridex_certificate_trust",
+   "CONSTRAINT",
+   "platform_crl_snapshots platform_crl_snapshots_source_id_crl_sha256_key"
+  ],
+  [
+   "gridex_certificate_trust",
+   "CONSTRAINT",
+   "platform_crl_sources platform_crl_sources_pkey"
+  ],
+  [
+   "gridex_certificate_trust",
+   "CONSTRAINT",
+   "platform_crl_sources platform_crl_sources_proposal_id_url_key"
+  ],
+  [
+   "gridex_certificate_trust",
+   "CONSTRAINT",
+   "platform_recipient_decisions platform_recipient_decisions_pkey"
+  ],
+  [
+   "gridex_certificate_trust",
+   "CONSTRAINT",
+   "platform_recipient_decisions platform_recipient_decisions_replaces_edition_id_key"
+  ],
+  [
+   "gridex_certificate_trust",
+   "CONSTRAINT",
+   "platform_recipient_proposals platform_recipient_proposals_pkey"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FK CONSTRAINT",
+   "platform_crl_fetch_alarms platform_crl_fetch_alarms_previous_snapshot_id_fkey"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FK CONSTRAINT",
+   "platform_crl_fetch_alarms platform_crl_fetch_alarms_source_id_fkey"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FK CONSTRAINT",
+   "platform_crl_snapshots platform_crl_snapshots_source_id_fkey"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FK CONSTRAINT",
+   "platform_crl_sources platform_crl_sources_proposal_id_fkey"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FK CONSTRAINT",
+   "platform_recipient_decisions platform_recipient_decisions_proposal_id_fkey"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FK CONSTRAINT",
+   "platform_recipient_decisions platform_recipient_decisions_replaces_edition_id_fkey"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "crl_alarms_v1()"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "crl_fetch_failure_record_v1(uuid, text, timestamp with time zone)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "crl_snapshot_record_v1(uuid, text, text, timestamp with time zone, timestamp with time zone, timestamp with time zone)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "crl_sources_v1()"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "platform_crl_start_v1(text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "platform_crls_v1(uuid, jsonb)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "platform_decide_v1(uuid, uuid, text, text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "platform_fetch_failure_v1(uuid, text, timestamp with time zone)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "platform_overview_v1(uuid)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "platform_proposal_summary_v1(gridex_certificate_trust.platform_recipient_proposals)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "platform_propose_v1(uuid, jsonb, bytea, jsonb)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "platform_public_pem_v1(text, boolean)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "platform_read_v1(uuid, text, text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "platform_recipient_binding_v1(text, jsonb, boolean)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "platform_recipient_routes_v1(text, uuid)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "platform_review_hash_v1(gridex_certificate_trust.platform_recipient_proposals)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "platform_review_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "platform_snapshot_v1(uuid, text, text, timestamp with time zone, timestamp with time zone, timestamp with time zone)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "platform_sources_v1()"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "read_v1(uuid, text, text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "recipient_revocation_listed_v1(uuid, public.ediel_certificates)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "INDEX",
+   "platform_crl_failures_recent"
+  ],
+  [
+   "gridex_certificate_trust",
+   "INDEX",
+   "platform_crl_snapshots_recent"
+  ],
+  [
+   "gridex_certificate_trust",
+   "INDEX",
+   "platform_recipient_by_owner"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ROW SECURITY",
+   "platform_crl_fetch_alarms"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ROW SECURITY",
+   "platform_crl_snapshots"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ROW SECURITY",
+   "platform_crl_sources"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ROW SECURITY",
+   "platform_recipient_decisions"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ROW SECURITY",
+   "platform_recipient_proposals"
+  ],
+  [
+   "gridex_certificate_trust",
+   "TABLE",
+   "platform_crl_fetch_alarms"
+  ],
+  [
+   "gridex_certificate_trust",
+   "TABLE",
+   "platform_crl_snapshots"
+  ],
+  [
+   "gridex_certificate_trust",
+   "TABLE",
+   "platform_crl_sources"
+  ],
+  [
+   "gridex_certificate_trust",
+   "TABLE",
+   "platform_recipient_decisions"
+  ],
+  [
+   "gridex_certificate_trust",
+   "TABLE",
+   "platform_recipient_proposals"
+  ],
+  [
+   "gridex_certificate_trust",
+   "TRIGGER",
+   "platform_crl_fetch_alarms platform_recipient_immutable"
+  ],
+  [
+   "gridex_certificate_trust",
+   "TRIGGER",
+   "platform_crl_snapshots platform_recipient_immutable"
+  ],
+  [
+   "gridex_certificate_trust",
+   "TRIGGER",
+   "platform_crl_sources platform_recipient_immutable"
+  ],
+  [
+   "gridex_certificate_trust",
+   "TRIGGER",
+   "platform_recipient_decisions platform_recipient_immutable"
+  ],
+  [
+   "gridex_certificate_trust",
+   "TRIGGER",
+   "platform_recipient_proposals platform_recipient_immutable"
+  ],
+  [
+   "gridex_certificate_trust",
+   "VIEW",
+   "platform_recipient_editions"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION grid_owner_e73_delivery_v1(m public.ediel_messages, actual_from text)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION grid_owner_e73_sender_v1(c uuid, legal_id text, transport_id text, app text)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION grid_owner_utilts_mailbox_v1(p_company uuid, p_setting uuid)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION grid_owner_utilts_tls_v1(p public.ediel_route_profiles, r public.communication_routes)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION guard_prepared_grid_owner_activation_v1(p_company_id uuid, p_actor_user_id uuid, p_capability_fingerprint text)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION legacy_grid_owner_utilts_source_v1(p_company uuid, p_owner uuid, p_registry uuid, p_receiving_id text, p_address text, p_source jsonb)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION legacy_utilts_pair_v1(p_company uuid, p_owner uuid, p_registry uuid, p_actor uuid, p_receiver text, p_channel uuid, p_profile uuid, p_linked boolean)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION legacy_utilts_setting_v1(p_company uuid, p_application text)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION open_verified_grid_owner_reply_v1(p_company_id uuid, p_approver uuid, p_registry uuid, p_family text, p_smtp jsonb)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION verified_grid_owner_applications_v1(p_role text, p_family text)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION verified_grid_owner_binding_v1(p_company_id uuid, p_route_id uuid, p_owner_id uuid)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION verified_grid_owner_family_v1(v public.actor_readiness_status, p_company_id uuid, p_family text)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION verified_grid_owner_meter_v1(p_company uuid, p_profile uuid, p_registry uuid, p_target jsonb)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION verified_grid_owner_sender_v1(p_company_id uuid, p_role text, p_legal text, p_unb text)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION verified_grid_owner_switch_targets_v1(p_company_id uuid, p_grid_owner_id uuid)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION verified_grid_owner_targets_v1(p_company_id uuid, p_actor_user_id uuid, p_capability_fingerprint text, p_route_id uuid, p_check_profile uuid)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "TABLE manual_contact_technical_addresses_v1"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "attestation_state_v1(uuid, text, text)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "grid_owner_e73_delivery_v1(public.ediel_messages, text)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "grid_owner_e73_sender_v1(uuid, text, text, text)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "grid_owner_utilts_mailbox_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "grid_owner_utilts_tls_v1(public.ediel_route_profiles, public.communication_routes)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "guard_prepared_grid_owner_activation_v1(uuid, uuid, text)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "legacy_grid_owner_utilts_source_v1(uuid, uuid, uuid, text, text, jsonb)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "legacy_utilts_pair_v1(uuid, uuid, uuid, uuid, text, uuid, uuid, boolean)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "legacy_utilts_setting_v1(uuid, text)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "open_verified_grid_owner_reply_v1(uuid, uuid, uuid, text, jsonb)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "verified_grid_owner_applications_v1(text, text)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "verified_grid_owner_binding_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "verified_grid_owner_family_v1(public.actor_readiness_status, uuid, text)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "verified_grid_owner_meter_v1(uuid, uuid, uuid, jsonb)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "verified_grid_owner_sender_v1(uuid, text, text, text)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "verified_grid_owner_switch_targets_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "verified_grid_owner_targets_v1(uuid, uuid, text, uuid, uuid)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "VIEW",
+   "manual_contact_technical_addresses_v1"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION distinct_grid_owner_identities_v1(p_actor uuid, p_ediel text, p_org text, p_other public.grid_owners)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION grid_owner_actor_v1(p_actor_id uuid)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION grid_owner_utilts_tls_v1(p_metadata jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION link_verified_grid_owner_sources_v1(p_plan jsonb, p_source bytea)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION refresh_grid_owners_v1(p_actor_id uuid)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION verified_grid_owner_group_v1(p_owner public.grid_owners)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "distinct_grid_owner_identities_v1(uuid, text, text, public.grid_owners)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "grid_owner_actor_v1(uuid)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "grid_owner_utilts_tls_v1(jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "link_verified_grid_owner_sources_v1(jsonb, bytea)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "refresh_grid_owners_v1(uuid)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "verified_grid_owner_group_v1(public.grid_owners)"
+  ],
+  [
+   "gridex_transport_exception",
+   "FUNCTION",
+   "case_v1(public.ediel_messages, jsonb)"
+  ],
+  [
+   "gridex_transport_exception",
+   "FUNCTION",
+   "stage_v1(jsonb, jsonb)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "ACL",
+   "FUNCTION require_shared_smime_ack_v1(p_company_id uuid, p_environment text, p_received_at timestamp with time zone, p_certificate_id uuid, p_raw text)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "FUNCTION",
+   "require_shared_smime_ack_v1(uuid, text, timestamp with time zone, uuid, text)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "FUNCTION",
+   "store_retained_smime_projection_v1(public.inbound_email_messages, uuid, uuid, text, text)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "dgi_e73_authorized_v1(public.ediel_messages, uuid)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "dgi_e73_guard_v1()"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_open_verified_grid_owner_route_v1(p_company_id uuid, p_actor_user_id uuid, p_capability_fingerprint text, p_candidate jsonb, p_certificate_id uuid, p_certificate_fingerprint text, p_projection jsonb)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_verified_grid_owner_routes_v1(p_company_id uuid, p_actor_user_id uuid, p_capability_fingerprint text, p_limit integer)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_verified_grid_owner_switch_v1(p_company_id uuid, p_grid_owner_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_verified_intake_grid_owners_v1(p_company_id uuid, p_grid_owner_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_verify_imported_grid_owners_v1(p_actor_user_id uuid, p_ui_run_id uuid, p_apply boolean, p_preview_digest text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_verify_registry_grid_owner_v1(p_actor_user_id uuid, p_actor_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_ediel_platform_recipient_trust_decide_v1(p_actor_user_id uuid, p_proposal_id uuid, p_decision text, p_review_sha256 text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_ediel_platform_recipient_trust_overview_v1(p_actor_user_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_ediel_platform_recipient_trust_propose_v1(p_actor_user_id uuid, p_scope jsonb, p_original_register bytea, p_materials jsonb)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_ediel_platform_recipient_trust_review_v1(p_actor_user_id uuid, p_proposal_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "TABLE grid_owner_manual_contact_candidates_v1"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "canonical_claim_company_provisioning_jobs(text, integer, integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_activate_company_production_v1(text, uuid, uuid, bigint, uuid, uuid, uuid, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_apply_actor_registry_v1(uuid, text, text, text, text, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_attest_production_v1(uuid, uuid, text[], text, jsonb, text[], text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_open_verified_grid_owner_route_v1(uuid, uuid, text, jsonb, uuid, text, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_production_activation_options_v1(uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_release_utilts_route_v1(uuid, uuid, uuid, integer, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_verified_grid_owner_routes_v1(uuid, uuid, text, integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_verified_grid_owner_switch_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_verified_intake_grid_owners_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_verify_imported_grid_owners_v1(uuid, uuid, boolean, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_verify_registry_el_actor_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_verify_registry_grid_owner_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_actor_readiness_backfill(text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_apply_actor_auto_send_readiness(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_backfill_grid_owner_verification(text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_complete_grid_owner_readiness(text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_confirm_safe_blank_route_subaddresses(text, uuid, boolean)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_ediel_platform_recipient_trust_decide_v1(uuid, uuid, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_ediel_platform_recipient_trust_overview_v1(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_ediel_platform_recipient_trust_propose_v1(uuid, jsonb, bytea, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_ediel_platform_recipient_trust_review_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_guard_grid_owner_contact_channel_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_materialize_company_operational_routes(uuid, text, text, uuid, uuid, text, boolean)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_recalculate_actor_readiness(uuid)"
+  ],
+  [
+   "public",
+   "VIEW",
+   "grid_owner_manual_contact_candidates_v1"
+  ]
+ ],
+ "modified": [
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "crl_alarms_v1()"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "crl_fetch_failure_record_v1(uuid, text, timestamp with time zone)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "crl_snapshot_record_v1(uuid, text, text, timestamp with time zone, timestamp with time zone, timestamp with time zone)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "crl_sources_v1()"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "read_v1(uuid, text, text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "recipient_revocation_listed_v1(uuid, public.ediel_certificates)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "attestation_state_v1(uuid, text, text)"
+  ],
+  [
+   "gridex_transport_exception",
+   "FUNCTION",
+   "case_v1(public.ediel_messages, jsonb)"
+  ],
+  [
+   "gridex_transport_exception",
+   "FUNCTION",
+   "stage_v1(jsonb, jsonb)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "FUNCTION",
+   "store_retained_smime_projection_v1(public.inbound_email_messages, uuid, uuid, text, text)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "dgi_e73_authorized_v1(public.ediel_messages, uuid)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "dgi_e73_guard_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "canonical_claim_company_provisioning_jobs(text, integer, integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_activate_company_production_v1(text, uuid, uuid, bigint, uuid, uuid, uuid, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_apply_actor_registry_v1(uuid, text, text, text, text, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_attest_production_v1(uuid, uuid, text[], text, jsonb, text[], text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_production_activation_options_v1(uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_release_utilts_route_v1(uuid, uuid, uuid, integer, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_verify_registry_el_actor_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_actor_readiness_backfill(text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_apply_actor_auto_send_readiness(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_backfill_grid_owner_verification(text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_complete_grid_owner_readiness(text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_confirm_safe_blank_route_subaddresses(text, uuid, boolean)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_guard_grid_owner_contact_channel_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_materialize_company_operational_routes(uuid, text, text, uuid, uuid, text, boolean)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_recalculate_actor_readiness(uuid)"
+  ]
+ ],
+ "removed": []
+}

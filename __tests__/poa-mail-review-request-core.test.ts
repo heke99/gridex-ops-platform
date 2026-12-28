@@ -68,6 +68,18 @@ beforeEach(() => {
 })
 afterEach(() => { vi.unstubAllEnvs() })
 
+it.each([
+  ['platform_actor_routes', { message_family: 'UTILTS', communication_address: 'ANLAGGNING@owner.example ' }],
+  ['communication_routes', { route_type: 'ediel_partner', target_email: 'ANLAGGNING@owner.example ' }],
+  ['ediel_route_profiles', { message_family: 'UTILTS', receiver_email: 'ANLAGGNING@owner.example ' }],
+] as const)('köar ingen fullmakt till en teknisk adress i %s trots tidigare verifiering', async (table, row) => {
+  const db = seed()
+  port.db = db
+  db.tables[table] = [row]
+  expect(await run()).toMatchObject({ status: 'blocked_missing_grid_owner_contact' })
+  expect(db.tables.manual_email_outbox).toHaveLength(0)
+})
+
 describe('baseline', () => {
   it.each(['completed', 'cancelled'])('keeps a concurrent %s state when PDF archiving fails', async (status) => {
     const db = seed({ request: { status: 'ready_to_send_manual_email', poa_id: POA } }); port.db = db
@@ -198,7 +210,92 @@ describe('#2 queue-time POA lifecycle', () => {
   }
 })
 
+describe('uppgiftsinhämtning med en befintlig fullmakt', () => {
+  it.each([
+    ['framtida accept', { accepted_at: '2099-01-01T00:00:00Z' }],
+    ['framtida underskrift', { signed_at: '2099-01-01T00:00:00Z' }],
+    ['felaktig accepttid', { accepted_at: 'inte en tid' }],
+    ['motstridiga anläggningar', { customer_site_id: 'site-2' }],
+    ['fel anläggning', { site_id: null, customer_site_id: 'site-2' }],
+    ['bara mätvärden', { signed_scope_snapshot: ['meter_data'] }],
+    ['bara handelsavtal', { signed_scope_snapshot: ['current_supplier_contract'] }],
+    ['ofullständig kopia', { signed_scope_snapshot: { supplier_switch: true } }],
+    ['motsägande underlag', { signed_scope_snapshot: ['meter_data'], scope_summary: { scopes: ['supplier_switch'] } }],
+    ['endast mätvärden i originalet', { signed_scope_snapshot: [], fullmakt_snapshot: { scopes: ['meter_data'] } }],
+    ['endast mätvärden i äldre omfattning', { signed_scope_snapshot: [], scope_summary: { scopes: ['meter_data'] } }],
+    ['felaktig källa', { source: 'admin', evidence_payload: { source: 'website_api' } }],
+  ] as const)('köar inget mejl vid %s', async (_title, extra) => {
+    const db = seed({ poa: { scope: 'supplier_switch', ...extra } })
+    port.db = db
+    expect((await run()).status).toBe('blocked_missing_poa')
+    expect(db.tables.manual_email_outbox).toHaveLength(0)
+  })
+
+  it.each(['grid_owner_data', 'supplier_switch', 'facility_information_lookup'])('köar med rätt anläggning och signerat %s', async scope => {
+    const db = seed({ poa: { scope: 'supplier_switch', signed_scope_snapshot: [scope], customer_site_id: 'site-1' } })
+    port.db = db
+    expect((await run()).status).toBe('manual_email_queued')
+    expect(db.tables.manual_email_outbox).toHaveLength(1)
+  })
+
+  it('stoppar en ändrad fullmakt vid omläsningen före kö', async () => {
+    const db = seed()
+    port.db = db
+    db.hooks.push(({ table, op }) => {
+      if (table === 'grid_owner_information_requests' && op === 'insert') {
+        db.tables.powers_of_attorney[0].signed_scope_snapshot = ['meter_data']
+      }
+      return null
+    })
+    expect(await run()).toMatchObject({ status: 'needs_review', nextAction: { code: 'poa_not_valid' } })
+    expect(db.tables.manual_email_outbox).toHaveLength(0)
+  })
+
+  it('stoppar webbgodkännande som bara har serverns IP-adress', async () => {
+    const db = seed({ poa: { source: 'website_api', evidence_payload: {
+      capture_type: 'structured_complete', verification_reference: 'synthetic', ip_address: '192.0.2.1', ip_address_source: 'api_server',
+    } } })
+    port.db = db
+    expect(await run()).toMatchObject({ status: 'needs_review', nextAction: { code: 'poa_signer_ip_missing' } })
+    expect(db.tables.manual_email_outbox).toHaveLength(0)
+  })
+})
+
 describe('#12 scope_summary false is a denial', () => {
+  const defaultScope = { scope: 'supplier_switch', signed_scope_snapshot: [] }
+
+  it.each([
+    ['lista', { scope_summary: ['meter_data'] }],
+    ['nekade ändamål', { scope_summary: { facility_information_lookup: false, supplier_switch: false } }],
+    ['tom originalkopia', { fullmakt_snapshot: { scopes: [], legal_text: { title: 'Fullmakt', body: 'Synthetic' } }, scope_summary: { scopes: ['meter_data'] } }],
+    ['tom lista med nekande', { scope_summary: { scopes: [], facility_information_lookup: false } }],
+    ['mätvärdesflagga', { scope_summary: { meter_data: true } }],
+    ['ogiltig flagga', { scope_summary: { supplier_switch: 'true' } }],
+    ['ogiltig lista', { scope_summary: [['supplier_switch']] }],
+    ['godkännandebevis', { evidence_payload: { scopes: ['meter_data'] }, scope_summary: ['supplier_switch'] }],
+  ] as const)('låter inte databasens förval utöka behörighet vid %s', async (_title, extra) => {
+    const db = seed({ poa: { ...defaultScope, ...extra } })
+    port.db = db
+    expect(await run()).toMatchObject({ status: 'blocked_missing_poa', poaId: null })
+    expect(db.tables.manual_email_outbox).toHaveLength(0)
+  })
+
+  it.each([
+    ['utan dokumenterad lista', {}],
+    ['med uppgift om källa', { scope_summary: { source: 'manual_pdf_upload' } }],
+    ['med tillåtande flagga', { scope: 'meter_data', scope_summary: { facility_information_lookup: true } }],
+    ['med rätt till nätuppgifter', { scope_summary: { grid_owner_data: true } }],
+    ['med tom lista och tillåtande flagga', { scope_summary: { scopes: [], supplier_switch: true } }],
+    ['med äldre lista', { scope_summary: ['facility_information_lookup'] }],
+    ['med äldre omfattning', { scope_summary: { scopes: ['grid_owner_data'] } }],
+    ['med signerad rätt före äldre lista', { signed_scope_snapshot: ['supplier_switch'], scope_summary: ['meter_data'] }],
+  ] as const)('köar med giltig fullmakt %s', async (_title, extra) => {
+    const db = seed({ poa: { ...defaultScope, ...extra } })
+    port.db = db
+    expect(await run()).toMatchObject({ status: 'manual_email_queued', poaId: POA })
+    expect(db.tables.manual_email_outbox).toHaveLength(1)
+  })
+
   it('does not accept { facility_information_lookup: false }', async () => {
     const db = seed({ poa: { scope: 'customer_portal', scope_summary: { facility_information_lookup: false, supplier_switch: false } } })
     port.db = db

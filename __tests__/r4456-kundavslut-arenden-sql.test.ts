@@ -75,6 +75,8 @@ const KEPT: Record<string, string[]> = {
 }
 /** Uttryck som inte är en fast typ. Koden skickar vidare en typ som läses där den bestäms, eller skapar typerna som står här. */
 const PASSED_ON = ['app/admin/customers/[id]/actions.part-1.ts: params.taskType', 'lib/customers/dataTasks.ts: input.taskType', 'lib/inbound-mail/inboundStatusUpdater.ts: input.taskType',
+  // reviewTarget väljer ediel_negative_contrl eller ediel_negative_aperak. Båda läses vid valet och ligger kvar.
+  'lib/inbound-mail/canonicalInboundAckStatusUpdater.ts: taskType',
   'lib/inbound-mail/inboundTaskFactory.ts: input.taskType', 'lib/operations/db.part-2.ts: issue.taskType',
   // Ruttärendet får stoppets kod. Alla börjar med route_ och ligger kvar: rutten behövs också för avslut och svar.
   'lib/routes/routeDecisionEngine.ts: `route_${reason.code}`.slice(0, 80)']

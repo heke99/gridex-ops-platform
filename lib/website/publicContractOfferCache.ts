@@ -37,11 +37,13 @@ export type PublicContractOfferCacheResult = {
   cache: 'hit' | 'miss' | 'shared'
 }
 
-type Entry = {
+type Ready = {
+  offers: PublicContractOffer[]
   expiresAt: number
-  settled: boolean
-  value: Promise<PublicContractOffer[]>
+  lastHitAt: number | null
 }
+
+type Entry = Ready | { pending: Promise<PublicContractOffer[]>; previous?: Ready }
 
 export type PublicContractOfferCache = {
   load: (
@@ -60,6 +62,8 @@ export type PublicContractOfferCacheKey = {
 
 export const PUBLIC_CONTRACT_OFFER_CACHE_TTL_MS = 30_000
 export const PUBLIC_CONTRACT_OFFER_CACHE_MAX_ENTRIES = 256
+const RENEW_AHEAD_MS = 7_000
+const RECENT_HIT_MS = 1_000
 
 export function createPublicContractOfferCache(options: {
   ttlMs?: number
@@ -78,7 +82,7 @@ export function createPublicContractOfferCache(options: {
 
   const evict = (at: number) => {
     for (const [key, entry] of entries) {
-      if (entry.settled && entry.expiresAt <= at) entries.delete(key)
+      if ('expiresAt' in entry && entry.expiresAt <= at) entries.delete(key)
     }
     // Oldest-first (Map insertion order) once still over the bound.
     while (entries.size >= maxEntries) {
@@ -93,17 +97,35 @@ export function createPublicContractOfferCache(options: {
       const mapKey = keyOf(key)
       const at = now()
       const existing = entries.get(mapKey)
-      if (existing && (!existing.settled || existing.expiresAt > at)) {
-        return { offers: await existing.value, cache: existing.settled ? 'hit' : 'shared' }
+      if (existing && 'pending' in existing) {
+        // Only a still-valid previous result can bypass an in-flight load.
+        if (existing.previous && existing.previous.expiresAt > at) {
+          return { offers: existing.previous.offers, cache: 'hit' }
+        }
+        return { offers: await existing.pending, cache: 'shared' }
       }
+
+      const previous = existing && existing.expiresAt > at ? existing : undefined
+      if (previous) {
+        // Only renew busy keys. The first caller in the final seven seconds
+        // after another recent hit pays for and awaits the entire read.
+        const busy = previous.lastHitAt !== null && at - previous.lastHitAt <= RECENT_HIT_MS
+        previous.lastHitAt = at
+        if (!busy || ttlMs <= RENEW_AHEAD_MS || previous.expiresAt - at > RENEW_AHEAD_MS) {
+          return { offers: previous.offers, cache: 'hit' }
+        }
+      }
+
       if (existing) entries.delete(mapKey)
       evict(at)
-      const entry: Entry = { expiresAt: at + ttlMs, settled: false, value: loader() }
+      const entry = { pending: Promise.resolve().then(loader), previous }
       entries.set(mapKey, entry)
       try {
-        const offers = await entry.value
-        entry.settled = true
-        entry.expiresAt = now() + ttlMs
+        const offers = await entry.pending
+        // A clear or eviction may have replaced this key while we waited.
+        if (entries.get(mapKey) === entry) {
+          entries.set(mapKey, { offers, expiresAt: now() + ttlMs, lastHitAt: null })
+        }
         return { offers, cache: 'miss' }
       } catch (error) {
         if (entries.get(mapKey) === entry) entries.delete(mapKey)

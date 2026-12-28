@@ -624,9 +624,10 @@ async function createPublicCase(input: NormalSwitchNativeRequestInput,variant: V
     .toEqual({requests:1,createdEvents:1,messages:0,originals:0,periods:0})
   return created.id
 }
-async function stage(variant: Variant, date=days(today(),14), invoicee=false,publicCase=false,requestedStartMode?:'earliest_possible'|'specific_date') {
+async function stage(variant: Variant, date=days(today(),14), invoicee=false,publicCase=false,requestedStartMode?:'earliest_possible'|'specific_date',
+  gridOwnerFixture?:'test-distributor') {
   configureSmtp()
-  const f=await seedNormalSwitchNativeFixture({ deferOriginal:true,requestedStartDate:date,requestedStartMode,
+  const f=await seedNormalSwitchNativeFixture({ deferOriginal:true,requestedStartDate:date,requestedStartMode,gridOwnerFixture,
     ...(publicCase?{createSwitchRequest:(input:NormalSwitchNativeRequestInput)=>createPublicCase(input,variant)}:{}),
   })
   if (variant==='LK'&&!publicCase) sql(`UPDATE public.supplier_switch_requests SET request_type='move_in',prodat_variant='LK',prodat_reason='Z23' WHERE id=${literal(f.switchId)} AND company_id=${literal(f.companyId)};`)
@@ -1622,7 +1623,13 @@ describe.each(['L','LK'] as const)('ordinary supplier Z03%s native proposals',va
         expect(months(days(date,-1),-14)<=calendar,'preceding start is still inside advance window').toBe(true)
       }
       // A date the customer chose is never moved. An expired "as soon as possible" start is revised, see the next test.
-      const f=await stage(variant,date,false,false,boundary==='one day late'?'specific_date':'earliest_possible')
+      // Only open calendar cases materialize an XML-backed Z03 for a
+      // tenant-owned test distributor. Closed cases keep the technical default.
+      const f=await stage(variant,date,false,false,boundary==='one day late'?'specific_date':'earliest_possible',
+        expected==='open'?'test-distributor':undefined)
+      expect(sql(`SELECT to_jsonb(technical_owner_only) FROM public.grid_owners
+        WHERE id=${literal(f.gridId)} AND company_id=${literal(f.companyId)} AND ediel_id=${literal(f.receiver)}
+          AND environment='test'`)).toBe(expected!=='open')
       if (expected==='open') await materializeWindowRoute(f)
       const before=business(f)
       expect(today(),'no boundary crossed while constructing this prospective agreement').toBe(calendar)

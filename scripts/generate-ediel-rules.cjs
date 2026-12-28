@@ -140,7 +140,7 @@ function readExport(root, exportFile) {
 // ---------------------------------------------------------------------------
 // Overrides
 
-const ANDRING_NYCKLAR = new Set(['utelamna', 'kategori', 'steg', 'riktning', 'roller', 'familj', 'lage', 'vidFel', 'params', 'kraverBilateral', 'alias'])
+const ANDRING_NYCKLAR = new Set(['utelamna', 'regeltext', 'kategori', 'steg', 'riktning', 'roller', 'familj', 'lage', 'vidFel', 'params', 'kraverBilateral', 'alias'])
 const ALIAS = /^(mp|key|err):\S+$/
 
 const tomText = (value) => typeof value !== 'string' || value.trim() === ''
@@ -196,6 +196,12 @@ function readOverrides(root, dir) {
         fel.push(`${var_}: andring saknas`)
       } else {
         for (const key of Object.keys(andring)) if (!ANDRING_NYCKLAR.has(key)) fel.push(`${var_}: okänd ändring ${key}`)
+        if ('regeltext' in andring) {
+          const t = andring.regeltext
+          if (!t || tomText(t.beskrivning) || tomText(t.gor) || Object.keys(t).length !== 2 || andring.utelamna) {
+            fel.push(var_ + ': regeltext kräver både beskrivning och gor på en regel som ingår')
+          }
+        }
         if ('utelamna' in andring && andring.utelamna !== true) fel.push(`${var_}: utelamna ska vara true`)
         if ('alias' in andring && (!Array.isArray(andring.alias) || andring.alias.some((a) => typeof a !== 'string' || !ALIAS.test(a)))) {
           fel.push(`${var_}: alias ska ha namnrymden mp:, key: eller err:`)
@@ -323,8 +329,8 @@ function utkastFor(row, override, format) {
   if (!tomText(row.variant)) scope.varianter = [text(row.variant)]
   const regel = {
     namn: namnFor(row, format),
-    beskrivning: text(row.regel),
-    gor: text(row.forvantat_beteende) || text(row.regel),
+    beskrivning: a.regeltext?.beskrivning ?? text(row.regel),
+    gor: a.regeltext?.gor ?? (text(row.forvantat_beteende) || text(row.regel)),
     kategori,
     steg,
     scope,
@@ -341,7 +347,7 @@ function utkastFor(row, override, format) {
     giltigTill: datum(row.giltig_till, row, 'giltig_till'),
     params: { ...paramsFor(row), ...(a.params ?? {}) },
     sakerhet: row.sakerhet,
-    kalla: { dokument: dokumentFor(row) },
+    kalla: { dokument: a.regeltext ? override.kalla.dokument : dokumentFor(row) },
     matrisId: [row.id],
     lage,
   }

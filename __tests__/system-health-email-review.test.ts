@@ -43,14 +43,10 @@ vi.mock('@/lib/email/manualOperationsMailbox', () => ({
 }))
 vi.mock('@/lib/customer-operations/manualGridOwnerSendGuards', async original => ({
   ...await original<object>(),
-  readPowerOfAttorneyForSend: async () => ({ id: id(90), status: 'signed', signed_at: '2025-01-01T10:00:00Z', valid_from: '2025-01-01', valid_to: '2099-01-01', reference: 'test-poa' }),
   findGridOwnerManualContact: async () => ({ email: io.currentContact ?? 'grid@example.invalid', contactChannelId: id(91) }),
 }))
 vi.mock('@/lib/customer-operations/requestMissingFacilityInformationCore', () => ({
   resolveManualRecipient: () => ({ selected_to_email: 'grid@example.invalid', resolution_mode: 'synthetic', environment: 'test' }),
-}))
-vi.mock('@/lib/customers/poaEvidenceCompletion', () => ({
-  ensurePoaVerificationReference: async () => ({ id: id(90), reference: 'test-poa', evidence_payload: { verification_reference: 'test' } }),
 }))
 vi.mock('@/lib/ediel/calendar/marketCalendar', () => ({
   addBusinessDays: async (start: Date, count: number) => new Date(start.getTime() + count * 86_400_000),
@@ -890,15 +886,31 @@ function betweenRequestReadAndWrite(change: () => Promise<unknown>) {
   })
 }
 
+async function prepareDispatchWithPoa(siteId: string | null) {
+  await prepareSiteDispatch()
+  await io.db.exec(`set session_replication_role=replica;
+    delete from powers_of_attorney where id='${id(90)}';
+    insert into powers_of_attorney(id,company_id,customer_id,site_id,scope,status,signed_at,valid_from,valid_to,
+      reference,source,signed_scope_snapshot,evidence_payload)
+    values ('${id(90)}','${company}','${customer}',${siteId ? `'${siteId}'` : 'null'},'supplier_switch','signed',
+      '2025-01-01T10:00:00Z','2025-01-01','2099-01-01','test-poa','admin_upload','["supplier_switch"]','{"verification_reference":"test"}');
+    update grid_owner_information_requests set poa_id='${id(90)}',requires_poa=true where id='${requestId}';
+    update companies set org_number='559999-9984' where id='${company}';
+    set session_replication_role=origin;`)
+}
+
+it('holds a signed POA without a site before contacting the provider', async () => {
+  await prepareDispatchWithPoa(null)
+  expect(await tick()).toMatchObject({ sent: 0, failed: 1 })
+  expect(io.send).not.toHaveBeenCalled()
+  expect(await requestState()).toMatchObject({ status: 'needs_review', dispatch_error_code: 'poa_not_valid' })
+})
+
 it.each(['email.failed', 'email.suppressed', 'email.complained', 'email.bounced'])(
   'keeps the active %s when a reminder is scheduled and sends no reminder at its due date', async type => {
     vi.stubEnv('MANUAL_GRID_OWNER_SAFE_RECIPIENT', 'safe@example.invalid')
     try {
-      await prepareManualDispatch()
-      await io.db.exec(`set session_replication_role=replica;
-        update grid_owner_information_requests set poa_id='${id(90)}',grid_owner_id='${id(92)}' where id='${requestId}';
-        update companies set org_number='559999-9984' where id='${company}';
-        set session_replication_role=origin;`)
+      await prepareDispatchWithPoa(linkedSite)
       io.send.mockResolvedValueOnce({ providerMessageId: 'saved-receipt' }).mockResolvedValueOnce({ providerMessageId: 'reminder' })
       expect(await tick()).toMatchObject({ sent: 1 })
       betweenRequestReadAndWrite(async () => {

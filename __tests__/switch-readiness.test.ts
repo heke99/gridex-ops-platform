@@ -23,6 +23,7 @@ const collaboratorMocks = vi.hoisted(() => ({
   findActiveSwitchLifecycleBlock: vi.fn(),
   evaluateCustomerProcessRouteReadiness: vi.fn(),
   getGridOwnerVerification: vi.fn(),
+  contractColumns: vi.fn(),
   verifyAuthorizationScopeCoverage: vi.fn(),
 }))
 
@@ -57,7 +58,10 @@ vi.mock('@/lib/supabase/service', () => ({
                 ? { data: customerRow.current, error: null, count: 1 }
                 : { data: null, error: null, count: 1 }
       const builder = {
-        select: () => builder,
+        select: (columns: string) => {
+          if (table === 'customer_contracts') collaboratorMocks.contractColumns(columns)
+          return builder
+        },
         eq: () => builder,
         or: () => builder,
         order: () => builder,
@@ -372,6 +376,16 @@ describe('checkSupplierSwitchReadiness (unified gate)', () => {
 
     expect(result.blockers.map((blocker) => blocker.code)).not.toContain('duplicate_open_supplier_switch')
     expect(result.openSwitchRequestId).toBe('switch-1')
+  })
+
+  it.each(['supplier_switch', 'move_in', 'move_out', 'takeover'])('uses agreement metadata %s before deciding the owner and route', async process => {
+    dbMocks.findCustomerSiteById.mockResolvedValue({ ...site({ move_in_date: null }), company_id: BASE_INPUT.companyId })
+    contractRow.current = { ...contractRow.current, metadata: { process_type: process } }
+    await checkSupplierSwitchReadiness({ ...BASE_INPUT, contractId: 'contract-1', now: NOW })
+    expect(collaboratorMocks.contractColumns).toHaveBeenCalledWith(expect.stringMatching(/(?:^|,)metadata(?:,|$)/))
+    const normalSwitch = process === 'supplier_switch'
+    expect(collaboratorMocks.getGridOwnerVerification).toHaveBeenCalledWith('grid-owner-1', BASE_INPUT.companyId, { normalSwitch, environment: 'production' })
+    expect(collaboratorMocks.evaluateCustomerProcessRouteReadiness).toHaveBeenCalledWith(expect.objectContaining({ normalSwitch }))
   })
 
   it('blocks when the grid owner is not verified for supplier switches', async () => {

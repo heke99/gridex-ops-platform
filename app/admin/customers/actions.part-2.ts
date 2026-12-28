@@ -806,10 +806,13 @@ export async function createCustomerGraph(
     gridOwnerId: normalizeOptionalString(params.gridOwnerId),
     companyId: params.companyId,
   });
-  const normalizedGridOwnerId = gridOwnerNormalization.opsGridOwnerId;
-  const pointNetwork = normalizedGridOwnerId && normalizedMeterPointId && params.duplicateResolution !== "update_existing"
-    ? await intakeGridOwnerEdielId(params.companyId, normalizedGridOwnerId)
+  // The import can submit a local id directly, even without a metering point.
+  // Mapping an id to OPS alone never qualifies it for the customer's site.
+  const network = gridOwnerNormalization.opsGridOwnerId
+    ? await intakeGridOwnerEdielId(params.companyId, gridOwnerNormalization.opsGridOwnerId)
     : null;
+  const normalizedGridOwnerId = network ? gridOwnerNormalization.opsGridOwnerId : null;
+  const pointNetwork = normalizedMeterPointId && params.duplicateResolution !== "update_existing" ? network : null;
   const billingSnapshot = buildBillingAddressSnapshot(params);
   const selectedOffer = params.contractOfferId
     ? await getContractOfferById(params.contractOfferId, params.companyId)

@@ -92,6 +92,7 @@ export async function evaluateGridOwnerBusinessApproval(input: {
   gridOwnerId?: string | null
   process: GridOwnerCustomerProcess
   environment?: 'production' | 'test' | string | null
+  normalSwitch?: boolean
 }): Promise<GridOwnerBusinessApproval> {
   const config = messageConfigForGridOwnerProcess(input.process)
   const blockers: GridOwnerBusinessApproval['blockers'] = []
@@ -126,6 +127,7 @@ export async function evaluateGridOwnerBusinessApproval(input: {
     messageFamily: config.family,
     messageCode: config.code,
     environment: input.environment ?? 'production',
+    normalSwitch: input.normalSwitch === true && input.process === 'supplier_switch' && input.environment === 'production',
   })
 
   const actorScope = classifyGridOwnerActorScope({

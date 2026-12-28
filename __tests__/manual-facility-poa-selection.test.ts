@@ -119,8 +119,18 @@ it('falls back to the legacy site only when the primary site is null and keeps c
     poa(13, { customer_id: id(19), created_at: newerTime }),
   ])
   await expectSelected(id(10), db)
+})
+
+it('rejects a matching primary site when the same POA also points at a different site', async () => {
   const primary = fixture([poa(14, { site_id: siteId, customer_site_id: otherSiteId })])
-  await expectSelected(id(14), primary.db)
+  await expect(select()).resolves.toMatchObject({ status: 'blocked_missing_poa', poaId: null })
+  expect(primary.db.tables.manual_email_outbox).toHaveLength(0)
+  expect(port.outbound).not.toHaveBeenCalled()
+})
+
+it.each([null, siteId])('accepts a matching primary site with compatible legacy site %s', async (legacySite) => {
+  const { db } = fixture([poa(14, { site_id: siteId, customer_site_id: legacySite })])
+  await expectSelected(id(14), db)
 })
 
 it('uses an exact microsecond tuple and UUID tie-break across incomplete same-site pages', async () => {

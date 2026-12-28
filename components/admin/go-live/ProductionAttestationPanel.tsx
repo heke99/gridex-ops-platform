@@ -10,14 +10,16 @@ const FIELD = 'mt-1 block w-full rounded-xl border border-slate-300 bg-white px-
 const BOUND: Readonly<Record<string, string>> = { transportAgentEdielId: 'Ombudets Ediel-id', unbId: 'Id i UNB', unbEdielIds: 'Id i UNB med subadress', edielAddresses: 'Ediel-adress', systemName: 'System' }
 const label = (item: { actorRole: 'supplier' | 'esco'; messageFamily: string }) => `${ROLE_LABEL[item.actorRole]}, ${item.messageFamily}`
 const MISSING = 'saknas, kan fyllas i senare'
+const requiresSystem = (identity: AttestedIdentity) => !('approvalFormVersion' in identity && identity.approvalFormVersion === 2)
 
-function Identity({ identity }: { identity: AttestedIdentity }) {
+function Identity({ identity, saved = false }: { identity: AttestedIdentity; saved?: boolean }) {
+  const legacy = saved && requiresSystem(identity)
   const rows: Array<[string, string]> = [
     ['Bolagets Ediel-id', identity.legalEdielId ?? 'saknas'],
     ['Ombudets Ediel-id', identity.transportAgentEdielId === null ? 'inget ombud' : identity.transportAgentEdielId ?? MISSING],
     ['Id i UNB', identity.unbEdielIds?.join(', ') ?? identity.unbId ?? MISSING],
     ['Ediel-adress', identity.edielAddresses?.join(', ') ?? MISSING],
-    ['System och version', identity.systemName ? `${identity.systemName}, ${identity.systemVersion}` : MISSING],
+    ['System och version', identity.systemName ? `${identity.systemName}, ${identity.systemVersion}` : legacy ? MISSING : 'Frivilliga uppgifter'],
   ]
   return <dl className="mt-2 grid gap-x-4 gap-y-1 text-xs sm:grid-cols-[auto_1fr]">{rows.map(([name, value]) => <div key={name} className="contents"><dt>{name}</dt><dd className="break-all">{value}</dd></div>)}</dl>
 }
@@ -30,7 +32,7 @@ function Attestation({ item }: { item: ProductionAttestation }) {
       {item.testedOn ? <p className="mt-1">Testdatum enligt superadmin: {item.testedOn}.</p> : null}
       {item.reference ? <p className="mt-1 break-all">Referens enligt superadmin: {item.reference}</p> : null}
       {item.note ? <p className="mt-1">Anteckning: {item.note}</p> : null}
-      <Identity identity={item.identity} />
+      <Identity identity={item.identity} saved />
       {item.bindings.map((bound) => <p key={`${bound.key}${bound.boundAt}`} className="mt-1 text-xs">{BOUND[bound.key] ?? bound.key} fylldes i {formatAdminDateTime(bound.boundAt)} av {bound.registeredByName ?? 'okänd person'} och hör nu till intyget.</p>)}
       {item.endedAt ? <p className="mt-2 font-semibold">Avslutat {formatAdminDateTime(item.endedAt)}{item.endedByName ? ` av ${item.endedByName}` : ''}: {item.endedReason}</p> : null}
     </li>
@@ -44,6 +46,7 @@ export function ProductionAttestationPanel({ companyId, view, options, gaps, liv
   const active = view?.attestations.filter((item) => !item.endedAt) ?? []
   const ended = view?.attestations.filter((item) => item.endedAt) ?? []
   const waiting = active.some((item) => !item.settledAt)
+  const waitingForSystem = active.some(item => !item.settledAt && !item.identity.systemName && requiresSystem(item.identity))
   const held = options?.heldMessages ?? 0
   const missingProofs = view?.platform.filter((item) => !item.met) ?? []
   const open = view?.items.filter((item) => !live || !item.approved) ?? []
@@ -52,7 +55,8 @@ export function ProductionAttestationPanel({ companyId, view, options, gaps, liv
     <section id="godkann-for-produktion" aria-labelledby="godkann-for-produktion-rubrik" className="space-y-5 rounded-3xl border border-emerald-300 bg-emerald-50 p-6 text-slate-950 shadow-sm">
       <div className="max-w-3xl">
         <h2 id="godkann-for-produktion-rubrik" className="text-2xl font-black">Godkänn för produktion</h2>
-        <p className="mt-2 text-sm leading-6">En superadmin intygar att bolagets aktörstester är godkända. Skärmbild, resultat och datum behövs inte. Är allt annat klart blir bolaget aktivt direkt. Saknas något sparas godkännandet, och bolaget blir aktivt när det sista är ifyllt. Godkännandet skickar inget.</p>
+        <p className="mt-2 text-sm leading-6">En superadmin intygar att bolagets aktörstester är godkända. Skärmbild, resultat och datum behövs inte. System och version är frivilliga här. Kontrollera att proven gäller det system och den version som används i drift.</p>
+        <p className="mt-2 text-sm leading-6">Är allt annat klart blir bolaget aktivt direkt. Saknas något sparas godkännandet, och bolaget blir aktivt när det sista är ifyllt. Godkännandet skickar inget.</p>
       </div>
       {view === null ? <p role="alert" className="text-sm font-semibold text-red-800">Godkännandet kunde inte läsas. Ladda om sidan.</p> : null}
 
@@ -65,8 +69,11 @@ export function ProductionAttestationPanel({ companyId, view, options, gaps, liv
       {waiting ? (
         <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm" role="status">
           <h3 className="font-black">Det här återstår innan bolaget blir aktivt</h3>
+          {waitingForSystem ? (
+            <p className="mt-1">Ett äldre intyg väntar på system och version. Godkänn igen som superadmin om du vill fortsätta utan att fylla i dem.</p>
+          ) : null}
           {gaps === null ? <p className="mt-1">Listan kunde inte läsas. Ladda om sidan.</p>
-            : gaps.length === 0 ? <p className="mt-1">Allt är ifyllt. Bolaget aktiveras inom en kvart, eller direkt om du godkänner igen.</p>
+            : gaps.length === 0 ? (!waitingForSystem && <p className="mt-1">Allt är ifyllt. Bolaget aktiveras inom en kvart, eller direkt om du godkänner igen.</p>)
               : <ul className="mt-2 list-disc space-y-1 pl-5">{gaps.map((gap) => <li key={gap.text}>{gap.text} <Link prefetch={false} href={gap.href} className="font-semibold underline">Öppna</Link></li>)}</ul>}
         </div>
       ) : null}
@@ -77,7 +84,7 @@ export function ProductionAttestationPanel({ companyId, view, options, gaps, liv
       {view?.mayAttest && open.length > 0 ? (
         <form action={attestCompanyProductionAction} className="space-y-4 rounded-2xl border border-emerald-200 bg-white p-4">
           <input type="hidden" name="company_id" value={companyId} />
-          <input type="hidden" name="digest" value={view.digest} />
+          <input type="hidden" name="digest" value={`v2:${view.digest}`} />
           <fieldset className="space-y-3">
             <legend className="font-black">Roller och uppgifter som godkänns</legend>
             {open.map((item) => (
