@@ -1,14 +1,18 @@
 import forge from 'node-forge'
-import { formatErrorMessage } from '@/lib/errors'
+import { readP12KeyPair } from './p12KeyPair'
+import { X509Certificate } from 'node:crypto'
 
-export type ImportedP12CertificateMetadata = {
+type CertificateMetadata = {
   fingerprintSha256: string
   subject: string | null
   issuer: string | null
   serialNumber: string | null
   validFrom: string | null
   validTo: string | null
-  publicCertificatePem: string | null
+  publicCertificatePem: string
+}
+
+export type ImportedP12CertificateMetadata = CertificateMetadata & {
   p12SecretReference: string
   privateKeySecretReference: string
   p12Alias: string | null
@@ -44,25 +48,16 @@ function certificateFingerprintSha256(cert: forge.pki.Certificate): string {
   return normalizeFingerprint(md.digest().toHex())
 }
 
-function metadataFromCertificate(input: {
-  certificate: forge.pki.Certificate
-  publicCertificatePem: string
-  p12SecretReference: string
-  privateKeySecretReference: string
-  displayName?: string | null
-}): ImportedP12CertificateMetadata {
-  const fingerprint = certificateFingerprintSha256(input.certificate)
+function metadataFromCertificate(certificate: forge.pki.Certificate, publicCertificatePem: string,
+  fingerprintSha256: string): CertificateMetadata {
   return {
-    fingerprintSha256: fingerprint,
-    subject: formatDistinguishedName(input.certificate.subject.attributes),
-    issuer: formatDistinguishedName(input.certificate.issuer.attributes),
-    serialNumber: input.certificate.serialNumber?.toUpperCase() ?? null,
-    validFrom: input.certificate.validity.notBefore.toISOString(),
-    validTo: input.certificate.validity.notAfter.toISOString(),
-    publicCertificatePem: input.publicCertificatePem,
-    p12SecretReference: input.p12SecretReference,
-    privateKeySecretReference: input.privateKeySecretReference,
-    p12Alias: input.displayName?.trim() || null,
+    fingerprintSha256,
+    subject: formatDistinguishedName(certificate.subject.attributes),
+    issuer: formatDistinguishedName(certificate.issuer.attributes),
+    serialNumber: certificate.serialNumber?.toUpperCase() ?? null,
+    validFrom: certificate.validity.notBefore.toISOString(),
+    validTo: certificate.validity.notAfter.toISOString(),
+    publicCertificatePem,
   }
 }
 
@@ -70,39 +65,30 @@ function secretReferenceForFingerprint(fingerprint: string, kind: 'p12' | 'priva
   return `secret://ediel-certificates/${fingerprint}/${kind}`
 }
 
-function publicCertificateSecretReference(fingerprint: string): string {
-  return `secret://ediel-certificates/${fingerprint}/public-certificate`
-}
-
-async function parsePublicCertificatePem(input: {
-  publicCertificatePem: string
-  displayName?: string | null
-}): Promise<ImportedP12CertificateMetadata> {
-  if (!input.publicCertificatePem.includes('BEGIN CERTIFICATE')) {
-    throw new Error('Inklistrat certifikat måste innehålla BEGIN CERTIFICATE eller vara base64-kodad .p12/.pfx.')
-  }
-
-  try {
-    const certificate = forge.pki.certificateFromPem(input.publicCertificatePem)
-    const fingerprint = certificateFingerprintSha256(certificate)
-    return metadataFromCertificate({
-      certificate,
-      publicCertificatePem: input.publicCertificatePem,
-      p12SecretReference: publicCertificateSecretReference(fingerprint),
-      privateKeySecretReference: '',
-      displayName: input.displayName,
-    })
-  } catch (error) {
-    const detail = formatErrorMessage(error, 'Okänt certifikatfel.')
-    throw new Error(`Det inklistrade PEM-certifikatet kunde inte läsas. ${detail}`)
-  }
-}
-
 export async function importPublicCertificatePem(input: {
   publicCertificatePem: string
   displayName?: string | null
-}): Promise<ImportedP12CertificateMetadata> {
-  return parsePublicCertificatePem(input)
+}) {
+  try {
+    // A PEM reader may stop after the first object. Require one complete
+    // certificate, including the bytes inside its base64 wrapper.
+    const block = /^-----BEGIN CERTIFICATE-----\r?\n([a-zA-Z0-9+/\r\n]+={0,2})\r?\n-----END CERTIFICATE-----$/
+      .exec(input.publicCertificatePem.trim())
+    if (!block) throw Error()
+    const base64 = block[1].replace(/[\r\n]/g, '')
+    const der = Buffer.from(base64, 'base64')
+    const leaf = new X509Certificate(der)
+    if (der.toString('base64') !== base64 || !leaf.raw.equals(der)) throw Error()
+    const pem = leaf.toString()
+    return {
+      ...metadataFromCertificate(forge.pki.certificateFromPem(pem), pem, normalizeFingerprint(leaf.fingerprint256)),
+      p12SecretReference: null,
+      privateKeySecretReference: null,
+      p12Alias: null,
+    }
+  } catch {
+    throw new Error('Ange ett enda publikt PEM-certifikat utan annan text eller nycklar.')
+  }
 }
 
 export async function importP12Certificate(input: {
@@ -118,32 +104,18 @@ export async function importP12Certificate(input: {
   }
 
   try {
-    const p12Der = input.p12Bytes.toString('binary')
-    const p12Asn1 = forge.asn1.fromDer(p12Der)
-    const p12 = forge.pkcs12.pkcs12FromAsn1(p12Asn1, false, input.password)
-    const certBags = p12.getBags({ bagType: forge.pki.oids.certBag })[forge.pki.oids.certBag] ?? []
-    const keyBags = [
-      ...(p12.getBags({ bagType: forge.pki.oids.pkcs8ShroudedKeyBag })[forge.pki.oids.pkcs8ShroudedKeyBag] ?? []),
-      ...(p12.getBags({ bagType: forge.pki.oids.keyBag })[forge.pki.oids.keyBag] ?? []),
-    ]
-    const certificate = certBags.find((bag) => bag.cert)?.cert
-
-    if (!certificate) {
-      throw new Error('P12-filen innehåller inget publikt certifikat.')
-    }
-
+    const { certificate } = readP12KeyPair(input.p12Bytes, input.password)
     const publicCertificatePem = forge.pki.certificateToPem(certificate)
     const fingerprint = certificateFingerprintSha256(certificate)
 
-    return metadataFromCertificate({
-      certificate,
-      publicCertificatePem,
+    return {
+      ...metadataFromCertificate(certificate, publicCertificatePem, fingerprint),
       p12SecretReference: secretReferenceForFingerprint(fingerprint, 'p12'),
-      privateKeySecretReference: keyBags.length > 0 ? secretReferenceForFingerprint(fingerprint, 'private-key') : '',
-      displayName: input.displayName,
-    })
-  } catch (error) {
-    const detail = formatErrorMessage(error, 'Okänt P12-fel.')
-    throw new Error(`P12-certifikatet kunde inte öppnas med angiven PIN. Kontrollera PIN och att filen är en giltig .p12/.pfx. ${detail}`)
+      privateKeySecretReference: secretReferenceForFingerprint(fingerprint, 'private-key'),
+      p12Alias: input.displayName?.trim() || null,
+    }
+  } catch {
+    // The operator sees this message and it can be written to the validation audit log.
+    throw new Error('P12-certifikatet kunde inte öppnas med angiven PIN. Kontrollera filen, nyckelparet och lösenordet.')
   }
 }

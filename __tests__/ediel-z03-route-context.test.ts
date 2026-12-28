@@ -1,10 +1,19 @@
 // Component-only route-context proof: three actual consumers, a finite Supabase
-// readiness-view row port, and a separate profile-checker port. These rows do
+// readiness-view row port, an owner port and a separate profile-checker port. These rows do
 // not prove native view materialization, certification or production approval.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 const io=vi.hoisted(()=>({rows:[] as Record<string,unknown>[],queries:[] as Array<{filters:[string,unknown][];orders:[string,unknown][];limit:number|null}>,
   profile:vi.fn(),event:vi.fn()}))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:(table:string)=>{
+  if(table==='grid_owners'){
+    const owner={
+      select:(columns:string)=>{expect(columns).toBe('id,technical_owner_only,platform_market_actor_id,verification_metadata');return owner},
+      eq:(key:string,value:string)=>{expect([key,value]).toEqual(['id',scope.gridOwnerId]);return owner},
+      or:(value:string)=>{expect(value).toBe(`company_id.is.null,company_id.eq."${scope.companyId}"`);return owner},
+      maybeSingle:async()=>({data:{id:scope.gridOwnerId,technical_owner_only:false},error:null}),
+    }
+    return owner
+  }
   expect(table).toBe('gridex_company_route_readiness_v')
   const observed={filters:[] as [string,unknown][],orders:[] as [string,unknown][],limit:null as number|null}
   io.queries.push(observed)
@@ -26,7 +35,7 @@ vi.mock('@/lib/customer-operations/customerProcessEvents',()=>({emitCustomerProc
 import { evaluateCustomerProcessRouteReadiness } from '@/lib/customer-operations/customerProcessRouteReadiness'
 import type { CompanyRouteReadinessRow } from '@/lib/ediel/companyRouteReadiness'
 
-const scope={companyId:'own-company',gridOwnerId:'own-grid',customerId:'own-customer',siteId:'own-site',actorUserId:'own-actor',
+const scope={companyId:'f0000001-0010-4040-8000-000000000001',gridOwnerId:'f0000001-0010-4040-8000-000000000002',customerId:'own-customer',siteId:'own-site',actorUserId:'own-actor',
   process:'supplier_switch' as const,emitEvents:false}
 function row(environment:'test'|'production',overrides:Partial<CompanyRouteReadinessRow>={}):CompanyRouteReadinessRow {
   return {company_id:scope.companyId,grid_owner_id:scope.gridOwnerId,grid_owner_name:'Synthetic Electricity Network',grid_owner_ediel_id:'67890',
@@ -76,6 +85,16 @@ describe('actual Z03 customer route-context consumers with declared view/profile
       expect(result).toMatchObject({ready:false,routeProfileId:null,communicationRouteId:null})
       expect(result.blockers.map(b=>b.code)).toEqual(['route_readiness_missing'])
       queried('production');expect(io.profile).not.toHaveBeenCalled()
+    })
+  }
+
+  for (const field of ['companyId','gridOwnerId'] as const) {
+    it(`refuses an invalid ${field} even when the view returns a production row`,async()=>{
+      const input={...scope,[field]:'invalid',normalSwitch:true,environment:'production' as const}
+      io.rows.push({...row('production'),company_id:input.companyId,grid_owner_id:input.gridOwnerId})
+      expect(await evaluateCustomerProcessRouteReadiness(input)).toMatchObject({ready:false,routeProfileId:null,communicationRouteId:null})
+      expect(io.profile).not.toHaveBeenCalled()
+      expect(io.event).not.toHaveBeenCalled()
     })
   }
 

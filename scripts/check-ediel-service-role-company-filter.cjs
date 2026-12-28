@@ -70,10 +70,10 @@
 const fs = require('fs')
 const path = require('path')
 
-const MAX_EXCEPTIONS_CEILING = 204
+const MAX_EXCEPTIONS_CEILING = 203
 const CEILING_PATTERN = /^const MAX_EXCEPTIONS_CEILING = \d+$/m
 // Queries listed with reason ATT_RATTA. Never rises; --prune lowers it.
-const MAX_ATT_RATTA_CEILING = 105
+const MAX_ATT_RATTA_CEILING = 104
 const ATT_RATTA_CEILING_PATTERN = /^const MAX_ATT_RATTA_CEILING = \d+$/m
 const ROOTS = ['lib/ediel', 'lib/inbound-mail']
 const SERVICE_CLIENT = 'supabaseService'
@@ -318,8 +318,12 @@ function orListBindsCompany(node) {
 }
 
 /** 'company' | 'null' | null for one builder call. */
-function filterOfCall(method, args) {
+function filterOfCall(method, args, table, operation) {
   const first = stringValue(args[0])
+  // companies owns the tenant identifier. Accept only a direct equality with
+  // the current companyId for this table, never an arbitrary primary key.
+  if (table === 'companies' && operation === 'select' && method === 'eq' && first === 'id' &&
+    args.length === 2 && ts().isIdentifier(args[1]) && args[1].text === 'companyId') return 'company'
   if ((method === 'eq' || method === 'in') && first === 'company_id') return 'company'
   if (method === 'filter' && first === 'company_id' && ['eq', 'in'].includes(stringValue(args[1]) ?? '')) return 'company'
   if (method === 'filter' && first === 'company_id' && stringValue(args[1]) === 'is') return 'null'
@@ -560,7 +564,7 @@ function analyzeSource(source, fileName = 'file.ts') {
     const line = file.getLineAndCharacterOfPosition(fromCall.getStart(file)).line + 1
     const result = { table: tableOf(fromCall), operation, line, filtered: false, detail: '', marker: markerOf(fromCall) }
 
-    const filters = steps.map((step) => ({ kind: filterOfCall(step.method, step.args), conditional: step.conditional, node: step.node }))
+    const filters = steps.map((step) => ({ kind: filterOfCall(step.method, step.args, result.table, operation), conditional: step.conditional, node: step.node }))
       .filter((filter) => filter.kind)
     // company ? q.eq('company_id', company) : q.is('company_id', null) (or if/else): both
     // branches scope the query, to one company or to company-less rows, never wider.

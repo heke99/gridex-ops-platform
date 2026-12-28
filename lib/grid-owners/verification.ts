@@ -1,3 +1,4 @@
+import { needsSupplierSwitchProof, verifiedSupplierSwitch } from './verifiedSupplierSwitch'
 import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import { supabaseService } from '@/lib/supabase/service'
 
@@ -95,9 +96,32 @@ function mapVerification(row: Record<string, unknown> | null): GridOwnerVerifica
 
 const verificationSelect = 'grid_owner_id,name,ediel_id,org_number,verification_status,certificate_status,verified_for_customer_flow,route_count,prodat_route_count,utilts_route_count,duplicate_count,verification_reasons,next_action,prodat_subaddress_status,utilts_subaddress_status,prodat_subaddress_source,utilts_subaddress_source,can_use_for_prodat,can_use_for_utilts,can_start_supplier_switch'
 
-export async function getGridOwnerVerification(gridOwnerId: string | null | undefined, companyId?: string): Promise<GridOwnerVerification | null> {
-  if (!gridOwnerId) return null
+// Vid anläggningssökning kontrolleras nätägaren separat från rätten
+// att byta leverantör. Lämna aldrig något sändbeslut från den kontrollen.
+export async function getGridOwnerFacilityVerification(gridOwnerId: string, companyId: string) {
+  const row = await readVerification(gridOwnerId, companyId)
+  return row && { verificationStatus: row.verificationStatus, verifiedForCustomerFlow: row.verifiedForCustomerFlow, edielId: row.edielId }
+}
 
+type SwitchScope = { environment?: 'test' | 'production' | 'company' | null; normalSwitch: boolean }
+
+export async function getGridOwnerVerification(gridOwnerId: string | null | undefined, companyId?: string, scope?: SwitchScope): Promise<GridOwnerVerification | null> {
+  if (!gridOwnerId) return null
+  const result = await readVerification(gridOwnerId, companyId)
+  // Vyn räknar också andra bolags konflikter och saknar det egna
+  // bolagets spärrar på ägare. Pröva bara bytet i rätt produktionsbolag.
+  if (!result || !companyId || !await needsSupplierSwitchProof(companyId, gridOwnerId)) return result
+  const held = { ...result, canStartSupplierSwitch: false, verifiedForCustomerFlow: false }
+  if (!scope?.normalSwitch) return held
+  const environment = scope.environment === 'company'
+    ? await (await import('@/lib/ediel/flows/switchEnvironment')).resolveSwitchRuntimeEnvironment({ companyId }).catch(() => null)
+    : scope.environment
+  if (environment !== 'production') return held
+  const proof = await verifiedSupplierSwitch(companyId, gridOwnerId)
+  return proof && proof.routeReadiness.grid_owner_ediel_id === result.edielId ? { ...result, canStartSupplierSwitch: true } : held
+}
+
+async function readVerification(gridOwnerId: string, companyId?: string): Promise<GridOwnerVerification | null> {
   const viewQuery = supabaseService
     .from('gridex_verified_grid_owners_v')
     .select(verificationSelect)
@@ -134,8 +158,8 @@ export async function getGridOwnerVerification(gridOwnerId: string | null | unde
   return mapVerification(row)
 }
 
-export async function assertGridOwnerVerifiedForSwitch(gridOwnerId: string | null | undefined, companyId?: string): Promise<GridOwnerVerification> {
-  const verification = await getGridOwnerVerification(gridOwnerId, companyId)
+export async function assertGridOwnerVerifiedForSwitch(gridOwnerId: string | null | undefined, companyId?: string, scope?: SwitchScope): Promise<GridOwnerVerification> {
+  const verification = await getGridOwnerVerification(gridOwnerId, companyId, scope)
   if (!verification) throw new Error('grid_owner_verification_missing')
   if (!verification.canStartSupplierSwitch && (!verification.verifiedForCustomerFlow || verification.verificationStatus !== 'verified')) {
     throw new Error(`grid_owner_not_verified:${verification.verificationStatus}`)

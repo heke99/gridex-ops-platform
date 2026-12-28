@@ -254,6 +254,7 @@ const PLATFORM_NAVIGATION: AdminNavigationGroup[] = [
       { key: 'ediel.route_readiness', label: 'Routeberedskap', href: '/admin/ediel/route-readiness', description: 'Saknade routes, contact-only suppliers och launch-spärrar', pageKey: 'ediel.routes', platformOnly: true },
       { key: 'ediel.auto_readiness', label: 'Aktörsberedskap', href: '/admin/ediel/auto-readiness', description: 'Backfill, certifikatkontroll och säker auto-send per aktör', pageKey: 'ediel.routes', platformOnly: true },
       { key: 'ediel.certificates', label: 'Certifikat', href: '/admin/ediel/certificates', description: 'S/MIME-certifikatmetadata och status', pageKey: 'ediel.routes', platformOnly: true },
+      { key: 'ediel.platform_recipient_certificates', label: 'Nätägarnas mottagarcertifikat', href: '/admin/ediel/certificate-trust/platform', description: 'Gemensamma certifikat som granskas av två olika superadministratörer', pageKey: 'ediel.routes', platformOnly: true },
       { key: 'grid_owner_agreements', label: 'Nätägaravtal', href: '/admin/agreements/grid-owners', description: 'Avtal och referenskrav per nätägare', platformOnly: true },
       { key: 'ediel_settings', label: 'Application Reference', href: '/admin/ediel/settings', description: 'Aktörsidentitet, subadresser och regler', pageKey: 'ediel.routes', platformOnly: true },
       { key: 'platform_runtime', label: 'Routebeslut', href: '/admin/platform/ediel/runtime', description: 'Beslutslogg och skyddsregler', pageKey: 'platform.ediel.runtime', platformOnly: true },

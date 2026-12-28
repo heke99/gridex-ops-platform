@@ -475,7 +475,30 @@ function reviewedNotNullFixture(file: string, bytes: Buffer) {
   if (sha256(restored) !== reviewed.previous) throw Error('fixture_reviewed_not_null_inverse_digest_mismatch')
   return Buffer.from(restored)
 }
+// Bara den simulerade historiken får återställa provets två nya nätägarval.
+// Både ingången och den tidigare fixturen måste stämma byte för byte.
+function reviewedGridOwnerFixture(file: string, bytes: Buffer) {
+  if (file !== 'scripts/helpers/ediel-normal-switch-native-fixture.ts'
+    || sha256(bytes) !== '2aad3051d218bf78933bb969997715640343b8ae314a3fffe68fdc48060cac19') return bytes
+  const steps: [string, string][] = [
+    ["gridOwnerFixture?:'shared-intake'|'test-distributor';", ""],
+    [" // The shared owner is an unverified intake reference until the caller\n // imports both routes and obtains an independent registry decision. The\n // company, its operational profiles and every actual dispatch remain test.\n const sharedIntakeOwner=input.gridOwnerFixture==='shared-intake'\n // A tenant may explicitly use a non-technical test distributor for its\n // XML-based calendar checks. Other owners retain the schema default.\n // The synthetic readiness row below has no XML source. Its default\n // companies_xml would misrepresent a registry route. Only the test\n // environment gets a real XML route, verified before materialization.\n const tenantTestDistributor=input.gridOwnerFixture==='test-distributor'\n", ""],
+    ["lifecycle_status,owner_code,technical_owner_only) VALUES(${literal(gridId)},${literal(sharedIntakeOwner?null:companyId)}", "lifecycle_status,owner_code) VALUES(${literal(gridId)},${literal(companyId)}"],
+    ["${literal(sharedIntakeOwner?'production':'test')},true,'active',${literal(sharedIntakeOwner?receiver:'TES')},${tenantTestDistributor?'false':'DEFAULT'}", "'test',true,'active','TES'"],
+    ["${sharedIntakeOwner?'':`INSERT INTO public.platform_actor_routes", "INSERT INTO public.platform_actor_routes"],
+    ["communication_address,metadata,source) VALUES(${literal(marketActor)}", "communication_address,metadata) VALUES(${literal(marketActor)}"],
+    [",${tenantTestDistributor?\"'manual'\":\"DEFAULT\"});`}", ");"],
+  ]
+  let source = bytes.toString('utf8')
+  for (const [current, previous] of steps) {
+    if (source.split(current).length !== 2) throw Error('fixture_reviewed_grid_owner_inverse_not_exact')
+    source = source.replace(current, () => previous)
+  }
+  if (sha256(source) !== '427b32b20c6516f2eb0e6a1d061acb6948343cf3fffc5704f8fecd6d823963f6') throw Error('fixture_reviewed_grid_owner_digest_mismatch')
+  return Buffer.from(source)
+}
 function reviewedProducerFixture(file: string, bytes: Buffer) {
+  bytes = reviewedGridOwnerFixture(file, bytes)
   bytes = reviewedNotNullFixture(file, bytes)
   if (file === 'scripts/ediel-source-owner-native.config.ts') bytes = reviewedPoaConfig(bytes)
   if (file === '.github/workflows/ops-hardening.yml') bytes = reviewedStorageLifecycleWorkflow(bytes)
@@ -1368,4 +1391,12 @@ it.each([
   expect(sha256(reviewedProducerFixture(file, current))).toBe(digest)
   expect(() => reviewedProducerFixture(file, Buffer.concat([current, Buffer.from('// changed')])))
     .toThrow(/fixture_reviewed_/)
+})
+
+it('refuses an unreviewed owner scope inside the normal switch helper', () => {
+  const file = 'scripts/helpers/ediel-normal-switch-native-fixture.ts'
+  const current = readFileSync(file, 'utf8')
+  const altered = current.replace('sharedIntakeOwner?null:companyId', 'sharedIntakeOwner?companyId:null')
+  expect(altered).not.toBe(current)
+  expect(() => reviewedProducerFixture(file, Buffer.from(altered))).toThrow(/fixture_reviewed_/)
 })

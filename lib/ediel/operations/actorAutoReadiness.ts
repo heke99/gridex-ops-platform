@@ -212,7 +212,8 @@ async function listCertificateLookupRoutes(limit = 1000): Promise<CertificateLoo
     .limit(limit)
 
   if (!scopedResult.error) {
-    return ((scopedResult.data ?? []) as Array<Record<string, unknown>>).map((row) => ({
+    if (!Array.isArray(scopedResult.data)) throw new Error('ediel_certificate_inventory_missing')
+    return (scopedResult.data as Array<Record<string, unknown>>).map((row) => ({
       actor_id: String(row.platform_market_actor_id ?? ''),
       ediel_id: (row.ediel_id as string | null) ?? null,
       route_id: String(row.route_id ?? ''),
@@ -239,13 +240,11 @@ async function listCertificateLookupRoutes(limit = 1000): Promise<CertificateLoo
     .order('certificate_next_check_at', { ascending: true, nullsFirst: true })
     .limit(limit)
 
-  if (result.error) {
-    if (isMissingSchema(result.error)) return []
-    throw result.error
-  }
+  if (result.error) throw result.error
+  if (!Array.isArray(result.data)) throw new Error('ediel_certificate_inventory_missing')
 
   const now = Date.now()
-  return ((result.data ?? []) as CertificateLookupRoute[]).filter((row) => {
+  return (result.data as CertificateLookupRoute[]).filter((row) => {
     if (!row.communication_address) return false
     if (String(row.subaddress ?? '').toUpperCase() === 'GAS') return false
     if (!row.certificate_status || ['missing', 'unknown', 'invalid', 'expired'].includes(row.certificate_status)) return true
@@ -375,19 +374,20 @@ export async function refreshRouteProfileProductionReadiness() {
 }
 
 export async function runFullActorAutoReadiness() {
-  const blankSubaddresses = await confirmSafeBlankRouteSubaddresses('nightly_backfill', null, false)
   const backfill = await runActorReadinessBackfill('nightly_backfill')
+  const blankSubaddresses = backfill.blank_subaddress_confirmation
   const certificates = await refreshActorCertificateStatuses('certificate_refresh')
   const routeProfiles = await refreshRouteProfileProductionReadiness()
   const autoSend = await applyActorAutoSendReadiness()
-  return {
+  const { finishVerifiedGridOwnerReadiness } = await import('@/lib/ediel/verifiedGridOwnerRoutes')
+  return finishVerifiedGridOwnerReadiness({
     ok: true,
     blankSubaddresses,
     backfill,
     certificates,
     routeProfiles,
     autoSend,
-  }
+  })
 }
 
 export type ActorSendReadinessRow = {

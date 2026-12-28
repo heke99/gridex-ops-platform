@@ -23,6 +23,7 @@ import { extractEdifactPayloadFromText } from '@/lib/ediel/classify'
 import { getEdielRouteProfileByCommunicationRouteId } from '@/lib/ediel/db'
 import { supabaseService } from '@/lib/supabase/service'
 import { evaluateProductionTransportSecurity } from '@/lib/ediel/config'
+import { gridOwnerReceiptBlocked, receiptTransportFamily, resolveGridOwnerUtiltsTransport } from '@/lib/ediel/transport/gridOwnerUtilts'
 import { recipientCertificateHasEnded, recipientCertificateRowStatus, routeReceiverSubaddress } from '@/lib/ediel/security/outboundRecipientCertificate'
 import { edielAckPlaintextOverTlsAllowed, isAgtPortalProdatAddress, resolveRouteTransportSecurityMode } from '@/lib/ediel/partyRegistry'
 
@@ -620,7 +621,7 @@ export async function assertRouteTransportSecurity(params: {
     transportSecurityMode: routeProfile?.transport_security_mode,
     encryptionMode: effectiveEncryptionMode,
   })
-  const family = String(message.message_family ?? routeProfile?.message_family ?? '').toUpperCase()
+  const family = String(receiptTransportFamily(message) ?? routeProfile?.message_family ?? '').toUpperCase()
   const nonProdatSmimeAllowed = message.environment === 'production' || family === 'PRODAT' || routeAllowsNonProdatSmime(routeProfile)
   const agtPortalUnencryptedAllowed =
     effectiveEncryptionMode === 'none' &&
@@ -644,16 +645,24 @@ export async function assertRouteTransportSecurity(params: {
     throw new Error('Sändning stoppad: routen är explicit okrypterad men meddelandet försöker skickas som S/MIME.')
   }
 
-  // TR-09: a receipt is sent without S/MIME, but only over an agreed unencrypted route that requires TLS.
+  if (gridOwnerReceiptBlocked(message, routeProfile, effectiveEncryptionMode)) {
+    throw new Error('ediel_ack_plaintext_verified_tls_route_required')
+  }
+  const gridOwnerUtilts = await resolveGridOwnerUtiltsTransport(message, routeProfile)
+  if (gridOwnerUtilts && (effectiveEncryptionMode !== gridOwnerUtilts.protection.mode ||
+    effectiveCertificateId !== gridOwnerUtilts.protection.certificateId)) {
+    throw new Error('grid_owner_utilts_tls_required')
+  }
+  // TR-09: receipts and the separately verified grid-owner request require TLS.
   if (
     message.environment === 'production' &&
-    effectiveEncryptionMode !== 'smime' &&
+    effectiveEncryptionMode !== 'smime' && !gridOwnerUtilts &&
     !edielAckPlaintextOverTlsAllowed({ messageFamily: family, tlsRequired: routeProfile?.tls_required,
       transportSecurityMode: routeProfile?.transport_security_mode, encryptionMode: routeProfile?.encryption_mode })
   ) {
     throw new Error(family === 'PRODAT'
       ? 'Sändning stoppad: real grid owner PRODAT i produktion kräver required_encrypted/S/MIME.'
-      : 'Sändning stoppad: Ediel i produktion kräver required_encrypted/S/MIME för alla meddelandefamiljer.')
+      : 'Sändning stoppad: Ediel i produktion kräver required_encrypted/S/MIME eller en verifierad TLS-profil.')
   }
 
   if (message.environment !== 'production') {
@@ -664,7 +673,7 @@ export async function assertRouteTransportSecurity(params: {
   }
 
   const security = evaluateProductionTransportSecurity({
-    runtime: {
+    runtime: gridOwnerUtilts?.runtime ?? {
       environment: message.environment,
       message_standard: message.message_standard,
       message_family: String(message.message_family),
@@ -675,7 +684,7 @@ export async function assertRouteTransportSecurity(params: {
       allow_unencrypted_production_expires_at: routeProfile?.allow_unencrypted_production_expires_at ?? null,
       allow_unencrypted_production_reason: routeProfile?.allow_unencrypted_production_reason ?? null,
     },
-    messageFamily: String(message.message_family),
+    messageFamily: family,
   })
 
   if (!security.ok) {

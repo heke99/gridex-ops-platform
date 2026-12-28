@@ -9,18 +9,21 @@ const field = 'w-full rounded border p-2 text-sm'
 
 export default async function CertificateTrustPage() {
   const guard = await requireAdminPageAccess({ allOf: ['communication.write'] })
+  const shared = guard.isPlatformAdmin
+    ? <p><a className="underline" href="/admin/ediel/certificate-trust/platform">Nätägarnas gemensamma mottagarcertifikat</a></p> : null
   if (!guard.companyId) {
-    return <main className="p-6"><h1 className="text-2xl font-semibold">{title}</h1><p>Välj ett bolag där du har behörighet att hantera kommunikation.</p></main>
+    return <main className="p-6"><h1 className="text-2xl font-semibold">{title}</h1>{shared}<p>Välj ett bolag där du har behörighet att hantera kommunikation.</p></main>
   }
   let data: TrustAdminOverview | null = null
   try { data = await readTrustAdminOverview({ companyId: guard.companyId, actorUserId: guard.userId }) } catch { data = null }
   if (!data) {
     // Fail closed: an unreadable feed is never presented as "no alarms".
-    return <main className="p-6"><h1 className="text-2xl font-semibold">{title}</h1><p role="alert">Uppgifterna kunde inte läsas med aktuell bolagsbehörighet.</p></main>
+    return <main className="p-6"><h1 className="text-2xl font-semibold">{title}</h1>{shared}<p role="alert">Uppgifterna kunde inte läsas med aktuell bolagsbehörighet.</p></main>
   }
   return (
     <main className="mx-auto max-w-4xl space-y-8 p-4 sm:p-6">
       <h1 className="text-2xl font-semibold">{title}</h1>
+      {shared}
       {guard.isPlatformAdmin ? <p><a className="underline" href="/admin/ediel/certificate-trust/certificates">Lagrade certifikat och CRL-källor</a></p> : null}
 
       <section className="space-y-2" aria-labelledby="proposals">

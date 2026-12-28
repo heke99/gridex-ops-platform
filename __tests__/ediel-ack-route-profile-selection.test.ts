@@ -480,6 +480,25 @@ describe('technical reply profile lookup after persistence',()=>{
     await expect(resolveSmtpRouteProfile(message)).rejects.toMatchObject({code:'PGRST116'})
   })
 })
+describe('Sparad UTILTS med ERR ska följa kvittensvägen', () => {
+  it.each([true, false])('kräver TLS utan S/MIME hela vägen genom kön, separat kvittensprofil %s', async dedicated => {
+    const ref='23-DGI-E66-T'
+    const message={...queued('UTILTS',ref,'ERR'),environment:'production' as const}
+    const row={...profile('selected','UTILTS',ref,'ERR'),environment:'production',grid_owner_id:'owner',
+      ...(dedicated ? {message_family:'EDIEL_ACK',application_reference:null,business_code:null,
+        metadata:{replyFamily:'UTILTS'},grid_owner_id:null} : {}),
+      encryption_mode:'none',transport_security_mode:'unencrypted',signing_mode:'none',tls_required:true,
+      receiver_certificate_id:null,certificate_id:null,certificate_required:false}
+    configure([row])
+    await expect(evaluateEdielRouteContract(message)).resolves.toMatchObject({ok:true,certificateId:null})
+    expect(message).toMatchObject({message_family:'UTILTS',message_code:'ERR',application_reference:ref})
+    for(const delta of [{tls_required:false},{encryption_mode:'smime',transport_security_mode:'required_encrypted'}]){
+      configure([{...row,...delta}])
+      await expect(evaluateEdielRouteContract(message)).resolves.toMatchObject({ok:false,blocker:'grid_owner_receipt_tls_required'})
+    }
+  })
+})
+
 describe('literal mailbox query fixture',()=>{
   it.each(['a%b','a_b','a\\b','a\\'])('rejects an unescaped pattern %s',pattern=>{
     expect(()=>supabaseService.from('ediel_mailboxes').select('*').ilike('email_address',pattern))

@@ -112,16 +112,23 @@ function subaddressMatches(params: {
   return configured === observed
 }
 
+function wireFamily(source: ReturnType<typeof tokenizeEdifact>): string | null {
+  const headers = source.segments.filter(segment => segment.tag === 'UNH')
+  if (headers.length !== 1 || headers[0].elements[0] !== 'UNH') return null
+  return segmentComposite(headers[0], 2, source.una)[0] || null
+}
+
 export function extractMarketActorEdielIdFromRawPayload(rawPayload: string | null | undefined): string | null {
   if (!rawPayload) return null
   const source = tokenizeEdifact(rawPayload)
-  const family = segmentComposite(source.segments.find(segment => segment.tag === 'UNH'), 2, source.una)[0]
+  const family = wireFamily(source)
   const receiverQualifier = family === 'PRODAT' ? 'DO' : family === 'UTILTS' ? 'MR' : null
   if (!receiverQualifier) return null
-  const identities = unique(source.segments.filter(segment => segment.tag === 'NAD' && segmentComposite(segment, 1, source.una)[0] === receiverQualifier)
-    .map(segment => clean(segmentComposite(segment, 2, source.una)[0])))
-  // A sender MS, customer UD or first ambiguous NAD is never the legal receiver.
-  return identities.length === 1 ? identities[0] : null
+  const parties = source.segments.filter(segment => segment.tag === 'NAD'
+    && upper(segmentComposite(segment, 1, source.una)[0]) === receiverQualifier)
+  if (parties.length !== 1 || parties[0].elements[0] !== 'NAD'
+    || segmentComposite(parties[0], 1, source.una)[0] !== receiverQualifier) return null
+  return clean(segmentComposite(parties[0], 2, source.una)[0])
 }
 
 /** TEN-06: PRODAT/UTILTS name their legal receiver only in NAD+DO/NAD+MR. When
@@ -132,7 +139,7 @@ export function extractMarketActorEdielIdFromRawPayload(rawPayload: string | nul
  * their tenant is decided by the qualified original (core/tenantResolver). */
 export function inboundLegalReceiverEdielId(rawPayload: string | null | undefined, transportReceiverEdielId: string | null | undefined): string | null {
   const source = rawPayload ? tokenizeEdifact(rawPayload) : null
-  const family = source ? segmentComposite(source.segments.find(segment => segment.tag === 'UNH'), 2, source.una)[0] : null
+  const family = source && wireFamily(source)
   if (family === 'PRODAT' || family === 'UTILTS') return extractMarketActorEdielIdFromRawPayload(rawPayload)
   if (source && family === 'APERAK') {
     const legalReceivers = unique(source.segments.filter(segment => segment.tag === 'NAD' && ['DO', 'MR'].includes(segmentComposite(segment, 1, source.una)[0]))
@@ -140,7 +147,9 @@ export function inboundLegalReceiverEdielId(rawPayload: string | null | undefine
     if (legalReceivers.length === 1) return legalReceivers[0]
     if (legalReceivers.length > 1) return null
   }
-  return clean(transportReceiverEdielId)
+  // A malformed or unrecognized wire family has no legal party. The
+  // parser's display normalization must not turn it into the transport owner.
+  return family === 'CONTRL' || family === 'APERAK' ? clean(transportReceiverEdielId) : null
 }
 
 function familyHasLegalReceiverQualifier(family: string | null | undefined): boolean {
@@ -152,7 +161,8 @@ function familyHasLegalReceiverQualifier(family: string | null | undefined): boo
 
 function normalizeInput(input: ResolveInboundTenantInput) {
   const receiverEdielId = clean(input.receiverEdielId)
-  const marketActorEdielId = clean(input.marketActorEdielId) ?? (familyHasLegalReceiverQualifier(input.messageFamily) ? null : receiverEdielId)
+  const marketActorEdielId = clean(input.marketActorEdielId)
+    ?? (input.marketActorEdielId === null || familyHasLegalReceiverQualifier(input.messageFamily) ? null : receiverEdielId)
   return {
     existingCompanyId: clean(input.existingCompanyId),
     mailboxCompanyId: clean(input.mailboxCompanyId),

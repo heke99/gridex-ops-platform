@@ -8,7 +8,8 @@
 
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
-import { derivePowerOfAttorneyLifecycleStatus } from '@/lib/customers/poaReadiness'
+import { derivePowerOfAttorneyLifecycleStatus, poaCaptureSource, poaSignedAt } from '@/lib/customers/poaReadiness'
+import { canonicalUuidOrText } from '@/lib/ediel/matching/postgrestFilter'
 import { resolveCurrentInfoRequestScopeAuthorization } from '@/lib/onboarding/infoRequestAuthorization'
 import { powerOfAttorneyCoverageFromScopes } from '@/lib/operations/powerOfAttorneyWorkflow'
 import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
@@ -49,12 +50,27 @@ function missingSchema(error: unknown): boolean {
   return ['42P01', '42703', 'PGRST204', 'PGRST205'].includes(code) || /schema cache|does not exist|column .* does not exist/i.test(message)
 }
 
+function sameId(left: unknown, right: unknown): boolean {
+  const a = clean(left), b = clean(right)
+  return Boolean(a && b && canonicalUuidOrText(a) === canonicalUuidOrText(b))
+}
+
 // A POA may authorise an external grid-owner mail only while its canonical
 // lifecycle is 'valid' (accepted with evidence, inside valid_from/valid_to,
 // not revoked/replaced/expired) and any expires_at has not passed.
 export function manualPoaIsCurrentlyValid(poa: JsonRecord | null | undefined, now: Date = new Date()): boolean {
   if (!poa) return false
   if (derivePowerOfAttorneyLifecycleStatus(poa, { now }) !== 'valid') return false
+  for (const value of [poa.accepted_at, poa.signed_at]) {
+    if (value == null) continue
+    const raw = clean(value)
+    if (!raw || !(Date.parse(poaSignedAt(raw, now)) <= now.getTime())) return false
+  }
+  if (poa.site_id != null && poa.customer_site_id != null && !sameId(poa.site_id, poa.customer_site_id)) return false
+  // An editable source cannot remove the proof requirements of electronic consent.
+  const evidenceSource = poaCaptureSource({ evidence_payload: poa.evidence_payload })
+  if (['website_api', 'customer_portal_api', 'ops_online_signature'].includes(evidenceSource)
+    && poaCaptureSource(poa) !== evidenceSource) return false
   const expiresAt = clean(poa.expires_at)
   if (expiresAt) {
     const parsed = Date.parse(expiresAt)
@@ -63,26 +79,47 @@ export function manualPoaIsCurrentlyValid(poa: JsonRecord | null | undefined, no
   return true
 }
 
-// Scope match against the scope text column and scope_summary. Object-shaped
-// summaries only grant a scope whose value is literally true:
-// { facility_information_lookup: false } is a denial, not a grant.
+// The scope column defaults to supplier_switch. It cannot broaden a
+// documented grant, even when the newer snapshot columns are empty.
 export function poaScopeAllows(poa: JsonRecord, requiredScope: string): boolean {
-  const scopeText = clean(poa.scope)?.toLowerCase()
-  // supplier_switch implicitly covers facility_information_lookup for the switch.
-  const acceptable = new Set([requiredScope, 'supplier_switch', 'all'])
-  if (scopeText && acceptable.has(scopeText)) return true
   const summary = poa.scope_summary
-  if (!summary || typeof summary !== 'object') return false
-  if (Array.isArray(summary)) {
-    const values = summary.map((value) => String(value).toLowerCase())
-    return values.includes(requiredScope) || values.includes('supplier_switch')
+  const fields = record(summary)
+  const listed = Array.isArray(summary) ? summary : fields.scopes
+  const scope = clean(poa.scope)?.toLowerCase()
+  const flagGrant = fields[requiredScope] === true || fields.supplier_switch === true
+  // Keep the existing manual grant requirement as well as the signed limit.
+  const listGrant = Array.isArray(listed) && listed.some(value => typeof value === 'string'
+    && [requiredScope, 'supplier_switch'].includes(value.toLowerCase()))
+  if (!flagGrant && !listGrant && scope !== requiredScope && scope !== 'supplier_switch' && scope !== 'all') return false
+
+  const signed = poa.signed_scope_snapshot
+  if (signed !== undefined && !Array.isArray(signed)) return false
+  const covers = (values: string[]) => requiredScope === 'facility_information_lookup'
+    ? powerOfAttorneyCoverageFromScopes(values).coversGridOwnerData
+    : values.includes(requiredScope)
+  for (const scopes of [signed, record(poa.fullmakt_snapshot).scopes, record(poa.evidence_payload).scopes, listed]) {
+    if (scopes == null) continue
+    if (!Array.isArray(scopes) || scopes.some(value => typeof value !== 'string')) return false
+    if (scopes.length) return covers(scopes)
   }
-  const record = summary as JsonRecord
-  if (Array.isArray(record.scopes)) {
-    const values = (record.scopes as unknown[]).map((value) => String(value).toLowerCase())
-    if (values.includes(requiredScope) || values.includes('supplier_switch')) return true
-  }
-  return record[requiredScope] === true || record.supplier_switch === true
+  // Explicit flags (including false) are scope information. Metadata like
+  // source or contract_id alone is not. Preserve older column-only grants.
+  if (summary != null && typeof summary !== 'object') return false
+  const flagNames = [requiredScope, 'supplier_switch', 'facility_information_lookup', 'grid_owner_data',
+    'meter_data', 'metering_data', 'current_supplier_contract', 'billing_handoff', 'move_out']
+  const flags = flagNames.filter(name => Object.hasOwn(fields, name))
+  return !flags.length || covers(flags.filter(name => fields[name] === true))
+}
+
+// Always bind the grant to the same company, customer and site. The current
+// supplier has its own document and scope checks in readManualSupplierSendContext.
+export function manualPoaAllowsRequest(poa: JsonRecord, request: JsonRecord, now?: Date, requiredScope?: string): boolean {
+  if (!sameId(poa.company_id, request.company_id) || !sameId(poa.customer_id, request.customer_id)
+    || !sameId(poa.site_id ?? poa.customer_site_id, request.customer_site_id)
+    || !manualPoaIsCurrentlyValid(poa, now)) return false
+  if (requiredScope == null && isManualSupplierInformationRequest(request)) return true
+  return poaScopeAllows(poa, 'facility_information_lookup')
+    && (!requiredScope || requiredScope === 'facility_information_lookup' || poaScopeAllows(poa, requiredScope))
 }
 
 export type ManualGridOwnerContact = {
@@ -100,8 +137,8 @@ export async function findGridOwnerManualContact(input: {
   channelType: ManualContactChannelType | string
 }): Promise<ManualGridOwnerContact | null> {
   const { data, error } = await supabaseService
-    .from('grid_owner_contact_channels')
-    .select('id,email,company_id,source,is_enabled,is_verified,verified_at')
+    .from('grid_owner_manual_contact_candidates_v1')
+    .select('id,email,company_id,source,is_enabled,is_verified,verified_at,is_technical_address')
     .eq('grid_owner_id', input.gridOwnerId)
     .eq('channel_type', input.channelType)
     .eq('is_enabled', true)
@@ -117,7 +154,7 @@ export async function findGridOwnerManualContact(input: {
     (row) => !row.company_id || String(row.company_id) === input.companyId,
   )
   const sorted = rows
-    .filter((row) => clean(row.email) && row.is_verified === true)
+    .filter((row) => row.is_enabled === true && row.is_verified === true)
     .sort((a, b) => {
       const tenantPriority = (a.company_id ? 0 : 1) - (b.company_id ? 0 : 1)
       if (tenantPriority) return tenantPriority
@@ -128,8 +165,12 @@ export async function findGridOwnerManualContact(input: {
   if (!chosen) return null
   const samePriority = sorted.filter((row) => Boolean(row.company_id) === Boolean(chosen.company_id) && String(row.verified_at ?? '') === String(chosen.verified_at ?? ''))
   if (samePriority.length > 1) throw new Error('Flera verifierade nätägarkontakter har samma prioritet. Markera en entydig kontaktväg.')
+  // Pröva först den valda kontakten. En teknisk adress i en bolagsegen
+  // rad får aldrig leda till ett utskick till plattformens standardkontakt.
+  const email = clean(chosen.email)
+  if (chosen.is_technical_address !== false || !email || email !== chosen.email) return null
   return {
-    email: String(chosen.email).trim(),
+    email,
     source: String(chosen.source ?? 'manual_admin'),
     contactChannelId: clean(chosen.id),
     isVerified: chosen.is_verified === true,

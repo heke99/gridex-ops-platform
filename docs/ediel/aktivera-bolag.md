@@ -9,14 +9,14 @@ Börja i **Bolag** som plattformsadministratör. Skapa bolaget med organisations
 3. I **/admin/ediel/ombud** registrerar du avtalsreferenser, omfattning, fullmakt, personuppgiftsbiträde, startanmälan och underlag för ombud och uppdragsbolag. Kontrollera datumen mot respektive handling.
 4. Spara primär balansansvarig på bolagskortet och ange alla nätområden i guiden. En registrator anger för varje område nätägare, balansansvarig, riktning, giltighet, källhänvisning och version samt bifogar underlaget. En annan handläggare med granskningsrätt prövar varje rad i **/admin/ediel/signed-brp-declarations**. Två områden med båda riktningarna ger fyra beslut. Saknas en åtgärd, kontrollera handläggarens bolagsmedlemskap och behörighet. Ytterligare inbjudningar skickas av det schemalagda jobbet.
 5. Kontrollera mottagningsvillkor, priser och faktureringspartner för rätt miljö. Vid filexport visar guiden den valda partnern som `file_export (ready)`. Det är inget medgivande till utskick.
-6. Aktivera det granskade ombudet och förbered PRODAT och UTILTS i ruttguiden. Använd **/admin/ediel/system-tests** för de separata testprofilerna. Kontrollera bolagets test-id, testbrevlåda, testmotpart och testpaket. Följ sedan stegen om aktörsprov och plattformens gemensamma prov nedan.
+6. Aktivera det granskade ombudet. Använd **/admin/ediel/system-tests** för de separata testprofilerna. Kontrollera bolagets test-id, testbrevlåda, testmotpart och testpaket. Följ sedan stegen om aktörsprov och plattformens gemensamma prov nedan.
 
 ### När bolaget fortfarande står under anslutning
 
 * Skapa webbplatsanslutningen på **/admin/platform/api-clients**. Om kontrollen stannar eftersom bolaget ännu inte är aktivt, kontrollera att rätt klient finns i listan med **Inte live**. Under **Avancerat** kontrollerar du **Diagnostisera hemsidans avtal** och väljer **Spara avancerat**. Standardvalet i provet saknade denna behörighet, vilket blockerade bolagets aktivering.
 * Skapa och publicera en avtalsversion under **Avtal**. Välj **Publicera på hemsidan**. Vid beskedet att kanalen sparats men att avtalet fortfarande inte är tillgängligt, fortsätt i **Bolag**. Skapa ingen dubblett. Om en annan orsak visas behöver du rätta den först.
 * Aktivera bolaget i bolagslistan. Kontrollera avtalets tillgänglighet igen. **Sätt live / revalidera** för webbplatsen prövar separat bland annat publicerade juridiska texter, kundautomation och anläggningsuppslag. Ett aktiverat bolag kan därför ha en webbplats som fortfarande är stängd.
-* Innan en superadmin godkänner avsändaren öppnar du **/admin/ediel/route-readiness**. Kontrollera bolag och miljö. Förbered de fasta rutterna för PRODAT och UTILTS. Välj **Pröva och öppna bolagets rutter** och kontrollera att båda kvittensrutterna är öppna för rätt brevlåda. Behöver en rutt läggas till efter godkännandet måste avsändaren granskas på nytt.
+* Öppna **/admin/ediel/route-readiness**. Kontrollera bolag och miljö. För verifierade nätägare hanterar systemet de fasta rutterna enligt avsnittet nedan. Kontrollera även att kvittensrutterna går till rätt brevlåda.
 * Provkör på bolagets driftsida med rätt roll, meddelandetyp, kod och rutt. Läs igenom allt som omfattas innan superadmin väljer **Kontrollera och aktivera**. Verifiera **Bolaget är i drift**. Vid saknad testrutt kontrollerar du att testprofilen har sparats för bolagets egen roll.
 * I **/admin/ediel/route-readiness** kan två rutter från guiden stå kvar som stängda mallar. De saknar fast mottagare. Kontrollera den operativa rutten för rätt nätägare, kod och miljö. En stängd rutt till en bestämd motpart kräver egen granskning.
 
@@ -108,7 +108,7 @@ Samtliga transportsteg körs lokalt.
 Använd den här vägen när aktörstesterna är godkända men skärmbild, fil eller testdatum saknas. Har du bevisen kan du i stället följa stegen om aktörstesten längre ned. Båda vägarna ger samma rätt att sända.
 
 1. Logga in som **superadmin** och öppna bolaget från **/admin/platform/go-live**. En vanlig plattformsadministratör eller bolagsadministratör ser läget men kan inte godkänna.
-2. Läs uppgifterna under **Godkänn för produktion**. Ediel-id, id i UNB, adress, system och version hämtas från bolagets uppgifter. Är något fel rättar du det där uppgiften hör hemma och läser om sidan.
+2. Läs uppgifterna under **Godkänn för produktion**. Kontrollera bolagets Ediel-id, id i UNB och Ediel-adress. System och version är frivilliga i intyget. Kontrollera alltid att proven gäller systemet och versionen som används i drift. Rätta felaktiga uppgifter på respektive sida och läs om godkännandet.
 3. Kontrollera rollerna. Bolagets registrerade roller är förvalda. Ta bort krysset för en roll eller meddelandetyp som inte är testad.
 4. Saknas plattformens gemensamma prov (TGT eller RESTORE_REPLAY) finns de som egna kryss. De gäller sedan alla bolag.
 5. Kryssa i att alla valda aktörstester är godkända och välj **Godkänn för produktion**. Hänvisning, testdatum och anteckning är frivilliga.
@@ -118,7 +118,8 @@ Systemet gör därefter de tekniska kontrollerna och en provkörning utan utskic
 | Fråga | Svar |
 | --- | --- |
 | Hur visas godkännandet? | Som **intygat av superadmin utan bilaga**, med namn, tid, roller och uppgifter. Det visas aldrig som ett portalbevis. |
-| Vad måste finnas innan jag kan godkänna? | Ett Ediel-id och minst en registrerad roll för produktion. Adress, system och version kan fyllas i senare. Det första värdet knyts då till godkännandet. |
+| Vad måste finnas innan jag kan godkänna? | Ett Ediel-id och minst en registrerad roll för produktion. Ediel-adressen kan fyllas i senare och krävs före start. Tomma fält för system och version hindrar inte start med ett nytt intyg. De första värdena som registreras knyts till godkännandet. |
+| Mitt äldre intyg väntar på system och version. Vad gör jag? | Kontrollera proven och rollerna på nytt. Välj **Godkänn för produktion** igen om du vill fortsätta utan att fylla i system och version. Äldre intyg behåller sina tidigare villkor. |
 | När krävs ett nytt godkännande? | När Ediel-id, id i UNB, ombud, Ediel-adress, roll, system eller version ändras. Systemuppdateringar och nya regelversioner påverkar det inte. |
 | Vad händer om jag ändrar system eller version? | **/admin/ediel/readiness** visar hur många intyg som avslutas innan du sparar. De bolagen behöver godkännas på nytt. |
 | Skickas något? | Själva godkännandet skickar inget. Finns stoppade meddelanden måste du först läsa och bekräfta just dem, eftersom de köas när bolaget blir aktivt. |
@@ -167,9 +168,21 @@ På bolagets sida **/admin/platform/go-live/[companyId]** kontrollerar superadmi
 
 Under **Guidade åtgärder** på bolagets driftsida kan en plattformsadministratör använda **Kör dry run**. Välj en godkänd kombination i **Roll, meddelandetyp och kod**. Välj sedan **Produktionsrutt** för samma bolag och meddelandetyp. En saknad kombination, ett saknat prov eller fel rutt stoppar provkörningen. Följ orsaken på sidan och prova igen efter rättning.
 
-En provkörning ger ingen sändrätt. Bolagets uppgifter, balansansvar, eSett, brevlåda, certifikat och aktiva sändvägar måste stämma. För en fast mottagare behöver adressen vara entydig och mottagarcertifikatet giltigt. En lyckad provkörning öppnar inga rutter.
+En provkörning ger ingen sändrätt. Bolagets uppgifter, balansansvar, eSett, brevlåda, certifikat och aktiva sändvägar måste stämma. För en fast mottagare behöver adressen vara entydig. När S/MIME krävs ska mottagarcertifikatet vara giltigt. En lyckad provkörning öppnar inga rutter.
 
 ## 4. Pröva produktionsrutterna
+
+### Verifierade nätägare
+
+På **/admin/ediel/actors** granskar en plattformsadministratör aktörerna gemensamt för alla bolag. Förhandsgranska den aktuella registerfilen. Granska ändringar av identitet, mottagare, adress och underadress innan du godkänner importen. Nya och ändrade uppgifter kan behöva granskas. Använd **Verifiera för kundflöde** först när underlaget stämmer. En godkänd import ger i sig ingen sändrätt.
+
+Vid ett nytt godkännande med **Godkänn för produktion** förbereder systemet vägar för de godkända rollerna och meddelandetyperna. För bolag i drift kompletterar den schemalagda kontrollen vägarna i omgångar. Den körs var tionde minut. Nya nätägare tas med när den gemensamma kontrollen av bland annat adress, certifikat och sändrätt är klar. Den fullständiga aktörskontrollen körs dagligen. Du behöver inte lägga in nätägaren för varje bolag.
+
+PRODAT och UTILTS prövas var för sig. En nätägare som bara är godkänd för mätvärden kan därför få en UTILTS-väg. Bolagets identitet, roll, eventuella ombud och brevlåda måste fortfarande stämma. En manuell stängning eller en oklar träff lämnas för granskning.
+
+UTILTS till nätägare kräver alltid TLS. Använd dessutom S/MIME om bolaget och nätägaren har kommit överens om det. På **/admin/ediel/routes/legacy** väljer plattformsadministratören rätt bolag och en förberedd, stängd profil för nätägaren. Bekräfta avtalet under **UTILTS till nätägare** och ange avtalsreferensen. Välj `smime` och `required_encrypted`, ange mottagarens publika certifikat-id och markera att certifikat krävs. Spara och pröva profilen separat. Om certifikatet saknas eller är ogiltigt ska sändningen stoppas. Utan avtal lämnar du avtalsfälten tomma. PRODAT följer sina tidigare certifikatregler.
+
+### Kontrollera kvarvarande rutter
 
 Öppna **/admin/ediel/route-readiness** och läs **Produktionsrutter per bolag**. En plattformsadministratör väljer **Pröva och öppna bolagets rutter** för rätt bolag. Bolaget följer med knappen. Utan bolag går åtgärden inte att utföra.
 

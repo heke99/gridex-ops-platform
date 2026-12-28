@@ -1,3 +1,4 @@
+import { intakeGridOwnerEdielId } from "@/lib/grid-owners/platformGridOwnerResolver"
 import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import { strictIsoDate } from "@/lib/time/stockholm"
 import { registeredCareOf } from '@/lib/ediel/prodat/addressSlots'
@@ -513,51 +514,19 @@ export async function resolveOrCreateGridOwnerForIntake(params: {
     return { gridOwnerId: null, warnings };
   }
 
-  const { data, error } = await supabaseService
-    .from("grid_owners")
-    .select("id,name,is_active,lifecycle_status,verified_for_customer_flow,actor_registry_status,ediel_id")
-    .or(`company_id.is.null,${postgrestEq('company_id', params.companyId)}`)
-    .eq("id", selectedGridOwnerId)
-    .maybeSingle();
-
-  if (error) throw error;
-  if (!data?.id) {
-    return {
-      gridOwnerId: null,
-      warnings: [
-        ...warnings,
-        "Vald nätägare kunde inte hittas i verifierad masterdata. Kund sparas utan nätägare och leverantörsbyte blockeras.",
-      ],
-    };
-  }
-
-  const row = data as {
-    id: string;
-    name?: string | null;
-    is_active?: boolean | null;
-    lifecycle_status?: string | null;
-    verified_for_customer_flow?: boolean | null;
-    actor_registry_status?: string | null;
-    ediel_id?: string | null;
-  };
-  const verified =
-    row.is_active === true &&
-    row.lifecycle_status !== "blocked" &&
-    row.verified_for_customer_flow === true &&
-    row.actor_registry_status === "verified" &&
-    Boolean(row.ediel_id);
-
+  // Check again when saving, including restrictions added after the list was shown.
+  const verified = await intakeGridOwnerEdielId(params.companyId, selectedGridOwnerId);
   if (!verified) {
     return {
       gridOwnerId: null,
       warnings: [
         ...warnings,
-        `Nätägaren ${row.name ?? selectedGridOwnerId} är inte verifierad för kundflödet. Be en superadministratör kontrollera aktör, Ediel-ID och sändväg innan nätägaren används.`,
+        "Vald nätägare är inte verifierad för bolaget. Kund sparas utan nätägare och leverantörsbyte blockeras. Be en superadministratör kontrollera aktören.",
       ],
     };
   }
 
-  return { gridOwnerId: row.id, warnings };
+  return { gridOwnerId: selectedGridOwnerId, warnings };
 }
 
 export async function resolveOrCreateCurrentSupplierForIntake(params: {

@@ -58,8 +58,14 @@ it('visar svenska val på certifikatsidan med ursprungliga formulärvärden', as
   }))
   expect(html).toContain('Certifikaten kunde inte läsas')
   expect(html).toContain('Kontrollera certifikatets uppgifter')
-  expect(html).toContain('value="tenant_owned">Bolagets eget')
-  expect(html).toContain('value="encryption">Kryptering')
+  expect(html).toContain('<option value="platform_shared" selected="">Delat på plattformen</option>')
+  expect(html).toContain('<option value="tenant_owned">Bolagets eget</option>')
+  expect(html).toContain('<option value="route_specific">För en sändningsväg</option>')
+  expect(html).toContain('<option value="inbound_private" selected="">Vårt privata certifikat</option>')
+  const purpose = /<select[^>]* name="certificatePurpose"[^>]*>(.*?)<\/select>/.exec(html)?.[1]
+  expect(purpose).toContain('<option value="encryption" selected="">Kryptering</option>')
+  expect(purpose).toContain('<option value="both">Kryptering och signering</option>')
+  expect(purpose).toContain('<option value="signing">Signering</option>')
   expect(html).not.toMatch(/permission denied|private_detail|>production<|>platform_shared</)
 })
 

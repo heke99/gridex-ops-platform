@@ -1,3 +1,4 @@
+import ImportedGridOwners from './ImportedGridOwners'
 import PreviewConflicts from './PreviewConflicts'
 import ImportRoleScopeSummary from './ImportRoleScopeSummary'
 import { readRegistryRouteSource } from '@/lib/actor-registry/registryMarketSource'
@@ -127,7 +128,7 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
   const roleFilter = params.role ?? 'all'
   const statusFilter = params.status ?? 'all'
   const queryFilter = String(params.q ?? '').trim().toLowerCase()
-  const [actorsResult, partiesResult, marketActorsResult, actorRolesResult, actorRoutesResult, importIssuesResult, semanticsResult, importRunsResult] = await Promise.all([
+  const [actorsResult, partiesResult, marketActorsResult, actorRolesResult, actorRoutesResult, importIssuesResult, semanticsResult, importRunsResult, latestXml] = await Promise.all([
     supabaseService
     .from('ediel_actor_settings')
     .select('id, company_id, ediel_id, actor_ediel_id, actor_role, role, environment, is_active, updated_at')
@@ -165,6 +166,15 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
       .select('id,source,import_type,status,records_seen,records_upserted,records_failed,metadata,started_at,completed_at')
       .order('started_at', { ascending: false })
       .limit(6),
+    supabaseService
+      .from('platform_actor_import_runs')
+      .select('id,source,completed_at')
+      .eq('import_type', 'companies_xml')
+      .eq('metadata->>atomicApplyVersion', '1')
+      .in('status', ['completed', 'completed_with_warnings'])
+      .order('completed_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
   ])
   const actors = actorsResult.data ?? []
   const parties = partiesResult.error ? [] : partiesResult.data ?? []
@@ -277,6 +287,9 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
             <div className="rounded-3xl border border-violet-200 bg-violet-50 p-4"><p className="text-xs font-black uppercase tracking-[0.16em] text-violet-700">Regler</p><div className="mt-2 text-2xl font-black text-violet-950">{messageRegler.length}</div></div>
             <div className="rounded-3xl border border-red-200 bg-red-50 p-4"><p className="text-xs font-black uppercase tracking-[0.16em] text-red-700">Granskningspunkter</p><div className="mt-2 text-2xl font-black text-red-950">{openImportIssues}</div></div>
           </div>
+          {latestXml.error ? <p role="alert" className="mt-4 text-sm text-red-800">Den senaste XML-importen kunde inte läsas. Ladda om sidan.</p>
+            : latestXml.data?.completed_at && <ImportedGridOwners key={latestXml.data.id} uiRunId={latestXml.data.id} filename={latestXml.data.source}
+              date={new Date(latestXml.data.completed_at).toLocaleString('sv-SE', { timeZone: 'Europe/Stockholm' })} />}
           {importRuns.length > 0 ? (
             <div className="mt-6 rounded-2xl border border-sky-200 bg-sky-50 p-4">
               <p className="font-black text-sky-950">Senaste importkörningar och förhandsgranskningar</p>

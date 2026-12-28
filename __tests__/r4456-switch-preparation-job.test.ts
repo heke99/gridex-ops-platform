@@ -9,7 +9,7 @@ import type { JobRow } from '@/lib/customer-operations/automation.part-1'
 const io = vi.hoisted(() => ({
   guard: vi.fn(), company: vi.fn(), authorize: vi.fn(), basis: vi.fn(),
   db: null as unknown as FakeDb, rpc: vi.fn(), event: vi.fn(), produce: vi.fn(), coverage: vi.fn(),
-  locks: new Map<string, string>(),
+  owner: vi.fn(), locks: new Map<string, string>(),
 }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('@/lib/admin/guards', () => ({ requireAdminActionAccess: io.guard }))
@@ -26,7 +26,7 @@ vi.mock('@/lib/operations/businessActions/supplierSwitchWorkerAuthority', () => 
 vi.mock('@/lib/customers/customerOperationEvents', () => ({ emitCustomerOperationEvent: io.event }))
 vi.mock('@/lib/gdpr/restriction', () => ({ isCustomerProcessingRestricted: async () => false, CUSTOMER_PROCESSING_RESTRICTED: 'restricted' }))
 vi.mock('@/lib/website/customerApplicationWorkflowBridge', () => ({ transitionCorrelatedCustomerApplicationWorkflow: vi.fn() }))
-vi.mock('@/lib/grid-owners/verification', () => ({ getGridOwnerVerification: async () => ({ canStartSupplierSwitch: true }) }))
+vi.mock('@/lib/grid-owners/verification', () => ({ getGridOwnerVerification: io.owner }))
 vi.mock('@/lib/operations/switchLifecycleBlocks', async original => ({
   ...await original<typeof import('@/lib/operations/switchLifecycleBlocks')>(),
   findActiveSwitchLifecycleBlock: async () => null,
@@ -72,6 +72,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date(now))
   vi.resetAllMocks()
+  io.owner.mockResolvedValue({ canStartSupplierSwitch: true })
   io.locks.clear()
   io.guard.mockResolvedValue({ userId: actorUserId, companyId })
   io.company.mockResolvedValue(companyId)
@@ -160,6 +161,19 @@ function committedOriginal() {
 }
 
 describe('24.2d, från köad begäran till förberett Z03L', () => {
+  for (const queued of [true, false]) {
+    it.each(['supplier_switch', 'move_in', 'move_out', 'takeover'])(
+      `följer process på exakt avtal även om flyttdatum saknas, köat ärende=${queued}, %s`, async process => {
+        contract().metadata = { process_type: process }
+        if (!queued) io.db.tables.supplier_switch_requests = []
+        io.owner.mockResolvedValue({ canStartSupplierSwitch: false })
+        const input = queued ? job : { ...job, payload: { contract_id: contractId } }
+        expect(await processSupplierSwitch(input)).toMatchObject({ status: 'needs_review' })
+        expect(io.owner).toHaveBeenCalledWith(id(12), companyId, { environment: 'company', normalSwitch: process === 'supplier_switch' })
+        expect(io.produce).not.toHaveBeenCalled()
+      })
+  }
+
   it('det ordinarie jobbet använder avtalets punkt, även när en annan visas först', async () => {
     const points = io.db.tables.metering_points
     points.unshift({ ...points[0], id: id(15), created_at: '2026-10-01' })

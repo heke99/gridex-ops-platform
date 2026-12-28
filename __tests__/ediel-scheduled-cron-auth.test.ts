@@ -52,10 +52,45 @@ async function expectAccepted(route: Route, method: Method, headers: Record<stri
 
 beforeEach(() => {
   for (const name of ['CRON_SECRET', 'EDIEL_INBOUND_CRON_SECRET', 'EDIEL_ACTOR_READINESS_CRON_SECRET']) vi.stubEnv(name, undefined)
-  for (const engine of Object.values(engines)) engine.mockReset().mockResolvedValue({ synthetic: true })
+  for (const engine of Object.values(engines)) engine.mockReset().mockResolvedValue({ ok: true, synthetic: true })
+  engines.routes.mockResolvedValue({ checked: 0, ready: 0, blocked: 0, errors: [] })
+  engines.recovery.mockResolvedValue({ ok: true, failed: 0 })
+  engines.apply.mockResolvedValue({ ok: true, run_id: syntheticActorId })
+  engines.certificates.mockResolvedValue({ ok: true, run_id: syntheticActorId, external_certificate_lookup: { failed: 0 } })
   automationActor.resolve.mockReset().mockResolvedValue(syntheticActorId)
 })
 afterEach(() => vi.unstubAllEnvs())
+
+it.each(['full', 'certificates'])('avbryter %s när certifikatjobbet har misslyckats', async mode => {
+  vi.stubEnv('CRON_SECRET', schedulerSecret)
+  engines.recovery.mockResolvedValueOnce({ ok: false, failed: 1 })
+  const response = await call(routes[1], 'GET', { authorization: `Bearer ${schedulerSecret}` }, `mode=${mode}`)
+  expect(response.status).toBe(503)
+  expect(engines.full).not.toHaveBeenCalled()
+  expect(engines.certificates).not.toHaveBeenCalled()
+})
+
+it.each(['apply','certificates'])('avvisar %s utan kontrollkvitto', async mode => {
+  vi.stubEnv('CRON_SECRET', schedulerSecret)
+  engines.apply.mockResolvedValueOnce({ ok: true })
+  engines.certificates.mockResolvedValueOnce({ ok: true, external_certificate_lookup: { failed: 0 } })
+  expect((await call(routes[1], 'GET', { authorization: `Bearer ${schedulerSecret}` }, `mode=${mode}`)).status).toBe(503)
+})
+
+it('visar katalogfel även när uppdateringen av lagrade certifikat gick igenom', async () => {
+  vi.stubEnv('CRON_SECRET', schedulerSecret)
+  engines.certificates.mockResolvedValueOnce({ ok: true, run_id: syntheticActorId, external_certificate_lookup: { failed: 1 } })
+  const response = await call(routes[1], 'POST', { authorization: `Bearer ${schedulerSecret}` }, 'mode=certificates')
+  expect(response.status).toBe(503)
+})
+
+it('rapporterar en ofullständig nattkontroll som ett misslyckat jobb', async () => {
+  vi.stubEnv('CRON_SECRET', schedulerSecret)
+  engines.full.mockResolvedValueOnce({ ok: false })
+  const response = await call(routes[1], 'GET', { authorization: `Bearer ${schedulerSecret}` })
+  expect(response.status).toBe(503)
+  expect(await response.json()).toMatchObject({ ok: false, code: 'actor_readiness_incomplete' })
+})
 
 for (const route of routes) {
   describe(`${route.name} scheduler authentication`, () => {

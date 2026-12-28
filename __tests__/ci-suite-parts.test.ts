@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -7,6 +8,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 // Hela provsviten körs i fyra delar. Proven kör de riktiga skripten i en liten egen kodbas.
 const receipt = 'scripts/gridex-ci-ordinary-unit-receipt.cjs', complete = 'scripts/gridex-ci-coverage-parts-complete.cjs'
+const fullRunner = 'scripts/gridex-full-production-e2e.cjs'
+const scenarios: string[][] = JSON.parse(readFileSync('scripts/lib/ops-full-scenarios.json', 'utf8'))
 const names = ['a', 'b', 'c', 'd', 'e', 'f'].map(name => `__tests__/${name}.test.ts`)
 let root = ''
 const at = (...parts: string[]) => path.join(root, ...parts)
@@ -41,10 +44,19 @@ beforeAll(() => {
   mkdirSync(at('scripts/lib'), { recursive: true })
   mkdirSync(at('__tests__'))
   mkdirSync(at('lib'))
-  for (const file of [receipt, complete, 'scripts/lib/vitest-file-receipt.ts', 'scripts/lib/unit-loopback-network-boundary.cjs']) copyFileSync(path.resolve(file), at(file))
+  for (const file of [receipt, complete, fullRunner, 'scripts/lib/vitest-file-receipt.ts', 'scripts/lib/unit-loopback-network-boundary.cjs']) copyFileSync(path.resolve(file), at(file))
   symlinkSync(path.resolve('node_modules'), at('node_modules'), 'junction')
   writeFileSync(at('.gitignore'), 'node_modules\ne2e-artifacts\ncoverage\n')
-  writeFileSync(at('package.json'), '{"private":true,"scripts":{"test":"vitest run"}}')
+  // The full runner, Vitest and receipt checks are real. Other steps have local stand-ins.
+  const scripts: Record<string, string> = {}
+  for (const [, , kind, command] of scenarios) {
+    if (kind === 'node') writeFileSync(at(command), 'console.log("checked")')
+    else scripts[command] = 'echo checked'
+  }
+  for (const stub of ['gridex-tenant-runtime-e2e.mjs', 'gridex-real-customer-e2e.mjs']) {
+    writeFileSync(at('scripts', stub), 'console.log("synthetic staging stand-in")')
+  }
+  writeFileSync(at('package.json'), JSON.stringify({ private: true, scripts: { ...scripts, test: 'vitest run' } }))
   for (const [index, name] of names.entries()) {
     writeFileSync(at(`lib/m${index}.ts`), `export const value = () => ${index}\nexport const unused = () => 'never'\n`)
     writeFileSync(at(name), `import { expect, it } from 'vitest'\nimport { value } from '../lib/m${index}'\nit('case ${index}', () => expect(value()).toBe(${index}))\n`)
@@ -101,6 +113,90 @@ describe('vanliga prov i fyra delar', () => {
   }, 60_000)
 })
 
+describe('delade helprov', () => {
+  const head = () => git('rev-parse', 'HEAD').toString().trim()
+  const fullEnv = () => ({
+    ...environment('full'),
+    GITHUB_SHA: head(),
+    GITHUB_EVENT_NAME: 'workflow_dispatch',
+    GITHUB_REPOSITORY: 'heke99/gridex-ops-platform',
+    GITHUB_REPOSITORY_ID: '1190539955',
+    GITHUB_REF: 'refs/heads/main',
+    GITHUB_WORKFLOW_REF: 'heke99/gridex-ops-platform/.github/workflows/full-e2e.yml@refs/heads/main',
+    RUNNER_TEMP: at('e2e-artifacts', 'tmp'),
+    PARTS_RESULT: 'success',
+  })
+  const directory = (index: number) => at('e2e-artifacts/tmp/gridex-full-unit-parts', `gridex-full-unit-123-1-${index}`)
+  const reset = () => rmSync(at('e2e-artifacts/ordinary-unit'), { recursive: true, force: true })
+  beforeAll(() => {
+    for (const index of [1, 2, 3, 4]) {
+      const source = at('e2e-artifacts/parts', `part-${index}`)
+      if (!existsSync(source)) {
+        expect(part(index).status).toBe(0)
+      }
+      cpSync(source, directory(index), { recursive: true })
+    }
+  }, 120_000)
+  it('kör exakt hela planen med det verifierade provresultatet, utan att köra om npm test', () => {
+    reset()
+    const result = node([fullRunner, '--mode=full', '--unit-parts'], fullEnv())
+    expect(result.status, result.stdout + result.stderr).toBe(0)
+    const report = json(at('e2e-artifacts/gridex-e2e-report.json'))
+    expect(report.summary).toEqual({ total: scenarios.length, passed: scenarios.length, failed: 0 })
+    expect(report.results.map((step: Record<string, string>) => [step.id, step.category, step.kind, step.script ?? step.file])).toEqual(scenarios)
+    const unit = report.results.find((step: { id: string }) => step.id === 'unit-integration-tests')
+    expect(unit).toMatchObject({ status: 'passed', exit_code: 0, unit_parts: 4 })
+    expect(readFileSync(at(unit.log_file), 'utf8')).toContain('Verified 4 ordinary parts covering 6 files')
+    const evidence = json(at('e2e-artifacts/gridex-executed-evidence.json'))
+    expect(evidence).toMatchObject({ mode: 'full', sourceUnchanged: true, source: { candidateSha: head(), runId: '123', runAttempt: '1' } })
+    const receipts = evidence.files.filter((file: { path: string }) => file.path.startsWith('ordinary-unit/'))
+    expect(receipts).toHaveLength(9)
+    for (const file of receipts) expect(createHash('sha256').update(readFileSync(at('e2e-artifacts', file.path))).digest('hex')).toBe(file.sha256)
+    expect(json(at('e2e-artifacts/ordinary-unit/execution.json'))).toMatchObject({
+      result: 'passed', reason: 'parts_verified', expectedFiles: names, workflowJob: { runId: '123', runAttempt: '1', job: 'full' },
+    })
+    // Exercise the existing consuming job with local stand-ins for the two staging commands.
+    const execution = 'gridex-executed-evidence.json'
+    for (const mode of ['full', 'runtime', 'real']) {
+      if (mode !== 'full') expect(node([fullRunner, '--mode=' + mode], fullEnv()).status).toBe(0)
+      const inputs = at('e2e-artifacts/inputs', mode)
+      const files = json(at('e2e-artifacts', execution)).files
+      for (const file of [execution, ...files.map((row: { path: string }) => row.path)]) {
+        cpSync(at('e2e-artifacts', file), path.join(inputs, file))
+      }
+    }
+    const certify = () => node([fullRunner, '--certificate=manual-all'], {
+      ...fullEnv(), GITHUB_JOB: 'manual-all-evidence', FULL_RESULT: 'success', RUNTIME_RESULT: 'success', REAL_RESULT: 'success',
+    })
+    expect(certify().status).toBe(0)
+    writeFileSync(at('e2e-artifacts/inputs/full/ordinary-unit/part-2-vitest-file-receipt.json'), '{}')
+    expect(certify().status).toBe(1)
+    expect(json(at('e2e-artifacts/manual-all-run-evidence.json')).blockers).toContain('runner_artifact_missing_or_unqualified:full')
+  }, 90_000)
+  it('underkänner saknad del även om GitHub rapporterar grönt och fortsätter med granskning av beroenden och bygge', () => {
+    reset()
+    const result = node([fullRunner, '--mode=full', '--unit-parts'], { ...fullEnv(), RUNNER_TEMP: at('e2e-artifacts/empty') })
+    expect(result.status).toBe(1)
+    expect(json(at('e2e-artifacts/gridex-e2e-report.json')).results.slice(-3)).toMatchObject([
+      { id: 'unit-integration-tests', status: 'failed' },
+      { id: 'production-dependency-audit', status: 'passed' },
+      { id: 'build', status: 'passed' },
+    ])
+  }, 90_000)
+  it('kräver rätt jobb, arbetsflöde, försök, SHA och ett lyckat matrisresultat', () => {
+    for (const change of [
+      { GITHUB_JOB: 'quality-release-gates' }, { GITHUB_JOB: 'verify' }, { GITHUB_WORKFLOW_REF: 'different' },
+      { GITHUB_SHA: '0'.repeat(40) }, { GITHUB_RUN_ATTEMPT: '2' }, { GITHUB_RUN_ID: '99' },
+      { PARTS_RESULT: 'skipped' }, { PARTS_RESULT: 'failed' }, { PARTS_RESULT: 'cancelled' },
+    ]) {
+      reset()
+      expect(node([receipt, '--merge-full'], { ...fullEnv(), ...change }).status).toBe(1)
+    }
+    reset()
+    expect(node([receipt, '--merge=e2e-artifacts/parts'], fullEnv()).status).toBe(1)
+  }, 60_000)
+})
+
 describe('täckning i fyra delar', () => {
   const vitest = 'node_modules/vitest/vitest.mjs'
   const zero = ['statements', 'branches', 'functions', 'lines'].map(name => `--coverage.thresholds.${name}=0`)
@@ -136,7 +232,11 @@ describe('arbetsflödena', () => {
   type Job = { needs?: string[]; if?: string; strategy?: { 'fail-fast': boolean; matrix: { part: number[] } }; steps: { name?: string; run?: string; env?: Record<string, string> }[] }
   const yaml = createRequire(import.meta.url)('js-yaml') as { load(value: string): { jobs: Record<string, Job> } }
   const jobs = (file: string) => yaml.load(readFileSync(path.resolve('.github/workflows', file), 'utf8')).jobs
-  it.each([['ops-hardening.yml', 'ordinary-unit-part', 'quality-release-gates', [1, 2, 3, 4]], ['full-e2e.yml', 'coverage-part', 'coverage', [1, 2, 3, 4, 5, 6]]] as const)('%s: en del som inte är grön gör samlingsjobbet rött', (file, parts, whole, part) => {
+  it.each([
+    ['ops-hardening.yml', 'ordinary-unit-part', 'quality-release-gates', [1, 2, 3, 4]],
+    ['full-e2e.yml', 'coverage-part', 'coverage', [1, 2, 3, 4, 5, 6]],
+    ['full-e2e.yml', 'ordinary-unit-part', 'full', [1, 2, 3, 4]],
+  ] as const)('%s: en del som inte är grön gör samlingsjobbet rött (%s)', (file, parts, whole, part) => {
     const all = jobs(file)
     expect(all[parts].strategy).toEqual({ 'fail-fast': false, matrix: { part } })
     // Nämnaren måste följa antalet delar, annars körs aldrig den sista biten.
@@ -148,6 +248,29 @@ describe('arbetsflödena', () => {
     expect(gate.env!.PARTS_RESULT).toBe(`\${{ needs.${parts}.result }}`)
     expect(gate.run).toContain('[[ "$PARTS_RESULT" == success ]] ||')
     for (const step of [...all[parts].steps, ...all[whole].steps]) expect(step).not.toHaveProperty('continue-on-error')
+  })
+  it('full kräver P0, exakt källversion och egna delkvitton för samma körning och försök', () => {
+    const all = jobs('full-e2e.yml')
+    const parts = all['ordinary-unit-part'], full = all.full
+    for (const job of [parts, full]) {
+      expect(job.if).toContain("github.event_name == 'push'")
+      expect(job.if).toContain("github.event_name == 'schedule'")
+      expect(job.if).toContain("github.event_name == 'workflow_dispatch' && (inputs.mode == 'full' || inputs.mode == 'all')")
+      expect(job.if).not.toContain('pull_request')
+      expect(job.steps.some(step => step.run === 'node scripts/gridex-p0-executor.cjs')).toBe(true)
+    }
+    const prefix = 'gridex-full-unit-${{ github.run_id }}-${{ github.run_attempt }}-'
+    expect(parts.steps).toContainEqual(expect.objectContaining({
+      uses: 'actions/upload-artifact@v4',
+      with: expect.objectContaining({ name: prefix + '${{ matrix.part }}', path: 'e2e-artifacts/ordinary-unit/*.json', 'if-no-files-found': 'error' }),
+    }))
+    expect(full.steps).toContainEqual(expect.objectContaining({
+      uses: 'actions/download-artifact@v4',
+      with: { pattern: prefix + '*', path: '${{ runner.temp }}/gridex-full-unit-parts' },
+    }))
+    expect(full.steps.find(step => step.env?.PARTS_RESULT)?.run).toContain('node scripts/gridex-full-production-e2e.cjs --mode=full --unit-parts')
+    expect(all['nightly-release-certificate'].needs).toContain('full')
+    expect(all['manual-all-evidence'].needs).toContain('full')
   })
   it('certifikatet beror fortfarande på täckningen, och gränserna nollas bara i delarna', () => {
     const all = jobs('full-e2e.yml')

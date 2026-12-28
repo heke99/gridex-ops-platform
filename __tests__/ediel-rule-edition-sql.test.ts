@@ -57,6 +57,7 @@ const MIGRATIONS = [
   '20261230600000_energy_sharing_v_requests.sql',
   '20261230700000_ediel_rule_edition_termination_notice.sql',
   '20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient.sql',
+  '20270120679144_ediel_rule_edition_utilts_agreement.sql',
 ]
 // Antal publicerade utgåvor: alla migreringar i listan utom den som skapar schemat.
 const PUBLICERADE = MIGRATIONS.length - 1

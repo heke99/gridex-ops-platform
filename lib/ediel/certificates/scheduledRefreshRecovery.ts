@@ -50,7 +50,8 @@ export async function reclaimStaleCertificateRefreshJobs() {
     throw error
   }
 
-  return { reclaimed: data?.length ?? 0, rows: data ?? [] }
+  if (!Array.isArray(data)) throw new Error('ediel_certificate_job_result_missing')
+  return { reclaimed: data.length, rows: data }
 }
 
 async function listDueCandidates(limit: number): Promise<Candidate[]> {
@@ -61,7 +62,8 @@ async function listDueCandidates(limit: number): Promise<Candidate[]> {
 
   let rows: Array<Record<string, unknown>> = []
   if (!scoped.error) {
-    rows = (scoped.data ?? []) as Array<Record<string, unknown>>
+    if (!Array.isArray(scoped.data)) throw new Error('ediel_certificate_candidates_missing')
+    rows = scoped.data as Array<Record<string, unknown>>
   } else if (!missingSchema(scoped.error)) {
     throw scoped.error
   } else {
@@ -69,11 +71,9 @@ async function listDueCandidates(limit: number): Promise<Candidate[]> {
       .from('ediel_certificate_refresh_candidates_v')
       .select('platform_market_actor_id,grid_owner_id,company_id,ediel_id')
       .limit(limit * 4)
-    if (fallback.error) {
-      if (missingSchema(fallback.error)) return []
-      throw fallback.error
-    }
-    rows = (fallback.data ?? []) as Array<Record<string, unknown>>
+    if (fallback.error) throw fallback.error
+    if (!Array.isArray(fallback.data)) throw new Error('ediel_certificate_candidates_missing')
+    rows = fallback.data as Array<Record<string, unknown>>
   }
 
   const deduped = new Map<string, Candidate>()
@@ -107,16 +107,15 @@ async function hasLiveLease(candidate: Candidate) {
   if (candidate.gridOwnerId) query = query.eq('grid_owner_id', candidate.gridOwnerId)
 
   const { data, error } = await query
-  if (error) {
-    if (missingSchema(error)) return false
-    throw error
-  }
-  return Boolean(data?.length)
+  if (error) throw error
+  if (!Array.isArray(data)) throw new Error('ediel_certificate_lease_result_missing')
+  return data.length > 0
 }
 
 export async function runScheduledCertificateRefreshRecovery(input: { limit?: number } = {}) {
   const limit = Math.max(1, Math.min(input.limit ?? DEFAULT_LIMIT, DEFAULT_LIMIT))
   const reclaimed = await reclaimStaleCertificateRefreshJobs()
+  if (reclaimed.skipped) throw new Error('ediel_certificate_job_schema_missing')
   const candidates = await listDueCandidates(limit)
   const results: Array<Record<string, unknown>> = []
   let processed = 0

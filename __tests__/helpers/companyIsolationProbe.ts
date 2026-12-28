@@ -73,6 +73,7 @@ export class IsolationProbe {
     }
     const values = keys.map(key => {
       const value = args[key]
+      if (type(key) === 'bytea' && value instanceof Uint8Array) return value
       return value !== null && typeof value === 'object' && !type(key).endsWith('[]') ? JSON.stringify(value) : value ?? null
     })
     const expression = keys.map((key, index) => /^[a-z_]+$/.test(type(key)) && this.graph.rows.has(`public.${type(key)}`)

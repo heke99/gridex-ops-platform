@@ -80,6 +80,30 @@ export function createFakeDb(seed: Record<string, Row[]> = {}): FakeDb {
     client: undefined as never,
   }
 
+  // Mixed SQL/fixture tests dispatch a table to this client only if it exists here.
+  // Like PostgreSQL, derive the view from the current tables on every read.
+  if ('grid_owner_contact_channels' in db.tables) Object.defineProperty(db.tables, 'grid_owner_manual_contact_candidates_v1', {
+    get() {
+      const technical = new Set([
+        ...(db.tables.grid_owners ?? []).flatMap(row => [row.communication_email, row.contact_email, row.email]),
+        ...(db.tables.platform_grid_owners ?? []).filter(row => row.source === 'actor_registry_backfill').map(row => row.communication_email),
+        ...(db.tables.ediel_mailboxes ?? []).flatMap(row => [row.email_address, row.smtp_from, row.smtp_to]),
+        ...(db.tables.ediel_actor_settings ?? []).flatMap(row => [row.mailbox, row.smtp_from_email, row.smtp_reply_to_email]),
+        ...(db.tables.platform_actor_routes ?? []).map(row => row.communication_address),
+        ...(db.tables.communication_routes ?? []).filter(row => row.route_type === 'ediel_partner').flatMap(row => [row.target_email, row.endpoint]),
+        ...(db.tables.ediel_route_profiles ?? []).filter(row => row.route_type !== 'email_manual')
+          .flatMap(row => [row.receiver_email, row.smtp_to, row.smtp_from, row.mailbox]),
+        ...(db.tables.ediel_transport_profiles ?? []).filter(row => row.transport_channel === 'smtp').flatMap(row => [row.sender_email, row.receiver_email]),
+        ...(db.tables.grid_owner_contact_routes ?? []).filter(row => row.channel === 'ediel').map(row => row.target_email),
+        ...(db.tables.ediel_counterparties ?? []).filter(row => row.environment === 'test' && (row.role === 'test_portal' || row.counterparty_role === 'test_portal'))
+          .flatMap(row => [row.email, row.email_address]),
+      ].flatMap(value => String(value ?? '').toLowerCase().split(/[\s<>,;:()"]+/)))
+      return (db.tables.grid_owner_contact_channels ?? [])
+        .filter(row => row.is_verified === true && row.is_enabled === true)
+        .map(row => ({ ...row, is_technical_address: technical.has(String(row.email ?? '').trim().toLowerCase()) }))
+    },
+  })
+
   const from = (table: string) => {
     let op: 'select' | 'insert' | 'update' | 'upsert' = 'select'
     let conflictColumns: string[] = []
@@ -92,6 +116,7 @@ export function createFakeDb(seed: Record<string, Row[]> = {}): FakeDb {
     const rows = () => (db.tables[table] ??= [])
 
     const execute = (): { data: Row[] | null; error: DbError | null } => {
+      if (table === 'grid_owner_manual_contact_candidates_v1' && op !== 'select') throw Error('Read-only contact view')
       if (op === 'insert' || op === 'upsert') {
         const list = (Array.isArray(payload) ? payload : [payload]) as Row[]
         const inserted: Row[] = []

@@ -3,7 +3,7 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { renderToReadableStream } from 'react-dom/server'
 import { minimalPdf } from './helpers/minimalPdf'
 import { createNativeRestStack } from './helpers/nativeRestStack'
-import { customerFiles, platform, supplierId, transportId, users, acceptIncoming, useNativeTransportProof, advancePrincipalClock } from './helpers/newPrincipalPlatform'
+import { customerFiles, platform, principalRecipient, supplierId, transportId, users, acceptIncoming, useNativeTransportProof, advancePrincipalClock } from './helpers/newPrincipalPlatform'
 import { APPROVER, REGISTRAR, SHARED_ADDRESS } from './helpers/newBusinessGateDatabase'
 import { BUILD } from './helpers/productionActivationDatabase'
 import { GRID, OTHER_GRID, BRP, OTHER_BRP } from './helpers/registeredSupplyBasisFixture'
@@ -162,6 +162,7 @@ beforeAll(async () => {
   for (const fn of boundary.after.splice(0)) await fn()
 }, 300000)
 afterAll(async () => {
+  principalRecipient()?.dispose()
   await stack.stop()
   vi.useRealTimers()
   vi.unstubAllEnvs()
@@ -516,6 +517,70 @@ it('kontrollerar webbplatsens avtal igen efter bolagsaktiveringen', async () => 
   expect(result.readinessBlockers).toContain('Publicerade allmänna villkor saknas.')
   expect(result.readinessBlockers?.some(s => s.includes('Kundautomationens'))).toBe(true)
 })
+
+function recipientRegister() {
+  const certificate = principalRecipient()
+  const original = JSON.stringify({ edielId: GRID.ediel, fingerprint: certificate.fingerprint, version: 'prov-v1' })
+  return {
+    environment, receiverEdielId: GRID.ediel, registerVersion: 'prov-v1',
+    originalReference: 'prov/register', legalAuthorityReference: 'prov/behörighet',
+    processAuthorityReference: 'prov/process', ownerRegisterReference: 'prov/nätägare',
+    validFrom: new Date(Date.now() - 3600000).toISOString(), validTo: new Date(Date.now() + 86400000).toISOString(),
+    recipientFingerprints: certificate.fingerprint, anchors: certificate.anchor, crls: certificate.crl,
+    crlDistributionPoints: 'https://crl.synthetic.example.invalid/list.crl',
+    originalRegister: new File([original], 'provregister.json', { type: 'application/json' }),
+  }
+}
+
+it('kräver två superadmin, samma original och samma granskning för alla bolags mottagarcertifikat', async () => {
+  const { publishRecipientAction } = await import('@/app/admin/ediel/certificate-trust/platform/actions')
+  const overview = (await import('@/app/admin/ediel/certificate-trust/platform/page')).default
+  const screen = (proposal?: string) => page(overview({ searchParams: Promise.resolve({ proposal }) }))
+  const submitTrust = (fields: Fields) => publishRecipientAction({}, form(fields))
+  const register = recipientRegister()
+  const proposal = { ...register, confirmPlatform: 'yes', decision: 'propose' }
+  stack.signIn(users[2].id, company)
+  await expect(submitTrust(proposal)).rejects.toThrow()
+  stack.signIn(REGISTRAR, company)
+  expect(await screen()).toContain('Inga öppna förslag.')
+  expect(await submitTrust({ ...proposal, confirmPlatform: 'no' })).toHaveProperty('error')
+  expect(await submitTrust({ ...proposal, originalRegister: new File(['syntetisk feltyp'], 'otillaten.p12') })).toHaveProperty('error')
+  // Ett hämtat blad räcker inte. Även nätägarens uppgifter måste ha prövats.
+  expect((await submitTrust(proposal)).error).toContain('verifierade elvägar')
+  const { backfillGridOwnerVerificationAction } = await import('@/app/admin/network-owners/actions')
+  await backfillGridOwnerVerificationAction()
+  const saved = await submitTrust(proposal)
+  expect(saved.notice, saved.error).toBeTruthy()
+  const id = (await screen()).match(/\?proposal=([a-f0-9-]+)#review/)?.[1]
+  expect(id).toBeTruthy()
+  const own = await screen(id)
+  expect(own).toContain('En annan superadmin måste fatta beslutet.')
+  expect(own).not.toContain('name="approvePlatform"')
+  stack.signIn(APPROVER, company)
+  const review = await screen(id)
+  expect(review).toContain(register.recipientFingerprints)
+  expect(review).toContain('nat@prov.example.invalid')
+  expect(review).toContain('prov/behörighet')
+  const decision = { proposalId: field(review, 'proposalId'), reviewSha256: field(review, 'reviewSha256'),
+    decision: 'approve', approvePlatform: 'yes', originalRegister: register.originalRegister }
+  expect(decision.proposalId).toBe(id)
+  stack.signIn(REGISTRAR, company)
+  expect(await submitTrust(decision)).toHaveProperty('error')
+  stack.signIn(APPROVER, company)
+  for (const change of [{ originalRegister: new File(['annan version'], 'provregister.json') }, { reviewSha256: '0'.repeat(64) },
+    { approvePlatform: 'no' }, { decision: 'okänd' }]) {
+    expect(await submitTrust({ ...decision, ...change })).toHaveProperty('error')
+  }
+  expect(field(await screen(id), 'reviewSha256')).toBe(decision.reviewSha256)
+  const result = await submitTrust(decision)
+  expect(result.notice, result.error).toBeTruthy()
+  const published = await screen()
+  expect(published).toContain('Inga öppna förslag.')
+  expect(published).toContain('Nuvarande och kommande beslut (1)')
+  expect(published).toContain(register.recipientFingerprints)
+  expect(await submitTrust(decision)).toHaveProperty('error')
+  expect(boundary.sent).not.toHaveBeenCalled()
+}, 30000)
 
 it('förbereder kvittensrutter före godkännandet', async () => {
   stack.signIn(APPROVER, company)
@@ -1128,6 +1193,14 @@ it('förbereder Z03 efter att både kundens uppgifter och mätmetod har granskat
 }, 120000)
 
 if (useNativeTransportProof) {
+  function receiveZ03() {
+    const [outer, der] = boundary.deliveries[0].toString('latin1').split(/\r?\n\r?\n/)
+    expect(outer).toMatch(/Content-Type: application\/pkcs7-mime; smime-type=enveloped-data/i)
+    expect(outer).toMatch(/Content-Transfer-Encoding: base64/i)
+    expect(outer).toMatch(/To: nat@prov\.example\.invalid/i)
+    return principalRecipient().openEnvelope(Buffer.from(der, 'base64')).toString('latin1').split(/\r?\n\r?\n/)
+  }
+
   it('lämnar bara kundens Z03 till det simulerade nätbolaget efter avsändarkontrollerna', async () => {
     stack.signIn(users[2].id, company)
     const { storage } = await customerStorage()
@@ -1139,7 +1212,7 @@ if (useNativeTransportProof) {
       const result = await processEdielOutboxWithResultAction(null, form({ environment, limit: '1' }))
       expect(result).toMatchObject({ sent: 1, failed: 0, blocked: 0, deliveryUncertain: 0 })
       expect(boundary.deliveries).toHaveLength(1)
-      const [headers, body] = boundary.deliveries[0].toString('latin1').split(/\r?\n\r?\n/)
+      const [headers, body] = receiveZ03()
       expect(headers).toMatch(/Content-Type: application\/EDIFACT/i)
       expect(headers).toMatch(/Content-Transfer-Encoding: base64/i)
       const wire = Buffer.from(body, 'base64').toString('latin1')
@@ -1160,9 +1233,7 @@ if (useNativeTransportProof) {
     stack.signIn(users[2].id, company)
     const { simulatedZ04, mailboxSource } = await import('./helpers/newPrincipalMockNetwork')
     const { runInboundEdielMailEngine } = await import('@/lib/inbound-mail/edielMailboxPoller')
-    const wire = Buffer.from(boundary.deliveries[0].toString('latin1').split(/\r?\n\r?\n/)[1], 'base64').toString(
-      'latin1',
-    )
+    const wire = Buffer.from(receiveZ03()[1], 'base64').toString('latin1')
     acceptIncoming(mailboxSource(simulatedZ04(wire, point, startDate, supplierId), SHARED_ADDRESS))
     const result = await runInboundEdielMailEngine({
       environment,
@@ -1373,3 +1444,18 @@ if (useNativeTransportProof) {
     expect(boundary.deliveries).toHaveLength(1)
   }, 300000)
 }
+
+it('låter två olika handläggare verifiera ett eget bolagsbeslut för samma nätägare', async () => {
+  const { proposeTrustEditionAction, decideTrustEditionAction } = await import('@/app/admin/ediel/certificate-trust/actions')
+  const overview = (await import('@/app/admin/ediel/certificate-trust/page')).default
+  stack.signIn(users[1].id, company)
+  await proposeTrustEditionAction(form(recipientRegister()))
+  const proposalId = field(await page(overview()), 'proposalId')
+  await expect(decideTrustEditionAction(form({ proposalId, decision: 'approve' }))).rejects.toMatchObject({ message: 'ediel_certificate_trust_four_eyes_required' })
+  stack.signIn(users[2].id, company)
+  const proposed = await page(overview())
+  expect(proposed).toContain(GRID.ediel)
+  expect(field(proposed, 'proposalId')).toBe(proposalId)
+  await decideTrustEditionAction(form({ proposalId, decision: 'approve' }))
+  expect(await page(overview())).toContain('Inga öppna förslag.')
+})

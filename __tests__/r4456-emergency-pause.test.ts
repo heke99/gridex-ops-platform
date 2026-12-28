@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import { addProductionConstraints } from './helpers/r443ProductionForm'
 import { isCaptured } from './helpers/forwardMigration'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
-import { AGENT_CLIENTS, BUILD, createProductionActivationDatabase, outboundMessage, prepareAgentClients, PRODAT_ROUTE } from './helpers/productionActivationDatabase'
+import { AGENT_CLIENTS, BUILD, createProductionActivationDatabase, installHistoricalAttestationReader, outboundMessage, prepareAgentClients, PRODAT_ROUTE } from './helpers/productionActivationDatabase'
 import { APPROVER, GRIDEX, approve, register, seed, uid } from './helpers/newBusinessGateDatabase'
 import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 
@@ -48,8 +48,10 @@ beforeAll(async () => {
   // Den privata upplåsningsfunktionen saknas i schemaexporten. Prova
   // alla tre byten tillsammans även efter att de publika är fångade.
   const migration = '20270120545200_resume_paused_business.sql'
-  db = await createProductionActivationDatabase(isCaptured(migration) ? '36336ff53cc281bc7ac855c88347a65c31b929c2' : undefined)
+  const capture = isCaptured(migration) ? '36336ff53cc281bc7ac855c88347a65c31b929c2' : undefined
+  db = await createProductionActivationDatabase(capture)
   io.db = db
+  if (capture) await installHistoricalAttestationReader(db)
   await prepareAgentClients(db)
   await db.exec(addProductionConstraints(false))
   await db.exec(readFileSync('supabase/migrations/' + migration, 'utf8'))

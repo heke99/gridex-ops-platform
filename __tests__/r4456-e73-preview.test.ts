@@ -134,8 +134,9 @@ it('NY.28 accepterar ett oförändrat utkast från den ordinarie byggaren även 
   const { buildUtiltsOutboundDraft } = await import('@/lib/ediel/utilts')
   const base = candidate(1)
   const now = new Date('2026-07-14T08:58:00Z')
-  const scope = { ...base.scope, now, periodStart: '2026-07-01T00:00:00+01:00', periodEnd: '2026-07-02T00:00:00+01:00' }
-  const source = { ...base.source, ...scope, validFrom: new Date('2026-06-01T00:00:00Z'),
+  const summer = { now, periodStart: '2026-07-01T00:00:00+01:00', periodEnd: '2026-07-02T00:00:00+01:00' }
+  const scope = { ...base.scope, ...summer }
+  const source = { ...base.source, ...summer, validFrom: new Date('2026-06-01T00:00:00Z'),
     agency: '9' as const, objectId: '735999260731000007', transactionReason: 'Saknade värden' }
   vi.useFakeTimers({ toFake: ['Date'], now })
   try {

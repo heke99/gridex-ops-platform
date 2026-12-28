@@ -37,6 +37,13 @@ function redirectWith(gridOwnerId: string, status: "success" | "error", message:
   redirect(`/admin/network-owners/${gridOwnerId}/contact-channels?${params.toString()}`);
 }
 
+function contactError(error: unknown, fallback: string): string {
+  if ((error as { message?: string } | null)?.message === "grid_owner_contact_channel_shared_ediel_gateway") {
+    return "Det här är en teknisk Ediel-adress. Ange en separat bekräftad mejladress för kontakt med nätägaren.";
+  }
+  return error instanceof Error ? error.message : fallback;
+}
+
 type SaveChannelInput = {
   gridOwnerId: string;
   companyId: string | null;
@@ -115,7 +122,7 @@ export async function upsertGridOwnerContactChannelAction(formData: FormData): P
     if (isEnabled && !email) throw new Error("Ange en giltig e-postadress innan kontaktvägen aktiveras.");
 
     const companyIdRaw = value(formData, "company_id");
-    const companyId = companyIdRaw && UUID_RE.test(companyIdRaw) ? companyIdRaw : null;
+    const companyId = companyIdRaw ? requireUuid(companyIdRaw, "Bolag") : null;
 
     await saveContactChannel({
       gridOwnerId,
@@ -130,7 +137,7 @@ export async function upsertGridOwnerContactChannelAction(formData: FormData): P
     });
   } catch (error) {
     unstable_rethrow(error)
-    redirectWith(gridOwnerId, "error", error instanceof Error ? error.message : "Kunde inte spara kontaktväg.");
+    redirectWith(gridOwnerId, "error", contactError(error, "Kunde inte spara kontaktväg."));
   }
 
   revalidatePath(`/admin/network-owners/${gridOwnerId}/contact-channels`);
@@ -167,7 +174,7 @@ export async function saveGridOwnerContactChannelsMultiAction(formData: FormData
     if (selected.size === 0) throw new Error("Välj minst ett användningsområde för kontaktvägen.");
 
     const companyIdRaw = value(formData, "company_id");
-    const companyId = companyIdRaw && UUID_RE.test(companyIdRaw) ? companyIdRaw : null;
+    const companyId = companyIdRaw ? requireUuid(companyIdRaw, "Bolag") : null;
     const label = value(formData, "label");
     const isVerified = value(formData, "is_verified") === "on" || value(formData, "is_verified") === "true";
 
@@ -186,7 +193,7 @@ export async function saveGridOwnerContactChannelsMultiAction(formData: FormData
     }
   } catch (error) {
     unstable_rethrow(error)
-    redirectWith(gridOwnerId, "error", error instanceof Error ? error.message : "Kunde inte spara kontaktvägar.");
+    redirectWith(gridOwnerId, "error", contactError(error, "Kunde inte spara kontaktvägar."));
   }
 
   revalidatePath(`/admin/network-owners/${gridOwnerId}/contact-channels`);
@@ -209,7 +216,7 @@ export async function toggleGridOwnerContactChannelAction(formData: FormData): P
     if (error) throw error;
   } catch (error) {
     unstable_rethrow(error)
-    redirectWith(gridOwnerId, "error", error instanceof Error ? error.message : "Kunde inte uppdatera kontaktväg.");
+    redirectWith(gridOwnerId, "error", contactError(error, "Kunde inte uppdatera kontaktväg."));
   }
 
   revalidatePath(`/admin/network-owners/${gridOwnerId}/contact-channels`);

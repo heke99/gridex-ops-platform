@@ -329,7 +329,11 @@ for (const [overrides, expected] of [
   assert.equal(a.getCanonicalAckState({requires_contrl:false,requires_aperak:false,contrl_status:'not_required',
     aperak_status:'not_required',utilts_err_status:'not_required',ack_due_at:null,...overrides}),expected)
 })
-test('actual outbound route contract still selects ediel_ack for UTILTS_ERR',async()=>{
+for (const [family,code,request] of [
+  ['UTILTS_ERR','ERR','ediel_ack'],
+  ['UTILTS','ERR','ediel_ack'],
+  ['UTILTS','E66','meter_values'],
+]) test(`actual outbound route contract selects ${request} for ${family}/${code}`,async()=>{
   // Execute the unchanged route consumer with synthetic configuration. Stop at
   // the application-reference boundary, before transport/certificate/DB work.
   const captured=[],stop=new Error('route projection captured'),context=createContext({Date,console})
@@ -337,12 +341,23 @@ test('actual outbound route contract still selects ediel_ack for UTILTS_ERR',asy
     for(const [key,value] of Object.entries(exports))this.setExport(key,value)
   },{context})
   const unavailable=()=>{throw new Error('Unexpected route-side effect')}
+  const source=name=>{
+    const file=path.join(root,'lib/ediel',name+'.ts')
+    return new SourceTextModule(stripTypeScriptTypes(fs.readFileSync(file,'utf8'),{mode:'transform',sourceUrl:file}),{context,identifier:file})
+  }
+  // Execute the actual receipt classifier and its static imports. Unexpected
+  // dependencies, database calls and any transport work remain forbidden.
   const boundaries=new Map([
+    ['@/lib/ediel/transport/gridOwnerUtilts',source('transport/gridOwnerUtilts')],
+    ['@/lib/ediel/prescribedResponse',source('prescribedResponse')],
+    ['@/lib/ediel/gridOwnerTransport',source('gridOwnerTransport')],
+    ['@/lib/ediel/matching/postgrestFilter',source('matching/postgrestFilter')],
+    ['@/lib/ediel/rulebook/operationalGuideProjection',source('rulebook/operationalGuideProjection')],
     ['@/lib/ediel/config',synthetic({
       isBoundEdielAck:message=>{
         assert.equal(message.company_id,'tenant-A')
-        assert.equal(message.message_family,'UTILTS_ERR')
-        assert.equal(message.message_code,'ERR')
+        assert.equal(message.message_family,family)
+        assert.equal(message.message_code,code)
         assert.equal(message.route_profile_id,undefined)
         assert.equal(message.source_operation_id,undefined)
         return false
@@ -351,7 +366,7 @@ test('actual outbound route contract still selects ediel_ack for UTILTS_ERR',asy
       getEdielRouteRuntimeByCommunicationRouteId:async(id,options)=>{
       assert.equal(id,'route-A');assert.equal(options.companyId,'tenant-A')
       return {is_enabled:true,communication_route_active:true,environment:'test',receiver_ediel_id:'12345',
-        message_family:'UTILTS_ERR',target_email:'synthetic@example.invalid'}
+        message_family:family,target_email:'synthetic@example.invalid'}
     },evaluateProductionTransportSecurity:unavailable})],
     ['@/lib/ediel/systemTestPackages',synthetic({EDIEL_SYSTEM_TEST_PACKAGES:{find:unavailable}})],
     ['@/lib/ediel/security/outboundRecipientCertificate',synthetic({outboundRecipientCertificateScopeBlocker:unavailable,
@@ -361,12 +376,11 @@ test('actual outbound route contract still selects ediel_ack for UTILTS_ERR',asy
     ['@/lib/supabase/tenantDb',synthetic({tenantDb:unavailable})],
     ['@/lib/routes/routeReadiness',synthetic({expectedApplicationReference:requestType=>{captured.push(requestType);throw stop}})],
   ])
-  const file=path.join(root,'lib/ediel/outbox/routeContract.ts')
-  const module=new SourceTextModule(stripTypeScriptTypes(fs.readFileSync(file,'utf8'),{mode:'transform',sourceUrl:file}),{context,identifier:file})
+  const module=source('outbox/routeContract')
   await module.link(name=>{assert.ok(boundaries.has(name),`Unexpected route dependency:${name}`);return boundaries.get(name)})
   await module.evaluate()
   await assert.rejects(module.namespace.evaluateEdielRouteContract({direction:'outbound',company_id:'tenant-A',
-    communication_route_id:'route-A',environment:'test',message_family:'UTILTS_ERR',message_code:'ERR',
+    communication_route_id:'route-A',environment:'test',message_family:family,message_code:code,
     receiver_ediel_id:'12345',receiver_email:'synthetic@example.invalid'}),error=>error===stop)
-  assert.deepEqual(captured,['ediel_ack'])
+  assert.deepEqual(captured,[request])
 })

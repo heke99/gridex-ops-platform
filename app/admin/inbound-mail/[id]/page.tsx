@@ -181,7 +181,10 @@ export default async function InboundMailDetailPage({ params, searchParams }: Pr
   const message = messageResult.data as Record<string, unknown> | null
   const parseRows = (parseResult.data ?? []) as Array<Record<string, unknown>>
   const matchRows = (matchResult.data ?? []) as Array<Record<string, unknown>>
-  const attachments = (attachmentResult.error ? [] : attachmentResult.data ?? []) as Array<Record<string, unknown>>
+  // A protected ACK is available only through the authorised recovery path.
+  // Never render its stored plaintext as an ordinary attachment in diagnostics.
+  const attachments = ((attachmentResult.error ? [] : attachmentResult.data ?? []) as Array<Record<string, unknown>>)
+    .filter(row => row.filename !== 'retained-smime-recovery.edi' && reviewRecord(row.metadata)?.retainedSmimeRecovery !== true)
   const jobs = (jobResult.data ?? []) as Array<Record<string, unknown>>
   const openReviews = jobs.filter(
     (job) => job.status === 'manual_review' && job.review_resolved_at == null,

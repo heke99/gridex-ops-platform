@@ -333,8 +333,13 @@ describe('Partner measurement client pagination', () => {
     expect((await otherRange.json()).error.code).toBe('invalid_cursor')
     const otherResolution = (await read(false, false, `from_date=2026-01-01&to_date=2026-12-31&resolution=1h&page_size=2&cursor=${cursor}`))!
     expect(otherResolution.status).toBe(400)
-    const tampered = (await read(false, false, `from_date=2026-01-01&to_date=2026-12-31&resolution=15m&page_size=2&cursor=${cursor.slice(0, -2)}AA`))!
+    // A fixed replacement could equal the randomly generated suffix.
+    expect(cursor.length).toBeGreaterThan(2)
+    const changed = cursor.slice(0, -2) + (cursor.at(-2) === 'A' ? 'BA' : 'AA')
+    expect(changed).not.toBe(cursor)
+    const tampered = (await read(false, false, `from_date=2026-01-01&to_date=2026-12-31&resolution=15m&page_size=2&cursor=${changed}`))!
     expect(tampered.status).toBe(400)
+    expect((await tampered.json()).error.code).toBe('invalid_cursor')
   })
   it.each(['0', '1001', 'abc', '2.5'])('rejects page_size=%s before resource lookups', async size => {
     const { response, body } = await page(`page_size=${size}`)

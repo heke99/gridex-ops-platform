@@ -1,7 +1,7 @@
 // Component SDK ports only; real worker, tenant authorization and business preflight.
 // Does not replace the source-bound native113 proof or confer whole-ID credit.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-const io = vi.hoisted(() => ({ tables: {} as Record<string, Record<string, unknown>[]>, writes: [] as string[],
+const io = vi.hoisted(() => ({ scopedTables: new Set<string>(), tables: {} as Record<string, Record<string, unknown>[]>, writes: [] as string[],
   deny: false, rpcError: null as unknown, cookies: vi.fn(() => { throw Error('cookies outside request scope') }) }))
 vi.mock('next/headers', () => ({ cookies: io.cookies }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
@@ -22,8 +22,9 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
     const q: Record<string, unknown> = {}
     Object.assign(q, { select: () => q, order: () => q, limit: () => q,
       or: (filter: string) => {
-        expect(table).toBe('gridex_verified_grid_owners_v')
+        expect(['gridex_verified_grid_owners_v', 'grid_owners']).toContain(table)
         expect(filter).toBe(`company_id.is.null,company_id.eq."${id(2)}"`)
+        io.scopedTables.add(table)
         filters.push(r => r.company_id === null || r.company_id === id(2))
         return q
       },
@@ -50,7 +51,7 @@ import { startSupplierSwitch } from '@/lib/operations/businessActions/startSuppl
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 let job: JobRow
 beforeEach(() => {
-  vi.clearAllMocks(); io.writes = []; io.deny = false; io.rpcError = null
+  vi.clearAllMocks(); io.scopedTables.clear(); io.writes = []; io.deny = false; io.rpcError = null
   job = { id: id(1), company_id: id(2), customer_id: id(3), customer_site_id: id(4), metering_point_id: id(5),
     job_type: 'start_supplier_switch', status: 'running', priority: 1, idempotency_key: 'own', payload: {}, result: {},
     attempts: 1, max_attempts: 3, run_after: new Date().toISOString(), locked_at: new Date().toISOString(),
@@ -67,6 +68,7 @@ beforeEach(() => {
     metering_points: [{ id: id(5), company_id: id(2), customer_id: id(3), site_id: id(4), status: 'active',
       meter_point_id: '735123456789012345', ediel_metering_point_id: '735123456789012345', grid_owner_id: id(9), grid_area_code: 'TES', price_area_code: 'SE3' }],
     powers_of_attorney: [{ id: id(10), company_id: id(2), customer_id: id(3), site_id: id(4), scope: 'supplier_switch', signed_scope_snapshot: [], status: 'signed', signed_at: '2026-01-01' }],
+    grid_owners: [{ id: id(9), company_id: null, technical_owner_only: false, platform_market_actor_id: null }],
     gridex_verified_grid_owners_v: [{ company_id: null, grid_owner_id: id(9), verification_status: 'verified', verified_for_customer_flow: true, can_start_supplier_switch: true }],
     supplier_switch_requests: [{ id: id(11), company_id: id(2), customer_id: id(3), site_id: id(4), customer_site_id: id(4), metering_point_id: id(5), status: 'draft', request_type: 'move_in', requested_start_date: '2027-01-01' }],
   }
@@ -78,6 +80,18 @@ it('executes an eligible claimed LK job without selecting an HTTP cookie tenant'
   const outcome = await processSupplierSwitch(job)
   expect(outcome.status).toBe('needs_review') // real later dispatch/readiness can lawfully hold
   expect(outcome.result?.preflight).toMatchObject({ companyId: id(2), customerId: id(3), siteId: id(4), meteringPointId: id(5) })
+  expect(io.scopedTables).toEqual(new Set(['gridex_verified_grid_owners_v', 'grid_owners']))
+  expect(io.cookies).not.toHaveBeenCalled()
+})
+it.each([
+  { company_id: id(20), technical_owner_only: false },
+  { company_id: null, technical_owner_only: true },
+])('holds the job when the owner is out of scope or needs registry proof: %o', async owner => {
+  Object.assign(io.tables.grid_owners[0], owner)
+  const outcome = await processSupplierSwitch(job)
+  expect(outcome.status).toBe('needs_review')
+  expect(outcome.result?.blockers).toContain('verifierad nätägare')
+  expect(outcome.result?.preflight).toBeUndefined()
   expect(io.cookies).not.toHaveBeenCalled()
 })
 it('preflights the job company even when the actor owns another eligible company', async () => {

@@ -1,6 +1,6 @@
 // masterplan: SC-059
 // Frozen named projection -> real typed source consumer/materializer/sender
-// selector/actor and route context/fresh guard/UNB codec. Only SDK storage,
+// selector/actor and route context/fresh guard/UNB codec. SDK storage, SQL materialization,
 // private current-source admission, tenant identity and readiness are finite
 // ports. The projection's original hash is linkage, not retained XML custody;
 // projection-record hashes below are not native immutable-record hashes.
@@ -102,14 +102,14 @@ function selectProjection(edielId: string, name: string, messageFamily: Family) 
   source = {
     status: 'source_qualified', routeId: platformRouteId, actorId, market: 'EL',
     sourceSha256: snapshot.sha256, sourceRecordSha256: sha(projectionRecord),
-    countryCode: 'SE', legalEdielId: route!.legal_id, legalName: actor.name, roles: actor.roles,
+    countryCode: 'SE', legalEdielId: route!.legal_id, legalName: actor.name, roles: actor.roles.map(role => role === 'Netowner' ? 'grid_owner' : role),
     wire: { actorId, market: 'EL', family, environment: 'production', subaddress: route!.subaddress,
       applicationReference: null, address: route!.smtp, transport: 'smtp', partyId: route!.legal_id,
       interchangePartyId: route!.technical_id },
   }
   const own = namedActor('21660', 'Gridex EL AB')
   const ownRoute = own.routes.find(row => row.family === family)!
-  tables.platform_actor_routes = [{ id: platformRouteId, actor_id: actorId, message_family: family,
+  tables.platform_actor_routes = [{ id: platformRouteId, actor_id: actorId, registry_market: 'EL', message_family: family,
     environment: 'production', status: 'active', is_verified: true, auto_send_allowed: true,
     communication_address: route!.smtp, communication_type: 'smtp', party_id: route!.legal_id,
     interchange_party_id: route!.technical_id, subaddress: route!.subaddress, application_reference: null,
@@ -124,12 +124,52 @@ function selectProjection(edielId: string, name: string, messageFamily: Family) 
     first_production_send_approved: false, smtp_from_email: ownRoute.smtp, metadata: { message_family: family } }]
 }
 
+// The native materializer is exercised in r4456-utilts-route-release-sql.
+// This finite port checks the exact RPC scope. The historical fixture is
+// used solely to read the old self-addressed UNB after today's refusal.
+function utiltsRows(historical = false) {
+  const { address, partyId } = source.wire
+  const legal = tables.ediel_actor_settings[0].ediel_id
+  const base = { company_id: companyId, environment: 'production', message_family: 'UTILTS', message_code: null }
+  const metadata = { platform_actor_route_id: platformRouteId, sender_settings_id: id(5) }
+  const rows: Record<string, Row> = {
+    communication_routes: { company_id: companyId, grid_owner_id: gridOwnerId, is_active: true,
+      route_type: 'ediel_partner', route_name: 'synthetic', route_scope: 'meter_values', target_system: 'production_ediel',
+      environment_type: 'production', target_email: address, endpoint: address, auth_config: metadata, counterparty_ediel_id: partyId },
+    ediel_route_profiles: { ...base, communication_route_id: id(6), is_enabled: true, is_active: true,
+      actor_setting_id: id(5), metadata, sender_ediel_id: legal, own_ediel_id: legal, sender_subaddress: null,
+      sender_sub_address: null, own_subaddress: null, receiver_ediel_id: partyId, receiver_subaddress: null,
+      receiver_sub_address: null, counterparty_subaddress: null, receiver_email: address, smtp_to: address,
+      message_standard: 'edifact', transport_type: 'smtp', application_reference: null, tls_required: true,
+      encryption_mode: historical ? 'smime' : 'none', transport_security_mode: historical ? 'required_encrypted' : 'unencrypted',
+      certificate_required: historical, allow_unencrypted_production: false, production_mode: 'disabled', is_production_ready: false },
+    company_market_party_routes: { ...base, market_party_id: actorId, active: true, platform_actor_route_id: platformRouteId,
+      communication_route_id: id(6), route_profile_id: id(7), metadata },
+  }
+  for (const [table, row] of Object.entries(rows)) {
+    const saved = { ...row, id: writeIds[table] }
+    tables[table].push(saved)
+    if (!historical) writes.push({ table, row: structuredClone(saved) })
+  }
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   tables = { platform_actor_routes: [], grid_owners: [], ediel_actor_settings: [], communication_routes: [], ediel_route_profiles: [], company_market_party_routes: [] }
   writes = []; rendered = []; environment = 'production'; held = false; foreignDispatch = false; changedCurrentSource = false
   io.from.mockImplementation(storage)
   io.rpc.mockImplementation(async (name: string, args: Row) => {
+    if (name === 'gridex_materialize_company_operational_routes') {
+      expect(args).toEqual({ p_company_id: companyId, p_grid_owner_id: gridOwnerId, p_environment: 'production',
+        p_platform_actor_route_id: platformRouteId, p_message_family: 'UTILTS', p_message_code: null, p_dry_run: false })
+      if (tables.communication_routes.length) return { data: [], error: null }
+      utiltsRows()
+      tables.gridex_company_route_readiness_v = [{ ...await io.readiness(), environment: 'production' }]
+      return { data: [{ result_status: 'materialized', company_id: companyId, grid_owner_id: gridOwnerId,
+        grid_owner_ediel_id: source.legalEdielId, platform_actor_route_id: platformRouteId, environment: 'production',
+        message_family: 'UTILTS', message_code: null, repaired_outbound_count: 0, repaired_customer_info_count: 0,
+        communication_route_id: id(6), ediel_route_profile_id: id(7), company_market_party_route_id: id(8) }], error: null }
+    }
     if (name === 'ediel_registry_route_source_v1') {
       expect(args).toEqual({ p_route_id: platformRouteId })
       return { data: held ? { status: 'held', routeId: platformRouteId, reason: 'declared_missing_current_source' }
@@ -158,12 +198,14 @@ beforeEach(() => {
   })
   io.safeReadiness.mockResolvedValue({ status: 'declared_finite_readiness' })
   io.readiness.mockImplementation(async () => ({ operational_route_ready: true,
+    company_id: companyId, grid_owner_id: gridOwnerId, sender_settings_id: id(5), platform_market_actor_id: actorId,
+    message_family: family, message_code: null,
     communication_route_id: tables.communication_routes[0]?.id, ediel_route_profile_id: tables.ediel_route_profiles[0]?.id,
     company_market_party_route_id: tables.company_market_party_routes[0]?.id, platform_actor_route_id: platformRouteId, environment: 'production' }))
   io.fallback.mockImplementation(() => { throw Error('SC059 unexpected automatic route fallback') })
 })
 
-const materialize = (messageCode = family === 'PRODAT' ? 'Z01' : 'E66') => materializeCompanyGridOwnerRoute({ companyId, gridOwnerId, platformActorRouteId: platformRouteId,
+const materialize = (messageCode = family === 'PRODAT' ? 'Z01' : environment === 'production' ? 'E73' : 'E66') => materializeCompanyGridOwnerRoute({ companyId, gridOwnerId, platformActorRouteId: platformRouteId,
   messageFamily: family, messageCode, environment, actorUserId: id(9) })
 
 async function buildContext() {
@@ -200,14 +242,25 @@ describe('SC059 registered subaddress with named frozen projection and declared 
     ['27700', 'Mjölby Kraftnät AB', 'PRODAT', 'PRODAT'], ['27700', 'Mjölby Kraftnät AB', 'UTILTS', null],
   ] as const)('%s %s %s preserves the exact registered %s through actual materialization/context/UNB', async (edielId, name, selectedFamily, subaddress) => {
     selectProjection(edielId, name, selectedFamily)
-    expect(await materialize()).toMatchObject({ status: 'materialized', communicationRouteId: id(6), edielRouteProfileId: id(7), companyMarketPartyRouteId: id(8) })
-    expect(writes.map(write => write.table)).toEqual(Object.keys(writeIds))
+    const historical = family === 'UTILTS' && source.legalEdielId === tables.ediel_actor_settings[0].ediel_id
+    if (historical) {
+      expect(await materialize()).toMatchObject({ status: 'blocked' })
+      expect(io.rpc.mock.calls.some(call => call[0] === 'gridex_materialize_company_operational_routes')).toBe(false)
+      expect(writes).toEqual([])
+      utiltsRows(true)
+    } else {
+      expect(await materialize()).toMatchObject({ status: 'materialized', communicationRouteId: id(6), edielRouteProfileId: id(7), companyMarketPartyRouteId: id(8) })
+      expect(writes.map(write => write.table)).toEqual(Object.keys(writeIds))
+    }
     expect(tables.ediel_route_profiles[0]).toMatchObject({ actor_setting_id: id(5), sender_subaddress: null, sender_sub_address: null,
       receiver_ediel_id: edielId, receiver_subaddress: subaddress, receiver_sub_address: subaddress, counterparty_subaddress: subaddress })
-    // r4456: TR.11. Both families are created encrypted in production.
-    expect(tables.ediel_route_profiles[0]).toMatchObject({ encryption_mode: 'smime' })
+    if (family === 'PRODAT' || historical) expect(tables.ediel_route_profiles[0]).toMatchObject({ encryption_mode: 'smime' })
+    else expect(tables.ediel_route_profiles[0]).toMatchObject({
+      encryption_mode: 'none', transport_security_mode: 'unencrypted', certificate_required: false, tls_required: true,
+    })
     expect(tables.ediel_route_profiles[0].allow_unencrypted_production ?? false).toBe(false)
-    expect(io.safeReadiness).toHaveBeenCalledWith({ routeProfileId: id(7), actorUserId: id(9), applyFixes: true, approveProduction: false })
+    if (family === 'PRODAT') expect(io.safeReadiness).toHaveBeenCalledWith({ routeProfileId: id(7), actorUserId: id(9), applyFixes: true, approveProduction: false })
+    else expect(io.safeReadiness).not.toHaveBeenCalled()
     expect(tables.ediel_actor_settings[0].first_production_send_approved).toBe(false)
     const { context, raw } = await renderCurrent()
     expect(context).toMatchObject({ senderEdielId: '21660', senderSubAddress: null, receiverEdielId: edielId,
@@ -217,7 +270,7 @@ describe('SC059 registered subaddress with named frozen projection and declared 
     expect(segmentComposite(unb, 3, tokens.una)).toEqual(subaddress === null ? [edielId, 'ZZ'] : [edielId, 'ZZ', subaddress])
     expect(EdifactEnvelopeCodec.decode(raw)).toMatchObject({ senderSubAddress: null, receiverSubAddress: subaddress, receiver: edielId })
     expect(rendered).toHaveLength(1)
-    expect(writes).toHaveLength(3)
+    expect(writes).toHaveLength(historical ? 0 : 3)
     expect(io.fallback).not.toHaveBeenCalled()
     assertProjectionUnchanged()
   })
@@ -240,23 +293,30 @@ describe('SC059 registered subaddress with named frozen projection and declared 
     expect(rendered).toEqual([]); expect(writes).toEqual(before); assertProjectionUnchanged()
   })
 
-  // r4456: TR.11. An explicit unencrypted mode wins over encryption_mode, so it has to go when the route is created again.
-  it.each([['unencrypted', 'required_encrypted'], ['needs_verification', 'needs_verification']])('a production UTILTS route in mode %s becomes %s when it is created again', async (mode, expected) => {
+  it.each(['unencrypted', 'needs_verification', 'required_encrypted'])('preserves a production UTILTS route with prior mode %s for separate review', async mode => {
     selectProjection('27700', 'Mjölby Kraftnät AB', 'UTILTS'); await materialize()
-    Object.assign(tables.ediel_route_profiles[0], { encryption_mode: 'none', allow_unencrypted_production: true, transport_security_mode: mode })
-    await materialize()
-    expect(tables.ediel_route_profiles).toHaveLength(1)
-    expect(tables.ediel_route_profiles[0]).toMatchObject({ encryption_mode: 'smime', allow_unencrypted_production: false, transport_security_mode: expected })
+    Object.assign(tables.ediel_route_profiles[0], {
+      encryption_mode: mode === 'required_encrypted' ? 'smime' : 'none',
+      receiver_certificate_id: mode === 'required_encrypted' ? id(22) : null,
+      allow_unencrypted_production: true, transport_security_mode: mode,
+    })
+    const before = structuredClone(tables)
+    expect(await materialize()).toMatchObject({ status: 'blocked' })
+    expect(tables).toEqual(before)
+    expect(writes).toHaveLength(3)
   })
 
   // r4456: TR.09. The quarantine is lifted only by the route's own check, and the sender may be the transport agent.
-  it('a quarantined UTILTS route stays closed when it is created again, and its sender is the own id of the company, never the id of the transport agent', async () => {
+  it('creates a profile with the legal sender and leaves any later quarantine to its own release routine', async () => {
     selectProjection('27700', 'Mjölby Kraftnät AB', 'UTILTS'); await materialize()
     const metadata = tables.ediel_route_profiles[0].metadata as Row, own = tables.ediel_actor_settings[0].ediel_id
     expect(own).toMatch(/^\d{5}$/); expect(own).not.toBe('54321')
+    expect(tables.ediel_route_profiles[0]).toMatchObject({ sender_ediel_id: own, own_ediel_id: own })
     Object.assign(tables.ediel_route_profiles[0], { is_enabled: false, sender_ediel_id: '54321', own_ediel_id: '54321', metadata: { ...metadata, quarantineReason: 'synthetic' } })
-    await materialize()
-    expect(tables.ediel_route_profiles[0]).toMatchObject({ is_enabled: false, sender_ediel_id: own, own_ediel_id: own, metadata: { quarantineReason: 'synthetic' } })
+    const before = structuredClone(tables)
+    expect(await materialize()).toMatchObject({ status: 'blocked' })
+    expect(tables).toEqual(before)
+    expect(tables.ediel_route_profiles[0]).toMatchObject({ is_enabled: false, sender_ediel_id: '54321', metadata: { quarantineReason: 'synthetic' } })
   })
   it('a new production UTILTS route has no sender subaddress, also when the company has a general one', async () => {
     selectProjection('27700', 'Mjölby Kraftnät AB', 'UTILTS'); tables.ediel_actor_settings[0].sender_subaddress = 'GENERELL'; await materialize()

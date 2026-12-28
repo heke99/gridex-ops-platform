@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
-import { AGENT_CLIENTS, BUILD, createProductionActivationDatabase, prepareAgentClients } from './helpers/productionActivationDatabase'
+import { AGENT_CLIENTS, BUILD, createProductionActivationDatabase, installHistoricalAttestationReader, prepareAgentClients } from './helpers/productionActivationDatabase'
 import { APPROVER, GRIDEX, PLATFORM_ADMIN, SHARED_ADDRESS, approve, refusal, register, seed } from './helpers/newBusinessGateDatabase'
 import { isCaptured } from './helpers/forwardMigration'
 import { pgliteServiceClient } from './helpers/pgliteServiceClient'
@@ -72,7 +72,9 @@ beforeAll(async () => {
   io.user = APPROVER
   const migration = '20270120632001_sender_profile_approval.sql'
   // Behåll föregående databasbild för provet av ett redan godkänt bolag även efter nästa schemaexport.
-  db = io.db = await createProductionActivationDatabase(isCaptured(migration) ? '1a85496961ed452d0c0a0f017aa02029b8a6d62a' : undefined)
+  const capture = isCaptured(migration) ? '1a85496961ed452d0c0a0f017aa02029b8a6d62a' : undefined
+  db = io.db = await createProductionActivationDatabase(capture)
+  if (capture) await installHistoricalAttestationReader(db)
   await prepareAgentClients(db)
   for (const company of [GRIDEX, A.company, B.company]) {
     const terms = { termsText: 'Syntetiska mottagningsvillkor', priceModel: { model: 'synthetic' }, validFrom: '2026-01-01', noticeScope: 'none' }
@@ -133,6 +135,25 @@ it('kräver en ny prövning med samma villkor och ett eget klick för det tidiga
   expect(await decisions(A)).toHaveLength(2)
   expect(await press(A, true)).toMatchObject({ status: 'blocked' })
   expect(await decisions(A)).toHaveLength(2)
+})
+
+it('låter tjänsten läsa intyg enbart via den skyddade funktionen', async () => {
+  const { rows } = await db.query(`select rolname from pg_roles where rolname in ('anon','authenticated','service_role') and (
+    has_function_privilege(rolname,'public.ediel_production_attestation_view_v1(uuid,uuid)','execute') <> (rolname='service_role')
+    or has_table_privilege(rolname,'gridex_ediel_readiness.production_attestations','select,insert,update,delete'))`)
+  expect(rows).toEqual([])
+})
+
+it('stoppar ett PRODAT-beslut när bolaget har ett väntande UTILTS-intyg utan rätt brevlåda', async ({ onTestFinished }) => {
+  const priorSender = process.env.EDIEL_SMTP_FROM
+  onTestFinished(() => { vi.stubEnv('EDIEL_SMTP_FROM', priorSender) })
+  vi.stubEnv('EDIEL_SMTP_FROM', 'annan@example.invalid')
+  await db.query(`insert into gridex_ediel_readiness.production_attestations
+      (company_id,actor_role,message_family,attested_by,identity)
+    values ($1,'supplier','UTILTS',$2,jsonb_build_object('legalEdielId',$3::text,'approvalFormVersion',2))`, [B.company, APPROVER, B.ediel])
+  expect(await press(B)).toMatchObject({ status: 'blocked', message: expect.stringContaining('Kontrollera SMTP-kontot') })
+  expect(await decisions(B)).toEqual([])
+  expect(await opened()).toEqual([])
 })
 
 it('ett fel när profilens bevis sparas rullar tillbaka även bolagsbeslutet', async () => {

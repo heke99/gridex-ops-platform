@@ -1,7 +1,12 @@
 // masterplan: ACK-01, AT-ACK-01
 import {beforeEach,describe,expect,it,vi} from 'vitest'
 const io=vi.hoisted(()=>({writes:[] as {op:string;table:string;row:Record<string,unknown>|null}[],tasks:[] as Record<string,unknown>[]}))
-vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:async(name:string)=>name==='gridex_hold_contrl_after_resend_v1'?{data:null,error:null}:{data:null,error:{message:'unknown rpc'}},from:(table:string)=>{
+vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:async(name:string,args:Record<string,unknown>)=>{
+ if(name==='gridex_hold_contrl_after_resend_v1')return {data:null,error:null}
+ if(name==='gridex_apply_negative_ack_to_latest_send_v1'&&args.p_company_id==='company'
+   &&args.p_outbound_request_id==='outbound-1'&&args.p_outbound_message_id==='send-1')return {data:'applied',error:null}
+ return {data:null,error:{message:'unknown rpc'}}
+},from:(table:string)=>{
  const q:Record<string,unknown>={}
  let op:string|null=null, selected:string|null=null, rowId:unknown=null
  const write=(operation:string)=>(row:Record<string,unknown>|null=null)=>{op=operation;io.writes.push({op,table,row});return q}
@@ -9,7 +14,9 @@ vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:async(name:string)=>
   insert:write('insert'),update:write('update'),upsert:write('upsert'),
   then:(resolve:(v:unknown)=>unknown)=>Promise.resolve({
    data:table==='outbound_requests'&&op==='update'&&selected==='id'?{id:rowId}
-    :table==='ediel_messages'&&io.writes.at(-1)?.table==='ediel_messages'?{id:'inbound-ack'}:null,error:null,
+    :table==='ediel_messages'&&op==='insert'?{id:'inbound-ack'}
+    :table==='ediel_messages'&&!op&&selected==='id,ack_outcome'?[{id:'send-1',ack_outcome:null}]
+    :table==='ediel_messages'&&op==='update'&&selected==='id'&&rowId==='send-1'?{id:rowId}:null,error:null,
   }).then(resolve)})
  return q}}}))
 vi.mock('@/lib/inbound-mail/inboundTaskFactory',()=>({createInboundMailTask:async(task:Record<string,unknown>)=>{io.tasks.push(task);return 'task'}}))
