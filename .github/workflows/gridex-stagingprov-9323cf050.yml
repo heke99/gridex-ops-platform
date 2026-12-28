@@ -1,0 +1,271 @@
+name: Gridex 9323cf050 staging browser and performance only
+on:
+  push:
+    branches: [codex/gridex-stagingprov-9323cf050]
+    paths: [.github/workflows/gridex-stagingprov-9323cf050.yml]
+permissions:
+  contents: read
+concurrency:
+  group: gridex-stagingprov-9323cf050
+  cancel-in-progress: false
+env:
+  NODE_OPTIONS: --max-old-space-size=4096
+jobs:
+  browser-staging:
+    if: github.repository == 'heke99/gridex-ops-platform' && github.event.created && github.actor == 'heke99' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.62.1-noble-amd64@sha256:c091b21d9fae78c76e85cd4356431e9b018402f172a214fc7d7a5e9a7e29d8ac
+      options: --user 1001
+    timeout-minutes: 30
+    # Staging browser certification signs in with a per-run ephemeral account
+    # (see the provisioning and cleanup steps); no long-lived login is stored.
+    environment: staging-e2e
+    env:
+      GRIDEX_E2E_BROWSER_BASE_URL: ${{ vars.GRIDEX_E2E_STAGING_BASE_URL || 'https://gridex-ops-platform-env-staging-div3rsa.vercel.app' }}
+    outputs:
+      preview_binding: ${{ steps.staging-preview.outputs.preview_binding }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 9323cf050cc17b9ca8c1f56dbcf6d863f83d3c14
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Require staging browser target
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ -n "${GRIDEX_E2E_BROWSER_BASE_URL:-}" ]] || { echo 'Missing staging browser target GRIDEX_E2E_BROWSER_BASE_URL.' >&2; exit 1; }
+      - name: Verify the immutable staging preview serves this revision
+        id: staging-preview
+        env:
+          GRIDEX_E2E_EXPECTED_CHECKOUT_SHA: 9323cf050cc17b9ca8c1f56dbcf6d863f83d3c14
+          GRIDEX_E2E_BROWSER_BASE_URL: ${{ env.GRIDEX_E2E_BROWSER_BASE_URL }}
+          # The staging custom-environment alias is not an immutable preview URL:
+          # bind the deployment id it serves to the release manifest build commit.
+          GRIDEX_E2E_STAGING_IDENTITY_MODE: served-alias
+        run: node scripts/gridex-staging-preview-identity.cjs
+      - name: Confirm exact main and staging identity before
+        shell: bash
+        env:
+          OBSERVED: ${{ steps.staging-preview.outputs.preview_binding }}
+          STAGING_ORIGIN: ${{ env.GRIDEX_E2E_BROWSER_BASE_URL }}
+        run: |
+          set -euo pipefail
+          test "$STAGING_ORIGIN" = "https://gridex-ops-platform-env-staging-div3rsa.vercel.app"
+          test "$(git --no-replace-objects rev-parse HEAD)" = "9323cf050cc17b9ca8c1f56dbcf6d863f83d3c14"
+          test "$(git --no-replace-objects rev-parse HEAD^{tree})" = "5c426d29cc07dc98dae1c47e246003ebf1d2dbf6"
+          test "$(git ls-remote --exit-code origin refs/heads/main)" = "$(printf '%s\trefs/heads/main' 9323cf050cc17b9ca8c1f56dbcf6d863f83d3c14)"
+          test "$OBSERVED" = "9323cf050cc17b9ca8c1f56dbcf6d863f83d3c14:dpl_Gc6o8AQ7YUKtkK3HFCVEHWT2ukm9:$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT"
+      - name: Verify P0 executor contract
+        run: node scripts/gridex-p0-executor.cjs
+      - name: Verify open-source E2E wiring
+        run: node scripts/gridex-open-source-e2e-tooling-regression.cjs
+      - name: Verify pinned Playwright runtime
+        run: npx playwright --version
+      - name: Provision ephemeral staging browser account
+        env:
+          GRIDEX_E2E_SUPABASE_URL: ${{ secrets.GRIDEX_E2E_SUPABASE_URL }}
+          GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY }}
+          GRIDEX_E2E_STAGING_PROJECT_REF: ${{ vars.GRIDEX_E2E_STAGING_PROJECT_REF || secrets.GRIDEX_E2E_STAGING_PROJECT_REF }}
+          GRIDEX_E2E_REAL_COMPANY_ID: ${{ secrets.GRIDEX_E2E_REAL_COMPANY_ID }}
+          GRIDEX_E2E_ACTOR_USER_ID: ${{ secrets.GRIDEX_E2E_ACTOR_USER_ID }}
+          GRIDEX_E2E_EPHEMERAL_KINDS: user
+          GRIDEX_E2E_EPHEMERAL_ALLOWED_ORIGIN: ${{ env.GRIDEX_E2E_BROWSER_BASE_URL }}
+        run: node scripts/gridex-staging-e2e-ephemeral-auth.cjs provision
+      - name: Run staging browser E2E
+        run: |
+          mkdir -p e2e-artifacts
+          npx playwright test --config=playwright.config.mjs
+      - name: Build sanitized AI verification handoff
+        if: always()
+        env:
+          GRIDEX_E2E_TARGET: staging
+        run: node scripts/gridex-ai-verification-handoff.cjs
+      - name: Revoke ephemeral staging browser account
+        if: always()
+        env:
+          GRIDEX_E2E_SUPABASE_URL: ${{ secrets.GRIDEX_E2E_SUPABASE_URL }}
+          GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY }}
+          GRIDEX_E2E_STAGING_PROJECT_REF: ${{ vars.GRIDEX_E2E_STAGING_PROJECT_REF || secrets.GRIDEX_E2E_STAGING_PROJECT_REF }}
+          GRIDEX_E2E_REAL_COMPANY_ID: ${{ secrets.GRIDEX_E2E_REAL_COMPANY_ID }}
+          GRIDEX_E2E_ACTOR_USER_ID: ${{ secrets.GRIDEX_E2E_ACTOR_USER_ID }}
+        run: node scripts/gridex-staging-e2e-ephemeral-auth.cjs cleanup
+      - name: Upload staging browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gridex-browser-staging-${{ github.run_id }}
+          path: e2e-artifacts/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Recheck the immutable staging preview serves this revision
+        id: after-preview
+        env:
+          GRIDEX_E2E_EXPECTED_CHECKOUT_SHA: 9323cf050cc17b9ca8c1f56dbcf6d863f83d3c14
+          GRIDEX_E2E_BROWSER_BASE_URL: ${{ env.GRIDEX_E2E_BROWSER_BASE_URL }}
+          # The staging custom-environment alias is not an immutable preview URL:
+          # bind the deployment id it serves to the release manifest build commit.
+          GRIDEX_E2E_STAGING_IDENTITY_MODE: served-alias
+        run: node scripts/gridex-staging-preview-identity.cjs
+      - name: Confirm exact main and staging identity after
+        shell: bash
+        env:
+          OBSERVED: ${{ steps.after-preview.outputs.preview_binding }}
+          STAGING_ORIGIN: ${{ env.GRIDEX_E2E_BROWSER_BASE_URL }}
+        run: |
+          set -euo pipefail
+          test "$STAGING_ORIGIN" = "https://gridex-ops-platform-env-staging-div3rsa.vercel.app"
+          test "$(git --no-replace-objects rev-parse HEAD)" = "9323cf050cc17b9ca8c1f56dbcf6d863f83d3c14"
+          test "$(git --no-replace-objects rev-parse HEAD^{tree})" = "5c426d29cc07dc98dae1c47e246003ebf1d2dbf6"
+          test "$(git ls-remote --exit-code origin refs/heads/main)" = "$(printf '%s\trefs/heads/main' 9323cf050cc17b9ca8c1f56dbcf6d863f83d3c14)"
+          test "$OBSERVED" = "9323cf050cc17b9ca8c1f56dbcf6d863f83d3c14:dpl_Gc6o8AQ7YUKtkK3HFCVEHWT2ukm9:$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT"
+
+  k6-staging-load:
+    if: github.repository == 'heke99/gridex-ops-platform' && github.event.created && github.actor == 'heke99' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Authenticated load uses a per-run ephemeral website API key.
+    environment: staging-e2e
+    env:
+      GRIDEX_E2E_BASE_URL: ${{ vars.GRIDEX_E2E_STAGING_BASE_URL || 'https://gridex-ops-platform-env-staging-div3rsa.vercel.app' }}
+      GRIDEX_E2E_K6_READ_ROUTES: ${{ vars.GRIDEX_E2E_K6_READ_ROUTES }}
+      GRIDEX_E2E_K6_PUBLIC_CONTRACT_ROUTE: ${{ vars.GRIDEX_E2E_K6_PUBLIC_CONTRACT_ROUTE }}
+    outputs:
+      preview_binding: ${{ steps.staging-preview.outputs.preview_binding }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 9323cf050cc17b9ca8c1f56dbcf6d863f83d3c14
+      - name: Require k6 staging target
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ -n "$GRIDEX_E2E_BASE_URL" ]] || { echo 'GRIDEX_E2E_BROWSER_BASE_URL is required for staging performance certification.' >&2; exit 1; }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify the immutable staging preview serves this revision
+        id: staging-preview
+        env:
+          GRIDEX_E2E_EXPECTED_CHECKOUT_SHA: 9323cf050cc17b9ca8c1f56dbcf6d863f83d3c14
+          GRIDEX_E2E_BROWSER_BASE_URL: ${{ env.GRIDEX_E2E_BASE_URL }}
+          # The staging custom-environment alias is not an immutable preview URL:
+          # bind the deployment id it serves to the release manifest build commit.
+          GRIDEX_E2E_STAGING_IDENTITY_MODE: served-alias
+        run: node scripts/gridex-staging-preview-identity.cjs
+      - name: Confirm exact main and staging identity before
+        shell: bash
+        env:
+          OBSERVED: ${{ steps.staging-preview.outputs.preview_binding }}
+          STAGING_ORIGIN: ${{ env.GRIDEX_E2E_BASE_URL }}
+        run: |
+          set -euo pipefail
+          test "$STAGING_ORIGIN" = "https://gridex-ops-platform-env-staging-div3rsa.vercel.app"
+          test "$(git --no-replace-objects rev-parse HEAD)" = "9323cf050cc17b9ca8c1f56dbcf6d863f83d3c14"
+          test "$(git --no-replace-objects rev-parse HEAD^{tree})" = "5c426d29cc07dc98dae1c47e246003ebf1d2dbf6"
+          test "$(git ls-remote --exit-code origin refs/heads/main)" = "$(printf '%s\trefs/heads/main' 9323cf050cc17b9ca8c1f56dbcf6d863f83d3c14)"
+          test "$OBSERVED" = "9323cf050cc17b9ca8c1f56dbcf6d863f83d3c14:dpl_Gc6o8AQ7YUKtkK3HFCVEHWT2ukm9:$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT"
+      - name: Provision ephemeral staging API key
+        env:
+          GRIDEX_E2E_SUPABASE_URL: ${{ secrets.GRIDEX_E2E_SUPABASE_URL }}
+          GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY }}
+          GRIDEX_E2E_STAGING_PROJECT_REF: ${{ vars.GRIDEX_E2E_STAGING_PROJECT_REF || secrets.GRIDEX_E2E_STAGING_PROJECT_REF }}
+          GRIDEX_E2E_REAL_COMPANY_ID: ${{ secrets.GRIDEX_E2E_REAL_COMPANY_ID }}
+          GRIDEX_E2E_ACTOR_USER_ID: ${{ secrets.GRIDEX_E2E_ACTOR_USER_ID }}
+          # Non-secret TEST company id for the k6 API key; defaults to the browser company.
+          GRIDEX_E2E_K6_COMPANY_ID: ${{ vars.GRIDEX_E2E_K6_COMPANY_ID || '896941b8-4495-45d2-a743-b50e79490ee5' }}
+          GRIDEX_E2E_EPHEMERAL_KINDS: api_key
+          GRIDEX_E2E_EPHEMERAL_ALLOWED_ORIGIN: ${{ env.GRIDEX_E2E_BASE_URL }}
+        run: node scripts/gridex-staging-e2e-ephemeral-auth.cjs provision
+      - name: Run pinned k6 smoke load and spike thresholds
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ -n "${GRIDEX_E2E_K6_BEARER_TOKEN:-}" ]] || { echo 'GRIDEX_E2E_K6_BEARER_TOKEN is required for authenticated staging performance certification.' >&2; exit 1; }
+          mkdir -p e2e-artifacts
+          for profile in platform-smoke platform-load platform-spike; do
+            docker run --rm \
+              -e GRIDEX_E2E_BASE_URL="$GRIDEX_E2E_BASE_URL" \
+              -e GRIDEX_E2E_K6_READ_ROUTES="$GRIDEX_E2E_K6_READ_ROUTES" \
+              -e GRIDEX_E2E_K6_BEARER_TOKEN="$GRIDEX_E2E_K6_BEARER_TOKEN" \
+              -v "$PWD:/work" -w /work grafana/k6:2.1.0 \
+              run "e2e/k6/${profile}.js" | tee "e2e-artifacts/${profile}.log"
+          done
+          docker run --rm \
+            -e GRIDEX_E2E_BASE_URL="$GRIDEX_E2E_BASE_URL" \
+            -e GRIDEX_E2E_K6_BEARER_TOKEN="$GRIDEX_E2E_K6_BEARER_TOKEN" \
+            -e GRIDEX_E2E_K6_PUBLIC_CONTRACT_ROUTE="$GRIDEX_E2E_K6_PUBLIC_CONTRACT_ROUTE" \
+            -v "$PWD:/work" -w /work grafana/k6:2.1.0 \
+            run e2e/k6/public-contract-cache.js | tee e2e-artifacts/public-contract-cache.log
+      - name: Revoke ephemeral staging API key
+        if: always()
+        env:
+          GRIDEX_E2E_SUPABASE_URL: ${{ secrets.GRIDEX_E2E_SUPABASE_URL }}
+          GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY }}
+          GRIDEX_E2E_STAGING_PROJECT_REF: ${{ vars.GRIDEX_E2E_STAGING_PROJECT_REF || secrets.GRIDEX_E2E_STAGING_PROJECT_REF }}
+          GRIDEX_E2E_REAL_COMPANY_ID: ${{ secrets.GRIDEX_E2E_REAL_COMPANY_ID }}
+          GRIDEX_E2E_ACTOR_USER_ID: ${{ secrets.GRIDEX_E2E_ACTOR_USER_ID }}
+          # Non-secret TEST company id for the k6 API key; defaults to the browser company.
+          GRIDEX_E2E_K6_COMPANY_ID: ${{ vars.GRIDEX_E2E_K6_COMPANY_ID || '896941b8-4495-45d2-a743-b50e79490ee5' }}
+        run: node scripts/gridex-staging-e2e-ephemeral-auth.cjs cleanup
+      - name: Upload k6 evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gridex-k6-staging-${{ github.run_id }}
+          path: e2e-artifacts/*.log
+          if-no-files-found: error
+          retention-days: 30
+      - name: Recheck the immutable staging preview serves this revision
+        id: after-preview
+        env:
+          GRIDEX_E2E_EXPECTED_CHECKOUT_SHA: 9323cf050cc17b9ca8c1f56dbcf6d863f83d3c14
+          GRIDEX_E2E_BROWSER_BASE_URL: ${{ env.GRIDEX_E2E_BASE_URL }}
+          # The staging custom-environment alias is not an immutable preview URL:
+          # bind the deployment id it serves to the release manifest build commit.
+          GRIDEX_E2E_STAGING_IDENTITY_MODE: served-alias
+        run: node scripts/gridex-staging-preview-identity.cjs
+      - name: Confirm exact main and staging identity after
+        shell: bash
+        env:
+          OBSERVED: ${{ steps.after-preview.outputs.preview_binding }}
+          STAGING_ORIGIN: ${{ env.GRIDEX_E2E_BASE_URL }}
+        run: |
+          set -euo pipefail
+          test "$STAGING_ORIGIN" = "https://gridex-ops-platform-env-staging-div3rsa.vercel.app"
+          test "$(git --no-replace-objects rev-parse HEAD)" = "9323cf050cc17b9ca8c1f56dbcf6d863f83d3c14"
+          test "$(git --no-replace-objects rev-parse HEAD^{tree})" = "5c426d29cc07dc98dae1c47e246003ebf1d2dbf6"
+          test "$(git ls-remote --exit-code origin refs/heads/main)" = "$(printf '%s\trefs/heads/main' 9323cf050cc17b9ca8c1f56dbcf6d863f83d3c14)"
+          test "$OBSERVED" = "9323cf050cc17b9ca8c1f56dbcf6d863f83d3c14:dpl_Gc6o8AQ7YUKtkK3HFCVEHWT2ukm9:$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT"
+
+  staging-results-with-exclusion:
+    if: always() && github.event.created && github.actor == 'heke99' && github.run_attempt == 1
+    needs: [browser-staging, k6-staging-load]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Record browser and performance results with explicit owner exclusion
+        env:
+          BROWSER_RESULT: ${{ needs.browser-staging.result }}
+          K6_RESULT: ${{ needs.k6-staging-load.result }}
+          BROWSER_PREVIEW: ${{ needs.browser-staging.outputs.preview_binding }}
+          K6_PREVIEW: ${{ needs.k6-staging-load.outputs.preview_binding }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'Owner decision 2026-12-28: security scan excluded for this release only. This is not a full staging quality certificate.' >> "$GITHUB_STEP_SUMMARY"
+          test "$BROWSER_RESULT" = success
+          test "$K6_RESULT" = success
+          test "$BROWSER_PREVIEW" = "$K6_PREVIEW"
+          test "$BROWSER_PREVIEW" = "9323cf050cc17b9ca8c1f56dbcf6d863f83d3c14:dpl_Gc6o8AQ7YUKtkK3HFCVEHWT2ukm9:$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT"
+          jq -n --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" --arg workflow_commit "$GITHUB_SHA" --arg binding "$BROWSER_PREVIEW" \
+            '{scope:"browser_and_performance_only",security_scan:"skipped_by_owner_2026-12-28",full_certificate:false,browser:"success",performance:"success",binding:$binding,source_tree:"5c426d29cc07dc98dae1c47e246003ebf1d2dbf6",workflow_commit:$workflow_commit,run:$run,attempt:$attempt}' > staging-results-with-exclusion.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gridex-staging-results-with-exclusion-${{ github.run_id }}
+          path: staging-results-with-exclusion.json
+          if-no-files-found: error
+          retention-days: 30
