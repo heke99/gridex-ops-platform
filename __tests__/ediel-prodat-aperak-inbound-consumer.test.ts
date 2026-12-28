@@ -6,7 +6,8 @@ const state=vi.hoisted(()=>({writes:[] as {table:string;kind:string;payload:Reco
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:(table:string)=>({
  select(){return {eq(){return this},limit(){return this},maybeSingle:async()=>({data:null,error:null})}},
  insert(payload:Record<string,unknown>){state.writes.push({table,kind:'insert',payload});return {select(){return {maybeSingle:async()=>({data:{id:'inbound-ack'},error:null})}}}},
- update(payload:Record<string,unknown>){const write={table,kind:'update',payload,filters:{} as Record<string,unknown>};state.writes.push(write);return {eq(key:string,value:unknown){write.filters[key]=value;return this}}},
+ update(payload:Record<string,unknown>){const write={table,kind:'update',payload,filters:{} as Record<string,unknown>};state.writes.push(write);return {eq(key:string,value:unknown){write.filters[key]=value;return this},
+  select(){return this},maybeSingle:async()=>({data:write.filters.id==='outbound-source'?{id:write.filters.id}:null,error:null})}},
 })}}))
 vi.mock('@/lib/inbound-mail/inboundTaskFactory',()=>({createInboundMailTask:async(task:Record<string,unknown>)=>{state.tasks.push(task)}}))
 

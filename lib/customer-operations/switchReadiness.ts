@@ -6,16 +6,17 @@ import {
   listPowersOfAttorneyByCustomerId,
   findOpenSupplierSwitchRequestForSite,
 } from '@/lib/operations/db'
-import { evaluateSwitchRequestReadiness, isNormalSwitchRequest } from '@/lib/operations/switchRequestReadiness'
+import { evaluateSwitchRequestReadiness, isNormalSwitchRequest, type ReadinessSwitchRequest } from '@/lib/operations/switchRequestReadiness'
 import { switchAgreementColumns, type SwitchAgreement } from '@/lib/operations/switchStartIntent'
 import { evaluateSiteSwitchReadiness } from '@/lib/operations/readiness'
 import { evaluateSupplierSwitchSchedule } from '@/lib/operations/supplierSwitchScheduler'
 import { findActiveSwitchLifecycleBlock } from '@/lib/operations/switchLifecycleBlocks'
 import { evaluateCustomerProcessRouteReadiness } from '@/lib/customer-operations/customerProcessRouteReadiness'
+import { normalSupplierSwitch } from '@/lib/grid-owners/verifiedSupplierSwitch'
 import { getGridOwnerVerification } from '@/lib/grid-owners/verification'
 import { verifyAuthorizationScopeCoverage } from '@/lib/legal/authorizationChain'
 import { evaluateManualSupplierReadiness } from '@/lib/customer-operations/manualSupplierReadiness'
-import type { SupplierSwitchRequestRow, SwitchReadinessResult } from '@/lib/operations/types'
+import type { SwitchReadinessResult } from '@/lib/operations/types'
 import type { EdielEnvironment } from '@/lib/ediel/types'
 import type { CustomerSiteRow, MeteringPointRow } from '@/lib/masterdata/types'
 import { isUuid } from '@/lib/validation/uuid'
@@ -166,11 +167,11 @@ export async function checkSupplierSwitchReadiness(
 
   // A latest-open duplicate probe is not the selected request's authority.
   // Qualify this exact durable scope before any authorization healing.
-  let selectedSwitch: SupplierSwitchRequestRow | null = null
+  let selectedSwitch: (ReadinessSwitchRequest & { process_type: string | null }) | null = null
   if (input.switchRequestId) {
     const selected = await supabaseService
       .from('supplier_switch_requests')
-      .select('id,company_id,customer_id,site_id,customer_site_id,metering_point_id,power_of_attorney_id,requested_start_date,status,request_type,prodat_variant,z03_variant,prodat_reason,contract_id,customer_contract_id,outbound_z03_message_id,submitted_at,completed_at,confirmed_start_date')
+      .select('id,company_id,customer_id,site_id,customer_site_id,metering_point_id,power_of_attorney_id,requested_start_date,status,request_type,process_type,metadata,prodat_variant,z03_variant,prodat_reason,contract_id,customer_contract_id,outbound_z03_message_id,submitted_at,completed_at,confirmed_start_date')
       .eq('id', input.switchRequestId)
       .eq('company_id', input.companyId)
       .eq('customer_id', input.customerId)
@@ -194,7 +195,7 @@ export async function checkSupplierSwitchReadiness(
         siteReadiness: null, site, candidateMeteringPoint: null, openSwitchRequestId: null,
       }
     }
-    selectedSwitch = selected.data as SupplierSwitchRequestRow
+    selectedSwitch = selected.data
   }
 
   const queued = input.dispatchQueuedSwitch && selectedSwitch?.status === 'queued' && isNormalSwitchRequest(selectedSwitch)
@@ -250,7 +251,7 @@ export async function checkSupplierSwitchReadiness(
   if (effectiveContractId) {
     const contractPoint = await tenantSelect(input.companyId, 'customer_contracts', queued
       ? switchAgreementColumns
-      : 'id,metering_point_id,is_distance_agreement,signed_at,signature_snapshot_sha256,withdrawal_information_sent_at,withdrawal_deadline_at')
+      : 'id,metering_point_id,is_distance_agreement,signed_at,signature_snapshot_sha256,withdrawal_information_sent_at,withdrawal_deadline_at,metadata')
       .eq('customer_id', input.customerId)
       .eq('id', effectiveContractId)
       .maybeSingle()
@@ -472,10 +473,12 @@ export async function checkSupplierSwitchReadiness(
 
   // 5. Grid owner verification ---------------------------------------------------
   const gridOwnerId = candidateMeteringPoint?.grid_owner_id ?? site.grid_owner_id ?? null
+  const normalSwitch = withdrawalContract !== null && normalSupplierSwitch(selectedSwitch, site, withdrawalContract)
+  const environment = input.environment ?? 'production'
   let gridOwnerVerification: Record<string, unknown> | null = null
   if (gridOwnerId) {
     try {
-      const verification = await getGridOwnerVerification(gridOwnerId, input.companyId)
+      const verification = await getGridOwnerVerification(gridOwnerId, input.companyId, { normalSwitch, environment })
       if (verification) {
         gridOwnerVerification = {
           grid_owner_id: verification.gridOwnerId,
@@ -512,7 +515,8 @@ export async function checkSupplierSwitchReadiness(
       siteId: input.siteId,
       gridOwnerId,
       process: 'supplier_switch',
-      environment: input.environment,
+      environment,
+      normalSwitch,
       emitEvents: false,
     })
     routeReadinessSnapshot = {

@@ -3,10 +3,11 @@
 import { isQueuedNormalSwitch, prepareQueuedSwitch } from '@/lib/operations/prepareQueuedSwitch'
 import { evaluateSwitchRequestReadiness } from '@/lib/operations/switchRequestReadiness'
 import { expiredNormalStart } from '@/lib/operations/retrySwitchStart'
-import { resolveSwitchReadinessDate } from '@/lib/operations/switchStartIntent'
+import { InvalidSwitchStart, resolveSwitchReadinessDate, signedSwitchStart } from '@/lib/operations/switchStartIntent'
 import { supabaseService } from '@/lib/supabase/service'
 
 
+import { normalSupplierSwitch } from '@/lib/grid-owners/verifiedSupplierSwitch'
 import { getGridOwnerVerification } from '@/lib/grid-owners/verification'
 
 
@@ -143,7 +144,21 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
     } }
   }
   const gridOwnerId = clean(candidate?.grid_owner_id) ?? clean(site.grid_owner_id)
-  const verification = await getGridOwnerVerification(gridOwnerId, job.company_id).catch(() => null)
+  // Beviset för vanligt byte måste gälla den anläggning och det
+  // signerade avtal som jobbet faktiskt avser, även efter väntan i kön.
+  const boundContractId = existing ? existing.contract_id ?? existing.customer_contract_id : contractId
+  const exact = !existing || (boundContractId && (!existing.customer_contract_id || existing.customer_contract_id === boundContractId))
+  const intent = candidate && exact && normalSupplierSwitch(existing, site)
+    ? await signedSwitchStart(supabaseService, {
+      companyId: job.company_id, customerId: job.customer_id, siteId, pointId: candidate.id, contractId: boundContractId,
+    }).catch(error => {
+      if (error instanceof InvalidSwitchStart) return null
+      throw error
+    })
+    : null
+  const verification = await getGridOwnerVerification(gridOwnerId, job.company_id, {
+    normalSwitch: intent !== null && normalSupplierSwitch(existing, site, intent.contract), environment: 'company',
+  }).catch(() => null)
   const isGridOwnerReady = Boolean(verification?.canStartSupplierSwitch || (verification?.verificationStatus === 'verified' && verification?.verifiedForCustomerFlow))
 
   if (!site.facility_id || !meteringIdentity || !readiness.isReady || !candidate || !isGridOwnerReady) {

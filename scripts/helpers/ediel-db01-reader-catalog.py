@@ -299,6 +299,9 @@ READER_SCOPE_BY_SCHEMA = {
     # Capture 52077850103: Enforce the existing address version on facility replies. Same reader scope.
     '183b555c69483d8da747449655af5e23978edb0baddef8f265345eed44f157f6':
         'bd8386d9365111612e1fa233c4f9fb368690971ee546de273fcb99276fa8326b',
+    # Captures 52190356851 and 52193116194 through 20270120679098. Identical bounded reader scope.
+    '4582242cb72fd0f1edb7c71fc236ba315b2a5c62b840f57a31f46348bdfdba22':
+        'bd8386d9365111612e1fa233c4f9fb368690971ee546de273fcb99276fa8326b',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'

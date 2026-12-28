@@ -1,4 +1,5 @@
 import { X509Certificate } from 'node:crypto'
+import { platformRecipientMapping } from './platformRecipientMapping'
 import { EdielExecutionFailure } from '@/lib/ediel/core/failureDisposition'
 import { certificateMessageScopeBlocker, certificateSubaddressScopeBlocker } from '@/lib/ediel/certificateScope'
 import { rememberRecipientRevocations } from '@/lib/ediel/security/recipientRevocations'
@@ -206,7 +207,27 @@ function recipientCertificateTenantScopeBlocker(row: CertificateRow, companyId: 
   return 'receiver_certificate_tenant_scope_mismatch'
 }
 
-const certificateMessage = (row: CertificateRow) => ({ message_family: textFrom(row, 'message_family', 'messageFamily'), message_type: textFrom(row, 'message_type', 'messageType') })
+const certificateMessage = (row: CertificateRow) => ({
+  message_family: textFrom(row, 'message_family', 'messageFamily'),
+  message_type: textFrom(row, 'message_type', 'messageType') ?? (row.company_id === null ? text(metadata(row).message_type) : null),
+})
+
+// A shared row is checked independently of the approved register. No alias
+// may hide a narrower restriction or override a conflicting message type.
+function matchesSharedMessageCode(row: CertificateRow, requested?: string | null): boolean {
+  const meta = metadata(row)
+  const types = [row.message_type, meta.messageType, meta.message_type]
+  const codes = [row.business_code, meta.businessCode, meta.business_code]
+  if ([...types, ...codes].some(value => value != null && typeof value !== 'string')) return false
+  const normalized = (value: unknown) => normalize(text(value))
+  const kinds = new Set(types.map(normalized).filter(Boolean))
+  if (kinds.size > 1) return false
+  const code = normalize(requested)
+  return codes.every(value => {
+    const registered = normalized(value)
+    return !registered || registered === '*' || registered === code
+  })
+}
 
 export function outboundRecipientCertificateScopeBlocker(row: CertificateRow, input: {
   companyId: string
@@ -223,8 +244,12 @@ export function outboundRecipientCertificateScopeBlocker(row: CertificateRow, in
   if (subaddress) return subaddress
   const family = certificateMessageScopeBlocker(registered, message)
   if (family) return family
-  const businessCode = normalize(textFrom(row, 'business_code', 'businessCode'))
-  if (businessCode && businessCode !== '*' && businessCode !== normalize(input.businessCode)) return 'receiver_certificate_message_code_mismatch'
+  if (row.company_id === null) {
+    if (!matchesSharedMessageCode(row, input.businessCode)) return 'receiver_certificate_message_code_mismatch'
+  } else {
+    const businessCode = normalize(textFrom(row, 'business_code', 'businessCode'))
+    if (businessCode && businessCode !== '*' && businessCode !== normalize(input.businessCode)) return 'receiver_certificate_message_code_mismatch'
+  }
   const environment = inferEnvironment(row)
   if (input.certificateEnvironment && environment !== input.certificateEnvironment) return 'receiver_certificate_environment_mismatch'
   return null
@@ -267,8 +292,11 @@ export async function selectRecipientCertificateSet(input: {
     receiverSubaddress?: string | null; messageFamily?: string | null; businessCode?: string | null; certificateEnvironment?: string | null; smtpTo?: string | null
   }; authority: EdielCertificateTrustAuthority; now?: Date
 }): Promise<{ recipients: readonly OutboundRecipientCertificateLeaf[]; skipped: readonly SkippedRecipientCertificate[] }> {
-  const now = input.now ?? new Date(), required = input.authority.recipientFingerprints
+  const now = input.now ?? new Date()
   const held = (reason: string): never => { throw new EdielExecutionFailure({kind:'security_quarantine',code:'EDIEL_RECIPIENT_CERTIFICATE_SET_HELD'},reason) }
+  const shared = platformRecipientMapping(input.authority, input.scope)
+  if (shared === false) return held('Mottagarens gemensamma godkännande gäller inte för den valda vägen.')
+  const required = shared ? [...shared.ids.keys()] : input.authority.recipientFingerprints
   if (!Array.isArray(required) || required.length < 1 || required.length > 16 || new Set(required).size !== required.length) return held('Certifikatauktoriteten saknar ett entydigt obligatoriskt mottagarset.')
   const leaves: OutboundRecipientCertificateLeaf[] = [], skipped: SkippedRecipientCertificate[] = []
   let lastSkip = ''
@@ -277,6 +305,8 @@ export async function selectRecipientCertificateSet(input: {
       // A foreign tenant's copy of the same public leaf is neither a usable
       // recipient nor a competing record in this tenant's required set.
       if (recipientCertificateTenantScopeBlocker(row, input.scope.companyId)) return false
+      if (shared && (row.company_id !== null || row.scope !== 'platform_shared' || row.id !== shared.ids.get(fingerprint) ||
+          row.environment !== 'production' || row.has_private_material === true || hasPrivateMaterial(row))) return false
       const pem = textFrom(row, 'public_certificate_pem', 'publicCertificatePem')
       if (!pem || pem.length > 1_048_576) return false
       try { return new X509Certificate(pem).fingerprint256.replaceAll(':','').toLowerCase() === fingerprint } catch { return false }
@@ -296,6 +326,7 @@ export async function selectRecipientCertificateSet(input: {
       else return held(timeBlocker)
       continue
     }
+    if (shared?.revoked.has(fingerprint)) { skip('revoked', 'recipient_certificate_revoked'); continue }
     const trustEvidence = await verifyEdielCertificateTrust({scope:input.scope,leafPem:pem,authority:input.authority,now})
     if (!trustEvidence.verified && trustEvidence.revoked) { await rememberRecipientRevocations(input.scope.companyId, [fingerprint]); skip('revoked', trustEvidence.code); continue }
     if (!recipientCertificateRowStatus(row,now).isUsableForSmime) return held('Obligatoriskt mottagarcertifikat är inte giltigt i aktuell scope.')
@@ -308,7 +339,8 @@ export async function selectRecipientCertificateSet(input: {
     try { boundEmail = certificate.checkEmail(smtpTo, { subject: 'always' }) } catch { /* Unusable target stays held. */ }
     if (!boundEmail) return held('receiver_certificate_smtp_identity_unqualified')
     leaves.push({id,publicCertificatePem:pem,subject:textFrom(row,'subject','subject'),issuer:textFrom(row,'issuer','issuer'),
-      serialNumber:certificate.serialNumber,fingerprintSha256:fingerprint,ownerEdielId:inferOwnerEdielId(row),ownerSubaddress:inferOwnerSubaddress(row),usage:inferUsage(row),purpose:inferPurpose(row),environment:inferEnvironment(row),raw:row,trustEvidence})
+      serialNumber:certificate.serialNumber,fingerprintSha256:fingerprint,ownerEdielId:inferOwnerEdielId(row),ownerSubaddress:inferOwnerSubaddress(row),usage:inferUsage(row),purpose:inferPurpose(row),environment:inferEnvironment(row),raw:row,
+      trustEvidence: shared ? { ...trustEvidence, platformCertificateId: id } : trustEvidence })
   }
   if (!leaves.length) return held(lastSkip)
   return { recipients: Object.freeze(leaves), skipped: Object.freeze(skipped) }

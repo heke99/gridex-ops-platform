@@ -67,6 +67,8 @@ beforeAll(async () => {
   await registerSource(db)
   await applyForwardMigration(db, '20270120655001_production_attestation')
   await applyForwardMigration(db, '20270120655701_attestation_lock_order')
+  await applyForwardMigration(db, '20270120679084_verified_grid_owner_routes')
+  await applyForwardMigration(db, '20270120679085_optional_attested_system')
   // Sessionsbryggan ska använda den befintliga databasen med spärrat bolag.
   vi.spyOn(schema, 'createFullCanonicalDatabase').mockResolvedValueOnce(db)
   await stack.start()
@@ -160,12 +162,18 @@ it('superadmins intyg via sidans formulär sparas, visar vad som saknas och kan 
   stack.signIn(PLATFORM_ADMIN)
   expect(await submit(attest,fields)).toMatchObject({status:'blocked',message:expect.stringContaining('superadmin')})
   stack.signIn(APPROVER)
-  // Systemet saknas, det gemensamma provet är inte intygat och certifikatet går inte att använda än.
+  // Tomma systemuppgifter är tillåtna. Gemensamma prov och giltigt certifikat krävs ändå.
   expect(await submit(attest,fields)).toMatchObject({status:'prepared',message:expect.stringContaining('återstår')})
   const waiting = (await go()).replaceAll('<!-- -->','')
   expect(waiting).toContain('intygat av superadmin utan bilaga')
   expect(waiting).toContain('Det här återstår innan bolaget blir aktivt')
   expect(waiting).toContain('href="/admin/ediel/readiness#nya-affarer"')
+  expect(waiting).toContain('System och version är frivilliga här')
+  expect(waiting).not.toContain('Saknas: system och version')
+  expect(waiting).toContain('Mottagarens certifikat saknas eller gäller inte.')
+  expect(waiting).toContain('href="/admin/ediel/certificates"')
+  expect(waiting).toContain('Bevis som saknas, har gått ut eller är underkända: TGT')
+  expect(await opened()).toEqual([])
   await blocked()
   expect(await submit(withdraw,inputs(waiting,'Ta tillbaka godkännandet',{reason:'Fortsätter med bevis'}))).toMatchObject({status:'prepared'})
   expect(await sql('select 1 from gridex_ediel_readiness.production_attestations where ended_at is null')).toEqual([])

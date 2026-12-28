@@ -95,7 +95,7 @@ vi.mock('@/lib/supabase/service', () => ({
               hits.sort((a, b) => (String(a[key] ?? '') < String(b[key] ?? '') ? -1 : String(a[key] ?? '') > String(b[key] ?? '') ? 1 : 0) * (ascending ? 1 : -1))
             }
             const limited = hits.slice(0, lim)
-            return { data: op === 'update' && !single ? limited : limited[0] ?? null, error: null }
+            return { data: single ? limited[0] ?? null : limited, count: hits.length, error: null }
           }
           return Promise.resolve().then(run).then(resolve, reject)
         },
@@ -473,12 +473,14 @@ describe('canonical inbound ACK replay idempotency', () => {
         status: 'matched', entityType: 'outbound_request', entityId: 'outbound-1',
         candidates: [{ source_type: sourceType, source_id: 'source' }],
       } as never
+      db.tables.ediel_messages = [sendRow('send-1', '2026-11-01T10:00:00.000Z')]
       db.tables[table] = [{ id: 'source', company_id: 'company', status: initial }, { id: 'source', company_id: 'other', status: initial }]
       await runAck(negativeAperak, 'mail-A', match)
       await applyCanonicalInboundAckStatusUpdate({
         companyId: 'company', environment: 'test', parsed: negativeAperak, outboundMatch: match,
         meteringPointMatch: noPoint, inboundEmailMessageId: 'mail-A', receivedAt: '2026-12-01T00:00:00.000Z',
       })
+      expect(db.tables.ediel_messages[0]).toMatchObject({ id: 'send-1', ack_outcome: 'negative', failed_at: '2026-11-30T10:00:00.000Z' })
       expect(db.tables[table]![0]).toMatchObject({ status: failed, failed_at: '2026-11-30T10:00:00.000Z' })
       expect(db.tables[table]![1]).toEqual({ id: 'source', company_id: 'other', status: initial })
     })
@@ -530,7 +532,12 @@ describe('canonical inbound ACK replay idempotency', () => {
       await expect(runAck(negativeAperak, 'mail-new', correlatedMatch('send-2'))).resolves.toMatchObject({ status: 'manual_review', matchStatus: 'negative_aperak' })
       expect(request().status).toBe('application_rejected')
       expect(db.tables.supplier_switch_requests[0]!.status).toBe('rejected')
-      expect(db.rpcCalls).toEqual([expect.objectContaining({ p_company_id: 'company', p_outbound_request_id: 'outbound-1', p_outbound_message_id: 'send-2', p_allowed_statuses: null })])
+      expect(db.rpcCalls).toEqual([expect.objectContaining({ p_company_id: 'company', p_outbound_request_id: 'outbound-1', p_outbound_message_id: 'send-2',
+        p_allowed_statuses: [
+          'queued', 'prepared', 'sent', 'acknowledged', 'failed', 'cancelled', 'waiting_attention',
+          'syntax_accepted', 'syntax_rejected', 'application_accepted', 'application_rejected', 'functional_rejected',
+        ],
+      })])
     })
 
     it('a positive ACK for an earlier send never moves a resent request; it is recorded once', async () => {

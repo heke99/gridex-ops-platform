@@ -97,15 +97,27 @@ const intakeGridOwner = actorResolvers.slice(
   actorResolvers.indexOf('export async function resolveOrCreateCurrentSupplierForIntake('),
 )
 const intakeOwners = read('lib/grid-owners/intakeGridOwners.ts')
+const ownerResolver = read('lib/grid-owners/platformGridOwnerResolver.ts')
+const ownerAccess = read('supabase/migrations/20270120679090_verified_intake_grid_owners.sql')
 assert(customerIntake.includes('listIntakeGridOwners(companyId, access.userId)') &&
-  intakeOwners.includes("from('gridex_verified_grid_owners_v')") && intakeOwners.includes('!isCustomerGridOwner(row)') &&
+  intakeOwners.includes('await intakeDb(companyId, userId)') && intakeOwners.includes('verifiedIntakeGridOwners(db.companyId, null)') &&
+  intakeOwners.includes('choices.map(({ id, name }) => ({ id, name }))') &&
+  ownerResolver.includes("rpc('ediel_verified_intake_grid_owners_v1'") &&
+  ownerResolver.includes('p_company_id: db.companyId, p_grid_owner_id: ownerId') &&
   customerIntake.includes('gridOwners={gridOwners.map(') &&
   /name=['"]gridOwnerId['"]/.test(intakeForm) && intakeForm.includes('Välj nätägare (eller lämna tomt om du inte vet)'),
   'Batch 3 customer intake must offer the verified list and a safe no-owner choice')
 assert(intakeAction.includes('await resolveOrCreateGridOwnerForIntake(') &&
-  intakeGridOwner.includes('row.is_active === true') && intakeGridOwner.includes("row.lifecycle_status !== 'blocked'") &&
-  intakeGridOwner.includes('row.verified_for_customer_flow === true') &&
-  intakeGridOwner.includes("row.actor_registry_status === 'verified'") && intakeGridOwner.includes('Boolean(row.ediel_id)') &&
+  intakeGridOwner.includes('await intakeGridOwnerEdielId(params.companyId, selectedGridOwnerId)') &&
+  ownerResolver.includes('await verifiedIntakeGridOwners(companyId, ownerId)') &&
+  ownerAccess.includes('g.company_id=p_company_id OR g.company_id IS NULL') &&
+  ownerAccess.includes('p_grid_owner_id IS NULL OR g.id=p_grid_owner_id') &&
+  ownerAccess.includes("g.is_active AND g.lifecycle_status='active' AND g.actor_registry_status='verified'") &&
+  ownerAccess.includes('NOT g.excluded_from_electricity_scope') && ownerAccess.includes('NOT g.manual_review_required') &&
+  ownerAccess.includes("g.ediel_id ~ '^[0-9]{5}$'") && ownerAccess.includes('g.verified_for_customer_flow AND g.prodat_ready_for_customer_flow') &&
+  ownerAccess.includes('verified_grid_owner_switch_targets_v1(p_company_id,p_grid_owner_id)') &&
+  ownerAccess.includes("verified_grid_owner_family_v1(v,p_company_id,'UTILTS')") &&
+  ownerAccess.includes('verified_grid_owner_binding_v1(p_company_id,r.id,q.id)') &&
   /if \(!verified\) \{\s*return \{\s*gridOwnerId: null/.test(intakeGridOwner),
   'Batch 3 intake must qualify the selected actor on the server before binding it')
 assert(migration.includes('verified_for_customer_flow'), 'Batch 3 actor registry verification fields missing')

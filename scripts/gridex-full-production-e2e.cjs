@@ -83,7 +83,18 @@ function runnerArtifactPaths(report) {
     if (!/^e2e-artifacts\/logs\/[^/]+\.log$/.test(row.log_file)) throw Error('runner_log_reference_invalid')
     return row.log_file.slice('e2e-artifacts/'.length)
   })
-  return ['gridex-e2e-report.json', 'gridex-e2e-junit.xml', ...logs]
+  const paths = ['gridex-e2e-report.json', 'gridex-e2e-junit.xml', ...logs]
+  // Bind the per-file proof as well as the summarized step in the JUnit report.
+  const split = report.results.filter(row => row.unit_parts !== undefined)
+  if (split.length) {
+    if (report.mode !== 'full' || split.length !== 1 || split[0].id !== 'unit-integration-tests'
+      || split[0].script !== 'test' || split[0].unit_parts !== 4) throw Error('runner_unit_plan_unqualified')
+    paths.push('ordinary-unit/execution.json')
+    for (let part = 1; part <= 4; part++) {
+      paths.push(`ordinary-unit/part-${part}-execution.json`, `ordinary-unit/part-${part}-vitest-file-receipt.json`)
+    }
+  }
+  return paths
 }
 
 // Reviewed individual assertions, not filenames or producer-supplied labels.
@@ -202,6 +213,7 @@ const coverageWorkflowDigests = [
   '1f1f09ad9aed1dcdbc75b2162fc5bd70a697a1a078d1ad28cee4f9c6ba2f3560',
   'b3bd73e2843db5d484d6b7993479474a4dcf6bb5c4081032187ba9cfa535825c',
   '1dcbc4b09820591cc50d27c57c21a6665ba12e2ef67e378aee9ba260cc0f5571',
+  'eae155a92d098c2d5b57dab7b9fb80e85c2ebda92b1fc471844c75bf04032ff9',
 ]
 const documentBinding = { id: 'coverage_document_integrity', sourceFile: 'scripts/check-ediel-masterplan-v2.cjs',
   sourceSha256: '4ed209736d9aa05ca07e56943bb043b62e36f26069a96771c34d03f90a96591c',
@@ -605,6 +617,11 @@ if (!validModes.has(requested)) {
   console.error(`Unknown E2E mode ${JSON.stringify(requested)}. Use smoke, full, runtime, real or all.`)
   process.exit(2)
 }
+const unitParts = process.argv.includes('--unit-parts')
+if (unitParts && (requested !== 'full' || process.env.GITHUB_ACTIONS !== 'true' || process.env.GITHUB_JOB !== 'full')) {
+  console.error('Only the full CI job can consume ordinary unit parts.')
+  process.exit(2)
+}
 
 // Full is the release/nightly certificate. It composes the authoritative
 // domain regressions already maintained in the repository instead of creating
@@ -776,8 +793,13 @@ function runStep(step) {
   }
 
   const started = Date.now()
-  const command = step.kind === 'npm' ? 'npm' : process.execPath
-  const args = step.kind === 'npm' ? ['run', step.script] : [step.file, ...(step.args || [])]
+  // The matrix already ran npm test. Rebuild the catalog here and verify every
+  // file against the original four receipts instead of running the suite twice.
+  const mergeUnits = unitParts && step.id === 'unit-integration-tests'
+  const command = !mergeUnits && step.kind === 'npm' ? 'npm' : process.execPath
+  const args = mergeUnits
+    ? ['scripts/gridex-ci-ordinary-unit-receipt.cjs', '--merge-full']
+    : step.kind === 'npm' ? ['run', step.script] : [step.file, ...(step.args || [])]
   console.log(`\n=== [${step.category}] ${step.id}: ${step.description} ===`)
   const result = spawnSync(command, args, {
     cwd: root,
@@ -802,6 +824,7 @@ function runStep(step) {
   }
   return {
     ...step,
+    ...(mergeUnits && status === 'passed' && { unit_parts: 4 }),
     status,
     exit_code: exitCode,
     signal: result.signal || null,
@@ -903,5 +926,5 @@ fs.writeFileSync(path.join(artifactDir, 'gridex-executed-evidence.json'), JSON.s
 
 console.log(`\nGridex E2E ${report.status}: ${passed}/${results.length} passed, ${failed} failed.`)
 console.log('Evidence: e2e-artifacts/gridex-e2e-report.md, .json, JUnit XML and per-step redacted logs.')
-if (failed > 0) process.exitCode = 1
+if (failed > 0 || (unitParts && !sourceUnchanged)) process.exitCode = 1
 }

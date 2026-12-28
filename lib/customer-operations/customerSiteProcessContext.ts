@@ -1,3 +1,4 @@
+import { normalizeProcessType, normalSupplierSwitch, requiresRegistrySwitchProof, verifiedSupplierSwitch } from '@/lib/grid-owners/verifiedSupplierSwitch'
 import { statedPointId } from '@/lib/ediel/prodat/productDirection'
 import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import { supabaseService } from '@/lib/supabase/service'
@@ -97,16 +98,6 @@ function missingSchema(error: unknown): boolean {
   const code = String((error as { code?: unknown } | null)?.code ?? '')
   const message = String((error as { message?: unknown } | null)?.message ?? '')
   return ['42P01', '42703', 'PGRST204', 'PGRST205'].includes(code) || /schema cache|does not exist|column .* does not exist/i.test(message)
-}
-
-function normalizeProcessType(value: unknown): CustomerProcessType | null {
-  const normalized = String(value ?? '').trim().toLowerCase()
-  if (['supplier_switch_existing_site', 'supplier_switch', 'switch', 'existing_site'].includes(normalized)) return 'supplier_switch_existing_site'
-  if (['move_in', 'move-in', 'inflytt'].includes(normalized)) return 'move_in'
-  if (['move_out', 'move-out', 'utflytt'].includes(normalized)) return 'move_out'
-  if (['takeover', 'overtagande', 'övertagande'].includes(normalized)) return 'takeover'
-  if (normalized === 'unknown') return 'unknown'
-  return null
 }
 
 function explicitProcessType(...sources: unknown[]): CustomerProcessType | null {
@@ -288,6 +279,7 @@ export async function resolveAuthorizationForOperation(input: {
   siteId: string
   contractId?: string | null
   requiredScope: RequiredAuthorizationOperation
+  technicalSwitch?: { pointId: string | null; contractPointId: string | null }
 }): Promise<AuthorizationResolution> {
   const companyId = requireUuid(input.companyId, 'company_id')
   const customerId = requireUuid(input.customerId, 'customer_id')
@@ -295,9 +287,22 @@ export async function resolveAuthorizationForOperation(input: {
   const blockers: ProcessBlocker[] = []
   const now = new Date()
 
-  const poaQuery = await supabaseService
+  const contractId = clean(input.contractId)
+  const exact = input.requiredScope === 'supplier_switch' && input.technicalSwitch
+  // Databasens sändkontroll väljer först den styrande fullmakten.
+  // En senare återkallelse får inte döljas av ett filter på signerad.
+  let governing: string | null = null
+  if (exact && contractId && (!exact.contractPointId || exact.contractPointId === exact.pointId)) {
+    try {
+      const current = await supabaseService.rpc('gridex_supplier_switch_power_of_attorney_v1', {
+        p_company_id: companyId, p_contract_id: contractId,
+      })
+      if (!current.error) governing = clean(current.data)
+    } catch { governing = null }
+  }
+  const query = supabaseService
     .from('powers_of_attorney')
-    .select('id,site_id,customer_site_id,contract_id,customer_contract_id,scope,status,signed_at,valid_from,valid_to,valid_until,expires_at,revoked_at,document_id,scope_summary,signed_scope_snapshot,fullmakt_snapshot,created_at')
+    .select('id,site_id,customer_site_id,contract_id,customer_contract_id,scope,status,signed_at,accepted_at,metering_point_id,valid_from,valid_to,valid_until,expires_at,revoked_at,document_id,scope_summary,signed_scope_snapshot,fullmakt_snapshot,created_at')
     .eq('company_id', companyId)
     .eq('customer_id', customerId)
     .eq('status', 'signed')
@@ -305,6 +310,7 @@ export async function resolveAuthorizationForOperation(input: {
     .or(`site_id.eq.${siteId},customer_site_id.eq.${siteId}`)
     .order('created_at', { ascending: false })
     .limit(20)
+  const poaQuery = exact && !governing ? { data: [], error: null } : await (governing ? query.eq('id', governing) : query)
   if (poaQuery.error) {
     if (missingSchema(poaQuery.error)) {
       return {
@@ -321,7 +327,6 @@ export async function resolveAuthorizationForOperation(input: {
     throw poaQuery.error
   }
 
-  const contractId = clean(input.contractId)
   const candidates = ((poaQuery.data ?? []) as JsonRecord[]).filter((row) => {
     const rowSite = clean(row.customer_site_id) ?? clean(row.site_id)
     if (rowSite !== siteId) return false
@@ -329,6 +334,16 @@ export async function resolveAuthorizationForOperation(input: {
     if (contractId && rowContract && rowContract !== contractId) return false
     // One validity rule with read paths and SQL: Stockholm calendar days, earliest end wins.
     if (!powerOfAttorneyIsWithinValidity(row, now)) return false
+    if (exact) {
+      // Bekräfta även den faktiskt lästa radens omfattning och koppling
+      // om uppgifterna ändrades efter databasens beslut.
+      const signed = row.signed_scope_snapshot
+      return row.id === governing && rowContract === contractId &&
+        (!row.contract_id || row.contract_id === contractId) && (!row.site_id || row.site_id === siteId) &&
+        (!row.metering_point_id || row.metering_point_id === exact.pointId) &&
+        row.scope === 'supplier_switch' && Array.isArray(signed) && (!signed.length || signed.includes('supplier_switch')) &&
+        Date.parse(String(row.accepted_at ?? row.signed_at)) <= now.getTime()
+    }
     return poaAllowsOperation(row, input.requiredScope)
   })
   const poa = candidates[0] ?? null
@@ -364,7 +379,7 @@ export async function resolveAuthorizationForOperation(input: {
   const documentRows = (docs.data ?? []) as JsonRecord[]
   const document = documentRows.find((row) => {
     const rowContract = clean(row.customer_contract_id)
-    return !contractId || !rowContract || rowContract === contractId
+    return exact ? rowContract === contractId : !contractId || !rowContract || rowContract === contractId
   }) ?? null
   const authorizationId = clean(document?.id)
   if (!authorizationId) {
@@ -493,7 +508,7 @@ export async function resolveCustomerSiteProcessContext(input: {
   const contractResult = contractReady.contractId
     ? await supabaseService
         .from('customer_contracts')
-        .select('id,metadata,requested_start_date,starts_at')
+        .select('id,metadata,requested_start_date,starts_at,metering_point_id')
         .eq('company_id', companyId)
         .eq('customer_id', customerId)
         .eq('id', contractReady.contractId)
@@ -504,7 +519,7 @@ export async function resolveCustomerSiteProcessContext(input: {
 
   const switchResult = await supabaseService
     .from('supplier_switch_requests')
-    .select('id,request_type,status,requested_start_date,metadata')
+    .select('id,request_type,status,requested_start_date,metadata,process_type,prodat_variant,z03_variant,prodat_reason')
     .eq('company_id', companyId)
     .eq('customer_id', customerId)
     .or(`site_id.eq.${siteId},customer_site_id.eq.${siteId}`)
@@ -531,51 +546,57 @@ export async function resolveCustomerSiteProcessContext(input: {
     clean(meteringPoint?.metering_point_id)
   const facilityReady = Boolean(facilityId || meteringPointExternalId)
 
-  const requiredAuthorizationScope: RequiredAuthorizationOperation = facilityReady ? 'supplier_switch' : 'facility_information'
+  // Operational context may trust a facility-verified metering-point owner or
+  // the canonical site owner. selected_grid_owner_id is review-only and must
+  // never become route/supplier-switch authority.
+  const gridOwnerId = clean(meteringPoint?.grid_owner_id) ?? clean(site.grid_owner_id)
+  const owner = gridOwnerId ? await supabaseService
+    .from('grid_owners')
+    .select('id,ediel_id,platform_market_actor_id,verified_for_customer_flow,technical_owner_only,verification_metadata,verification_status,prodat_ready_for_customer_flow,supplier_switch_ready,route_status')
+    .or(`company_id.is.null,${postgrestEq('company_id', companyId)}`)
+    .eq('id', gridOwnerId)
+    .maybeSingle() : { data: null, error: null }
+  if (owner.error && !missingSchema(owner.error)) throw owner.error
+  const row = owner.data as JsonRecord | null
+  const requiresProof = facilityReady && row ? await requiresRegistrySwitchProof(row) : row?.technical_owner_only === true
+  const normalSwitch = facilityReady && Boolean(contract) && processType === 'supplier_switch_existing_site' && normalSupplierSwitch(switchRequest, site, contract)
   const authorization = await resolveAuthorizationForOperation({
     companyId,
     customerId,
     siteId,
     contractId: contractReady.contractId,
-    requiredScope: requiredAuthorizationScope,
+    requiredScope: facilityReady ? 'supplier_switch' : 'facility_information',
+    technicalSwitch: requiresProof && normalSwitch ? {
+      pointId: clean(meteringPoint?.id), contractPointId: clean(contract?.metering_point_id),
+    } : undefined,
   })
   blockers.push(...authorization.blockers)
 
-  // Operational context may trust a facility-verified metering-point owner or
-  // the canonical site owner. selected_grid_owner_id is review-only and must
-  // never become route/supplier-switch authority.
-  const gridOwnerId = clean(meteringPoint?.grid_owner_id) ?? clean(site.grid_owner_id)
   let gridOwnerReady = false
   let routeReady = false
   let gridOwnerEvidence: JsonRecord = {}
   if (!gridOwnerId) {
     blockers.push({ code: 'grid_owner_missing', message: 'Verifierad nätägare saknas för anläggningen.', source: 'grid_owner' })
   } else {
-    const owner = await supabaseService
-      .from('grid_owners')
-      .select('id,verified_for_customer_flow,technical_owner_only,verification_status,prodat_ready_for_customer_flow,supplier_switch_ready,route_status')
-      .or(`company_id.is.null,${postgrestEq('company_id', companyId)}`)
-      .eq('id', gridOwnerId)
-      .maybeSingle()
-    if (owner.error && !missingSchema(owner.error)) throw owner.error
-    const row = owner.data as JsonRecord | null
-    gridOwnerReady = Boolean(row && row.verified_for_customer_flow === true && row.technical_owner_only !== true && clean(row.verification_status) === 'verified')
+    const verified = row?.verified_for_customer_flow === true && clean(row.verification_status) === 'verified'
+    const prodatReady = row?.prodat_ready_for_customer_flow === true && row?.supplier_switch_ready === true
+    const consistentOwner = !clean(site.grid_owner_id) || clean(site.grid_owner_id) === gridOwnerId
+    const proof = verified && requiresProof && consistentOwner && prodatReady && normalSwitch && contractReady.ready && authorization.allowed
+      ? await verifiedSupplierSwitch(companyId, gridOwnerId) : null
+    const switchProof = proof && row?.ediel_id === proof.routeReadiness.grid_owner_ediel_id &&
+      row?.platform_market_actor_id === proof.routeReadiness.platform_market_actor_id ? proof : null
+    gridOwnerReady = verified && (!requiresProof || switchProof !== null)
     if (!gridOwnerReady) {
       blockers.push({ code: 'grid_owner_not_verified', message: 'Nätägaren är mappad men inte verifierad för kundflöde.', source: 'grid_owner' })
     }
 
-    const manual = row ? await supabaseService
-      .from('grid_owner_contact_channels')
-      .select('id')
-      .eq('grid_owner_id', gridOwnerId)
-      .eq('channel_type', 'facility_information_request')
-      .eq('is_enabled', true)
-      .eq('is_verified', true)
-      .limit(1) : { data: [], error: null }
-    if (manual.error && !missingSchema(manual.error)) throw manual.error
-    const manualReady = Boolean((manual.data ?? []).length)
-    const prodatReady = Boolean(row?.prodat_ready_for_customer_flow === true && row?.supplier_switch_ready === true)
-    routeReady = facilityReady ? prodatReady : manualReady || prodatReady
+    // Samma adressval som när fullmakten mejlas. En Ediel-väg
+    // ersätter aldrig en verifierad mejladress för en anläggningsfråga.
+    const manual = row && consistentOwner && !facilityReady ? await (await import('./manualGridOwnerSendGuards')).findGridOwnerManualContact({
+      companyId, gridOwnerId, channelType: 'facility_information_request',
+    }) : null
+    const manualReady = manual?.isVerified === true && Boolean(manual.contactChannelId)
+    routeReady = facilityReady ? prodatReady && (!requiresProof || switchProof !== null) : manualReady
     if (!routeReady) {
       blockers.push({ code: 'route_not_ready', message: 'Nätägaren saknar verifierad route för nästa site-operation.', source: 'route' })
     }
@@ -586,6 +607,13 @@ export async function resolveCustomerSiteProcessContext(input: {
       prodat_ready_for_customer_flow: row?.prodat_ready_for_customer_flow === true,
       supplier_switch_ready: row?.supplier_switch_ready === true,
       manual_facility_route_ready: manualReady,
+      manual_contact_channel_id: manual?.contactChannelId ?? null,
+      verified_supplier_switch: switchProof && {
+        source_sha256: switchProof.sourceSha256,
+        platform_actor_route_id: switchProof.registryRouteId,
+        ediel_route_profile_id: switchProof.routeProfileId,
+        communication_route_id: switchProof.communicationRouteId,
+      },
       route_status: clean(row?.route_status),
     }
   }

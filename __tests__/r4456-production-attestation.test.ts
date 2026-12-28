@@ -78,6 +78,8 @@ beforeAll(async () => {
   const before = await rows('select company_id,state,state_version from ediel_production_state order by 1')
   await applyForwardMigration(db, '20270120655001_production_attestation')
   await applyForwardMigration(db, '20270120655701_attestation_lock_order')
+  await applyForwardMigration(db, '20270120679084_verified_grid_owner_routes')
+  await applyForwardMigration(db, '20270120679085_optional_attested_system')
   expect(await rows('select company_id,state,state_version from ediel_production_state order by 1')).toEqual(before)
   expect(await rows('select 1 from gridex_ediel_readiness.production_attestations')).toEqual([])
 }, 300000)
@@ -203,6 +205,123 @@ it('adress och system som saknades binds till intyget med vem och när, och där
   await commit("update ediel_mailboxes set email_address='ny@example.invalid' where company_id is null and environment='production'")
   expect((await attestations(A))[0]).toMatchObject({ ended_reason: 'Ediel-adressen har ändrats. Nytt intyg krävs.' })
   expect(await status(A)).not.toBe('approved')
+}, 120000)
+
+// press() utan eget digest motsvarar ett äldre formulär som redan var öppet.
+// Läs värdet från exakt det formulär som en superadmin får efter uppdateringen.
+async function renderedApproval(c: Client) {
+  const { ProductionAttestationPanel } = await import('@/components/admin/go-live/ProductionAttestationPanel')
+  const html = renderToStaticMarkup(ProductionAttestationPanel({ companyId: c.company, view: await view(c), options: null, gaps: [], live: false }))
+  const digest = html.match(/<input[^>]*name="digest"[^>]*value="([^"]+)"/)?.[1]
+  if (!digest) throw Error('Formuläret saknar underlag för godkännandet')
+  return { digest, html }
+}
+const noSystem = () => seed(db, 'update ediel_new_business_gate_settings set prodat_system_name=null,prodat_system_version=null,utilts_system_name=null,utilts_system_version=null')
+
+it('nytt intyg utan system och version ger drift för rätt bolag och kräver nytt intyg efter verkligt versionsbyte', async () => {
+  await noSystem()
+  const form = await renderedApproval(A)
+  expect(await press(A, form)).toMatchObject({ status: 'live' })
+  expect(form.html).toContain('System och version')
+  expect(form.html).toContain('frivilliga')
+  expect([await state(A), await state(B)]).toEqual(['live', 'blocked'])
+  expect([await status(A), await status(B), await status(A, 'UTILTS')]).toEqual(['approved', 'not_approved', 'not_approved'])
+  const [saved] = await attestations(A)
+  expect(saved.identity).toMatchObject({ approvalFormVersion: 2, legalEdielId: '11001', edielAddresses: [SHARED_ADDRESS] })
+  expect(saved.identity).not.toHaveProperty('systemName')
+  expect(saved.identity).not.toHaveProperty('systemVersion')
+  expect(await rows("select 1 from ediel_agt_readiness where portal_status is not null")).toEqual([])
+  expect(await rows("select new_values->'identity' as identity from audit_logs where action='ediel_production_attested'")).toEqual([{ identity: saved.identity }])
+  await saveSystem(db)
+  const [bound] = await attestations(A)
+  expect(bound.identity).toMatchObject({ systemName: 'Gridex OPS', systemVersion: '1.0' })
+  expect(bound.bindings).toEqual([{ key: 'systemName', value: 'Gridex OPS', registeredBy: PLATFORM_ADMIN, boundAt: expect.any(String) }])
+  expect(await status(A)).toBe('approved')
+  await saveSystem(db, 'PRODAT', 'Gridex OPS', '2.0')
+  expect((await attestations(A))[0].ended_at).not.toBeNull()
+  expect(await status(A)).not.toBe('approved')
+  expect(await rows('select status from ediel_production_send_approvals where company_id=$1', [A.company])).toEqual([{ status: 'revoked' }])
+  await nothingSent()
+}, 120000)
+
+it('ett äldre formulär och ett väntande intyg måste godkännas på nytt för start utan systemuppgifter', async () => {
+  await noSystem()
+  expect(await press(A)).toMatchObject({ status: 'prepared' })
+  expect((await attestations(A))[0].identity).not.toHaveProperty('approvalFormVersion')
+  expect(await retry()).toEqual({ activated: 0, waiting: 1, failed: 0, remaining: 0 })
+  expect(await state(A)).toBe('blocked')
+  const form = await renderedApproval(A)
+  expect(form.html).toContain('Godkänn igen')
+  expect(form.html).not.toContain('Allt är ifyllt')
+  expect(await press(A, form)).toMatchObject({ status: 'live' })
+  const [old, current] = await attestations(A)
+  expect(old.ended_at).not.toBeNull()
+  expect(old.identity).not.toHaveProperty('approvalFormVersion')
+  expect(current.identity).toMatchObject({ approvalFormVersion: 2 })
+  await nothingSent()
+}, 120000)
+
+it('tomt system vid nytt intyg tar inte bort kravet på adress eller gemensamma prov', async () => {
+  await noSystem()
+  await seed(db, 'update ediel_mailboxes set is_active=false where company_id is null')
+  expect(await press(A, { ...await renderedApproval(A), platform: [] })).toMatchObject({ status: 'prepared' })
+  const options = await (await import('@/lib/ediel/productionActivation')).readProductionActivationOptions(A.company, APPROVER)
+  expect(options.capabilities.find(item => item.messageFamily === 'PRODAT')).toMatchObject({ basis: 'attested', missing: ['attested_edielAddresses'] })
+  await commit(`update ediel_mailboxes set is_active=true,updated_by='${PLATFORM_ADMIN}' where company_id is null and environment='production'`)
+  expect(await retry()).toMatchObject({ activated: 0, waiting: 1 })
+  expect(await state(A)).toBe('blocked')
+  expect((await view(A)).platform).toEqual([{ type: 'TGT', met: false, basis: null }, { type: 'RESTORE_REPLAY', met: false, basis: null }])
+  expect(await press(A, await renderedApproval(A))).toMatchObject({ status: 'live' })
+  await nothingSent()
+}, 120000)
+
+it('det nya formuläret kräver fortfarande superadmin, samma bolag och aktuella systemuppgifter', async () => {
+  await noSystem()
+  const form = await renderedApproval(A)
+  io.user = PLATFORM_ADMIN
+  expect(await press(A, form)).toMatchObject({ status: 'blocked', message: expect.stringContaining('superadmin') })
+  io.user = APPROVER
+  expect(await press(B, form)).toMatchObject({ status: 'blocked', message: expect.stringContaining('ändrades medan sidan var öppen') })
+  for (const digest of ['v2:', `v2:${form.digest}`, `v3:${(await view(A)).digest}`]) {
+    expect(await press(A, { digest })).toMatchObject({ status: 'blocked', message: expect.stringContaining('ändrades medan sidan var öppen') })
+  }
+  await saveSystem(db)
+  expect(await press(A, form)).toMatchObject({ status: 'blocked', message: expect.stringContaining('ändrades medan sidan var öppen') })
+  const registered = await renderedApproval(A)
+  await saveSystem(db, 'PRODAT', 'Gridex OPS', '2.0')
+  expect(await press(A, registered)).toMatchObject({ status: 'blocked', message: expect.stringContaining('ändrades medan sidan var öppen') })
+  expect(await attestations(A)).toEqual([])
+  expect(await attestations(B)).toEqual([])
+  expect(await press(A, await renderedApproval(A))).toMatchObject({ status: 'live' })
+  expect((await attestations(A))[0].identity).toMatchObject({ approvalFormVersion: 2, systemName: 'Gridex OPS', systemVersion: '2.0' })
+  await nothingSent()
+}, 120000)
+
+it('frivilliga systemuppgifter gäller bara intyget och lämnar kraven på portalbevis kvar', async () => {
+  await noSystem()
+  expect((await refusal(db, () => register(db, A.company, { change: { systemName: '', systemVersion: '' } })))?.message).toBe('ediel_portal_identity_unresolved')
+  expect((await refusal(db, () => saveSystem(db, 'PRODAT', 'Gridex OPS', '')))?.message).toBe('ediel_portal_system_invalid')
+  expect(await press(A, { ...await renderedApproval(A), selection: ['supplier|UTILTS'] })).toMatchObject({ status: 'prepared' })
+  expect(await decide(db, A.company, { family: 'UTILTS' })).toMatchObject({ status: 'approved', basis: 'attested' })
+  expect(await state(A)).toBe('blocked')
+  expect(await status(A)).toBe('not_approved')
+  await nothingSent()
+}, 120000)
+
+it('nytt intyg utan system kräver ändå rätt ombudsroll och återtas vid nytt negativt besked från portalen', async () => {
+  await noSystem()
+  await seed(db, `update tenant_counterparty_relations set mandate_roles=array['energy_service_company'] where company_id='${A.company}'`)
+  expect(await press(A, await renderedApproval(A))).toMatchObject({ status: 'prepared' })
+  expect(await state(A)).toBe('blocked')
+  expect(await status(A)).not.toBe('approved')
+  await commit(`update tenant_counterparty_relations set mandate_roles=array['electricity_supplier'] where company_id='${A.company}'`)
+  expect(await retry()).toMatchObject({ activated: 1 })
+  expect(await status(A)).toBe('approved')
+  expect((await attestations(A))[0].identity).not.toHaveProperty('systemName')
+  await register(db, A.company, { change: { portalStatus: 'not_approved', evidenceReference: 'nej' } })
+  expect((await attestations(A))[0].ended_reason).toBe('Edielportalen visar Ej godkänd.')
+  expect(await status(A)).toBe('not_approved')
+  await nothingSent()
 }, 120000)
 
 it.each([

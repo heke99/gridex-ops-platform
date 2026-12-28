@@ -1,10 +1,21 @@
 // r4456 24.2
 import { beforeEach, expect, it, vi } from 'vitest'
+import { isCustomerGridOwner } from '@/lib/grid-owners/customerGridOwner'
 import { createFakeDb, type FakeDb } from './helpers/poaMailFakeDb'
 import { intakeGridOwnerEdielId, normalizeGridOwnerIdToOps } from '@/lib/grid-owners/platformGridOwnerResolver'
 
 let db: FakeDb
-vi.mock('@/lib/supabase/service', () => ({ get supabaseService() { return db.client } }))
+vi.mock('@/lib/supabase/service', () => ({ get supabaseService() {
+  return { ...db.client, rpc: async (name: string, args: { p_company_id: string; p_grid_owner_id: string }) => {
+    expect(name).toBe('ediel_verified_intake_grid_owners_v1')
+    const rows = db.tables.gridex_verified_grid_owners_v as (Parameters<typeof isCustomerGridOwner>[0] & {
+      grid_owner_id: string; company_id: string | null
+    })[]
+    return { data: rows.filter(row => (row.company_id === null || row.company_id === args.p_company_id)
+      && row.grid_owner_id === args.p_grid_owner_id && isCustomerGridOwner(row))
+      .map(row => ({ id: row.grid_owner_id, name: 'Nät', edielId: row.ediel_id })), error: null }
+  } }
+} }))
 
 const companies = ['principal-a', 'principal-b', 'own-trade']
 const verified = {

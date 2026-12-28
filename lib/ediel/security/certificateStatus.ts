@@ -98,6 +98,18 @@ export function evaluateCertificateStatus(
   const warningDays = input.warning_days_before_expiry ?? 45
   const criticalDays = input.critical_days_before_expiry ?? 14
 
+  if (String(input.status ?? '').toLowerCase() === 'runtime_validation_required') {
+    return {
+      status: 'runtime_validation_required',
+      isUsableForSmime: false,
+      validFrom: validFrom?.toISOString() ?? null,
+      validTo: validTo?.toISOString() ?? null,
+      daysUntilExpiry: null,
+      renewalAvailableFrom: null,
+      message: 'Jämför SHA-256 med originalet och validera. Certifikatet används först efter bekräftelse.',
+    }
+  }
+
   if (String(input.status ?? '').toLowerCase() === 'pending_identifier') {
     return {
       status: 'pending_identifier',

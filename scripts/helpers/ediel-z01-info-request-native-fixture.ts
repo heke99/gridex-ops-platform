@@ -1,5 +1,7 @@
 import {createHash, randomUUID} from 'node:crypto'
 import {expect} from 'vitest'
+import {luhnCheckDigit} from '../../e2e/production/helpers/swedish-organization-number.mjs'
+import {intakeGridOwnerEdielId} from '@/lib/grid-owners/platformGridOwnerResolver'
 import {supabaseService} from '@/lib/supabase/service'
 import {getEdielMessageById} from '@/lib/ediel/db'
 import {edielSmtpConfig} from '@/lib/ediel/mailReadiness'
@@ -69,26 +71,46 @@ async function importZ01RegistryFixture(f: NormalSwitchStageNativeFixture) {
   const name = sql<string>(`SELECT to_jsonb(name) FROM public.platform_market_actors WHERE id=${literal(f.marketActorId)}`)
   const xmlText = (value: string) => value.replace(/[&<>"']/g, char => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;'}[char]!))
   // This is a declared synthetic registry upload, not an issuer's attestation.
-  const xml = `<Market Code="EL" Country="SE"><Company><Name>${xmlText(name)}</Name><Key Type="EdielId">${xmlText(f.receiver)}</Key><Role>DSO</Role><EDIFACTDetails Type="PRODAT"><Environment>test</Environment><ApplicationReference>23-DDQ-PRODAT</ApplicationReference><PartyId>${xmlText(f.receiver)}</PartyId><InterchangePartyId>${xmlText(f.receiver)}</InterchangePartyId><CommunicationAddress Type="SMTP">recipient@example.invalid</CommunicationAddress></EDIFACTDetails></Company></Market>`
+  // The intake owner is a shared registry identity. The two XML routes
+  // have separate environments and addresses. Only the test route may be
+  // used by this company. Derive a distinct synthetic OrgNo per Ediel ID.
+  const orgBase = '5590' + f.receiver
+  const route = (environment: 'production' | 'test', mailbox: string) =>
+    `<EDIFACTDetails Type="PRODAT"><Environment>${environment}</Environment><ApplicationReference>23-DDQ-PRODAT</ApplicationReference><PartyId>${xmlText(f.receiver)}</PartyId><InterchangePartyId>${xmlText(f.receiver)}</InterchangePartyId><CommunicationAddress Type="SMTP">${mailbox}</CommunicationAddress></EDIFACTDetails>`
+  const xml = `<Market Code="EL" Country="SE"><Company><Name>${xmlText(name)}</Name><Key Type="EdielId">${xmlText(f.receiver)}</Key><Key Type="OrgNo">${orgBase}${luhnCheckDigit(orgBase)}</Key><Role>DSO</Role>${route('test','recipient@example.invalid')}${route('production','grid-production@example.invalid')}</Company></Market>`
+  expect(await intakeGridOwnerEdielId(f.companyId, f.gridId)).toBeNull()
   let importResult: Awaited<ReturnType<typeof importActorRegistryXml>>, verification: Awaited<ReturnType<typeof verifyElRegistryActor>>, routeId: string
   try {
-    // Public prospective administrative input, confined to these two real
+    // Public prospective administrative input, confined to the real
     // producers. No preparation, worker, source reader or send runs as admin.
-    sql(`INSERT INTO public.admin_users(id,user_id,role,is_active,metadata) VALUES(${literal(grantId)},${literal(f.actorUserId)},'platform_admin',true,'{"synthetic_native_registry_import":true}')`)
+    sql(`INSERT INTO public.admin_users(id,user_id,role,is_active,metadata) VALUES(${literal(grantId)},${literal(f.actorUserId)},'super_admin',true,'{"synthetic_native_registry_import":true}')`)
     expect(adminState().allowed).toBe(true)
     importResult = await importActorRegistryXml({xml, uploadedBy: f.actorUserId, sourceFilename: 'synthetic-z01-registry.xml'})
     const routeIds: unknown = Reflect.get(importResult, 'routeIds'), actors: unknown = Reflect.get(importResult, 'actors')
-    if (!Array.isArray(routeIds) || routeIds.length !== 1 || typeof routeIds[0] !== 'string'
+    if (!Array.isArray(routeIds) || routeIds.length !== 2 || !routeIds.every(id => typeof id === 'string')
       || !Array.isArray(actors) || actors.length !== 1) phaseFailure('registry_actual_import_ids_required', importResult)
-    routeId = routeIds[0]
     const actorId = objectRecord(actors[0]).actorId
     if (typeof actorId !== 'string' || actorId !== f.marketActorId) phaseFailure('registry_import_actor_mismatch', importResult)
+    const sources = await Promise.all(routeIds.map(id => requireElRegistryRouteSource(id)))
+    const test = sources.find(item => item.wire.environment === 'test')
+    const production = sources.find(item => item.wire.environment === 'production')
+    if (!test || !production) phaseFailure('registry_test_and_intake_routes_required', routeIds)
+    routeId = test.routeId
+    expect(production).toMatchObject({actorId, legalEdielId: f.receiver, sourceSha256: test.sourceSha256,
+      wire: {family: 'PRODAT', partyId: f.receiver, interchangePartyId: f.receiver, address: 'grid-production@example.invalid'}})
     verification = await verifyElRegistryActor({actorUserId: f.actorUserId, actorId, routeId})
     expect(verification).toEqual({actorId, routeIds: [routeId], market: 'EL', autoSendAllowed: false})
+    const approved = await supabaseService.rpc('ediel_verify_registry_grid_owner_v1', {
+      p_actor_user_id: f.actorUserId, p_actor_id: actorId,
+    })
+    if (approved.error) throw approved.error
+    expect(approved.data).toEqual({actorId, gridOwnerId: f.gridId, routeIds: [production.routeId],
+      retainedRouteIds: [], market: 'EL', autoSendAllowed: false})
   } finally {
     sql(`DELETE FROM public.admin_users WHERE id=${literal(grantId)} AND user_id=${literal(f.actorUserId)}`)
     expect(adminState()).toEqual(adminBefore)
   }
+  expect(await intakeGridOwnerEdielId(f.companyId, f.gridId)).toBe(f.receiver)
   const adminAfter = adminState(), source = await requireElRegistryRouteSource(routeId)
   expect(source).toMatchObject({actorId: f.marketActorId, routeId, market: 'EL', countryCode: 'SE', legalEdielId: f.receiver,
     sourceSha256: createHash('sha256').update(xml, 'utf8').digest('hex'), roles: ['grid_owner'],
@@ -105,7 +127,7 @@ async function importZ01RegistryFixture(f: NormalSwitchStageNativeFixture) {
  * receipts, watches or an accepted response. SMTP is the sole injected port.
  */
 export async function createZ01SupplierNativeFixture(variant: 'L' | 'LK', provider: (email: string) => void): Promise<Z01SupplierNativeFixture> {
-  const f = await seedNormalSwitchNativeFixture({deferOriginal: true, requestedStartDate: futureNativeSupplyDate(), provider})
+  const f = await seedNormalSwitchNativeFixture({deferOriginal: true, gridOwnerFixture: 'shared-intake', requestedStartDate: futureNativeSupplyDate(), provider})
   const {registry, networkRegistrySource} = await withZ01SupplierCurrentNetworkPrefix(f, () => importZ01RegistryFixture(f))
   const z01RouteId = randomUUID(), z01RouteProfileId = randomUUID(), ackRouteId = randomUUID(), ackRouteProfileId = randomUUID()
   const smtp = edielSmtpConfig()
@@ -131,8 +153,6 @@ export async function createZ01SupplierNativeFixture(variant: 'L' | 'LK', provid
       move_in_date=${variant === 'LK' ? `${literal(f.requestedStartDate)}::date` : 'NULL'},
       metadata=coalesce(metadata,'{}'::jsonb)||jsonb_build_object('process_type',${literal(processType)})
       WHERE id=${literal(f.siteId)} AND company_id=${literal(f.companyId)};
-    UPDATE public.grid_owners SET platform_market_actor_id=${literal(f.marketActorId)}
-      WHERE id=${literal(f.gridId)} AND company_id=${literal(f.companyId)};
     INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,grid_owner_id,environment_type,target_system,is_active,target_email,route_type,auth_config)
       VALUES(${literal(z01RouteId)},${literal(f.companyId)},'Synthetic Z01 customer data route','customer_masterdata',${literal(f.gridId)},'bilateral_test','ediel',true,
         ${literal(registry.source.wire.address)},'ediel_partner',jsonb_build_object('platform_actor_route_id',${literal(registry.source.routeId)})),
@@ -178,6 +198,14 @@ function stableGridValue(value: unknown): string {
 }
 type CanonicalGridMapping = {rowCount: number; priceCount: number; priceArea: string | null}
 
+// Scope these observations to the exact shared owner of this customer's own site.
+function intakeOwnerPredicate(f: NormalSwitchStageNativeFixture) {
+  return `r.id=${literal(f.gridId)} AND r.company_id IS NULL AND r.environment='production'
+    AND r.platform_market_actor_id=${literal(f.marketActorId)} AND r.ediel_id=${literal(f.receiver)}
+    AND EXISTS(SELECT FROM public.customer_sites s WHERE s.id=${literal(f.siteId)}
+      AND s.company_id=${literal(f.companyId)} AND s.customer_id=${literal(f.customerId)} AND s.grid_owner_id=r.id)`
+}
+
 function gridReferenceSnapshot(f: NormalSwitchStageNativeFixture): GridReferenceSnapshot {
   // to_jsonb(row)::text becomes an escaped string BEFORE nativeSql JSON.parse.
   // Semantic rows may round JSON numbers; they are never preservation authority.
@@ -190,7 +218,7 @@ function gridReferenceSnapshot(f: NormalSwitchStageNativeFixture): GridReference
     "jsonb_build_object(",
     "'site',(SELECT to_jsonb(r) FROM public.customer_sites r WHERE id="+literal(f.siteId)+" AND company_id="+literal(f.companyId)+"),",
     "'point',(SELECT to_jsonb(r) FROM public.metering_points r WHERE id="+literal(f.pointId)+" AND company_id="+literal(f.companyId)+"),",
-    "'grid',(SELECT to_jsonb(r) FROM public.grid_owners r WHERE id="+literal(f.gridId)+" AND company_id="+literal(f.companyId)+"),",
+    "'grid',(SELECT to_jsonb(r) FROM public.grid_owners r WHERE " + intakeOwnerPredicate(f) + "),",
     "'contract',(SELECT to_jsonb(r) FROM public.customer_contracts r WHERE id="+literal(f.contractId)+" AND company_id="+literal(f.companyId)+"),",
     "'messages',(SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY id),'[]') FROM public.ediel_messages r WHERE company_id="+literal(f.companyId)+"),",
     "'sources',(SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY source_message_id),'[]') FROM gridex_received_sources.sources r WHERE company_id="+literal(f.companyId)+"),",
@@ -334,7 +362,7 @@ function knownAreaSourceRows(f: NormalSwitchStageNativeFixture) {
   return sql<Row & {platformOwners: Row[]}>(`SELECT jsonb_build_object(
     'site',(SELECT to_jsonb(r) FROM public.customer_sites r WHERE id=${literal(f.siteId)} AND company_id=${literal(f.companyId)}),
     'point',(SELECT to_jsonb(r) FROM public.metering_points r WHERE id=${literal(f.pointId)} AND company_id=${literal(f.companyId)}),
-    'grid',(SELECT to_jsonb(r) FROM public.grid_owners r WHERE id=${literal(f.gridId)} AND company_id=${literal(f.companyId)}),
+    'grid',(SELECT to_jsonb(r) FROM public.grid_owners r WHERE ${intakeOwnerPredicate(f)}),
     'platformActor',(SELECT to_jsonb(r) FROM public.platform_market_actors r WHERE id=${literal(f.marketActorId)}),
     'platformOwners',(SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY r.id),'[]') FROM public.platform_grid_owners r
       WHERE r.market_actor_id=${literal(f.marketActorId)} OR r.ops_grid_owner_id=${literal(f.gridId)} OR r.ediel_id=${literal(f.receiver)}

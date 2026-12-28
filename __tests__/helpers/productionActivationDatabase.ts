@@ -20,6 +20,32 @@ const routes = (company: string, setting: string, sender: string, rows: Array<[s
   values ('${route}','${company}','${env === 'production' ? setting : uid(202)}','${route.replace(/^0{8}/, '00000001')}','${family} ${env} ${n}','${env}','edifact','${family}','${family}','${sender}',true,true,${env === 'production'},${env !== 'production'},'${env === 'production' ? 'shadow' : 'disabled'}',
     '${family === 'PRODAT' ? 'smime' : 'none'}',true,${env === 'production' ? `'${MAILBOX}'` : 'null'},'selected_metering_point_grid_owner','resolve_from_selected_metering_point_grid_owner','smtp','{}')`).join(';')
 
+// Avsändarprofilen och nödpausen prövas mot var sin äldre schemafångst.
+// Dagens godkännandeflöde läser intyg även när inga har utfärdats. Ta med
+// läsdelen från 25.14 utan att ersätta det äldre beslutet eller dess spärrar.
+export async function installHistoricalAttestationReader(db: PGlite) {
+  const sql = topLevelStatements(readFileSync('supabase/migrations/20270120655001_production_attestation.sql', 'utf8'))
+  const statements = [
+    'CREATE TABLE gridex_ediel_readiness.production_attestations (',
+    'CREATE UNIQUE INDEX production_attestations_one_active_uidx ',
+    'CREATE INDEX production_attestations_company_idx ',
+    'ALTER TABLE gridex_ediel_readiness.production_attestations ENABLE ROW LEVEL SECURITY',
+    'ALTER TABLE gridex_ediel_readiness.production_attestations FORCE ROW LEVEL SECURITY',
+    'REVOKE ALL ON TABLE gridex_ediel_readiness.production_attestations ',
+    'CREATE FUNCTION gridex_ediel_readiness.has_production_role_v1(',
+    'CREATE FUNCTION gridex_ediel_readiness.attestable_identity_v1(',
+    'CREATE FUNCTION gridex_ediel_readiness.platform_proof_v1(',
+    'CREATE FUNCTION gridex_ediel_readiness.attestation_digest_v1(',
+    'CREATE FUNCTION public.ediel_production_attestation_view_v1(',
+    'DO $grants$',
+  ].map(prefix => {
+    const matches = sql.filter(statement => statement.startsWith(prefix))
+    if (matches.length !== 1) throw Error(`Förväntade en sats i intygsmigreringen för ${prefix}`)
+    return matches[0]
+  })
+  await db.exec(statements.join('\n'))
+}
+
 export async function createProductionActivationDatabase(captureRef?: string): Promise<PGlite> {
   const db = await createNewBusinessDatabase(captureRef)
   await loadRetentionCatalogs(db)

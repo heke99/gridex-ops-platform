@@ -35,6 +35,9 @@ export function createSyntheticEdielRecipientFixture(options: {
       cleanCrl: readFileSync(path('clean.crl'), 'utf8'),
       revokedCrl: readFileSync(path('revoked.crl'), 'utf8'),
       fingerprint: leaf.fingerprint256.replaceAll(':', '').toLowerCase(),
+      // Only the simulated recipient can open the test envelope before disposal.
+      openEnvelope: (der: Buffer) => execFileSync('openssl',
+        ['cms', '-decrypt', '-inform', 'DER', '-inkey', path('leaf.key'), '-recip', path('leaf.pem')], { input: der, stdio: ['pipe', 'pipe', 'pipe'] }),
       dispose,
     }
   } catch (error) {

@@ -37,6 +37,15 @@ const one = (body: string) => {
 const fn = (body: string) => `export async function f(companyId: string, id: string, input: Record<string, unknown>) {\n${body}\n}`
 
 describe('company filter on a supabaseService.from() chain', () => {
+  it('recognises only the exact company directory id when reading one company', () => {
+    const validate = (query: string) => one(fn('await supabaseService.' + query)).filtered
+    expect(validate("from('companies').select('id').eq('id', companyId)")).toBe(true)
+    expect(validate("from('companies').select('id').eq('id', id)")).toBe(false)
+    expect(validate("from('companies').select('id').in('id', [companyId, id])")).toBe(false)
+    expect(validate("from('companies').update({name:'x'}).eq('id', companyId)")).toBe(false)
+    expect(validate("from('ediel_mailboxes').select('*').eq('id', companyId)")).toBe(false)
+  })
+
   it.each([
     ["await supabaseService.from('t').select('*').eq('id', id).eq('company_id', companyId)", 'select'],
     ["await supabaseService\n  .from('t')\n  .select('*')\n  .in('company_id', [companyId])", 'select'],
@@ -370,11 +379,11 @@ describe('repository', () => {
     expect(baseline.maxExceptions).toBe(total)
     expect(check.MAX_EXCEPTIONS_CEILING).toBe(total)
     // The first baseline (2026-12-10) was 233. Lower these bounds when --prune lowers the ceilings; they never rise.
-    expect(check.MAX_EXCEPTIONS_CEILING).toBeLessThanOrEqual(232)
+    expect(check.MAX_EXCEPTIONS_CEILING).toBeLessThanOrEqual(203)
     // ATT_RATTA (defects waiting for a fix) has its own ceiling: no new ATT_RATTA query.
     const attRatta = baseline.exceptions.filter((entry) => entry.reason === 'ATT_RATTA').reduce((sum, entry) => sum + (entry.count ?? 0), 0)
     expect(check.MAX_ATT_RATTA_CEILING).toBe(attRatta)
-    expect(check.MAX_ATT_RATTA_CEILING).toBeLessThanOrEqual(126)
+    expect(check.MAX_ATT_RATTA_CEILING).toBeLessThanOrEqual(104)
     // Queries added after the first baseline: a legitimate reason, a note, and the reason in a comment at
     // every such call (the check itself fails when the comment and the entry disagree).
     const commented = baseline.exceptions.filter((entry) => entry.kommenterade !== undefined)
@@ -396,6 +405,7 @@ describe('repository', () => {
       'lib/ediel/ops/driftAlarms.ts|ediel_messages|3',
       'lib/ediel/ops/driftAlarms.ts|inbound_processing_jobs|1',
       'lib/ediel/routeMaterializer.ts|tenant_actor_roles|1',
+      'lib/ediel/security/privateCertificateStore.ts|ediel_certificates|1',
       'lib/inbound-mail/unattributedPackagingHold.ts|inbound_email_messages|1',
       'lib/inbound-mail/edielInboundProcessor.ts|inbound_email_messages|1',
       'lib/inbound-mail/edielMailboxPoller.part-1.ts|ediel_mailboxes|1',
@@ -416,6 +426,19 @@ describe('repository', () => {
         expect(entry.note, `${entry.file} ${entry.table}`).toBeTruthy()
       }
     }
+  })
+
+  it('requires both known-company certificate queries to stay scoped and only neutral intake to be documented', () => {
+    const file = 'lib/ediel/security/privateCertificateStore.ts'
+    const table = 'ediel_certificates'
+    const intake = 'BOLAGSUPPLOSNING_FORE_KANT_BOLAG'
+    const entries = baseline.exceptions.filter(entry => entry.file === file && entry.table === table)
+    expect(entries).toHaveLength(1)
+    expect(entries[0]).toMatchObject({ reason: intake, kommenterade: 1 })
+    expect(entries[0]?.count).toBeUndefined()
+    const queries = check.analyzeSource(readFileSync(file, 'utf8'), file).filter(item => item.table === table)
+    expect(queries.filter(query => query.filtered)).toHaveLength(2)
+    expect(queries.filter(query => !query.filtered).map(query => query.marker)).toEqual([intake])
   })
 
   it('is wired into the tenant integrity workflow for both roots', () => {

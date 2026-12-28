@@ -26,6 +26,7 @@ import {
   syncOperationTasksFromReadiness,
 } from "@/lib/operations/db";
 import { assertNoActiveSwitchLifecycleBlock } from "@/lib/operations/switchLifecycleBlocks";
+import { normalSupplierSwitch } from "@/lib/grid-owners/verifiedSupplierSwitch";
 import { assertGridOwnerVerifiedForSwitch } from "@/lib/grid-owners/verification";
 
 type SwitchRequestType = "switch" | "move_in" | "move_out_takeover";
@@ -719,8 +720,14 @@ export async function createDynamicSupplierSwitchRequestAction(
   }
 
   const resolvedGridOwnerId = meteringPoint.grid_owner_id ?? refreshedSite.grid_owner_id ?? null;
+  const environment = normalSwitch && intent && !plan?.review
+    ? await resolveSwitchRuntimeEnvironment({ companyId })
+    : undefined;
   try {
-    await assertGridOwnerVerifiedForSwitch(resolvedGridOwnerId, companyId);
+    await assertGridOwnerVerifiedForSwitch(resolvedGridOwnerId, companyId, {
+      environment,
+      normalSwitch: normalSwitch && intent !== null && normalSupplierSwitch({ request_type: requestType }, refreshedSite, intent.contract),
+    });
   } catch (error) {
     await insertAuditLog({
       actorUserId: user.id,
@@ -741,9 +748,6 @@ export async function createDynamicSupplierSwitchRequestAction(
   }
 
   if (normalSwitch && !intent) throw new Error("Kontrollera kundens signerade avtal och startval.");
-  const environment = normalSwitch && !plan?.review
-    ? await resolveSwitchRuntimeEnvironment({ companyId })
-    : undefined;
   const validationSnapshot = {
     ...(plan ? { startDateCalculation: plan.calculation } : {}),
     isReady: readiness.isReady,

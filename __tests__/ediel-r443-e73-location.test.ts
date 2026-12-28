@@ -77,6 +77,16 @@ it.each([
 it.each(Object.keys(binding))('holds a different binding for %s', key => {
   expect(reviewE73Locations({ ...scope, [key]: 'other' }, source, [point,single])).toEqual(held)
 })
+it('binder certifikatlösa E73 till samma produktionsprofil', () => {
+  const transport = { certificateId: null, environment: 'production', tlsProfileId: 'profile' } as const
+  const s = { ...scope, ...transport }
+  const b = { ...source, ...transport }
+  expect(reviewE73Locations(s, b, [point,single])).toEqual(match)
+  expect(reviewE73Locations(s, { ...b, tlsProfileId:'other' }, [point,single])).toEqual(held)
+  expect(reviewE73Locations(s, { ...source, environment:'production' }, [point,single])).toEqual(held)
+  expect(reviewE73Locations({ ...s, environment:'test' }, { ...b, environment:'test' }, [point,single])).toEqual(held)
+  expect(reviewE73Locations({ ...s, tlsProfileId:'' }, { ...b, tlsProfileId:'' }, [point,single])).toEqual(held)
+})
 it.each([
   { queryRight: false }, { receiveRight: false }, { routeVerified: false }, { networkRole:'DEA' },
   { validUntil:scope.now }, { validFrom:new Date(NaN) }, { areaIn:'AAA' }, { areaOut:'AAA' },
@@ -101,7 +111,7 @@ it('never joins transactions or messages to complete a location set', () => {
 it.each(['DDQ','DGI'] as const)('compares the real %s E66 point builder and an altered wire area', async role => {
   const built = await buildUtiltsOutboundDraft({
     code:'E73', environment:'test', senderEdielId:'11111', receiverEdielId:'22222',
-    externalReference:'DOC', transactionReference:'T1', applicationReference:'23-' + role + '-E66-S',
+    externalReference:'DOC', transactionReference:'T1', applicationReference:role === 'DGI' ? '23-DGI-E66-T' : '23-DDQ-E66-S',
     payload: {
       requestedMessageCode:'E66', legalSenderEdielId:'12345', legalReceiverEdielId:'54321',
       meterPointId:source.objectId, gridAreaId:'TES', periodStart:scope.periodStart, periodEnd:scope.periodEnd,
@@ -110,6 +120,10 @@ it.each(['DDQ','DGI'] as const)('compares the real %s E66 point builder and an a
   const raw = built.rawPayload!
   expect(raw).toContain(single)
   expect(compare({ ...scope, role }, { ...source, role }, raw)).toEqual(match)
+  if (role === 'DGI') {
+    expect(raw).toContain('23-DGI-E66-T')
+    expect(compare({ ...scope, role }, { ...source, role }, raw.replace('23-DGI-E66-T','23-DGI-E66-S'))).toEqual(held)
+  }
   expect(compare({ ...scope, role }, { ...source, role }, raw.replace(single,'LOC+239+ZZZ:SVK:260'))).toEqual(held)
 })
 it('does not silently round the separately authorized period', () => {
@@ -175,6 +189,7 @@ it('FK-U-F-064-1-13/E73', async ({ task }) => {
     const ref = 'RFF+' + requested
     expect(payload).toContain(applicationReference)
     expect(compare(s, b, payload)).toEqual(match)
+    if (role === 'DGI') expect(compare(s, b, payload.replace(applicationReference, '23-DGI-E66-S'))).toEqual(held)
     for (const wrong of refs.filter(r => r !== applicationReference)) {
       expect(compare(s, b, payload.replace(applicationReference, wrong))).toEqual(held)
     }
@@ -435,6 +450,173 @@ describe('AV07 live source selection with synthetic database ports', () => {
   })
   afterEach(() => { vi.useRealTimers() })
   const check = () => assertE73RequestAgreement({ ...input, stage: 'draft', raw })
+  describe('UTILTS E73 till nätägare över TLS', () => {
+    const production = { ...input, environment: 'production' } as const
+    const legal = { ...times, actor_id:identity.legalActorId, identifier_value:identity.legalEdielId }
+    beforeEach(async () => {
+      for (const table of ['ediel_messages','tenant_message_capabilities','tenant_bilateral_agreements','grid_owners','ediel_route_profiles']) {
+        for (const row of rows[table]) row.environment = 'production'
+      }
+      Object.assign(rows.communication_routes[0], {
+        environment_type: 'production', route_scope: 'meter_values', route_type: 'ediel_partner',
+        target_system: 'production_ediel', market_party_role: 'grid_owner', counterparty_ediel_id: common.receiver_ediel_id,
+        target_email: common.receiver_email,
+      })
+      Object.assign(rows.ediel_route_profiles[0], {
+        environment_type: 'production', direction: 'outbound', is_production_route: true, is_test_route: false,
+        is_production_ready: true, production_mode: 'live', default_test_flag: 0, message_standard: 'edifact',
+        payload_format: 'edifact', message_family: 'UTILTS', message_code: 'E73', business_code: 'E73',
+        application_reference: app, transport_type: 'smtp', tls_required: true, signing_mode: 'none',
+        smtp_to: common.receiver_email, certificate_required: false, receiver_certificate_id: null, certificate_id: null,
+        security_policy_status: 'approved', encryption_mode: 'none', transport_security_mode: 'unencrypted',
+        allow_unencrypted_production: false, sender_sub_address: null, sender_subaddress: null,
+        receiver_sub_address: null, receiver_subaddress: null, receiver_message_subaddress: null,
+      })
+      ports.identity.mockImplementation(async ({asOf}) => ({
+        identity: { ...identity, environment: 'production' },
+        evidence: { evaluatedAt: asOf, completeness: 'exact_count', records:{ identifiers:[legal], relations:[] } },
+      }))
+      raw = (await buildUtiltsOutboundDraft({
+        code: 'E73', environment: 'production', senderEdielId: '12345', receiverEdielId: '54321',
+        externalReference: 'E73' + requestId.replaceAll('-', ''), transactionReference: transactionId, applicationReference: app,
+        payload: { requestedMessageCode: 'E66', legalSenderEdielId: '12345', legalReceiverEdielId: '54321',
+          meterPointId: source.objectId, gridAreaId: 'TES', periodStart: binding.periodStart, periodEnd: binding.periodEnd },
+      })).rawPayload!
+      Object.assign(rows.ediel_messages[0], { raw_payload: raw, test_flag: 0 })
+    })
+    function verify(stage: 'prepare' | 'draft' | 'queue' | 'recovery' | 'send', sender='12345') {
+      return assertE73RequestAgreement({ ...production, expected:{ ...expected,sender }, stage, raw, messageId: common.id,
+        sending: structuredClone(rows.ediel_messages[0]) as unknown as import('@/lib/ediel/types').EdielMessageRow })
+    }
+    it.each(['prepare','draft','queue','recovery','send'] as const)('kräver TLS och fullmakt även utan mottagarcertifikat vid %s', async stage => {
+      await expect(verify(stage)).resolves.toMatchObject({
+        profileId: id(10), certificateId: null, fingerprints: [], authority: { agreementId: id(12), mandateId: id(14) },
+      })
+      rows.powers_of_attorney[0].revoked_at = scope.now.toISOString()
+      await expect(verify(stage)).rejects.toThrow('utilts_e73_agreement_required')
+      expect(ports.certificate).not.toHaveBeenCalled()
+    })
+    function delegate() {
+      const relation = { ...active, environment: 'production', id:id(62), counterparty_actor_id:id(61),
+        relation_type:'ediel_transport_agent', mandate_roles:['electricity_supplier'], edi_agreement_reference:'signed',
+        edi_agreement_signed_on:'2026-10-01', svk_approved_on:'2026-10-01' }
+      rows.tenant_counterparty_relations = [relation]
+      const records = {
+        identifiers: [legal], relations: [relation],
+        transportIdentifiers: [{ id:id(65), actor_id:id(61), identifier_type:'EdielId', valid_from:'2026-11-01',
+          valid_to:'2026-12-01', is_verified:true, identifier_value:'11111' }],
+      }
+      rows.platform_actor_identifiers.push({ ...records.transportIdentifiers[0] })
+      ports.identity.mockImplementation(async ({asOf}) => ({
+        identity: { ...identity, environment:'production', transportActorId:id(61), transportEdielId:'11111',
+          transportRelationId:relation.id, representedByTransportAgent:true },
+        evidence: { evaluatedAt:asOf, completeness:'exact_count', records },
+      }))
+      raw = raw.replace('12345:ZZ','11111:ZZ')
+      Object.assign(rows.ediel_messages[0], { sender_ediel_id:'11111', raw_payload:raw })
+      return records
+    }
+    it.each(['prepare','draft','queue','recovery','send'] as const)('binder ombudets UNB till bolagets eget id vid %s', async stage => {
+      delegate()
+      await expect(verify(stage,'11111')).resolves.toMatchObject({ certificateId:null, authority:{
+        legalActorId:id(15), legalSender:'12345', transportActorId:id(61), transportSender:'11111', transportRelationId:id(62),
+      } })
+      rows.tenant_counterparty_relations[0].svk_approved_on = null
+      await expect(verify(stage,'11111')).rejects.toThrow('utilts_e73_agreement_required')
+    })
+    it.each(['profile','role','duplicateAgent','duplicateId','unverified','expired','differentTenant','changedUNB','changedMandate'])(
+      'stoppar felaktigt eller ändrat ombud före sändning (%s)', async change => {
+        const records = delegate()
+        await verify('queue','11111')
+        const relation = records.relations[0]
+        if (change === 'profile') rows.ediel_route_profiles[0].sender_ediel_id = '11111'
+        if (change === 'role') relation.mandate_roles = ['energy_service_company']
+        if (change === 'duplicateAgent') records.relations.push({ ...relation, id:id(63) })
+        if (change === 'duplicateId') records.identifiers.push({ ...legal })
+        if (change === 'unverified') records.transportIdentifiers[0].is_verified = false
+        if (change === 'expired') records.transportIdentifiers[0].valid_to = '2026-11-10'
+        if (change === 'differentTenant') relation.company_id = id(63)
+        if (change === 'changedUNB') {
+          raw = raw.replace('11111:ZZ','12345:ZZ')
+          rows.ediel_messages[0].raw_payload = raw
+        }
+        if (change === 'changedMandate') {
+          const structure = await ports.structure()
+          ports.structure.mockImplementationOnce(async () => { relation.id = id(63); return structure })
+        }
+        await expect(verify('send','11111')).rejects.toThrow('utilts_e73_agreement_required')
+      })
+    it.each(['11111','33333'])('stoppar ett andra aktivt Ediel-id för ombudet (%s)', async alias => {
+      const current = delegate().transportIdentifiers[0]
+      await verify('queue','11111')
+      rows.platform_actor_identifiers.push({ ...current, id:id(66), identifier_type:'ediel_id', identifier_value:alias })
+      await expect(verify('send','11111')).rejects.toThrow('utilts_e73_agreement_required')
+    })
+    it('omprövar alias, giltighet, verifiering och samma valda id före avlämning', async () => {
+      const current = delegate().transportIdentifiers[0]
+      const alias = { ...current, id:id(66), identifier_type:'ediel_id', valid_to:'2026-11-10', is_verified:false }
+      rows.platform_actor_identifiers.push(alias)
+      await verify('send','11111')
+      alias.valid_to = '2026-11-11'
+      await expect(verify('send','11111')).rejects.toThrow('utilts_e73_agreement_required')
+      alias.valid_to = '2026-11-10'
+      const selected = rows.platform_actor_identifiers.find(row => row.id === id(65))!
+      selected.id = id(67)
+      await expect(verify('send','11111')).rejects.toThrow('utilts_e73_agreement_required')
+    })
+    it('stoppar DGI-E66-S före källkontroll även med generisk profil', async () => {
+      rows.ediel_route_profiles[0].application_reference = null
+      await expect(assertE73RequestAgreement({ ...production,stage:'prepare',
+        expected:{ ...expected,applicationReference:'23-DGI-E66-S' } })).rejects.toThrow('utilts_e73_agreement_required')
+      expect(ports.identity).not.toHaveBeenCalled()
+    })
+    it('tillåter en generisk profil enbart med rätt referens i E73', async () => {
+      rows.ediel_route_profiles[0].application_reference = null
+      await expect(verify('send')).resolves.toMatchObject({ certificateId: null })
+      rows.ediel_messages[0].application_reference = null
+      await expect(verify('send')).rejects.toThrow('utilts_e73_agreement_required')
+    })
+    it.each<[string,string,unknown]>([
+      ['ediel_route_profiles', 'tls_required', false],
+      ['ediel_route_profiles', 'application_reference', '23-DGI-E66-T'],
+      ['ediel_route_profiles', 'transport_type', 'other'],
+      ['ediel_route_profiles', 'is_test_route', true],
+      ['ediel_route_profiles', 'smtp_to', null],
+      ['ediel_route_profiles', 'own_ediel_id', '33333'],
+      ['ediel_route_profiles', 'counterparty_ediel_id', '33333'],
+      ['ediel_route_profiles', 'own_subaddress', 'other'],
+      ['ediel_route_profiles', 'counterparty_subaddress', 'other'],
+      ['ediel_route_profiles', 'subaddress_required', true],
+      ['ediel_route_profiles', 'tls_required', null],
+      ['ediel_route_profiles', 'encryption_mode', 'smime'],
+      ['ediel_route_profiles', 'transport_security_mode', 'needs_verification'],
+      ['ediel_route_profiles', 'receiver_certificate_id', id(17)],
+      ['ediel_route_profiles', 'certificate_id', id(17)],
+      ['ediel_route_profiles', 'certificate_required', true],
+      ['ediel_route_profiles', 'receiver_email', 'other@example.invalid'],
+      ['ediel_route_profiles', 'sender_ediel_id', '54321'],
+      ['ediel_route_profiles', 'company_id', id(91)],
+      ['communication_routes', 'grid_owner_id', id(92)],
+      ['communication_routes', 'market_party_role', 'supplier'],
+      ['communication_routes', 'counterparty_ediel_id', null],
+      ['ediel_messages', 'test_flag', 1],
+      ['ediel_messages', 'sender_sub_address', 'INVALID'],
+      ['communication_routes', 'environment_type', 'tgt_test'],
+      ['ediel_messages', 'expected_receiver_certificate_id', id(17)],
+      ['ediel_messages', 'was_smime_encrypted', true],
+      ['tenant_bilateral_agreements', 'is_enabled', false],
+      ['tenant_bilateral_agreements', 'counterparty_actor_id', id(93)],
+      ['tenant_bilateral_agreements', 'terms', { ...agreement.terms, receiveRight: false }],
+      ['tenant_bilateral_agreements', 'terms', { ...agreement.terms, queryRight: false }],
+      ['tenant_bilateral_agreements', 'terms', { ...agreement.terms, seriesId: id(94) }],
+    ])('omprövar %s.%s före sändning', async (table,key,value) => {
+      await verify('queue')
+      rows[table][0][key] = value
+      await expect(verify('send')).rejects.toThrow('utilts_e73_agreement_required')
+      expect(ports.certificate).not.toHaveBeenCalled()
+    })
+  })
+
   for (const stage of ['queue','recovery','send'] as const) {
     it.each(['missing','snapshot','hash','supply','source','meter','register','inherited','method','frequency','resolution','product'] as const)(
       'checks saved DDQ structure at '+stage+' (%s)',async change=>{

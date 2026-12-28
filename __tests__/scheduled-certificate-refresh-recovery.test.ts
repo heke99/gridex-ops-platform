@@ -174,3 +174,19 @@ describe('scheduled certificate refresh recovery', () => {
     })
   })
 })
+it('avbryter schemalagd återhämtning om lagringen eller båda kandidatvyerna saknas', async () => {
+  const missing = { code:'42P01', message:'missing table' }
+  state.reclaimError = missing
+  await expect(runScheduledCertificateRefreshRecovery()).rejects.toThrow('ediel_certificate_job_schema_missing')
+  state.reclaimError = null
+  state.scopedError = state.fallbackError = missing
+  await expect(runScheduledCertificateRefreshRecovery()).rejects.toEqual(missing)
+  expect(state.refresh).not.toHaveBeenCalled()
+})
+
+it('behandlar inte saknad låskontroll som en ledig resurs', async () => {
+  state.scopedRows = [{ platform_market_actor_id: 'actor-1', grid_owner_id: 'owner-1' }]
+  state.leaseError = { code:'42P01', message:'missing table' }
+  expect(await runScheduledCertificateRefreshRecovery()).toMatchObject({ ok: false, failed: 1 })
+  expect(state.refresh).not.toHaveBeenCalled()
+})

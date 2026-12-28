@@ -5,6 +5,8 @@
 // Föreskrivna kvittenser stoppas aldrig av CRL-grinden; de går vidare på sin
 // avtalade TLS-route.
 import { createHash } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
+import { platformRecipientMapping } from '../platformRecipientMapping'
 import { createEdielMessageEvent } from '@/lib/ediel/db'
 import { EdielExecutionFailure } from '@/lib/ediel/core/failureDisposition'
 import { resolveEdielCertificateTrustAuthority, type EdielCertificateTrustResult } from '@/lib/ediel/security/certificateTrust'
@@ -75,6 +77,8 @@ export async function assertCrlAllowsEncryptedSend(input: {
   actorUserId: string
   now?: Date
   requireAuthority?: boolean
+  receiverSubaddress?: string | null
+  smtpTo?: string | null
   verifiedRecipients?: readonly VerifiedLeaf[]
   /** TR.14: certificates of the edition that the recipient set skipped. Left out, every one must be used. */
   skippedRecipients?: readonly SkippedRecipientCertificate[]
@@ -130,17 +134,24 @@ export async function assertCrlAllowsEncryptedSend(input: {
   // every leaf, including a rotation that left the mailbox unchanged.
   if (!authority || authority.companyId !== companyId || authority.environment !== environment ||
       authority.receiverEdielId !== receiverEdielId || !authority.registrationId || !authority.registerVersion ||
-      !Array.isArray(authority.recipientFingerprints) || !proofs.length ||
-      proofs.length + skipped.length !== authority.recipientFingerprints.length) trustChanged()
+      !Array.isArray(authority.recipientFingerprints) || !proofs.length) trustChanged()
+  const scope = { companyId, environment, receiverEdielId, messageFamily: family, businessCode: messageCode,
+    receiverSubaddress: input.receiverSubaddress, smtpTo: input.smtpTo } as const
+  const shared = platformRecipientMapping(authority, scope)
+  if (shared === false) trustChanged()
+  const required = shared ? [...shared.ids.keys()] : authority.recipientFingerprints
+  if (proofs.length + skipped.length !== required.length) trustChanged()
   const hashes = authority.crls.map(pem => createHash('sha256').update(pem, 'utf8').digest('hex')).sort()
-  const remaining = new Set(authority.recipientFingerprints)
+  const remaining = new Set(required)
   for (const proof of proofs) {
     if (!proof?.verified || proof.registrationId !== authority.registrationId ||
+        (shared && (shared.ids.get(proof.leafFingerprint) !== proof.platformCertificateId || shared.revoked.has(proof.leafFingerprint))) ||
         proof.registerVersion !== authority.registerVersion || !remaining.delete(proof.leafFingerprint) ||
         proof.crlSha256.length !== hashes.length ||
         [...proof.crlSha256].sort().some((hash, index) => hash !== hashes[index])) trustChanged()
   }
-  if (skipped.some(certificate => !remaining.delete(certificate.fingerprintSha256)) || remaining.size) trustChanged()
+  if (skipped.some(certificate => (shared && shared.ids.get(certificate.fingerprintSha256) !== certificate.id) ||
+      !remaining.delete(certificate.fingerprintSha256)) || remaining.size) trustChanged()
   const start = Date.parse(authority.validFrom), end = Date.parse(authority.validTo)
   if (!(start <= now.getTime() && now.getTime() < end)) trustChanged()
   if (skipped.length) await createEdielMessageEvent({
@@ -155,6 +166,12 @@ export async function assertCrlAllowsEncryptedSend(input: {
     const still = crlTransportDecision({ snapshot: limit, now: last, family, messageCode })
     if (still.action === 'hold') return stop(still.code, last)
     await notePreviousCrl(last)
+    // A company decision, new CRL or changed registry binding can supersede
+    // the shared decision while the signed envelope is waiting.
+    if (shared) {
+      const current = await resolveEdielCertificateTrustAuthority({ companyId, environment, receiverEdielId })
+      if (!current || !isDeepStrictEqual(current, authority)) trustChanged()
+    }
     // Read after the event was saved: this is the last check before the provider call.
     const at = new Date()
     if (!(start <= at.getTime() && at.getTime() < end)) trustChanged()

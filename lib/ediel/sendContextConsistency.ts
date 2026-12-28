@@ -1,3 +1,4 @@
+import { gridOwnerReceiptBlocked, receiptTransportFamily, resolveGridOwnerUtiltsTransport } from '@/lib/ediel/transport/gridOwnerUtilts'
 import { recordScopedEdielManualNote } from '@/lib/ediel/scopedManualNote'
 import { isBoundEdielAck, resolveQueuedEdielAckRoute } from '@/lib/ediel/config'
 import { supabaseService } from '@/lib/supabase/service'
@@ -250,14 +251,25 @@ export async function validateEdielSendContext(params: {
   if (routeTransportSecurityMode === 'unencrypted' && finalEncryptionMode === 'smime') {
     addIssue(blockingIssues, 'unencrypted_route_mismatch', 'Sending blocked: this route is explicitly unencrypted but the message is configured as S/MIME.')
   }
-  if (
+  const receiptFamily = receiptTransportFamily(params.message)
+  if (gridOwnerReceiptBlocked(params.message, routeProfile, finalEncryptionMode)) {
+    addIssue(blockingIssues, 'production_ack_plaintext_requires_tls',
+      'Kvittensen kräver en verifierad väg med obligatorisk TLS utan S/MIME.')
+  } else if (params.message.environment === 'production' && receiptFamily === 'UTILTS' && params.message.grid_owner_id) {
+    const gridOwnerUtilts = await resolveGridOwnerUtiltsTransport(params.message, routeProfile).catch(() => null)
+    if (!gridOwnerUtilts || finalEncryptionMode !== 'none' ||
+      (params.smtpMimeModeOverride != null && params.smtpMimeModeOverride !== 'ediel-singlepart-base64')) {
+      addIssue(blockingIssues, 'grid_owner_utilts_tls_required',
+        'Nätägarens UTILTS-väg kräver en verifierad mottagare och obligatorisk TLS utan S/MIME.')
+    }
+  } else if (
     params.message.environment === 'production' &&
     finalEncryptionMode !== 'smime' &&
-    isEdielAckPlaintextTlsFamily(params.message.message_family)
+    isEdielAckPlaintextTlsFamily(receiptFamily)
   ) {
     // TR-09: receipts are sent without S/MIME, but only over an agreed
     // unencrypted route profile that requires TLS.
-    if (!edielAckPlaintextOverTlsAllowed({ messageFamily: params.message.message_family, tlsRequired: routeProfile?.tls_required,
+    if (!edielAckPlaintextOverTlsAllowed({ messageFamily: receiptFamily, tlsRequired: routeProfile?.tls_required,
       transportSecurityMode: routeProfile?.transport_security_mode, encryptionMode: routeProfile?.encryption_mode })) {
       addIssue(blockingIssues, 'production_ack_plaintext_requires_tls',
         'Sending blocked: a production receipt without S/MIME requires an unencrypted route profile with tls_required=true.')

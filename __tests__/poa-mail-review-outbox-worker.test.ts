@@ -53,7 +53,7 @@ function seed(overrides: { poa?: Record<string, unknown>; contactEmail?: string 
       metadata: { channel_type: 'facility_information_request' },
     }],
     powers_of_attorney: [{
-      id: 'poa-1', company_id: CO, customer_id: 'cu-1', status: 'signed', accepted_at: '2026-09-01T10:00:00Z',
+      id: 'poa-1', company_id: CO, customer_id: 'cu-1', site_id: 'site-1', scope: 'supplier_switch', status: 'signed', accepted_at: '2026-09-01T10:00:00Z',
       valid_from: '2026-09-01', valid_to: '2099-01-01', revoked_at: null, ...overrides.poa,
     }],
     grid_owner_contact_channels: [{
@@ -78,6 +78,17 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllEnvs() })
 
 describe('#2 POA is re-checked right before the provider call', () => {
+  it('requires the attachment fingerprint for a web consent identified by its evidence', async () => {
+    const db = seed({ poa: { source: null, evidence_payload: {
+      source: 'website_api', capture_type: 'structured_complete', verification_reference: 'synthetic',
+      ip_address: '192.0.2.1', ip_address_source: 'signer_reported',
+    } } })
+    port.db = db
+    expect(await processManualEmailOutbox()).toMatchObject({ sent: 0, failed: 1 })
+    expect(port.sends).toHaveLength(0)
+    expect(outbox(db)).toMatchObject({ status: 'failed', last_error_code: 'poa_attachment_mismatch' })
+  })
+
   it('does not deliver a queued reminder after a reply was received or a request was completed', async () => {
     for (const status of ['manual_response_received', 'completed', 'needs_review', 'cancelled']) {
       const db = seed(); port.db = db
@@ -114,6 +125,16 @@ describe('#2 POA is re-checked right before the provider call', () => {
     ['expired valid_to', { valid_to: '2026-01-01' }],
     ['not yet valid', { valid_from: '2099-01-01' }],
     ['status revoked', { status: 'revoked' }],
+    ['accepted in the future', { accepted_at: '2099-01-01T00:00:00Z' }],
+    ['signed for metering only', { signed_scope_snapshot: ['meter_data'] }],
+    ['limited by a legacy list', { signed_scope_snapshot: [], scope_summary: ['meter_data'] }],
+    ['limited by legacy flags', { signed_scope_snapshot: [], scope_summary: { facility_information_lookup: false, supplier_switch: false } }],
+    ['limited after an empty original', { signed_scope_snapshot: [], fullmakt_snapshot: { scopes: [] }, scope_summary: { scopes: ['meter_data'] } }],
+    ['bound to another site', { site_id: 'site-2' }],
+    ['bound to conflicting sites', { customer_site_id: 'site-2' }],
+    ['bound to another customer', { customer_id: 'cu-2' }],
+    ['missing a site', { site_id: null }],
+    ['from conflicting sources', { source: 'admin', evidence_payload: { source: 'website_api' } }],
   ] as const) {
     it(`stops a queued mail when the POA is ${label}`, async () => {
       port.db = seed({ poa })
@@ -211,6 +232,19 @@ describe('#11 / #18 successful send', () => {
 })
 
 describe('#14 recipient is re-resolved at send time', () => {
+  it.each([
+    ['platform_actor_routes', { message_family: 'PRODAT', communication_address: 'Gateway <anlaggning@owner.example>' }],
+    ['communication_routes', { route_type: 'ediel_partner', target_email: 'anlaggning@owner.example' }],
+    ['ediel_route_profiles', { message_family: 'UTILTS', receiver_email: 'anlaggning@owner.example' }],
+  ] as const)('stoppar en köad fullmakt när mottagaren har blivit en teknisk Ediel-adress i %s', async (table, row) => {
+    const db = seed()
+    port.db = db
+    db.tables[table] = [row]
+    await processManualEmailOutbox()
+    expect(port.sends).toHaveLength(0)
+    expect(outbox(db)).toMatchObject({ status: 'failed', last_error_code: 'grid_owner_contact_missing' })
+  })
+
   it('sends to the current verified contact and records the change', async () => {
     const db = seed({ contactEmail: 'ny-adress@owner.example' })
     port.db = db
