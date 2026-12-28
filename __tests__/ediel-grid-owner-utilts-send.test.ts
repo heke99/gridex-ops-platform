@@ -109,3 +109,29 @@ describe('Nätägarens identitet och aktuellt ombud', () => {
     expect(db.runtime).not.toHaveBeenCalled()
   })
 })
+
+it('prövar avtalet för den juridiska avsändaren oberoende av aktuellt ombud', async () => {
+  const company_id = '98200000-0000-4000-8000-000000000001'
+  const grid_owner_id = '98200000-0000-4000-8000-000000000002'
+  const id = '98200000-0000-4000-8000-000000000003'
+  const agreement = { company_id, grid_owner_id, sender_ediel_id: route.sender_ediel_id,
+    receiver_ediel_id: route.receiver_ediel_id, agreement_reference: 'E73-A' }
+  const current = { ...route, company_id, grid_owner_id, metadata: { bilateral_utilts_smime: agreement },
+    transport_security_mode: 'required_encrypted', encryption_mode: 'smime' as const,
+    certificate_required: true, certificate_id: id, receiver_certificate_id: id }
+  const outbound = { ...represented, company_id, grid_owner_id }
+  const read = () => resolveGridOwnerUtiltsTransport(outbound, { ...profile, ...current })
+  await expect(resolveGridOwnerUtiltsTransport({ ...outbound, grid_owner_id: null }, { ...profile, ...current }))
+    .rejects.toThrow('grid_owner_utilts_tls_required')
+  db.runtime.mockResolvedValue(current)
+  await expect(read()).resolves.toMatchObject({ protection: {
+    mode: 'smime', mime: 'ediel-smime-enveloped', certificateId: id, reference: 'E73-A',
+  } })
+  expect(db.actors).toHaveBeenCalledWith({ companyId: company_id, legalSender: '99001', transportSender: '99003', role: 'DDQ' })
+  db.runtime.mockResolvedValueOnce({ ...current, metadata: { bilateral_utilts_smime: {
+    ...agreement, sender_ediel_id: outbound.sender_ediel_id,
+  } } })
+  await expect(read()).rejects.toThrow('grid_owner_utilts_tls_required')
+  db.actors.mockRejectedValueOnce(new Error('utilts_e73_agreement_required'))
+  await expect(read()).rejects.toThrow('utilts_e73_agreement_required')
+})

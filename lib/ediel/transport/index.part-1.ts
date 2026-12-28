@@ -649,7 +649,8 @@ export async function assertRouteTransportSecurity(params: {
     throw new Error('ediel_ack_plaintext_verified_tls_route_required')
   }
   const gridOwnerUtilts = await resolveGridOwnerUtiltsTransport(message, routeProfile)
-  if (gridOwnerUtilts && (effectiveEncryptionMode !== 'none' || effectiveCertificateId != null)) {
+  if (gridOwnerUtilts && (effectiveEncryptionMode !== gridOwnerUtilts.protection.mode ||
+    effectiveCertificateId !== gridOwnerUtilts.protection.certificateId)) {
     throw new Error('grid_owner_utilts_tls_required')
   }
   // TR-09: receipts and the separately verified grid-owner request require TLS.

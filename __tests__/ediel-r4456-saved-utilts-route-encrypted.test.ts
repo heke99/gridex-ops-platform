@@ -120,7 +120,7 @@ describe('UTILTS för andra mottagare än registrerade nätägare', () => {
   })
 })
 
-describe('UTILTS till en registrerad nätägare utan bilateralt avtal', () => {
+describe('UTILTS till en registrerad nätägare', () => {
   const values = { defaultTestFlag: '0', receiverEdielId: '91101', senderEdielId: '11001', businessCode: 'E73' }
   const address = 'nat@motpart.example'
   const existing = { id: 'existing', company_id: COMPANY, communication_route_id: ROUTE, route_version: 3, environment: 'production',
@@ -175,6 +175,67 @@ describe('UTILTS till en registrerad nätägare utan bilateralt avtal', () => {
       auto_send_allowed: true, status: 'active', communication_type: 'smtp', subaddress: null, application_reference: null,
       message_family: 'UTILTS', environment: 'production', metadata: { subaddress_status: 'not_required_confirmed' } }
   }
+  describe('S/MIME enligt separat överenskommelse', () => {
+    const owner = '30000000-0000-4000-8000-000000000001'
+    const cert = '40000000-0000-4000-8000-000000000002'
+    const encrypted = { ...values, utiltsAgreement: 'true', utiltsAgreementReference: 'NAT/2026-04',
+      encryptionMode: 'smime', transportSecurityMode: 'required_encrypted', certificateRequired: 'true', receiverCertificateId: cert }
+    const contract = { company_id: COMPANY, grid_owner_id: owner, sender_ediel_id: '11001',
+      receiver_ediel_id: '91101', agreement_reference: 'NAT/2026-04' }
+    beforeEach(() => {
+      registerReceiver()
+      io.route.grid_owner_id = owner
+      io.existing = { ...existing, is_production_ready: false, metadata: { platform_actor_route_id: 'route',
+        platform_market_actor_id: 'owner', receiver_subaddress_status: 'not_required_confirmed', sender_settings_id: 'sender' } }
+    })
+
+    it('binder ett avtal till rätt bolag och nätägare och kräver en ny prövning', async () => {
+      expect(await save(encrypted)).toMatchObject({
+        metadata: { bilateral_utilts_smime: contract, platform_actor_route_id: 'route', receiver_subaddress_status: 'not_required_confirmed' },
+        tls_required: true, transport_security_mode: 'required_encrypted', encryption_mode: 'smime', signing_mode: 'none',
+        receiver_certificate_id: cert, certificate_id: cert, certificate_required: true, allow_unencrypted_production: false,
+        production_mode: 'disabled', security_policy_status: 'not_checked', is_production_ready: false, updated_by: 'u',
+      })
+      expect(io.written).toHaveLength(1)
+      expect(io.saveChannel).not.toHaveBeenCalled()
+    })
+    it('låter en avstängd TLS-profil få avtal utan att tappa källuppgifter', async () => {
+      io.existing = { ...existing, is_production_ready: false, actor_setting_id: 'sender', metadata: { platform_actor_route_id: 'route' } }
+      expect(await save(encrypted)).toMatchObject({ metadata: { bilateral_utilts_smime: contract, platform_actor_route_id: 'route' },
+        tls_required: true, encryption_mode: 'smime', production_mode: 'disabled', is_production_ready: false })
+    })
+    it('nekar registrering innan bolagets väg har förberetts', async () => {
+      for (const profile of [null, existing, { ...io.existing, is_enabled: false }, { ...io.existing, is_production_ready: true },
+        { ...io.existing, production_mode: 'live' }, { ...io.existing, metadata: { platform_actor_route_id: 'route' } }]) {
+        io.existing = profile
+        await expect(save(encrypted)).rejects.toThrow()
+      }
+      expect(io.written).toEqual([])
+    })
+    it.each([{ utiltsAgreement: 'false' }, { utiltsAgreementReference: '' }, { utiltsAgreementReference: ' ' },
+      { utiltsAgreementReference: 'https://ex.invalid/?a=1' }, { utiltsAgreementReference: 'a'.repeat(81) },
+      { certificateRequired: 'false' }, { receiverCertificateId: '' }, { receiverCertificateId: 'x' }, { certificateId: owner },
+      { encryptionMode: 'none' }, { signingMode: 'smime' }, { transportSecurityMode: 'unencrypted' },
+      { receiverEdielId: '91102' }, { businessCode: 'ERR' }, { messageFamily: 'PRODAT' }, { environment: 'test' }])(
+      'nekar ofullständig eller felriktad konfiguration %o', async changed => {
+        await expect(save({ ...encrypted, ...changed })).rejects.toThrow()
+        expect(io.written).toEqual([])
+      })
+    it('vägrar nedgradering, utbyte av motpart och avtal på ett annat bolag', async () => {
+      io.existing = { ...existing, is_production_ready: false, metadata: { bilateral_utilts_smime: contract,
+        sender_settings_id: 'sender', platform_actor_route_id: 'route' }, company_id: COMPANY,
+        receiver_ediel_id: '91101', sender_ediel_id: '11001', encryption_mode: 'smime', signing_mode: 'none',
+        transport_security_mode: 'required_encrypted', certificate_required: true, certificate_id: cert,
+        receiver_certificate_id: cert, allow_unencrypted_production: false }
+      await expect(save(values)).rejects.toThrow('befintligt S/MIME-avtal')
+      io.route.grid_owner_id = OTHER
+      await expect(save(encrypted)).rejects.toThrow('befintligt S/MIME-avtal')
+      io.route.company_id = OTHER
+      await expect(save(encrypted)).rejects.toThrow('annat bolag')
+      expect(io.written).toEqual([])
+    })
+  })
+
   it('överför en styrkt tom underadress till själva profilen', async () => {
     registerReceiver()
     expect(await save(values)).toMatchObject({ is_production_ready: false, metadata: { receiver_subaddress_status: 'not_required_confirmed',
@@ -228,4 +289,45 @@ describe('UTILTS till en registrerad nätägare utan bilateralt avtal', () => {
       expect(await save({ ...values, ...change })).toMatchObject({ encryption_mode: 'none', security_policy_status: 'test_unencrypted_allowed' })
     }
   })
+})
+
+it('visar avtalet i valt bolag även med en inaktiv profil och stoppar andra läsfel', async () => {
+  const owner = '30000000-0000-4000-8000-000000000001'
+  const cert = '40000000-0000-4000-8000-000000000002'
+  const route = { company_id: COMPANY, route_type: 'ediel_partner', target_system: 'production_ediel',
+    route_scope: 'meter_values', grid_owner_id: owner, is_active: true }
+  const channels = [{ ...route, id: ROUTE, route_name: 'Nät A' }, { ...route, id: 'old', route_name: 'Äldre väg' }]
+  const read = vi.fn(async (id: string, options: { companyId: string }) => {
+    expect(options).toEqual({ companyId: COMPANY })
+    if (id === 'old') throw Object.assign(new Error('inactive'), { code: 'ediel_route_profile_inactive' })
+    return { ...route, environment: 'production', message_family: 'UTILTS', sender_ediel_id: '11001', receiver_ediel_id: '91101',
+      metadata: { bilateral_utilts_smime: { company_id: COMPANY, grid_owner_id: owner, sender_ediel_id: '11001',
+        receiver_ediel_id: '91101', agreement_reference: 'NAT/2026-04' } },
+      encryption_mode: 'smime', transport_security_mode: 'required_encrypted', certificate_id: cert, receiver_certificate_id: cert,
+      signing_mode: 'none', certificate_required: true, tls_required: true, allow_unencrypted_production: false }
+  })
+  vi.doMock('@/lib/ediel/config', () => ({ getEdielRouteRuntimeByCommunicationRouteId: read,
+    explainEdielRouteRuntime: () => ({ issues: [], isReadyForOutbound: false }) }))
+  vi.doMock('@/components/admin/AdminHeader', () => ({ default: () => null }))
+  vi.doMock('@/components/admin/ediel/EdielReceiverPresetPicker', () => ({ default: () => null }))
+  vi.doMock('@/lib/admin/guards', () => ({ requirePlatformAdminAccess: async () => ({ userId: 'u' }), isPlatformAdminContext: () => true }))
+  vi.doMock('@/lib/tenant/scope', () => ({ getOperationalCompanyScope: async () => ({ companyId: COMPANY }) }))
+  vi.doMock('@/lib/ediel/core/actorRegistry', () => ({ resolveCanonicalActorContext: async () => null }))
+  vi.doMock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({
+    from: (table: string) => {
+      const q = { select: () => q, order: () => q, or: () => q, eq: (key: string, value: string) => {
+        expect([key, value]).toEqual(['company_id', COMPANY])
+        return q
+      }, data: table === 'communication_routes' ? channels : [] }
+      return q
+    },
+  }) }))
+  const { renderToStaticMarkup } = await import('react-dom/server')
+  const { default: Routes } = await import('@/app/admin/ediel/routes/legacy/page')
+  const html = renderToStaticMarkup(await Routes())
+  expect(html).toContain('Profilen är inaktiv')
+  expect(html).toContain('value="NAT/2026-04"')
+  expect(html.match(/name="utiltsAgreement"/g)).toHaveLength(1)
+  read.mockRejectedValueOnce(new Error('profile_read_failed'))
+  await expect(Routes()).rejects.toThrow('profile_read_failed')
 })

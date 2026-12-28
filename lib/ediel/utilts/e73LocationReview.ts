@@ -1,4 +1,4 @@
-import { gridOwnerUtiltsTlsAllowed } from '@/lib/ediel/gridOwnerTransport'
+import { gridOwnerUtiltsProtection, gridOwnerUtiltsTlsAllowed } from '@/lib/ediel/gridOwnerTransport'
 import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import { resolveVerifiedUtiltsApplicationReference } from '@/lib/ediel/rulebook/utiltsApplicationReference'
 import { segmentComposite, segmentUntrimmedRaw, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
@@ -405,16 +405,18 @@ export async function assertE73RequestAgreement(input: RequestCheck) {
   const receiver = owner.data.ediel_id
   const p = profile.data
   let transport: TransportBinding
+  let transportAgreementReference: string | null = null
   if (environment === 'production') {
-    // The metering agreement authorizes a request, never S/MIME. Bind this
-    // request to the selected network's verified TLS profile instead.
+    // The metering right never authorizes S/MIME. Verify the separate
+    // transport agreement against this company's saved E73 profile.
+    const protection = gridOwnerUtiltsProtection(p, ownerId)
     if (route.data.market_party_role !== 'grid_owner' || route.data.counterparty_ediel_id !== receiver ||
       p.environment_type !== 'production' || p.is_test_route === true || p.transport_type !== 'smtp' ||
       p.sender_ediel_id === receiver || p.smtp_to !== p.receiver_email ||
       (p.own_ediel_id?.trim() && p.own_ediel_id !== p.sender_ediel_id) ||
       (p.counterparty_ediel_id?.trim() && p.counterparty_ediel_id !== receiver) ||
       p.own_subaddress?.trim() || p.counterparty_subaddress?.trim() || p.subaddress_required === true ||
-      p.receiver_certificate_id !== null || p.certificate_id !== null ||
+      !protection || (protection.mode === 'none' && (p.receiver_certificate_id !== null || p.certificate_id !== null)) ||
       (m && (m.test_flag !== 0 || m.sender_sub_address?.trim() || m.receiver_sub_address?.trim())) ||
       m?.expected_receiver_certificate_id != null || m?.was_smime_encrypted === true || m?.cms_expected_receiver_present === true ||
       !gridOwnerUtiltsTlsAllowed({
@@ -422,7 +424,9 @@ export async function assertE73RequestAgreement(input: RequestCheck) {
         route_profile_id: p.id, target_system: route.data.target_system, target_email: route.data.target_email,
         communication_route_active: route.data.is_active,
       })) throw denied
-    transport = { certificateId: null, tlsProfileId: profileId }
+    transportAgreementReference = protection.reference
+    transport = protection.mode === 'smime' ? { certificateId: protection.certificateId }
+      : { certificateId: null, tlsProfileId: profileId }
   } else {
     if (!isEvidenceUuid(p.receiver_certificate_id)) throw denied
     transport = { certificateId: p.receiver_certificate_id }
@@ -574,10 +578,11 @@ export async function assertE73RequestAgreement(input: RequestCheck) {
   if (transport.certificateId !== null) {
     const certificate = await resolveOutboundRecipientCertificate({ companyId, environment, certificateId:transport.certificateId,
       receiverEdielId:receiver, receiverSubaddress, messageFamily:'UTILTS', businessCode:'E73', routeProfileId:profileId,
-      smtpTo:p.receiver_email, ownEdielId:sender })
-    // TR.14: another valid certificate may lead only when the one on the route was skipped.
+      smtpTo:p.receiver_email, ownEdielId:environment === 'production' ? legalSender : sender })
+    // The production agreement pins the primary certificate. Keep the
+    // existing recipient-set checks for every certificate used by CMS.
     if (certificate?.id !== transport.certificateId &&
-      !certificate?.skippedCertificates?.some(skipped => skipped.id === transport.certificateId)) throw denied
+      (environment === 'production' || !certificate?.skippedCertificates?.some(skipped => skipped.id === transport.certificateId))) throw denied
     fingerprints = certificate.recipientCertificates.map(leaf => {
       const value = leaf.fingerprintSha256?.replace(/[:\s]/g,'').toLowerCase()
       if (!value || !/^[a-f0-9]{64}$/.test(value) || !leaf.id) throw denied
@@ -588,6 +593,7 @@ export async function assertE73RequestAgreement(input: RequestCheck) {
   // Two independently valid approvals need not authorize the same dispatch.
   const authority = {
     ...(environment === 'production' ? { ...actors, legalSender, transportSender: sender } : {}),
+    ...(transportAgreementReference ? { transportAgreementReference } : {}),
     receiverSubaddress, agreementId:a.id, sourceReference:a.source_reference, actorId, actorUserId, networkActorId, mandateId, role,
     documentId:role === 'DDQ' ? q.authorization_document_id : null, dgiSource:dgi?.source ?? null,
   }

@@ -1,0 +1,20 @@
+{
+  "overrides": [
+    {
+      "matrisId": "V55-BESLUT-UTILTS-SMIME",
+      "granskare": ["Codex, källkontroll 2026-12-28"],
+      "kalla": {
+        "dokument": "Ägarbeslut 2026-12-28 om nätägare, Generella tekniska regler 24.A rev. 7",
+        "avsnitt": "3.1, s. 20–21",
+        "citat": "Aktörer kan överenskomma bilateralt om att andra meddelanden ska krypteras, t.ex. QUOTES."
+      },
+      "motivering": "Ägaren ändrade beslutet från 2026-12-07 för UTILTS till nätägare. Den låsta matrisen bevaras som historiskt underlag.",
+      "andring": {
+        "regeltext": {
+          "beskrivning": "UTILTS till nätägare kräver alltid TLS. S/MIME används dessutom endast vid registrerad bilateral överenskommelse mellan avsändarbolaget och nätägaren. Övriga UTILTS-affärsmeddelanden behåller TLS och S/MIME. PRODAT kräver fortsatt TLS och certifikat. CONTRL, APERAK och UTILTS-ERR går med TLS utan S/MIME.",
+          "gor": "Stoppa utskicket utan TLS. Vid avtal krävs rätt parter, S/MIME och giltigt mottagarcertifikat. Stoppa vid motstridiga uppgifter eller utebliven kryptering. Utan avtal går UTILTS till nätägaren med enbart TLS."
+        }
+      }
+    }
+  ]
+}

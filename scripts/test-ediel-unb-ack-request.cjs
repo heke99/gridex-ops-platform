@@ -351,6 +351,7 @@ for (const [family,code,request] of [
     ['@/lib/ediel/transport/gridOwnerUtilts',source('transport/gridOwnerUtilts')],
     ['@/lib/ediel/prescribedResponse',source('prescribedResponse')],
     ['@/lib/ediel/gridOwnerTransport',source('gridOwnerTransport')],
+    ['@/lib/ediel/matching/postgrestFilter',source('matching/postgrestFilter')],
     ['@/lib/ediel/rulebook/operationalGuideProjection',source('rulebook/operationalGuideProjection')],
     ['@/lib/ediel/config',synthetic({
       isBoundEdielAck:message=>{

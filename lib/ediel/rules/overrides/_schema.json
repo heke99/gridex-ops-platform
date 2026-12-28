@@ -34,6 +34,15 @@
             "additionalProperties": false,
             "minProperties": 1,
             "properties": {
+              "regeltext": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["beskrivning", "gor"],
+                "properties": {
+                  "beskrivning": { "type": "string", "minLength": 1 },
+                  "gor": { "type": "string", "minLength": 1 }
+                }
+              },
               "utelamna": { "const": true },
               "kategori": { "enum": ["kvittens", "frist", "falt", "version", "process", "kodlista"] },
               "steg": { "enum": ["mottagning", "validering", "kvittens", "affarsbeslut", "sandning", "bevakning"] },

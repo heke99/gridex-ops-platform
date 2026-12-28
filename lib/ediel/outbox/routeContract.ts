@@ -1,3 +1,4 @@
+import { gridOwnerUtiltsProtection, gridOwnerUtiltsRoute } from '@/lib/ediel/gridOwnerTransport'
 import { receiptTransportFamily } from '@/lib/ediel/transport/gridOwnerUtilts'
 import { EDIEL_SYSTEM_TEST_PACKAGES } from '@/lib/ediel/systemTestPackages'
 import type { EdielMessageRow } from '@/lib/ediel/types'
@@ -257,6 +258,8 @@ export async function evaluateEdielRouteContract(message: EdielMessageRow): Prom
   }
 
   const transport = evaluateProductionTransportSecurity({ runtime, messageFamily: receiptTransportFamily(message) })
+  const agreement = gridOwnerUtiltsRoute(runtime, receiptTransportFamily(message))
+    ? gridOwnerUtiltsProtection(runtime, runtime.grid_owner_id)?.reference : null
   const certId = clean(runtime.receiver_certificate_id) ?? clean(runtime.certificate_id)
   let plaintext = false
   const otherFailure = transport.issues.find((issue) => issue.severity === 'error' && (certId || issue.key !== 'certificate_missing'))
@@ -280,7 +283,8 @@ export async function evaluateEdielRouteContract(message: EdielMessageRow): Prom
     const cert = await loadCertificate(certId, clean(message.company_id))
     if (!cert) return { ok: false, blocker: 'receiver_certificate_not_found', fingerprint: null, routeId, receiverEdielId, receiverSubaddress, receiverEmail: null, certificateId: certId, certificateFingerprint: null, checks: [] }
     const certificateBlocker = certificateUsable(cert, message, runtime, certificateEnvironment)
-    const held = certificateBlocker !== null && !(await anotherCertificateUsable(cert, message, runtime, certificateEnvironment))
+    const held = certificateBlocker !== null &&
+      (agreement != null || !(await anotherCertificateUsable(cert, message, runtime, certificateEnvironment)))
     if (held) plaintext = await certificatePlaintext(message, runtime, certId) === 'plaintext'
     if (held && !plaintext) return { ok: false, blocker: certificateBlocker, fingerprint: null, routeId, receiverEdielId, receiverSubaddress, receiverEmail: null, certificateId: certId, certificateFingerprint: null, checks: [] }
     certificateFingerprint = clean(cert.fingerprint_sha256) ?? clean(cert.certificate_fingerprint)
@@ -289,6 +293,7 @@ export async function evaluateEdielRouteContract(message: EdielMessageRow): Prom
   const fingerprint = [
     message.company_id ?? 'platform', routeId, message.environment, message.message_family, message.message_code,
     receiverEdielId, receiverSubaddress ?? '-', `smtp:${encodeURIComponent(receiverEmail.toLowerCase())}`, expectedReference ?? clean(runtime.application_reference) ?? '-', certId ?? '-', certificateFingerprint ?? '-',
+    ...(agreement ? ['utilts-smime:' + agreement] : []),
   ].join('|')
   return { ok: true, blocker: null, fingerprint, routeId, receiverEdielId, receiverSubaddress, receiverEmail, certificateId: certId, certificateFingerprint, checks: ['route', 'environment', 'receiver', 'subaddress', 'smtp_destination', 'message', 'application_reference', 'transport', 'certificate'], ...(plaintext ? { certificatePlaintext: true as const } : {}) }
 }

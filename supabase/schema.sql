@@ -32412,47 +32412,6 @@ EXCEPTION WHEN no_data_found OR too_many_rows THEN RETURN false;
 END $_$;
 
 --
--- Name: grid_owner_utilts_mailbox_v1(uuid, uuid); Type: FUNCTION; Schema: gridex_ediel_readiness; Owner: -
---
-
-CREATE FUNCTION gridex_ediel_readiness.grid_owner_utilts_mailbox_v1(p_company uuid, p_setting uuid) RETURNS TABLE(mailbox_id uuid, mailbox text)
-    LANGUAGE plpgsql
-    SET search_path TO 'pg_catalog'
-    AS $_$
-DECLARE
- role_key text; sender_id text; sender_mail text; company_mail text; transport text;
- identity_now jsonb; chosen text; selected_id uuid; own_box boolean;
-BEGIN
- SELECT gridex_ediel_readiness.new_business_role_v1(a.actor_role),a.actor_ediel_id,
-   lower(nullif(btrim(a.mailbox),'')),lower(nullif(btrim(c.production_mailbox),'')),c.ediel_shared_transport_mode
-  INTO STRICT role_key,sender_id,sender_mail,company_mail,transport
-  FROM public.ediel_actor_settings a JOIN public.companies c ON c.id=a.company_id
-  JOIN public.canonical_ediel_profile_identities i ON i.company_id=a.company_id AND i.environment='production'
-   AND i.profile_id=a.id AND gridex_ediel_readiness.new_business_role_v1(i.actor_role)=gridex_ediel_readiness.new_business_role_v1(a.actor_role)
-  WHERE a.id=p_setting AND a.company_id=p_company AND a.environment='production' AND a.is_active
-   AND (a.valid_from IS NULL OR a.valid_from<=current_date) AND (a.valid_to IS NULL OR a.valid_to>=current_date)
-   AND c.production_ediel_id=a.actor_ediel_id AND c.ediel_shared_transport_mode IN ('shared_platform_mailbox','company_specific_mailbox')
-  FOR SHARE OF a,c,i;
- identity_now:=gridex_ediel_readiness.current_portal_identity_v1(p_company,role_key,'UTILTS');
- chosen:=identity_now#>>'{edielAddresses,0}';
- IF identity_now->>'legalEdielId' IS DISTINCT FROM sender_id
-   OR jsonb_array_length(identity_now->'edielAddresses') IS DISTINCT FROM 1
-   OR (chosen ~ '^[^[:space:]@<>;,]+@[^[:space:]@<>;,]+\.[^[:space:]@<>;,]+$') IS NOT TRUE
-   OR (sender_mail IS NOT NULL AND sender_mail<>chosen)
-   OR (role_key='supplier' AND company_mail IS NOT NULL AND company_mail<>chosen)
- THEN RETURN; END IF;
- -- Två rader för samma adress är också tvetydigt, även om en delas.
- SELECT m.id,m.company_id IS NOT NULL INTO STRICT selected_id,own_box
-  FROM public.ediel_mailboxes m WHERE m.environment='production' AND m.is_active
-   AND lower(btrim(m.email_address))=chosen
-   AND (m.company_id=p_company OR (m.company_id IS NULL AND m.is_shared_platform_mailbox))
-  FOR SHARE;
- IF transport='company_specific_mailbox' AND NOT own_box THEN RETURN; END IF;
- RETURN QUERY SELECT selected_id,chosen;
-EXCEPTION WHEN no_data_found OR too_many_rows THEN RETURN;
-END $_$;
-
---
 -- Name: communication_routes; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -32588,6 +32547,125 @@ CREATE TABLE public.ediel_route_profiles (
 );
 
 --
+-- Name: grid_owner_e73_smime_v1(public.ediel_route_profiles, public.communication_routes); Type: FUNCTION; Schema: gridex_ediel_readiness; Owner: -
+--
+
+CREATE FUNCTION gridex_ediel_readiness.grid_owner_e73_smime_v1(p public.ediel_route_profiles, r public.communication_routes) RETURNS boolean
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'pg_catalog'
+    AS $_$
+DECLARE
+ agreement jsonb:=p.metadata->'bilateral_utilts_smime';
+ ref text:=agreement->>'agreement_reference';
+ authority jsonb;
+ fp text;
+BEGIN
+ IF (p.company_id=r.company_id AND r.id=p.communication_route_id AND r.grid_owner_id IS NOT NULL
+   AND p.environment='production' AND p.message_family='UTILTS' AND p.tls_required
+   AND p.security_policy_status='approved' AND p.transport_security_mode='required_encrypted'
+   AND p.encryption_mode='smime' AND p.signing_mode='none' AND p.certificate_required
+   AND p.allow_unencrypted_production IS FALSE AND p.receiver_certificate_id=p.certificate_id
+   AND p.sender_ediel_id ~ '^[0-9]{5}$' AND p.receiver_ediel_id ~ '^[0-9]{5}$'
+   AND p.sender_ediel_id<>p.receiver_ediel_id
+   AND ref COLLATE "C" ~ '^[A-Za-z0-9][A-Za-z0-9._/-]{0,79}$'
+   AND agreement=jsonb_build_object('company_id',p.company_id,'grid_owner_id',r.grid_owner_id,
+     'sender_ediel_id',p.sender_ediel_id,'receiver_ediel_id',p.receiver_ediel_id,'agreement_reference',ref)
+ ) IS NOT TRUE THEN RETURN false; END IF;
+
+ -- Äldre nycklar får varken motsäga profilens värden eller ersätta avtalet.
+ IF EXISTS(SELECT FROM jsonb_each(p.metadata) e(k,v)
+   WHERE CASE lower(replace(k,'_',''))
+     WHEN 'bilateralutiltssmime' THEN k<>'bilateral_utilts_smime'
+     WHEN 'tlsrequired' THEN v<>'true'::jsonb
+     WHEN 'bilateralsmimeexception' THEN v<>'false'::jsonb
+     WHEN 'allownonprodatsmime' THEN v<>'false'::jsonb
+     WHEN 'encryptionmode' THEN v<>'"smime"'::jsonb
+     WHEN 'signingmode' THEN v<>'"none"'::jsonb
+     WHEN 'transportsecuritymode' THEN v<>'"required_encrypted"'::jsonb
+     WHEN 'certificaterequired' THEN v<>'true'::jsonb
+     WHEN 'requirescertificate' THEN v<>'true'::jsonb
+     WHEN 'receivercertificateid' THEN v<>to_jsonb(p.receiver_certificate_id)
+     WHEN 'certificateid' THEN v<>to_jsonb(p.certificate_id)
+     ELSE false END)
+ THEN RETURN false; END IF;
+
+ -- Samma mottagare, giltighet, spärrar och förtroendekälla som för
+ -- certifikatvalet. Den fullständiga kedjan, CRL och CMS kontrolleras
+ -- också av transporten när meddelandet skickas.
+ SELECT gridex_certificate_trust.certificate_fingerprint_v1(c) INTO STRICT fp
+ FROM public.ediel_certificates c
+ WHERE c.id=p.receiver_certificate_id
+   AND c.id IN (SELECT * FROM gridex_certificate_trust.valid_recipient_certificates_v1(
+     p.company_id,'production',p.receiver_ediel_id))
+   AND gridex_ediel_readiness.certificate_is_fetched_v1(c)
+   AND c.certificate_type='smime' AND c.needs_verification IS FALSE AND nullif(btrim(c.public_certificate_pem),'') IS NOT NULL
+   AND lower(btrim(c.status)) IN ('valid','active','renewal_available','expiring','expires_soon','critical')
+   AND (c.message_family IS NULL OR upper(c.message_family)='UTILTS')
+   AND nullif(btrim(c.owner_subaddress),'') IS NULL;
+
+ authority:=gridex_certificate_trust.read_v1(p.company_id,'production',p.receiver_ediel_id);
+ IF (authority->>'companyId'=p.company_id::text AND authority->>'environment'='production'
+   AND authority->>'receiverEdielId'=p.receiver_ediel_id
+   AND (authority->>'validFrom')::timestamptz<=now() AND (authority->>'validTo')::timestamptz>now()
+   AND fp ~ '^[0-9a-f]{64}$' AND jsonb_typeof(authority->'recipientFingerprints')='array'
+   AND authority->'recipientFingerprints' ? fp)
+   IS NOT TRUE THEN RETURN false; END IF;
+ IF authority->'platformShared'='true' THEN
+  RETURN (NOT (authority->'revokedRecipientFingerprints' ? fp)
+    AND EXISTS(SELECT FROM jsonb_array_elements_text(authority->'recipientFingerprints') WITH ORDINALITY t(item,n)
+       WHERE t.item=fp AND authority->'recipientCertificateIds'->>(t.n::int-1)=p.certificate_id::text)
+    AND authority->'recipientBusinessCodes'->p.certificate_id::text IN ('null'::jsonb,'"E73"'::jsonb)
+    AND (SELECT count(*)=1 AND bool_and(x->'recipientCertificateIds' ? p.certificate_id::text)
+       FROM jsonb_array_elements(authority->'recipientRoutes') x
+       WHERE x->>'family'='UTILTS' AND lower(x->>'address')=lower(r.target_email)
+         AND nullif(btrim(x->>'subaddress'),'') IS NULL)) IS TRUE;
+ END IF;
+ RETURN true;
+EXCEPTION WHEN no_data_found OR too_many_rows OR data_exception THEN RETURN false;
+END $_$;
+
+--
+-- Name: grid_owner_utilts_mailbox_v1(uuid, uuid); Type: FUNCTION; Schema: gridex_ediel_readiness; Owner: -
+--
+
+CREATE FUNCTION gridex_ediel_readiness.grid_owner_utilts_mailbox_v1(p_company uuid, p_setting uuid) RETURNS TABLE(mailbox_id uuid, mailbox text)
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $_$
+DECLARE
+ role_key text; sender_id text; sender_mail text; company_mail text; transport text;
+ identity_now jsonb; chosen text; selected_id uuid; own_box boolean;
+BEGIN
+ SELECT gridex_ediel_readiness.new_business_role_v1(a.actor_role),a.actor_ediel_id,
+   lower(nullif(btrim(a.mailbox),'')),lower(nullif(btrim(c.production_mailbox),'')),c.ediel_shared_transport_mode
+  INTO STRICT role_key,sender_id,sender_mail,company_mail,transport
+  FROM public.ediel_actor_settings a JOIN public.companies c ON c.id=a.company_id
+  JOIN public.canonical_ediel_profile_identities i ON i.company_id=a.company_id AND i.environment='production'
+   AND i.profile_id=a.id AND gridex_ediel_readiness.new_business_role_v1(i.actor_role)=gridex_ediel_readiness.new_business_role_v1(a.actor_role)
+  WHERE a.id=p_setting AND a.company_id=p_company AND a.environment='production' AND a.is_active
+   AND (a.valid_from IS NULL OR a.valid_from<=current_date) AND (a.valid_to IS NULL OR a.valid_to>=current_date)
+   AND c.production_ediel_id=a.actor_ediel_id AND c.ediel_shared_transport_mode IN ('shared_platform_mailbox','company_specific_mailbox')
+  FOR SHARE OF a,c,i;
+ identity_now:=gridex_ediel_readiness.current_portal_identity_v1(p_company,role_key,'UTILTS');
+ chosen:=identity_now#>>'{edielAddresses,0}';
+ IF identity_now->>'legalEdielId' IS DISTINCT FROM sender_id
+   OR jsonb_array_length(identity_now->'edielAddresses') IS DISTINCT FROM 1
+   OR (chosen ~ '^[^[:space:]@<>;,]+@[^[:space:]@<>;,]+\.[^[:space:]@<>;,]+$') IS NOT TRUE
+   OR (sender_mail IS NOT NULL AND sender_mail<>chosen)
+   OR (role_key='supplier' AND company_mail IS NOT NULL AND company_mail<>chosen)
+ THEN RETURN; END IF;
+ -- Två rader för samma adress är också tvetydigt, även om en delas.
+ SELECT m.id,m.company_id IS NOT NULL INTO STRICT selected_id,own_box
+  FROM public.ediel_mailboxes m WHERE m.environment='production' AND m.is_active
+   AND lower(btrim(m.email_address))=chosen
+   AND (m.company_id=p_company OR (m.company_id IS NULL AND m.is_shared_platform_mailbox))
+  FOR SHARE;
+ IF transport='company_specific_mailbox' AND NOT own_box THEN RETURN; END IF;
+ RETURN QUERY SELECT selected_id,chosen;
+EXCEPTION WHEN no_data_found OR too_many_rows THEN RETURN;
+END $_$;
+
+--
 -- Name: grid_owner_utilts_tls_v1(public.ediel_route_profiles, public.communication_routes); Type: FUNCTION; Schema: gridex_ediel_readiness; Owner: -
 --
 
@@ -32609,9 +32687,13 @@ CREATE FUNCTION gridex_ediel_readiness.grid_owner_utilts_tls_v1(p public.ediel_r
   AND p.receiver_ediel_id=r.counterparty_ediel_id AND p.sender_ediel_id<>p.receiver_ediel_id
   AND p.receiver_email=r.target_email AND p.smtp_to=r.target_email
   AND r.target_email ~ '^[^[:space:]@<>;,]+@[^[:space:]@<>;,]+[.][^[:space:]@<>;,]+$'
-  AND p.security_policy_status='approved' AND p.tls_required AND p.transport_security_mode='unencrypted'
-  AND p.encryption_mode='none' AND coalesce(p.signing_mode,'none')='none'
-  AND p.certificate_required IS FALSE AND p.certificate_id IS NULL AND p.receiver_certificate_id IS NULL
+  AND p.security_policy_status='approved' AND p.tls_required
+  AND CASE p.transport_security_mode
+    WHEN 'unencrypted' THEN p.encryption_mode='none' AND coalesce(p.signing_mode,'none')='none'
+      AND p.certificate_required IS FALSE AND p.certificate_id IS NULL AND p.receiver_certificate_id IS NULL
+      AND gridex_registry_import.grid_owner_utilts_tls_v1(p.metadata)
+    WHEN 'required_encrypted' THEN gridex_ediel_readiness.grid_owner_e73_smime_v1(p,r)
+    ELSE false END
   AND p.allow_unencrypted_production IS NOT TRUE AND p.subaddress_required IS NOT TRUE
   AND nullif(btrim(p.own_subaddress),'') IS NULL AND nullif(btrim(p.counterparty_subaddress),'') IS NULL
   AND nullif(btrim(p.receiver_subaddress),'') IS NULL AND nullif(btrim(p.receiver_sub_address),'') IS NULL
@@ -32671,6 +32753,62 @@ BEGIN
  IF v_hold IS NOT NULL THEN PERFORM gridex_ediel_readiness.raise_new_business_hold_v1(v_hold); END IF;
  RETURN NEW;
 END $$;
+
+--
+-- Name: guard_grid_owner_e73_agreement_v1(); Type: FUNCTION; Schema: gridex_ediel_readiness; Owner: -
+--
+
+CREATE FUNCTION gridex_ediel_readiness.guard_grid_owner_e73_agreement_v1() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $_$
+DECLARE
+ prior jsonb;
+ incoming jsonb;
+ agreement jsonb;
+BEGIN
+ IF TG_OP<>'INSERT' AND jsonb_typeof(OLD.metadata)='object' THEN
+  SELECT jsonb_object_agg(k,v) INTO prior FROM jsonb_each(OLD.metadata) e(k,v)
+    WHERE lower(replace(k,'_',''))='bilateralutiltssmime';
+ END IF;
+ IF TG_OP='DELETE' THEN
+  IF prior IS NOT NULL THEN
+   RAISE EXCEPTION 'ediel_grid_owner_agreement_end_required' USING ERRCODE='42501';
+  END IF;
+  RETURN OLD;
+ END IF;
+ IF jsonb_typeof(NEW.metadata)='object' THEN
+  SELECT jsonb_object_agg(k,v) INTO incoming FROM jsonb_each(NEW.metadata) e(k,v)
+    WHERE lower(replace(k,'_',''))='bilateralutiltssmime';
+ END IF;
+ IF incoming IS NOT DISTINCT FROM prior THEN RETURN NEW; END IF;
+ IF (current_setting('role',true)='authenticated' AND auth.role()='authenticated'
+   AND auth.uid() IS NOT NULL AND public.gridex_is_current_session_allowed()
+   AND public.gridex_user_is_platform_admin() AND NEW.updated_by=auth.uid()) IS NOT TRUE
+ THEN RAISE EXCEPTION 'ediel_grid_owner_agreement_admin_required' USING ERRCODE='42501'; END IF;
+ IF (NEW.production_mode='disabled' AND NEW.is_production_ready IS FALSE AND NEW.security_policy_status='not_checked'
+   AND (TG_OP='INSERT' OR (OLD.production_mode='disabled' AND OLD.is_production_ready IS FALSE))) IS NOT TRUE
+ THEN RAISE EXCEPTION 'ediel_grid_owner_agreement_disabled_required' USING ERRCODE='42501'; END IF;
+ IF incoming IS NOT NULL THEN
+  agreement:=incoming->'bilateral_utilts_smime';
+  IF (incoming=jsonb_build_object('bilateral_utilts_smime',agreement)
+    AND NEW.environment='production' AND NEW.message_family='UTILTS'
+    AND NEW.tls_required AND NEW.transport_security_mode='required_encrypted'
+    AND NEW.encryption_mode='smime' AND NEW.signing_mode='none' AND NEW.certificate_required
+    AND NEW.allow_unencrypted_production IS FALSE AND NEW.certificate_id=NEW.receiver_certificate_id
+    AND NEW.sender_ediel_id ~ '^[0-9]{5}$' AND NEW.receiver_ediel_id ~ '^[0-9]{5}$'
+    AND NEW.sender_ediel_id<>NEW.receiver_ediel_id
+    AND (agreement->>'agreement_reference') COLLATE "C" ~ '^[A-Za-z0-9][A-Za-z0-9._/-]{0,79}$'
+    AND EXISTS(SELECT FROM public.communication_routes cr
+      WHERE cr.id=NEW.communication_route_id AND cr.company_id=NEW.company_id AND cr.grid_owner_id IS NOT NULL
+       AND cr.environment_type='production' AND cr.market_party_role='grid_owner' AND cr.route_scope='meter_values'
+       AND agreement=jsonb_build_object('company_id',NEW.company_id,'grid_owner_id',cr.grid_owner_id,
+         'sender_ediel_id',NEW.sender_ediel_id,'receiver_ediel_id',NEW.receiver_ediel_id,
+         'agreement_reference',agreement->>'agreement_reference') FOR SHARE)) IS NOT TRUE
+  THEN RAISE EXCEPTION 'ediel_grid_owner_agreement_scope_required' USING ERRCODE='23514'; END IF;
+ END IF;
+ RETURN NEW;
+END $_$;
 
 --
 -- Name: guard_portal_status_v1(); Type: FUNCTION; Schema: gridex_ediel_readiness; Owner: -
@@ -35218,7 +35356,6 @@ BEGIN
    AND p.actor_setting_id::text=p_target->>'setting' AND p.application_reference IS NOT DISTINCT FROM p_target->>'application'
    AND p.actor_setting_id=gridex_ediel_readiness.legacy_utilts_setting_v1(p_company,p.application_reference)
    AND p.is_production_route IS NOT FALSE AND gridex_ediel_readiness.grid_owner_utilts_tls_v1(p,cr)
-   AND gridex_registry_import.grid_owner_utilts_tls_v1(p.metadata)
    AND gridex_ediel_readiness.legacy_utilts_pair_v1(p_company,cr.grid_owner_id,p_registry,(p_target->>'actor')::uuid,
      p.receiver_ediel_id,cr.id,p.id,true)
    AND EXISTS(SELECT FROM gridex_ediel_readiness.grid_owner_utilts_mailbox_v1(p_company,p.actor_setting_id) box
@@ -66752,6 +66889,7 @@ CREATE FUNCTION gridex_registry_import.grid_owner_utilts_tls_v1(p_metadata jsonb
  SELECT CASE WHEN p_metadata IS NOT NULL AND jsonb_typeof(p_metadata) IS DISTINCT FROM 'object' THEN false
   ELSE NOT EXISTS(SELECT FROM jsonb_each(coalesce(p_metadata,'{}'::jsonb)) e(k,v)
    WHERE CASE lower(replace(k,'_',''))
+     WHEN 'bilateralutiltssmime' THEN true
      WHEN 'tlsrequired' THEN v<>'true'::jsonb
      WHEN 'bilateralsmimeexception' THEN v<>'false'::jsonb
      WHEN 'allownonprodatsmime' THEN v<>'false'::jsonb
@@ -71517,8 +71655,15 @@ BEGIN
       SELECT FROM public.communication_routes cr WHERE cr.id=m.communication_route_id AND cr.company_id=c
        AND (cr.grid_owner_id IS NOT NULL OR cr.market_party_role='grid_owner' OR cr.route_group='grid_owner'))) THEN
     IF (b IS NOT NULL AND b<>'null'::jsonb)
-     OR i#>>'{binding,mimeMode}' IS DISTINCT FROM 'ediel-singlepart-base64'
      OR gridex_ediel_readiness.grid_owner_e73_delivery_v1(m,i#>>'{binding,from}') IS NOT TRUE
+     OR NOT EXISTS(SELECT FROM public.ediel_route_profiles p
+       WHERE p.id=m.route_profile_id AND p.company_id=c AND p.communication_route_id=m.communication_route_id
+         AND CASE p.encryption_mode
+           WHEN 'none' THEN i#>>'{binding,mimeMode}'='ediel-singlepart-base64'
+           WHEN 'smime' THEN i#>>'{binding,mimeMode}'='ediel-smime-enveloped'
+             AND EXISTS(SELECT FROM public.ediel_certificates cert WHERE cert.id=p.receiver_certificate_id
+               AND cert.id=p.certificate_id FOR SHARE)
+           ELSE false END FOR SHARE)
      THEN RAISE EXCEPTION 'grid_owner_utilts_tls_required'; END IF;
     RETURN;
    END IF;
@@ -72993,6 +73138,7 @@ DECLARE
   v_attachment public.inbound_email_attachments%rowtype;
   v_snapshot text;
   v_replayed boolean;
+  v_shared boolean := false;
 BEGIN
   IF gridex_retained_smime_retention.has_tombstone_v1(p_mail.company_id,p_mail.environment,p_mail.id,NULL,false) THEN
     RAISE EXCEPTION 'retained_smime_source_tombstoned' USING ERRCODE = '23514';
@@ -73033,6 +73179,7 @@ BEGIN
       AND status = 'active' AND usage = 'inbound_private'
     FOR SHARE;
     IF NOT FOUND THEN
+      v_shared := true;
       PERFORM gridex_unattributed_intake.require_shared_smime_ack_v1(
         p_mail.company_id, p_mail.environment, p_mail.received_at, p_certificate_id, p_cleartext
       );
@@ -73042,7 +73189,7 @@ BEGIN
       inbound_email_message_id, company_id, filename, mime_type, raw_text, size_bytes, is_edifact_candidate, metadata
     ) VALUES(
       p_mail.id, p_mail.company_id, 'retained-smime-recovery.edi', 'application/edifact', p_cleartext,
-      octet_length(p_cleartext), true, jsonb_build_object('retainedSmimeRecovery', true)
+      octet_length(p_cleartext), true, jsonb_build_object('retainedSmimeRecovery', true, 'retainedSharedCertificate', v_shared)
     ) RETURNING * INTO v_attachment;
 
     INSERT INTO gridex_unattributed_intake.retained_smime_recoveries(
@@ -73063,6 +73210,23 @@ BEGIN
      OR gridex_unattributed_intake.attachment_hash_v1(v_attachment) IS DISTINCT FROM v_snapshot
      OR v_link.cleartext_hash IS DISTINCT FROM gridex_unattributed_intake.sha_v1(v_attachment.raw_text) THEN
     RAISE EXCEPTION 'retained_smime_projection_custody_required' USING ERRCODE = '23514';
+  END IF;
+  IF v_replayed THEN
+    SELECT c.company_id IS NULL INTO v_shared
+    FROM public.ediel_certificates c
+    WHERE c.id = v_link.certificate_id AND c.environment = v_link.environment
+      AND c.usage = 'inbound_private' AND (c.company_id IS NULL OR c.company_id = v_link.company_id)
+    FOR SHARE;
+    IF NOT FOUND OR (v_attachment.metadata->'retainedSmimeRecovery') IS DISTINCT FROM 'true'::jsonb
+       OR (v_attachment.metadata ? 'retainedSharedCertificate'
+           AND v_attachment.metadata->'retainedSharedCertificate' IS DISTINCT FROM to_jsonb(v_shared)) THEN
+      RAISE EXCEPTION 'retained_smime_current_certificate_required' USING ERRCODE = '23514';
+    END IF;
+    IF v_shared THEN
+      PERFORM gridex_unattributed_intake.require_shared_smime_ack_v1(
+        v_link.company_id, v_link.environment, v_link.received_at, v_link.certificate_id, v_attachment.raw_text
+      );
+    END IF;
   END IF;
   RETURN jsonb_build_object(
     'status','recovered', 'sourceMailId',p_mail.id, 'companyId',p_mail.company_id, 'environment',p_mail.environment,
@@ -74156,6 +74320,10 @@ BEGIN
           WHERE rp.company_id=OLD.company_id AND rp.environment=OLD.environment AND rp.id=OLD.route_profile_id
             AND rp.communication_route_id=OLD.communication_route_id AND rp.receiver_ediel_id=OLD.receiver_ediel_id
             AND rp.receiver_email=OLD.receiver_email AND c.id=NEW.expected_receiver_certificate_id
+            AND (OLD.environment<>'production' OR
+              (rp.tls_required AND rp.encryption_mode='smime' AND rp.transport_security_mode='required_encrypted'
+               AND rp.certificate_required AND rp.certificate_id=c.id AND rp.receiver_certificate_id=c.id
+               AND rp.metadata ? 'bilateral_utilts_smime'))
             AND c.environment=OLD.environment AND (c.owner_ediel_id IS NULL OR c.owner_ediel_id=OLD.receiver_ediel_id)
             AND (c.company_id=OLD.company_id OR (c.company_id IS NULL AND c.scope='platform_shared')))
         THEN RAISE EXCEPTION 'utilts_e73_agreement_required'; END IF;
@@ -96580,7 +96748,7 @@ BEGIN
   -- Kontrollera precis det par som ska godkännas. Inga intyg eller certifikatsvillkor skrivs över.
   intended:=p;
   intended.is_enabled:=true;
-  intended.transport_security_mode:='unencrypted';
+  intended.transport_security_mode:=coalesce(p.transport_security_mode,'unencrypted');
   intended.security_policy_status:='approved';
   intended.application_reference:=nullif(wire->>'applicationReference','');
   IF gridex_registry_import.utilts_request_application_v1(p.application_reference)
@@ -96593,8 +96761,8 @@ BEGIN
   IF btrim(p.message_code) IN ('E66','S02') THEN intended.message_code:=NULL; END IF;
   IF btrim(p.business_code) IN ('E66','S02') THEN intended.business_code:=NULL; END IF;
   intended.receiver_email:=wire->>'address'; intended.smtp_to:=wire->>'address';
-  IF p_certificate_id IS NOT NULL OR p_certificate_problem IS NOT NULL
-    OR coalesce(p.transport_security_mode,'unencrypted')<>'unencrypted' OR p.transport_profile_id IS NOT NULL
+  IF p_certificate_id IS DISTINCT FROM p.receiver_certificate_id OR p_certificate_problem IS NOT NULL
+    OR p.transport_profile_id IS NOT NULL
     OR coalesce(p.security_policy_status,'') NOT IN ('not_checked','approved')
     OR p.production_mode IS DISTINCT FROM 'disabled' OR p.is_production_ready IS NOT FALSE
     OR gridex_ediel_readiness.grid_owner_utilts_tls_v1(intended,r) IS NOT TRUE
@@ -96665,9 +96833,10 @@ BEGIN
   mailbox=CASE WHEN network THEN intended.mailbox ELSE mailbox END,
   mailbox_id=CASE WHEN network THEN intended.mailbox_id ELSE mailbox_id END,
   is_production_route=CASE WHEN network THEN true ELSE is_production_route END,
-  encryption_mode=CASE WHEN network THEN 'none' ELSE 'smime' END,certificate_required=NOT network,allow_unencrypted_production=false,
+  encryption_mode=CASE WHEN network THEN intended.encryption_mode ELSE 'smime' END,
+  certificate_required=CASE WHEN network THEN intended.certificate_required ELSE true END,allow_unencrypted_production=false,
   smtp_to=CASE WHEN network THEN intended.smtp_to ELSE smtp_to END,
-  transport_security_mode=CASE WHEN network THEN 'unencrypted' WHEN lower(btrim(transport_security_mode)) IN ('unencrypted','none','plain') THEN 'required_encrypted' ELSE transport_security_mode END,
+  transport_security_mode=CASE WHEN network THEN intended.transport_security_mode WHEN lower(btrim(transport_security_mode)) IN ('unencrypted','none','plain') THEN 'required_encrypted' ELSE transport_security_mode END,
   sender_sub_address=NULL,sender_subaddress=NULL,own_subaddress=NULL,
   receiver_email=wire->>'address',receiver_certificate_id=p_certificate_id,security_policy_status='approved',is_enabled=true,
   metadata=(metadata-ARRAY['quarantineReason','utiltsRouteBlockers','utiltsRouteCheckedAt'])||jsonb_build_object('receiver_subaddress_status','not_required_confirmed',
@@ -96678,7 +96847,7 @@ BEGIN
  INSERT INTO public.audit_logs(company_id,actor_user_id,entity_type,entity_id,action,metadata)
   VALUES(p_company_id,p_actor_user_id,'ediel_route_profiles',p.id::text,'ediel.utilts_route_released',
    jsonb_build_object('receiver_ediel_id',p.receiver_ediel_id,'receiver_certificate_id',p_certificate_id,
-    'encryption_mode',CASE WHEN network THEN 'none' ELSE 'smime' END,'tls_required',p.tls_required));
+    'encryption_mode',CASE WHEN network THEN intended.encryption_mode ELSE 'smime' END,'tls_required',p.tls_required));
  RETURN jsonb_build_object('status','opened','blockers','[]'::jsonb);
 END $_$;
 
@@ -264320,6 +264489,12 @@ CREATE TRIGGER gridex_guard_company_white_label_platform BEFORE UPDATE OF white_
 CREATE TRIGGER gridex_guard_grid_owner_contact_channel BEFORE INSERT OR UPDATE ON public.grid_owner_contact_channels FOR EACH ROW EXECUTE FUNCTION public.gridex_guard_grid_owner_contact_channel_v1();
 
 --
+-- Name: ediel_route_profiles gridex_guard_grid_owner_e73_agreement; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER gridex_guard_grid_owner_e73_agreement BEFORE INSERT OR DELETE OR UPDATE OF metadata ON public.ediel_route_profiles FOR EACH ROW EXECUTE FUNCTION gridex_ediel_readiness.guard_grid_owner_e73_agreement_v1();
+
+--
 -- Name: billing_underlays gridex_held_underlay_contract_lineage_guard; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -315896,12 +316071,6 @@ REVOKE ALL ON FUNCTION gridex_ediel_readiness.grid_owner_e73_delivery_v1(m publi
 REVOKE ALL ON FUNCTION gridex_ediel_readiness.grid_owner_e73_sender_v1(c uuid, legal_id text, transport_id text, app text) FROM PUBLIC;
 
 --
--- Name: FUNCTION grid_owner_utilts_mailbox_v1(p_company uuid, p_setting uuid); Type: ACL; Schema: gridex_ediel_readiness; Owner: -
---
-
-REVOKE ALL ON FUNCTION gridex_ediel_readiness.grid_owner_utilts_mailbox_v1(p_company uuid, p_setting uuid) FROM PUBLIC;
-
---
 -- Name: TABLE communication_routes; Type: ACL; Schema: public; Owner: -
 --
 
@@ -315914,6 +316083,18 @@ GRANT ALL ON TABLE public.communication_routes TO service_role;
 
 GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_route_profiles TO authenticated;
 GRANT ALL ON TABLE public.ediel_route_profiles TO service_role;
+
+--
+-- Name: FUNCTION grid_owner_e73_smime_v1(p public.ediel_route_profiles, r public.communication_routes); Type: ACL; Schema: gridex_ediel_readiness; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_ediel_readiness.grid_owner_e73_smime_v1(p public.ediel_route_profiles, r public.communication_routes) FROM PUBLIC;
+
+--
+-- Name: FUNCTION grid_owner_utilts_mailbox_v1(p_company uuid, p_setting uuid); Type: ACL; Schema: gridex_ediel_readiness; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_ediel_readiness.grid_owner_utilts_mailbox_v1(p_company uuid, p_setting uuid) FROM PUBLIC;
 
 --
 -- Name: FUNCTION grid_owner_utilts_tls_v1(p public.ediel_route_profiles, r public.communication_routes); Type: ACL; Schema: gridex_ediel_readiness; Owner: -
@@ -315938,6 +316119,12 @@ REVOKE ALL ON FUNCTION gridex_ediel_readiness.guard_contract_signing_v1() FROM P
 --
 
 REVOKE ALL ON FUNCTION gridex_ediel_readiness.guard_customer_ending_v1() FROM PUBLIC;
+
+--
+-- Name: FUNCTION guard_grid_owner_e73_agreement_v1(); Type: ACL; Schema: gridex_ediel_readiness; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_ediel_readiness.guard_grid_owner_e73_agreement_v1() FROM PUBLIC;
 
 --
 -- Name: FUNCTION guard_portal_status_v1(); Type: ACL; Schema: gridex_ediel_readiness; Owner: -

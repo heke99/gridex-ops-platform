@@ -322,3 +322,69 @@ describe('Nätägarens UTILTS-profil i produktion', () => {
     expect(writes).toEqual([])
   })
 })
+
+it('kräver angivet certifikat vid godkännande och ny läsning av avtalad E73', async () => {
+  const id = uid(21)
+  const agreement = { company_id: company, grid_owner_id: owner, sender_ediel_id: '99001',
+    receiver_ediel_id: '99002', agreement_reference: 'E73-A' }
+  const stored = tables.ediel_route_profiles
+  // Start with the actual prepared profile, save through the form action, then
+  // exercise the separate approval and subsequent transport checks on its result.
+  const save = vi.fn((changes: Row) => {
+    const expected: Row = {}
+    const q = {
+      eq: (key: string, value: unknown) => { expected[key] = value; return q },
+      select: () => q,
+      single: async () => {
+        expect(expected).toEqual({ id: profile, company_id: company, communication_route_id: channel, route_version: 5 })
+        Object.assign(stored, changes)
+        return { data: { id: profile }, error: null }
+      },
+    }
+    return q
+  })
+  const access = vi.fn(async () => ({ userId: uid(9) }))
+  vi.doMock('next/cache', () => ({ revalidatePath: vi.fn() }))
+  vi.doMock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: access }))
+  vi.doMock('@/lib/tenant/scope', () => ({ requireOperationalCompanyId: async () => company }))
+  vi.doMock('@/lib/tenant/governance', () => ({ requireCompanyOperationalForWrites: vi.fn() }))
+  vi.doMock('@/lib/ediel/db', () => ({ getEdielRouteProfileByCommunicationRouteId: async () => ({ ...stored }) }))
+  vi.doMock('@/lib/ediel/testing/retestInvalidation', () => ({ invalidateEdielAgtReadiness: vi.fn() }))
+  vi.doMock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({
+    auth: { getUser: async () => ({ data: { user: { id: uid(9) } }, error: null }) },
+    from: (table: string) => table === 'ediel_route_profiles' ? { update: save } : storage(table),
+  }) }))
+  const { saveEdielRouteProfileAction } = await import('@/app/admin/ediel/routes/actions')
+  const form = new FormData()
+  for (const [k,v] of Object.entries({ communicationRouteId: channel, environment: 'production', defaultTestFlag: '0',
+    messageFamily: 'UTILTS', businessCode: 'E73', isEnabled: 'true', receiverEdielId: '99002', utiltsAgreement: 'true',
+    utiltsAgreementReference: agreement.agreement_reference, encryptionMode: 'smime', transportSecurityMode: 'required_encrypted',
+    certificateRequired: 'true', receiverCertificateId: id })) form.set(k, v)
+  access.mockRejectedValueOnce(new Error('platform_admin_required'))
+  await expect(saveEdielRouteProfileAction(form)).rejects.toThrow('platform_admin_required')
+  expect(save).not.toHaveBeenCalled()
+  await saveEdielRouteProfileAction(form)
+  expect(save).toHaveBeenCalledTimes(1)
+  expect(stored).toMatchObject({ metadata: { bilateral_utilts_smime: agreement, sender_settings_id: setting },
+    signing_mode: 'none', allow_unencrypted_production: false, transport_security_mode: 'required_encrypted',
+    encryption_mode: 'smime', certificate_required: true, certificate_id: id, receiver_certificate_id: id,
+    production_mode: 'disabled', security_policy_status: 'not_checked', is_production_ready: false })
+  const select = vi.spyOn(await import('@/lib/ediel/security/outboundRecipientCertificate'), 'resolveOutboundRecipientCertificate')
+  try {
+    select.mockRejectedValueOnce(new Error('receiver_certificate_missing'))
+      .mockResolvedValueOnce({ raw: { id: uid(22) } } as never)
+      .mockResolvedValueOnce({ raw: { id }, fingerprintSha256: 'a'.repeat(64) } as never)
+      .mockRejectedValueOnce(new Error('receiver_certificate_revoked'))
+    expect((await open()).ready).toBe(false)
+    expect((await open()).ready).toBe(false)
+    expect(writes).toEqual([])
+    expect(await open()).toMatchObject({ ready: true, evidence: { encryptionMode: 'smime', certificate: { id } } })
+    expect(select).toHaveBeenCalledWith(expect.objectContaining({ companyId: company, routeProfileId: profile,
+      receiverEdielId: '99002', messageFamily: 'UTILTS', businessCode: 'E73', environment: 'production',
+      certificateId: id, smtpTo: smtp }))
+    expect((await check()).ready).toBe(false)
+    expect(writes).toHaveLength(1)
+    expect(stored).toMatchObject({ encryption_mode: 'smime', certificate_id: id, receiver_certificate_id: id,
+      metadata: { bilateral_utilts_smime: agreement } })
+  } finally { select.mockRestore() }
+})

@@ -139,3 +139,53 @@ describe('Svenska kraftnät 24.A §3.1, produktionsväg till nätägare utan bil
     }
   })
 })
+
+describe('Bilateralt S/MIME-avtal för nätägarens E73', () => {
+  const company_id = '98100000-0000-4000-8000-000000000001'
+  const grid_owner_id = '98100000-0000-4000-8000-000000000002'
+  const certificate = '98100000-0000-4000-8000-000000000003'
+  const agreement = { company_id, grid_owner_id, sender_ediel_id: route.sender_ediel_id,
+    receiver_ediel_id: route.receiver_ediel_id, agreement_reference: 'D/2026-01.v2' }
+  const encrypted = { ...route, company_id, grid_owner_id,
+    metadata: { bilateral_utilts_smime: agreement }, encryption_mode: 'smime' as const,
+    transport_security_mode: 'required_encrypted', certificate_required: true,
+    certificate_id: certificate, receiver_certificate_id: certificate }
+  const selected = { ...profile, ...encrypted }
+  const sender = { ...own, companyId: company_id }
+  const request = { ...message, company_id, grid_owner_id }
+
+  it('kräver TLS även med avtal och lämnar kvittenser utanför E73', () => {
+    expect(evaluateProductionTransportSecurity({ runtime: encrypted }).ok).toBe(true)
+    expect(gridOwnerUtiltsMatches(encrypted, selected, request, sender)).toBe(true)
+    for (const messageFamily of ['UTILTS_ERR', 'CONTRL', 'APERAK']) {
+      expect(evaluateProductionTransportSecurity({ runtime: encrypted, messageFamily }).ok).toBe(false)
+    }
+    for (const changed of [{ tls_required: false }, { certificate_required: false }, { certificate_id: null },
+      { receiver_certificate_id: null }, { certificate_id: company_id }, { signing_mode: 'smime' },
+      { metadata: {} }, { metadata: { bilateralSmimeException: true } }, { metadata: { allowNonProdatSmime: true } },
+      { metadata: { ...encrypted.metadata, encryptionMode: 'none' } },
+      { metadata: { ...encrypted.metadata, bilateralUtiltsSmime: agreement } }]) {
+      expect(evaluateProductionTransportSecurity({ runtime: { ...encrypted, ...changed } }).ok).toBe(false)
+    }
+  })
+
+  it.each([null, true, [], {}, { ...agreement, other: true }, { ...agreement, company_id: grid_owner_id },
+    { ...agreement, grid_owner_id: company_id }, { ...agreement, sender_ediel_id: '99003' },
+    { ...agreement, receiver_ediel_id: '99004' }, { ...agreement, agreement_reference: '' },
+    { ...agreement, agreement_reference: ' A ' }, { ...agreement, agreement_reference: 'x'.repeat(81) },
+    { ...agreement, agreement_reference: 'a@b' }])('håller ogiltigt avtal i båda lägen %j', invalid => {
+    for (const settings of [route, encrypted]) {
+      const runtime = { ...settings, company_id, grid_owner_id, metadata: { bilateral_utilts_smime: invalid } }
+      expect(evaluateProductionTransportSecurity({ runtime }).ok).toBe(false)
+    }
+  })
+
+  it('stoppar byte av avtal eller certifikat mellan två i övrigt giltiga läsningar', () => {
+    const next = { ...encrypted, metadata: { bilateral_utilts_smime: { ...agreement, agreement_reference: 'NEW' } } }
+    expect(gridOwnerUtiltsTlsAllowed(next)).toBe(true)
+    expect(gridOwnerUtiltsMatches(next, selected, request, sender)).toBe(false)
+    expect(gridOwnerUtiltsMatches({ ...encrypted, certificate_id: company_id, receiver_certificate_id: company_id },
+      selected, request, sender)).toBe(false)
+    expect(gridOwnerUtiltsMatches({ ...route, company_id, grid_owner_id }, selected, request, sender)).toBe(false)
+  })
+})

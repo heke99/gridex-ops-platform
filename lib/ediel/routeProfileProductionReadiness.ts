@@ -5,7 +5,7 @@ import { evaluateProductionTransportSecurity, type EdielRouteRuntimeRow } from '
 import { readRegistryRouteSource, requireRegistryDispatchSource } from '@/lib/actor-registry/registryMarketSource'
 import { resolveCanonicalActorContext } from '@/lib/ediel/core/actorRegistry'
 import { operationalProfileRole, processActorRole } from '@/lib/ediel/core/marketRole'
-import { gridOwnerReceiptTlsAllowed, gridOwnerUtiltsTlsAllowed } from '@/lib/ediel/gridOwnerTransport'
+import { gridOwnerReceiptTlsAllowed, gridOwnerUtiltsProtection, gridOwnerUtiltsTlsAllowed } from '@/lib/ediel/gridOwnerTransport'
 import { isEdielAckPlaintextTlsFamily, resolveRouteTransportSecurityMode } from '@/lib/ediel/partyRegistry'
 import { RECIPIENT_CERTIFICATE_PROBLEMS, type RecipientCertificateProblem } from '@/lib/ediel/recipientCertificateProblems'
 import { REPLY_ROUTE_FAMILY } from '@/lib/ediel/replyRoutes'
@@ -405,7 +405,7 @@ async function evaluateNetworkRequest(
     route.target_email !== route.endpoint || profile.smtp_to !== route.target_email || profile.receiver_email !== route.target_email ||
     route.counterparty_ediel_id !== profile.receiver_ediel_id || (saved.blank_subaddress_requires_review ?? false) !== false ||
     (saved.receiver_subaddress_status != null && saved.receiver_subaddress_status !== 'not_required_confirmed')) {
-    return held('grid_owner_utilts_tls_required', 'Kontrollera nätägarens adress och obligatorisk TLS utan S/MIME.')
+    return held('grid_owner_utilts_tls_required', 'Kontrollera nätägarens adress, obligatorisk TLS och eventuellt S/MIME-avtal.')
   }
 
   const role = processActorRole(profile.application_reference)
@@ -504,6 +504,17 @@ async function evaluateNetworkRequest(
     link.message_family !== 'UTILTS' || link.environment !== 'production' ||
     (link.message_code != null && link.message_code !== 'E73')) return problem()
 
+  const protection = gridOwnerUtiltsProtection(profile, ownerId)
+  if (!protection) return held('grid_owner_utilts_tls_required', 'Kontrollera nätägarens transportavtal.')
+  let certificate: CertificateRow | null = null
+  if (protection.mode === 'smime') {
+    const found = await findBestRecipientCertificate({ profile: { ...profile, business_code: 'E73' },
+      receiverEdielId: source.legalEdielId, receiverEmail: route.target_email, environment: 'production', messageFamily: 'UTILTS' })
+    if (!found.certificate || found.certificate.id !== protection.certificateId) {
+      return held('receiver_certificate_missing', 'Kontrollera mottagarcertifikatet för avtalad S/MIME till nätägaren.')
+    }
+    certificate = found.certificate
+  }
   const updates: JsonRecord = {}
   if (approval) {
     let verified = false
@@ -518,7 +529,8 @@ async function evaluateNetworkRequest(
     evidence: { routeProfileId: profile.id, communicationRouteId: route.id, companyMarketPartyRouteId: link.id,
       platformActorRouteId: source.routeId, sourceSha256: source.sourceSha256, messageFamily: 'UTILTS',
       receiverEdielId: profile.receiver_ediel_id, senderEdielId: actor.legalActorEdielId, receiverEmail: route.target_email,
-      environment: 'production', productionSendLockStatus: 'approved', encryptionMode: 'none', certificate: {} } }
+      environment: 'production', productionSendLockStatus: 'approved', encryptionMode: protection.mode,
+      certificate: certificateEvidence(certificate) } }
 }
 
 async function evaluateOnce(

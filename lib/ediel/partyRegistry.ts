@@ -72,9 +72,9 @@ export function transportSecurityModeToEncryptionMode(mode?: string | null): 'sm
   return null
 }
 
-// TR-09 (owner decision 2026-12-07; T 24.A r7 §3.1 p. 20): receipts are sent
+// TR-09 (owner decision 2026-12-28; T 24.A r7 §3.1 pp. 20–21): receipts are sent
 // without S/MIME but always over TLS. Only PRODAT is encrypted by the standard;
-// UTILTS business messages keep S/MIME by owner decision.
+// grid-owner UTILTS requires TLS and adds S/MIME only by bilateral agreement.
 // The single receipt-family list; SQL stage_v1 (20261208580000) mirrors it.
 export const EDIEL_ACK_PLAINTEXT_TLS_FAMILIES = ['CONTRL', 'APERAK', 'UTILTS_ERR'] as const
 const ACK_PLAINTEXT_TLS_FAMILY_SET: ReadonlySet<string> = new Set(EDIEL_ACK_PLAINTEXT_TLS_FAMILIES)

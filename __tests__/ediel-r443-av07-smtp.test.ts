@@ -5,8 +5,8 @@ const registrations = vi.hoisted(() => [] as Array<{company_id: string | null, e
 vi.mock('@/lib/supabase/service', () => {
   const originals = new Map<string, Blob>()
   return { supabaseService: {
-    rpc: async (name:string) => name === 'gridex_ediel_ops04_controlled_flow_probe_v1'
-      ? {data:{companyId:'a',environment:'test',messageId:'m',controlled:false},error:null} : {error:null},
+    rpc: async (name:string, scope: { p_company_id: string; p_environment: string }) => name === 'gridex_ediel_ops04_controlled_flow_probe_v1'
+      ? {data:{companyId:scope.p_company_id,environment:scope.p_environment,messageId:'m',controlled:false},error:null} : {error:null},
     storage: { from: () => ({
       upload: async (path: string, data: Buffer) => {
         if (originals.has(path)) throw new Error('duplicate storage key')
@@ -128,6 +128,80 @@ describe('AV07 at E73 SMTP entry', () => {
     expect(av07.fence).not.toHaveBeenCalled()
   })
 
+  it.each(['required', 'downgrade', 'missing', 'changed', 'revoked', 'denied'])(
+    'forces the saved bilateral S/MIME choice up to the E73 provider boundary (%s)', async mode => {
+      const company_id = '98300000-0000-4000-8000-000000000001'
+      const grid_owner_id = '98300000-0000-4000-8000-000000000002'
+      const id = '98300000-0000-4000-8000-000000000003'
+      const mailbox = 'sender@example.invalid', target_email = 'one@example.invalid'
+      const agreement = { company_id, grid_owner_id, sender_ediel_id: '99001', receiver_ediel_id: '99002',
+        agreement_reference: 'D/2026-01.v2' }
+      const current = {
+        environment: 'production', message_standard: 'edifact', message_family: 'UTILTS', payload_format: 'edifact',
+        company_id, grid_owner_id, communication_route_id: 'route', route_profile_id: 'profile',
+        sender_ediel_id: '99001', receiver_ediel_id: '99002', target_email, endpoint: target_email,
+        route_type: 'ediel_partner', route_scope: 'meter_values', target_system: 'production_ediel',
+        is_enabled: true, communication_route_active: true, default_test_flag: 0, security_policy_status: 'approved',
+        tls_required: true, transport_security_mode: 'required_encrypted', encryption_mode: 'smime', signing_mode: 'none',
+        certificate_required: true, receiver_certificate_id: id, certificate_id: id,
+        application_reference: '23-DDQ-E66-S', allow_unencrypted_production: false, metadata: { bilateral_utilts_smime: agreement },
+      } as const
+      const profile = { ...current, id: 'profile', mailbox, transport_type: 'smtp', is_active: true, smtp_to: target_email,
+        production_mode: 'live', is_production_ready: true, receiver_email: target_email }
+      const row = { ...message('E73', raw), ...current, sender_email: mailbox, test_flag: 0 as const }
+      const fingerprintSha256 = 'a'.repeat(64)
+      const recipient = { id, fingerprintSha256, publicCertificatePem: 'synthetic', serialNumber: '01' }
+      const actors = { legalActorId: 'company', transportActorId: 'company', transportRelationId: null }
+      const capability = vi.spyOn(await import('@/lib/ediel/scopedCapabilityReadiness'), 'assertScopedEdielProductionCapability')
+      const routes = vi.spyOn(await import('@/lib/ediel/config'), 'getEdielRouteRuntimeByCommunicationRouteId')
+      const sender = vi.spyOn(await import('@/lib/ediel/utilts/e73LocationReview'), 'verifyE73TransportSender')
+      const mail = vi.spyOn(await import('@/lib/ediel/mailReadiness'), 'assertEdielSmtpReadiness')
+      const crl = vi.spyOn(await import('@/lib/ediel/security/crl/crlSendGate'), 'assertCrlAllowsEncryptedSend')
+      const delivered = vi.fn(), stillCurrent = vi.fn()
+      try {
+        if (mode === 'denied') capability.mockRejectedValue(new Error('ediel_scoped_capability_evidence_required'))
+        else capability.mockResolvedValue(undefined)
+        mail.mockReturnValue({ ...mail(), from: mailbox, user: mailbox })
+        crl.mockResolvedValue({ assertStillCurrent: stillCurrent } as never)
+        sender.mockResolvedValue(actors)
+        routes.mockResolvedValue(current as EdielRouteRuntimeRow)
+        registrations.push({ company_id, email_address: mailbox, is_shared_platform_mailbox: false })
+        av07.profile.mockResolvedValue(profile)
+        av07.check.mockResolvedValue({ profileId: 'profile', certificateId: id, fingerprints: [id + ':' + fingerprintSha256],
+          authority: { ...authority, ...actors, legalSender: '99001', transportSender: '99001',
+            transportAgreementReference: agreement.agreement_reference } })
+        selectRecipient.mockResolvedValue({ ...recipient, raw: recipient, recipientCertificates: [recipient], skippedCertificates: [] })
+        if (mode === 'missing') selectRecipient.mockRejectedValueOnce(new Error('receiver_certificate_missing'))
+        av07.fence.mockImplementationOnce(async input => {
+          expect(input.raw.toString('ascii')).toContain('application/pkcs7-mime')
+          if (mode === 'changed') routes.mockResolvedValue({ ...current, metadata: {
+            bilateral_utilts_smime: { ...agreement, agreement_reference: 'changed' },
+          } } as EdielRouteRuntimeRow)
+          if (mode === 'revoked') sender.mockRejectedValue(new Error('utilts_e73_agreement_required'))
+          await input.finalProviderGate(binding(input))
+          delivered()
+          throw new Error('synthetic provider boundary')
+        })
+        const attempt = sendEdielMessageViaSmtp(row, { actorUserId: 'staff',
+          ...(mode === 'downgrade' ? { smtpMimeMode: 'ediel-singlepart-base64' as const } : {}) })
+        const reason = mode === 'denied' ? 'ediel_scoped_capability_evidence_required' : mode === 'required' ? 'synthetic provider boundary' : mode === 'missing' ? 'receiver_certificate_missing'
+          : mode === 'revoked' ? 'utilts_e73_agreement_required' : 'grid_owner_utilts_tls_required'
+        await expect(attempt).rejects.toThrow(reason)
+        expect(capability).toHaveBeenCalledWith(row)
+        expect(delivered).toHaveBeenCalledTimes(mode === 'required' ? 1 : 0)
+        expect(av07.fence).toHaveBeenCalledTimes(mode === 'missing' || mode === 'downgrade' || mode === 'denied' ? 0 : 1)
+        if (mode === 'required') expect(stillCurrent).toHaveBeenCalledOnce()
+      } finally {
+        capability.mockRestore()
+        routes.mockRestore()
+        sender.mockRestore()
+        mail.mockRestore()
+        crl.mockRestore()
+        selectRecipient.mockReset()
+        registrations.length = 0
+      }
+    })
+
   it.each(['own', 'shared', 'fallback', 'changed', 'revoked', 'different'])('binds E73 SMTP to the approved mailbox: %s', async mode => {
     const own = 'own@example.invalid'
     const shared = 'shared@example.invalid'
@@ -142,7 +216,8 @@ describe('AV07 at E73 SMTP entry', () => {
     let user = mode === 'fallback' ? shared : mailbox
     const delivered = vi.fn()
     try {
-      grid.mockResolvedValue({ runtime: {} as EdielRouteRuntimeRow, sender })
+      grid.mockResolvedValue({ runtime: {} as EdielRouteRuntimeRow, sender,
+        protection: {mode:'none',mime:'ediel-singlepart-base64',reference:null,certificateId:null} })
       mail.mockImplementation(() => ({ ...config, from: shared, user }))
       registrations.push({ company_id: mode === 'shared' ? null : 'a', email_address: mailbox, is_shared_platform_mailbox: mode === 'shared' })
       av07.profile.mockResolvedValue({ id: 'profile', mailbox, encryption_mode: 'none' })

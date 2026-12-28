@@ -522,7 +522,7 @@ export async function sendEdielMessageViaSmtp(
   const ackProfile = boundAck ? JSON.stringify(routeProfile) : null
   const gridOwnerUtilts = await resolveGridOwnerUtiltsTransport(message, routeProfile)
   if (gridOwnerUtilts && (!checkE73 || transportException || controlledBinding ||
-    (params?.smtpMimeMode != null && params.smtpMimeMode !== 'ediel-singlepart-base64'))) {
+    (params?.smtpMimeMode != null && params.smtpMimeMode !== gridOwnerUtilts.protection.mime))) {
     throw new Error('grid_owner_utilts_tls_required')
   }
   assertGasApplicabilitySendBoundary({...message,routeApplicationReference:routeProfile?.application_reference})
@@ -579,7 +579,8 @@ export async function sendEdielMessageViaSmtp(
     throw new Error('ediel_ack_plaintext_verified_tls_route_required')
   // Legacy route-level "allow unencrypted production" is never an incident
   // source. Only an exact private current capability can reserve plaintext.
-  if (gridOwnerUtilts && (effectiveEncryptionMode !== 'none' || effectiveCertificateId != null)) {
+  if (gridOwnerUtilts && (effectiveEncryptionMode !== gridOwnerUtilts.protection.mode ||
+    effectiveCertificateId !== gridOwnerUtilts.protection.certificateId)) {
     throw new Error('grid_owner_utilts_tls_required')
   }
   if(message.environment==='production'&&effectiveEncryptionMode!=='smime'&&!plaintextException&&!ackPlaintext&&!gridOwnerUtilts)
@@ -617,7 +618,7 @@ export async function sendEdielMessageViaSmtp(
   const fileName = attachmentNameForAttempt(message, extension)
   const routeEncryptionMode = effectiveEncryptionMode
   const mimeMode = resolveSmtpMimeMode(plaintextException?'ediel-singlepart-base64':params?.smtpMimeMode, routeEncryptionMode)
-  if (gridOwnerUtilts && mimeMode !== 'ediel-singlepart-base64') throw new Error('grid_owner_utilts_tls_required')
+  if (gridOwnerUtilts && mimeMode !== gridOwnerUtilts.protection.mime) throw new Error('grid_owner_utilts_tls_required')
   if(message.environment==='production'&&mimeMode!=='ediel-smime-enveloped'&&!plaintextException&&!ackPlaintext&&!gridOwnerUtilts)
     throw new Error('transport_exception_actual_approved_plaintext_source_required')
   const transportIdentity = () => ({
@@ -726,7 +727,10 @@ export async function sendEdielMessageViaSmtp(
     if (!isDeepStrictEqual(message, e73Original) || !e73Evidence?.authority || !fresh ||
       !isDeepStrictEqual(fresh.authority, e73Evidence.authority) || fresh.profileId !== routeProfile?.id ||
       fresh.certificateId !== effectiveCertificateId || fresh.certificateId !== e73Evidence.certificateId ||
-      (gridOwnerUtilts && (fresh.certificateId !== null || fresh.fingerprints.length !== 0 ||
+      (gridOwnerUtilts && (fresh.certificateId !== gridOwnerUtilts.protection.certificateId ||
+        (gridOwnerUtilts.protection.mode === 'none' ? fresh.fingerprints.length !== 0 :
+          usedReceiverCertificateId !== gridOwnerUtilts.protection.certificateId || fresh.fingerprints.length === 0) ||
+        (fresh.authority.transportAgreementReference ?? null) !== gridOwnerUtilts.protection.reference ||
         fresh.authority.legalActorId !== gridOwnerUtilts.sender.legalActorId ||
         fresh.authority.transportActorId !== gridOwnerUtilts.sender.transportActorId ||
         fresh.authority.transportRelationId !== gridOwnerUtilts.sender.transportRelationId ||
@@ -888,6 +892,9 @@ export async function sendEdielMessageViaSmtp(
       recipients: selection.recipientCertificates.map(leaf =>
         leaf.id + ':' + normalizeCertificateFingerprint(leaf.fingerprintSha256 ?? '')).sort(),
     })
+    if (gridOwnerUtilts && outboundRecipientCertificate.id !== gridOwnerUtilts.protection.certificateId) {
+      throw new Error('grid_owner_utilts_tls_required')
+    }
     const encryptedFor = selectionKey(outboundRecipientCertificate)
     if (boundAck) verifyAckRecipients = async () => {
       const current = await withTransportExceptionCertificateScope(transportException,

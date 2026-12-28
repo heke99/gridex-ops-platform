@@ -1,3 +1,4 @@
+import { gridOwnerUtiltsProtection } from '@/lib/ediel/gridOwnerTransport'
 import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
@@ -56,6 +57,7 @@ type RouteRuntimeViewRow = {
  ready: boolean
  issueCount: number
  errorCount: number
+ profileBlocked: boolean
 }
 
 function isEdielCandidateRoute(route: CommunicationRouteRow): boolean {
@@ -150,6 +152,7 @@ function buildReceiverPresets(params: {
  const gridOwnerById = new Map(params.gridOwners.map((row) => [row.id, row]))
 
  for (const row of params.routeRows) {
+ if (row.profileBlocked) continue
  const receiverEdielId =
  row.runtime?.receiver_ediel_id ?? row.gridOwner?.ediel_id ?? null
  const receiverName =
@@ -245,7 +248,13 @@ export default async function AdminEdielRoutesPage() {
 
  const runtimeRows: RouteRuntimeViewRow[] = await Promise.all(
  edielRoutes.map(async (route) => {
- const runtime = await getEdielRouteRuntimeByCommunicationRouteId(route.id)
+ let profileBlocked = false
+ const runtime = await getEdielRouteRuntimeByCommunicationRouteId(route.id, { companyId: route.company_id }).catch((error: unknown) => {
+   if (!(error instanceof Error) || !('code' in error) ||
+     (error.code !== 'ediel_route_profile_inactive' && error.code !== 'ediel_route_profile_ambiguous')) throw error
+   profileBlocked = true
+   return null
+ })
  const gridOwner = route.grid_owner_id
  ? gridOwnerById.get(route.grid_owner_id) ?? null
  : null
@@ -262,6 +271,7 @@ export default async function AdminEdielRoutesPage() {
  gridOwner,
  runtime,
  explanation,
+ profileBlocked,
  ready: explanation?.isReadyForOutbound ?? false,
  issueCount: explanation?.issues.length ?? 1,
  errorCount:
@@ -549,7 +559,15 @@ Subadress krävs för denna route
  <section className="space-y-5">
  {sortedRoutes.length === 0
  ? null
- : sortedRoutes.map(({ route, gridOwner, runtime, explanation }) => {
+ : sortedRoutes.map(({ route, gridOwner, runtime, explanation, profileBlocked }) => {
+ if (profileBlocked) return (
+   <article key={route.id} className="rounded-2xl border border-amber-200 bg-amber-50 p-5">
+     <h2 className="text-lg font-semibold">{route.route_name}</h2>
+     <p>Profilen är inaktiv eller saknar en entydig koppling. Kontrollera profilen innan vägen kan ändras.</p>
+   </article>
+ )
+ const protection = runtime?.message_family === 'UTILTS' && runtime.environment === 'production'
+   ? gridOwnerUtiltsProtection(runtime, route.grid_owner_id) : null
  const effectiveReceiver =
  explanation?.effectiveReceiverEdielId ??
  runtime?.receiver_ediel_id ??
@@ -744,6 +762,21 @@ Lämna sender/application reference/mailbox tomt endast om aktiv aktörsidentite
  <option value="xml">xml</option>
  <option value="raw">raw</option>
  </select>
+ {isPlatformAdmin && protection && route.grid_owner_id && route.company_id === companyScope.companyId &&
+   route.route_scope === 'meter_values' && route.target_system === 'production_ediel' && (
+   <fieldset className="space-y-2 rounded-lg border border-slate-200 p-3 md:col-span-2">
+     <legend className="px-1 text-sm font-semibold">UTILTS till nätägare</legend>
+     <p className="text-sm">TLS krävs alltid. Avtal registreras på en förberedd, stängd profil. Utan avtal lämnar du båda fälten tomma. Ett befintligt avtal tas aldrig bort genom att fälten lämnas tomma.</p>
+     <label className="flex items-start gap-2 text-sm">
+       <input type="checkbox" name="utiltsAgreement" value="true" defaultChecked={protection.mode === 'smime'} />
+       Jag bekräftar att bolaget och nätägaren har avtalat om S/MIME för UTILTS.
+     </label>
+     <label className="block text-sm">Avtalsreferens
+       <input name="utiltsAgreementReference" defaultValue={protection.reference ?? ''} maxLength={80} autoComplete="off" className={textInputClassName()} />
+     </label>
+     <p className="text-sm">Ange bara referensen. Välj smime och required_encrypted, ange mottagarens publika certifikat-id och markera att mottagarcertifikat krävs. Spara sedan profilen för separat godkännande. Inget skickas när du sparar.</p>
+   </fieldset>
+ )}
  <select aria-label="Kryptering" name="encryptionMode" defaultValue={runtime?.encryption_mode ?? ''} className={selectClassName()}>
  <option value="">—</option>
  <option value="none">none</option>

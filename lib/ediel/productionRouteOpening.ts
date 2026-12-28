@@ -1,3 +1,4 @@
+import { gridOwnerUtiltsProtection } from '@/lib/ediel/gridOwnerTransport'
 import { approveRouteProfileForProduction, findRecipientCertificate } from '@/lib/ediel/routeProfileProductionReadiness'
 import { openCompanyReplyRoutes, openTestSystemReplyRoutes, type ReplyRouteOpening, type TestSystemRouteOpening } from '@/lib/ediel/replyRoutes'
 import { UTILTS_ROUTE_QUARANTINE, utiltsRouteBlockerText } from '@/lib/ediel/utiltsRouteQuarantine'
@@ -33,7 +34,7 @@ async function closedRoutes(companyId: string, managedFamilies: readonly string[
   })
 }
 
-/** The database verifies the registry and the company. Only other recipients use a certificate for UTILTS. */
+/** The database locks and verifies the registry, company and transport policy again before release. */
 async function releaseQuarantined(input: { companyId: string; actorUserId: string; row: Row }): Promise<string[]> {
   const db = tenantDb(input.companyId).unscoped()
   const { data: profile, error } = await db.from('ediel_route_profiles').select('*').eq('company_id', input.companyId).eq('id', input.row.id).maybeSingle()
@@ -48,9 +49,19 @@ async function releaseQuarantined(input: { companyId: string; actorUserId: strin
   if (!channel) return [utiltsRouteBlockerText('route_settings_wrong')]
   // A hint only. The locked rows and the verified EL source decide in the RPC.
   const owner = channel.grid_owner_id != null || channel.market_party_role === 'grid_owner' || channel.route_group === 'grid_owner'
-  const found = owner ? { certificate: null, problem: null, message: null }
+  // Legacy quarantined routes can have a NULL transport mode. Match the
+  // release RPC's intended TLS-only profile. This never updates the row or
+  // relaxes any of the agreement, certificate or encryption checks.
+  const protection = owner ? gridOwnerUtiltsProtection({
+    ...profile, transport_security_mode: profile.transport_security_mode ?? 'unencrypted',
+  }, channel.grid_owner_id) : null
+  if (owner && !protection) return [utiltsRouteBlockerText('transport_security_unverified')]
+  const found = protection?.mode === 'none' ? { certificate: null, problem: null, message: null }
     : await findRecipientCertificate({ profile: { ...current, company_id: input.companyId } as never, receiverEdielId: text(current.receiver_ediel_id),
-      receiverEmail: text(channel.target_email), environment: 'production', messageFamily: 'UTILTS', search: true })
+      receiverEmail: text(channel.target_email), environment: 'production', messageFamily: 'UTILTS', search: !owner })
+  if (protection?.mode === 'smime' && found.certificate?.id !== protection.certificateId) {
+    return [found.message ?? utiltsRouteBlockerText('receiver_certificate_missing')]
+  }
   const rpc = db.rpc.bind(db) as unknown as (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>
   const released = await rpc('ediel_release_utilts_route_v1', { p_actor_user_id: input.actorUserId, p_company_id: input.companyId, p_route_profile_id: current.id,
     p_route_version: current.route_version, p_certificate_id: found.certificate?.id ?? null, p_certificate_problem: found.problem })

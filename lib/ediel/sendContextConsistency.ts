@@ -257,10 +257,11 @@ export async function validateEdielSendContext(params: {
       'Kvittensen kräver en verifierad väg med obligatorisk TLS utan S/MIME.')
   } else if (params.message.environment === 'production' && receiptFamily === 'UTILTS' && params.message.grid_owner_id) {
     const gridOwnerUtilts = await resolveGridOwnerUtiltsTransport(params.message, routeProfile).catch(() => null)
-    if (!gridOwnerUtilts || finalEncryptionMode !== 'none' ||
-      (params.smtpMimeModeOverride != null && params.smtpMimeModeOverride !== 'ediel-singlepart-base64')) {
+    if (!gridOwnerUtilts || finalEncryptionMode !== gridOwnerUtilts.protection.mode ||
+      finalSmtpMimeMode !== gridOwnerUtilts.protection.mime ||
+      (params.smtpMimeModeOverride != null && params.smtpMimeModeOverride !== gridOwnerUtilts.protection.mime)) {
       addIssue(blockingIssues, 'grid_owner_utilts_tls_required',
-        'Nätägarens UTILTS-väg kräver en verifierad mottagare och obligatorisk TLS utan S/MIME.')
+        'Kontrollera TLS, nätägaren och eventuellt S/MIME-avtal för denna mottagare.')
     }
   } else if (
     params.message.environment === 'production' &&

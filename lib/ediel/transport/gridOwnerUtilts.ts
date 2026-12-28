@@ -1,6 +1,6 @@
 import { getEdielRouteRuntimeByCommunicationRouteId } from '@/lib/ediel/config'
 import { isPrescribedEdielResponse } from '@/lib/ediel/prescribedResponse'
-import { gridOwnerReceiptTlsAllowed, gridOwnerUtiltsMatches } from '@/lib/ediel/gridOwnerTransport'
+import { gridOwnerReceiptTlsAllowed, gridOwnerUtiltsMatches, gridOwnerUtiltsProtection } from '@/lib/ediel/gridOwnerTransport'
 import type { EdielMessageRow, EdielRouteProfileRow } from '@/lib/ediel/types'
 
 // A persisted ERR reply can also be represented as UTILTS with code ERR.
@@ -24,7 +24,13 @@ export function gridOwnerReceiptBlocked(
 export async function resolveGridOwnerUtiltsTransport(
   message: EdielMessageRow, profile: EdielRouteProfileRow | null,
 ) {
-  if (message.environment !== 'production' || receiptTransportFamily(message) !== 'UTILTS' || !message.grid_owner_id) return null
+  if (message.environment !== 'production' || receiptTransportFamily(message) !== 'UTILTS') return null
+  if (!message.grid_owner_id) {
+    if (profile?.metadata && Object.hasOwn(profile.metadata, 'bilateral_utilts_smime')) {
+      throw new Error('grid_owner_utilts_tls_required')
+    }
+    return null
+  }
   if (!message.company_id || !message.communication_route_id || !profile) throw new Error('grid_owner_utilts_tls_required')
   const runtime = await getEdielRouteRuntimeByCommunicationRouteId(message.communication_route_id, {
     companyId: message.company_id,
@@ -41,5 +47,7 @@ export async function resolveGridOwnerUtiltsTransport(
   })
   const sender = { ...identity, companyId: message.company_id, legal, transport }
   if (!gridOwnerUtiltsMatches(runtime, profile, message, sender)) throw new Error('grid_owner_utilts_tls_required')
-  return { runtime, sender }
+  const protection = gridOwnerUtiltsProtection(runtime, runtime.grid_owner_id)
+  if (!protection) throw new Error('grid_owner_utilts_tls_required')
+  return { runtime, sender, protection }
 }
