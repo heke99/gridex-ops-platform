@@ -1,3 +1,4 @@
+import { resolveApplicationReference } from '@/lib/ediel/core/applicationReferenceResolver'
 import type { Z01TestBinding } from '@/lib/grid-owners/platformGridOwnerResolver'
 import { readRegistryRouteSource, type SourceQualifiedRegistryRoute } from '@/lib/actor-registry/registryMarketSource';
 import {readZ01OriginalForRequest} from '@/lib/ediel/prodat/z01OriginalReplay'
@@ -1005,8 +1006,7 @@ export async function prepareAndQueueProdatZ01FromDataRequest(params: {
       environment: routeContext.environment,
     })) ?? prodatRouteEdition();
 
-  const applicationReference =
-    routeContext.applicationReference ??
+  const applicationReference = routeContext.applicationReference ??
     buildDefaultApplicationReference({
       actorSubAddress: routeContext.senderSubAddress,
       process: "PRODAT",
@@ -1072,7 +1072,8 @@ export async function prepareAndQueueProdatZ01FromDataRequest(params: {
   if (testBinding) {
     if (routeContext.environment !== "test" || routeProfileId !== testBinding.routeProfileId
       || routeContext.senderEdielId !== testBinding.senderEdielId || routeContext.receiverEdielId !== testBinding.edielId
-      || routeContext.route.id !== testBinding.communicationRouteId || applicationReference !== "23-DDQ-PRODAT") {
+      || routeContext.route.id !== testBinding.communicationRouteId
+      || applicationReference !== resolveApplicationReference({ messageFamily: "PRODAT", messageType: "Z01" })) {
       throw new Error("environment_not_resolved: Testvägen för Z01 har ändrats.");
     }
     const { requireZ01TestBinding } = await import("@/lib/grid-owners/platformGridOwnerResolver");

@@ -1,3 +1,4 @@
+import { resolveApplicationReference } from '@/lib/ediel/core/applicationReferenceResolver'
 import { postgrestEq, UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
@@ -328,12 +329,13 @@ export async function verifiedZ01TestGridOwner(companyId: string, ownerId: strin
     || identity.data?.identifier_value !== edielId || identity.data?.is_verified !== true) return null
 
   const { requireRegistryDispatchSource } = await import('@/lib/actor-registry/registryMarketSource')
+  const applicationReference = resolveApplicationReference({ messageFamily: 'PRODAT', messageType: 'Z01' })
   const source = await requireRegistryDispatchSource({ companyId, communicationRouteId: p.communication_route_id,
-    routeProfileId: p.id, environment: 'test', messageFamily: 'PRODAT', applicationReference: '23-DDQ-PRODAT' })
+    routeProfileId: p.id, environment: 'test', messageFamily: 'PRODAT', applicationReference })
   if (source.status !== 'source_qualified' || source.market !== 'EL' || source.wire.actorId !== actorId
     || source.actorId !== actorId || source.routeId !== registry.data?.id || source.countryCode !== 'SE'
     || !Array.isArray(source.roles) || !source.roles.includes('grid_owner') || source.legalEdielId !== edielId || source.wire.interchangePartyId !== edielId
-    || source.wire.applicationReference !== '23-DDQ-PRODAT' || source.wire.address !== route.data?.target_email
+    || source.wire.applicationReference !== applicationReference || source.wire.address !== route.data?.target_email
     || source.wire.address !== p.smtp_to || source.wire.address !== p.receiver_email) return null
   return { companyId, ownerId, edielId, senderEdielId: p.sender_ediel_id,
     routeProfileId: source.routeProfileId, communicationRouteId: source.communicationRouteId, sourceSha256: source.sourceSha256 }
