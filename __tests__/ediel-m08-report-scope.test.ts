@@ -221,3 +221,52 @@ it('rejects first save, replay, replacement and clear if the shared mandate ends
   expect(await snapshot()).toEqual(before)
   await expectNoDispatch()
 })
+
+// R19. The public entry point delegates the protected-customer decision to the private selector.
+it('grants only the M08 entry point to authenticated and keeps the selector private', async () => {
+  const { rows } = await db.query(`select p.proname, p.prosecdef, pg_get_function_result(p.oid) as result,
+    array(select acl.grantee::regrole::text from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) acl
+          where acl.grantee <> p.proowner and acl.privilege_type = 'EXECUTE' order by 1) as grants,
+    has_function_privilege('authenticated', p.oid, 'EXECUTE') as allowed,
+    has_function_privilege('authenticated', p.oid, 'EXECUTE WITH GRANT OPTION') as delegable,
+    has_function_privilege('anon', p.oid, 'EXECUTE') as anonymous,
+    has_function_privilege('service_role', p.oid, 'EXECUTE') as service
+    from pg_proc p where p.oid in (
+      'public.gridex_m08_report_options_v1(uuid,text)'::regprocedure,
+      'gridex_ediel_inbound_context.m08_candidates_v1(uuid,text,uuid)'::regprocedure
+    ) order by p.proname`)
+  const common = { result: 'TABLE(id uuid, received_at timestamp with time zone)', delegable: false, anonymous: false, service: false }
+  expect(rows).toEqual([
+    { ...common, proname: 'gridex_m08_report_options_v1', prosecdef: true, grants: ['authenticated'], allowed: true },
+    { ...common, proname: 'm08_candidates_v1', prosecdef: false, grants: [], allowed: false },
+  ])
+})
+
+it('hides report options when the only open M08 review belongs to a protected customer', async () => {
+  const customer = uid(101), site = uid(102), point = uid(103)
+  await db.transaction(async tx => {
+    await tx.query(`insert into public.customers(id,company_id,customer_type,status,customer_number,full_name)
+      values ($1,$2,'private','active','K-2','Synthetic M08 B')`, [customer, b])
+    await tx.query("insert into public.customer_sites(id,company_id,customer_id,site_name) values ($1,$2,$3,'M08')", [site, b, customer])
+    await tx.query(`insert into public.metering_points(id,company_id,customer_id,site_id,metering_point_id)
+      values ($1,$2,$3,$4,'735999000000007202')`, [point, b, customer, site])
+    const linked = await tx.query(`update public.ediel_rule_reviews set metering_point_id=$1
+      where company_id=$2 and environment='test' and rule_id='M08' and status='action_required' and resolved_at is null`, [point, b])
+    expect(linked.affectedRows).toBe(1)
+    const read = async () => {
+      await tx.exec('set local role authenticated')
+      await tx.query("select set_config('request.jwt.claims', $1, true)", [
+        JSON.stringify({ role: 'authenticated', sub: admin, session_id: uid(15), aal: 'aal2' }),
+      ])
+      const { rows } = await tx.query("select * from public.gridex_m08_report_options_v1($1,'test')", [b])
+      await tx.exec('reset role')
+      return rows
+    }
+    expect(await read()).toEqual([{ id: otherMail, received_at: expect.any(Date) }])
+    await tx.query('insert into public.customer_protected_identities(company_id,customer_id) values ($1,$2)', [b, customer])
+    expect(await read()).toEqual([])
+    await tx.rollback()
+  })
+  expect(await options(b)).toEqual([otherMail])
+  await expectNoDispatch()
+})

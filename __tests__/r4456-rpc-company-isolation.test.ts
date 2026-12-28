@@ -143,6 +143,45 @@ describe('bolagsgränsen i databasfunktionerna', () => {
     }
   }, 120_000)
 
+  it('listar och dokumenterar M08 enbart med rätt bolag och behörighet', async () => {
+    const mail = graph.value('inbound_email_messages', 'A', 'id')
+    const review = graph.value('ediel_rule_reviews', 'A', 'id')
+    const lists = await run('gridex_m08_report_options_v1')
+    expect(lists.map(x => x.role)).toEqual(['authenticated', 'authenticated'])
+    const [member, admin] = lists.map(x => x.result)
+    expect(member.own).toMatchObject({ error: null, result: '[]', writes: [] })
+    expect(admin.own.error).toBeNull()
+    expect(JSON.parse(admin.own.result)).toEqual([{ id: mail, received_at: '<tid>' }])
+    expect(admin.own.writes).toEqual([])
+    for (const { probes } of [member, admin]) {
+      expect(probes.map(p => p.label)).toEqual(['companies.id'])
+      for (const out of [probes[0].foreign, probes[0].unknown]) {
+        expect(out).toMatchObject({ error: null, result: '[]', writes: [] })
+      }
+    }
+
+    const saves = await run('gridex_ediel_rule_review_act_v1')
+    expect(saves.map(x => x.role)).toEqual(['service_role', 'service_role'])
+    const [denied, allowed] = saves.map(x => x.result)
+    expect(denied.own.error).toContain('ediel_rule_review_report_unavailable')
+    expect(denied.own.writes).toEqual([])
+    expect(allowed.own.error).toBeNull()
+    expect(JSON.parse(allowed.own.result)).toEqual({ result: 'documented', id: review, status: 'action_required' })
+    for (const table of ['ediel_rule_reviews', 'ediel_rule_review_events']) {
+      const rows = allowed.own.writes.filter(row => row.startsWith('+public.' + table + ' '))
+      expect(rows).toHaveLength(1)
+      expect(rows[0]).toContain(String(mail))
+    }
+    expect(allowed.probes.map(p => p.label)).toEqual(['inbound_email_messages.id', 'ediel_rule_reviews.id', 'alla'])
+    for (const { label, foreign, unknown } of allowed.probes) {
+      for (const out of [foreign, unknown]) {
+        expect(out.error).toContain(label === 'inbound_email_messages.id'
+          ? 'ediel_rule_review_report_unavailable' : 'ediel_rule_review_not_found')
+        expect(out.writes).toEqual([])
+      }
+    }
+  }, 120_000)
+
   // Namnen är kända före databasen. Ett namn som rollerna inte får köra har inga körningar att pröva.
   it.each(NAMES)('%s', async name => {
     const signatures = surface.filter(item => item.name === name)
