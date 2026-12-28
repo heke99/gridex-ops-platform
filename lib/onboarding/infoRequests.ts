@@ -1385,9 +1385,7 @@ export async function queueCustomerInfoRequestForDispatch(input: {
   const anchorBlockerReason = customerMasterdataAnchorsAreMissing(request);
   if (anchorBlockerReason) {
     return blockCustomerInfoRequest({
-      request,
-      companyId,
-      actorUserId,
+      request, companyId, actorUserId,
       blockerReason: anchorBlockerReason,
       blockerCode: "grid_area_not_verified",
       eventType: "blocked_missing_z01_anchors",
@@ -1407,9 +1405,7 @@ export async function queueCustomerInfoRequestForDispatch(input: {
     });
     if (facilityIdentity.siteExists && !facilityIdentity.facilityReady) {
       return blockCustomerInfoRequest({
-        request,
-        companyId,
-        actorUserId,
+        request, companyId, actorUserId,
         blockerReason:
           "Anläggnings-ID/mätpunkts-ID saknas. PRODAT Z01 får inte förberedas — uppgifterna begärs från nätägaren via den manuella vägen först.",
         blockerCode: "facility_or_metering_point_missing",
@@ -1426,9 +1422,7 @@ export async function queueCustomerInfoRequestForDispatch(input: {
   });
   if (environmentResolution.status === "blocked") {
     return blockCustomerInfoRequest({
-      request,
-      companyId,
-      actorUserId,
+      request, companyId, actorUserId,
       blockerReason: environmentResolution.blocker.blocker_reason,
       blockerCode: environmentResolution.blocker.blocker_code,
       blockerDetails: {
