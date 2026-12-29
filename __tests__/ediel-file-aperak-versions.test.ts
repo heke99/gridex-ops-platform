@@ -46,7 +46,7 @@ for (const direction of ['inbound', 'outbound'] as const) {
   it.each([
     ['D:96A:UN:E2SE3B'], ['D:96A:UN:E5SE5A'], ['D:04A:UN:E2SE6A'], ['D:04A:UN'],
     ['D:04A:UN:E5SE5A', '23-DDQ-PRODAT'], ['D:96A:UN:E2SE7A'], ['D:96A:UN:E2SE6A', '', "UNH+2+APERAK:D:04A:UN:E5SE5A'"],
-  ])('stoppar felaktig eller oklar APERAK ' + direction + ' %s', async (descriptor, app, extra) => {
+  ])('stoppar felaktig eller oklar APERAK ' + direction + ' %s', async (descriptor: string, app?: string, extra?: string) => {
     await expect(file(direction, descriptor, app, extra)).rejects.toThrow(/APERAK/)
     expect(io.receive).not.toHaveBeenCalled()
     expect(io.prepare).not.toHaveBeenCalled()
