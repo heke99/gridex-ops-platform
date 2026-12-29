@@ -359,6 +359,12 @@ CREATE SCHEMA gridex_locked_pricing_evidence;
 CREATE SCHEMA gridex_manual_inbound;
 
 --
+-- Name: gridex_manual_mail_read; Type: SCHEMA; Schema: -; Owner: -
+--
+
+CREATE SCHEMA gridex_manual_mail_read;
+
+--
 -- Name: gridex_metering_method_changes; Type: SCHEMA; Schema: -; Owner: -
 --
 
@@ -49203,6 +49209,61 @@ declare v_key bytea;begin
  end if;
  return old;
 end$$;
+
+--
+-- Name: open_v1(uuid, uuid, integer); Type: FUNCTION; Schema: gridex_manual_mail_read; Owner: -
+--
+
+CREATE FUNCTION gridex_manual_mail_read.open_v1(p_message_id uuid, p_company_id uuid, p_part integer) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    SET row_security TO 'on'
+    AS $$
+DECLARE
+ m public.manual_inbound_messages%ROWTYPE; attachment jsonb; result jsonb; allow_parts boolean;
+BEGIN
+ IF p_message_id IS NULL OR (p_company_id IS NULL AND (p_part IS NOT NULL OR public.gridex_user_is_platform_admin() IS NOT TRUE)) THEN RETURN NULL; END IF;
+ SELECT src.* INTO m FROM public.manual_inbound_messages src JOIN gridex_manual_mail_read.visible_v1 v ON v.id=src.id
+ WHERE src.id=p_message_id AND (p_company_id IS NULL OR (src.company_id=p_company_id AND public.gridex_can_read_company(p_company_id)))
+ FOR SHARE OF src NOWAIT;
+ IF NOT FOUND THEN RETURN NULL; END IF;
+ -- Any live part decision keeps the entire letter in platform review. Only
+ -- gridex_read_company_mail_attachment_v1 may return an assigned part to a company.
+ -- Even a platform reviewer must use the platform path (NULL company) for this letter.
+ IF p_company_id IS NOT NULL AND EXISTS (SELECT FROM public.manual_inbound_attachment_decisions d
+   WHERE d.manual_inbound_message_id=m.id AND d.superseded_at IS NULL) THEN RETURN NULL; END IF;
+ allow_parts:=p_company_id IS NULL OR public.gridex_actor_has_company_permission(auth.uid(),p_company_id,'documents.read') IS TRUE;
+ IF p_part IS NOT NULL AND (p_part NOT BETWEEN 0 AND 99999 OR NOT allow_parts) THEN RETURN NULL; END IF;
+ -- Journal a protected opening under the actual company and identity, including
+ -- a customer linked by request. A failed journal write aborts the opening.
+ IF m.company_id IS NOT NULL AND
+    ((public.gridex_protected_file_access_v1(m.company_id,auth.uid(),m.id,'document')->>'access') IN ('none','allowed')) IS NOT TRUE
+ THEN RETURN NULL; END IF;
+ IF p_part IS NOT NULL THEN
+   attachment:=public.gridex_manual_mail_attachment_part_v1(m.attachments,p_part);
+   result:=jsonb_build_object('mimePart',p_part,'filename',attachment->>'filename','sha256',attachment->>'sha256',
+     'contentType',attachment->>'contentType','sizeBytes',attachment->'sizeBytes','contentBase64',attachment->>'contentBase64');
+ ELSE
+   result:=jsonb_build_object('id',m.id,'company_id',m.company_id,'customer_id',m.customer_id,'request_id',m.request_id,
+     'customer_site_id',m.customer_site_id,'resolution_status',m.resolution_status,'processing_state',m.processing_state,
+     'from_email',m.from_email,'to_email',m.to_email,'subject',m.subject,'received_at',m.received_at,
+     'body_text',m.body_text,'normalized_text',CASE WHEN p_company_id IS NULL THEN m.normalized_text END,
+     'attachments',CASE WHEN NOT allow_parts
+       THEN '[]'::jsonb ELSE (SELECT coalesce(jsonb_agg(jsonb_build_object(
+       'mimePart',a->'mimePart','filename',a->'filename','contentType',a->'contentType','sizeBytes',a->'sizeBytes',
+       'sha256',a->'sha256','capturedIssue',a->'capturedIssue','downloadable',
+       jsonb_typeof(a->'contentBase64')='string' AND length(a->>'contentBase64')>0 AND jsonb_typeof(a->'mimePart')='number') ORDER BY n),'[]')
+       FROM jsonb_array_elements(CASE WHEN jsonb_typeof(m.attachments)='array' THEN m.attachments ELSE '[]' END) WITH ORDINALITY parts(a,n)) END);
+   IF p_company_id IS NULL THEN
+     result:=result||jsonb_build_object('correlation_evidence',m.correlation_evidence,'extracted_payload',m.extracted_payload);
+   END IF;
+ END IF;
+ INSERT INTO public.audit_logs(company_id,actor_user_id,actor_type,entity_type,entity_id,action,metadata)
+ VALUES(p_company_id,auth.uid(),'user','manual_inbound_message',m.id::text,
+   CASE WHEN p_part IS NULL THEN 'manual_mail_read_authorized' ELSE 'manual_mail_part_read_authorized' END,
+   jsonb_strip_nulls(jsonb_build_object('mimePart',p_part)));
+ RETURN result;
+END $$;
 
 --
 -- Name: bind_message_v1(); Type: FUNCTION; Schema: gridex_metering_method_changes; Owner: -
@@ -169806,6 +169867,16 @@ BEGIN
 END $$;
 
 --
+-- Name: gridex_read_manual_mail_v1(uuid, uuid, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_read_manual_mail_v1(p_message_id uuid, p_company_id uuid, p_part integer) RETURNS jsonb
+    LANGUAGE sql
+    SET search_path TO 'pg_catalog'
+    SET row_security TO 'on'
+    RETURN (SELECT gridex_manual_mail_read.open_v1(m.id, gridex_read_manual_mail_v1.p_company_id, gridex_read_manual_mail_v1.p_part) AS open_v1 FROM public.manual_inbound_messages m WHERE (m.id = gridex_read_manual_mail_v1.p_message_id));
+
+--
 -- Name: gridex_read_metering_archive_v1(uuid, uuid, uuid, date, date, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -205331,6 +205402,124 @@ CREATE TABLE gridex_manual_inbound.retired_source_keys (
 COMMENT ON TABLE gridex_manual_inbound.retired_source_keys IS 'Immutable SHA256 identities of authorized deleted manual-mail sources; no mailbox, provider identifier, body or sender is stored.';
 
 --
+-- Name: manual_inbound_attachment_decisions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.manual_inbound_attachment_decisions (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    company_id uuid,
+    manual_inbound_message_id uuid NOT NULL,
+    mime_part integer NOT NULL,
+    sha256 text NOT NULL,
+    decision text NOT NULL,
+    reason text NOT NULL,
+    decided_by uuid NOT NULL,
+    decided_at timestamp with time zone DEFAULT now() NOT NULL,
+    superseded_at timestamp with time zone,
+    superseded_by uuid,
+    customer_id uuid,
+    customer_linked_by uuid,
+    customer_linked_at timestamp with time zone,
+    CONSTRAINT manual_inbound_attachment_decisions_company_check CHECK (((decision = 'assigned'::text) = (company_id IS NOT NULL))),
+    CONSTRAINT manual_inbound_attachment_decisions_decision_check CHECK ((decision = ANY (ARRAY['assigned'::text, 'kept_central'::text]))),
+    CONSTRAINT manual_inbound_attachment_decisions_mime_part_check CHECK (((mime_part >= 0) AND (mime_part <= 99999))),
+    CONSTRAINT manual_inbound_attachment_decisions_reason_check CHECK (((reason = btrim(reason)) AND ((length(reason) >= 3) AND (length(reason) <= 500)))),
+    CONSTRAINT manual_inbound_attachment_decisions_sha256_check CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT manual_inbound_attachment_decisions_superseded_check CHECK (((superseded_at IS NULL) = (superseded_by IS NULL)))
+);
+
+ALTER TABLE ONLY public.manual_inbound_attachment_decisions FORCE ROW LEVEL SECURITY;
+
+--
+-- Name: TABLE manual_inbound_attachment_decisions; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.manual_inbound_attachment_decisions IS 'PROV.A05: one current decision per MIME part of a centrally held mail. A company gets only the part assigned to it, never the mail.';
+
+--
+-- Name: COLUMN manual_inbound_attachment_decisions.reason; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.manual_inbound_attachment_decisions.reason IS 'Platform reviewer basis. Not granted to tenant sessions.';
+
+--
+-- Name: COLUMN manual_inbound_attachment_decisions.customer_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.manual_inbound_attachment_decisions.customer_id IS 'Kunden handlingen gäller. NULL: okänd, och handlingen är begränsad. Lämnas inte till bolagets sessioner.';
+
+--
+-- Name: visible_v1; Type: VIEW; Schema: gridex_manual_mail_read; Owner: -
+--
+
+CREATE VIEW gridex_manual_mail_read.visible_v1 WITH (security_barrier='true') AS
+ SELECT id,
+    company_id,
+    customer_id,
+    request_id,
+    customer_site_id,
+    metering_point_id,
+    grid_owner_id,
+    resolution_status,
+    processing_state,
+    from_email,
+    to_email,
+    subject,
+    received_at,
+    tenant_resolution_method,
+    entity_resolution_method,
+    intent,
+    business_process,
+    provider_message_id,
+    in_reply_to,
+    confidence_score,
+    public.gridex_manual_mail_has_pending_partial_v1(m.*) AS gridex_manual_mail_has_pending_partial_v1,
+    jsonb_build_object('manual_automation', jsonb_build_object('state', (extracted_payload #> '{manual_automation,state}'::text[]), 'multi_site', jsonb_build_object('reviewCount', (extracted_payload #> '{manual_automation,multi_site,reviewCount}'::text[])), 'continuation', jsonb_build_object('status', (extracted_payload #> '{manual_automation,continuation,status}'::text[]), 'reviewRequired', (extracted_payload #> '{manual_automation,continuation,reviewRequired}'::text[])), 'documentReading', jsonb_build_object('status', (extracted_payload #> '{manual_automation,documentReading,status}'::text[]), 'started_at', (extracted_payload #> '{manual_automation,documentReading,started_at}'::text[])), 'application', jsonb_build_object('applied', (extracted_payload #> '{manual_automation,application,applied}'::text[]), 'complete', (extracted_payload #> '{manual_automation,application,complete}'::text[]), 'responseStatus', (extracted_payload #> '{manual_automation,application,responseStatus}'::text[])), 'site_applications', ( SELECT jsonb_object_agg(e.k, jsonb_build_object('application', jsonb_build_object('applied', (e.v #> '{application,applied}'::text[]), 'complete', (e.v #> '{application,complete}'::text[]), 'responseStatus', (e.v #> '{application,responseStatus}'::text[])))) AS jsonb_object_agg
+           FROM jsonb_each(
+                CASE
+                    WHEN (jsonb_typeof((m.extracted_payload #> '{manual_automation,site_applications}'::text[])) = 'object'::text) THEN (m.extracted_payload #> '{manual_automation,site_applications}'::text[])
+                    ELSE '{}'::jsonb
+                END) e(k, v))), 'ai_read_only', jsonb_build_object('status', (extracted_payload #> '{ai_read_only,status}'::text[]), 'started_at', (extracted_payload #> '{ai_read_only,started_at}'::text[]))) AS extracted_payload
+   FROM public.manual_inbound_messages m
+  WHERE ((current_setting('role'::text, true) = 'authenticated'::text) AND (auth.role() = 'authenticated'::text) AND (auth.uid() IS NOT NULL) AND ( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((company_id IS NOT NULL) AND public.gridex_can_read_company(company_id) AND (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)) AND (NOT (EXISTS ( SELECT
+           FROM public.manual_inbound_attachment_decisions d
+          WHERE ((d.manual_inbound_message_id = m.id) AND (d.superseded_at IS NULL))))))) AND
+        CASE
+            WHEN (customer_id IS NOT NULL) THEN (NOT (customer_id IN ( SELECT gridex_protected_customers.hidden_links_from_caller_v1(true) AS hidden_links_from_caller_v1)))
+            ELSE (((request_id IS NULL) OR (NOT (request_id IN ( SELECT gridex_protected_customers.hidden_owned_from_caller_v1(true) AS hidden_owned_from_caller_v1)))) AND ((customer_site_id IS NULL) OR (NOT (customer_site_id IN ( SELECT gridex_protected_customers.hidden_owned_from_caller_v1(true) AS hidden_owned_from_caller_v1)))) AND ((metering_point_id IS NULL) OR (NOT (metering_point_id IN ( SELECT gridex_protected_customers.hidden_owned_from_caller_v1(true) AS hidden_owned_from_caller_v1)))) AND ((request_id IS NOT NULL) OR (company_id IS NULL) OR (NOT (company_id IN ( SELECT gridex_protected_customers.closed_from_caller_v1() AS closed_from_caller_v1)))))
+        END);
+
+--
+-- Name: diagnostics_v1; Type: VIEW; Schema: gridex_manual_mail_read; Owner: -
+--
+
+CREATE VIEW gridex_manual_mail_read.diagnostics_v1 WITH (security_barrier='true') AS
+ SELECT v.id,
+    v.company_id,
+    v.request_id,
+    v.grid_owner_id,
+    v.customer_id,
+    v.customer_site_id,
+    v.metering_point_id,
+    v.resolution_status,
+    v.tenant_resolution_method,
+    v.entity_resolution_method,
+    v.intent,
+    v.business_process,
+    v.processing_state,
+    v.from_email,
+    v.to_email,
+    v.subject,
+    v.provider_message_id,
+    v.in_reply_to,
+    v.confidence_score,
+    v.received_at,
+    jsonb_build_object('ai_read_only', (m.extracted_payload -> 'ai_read_only'::text), 'sender_credible', (m.extracted_payload -> 'sender_credible'::text), 'sender_verification', (m.extracted_payload -> 'sender_verification'::text), 'manual_automation', jsonb_build_object('sourceHash', (m.extracted_payload #> '{manual_automation,sourceHash}'::text[]), 'application', (m.extracted_payload #> '{manual_automation,application}'::text[]), 'site_applications', (m.extracted_payload #> '{manual_automation,site_applications}'::text[]))) AS extracted_payload
+   FROM (gridex_manual_mail_read.visible_v1 v
+     JOIN public.manual_inbound_messages m ON ((m.id = v.id)))
+  WHERE ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin);
+
+--
 -- Name: contract_request_revocations; Type: TABLE; Schema: gridex_metering_method_changes; Owner: -
 --
 
@@ -223561,6 +223750,60 @@ UNION ALL
         END > 0) OR (spot_price_monthly_summaries.verified_at IS NULL) OR (spot_price_monthly_summaries.locked_at IS NULL) OR (spot_price_monthly_summaries.locked_at < spot_price_monthly_summaries.verified_at) OR (NULLIF(btrim(spot_price_monthly_summaries.source_checksum), ''::text) IS NULL)));
 
 --
+-- Name: gridex_manual_mail_diagnostics_v1; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.gridex_manual_mail_diagnostics_v1 WITH (security_invoker='true', security_barrier='true') AS
+ SELECT id,
+    company_id,
+    request_id,
+    grid_owner_id,
+    customer_id,
+    customer_site_id,
+    metering_point_id,
+    resolution_status,
+    tenant_resolution_method,
+    entity_resolution_method,
+    intent,
+    business_process,
+    processing_state,
+    from_email,
+    to_email,
+    subject,
+    provider_message_id,
+    in_reply_to,
+    confidence_score,
+    received_at,
+    extracted_payload
+   FROM gridex_manual_mail_read.diagnostics_v1 v
+  WHERE (id IN ( SELECT m.id
+           FROM public.manual_inbound_messages m))
+  ORDER BY received_at DESC, id DESC
+ LIMIT 150;
+
+--
+-- Name: gridex_manual_mail_review_v1; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.gridex_manual_mail_review_v1 WITH (security_invoker='true', security_barrier='true') AS
+ SELECT id,
+    company_id,
+    customer_id,
+    request_id,
+    customer_site_id,
+    resolution_status,
+    processing_state,
+    from_email,
+    to_email,
+    subject,
+    received_at,
+    extracted_payload,
+    gridex_manual_mail_has_pending_partial_v1
+   FROM gridex_manual_mail_read.visible_v1 v
+  WHERE (id IN ( SELECT m.id
+           FROM public.manual_inbound_messages m));
+
+--
 -- Name: market_price_previews; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -226876,53 +227119,6 @@ ALTER TABLE ONLY public.manual_email_outbox FORCE ROW LEVEL SECURITY;
 --
 
 COMMENT ON COLUMN public.manual_email_outbox.recipient_resolution IS 'Recipient resolution evidence: resolution_mode (real_grid_owner_contact|safe_recipient_override|manual_override|missing_contact), selected_to_email, actual_grid_owner_contact_email, contact source table/id, contact_verified, environment, reason, production_safe_override_warning, externally_sendable.';
-
---
--- Name: manual_inbound_attachment_decisions; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.manual_inbound_attachment_decisions (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    company_id uuid,
-    manual_inbound_message_id uuid NOT NULL,
-    mime_part integer NOT NULL,
-    sha256 text NOT NULL,
-    decision text NOT NULL,
-    reason text NOT NULL,
-    decided_by uuid NOT NULL,
-    decided_at timestamp with time zone DEFAULT now() NOT NULL,
-    superseded_at timestamp with time zone,
-    superseded_by uuid,
-    customer_id uuid,
-    customer_linked_by uuid,
-    customer_linked_at timestamp with time zone,
-    CONSTRAINT manual_inbound_attachment_decisions_company_check CHECK (((decision = 'assigned'::text) = (company_id IS NOT NULL))),
-    CONSTRAINT manual_inbound_attachment_decisions_decision_check CHECK ((decision = ANY (ARRAY['assigned'::text, 'kept_central'::text]))),
-    CONSTRAINT manual_inbound_attachment_decisions_mime_part_check CHECK (((mime_part >= 0) AND (mime_part <= 99999))),
-    CONSTRAINT manual_inbound_attachment_decisions_reason_check CHECK (((reason = btrim(reason)) AND ((length(reason) >= 3) AND (length(reason) <= 500)))),
-    CONSTRAINT manual_inbound_attachment_decisions_sha256_check CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text)),
-    CONSTRAINT manual_inbound_attachment_decisions_superseded_check CHECK (((superseded_at IS NULL) = (superseded_by IS NULL)))
-);
-
-ALTER TABLE ONLY public.manual_inbound_attachment_decisions FORCE ROW LEVEL SECURITY;
-
---
--- Name: TABLE manual_inbound_attachment_decisions; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public.manual_inbound_attachment_decisions IS 'PROV.A05: one current decision per MIME part of a centrally held mail. A company gets only the part assigned to it, never the mail.';
-
---
--- Name: COLUMN manual_inbound_attachment_decisions.reason; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public.manual_inbound_attachment_decisions.reason IS 'Platform reviewer basis. Not granted to tenant sessions.';
-
---
--- Name: COLUMN manual_inbound_attachment_decisions.customer_id; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public.manual_inbound_attachment_decisions.customer_id IS 'Kunden handlingen gäller. NULL: okänd, och handlingen är begränsad. Lämnas inte till bolagets sessioner.';
 
 --
 -- Name: market_process_policies; Type: TABLE; Schema: public; Owner: -
@@ -311838,9 +312034,249 @@ REVOKE ALL ON FUNCTION gridex_bilateral_prodat.lock_supply_v1() FROM PUBLIC;
 -- Name: TABLE ediel_messages; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT SELECT,MAINTAIN ON TABLE public.ediel_messages TO authenticated;
+GRANT MAINTAIN ON TABLE public.ediel_messages TO authenticated;
 GRANT ALL ON TABLE public.ediel_messages TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.ediel_messages TO gridex_ediel_retention_owner;
+
+--
+-- Name: COLUMN ediel_messages.id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(id) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.company_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(company_id) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.direction; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(direction) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.message_family; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(message_family) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.message_code; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(message_code) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.message_version; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(message_version) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.process_type; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(process_type) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.environment; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(environment) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.test_flag; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(test_flag) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.status; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(status) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.sender_ediel_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(sender_ediel_id) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.sender_sub_address; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(sender_sub_address) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.receiver_ediel_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(receiver_ediel_id) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.receiver_sub_address; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(receiver_sub_address) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.receiver_email; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(receiver_email) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.subject; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(subject) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.file_name; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(file_name) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.interchange_reference; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(interchange_reference) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.external_reference; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(external_reference) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.correlation_reference; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(correlation_reference) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.transaction_reference; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(transaction_reference) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.related_message_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(related_message_id) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.communication_route_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(communication_route_id) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.outbound_request_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(outbound_request_id) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.switch_request_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(switch_request_id) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.grid_owner_data_request_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(grid_owner_data_request_id) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.customer_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(customer_id) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.site_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(site_id) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.metering_point_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(metering_point_id) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.contrl_status; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(contrl_status) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.aperak_status; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(aperak_status) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.ack_outcome; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(ack_outcome) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.message_received_at; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(message_received_at) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.message_sent_at; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(message_sent_at) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.acknowledged_at; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(acknowledged_at) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.failed_at; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(failed_at) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.ack_due_at; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(ack_due_at) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.created_at; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(created_at) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.updated_at; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(updated_at) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.grid_owner_information_request_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(grid_owner_information_request_id) ON TABLE public.ediel_messages TO authenticated;
 
 --
 -- Name: FUNCTION matched_closure_operation_v1(m public.ediel_messages, w jsonb, own jsonb); Type: ACL; Schema: gridex_bilateral_prodat; Owner: -
@@ -319724,6 +320160,13 @@ REVOKE ALL ON FUNCTION gridex_manual_inbound.reject_retired_source_v1() FROM PUB
 --
 
 REVOKE ALL ON FUNCTION gridex_manual_inbound.retire_deleted_source_v1() FROM PUBLIC;
+
+--
+-- Name: FUNCTION open_v1(p_message_id uuid, p_company_id uuid, p_part integer); Type: ACL; Schema: gridex_manual_mail_read; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_manual_mail_read.open_v1(p_message_id uuid, p_company_id uuid, p_part integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION gridex_manual_mail_read.open_v1(p_message_id uuid, p_company_id uuid, p_part integer) TO authenticated;
 
 --
 -- Name: FUNCTION bind_message_v1(); Type: ACL; Schema: gridex_metering_method_changes; Owner: -
@@ -334612,9 +335055,21 @@ GRANT ALL ON FUNCTION public.gridex_manual_mail_attachment_part_v1(p_attachments
 -- Name: TABLE manual_inbound_messages; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.manual_inbound_messages TO anon;
-GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.manual_inbound_messages TO authenticated;
+GRANT INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.manual_inbound_messages TO anon;
+GRANT INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.manual_inbound_messages TO authenticated;
 GRANT ALL ON TABLE public.manual_inbound_messages TO service_role;
+
+--
+-- Name: COLUMN manual_inbound_messages.id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(id) ON TABLE public.manual_inbound_messages TO authenticated;
+
+--
+-- Name: COLUMN manual_inbound_messages.company_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(company_id) ON TABLE public.manual_inbound_messages TO authenticated;
 
 --
 -- Name: FUNCTION gridex_manual_mail_has_pending_partial_v1(public.manual_inbound_messages); Type: ACL; Schema: public; Owner: -
@@ -336674,6 +337129,13 @@ GRANT ALL ON FUNCTION public.gridex_read_invoice_file_intent_v2(p_company_id uui
 
 REVOKE ALL ON FUNCTION public.gridex_read_invoice_production_offsets_v1(p_company_id uuid, p_invoice_ids uuid[]) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.gridex_read_invoice_production_offsets_v1(p_company_id uuid, p_invoice_ids uuid[]) TO service_role;
+
+--
+-- Name: FUNCTION gridex_read_manual_mail_v1(p_message_id uuid, p_company_id uuid, p_part integer); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_read_manual_mail_v1(p_message_id uuid, p_company_id uuid, p_part integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_read_manual_mail_v1(p_message_id uuid, p_company_id uuid, p_part integer) TO authenticated;
 
 --
 -- Name: FUNCTION gridex_read_metering_archive_v1(p_company_id uuid, p_permission_id uuid, p_site_id uuid, p_from date, p_to date, p_basis text); Type: ACL; Schema: public; Owner: -
@@ -340227,6 +340689,60 @@ GRANT SELECT ON TABLE gridex_locked_pricing_evidence.run_seals TO gridex_price_s
 GRANT SELECT ON TABLE gridex_manual_inbound.retired_source_keys TO service_role;
 
 --
+-- Name: TABLE manual_inbound_attachment_decisions; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT ON TABLE public.manual_inbound_attachment_decisions TO service_role;
+
+--
+-- Name: COLUMN manual_inbound_attachment_decisions.id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(id) ON TABLE public.manual_inbound_attachment_decisions TO authenticated;
+
+--
+-- Name: COLUMN manual_inbound_attachment_decisions.company_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(company_id) ON TABLE public.manual_inbound_attachment_decisions TO authenticated;
+
+--
+-- Name: COLUMN manual_inbound_attachment_decisions.sha256; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(sha256) ON TABLE public.manual_inbound_attachment_decisions TO authenticated;
+
+--
+-- Name: COLUMN manual_inbound_attachment_decisions.decision; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(decision) ON TABLE public.manual_inbound_attachment_decisions TO authenticated;
+
+--
+-- Name: COLUMN manual_inbound_attachment_decisions.decided_at; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(decided_at) ON TABLE public.manual_inbound_attachment_decisions TO authenticated;
+
+--
+-- Name: COLUMN manual_inbound_attachment_decisions.superseded_at; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(superseded_at) ON TABLE public.manual_inbound_attachment_decisions TO authenticated;
+
+--
+-- Name: TABLE visible_v1; Type: ACL; Schema: gridex_manual_mail_read; Owner: -
+--
+
+GRANT SELECT ON TABLE gridex_manual_mail_read.visible_v1 TO authenticated;
+
+--
+-- Name: TABLE diagnostics_v1; Type: ACL; Schema: gridex_manual_mail_read; Owner: -
+--
+
+GRANT SELECT ON TABLE gridex_manual_mail_read.diagnostics_v1 TO authenticated;
+
+--
 -- Name: TABLE source_revision; Type: ACL; Schema: gridex_partner_postal_cache; Owner: -
 --
 
@@ -342815,14 +343331,92 @@ GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.ediel_unlinked_test_m
 -- Name: TABLE ediel_unresolved_items; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_unresolved_items TO authenticated;
+GRANT INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_unresolved_items TO authenticated;
 GRANT ALL ON TABLE public.ediel_unresolved_items TO service_role;
+
+--
+-- Name: COLUMN ediel_unresolved_items.id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(id) ON TABLE public.ediel_unresolved_items TO authenticated;
+
+--
+-- Name: COLUMN ediel_unresolved_items.company_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(company_id) ON TABLE public.ediel_unresolved_items TO authenticated;
+
+--
+-- Name: COLUMN ediel_unresolved_items.source_message_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(source_message_id) ON TABLE public.ediel_unresolved_items TO authenticated;
+
+--
+-- Name: COLUMN ediel_unresolved_items.issue_type; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(issue_type) ON TABLE public.ediel_unresolved_items TO authenticated;
+
+--
+-- Name: COLUMN ediel_unresolved_items.extracted_identifiers; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(extracted_identifiers) ON TABLE public.ediel_unresolved_items TO authenticated;
+
+--
+-- Name: COLUMN ediel_unresolved_items.status; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(status) ON TABLE public.ediel_unresolved_items TO authenticated;
+
+--
+-- Name: COLUMN ediel_unresolved_items.created_at; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(created_at) ON TABLE public.ediel_unresolved_items TO authenticated;
+
+--
+-- Name: COLUMN ediel_unresolved_items.environment; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(environment) ON TABLE public.ediel_unresolved_items TO authenticated;
+
+--
+-- Name: COLUMN ediel_unresolved_items.inbound_email_message_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(inbound_email_message_id) ON TABLE public.ediel_unresolved_items TO authenticated;
+
+--
+-- Name: COLUMN ediel_unresolved_items.ediel_message_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(ediel_message_id) ON TABLE public.ediel_unresolved_items TO authenticated;
+
+--
+-- Name: COLUMN ediel_unresolved_items.reason; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(reason) ON TABLE public.ediel_unresolved_items TO authenticated;
+
+--
+-- Name: COLUMN ediel_unresolved_items.message_code; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(message_code) ON TABLE public.ediel_unresolved_items TO authenticated;
+
+--
+-- Name: COLUMN ediel_unresolved_items.updated_at; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(updated_at) ON TABLE public.ediel_unresolved_items TO authenticated;
 
 --
 -- Name: TABLE ediel_unresolved_messages; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_unresolved_messages TO authenticated;
+GRANT INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_unresolved_messages TO authenticated;
 GRANT ALL ON TABLE public.ediel_unresolved_messages TO service_role;
 
 --
@@ -343366,6 +343960,18 @@ GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gr
 GRANT ALL ON TABLE public.gridex_locked_spot_periods_missing_evidence_v TO service_role;
 
 --
+-- Name: TABLE gridex_manual_mail_diagnostics_v1; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT ON TABLE public.gridex_manual_mail_diagnostics_v1 TO authenticated;
+
+--
+-- Name: TABLE gridex_manual_mail_review_v1; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT ON TABLE public.gridex_manual_mail_review_v1 TO authenticated;
+
+--
 -- Name: TABLE market_price_previews; Type: ACL; Schema: public; Owner: -
 --
 
@@ -343804,48 +344410,6 @@ GRANT ALL ON TABLE public.manual_communication_mailboxes TO service_role;
 
 GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.manual_email_outbox TO authenticated;
 GRANT ALL ON TABLE public.manual_email_outbox TO service_role;
-
---
--- Name: TABLE manual_inbound_attachment_decisions; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT ON TABLE public.manual_inbound_attachment_decisions TO service_role;
-
---
--- Name: COLUMN manual_inbound_attachment_decisions.id; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(id) ON TABLE public.manual_inbound_attachment_decisions TO authenticated;
-
---
--- Name: COLUMN manual_inbound_attachment_decisions.company_id; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(company_id) ON TABLE public.manual_inbound_attachment_decisions TO authenticated;
-
---
--- Name: COLUMN manual_inbound_attachment_decisions.sha256; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(sha256) ON TABLE public.manual_inbound_attachment_decisions TO authenticated;
-
---
--- Name: COLUMN manual_inbound_attachment_decisions.decision; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(decision) ON TABLE public.manual_inbound_attachment_decisions TO authenticated;
-
---
--- Name: COLUMN manual_inbound_attachment_decisions.decided_at; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(decided_at) ON TABLE public.manual_inbound_attachment_decisions TO authenticated;
-
---
--- Name: COLUMN manual_inbound_attachment_decisions.superseded_at; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(superseded_at) ON TABLE public.manual_inbound_attachment_decisions TO authenticated;
 
 --
 -- Name: TABLE market_process_policies; Type: ACL; Schema: public; Owner: -

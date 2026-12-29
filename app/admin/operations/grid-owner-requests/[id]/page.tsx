@@ -32,7 +32,7 @@ import type {
  MeteringPointRow,
 } from '@/lib/masterdata/types'
 import type { CustomerAuthorizationDocumentRow } from '@/lib/operations/types'
-import type { EdielMessageRow } from '@/lib/ediel/types'
+import { type TimelineMessage } from '@/lib/ediel/sessionMessageColumns'
 import { formatStatusLabel } from '@/lib/ui/format'
 
 export const dynamic = 'force-dynamic'
@@ -189,7 +189,7 @@ function summarizeResponse(
  return 'Ingen slutrespons ännu'
 }
 
-function edielOccurredAt(message: EdielMessageRow): string {
+function edielOccurredAt(message: TimelineMessage): string {
  return (
  message.message_received_at ??
  message.message_sent_at ??
@@ -203,7 +203,7 @@ function buildTimeline(params: {
  request: GridOwnerDataRequestRow
  outboundRequests: OutboundRequestRow[]
  dispatchEvents: OutboundDispatchEventRow[]
- edielMessages: EdielMessageRow[]
+ edielMessages: TimelineMessage[]
 }): TimelineEntry[] {
  const rows: TimelineEntry[] = [
  {

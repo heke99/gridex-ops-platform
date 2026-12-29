@@ -129,6 +129,55 @@ describe('bolagsgränsen i databasfunktionerna', () => {
     }
   })
 
+  it('öppnar bara eget manuellt mejl, loggar läsningen och nekar även eget mejl när uppdraget avslutats', async () => {
+    const name = 'gridex_read_manual_mail_v1'
+    const calls = await run(name)
+    expect(calls.map(call => call.role)).toEqual(['authenticated'])
+    const { own, probes, company } = calls[0].result
+    const id = graph.value('manual_inbound_messages', 'A', 'id')
+    nothingFromB(own)
+    expect(own.error).toBeNull()
+    expect(JSON.parse(own.result)).toMatchObject({ id, company_id: COMPANY.A, body_text: 'Provbrev ' + id, attachments: [] })
+    expect(own.writes).toHaveLength(2)
+    const journal = own.writes.map(row => {
+      expect(row).toMatch(/^\+public\.audit_logs /)
+      return JSON.parse(row.slice('+public.audit_logs '.length))
+    })
+    expect(journal).toEqual(expect.arrayContaining([
+      expect.objectContaining({ company_id: COMPANY.A, actor_user_id: MEMBER.A, action: 'manual_mail_read_authorized', entity_type: 'manual_inbound_message', entity_id: id }),
+      expect.objectContaining({
+        company_id: COMPANY.A, actor_user_id: MEMBER.A, action: 'protected_identity.document_viewed',
+        entity_type: 'customer_protected_identity', entity_id: graph.value('customer_protected_identities', 'A', 'id'),
+        metadata: expect.objectContaining({ rule: 'R19', resource_type: 'customer_protected_identity' }),
+      }),
+    ]))
+    expect(probes.map(item => item.label)).toEqual(['manual_inbound_messages.id'])
+    const denied = (out: Outcome) => {
+      nothingFromB(out)
+      expect(out).toMatchObject({ error: null, result: 'null', writes: [] })
+    }
+    denied(probes[0].foreign)
+    denied(probes[0].unknown)
+    expect(company).not.toBeNull()
+    denied(company!)
+    const signature = surface.find(item => item.name === name)!
+    const entry = [CASES[name]].flat()[0]
+    const split = await probe.probe(signature, {
+      ...entry,
+      prepare: graph => `${entry.prepare!(graph)};
+        update public.manual_inbound_attachment_decisions set superseded_at=null,superseded_by=null
+        where manual_inbound_message_id='${id}'`,
+    }, argumentsFor(signature, entry), 'authenticated')
+    denied(split.own)
+    const revoked = await probe.probe(signature, {
+      ...entry,
+      prepare: graph => `${entry.prepare!(graph)};
+        update public.company_memberships set status='revoked',is_active=false
+        where company_id='${COMPANY.A}' and user_id='${MEMBER.A}'`,
+    }, argumentsFor(signature, entry), 'authenticated')
+    denied(revoked.own)
+  }, 120_000)
+
   it('köar ett giltigt omtag endast med bolagets egen mejllogg', async () => {
     const calls = await run('gridex_queue_company_email_v1')
     expect(calls.map(call => call.role)).toEqual(['service_role'])

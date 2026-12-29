@@ -9,7 +9,7 @@ import {
  prepareAiListAction,
  sendEdielMessageAction,
 } from '@/app/admin/ediel/actions'
-import type { EdielMessageRow } from '@/lib/ediel/types'
+import { aiMessageColumns, type AiMessage } from '@/lib/ediel/sessionMessageColumns'
 import { isUuid } from '@/lib/validation/uuid'
 
 export const dynamic = 'force-dynamic'
@@ -256,12 +256,12 @@ export default async function AdminEdielAiListPage({searchParams}: {searchParams
 
  const supabase = await createSupabaseServerClient()
  const [messagesResult, selection] = await Promise.all([
-   supabase.from('ediel_messages').select('*').eq('company_id', companyId).eq('message_family', 'AI_LIST')
+   supabase.from('ediel_messages').select(aiMessageColumns).eq('company_id', companyId).eq('message_family', 'AI_LIST')
      .order('created_at', {ascending: false}).limit(100),
    canPrepare ? readSelection(supabase, companyId, await searchParams ?? {}) : null,
  ])
  const undecided = await undecidedMessages({ table: 'ediel_messages', companyId, family: 'AI_LIST' })
- const aiMessages = ((readData(messagesResult) ?? []) as EdielMessageRow[]).filter(row => row.message_family === 'AI_LIST')
+ const aiMessages = ((readData(messagesResult) ?? []) as AiMessage[]).filter(row => row.message_family === 'AI_LIST')
 
  return (
  <div className="min-h-screen bg-slate-50">

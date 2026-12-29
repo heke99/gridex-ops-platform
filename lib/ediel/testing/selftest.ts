@@ -1,3 +1,4 @@
+import { checkedSelfTestSource, type SelfTestSource } from './selfTestSource'
 import { statedPointId } from '@/lib/ediel/prodat/productDirection'
 import {prepareSourceAckDraft} from '@/lib/ediel/ack/prepareSourceAckDraft'
 // lib/ediel/selftest.ts
@@ -238,24 +239,11 @@ async function setTestRunStatus(params: {
   if (error) throw error
 }
 
-async function loadSourceMessage(sourceMessageId: string) {
-  const supabase = await createSupabaseServerClient()
-  const { data, error } = await supabase
-    .from('ediel_messages')
-    .select('*')
-    .eq('id', sourceMessageId)
-    .maybeSingle()
-
-  if (error) throw error
-  if (!data) throw new Error('Kunde inte hitta källmeddelandet för kvittens')
-  return data
-}
-
 async function createPositiveAcks(params: {
   actorUserId: string
-  sourceMessageId: string
+  source: SelfTestSource
 }): Promise<string[]> {
-  const sourceMessage = await loadSourceMessage(params.sourceMessageId)
+  const sourceMessage = await checkedSelfTestSource(params.source)
 
   const contrl = await createCanonicalAckMessage({
     actorUserId: params.actorUserId,
@@ -288,10 +276,10 @@ async function createPositiveAcks(params: {
 
 async function createNegativeUtiltsErr(params: {
   actorUserId: string
-  sourceMessageId: string
+  source: SelfTestSource
   messageText: string
 }): Promise<string> {
-  const sourceMessage = await loadSourceMessage(params.sourceMessageId)
+  const sourceMessage = await checkedSelfTestSource(params.source)
 
   const prepared=await prepareSourceAckDraft({actorUserId:params.actorUserId,sourceMessage,ackFamily:'UTILTS_ERR',messageText:params.messageText})
   if(prepared.kind==='existing')return prepared.message.id
@@ -441,7 +429,7 @@ async function runProdatInboundScenario(
       parsedAt: new Date().toISOString(),
     })
 
-    await updateEdielMessageStatus({
+    const validated = await updateEdielMessageStatus({
       actorUserId: input.actorUserId,
       edielMessageId: inboundMessage.id,
       status: 'validated',
@@ -482,7 +470,7 @@ async function runProdatInboundScenario(
 
     const ackMessageIds = await createPositiveAcks({
       actorUserId: input.actorUserId,
-      sourceMessageId: inboundMessage.id,
+      source: { companyId, messageId: inboundMessage.id, validated },
     })
 
     createdMessageIds.push(...ackMessageIds)
@@ -657,6 +645,7 @@ async function runUtiltsInboundScenario(
       actorUserId: input.actorUserId,
       input: {
         ...inboundInput,
+        environment: 'test',
         companyId,
         rawPayload,
         processType: 'selftest',
@@ -703,7 +692,7 @@ async function runUtiltsInboundScenario(
       parsedAt: new Date().toISOString(),
     })
 
-    await updateEdielMessageStatus({
+    const validated = await updateEdielMessageStatus({
       actorUserId: input.actorUserId,
       edielMessageId: inboundMessage.id,
       status: 'validated',
@@ -771,7 +760,7 @@ async function runUtiltsInboundScenario(
     if (variant === 'negative') {
       const utiltsErrId = await createNegativeUtiltsErr({
         actorUserId: input.actorUserId,
-        sourceMessageId: inboundMessage.id,
+        source: { companyId, messageId: inboundMessage.id, validated },
         messageText: 'Self-test functional error',
       })
 
@@ -791,7 +780,7 @@ async function runUtiltsInboundScenario(
     } else {
       const ackMessageIds = await createPositiveAcks({
         actorUserId: input.actorUserId,
-        sourceMessageId: inboundMessage.id,
+        source: { companyId, messageId: inboundMessage.id, validated },
       })
 
       createdMessageIds.push(...ackMessageIds)

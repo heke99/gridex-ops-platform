@@ -60,7 +60,7 @@ async function safeCount(
  filters: CountFilter[] = []
 ): Promise<number> {
  try {
- let query: any = supabase.from(table).select('*', { count: 'exact', head: true })
+ let query: any = supabase.from(table).select(table === 'ediel_messages' ? 'id' : '*', { count: 'exact', head: true })
  for (const filter of filters) query = applyFilter(query, filter)
  const { count, error } = await query
  if (error) throw error
