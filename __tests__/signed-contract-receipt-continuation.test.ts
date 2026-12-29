@@ -113,6 +113,8 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
+const sentFor = (eventKey: string) => h.send.mock.calls.map(([input]) => input as Record<string, any>).filter((input) => input.eventKey === eventKey)
+
 describe('F27: durable signed-contract confirmation continuation', () => {
   it('archive failure after signing leaves a pending continuation, not a false queued state', async () => {
     h.archive.mockRejectedValueOnce(new Error('synthetic_archive_unavailable'))
@@ -133,6 +135,21 @@ describe('F27: durable signed-contract confirmation continuation', () => {
     expect(h.signCount).toBe(1)
     expect(h.send).toHaveBeenCalledWith(expect.objectContaining({ idempotencyKey: 'online_signature:request-1:confirmation' }))
     expect(h.deliveries.get('request-1')).toMatchObject({ state: 'queued' })
+  })
+
+  it('double click and a worker retry never queue the same legal notice twice', async () => {
+    h.contracts.get('contract-1')!.withdrawal_deadline_at = '2026-10-21T21:59:59Z'
+    const click = () => finalizeOnlineContractSignature({ token: 'a'.repeat(64) })
+    await Promise.all([click(), click()])
+    await processPendingContractConfirmations(10)
+    expect(h.deliveries.get('request-1')).toMatchObject({ state:'queued' })
+    expect(sentFor('contract.confirmation_sent')).toEqual([
+      expect.objectContaining({idempotencyKey:'online_signature:request-1:confirmation'}),
+    ])
+    expect(sentFor('contract.cooling_off_sent')).toEqual([
+      expect.objectContaining({idempotencyKey:'online_signature:request-1:cooling_off'}),
+    ])
+    expect(h.send).toHaveBeenCalledTimes(2)
   })
 
   it('an already queued confirmation is not delivered twice', async () => {
@@ -226,7 +243,6 @@ describe('F27: continuation is created inside the signing transaction (native)',
 // still renders, and the withdrawal information is queued even when the
 // confirmation could not be.
 describe('V2: confirmation and withdrawal information without a known start date', () => {
-  const sentFor = (eventKey: string) => h.send.mock.calls.map(([input]) => input as Record<string, any>).filter((input) => input.eventKey === eventKey)
 
   it('the confirmation renders with a written-out start date when the start is unknown', async () => {
     const result = await finalizeOnlineContractSignature({ token: 'a'.repeat(64) })
