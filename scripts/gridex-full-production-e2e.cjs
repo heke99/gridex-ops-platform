@@ -801,9 +801,18 @@ function runStep(step) {
     ? ['scripts/gridex-ci-ordinary-unit-receipt.cjs', '--merge-full']
     : step.kind === 'npm' ? ['run', step.script] : [step.file, ...(step.args || [])]
   console.log(`\n=== [${step.category}] ${step.id}: ${step.description} ===`)
+  const env = { ...process.env, GRIDEX_E2E_PARENT_MODE: requested }
+  // Both npm steps run typecheck:tests. The commercial check calls it through
+  // a nested npm script, so its children need the same heap and CI preload.
+  const runsTestCompiler =
+    (step.id === 'typecheck-tests' && step.script === 'typecheck:tests') ||
+    (step.id === 'contract-commercial-selection' && step.script === 'verify:contract-commercial-selection:static')
+  if (step.kind === 'npm' && runsTestCompiler && env.NODE_OPTIONS) {
+    env.NODE_OPTIONS = env.NODE_OPTIONS.replace(/^--max-old-space-size=8192(?=\s|$)/, '--max-old-space-size=10240')
+  }
   const result = spawnSync(command, args, {
     cwd: root,
-    env: { ...process.env, GRIDEX_E2E_PARENT_MODE: requested },
+    env,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
   })

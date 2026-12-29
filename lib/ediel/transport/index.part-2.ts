@@ -69,7 +69,6 @@ import { parseInboundProdat } from '@/lib/ediel/prodat'
 import { inferEdielFileName } from '@/lib/ediel/classify'
 import { computeCanonicalAckDueAt, deriveEdielAckDefaults } from '@/lib/ediel/core/ackPolicy'
 import { inferInboundAiListExternalReference } from '@/lib/ediel/core/referenceRegistry'
-import { resolveInboundAcceptedVersions } from '@/lib/ediel/core/kernel'
 import { getEdielRouteProfileByCommunicationRouteId } from '@/lib/ediel/db'
 import { gridOwnerReceiptBlocked, receiptTransportFamily, resolveGridOwnerUtiltsTransport } from '@/lib/ediel/transport/gridOwnerUtilts'
 import { supabaseService } from '@/lib/supabase/service'
@@ -206,40 +205,6 @@ export function buildInboundAiListMessageInput(params: {
     syntaxCheckStatus: 'not_checked',
     functionalCheckStatus: 'not_checked',
     messageReceivedAt: new Date().toISOString(),
-  }
-}
-
-export async function withAcceptedInboundVersions(
-  input: CreateEdielMessageInput
-): Promise<CreateEdielMessageInput> {
-  const acceptedVersions = await resolveInboundAcceptedVersions({
-    family: input.messageFamily,
-    code: String(input.messageCode),
-    standard: input.messageStandard,
-    date:
-      typeof input.messageReceivedAt === 'string'
-        ? input.messageReceivedAt.slice(0, 10)
-        : null,
-  })
-
-  const currentVersion = typeof input.messageVersion === 'string' ? input.messageVersion : null
-  const acceptedVersionCodes = acceptedVersions.map((row) => row.version_code)
-  const versionAccepted =
-    currentVersion === null
-      ? acceptedVersionCodes.length === 0
-      : acceptedVersionCodes.includes(currentVersion)
-
-  return {
-    ...input,
-    validationReport: {
-      ...(input.validationReport ?? {}),
-      acceptedInboundVersions: acceptedVersionCodes,
-      inboundVersionAccepted: versionAccepted,
-      inboundVersionCheckDate:
-        typeof input.messageReceivedAt === 'string'
-          ? input.messageReceivedAt.slice(0, 10)
-          : new Date().toISOString().slice(0, 10),
-    },
   }
 }
 

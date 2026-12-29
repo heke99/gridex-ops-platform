@@ -128,7 +128,19 @@ const unitPartsWorkflowSteps: [string, string][] = [
   ["      - name: Download the ordinary unit parts\n        uses: actions/download-artifact@v4\n        with:\n          pattern: gridex-ordinary-unit-part-${{ github.run_id }}-*\n          path: e2e-artifacts/ordinary-unit-parts\n      - name: Require every ordinary unit part and the complete file list\n        id: ordinary-unit-tests\n        env:\n          PARTS_RESULT: ${{ needs.ordinary-unit-part.result }}\n        run: |\n          node scripts/gridex-ci-ordinary-unit-receipt.cjs --merge=e2e-artifacts/ordinary-unit-parts\n          [[ \"$PARTS_RESULT\" == success ]] || { echo \"Ordinary unit parts ended as: $PARTS_RESULT\" >&2; exit 1; }\n",
     "      - name: Run ordinary unit tests with per-file evidence\n        id: ordinary-unit-tests\n        run: NODE_OPTIONS=\"$NODE_OPTIONS --require=./scripts/lib/unit-loopback-network-boundary.cjs\" node scripts/gridex-ci-ordinary-unit-receipt.cjs\n"],
 ]
+const testCompilerHeapWorkflowDigest = '8ce2b825dc05ad1bf995207b9377821546c24465ebf5c5cc332eddaee8f08881'
+const testCompilerHeapEnv = '        env:\n          NODE_OPTIONS: --max-old-space-size=10240\n'
+function reviewedTestCompilerHeap10GiB(bytes: Buffer) {
+  if (sha256(bytes) !== testCompilerHeapWorkflowDigest) return bytes
+  const source = bytes.toString('utf8')
+  const scoped = '      - run: npm run typecheck:tests\n' + testCompilerHeapEnv
+  if (source.split(scoped).length !== 2) throw Error('fixture_compiler_10gib_heap_scope')
+  const restored = Buffer.from(source.replace(scoped, scoped.replace('10240', '8192')))
+  if (sha256(restored) !== 'd5b408727f8b17ea7d8a7faac613a4134c5cfdf048abb43a3945515dd815bb18') throw Error('fixture_compiler_10gib_heap_digest')
+  return restored
+}
 function reviewedFinalErrorReplayWorkflow(bytes: Buffer) {
+  bytes = reviewedTestCompilerHeap10GiB(bytes)
   if (sha256(bytes) !== 'd5b408727f8b17ea7d8a7faac613a4134c5cfdf048abb43a3945515dd815bb18') return bytes
   const source = bytes.toString('utf8')
   if (source.split(finalErrorReplayPin).length !== 3) throw Error('fixture_final_error_replay_pin_count')
@@ -1223,6 +1235,13 @@ it.each(['foreign_rule_status', 'foreign_at_status', 'foreign_evidence', 'spec',
 
 // Exercise the actual finite port, including its whole-byte admission guards.
 // The historical DDQ port restores known bytes only; it does not run native cases.
+it('only the exact 10 GiB test compiler workflow is current and the 8 GiB predecessor stays historical', () => {
+  const current = readFileSync('.github/workflows/ops-hardening.yml')
+  expect(sha256(current)).toBe(testCompilerHeapWorkflowDigest)
+  const previous = reviewedTestCompilerHeap10GiB(current)
+  expect(sha256(previous)).toBe('d5b408727f8b17ea7d8a7faac613a4134c5cfdf048abb43a3945515dd815bb18')
+  expect(reviewedTestCompilerHeap10GiB(previous)).toBe(previous)
+})
 it('historical workflow port restores the exact reviewed producer after bounded key-download retries and bootstrap cache preparation', () => {
   const file = '.github/workflows/ops-hardening.yml', raw = readFileSync(file)
   const rawPinned = reviewedOrdinaryReceiptWorkflow(raw)
@@ -1258,7 +1277,9 @@ it.each([
   ['changed key anchor', (source: string) => source.replace('media/keys/ACCC4CF8.asc', 'media/keys/unreviewed.asc')],
   ['missing download', (source: string) => source.replace(source.match(/          # Retry transient DNS\/transfer faults;[^\n]*\n(?:[^\n]*\n){4}/)![0], '')],
   ['duplicate download', (source: string) => source + source.match(/          # Retry transient DNS\/transfer faults;[^\n]*\n(?:[^\n]*\n){4}/)![0]],
-  ['unreviewed compiler memory', (source: string) => source.replace('--max-old-space-size=8192', '--max-old-space-size=9000')],
+  ['unreviewed compiler memory', (source: string) => source.replace(testCompilerHeapEnv, testCompilerHeapEnv.replace('10240', '9000'))],
+  ['compiler memory moved to the scripts step', (source: string) => source.replace(testCompilerHeapEnv, '')
+    .replace('      - run: npm run typecheck:scripts\n', '$&' + testCompilerHeapEnv)],
   ['missing test compiler', (source: string) => source.replace('npm run typecheck:tests', 'true')],
   ['foreign storage wrapper pin', (source: string) => {
     const pin = [finalErrorReplayPin, startRetryReplayPin, importedPdfReplayPin, reservedPortsReplayPin, valueConstraintReplayPin, workspaceReplayPin, reviewedWhiteLabelReplayPinCurrent, reviewedCleanReplayPinCurrent, reviewedReplayPinCurrent].find((candidate) => source.includes(candidate))!

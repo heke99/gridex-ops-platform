@@ -19,13 +19,15 @@ export type EdielRuleListRow = {
  valid_to: string | null
  notes: string | null
  updated_at: string | null
- statusTag: 'current' | 'previous' | 'history'
+ statusTag: 'current' | 'previous' | 'history' | 'unknown'
  runtimeCurrentVersion: string | null
  runtimePreviousVersion: string | null
  acceptedVersions: string[]
 }
 
 export type EdielRuleGroup = {
+ source: 'PRODAT' | 'UTILTS' | null
+ versionError: string | null
  key: string
  family: string
  code: string
@@ -169,10 +171,10 @@ function RuleEditorCard({
  >
  <div className="flex flex-wrap items-center gap-2">
  <Pill
- text={row.statusTag === 'current' ? 'CURRENT' : row.statusTag === 'previous' ? 'PREVIOUS' : 'HISTORY'}
- tone={tone}
+ text={row.statusTag === 'unknown' ? 'Okänd version' : row.statusTag.toUpperCase()}
+ tone={row.statusTag === 'unknown' ? 'amber' : tone}
  />
- <Pill text={row.version_code} tone="emerald" />
+ <Pill text={row.version_code} tone={row.statusTag === 'unknown' ? 'slate' : 'emerald'} />
  <Pill text={row.direction} tone="slate" />
  <Pill text={row.is_active ? 'Aktiv' : 'Inaktiv'} tone={row.is_active ? 'emerald' : 'slate'} />
  </div>
@@ -242,6 +244,7 @@ export default function EdielRuleGroups({ groups }: Props) {
 
  return (
  group.family.toLowerCase().includes(normalizedQuery) ||
+ group.source?.toLowerCase().includes(normalizedQuery) ||
  group.code.toLowerCase().includes(normalizedQuery) ||
  group.standard.toLowerCase().includes(normalizedQuery) ||
  group.rows.some((row) => row.version_code.toLowerCase().includes(normalizedQuery))
@@ -286,11 +289,24 @@ export default function EdielRuleGroups({ groups }: Props) {
  ) : (
  filteredGroups.map((group) => (
  <article key={group.key} className="rounded-2xl border border-slate-200 p-4">
+ {group.versionError ? (
+ <div className="space-y-3">
+ {group.rows.map((row) => (
+ <div key={row.id}>
+ <p role="alert" className="mb-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
+ {row.message_family} {row.message_code} · {row.version_code} · {group.versionError}
+ </p>
+ <RuleEditorCard row={row} />
+ </div>
+ ))}
+ </div>
+ ) : (
+ <>
  <div className="flex flex-wrap items-start justify-between gap-4">
  <div>
  <div className="flex flex-wrap items-center gap-2">
  <h3 className="text-base font-semibold text-slate-950">
- {group.family} {group.code}
+ {group.source ? `APERAK för ${group.source}` : `${group.family} ${group.code}`}
  </h3>
  <Pill text={group.standard} tone="emerald" />
  </div>
@@ -355,6 +371,8 @@ export default function EdielRuleGroups({ groups }: Props) {
  )}
  </div>
  ) : null}
+ </>
+ )}
  </article>
  ))
  )}

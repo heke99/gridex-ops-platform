@@ -23,10 +23,7 @@ import type {
   EdielActorSettingsRow,
   EdielMessageRuleRow,
 } from "@/lib/ediel/types";
-import {
-  resolveInboundAcceptedVersionsRuntime,
-  resolveOutboundMessageVersionRuntime,
-} from "@/lib/ediel/config";
+import { settingsRuleVersions } from "@/lib/ediel/settingsRuleVersions";
 
 export const dynamic = "force-dynamic";
 
@@ -263,74 +260,28 @@ export default async function AdminEdielSettingsPage({
     (row) => row.supports_negative_response,
   ).length;
 
-  const groupMap = new Map<string, EdielMessageRuleRow[]>();
-  for (const row of messageRules) {
-    const key = `${row.message_family}__${row.message_code}__${row.message_standard}`;
-    if (!groupMap.has(key)) groupMap.set(key, []);
-    groupMap.get(key)!.push(row);
-  }
+  const runtimeSnapshots = await settingsRuleVersions(messageRules);
 
-  const groupedRules = [...groupMap.entries()].map(([key, rows]) => ({
-    key,
-    rows: sortRuleRows(rows),
-  }));
-
-  const runtimeSnapshots = await Promise.all(
-    groupedRules.map(async (group) => {
-      const first = group.rows[0];
-      const outbound = await resolveOutboundMessageVersionRuntime({
-        family: first.message_family,
-        code: first.message_code,
-        standard: first.message_standard,
-      });
-      const inbound = await resolveInboundAcceptedVersionsRuntime({
-        family: first.message_family,
-        code: first.message_code,
-        standard: first.message_standard,
-      });
-
-      return {
-        key: group.key,
-        family: first.message_family,
-        code: first.message_code,
-        standard: first.message_standard,
-        outbound,
-        inbound,
-        activeCount: group.rows.filter((row) => row.is_active).length,
-      };
-    }),
-  );
-
-  const runtimeSnapshotByKey = new Map(
-    runtimeSnapshots.map((row) => [row.key, row]),
-  );
-
-  const ruleGroups: EdielRuleGroup[] = groupedRules.map((group) => {
-    const first = group.rows[0];
-    const snapshot = runtimeSnapshotByKey.get(group.key);
-
-    const rows: EdielRuleListRow[] = group.rows.map((row) => ({
+  const ruleGroups: EdielRuleGroup[] = runtimeSnapshots.map((group) => {
+    const rows: EdielRuleListRow[] = sortRuleRows(group.rows).map((row) => ({
       ...row,
       statusTag: "history",
-      runtimeCurrentVersion: snapshot?.outbound.currentVersion ?? null,
-      runtimePreviousVersion: snapshot?.inbound.previousVersion ?? null,
-      acceptedVersions: snapshot?.inbound.acceptedVersions ?? [],
+      runtimeCurrentVersion: group.outbound?.currentVersion ?? null,
+      runtimePreviousVersion: group.inbound?.previousVersion ?? null,
+      acceptedVersions: group.inbound?.acceptedVersions ?? [],
     }));
 
-    const currentRule = pickCurrentRule(
-      rows,
-      snapshot?.outbound.currentVersion ?? null,
-    );
-
-    const previousRule = pickPreviousRule(
-      rows,
-      currentRule,
-      snapshot?.inbound.previousVersion ?? null,
-    );
+    // A stored APERAK row can be historical even when it is marked active.
+    const currentRule = !group.outbound ? null : group.source
+      ? rows.find((row) => row.version_code === group.outbound.currentVersion) ?? null
+      : pickCurrentRule(rows, group.outbound.currentVersion);
+    const previousRule = !group.inbound ? null : group.source
+      ? rows.find((row) => row.version_code === group.inbound.previousVersion) ?? null
+      : pickPreviousRule(rows, currentRule, group.inbound.previousVersion);
 
     const taggedRows = rows.map((row) => ({
       ...row,
-      statusTag:
+      statusTag: group.error ? ("unknown" as const) :
         row.id === currentRule?.id
           ? ("current" as const)
           : row.id === previousRule?.id
@@ -340,9 +291,11 @@ export default async function AdminEdielSettingsPage({
 
     return {
       key: group.key,
-      family: first.message_family,
-      code: first.message_code,
-      standard: first.message_standard,
+      family: group.family,
+      code: group.code,
+      standard: group.standard,
+      source: group.source,
+      versionError: group.error,
       rows: taggedRows,
       currentRule: taggedRows.find((row) => row.id === currentRule?.id) ?? null,
       previousRule:
@@ -357,7 +310,7 @@ export default async function AdminEdielSettingsPage({
     (row) => row.activeCount > 1,
   ).length;
   const previousValidCount = runtimeSnapshots.filter(
-    (row) => row.inbound.previousVersion,
+    (row) => row.inbound?.previousVersion,
   ).length;
 
   const hasProdatRule = messageRules.some(
@@ -707,14 +660,19 @@ export default async function AdminEdielSettingsPage({
                 Inga runtime snapshots kunde byggas.
               </div>
             ) : (
-              runtimeSnapshots.slice(0, 24).map((row) => (
+              runtimeSnapshots.map((row) => row.error !== null ? (
+                <div key={row.key} className="rounded-2xl border border-amber-300 bg-amber-50 p-4">
+                  <div className="font-semibold">{row.family} {row.code}</div>
+                  <p>{row.rows.map((rule) => rule.version_code).join(", ")} · {row.error}</p>
+                </div>
+              ) : (
                 <div
                   key={row.key}
                   className="rounded-2xl border border-slate-200 p-4"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="text-sm font-semibold text-slate-950">
-                      {row.family} {row.code}
+                      {row.source ? `APERAK för ${row.source}` : `${row.family} ${row.code}`}
                     </div>
                     <div className="flex flex-wrap gap-2">
                       <Pill text={row.standard} tone="emerald" />
