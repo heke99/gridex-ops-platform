@@ -395,8 +395,9 @@ export default async function AdminEdielMessageDetailPage({
  linked.id === message.related_message_id ? linked : null
  const versionWindow = await messageVersionWindow(message, linkedMessage)
  const canProcess = !!versionWindow?.selectedVersion && !('holdReason' in relatedAckStatus) && !relatedAckStatus.heldOriginalIds.length
- const sendReadiness =
- message.direction === 'outbound' && canProcess
+ // Keep the read-only diagnostics when another check has already blocked sending.
+ const transportCheck =
+ message.direction === 'outbound'
  ? await validateEdielSendContext({ message }).catch((error) => ({
  ok: false,
  blockingIssues: [{ code: 'send_readiness_error', message: operatorNotice(error instanceof Error ? error.message : null, 'Sändningsvillkoren kunde inte kontrolleras. Läs in sidan på nytt innan du går vidare.'), severity: 'blocking' as const }],
@@ -413,6 +414,8 @@ export default async function AdminEdielMessageDetailPage({
  }))
  : null
 
+ // A successful transport check cannot clear a version or acknowledgement hold.
+ const sendReadiness = !canProcess && transportCheck?.ok ? null : transportCheck
  const qualifiedAckPresentation = businessAckStatusPresentation(relatedAckStatus)
  const canonicalAckState = qualifiedAckPresentation.state
  const duplicateBlockEvents = getDuplicateBlockEvents(events)

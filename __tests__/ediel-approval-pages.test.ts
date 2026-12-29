@@ -269,6 +269,7 @@ async function openMessage(...records: Record<string, unknown>[]) {
 function expectUnknown(result: Awaited<ReturnType<typeof openMessage>>, hasSendButton: boolean) {
   expect(result.text).toContain('Versionskontroll Versionen kan inte fastställas')
   expect(result.text).not.toContain('Vald version')
+  expect(result.text).not.toContain('Konfigurerat transportläge')
   expect(result.buttons).toEqual(hasSendButton ? [{ label: 'Skick blockerat', disabled: true }] : [])
 }
 
