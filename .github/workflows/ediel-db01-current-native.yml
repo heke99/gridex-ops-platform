@@ -232,6 +232,7 @@ jobs:
           exact_forge_joi_security_dependencies = {'package.json': {'mode': '100644', 'git_blob_oid': 'f7bb37021b03a953e86e09bd57551f95d3bd1d77', 'sha256': '360f2511a66f0d60fb697228b36cb7fead17e7872e9a5532894691ff7271f5fa'}, 'package-lock.json': {'mode': '100644', 'git_blob_oid': '625ec084c3761d1faa348a43210024222320681c', 'sha256': 'e025dae372c71bf915c0d707c28e70648be2900f219936751ad4dba96100a933'}}
           exact_ws_forge_successor_dependencies = {'package.json': {'mode': '100644', 'git_blob_oid': '0596caaa1266b9aff8b1248eabfdadcf3df17f35', 'sha256': '107c57005aef7d16ddda5b1c8af979ee60780a396ba6c2742f05166985f6c88b'}, 'package-lock.json': {'mode': '100644', 'git_blob_oid': 'd68a65447ea9c5ddf32e64914168be1fce2ca7e5', 'sha256': 'c7b66d0fe45ca734064e6aba52fae4aff08b6ccdca7f72fd444cba49893c7d81'}}
           exact_next_successor_dependencies = {'package.json': {'mode': '100644', 'git_blob_oid': '3da7c3061b210b3527f08e6131b33e9b193cd9a8', 'sha256': 'ea65ea69cdda80f0b1abe3adac32f4d641d68428ab461f12e03e76dca979b322'}, 'package-lock.json': {'mode': '100644', 'git_blob_oid': '5951605f9112d3b7155ad6fab24e746d39ffb2bc', 'sha256': 'b6893e94ab81f3b8697a8d23d26aa469814b63c73d7df5e6791fb5e1569c3234'}}
+          exact_forge_successor_dependencies = {'package.json': {'mode': '100644', 'git_blob_oid': '3da7c3061b210b3527f08e6131b33e9b193cd9a8', 'sha256': 'ea65ea69cdda80f0b1abe3adac32f4d641d68428ab461f12e03e76dca979b322'}, 'package-lock.json': {'mode': '100644', 'git_blob_oid': 'fca1136c925a116923eeb723337746e8ebf4ccb9', 'sha256': '662eafe2ff93a1aeb35357f31a06526218a5018fd36a46beabe356c47205dae5'}}
           exact_playwright_successor_dependencies = {'package.json': {'mode': '100644', 'git_blob_oid': '0596caaa1266b9aff8b1248eabfdadcf3df17f35', 'sha256': '107c57005aef7d16ddda5b1c8af979ee60780a396ba6c2742f05166985f6c88b'}, 'package-lock.json': {'mode': '100644', 'git_blob_oid': '32e703cf93dca6904773b7c8aed4bb7b657926de', 'sha256': 'a8f30afe485b73844129489b6a7b52574b5d79eec20c9327dac02604571d48db'}}
           def qualify_mailauth_undici(root):
               # Only the reviewed scoped override and official undici tuple may compose
@@ -276,6 +277,27 @@ jobs:
               if declared!=prior[0] or locked!=prior[1]:raise RuntimeError('forge_joi_other_dependency_changed')
               for name,version in (('node-forge','1.4.2'),('joi','18.3.1')):
                   if json.loads((root/'node_modules'/name/'package.json').read_text())['version']!=version:raise RuntimeError('forge_joi_installed_version_mismatch:'+name)
+          def qualify_forge_successor(root):
+              # Only the node-forge lock tuple changes from the frozen Next 16.4.6 pair.
+              frozen=[]
+              for oid,expected in zip(('3da7c3061b210b3527f08e6131b33e9b193cd9a8','5951605f9112d3b7155ad6fab24e746d39ffb2bc'),
+                                      ('ea65ea69cdda80f0b1abe3adac32f4d641d68428ab461f12e03e76dca979b322','b6893e94ab81f3b8697a8d23d26aa469814b63c73d7df5e6791fb5e1569c3234')):
+                  data=subprocess.check_output(['git','cat-file','blob',oid],cwd=root)
+                  if hashlib.sha256(data).hexdigest()!=expected:raise RuntimeError('forge_successor_predecessor_unqualified')
+                  frozen.append(data)
+              if (root/'package.json').read_bytes()!=frozen[0]:raise RuntimeError('forge_successor_manifest_unqualified')
+              lock_bytes=(root/'package-lock.json').read_bytes()
+              locked=json.loads(lock_bytes);prior=json.loads(frozen[1])
+              exact=json.loads('{"version":"1.5.0","resolved":"https://registry.npmjs.org/node-forge/-/node-forge-1.5.0.tgz","integrity":"sha512-tgu4P1sZf7VLoFb6MYApMTG1R2wEItBN7GFtY180fgwO7ePGH7yIzRK97YsRiRJJZZTwEFOHnz+naCvz8DJgMQ==","license":"(BSD-3-Clause OR GPL-2.0)","engines":{"node":">= 6.13.0"}}')
+              if locked['packages'].get('node_modules/node-forge')!=exact:raise RuntimeError('forge_successor_lock_tuple_unqualified')
+              locked['packages']['node_modules/node-forge']=prior['packages']['node_modules/node-forge']
+              if locked!=prior:raise RuntimeError('forge_successor_other_dependency_changed')
+              if hashlib.sha256(lock_bytes).hexdigest()!='662eafe2ff93a1aeb35357f31a06526218a5018fd36a46beabe356c47205dae5':raise RuntimeError('forge_successor_lock_bytes_unqualified')
+              for name,version in (('next','16.4.6'),('@next/env','16.4.6'),('ws','8.23.1'),('node-forge','1.5.0'),('@playwright/test','1.62.1'),('playwright','1.62.1'),('playwright-core','1.62.1'),('joi','18.3.1'),('undici','8.12.2')):
+                  if json.loads((root/'node_modules'/name/'package.json').read_text())['version']!=version:raise RuntimeError('forge_successor_installed_version_mismatch:'+name)
+              metadata=hashlib.sha256((root/'node_modules/playwright-core/browsers.json').read_bytes()).hexdigest()
+              if metadata!='f306eed529599b1eaf2f8a85db9de2b23e1a3fe36c2b66434b7c9434fb627a99':raise RuntimeError('forge_successor_browser_metadata_unqualified')
+              return {'locked_versions':{'node-forge':'1.5.0'},'browsers_metadata_sha256':metadata,'predecessor':'EXACT_NEXT_16_4_6_WITH_WS_8_23_1_NODE_FORGE_1_4_4_PLAYWRIGHT_1_62_1_MAIL_AND_SECURITY_FIXES'}
           def qualify_next_successor(root):
               # Separate exact successor of the frozen ws/node-forge pair: only the declared next pin
               # and the next/@next/* 16.4.6 lock tuples change (GHSA-mfr8-8qww-v76h, GHSA-vc7v-qv4w-wrv8,
@@ -352,6 +374,8 @@ jobs:
               raise RuntimeError('db01_BASE_dependency_inputs_changed')
           exact_next_successor = {p:current['blobs'].get(p) for p in dependency_paths} == exact_next_successor_dependencies
           if exact_next_successor:next_successor_receipt=qualify_next_successor(root)
+          exact_forge_successor = {p:current['blobs'].get(p) for p in dependency_paths} == exact_forge_successor_dependencies
+          if exact_forge_successor:forge_successor_receipt=qualify_forge_successor(root)
           exact_ws_forge_successor = {p:current['blobs'].get(p) for p in dependency_paths} == exact_ws_forge_successor_dependencies
           if exact_ws_forge_successor:ws_forge_successor_receipt=qualify_ws_forge_successor(root)
           exact_playwright_successor = {p:current['blobs'].get(p) for p in dependency_paths} == exact_playwright_successor_dependencies
@@ -363,8 +387,8 @@ jobs:
           if exact_undici:
               qualify_mailauth_undici(root)
               if json.loads((root/'node_modules/undici/package.json').read_text())['version']!='8.12.2':raise RuntimeError('mailauth_undici_installed_version_mismatch')
-          exact_mail = {p:current['blobs'].get(p) for p in dependency_paths} in (exact_mail_dependencies, exact_next_security_dependencies, exact_zod_security_dependencies, exact_undici_security_dependencies, exact_forge_joi_security_dependencies, exact_playwright_successor_dependencies, exact_ws_forge_successor_dependencies, exact_next_successor_dependencies)
-          exact_zod = {p:current['blobs'].get(p) for p in dependency_paths} in (exact_zod_security_dependencies, exact_undici_security_dependencies, exact_forge_joi_security_dependencies, exact_playwright_successor_dependencies, exact_ws_forge_successor_dependencies, exact_next_successor_dependencies)
+          exact_mail = {p:current['blobs'].get(p) for p in dependency_paths} in (exact_mail_dependencies, exact_next_security_dependencies, exact_zod_security_dependencies, exact_undici_security_dependencies, exact_forge_joi_security_dependencies, exact_playwright_successor_dependencies, exact_ws_forge_successor_dependencies, exact_next_successor_dependencies, exact_forge_successor_dependencies)
+          exact_zod = {p:current['blobs'].get(p) for p in dependency_paths} in (exact_zod_security_dependencies, exact_undici_security_dependencies, exact_forge_joi_security_dependencies, exact_playwright_successor_dependencies, exact_ws_forge_successor_dependencies, exact_next_successor_dependencies, exact_forge_successor_dependencies)
           for path in ['package.json','package-lock.json','.nvmrc','.npmrc']:
               if current['blobs'].get(path) != baseline['blobs'].get(path) and not (exact_mail and path in dependency_paths):
                   raise RuntimeError('BASE/current dependency inputs differ: '+path)
@@ -408,6 +432,9 @@ jobs:
           if exact_next_successor:
               dependency_compatibility['qualified_next_successor']=next_successor_receipt
               dependency_compatibility['compatibility']='EXACT_NEXT_16_4_6_WITH_WS_8_23_1_NODE_FORGE_1_4_4_PLAYWRIGHT_1_62_1_MAIL_AND_SECURITY_FIXES'
+          if exact_forge_successor:
+              dependency_compatibility['qualified_forge_successor']=forge_successor_receipt
+              dependency_compatibility['compatibility']='EXACT_NODE_FORGE_1_5_0_WITH_NEXT_16_4_6_WS_8_23_1_PLAYWRIGHT_1_62_1_MAIL_AND_SECURITY_FIXES'
           for path,expected in expected_sql_hashes.items():
               if current['blobs'][path]['sha256'] != expected:
                   raise RuntimeError('exact SQL source identity changed: '+path)
