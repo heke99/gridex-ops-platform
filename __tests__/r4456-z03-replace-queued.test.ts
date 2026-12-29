@@ -11,6 +11,9 @@ const id = (n: number) => `26800000-0000-4000-8000-0000000${String(n).padStart(5
 const SWITCH = id(1), OLD = id(2), REQUEST = id(3), OUTBOX = id(4), INTENT = id(5), PROD = id(12), PROD_REQUEST = id(13), PROD_OUTBOX = id(14), NEW = id(90), NEW_REQUEST = id(50), NEW_INTENT = id(91)
 const io = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn(), context: vi.fn(), brp: vi.fn(), gateway: vi.fn(), render: vi.fn(), create: vi.fn(), cancel: vi.fn(), intents: [] as { idempotencyKey?: string }[], portal: false, environment: 'test', switchRow: {} as Record<string, unknown> }))
 vi.mock('server-only', () => ({}))
+// Detta prov gäller atomiskt byte i kön. Avtalskontroll och första kund provas separat.
+vi.mock('@/lib/ediel/production/signedContractCheck', () => ({ ensureSignedContractSources: async () => undefined }))
+vi.mock('@/lib/ediel/production/firstZ03Consent', () => ({ firstZ03Allowed: async () => true, requireZ03Automation: async () => {}, registerZ03Origin: async () => {} }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc, from: io.from } }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({}) }))

@@ -74,7 +74,7 @@ describe('durable dispatch rather than an acquired idempotency key', () => {
   })
   it('preserves the original nonduplicate dispatch and its native preparation path', async () => {
     expect(await startSupplierSwitch(input)).toMatchObject({ ok: true, message: { id: messageId } })
-    expect(io.prepare).toHaveBeenCalledExactlyOnceWith({ actorUserId: scope.actorUserId, switchRequestId: scope.switchRequestId })
+    expect(io.prepare).toHaveBeenCalledExactlyOnceWith({ manualZ03: true, actorUserId: scope.actorUserId, switchRequestId: scope.switchRequestId })
   })
   it('returns confirmed queued for the same fully bound durable original without queueing again', async () => {
     deduped(); durable()

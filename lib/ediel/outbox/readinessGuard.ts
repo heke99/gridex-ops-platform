@@ -36,6 +36,7 @@ export async function getEdielOutboundReadinessBlocker(message: EdielMessageRow)
     environment: message.environment ?? null,
     senderEdielId: message.sender_ediel_id ?? message.unb_sender_id ?? null,
     messageFamily: message.message_family ?? null,
+    ...(message.message_code === 'Z03' ? { messageCode: message.message_code, messageId: message.id } : {}),
   })
   if (productionApprovalBlocker) return productionApprovalBlocker
 

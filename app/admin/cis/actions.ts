@@ -812,6 +812,7 @@ export async function queueSupplierSwitchOutboundAction(
   await assertUserCanOperateCompany(actor.id, companyId)
 
   const message = await prepareAndQueueEdielZ03({
+    manualZ03: true,
     actorUserId: actor.id,
     switchRequestId: request.id,
     communicationRouteId,

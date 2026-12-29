@@ -294,6 +294,15 @@ export default async function AdminOperationsSwitchesPage({
    return labels
  }, { definitionVersion: 'supplier_switch_list_customer_names_v1', errorCode: 'SWITCH_CUSTOMER_NAMES_UNAVAILABLE' })
  const siteById = new Map(sites.map(site => [site.id, site]))
+ // The authenticated RPC returns a choice only to the privately designated
+ // owner. Tenant staff have no access to the platform's go-live page.
+ const ownerStatus = companyId && companyId === context.companyId && !isPlatform && canQueue
+   ? await readResult(async () =>
+     (await import('@/lib/ediel/production/firstZ03Consent')).readFirstZ03Status(companyId),
+     { definitionVersion: 'first_z03_owner_status_v1', errorCode: 'FIRST_Z03_OWNER_STATUS_UNAVAILABLE' })
+   : null
+ const FirstZ03Consent = ownerStatus?.kind === 'ready' && ownerStatus.data.choice
+   ? (await import('@/components/admin/go-live/FirstZ03Consent')).FirstZ03Consent : null
 
  return (
  <div className="min-h-screen">
@@ -304,6 +313,8 @@ export default async function AdminOperationsSwitchesPage({
  />
 
  <div className="space-y-4 p-4 lg:p-6">
+ {companyId && FirstZ03Consent && ownerStatus?.kind === 'ready'
+   ? <FirstZ03Consent companyId={companyId} status={ownerStatus.data} /> : null}
  <section className="grid grid-cols-2 gap-2 lg:grid-cols-3 xl:grid-cols-7">
  <KpiCard
  label="Stoppade eller ofullständiga"
