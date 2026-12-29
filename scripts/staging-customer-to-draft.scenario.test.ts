@@ -4,7 +4,7 @@ import { it, vi } from 'vitest'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { targetError } from './lib/staging-c1-proof-findings.mjs'
-import { archiveReceipt, shortTestLease, isolatedMonthlyToggle, fixture, month, start, network, must, calendar, draftMatches, makeSwitch, monthWire, sha, allowRequest } from './lib/staging-customer-to-draft.mjs'
+import { isFixedTestOffer, archiveReceipt, shortTestLease, isolatedMonthlyToggle, fixture, month, start, network, must, calendar, draftMatches, makeSwitch, monthWire, sha, allowRequest } from './lib/staging-customer-to-draft.mjs'
 
 type Boundary = {companyId:string; customerId:string; billingUnderlayId:string; billingMonth:string; environment:string; actorUserId:string}
 const stop = vi.hoisted(() => ({ boundary:new Error('A4_INTERNAL_ONLY'), calls: [] as Boundary[], refused:0 }))
@@ -90,9 +90,7 @@ it('one disposable staging tenant, zero external effects, one internal draft', a
   const offer = await db.from('canonical_internal_contract_offers_v')
     .select('id,contract_type,fixed_price_ore_per_kwh,monthly_fee_sek,invoice_fee_sek,vat_rate,website_channel_status,api_channel_status,energy_direction')
     .eq('company_id',companyId).eq('slug','a4-fixed-'+run).single()
-  if (offer.error || !offer.data?.id || offer.data.energy_direction !== 'consumption' ||
-      offer.data.website_channel_status === 'active' || offer.data.api_channel_status === 'active' || offer.data.contract_type !== 'fixed' || offer.data.fixed_price_ore_per_kwh !== 100 ||
-      offer.data.monthly_fee_sek !== 0 || offer.data.invoice_fee_sek !== 0 || offer.data.vat_rate !== 25) throw new Error('A4_fixed_only')
+  if (offer.error || !offer.data?.id || !isFixedTestOffer(offer.data)) throw new Error('A4_fixed_only')
   const contractOfferId = offer.data.id
   await assertInvoiceTestCompanyAndOffer({companyId,contractOfferId})
   const receive = async (wire:string) => {

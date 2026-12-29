@@ -135,6 +135,14 @@ export function checkReply(x) {
     [x.z03,x.z04].every(w => w.includes(x.point + '::9') && w.includes('202611010000')), 'z04')
 }
 
+// The offer view projects the database VAT fraction directly. Amounts in the draft are SEK.
+export function isFixedTestOffer(row) {
+  return !!row?.id && row.energy_direction === 'consumption' && row.contract_type === 'fixed' &&
+    row.website_channel_status !== 'active' && row.api_channel_status !== 'active' &&
+    row.fixed_price_ore_per_kwh === 100 && row.monthly_fee_sek === 0 && row.invoice_fee_sek === 0 &&
+    row.vat_rate === 0.25
+}
+
 export function draftMatches(x, input) {
   must(x?.status === 'draft' && x.billingMonth === month && x.pricingRunId === null && x.invoiceFee === 0 && x.provider === null && x.sentAt === null &&
     x.companyId === input.companyId && (x.customerId === undefined || x.customerId === input.customerId) && x.billingUnderlayId === input.billingUnderlayId &&

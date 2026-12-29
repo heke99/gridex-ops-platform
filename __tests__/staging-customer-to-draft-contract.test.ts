@@ -1,5 +1,5 @@
 import { expect,it,vi } from 'vitest'
-import { shortTestLease, archiveReceipt, isolatedMonthlyToggle, allowRequest, calendar, makeSwitch, checkReply, draftMatches, fixture, monthWire, month } from '../scripts/lib/staging-customer-to-draft.mjs'
+import { isFixedTestOffer, shortTestLease, archiveReceipt, isolatedMonthlyToggle, allowRequest, calendar, makeSwitch, checkReply, draftMatches, fixture, monthWire, month } from '../scripts/lib/staging-customer-to-draft.mjs'
 import { assertRawTestEdifactPreflight } from '@/lib/ediel/testing/testCenterRawEdifactImport'
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
 vi.mock('server-only', () => ({}))
@@ -147,4 +147,26 @@ it('kräver arkivkvitto i rätt version och bevarar historik', () => {
     {metadata:{}},{lifecycle_status:'active'},{lifecycle_state_version:5},{outbound_frozen:false}])
     expect(()=>archiveReceipt(receipt,{...after,...change},companyId,2,run)).toThrow()
   expect(()=>archiveReceipt({...receipt,changed:false},after,companyId,2,run)).toThrow()
+})
+
+const fixed = {
+  id: 'offer', energy_direction: 'consumption', contract_type: 'fixed',
+  website_channel_status: 'missing', api_channel_status: 'paused',
+  fixed_price_ore_per_kwh: 100, monthly_fee_sek: 0, invoice_fee_sek: 0, vat_rate: 0.25,
+}
+it('läser 25 procent moms som andelen 0,25 i det interna erbjudandet', () => {
+  expect(isFixedTestOffer(fixed)).toBe(true)
+})
+it('stoppar procenttal, text, saknad eller felaktig momssats', () => {
+  for (const vat_rate of [25, 0, 0.12, 0.2499, 0.2501, '0.25', null, undefined]) {
+    expect(isFixedTestOffer({ ...fixed, vat_rate })).toBe(false)
+  }
+})
+it('kräver fortfarande fast pris i öre, inga avgifter och inga aktiva externa kanaler', () => {
+  for (const change of [
+    { id: null }, { energy_direction: 'production' }, { contract_type: 'variable_monthly' },
+    { website_channel_status: 'active' }, { api_channel_status: 'active' },
+    { fixed_price_ore_per_kwh: 1 }, { fixed_price_ore_per_kwh: '100' },
+    { monthly_fee_sek: 1 }, { invoice_fee_sek: 1 }, { invoice_fee_sek: null },
+  ]) expect(isFixedTestOffer({ ...fixed, ...change })).toBe(false)
 })
