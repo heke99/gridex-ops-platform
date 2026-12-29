@@ -2897,6 +2897,21 @@ it.each((['ediel-db01-current-native.yml', 'ediel-sc071-native.yml'] as const).f
   (['valid', 'wrong-tuple', 'swc-version', 'wrong-integrity', 'wrong-resolved', 'extra-lock-field', 'root-lock-next', 'other-lock-change', 'extra-dependency', 'manifest-whitespace', 'eslint-config-next-change', 'mixed-pair', 'changed-base', 'wrong-installed-version', 'env-installed-version', 'forge-installed-version', 'joi-installed-version', 'undici-change', 'zod-change', 'core-installed-version', 'playwright-installed-version', 'wrong-browser-metadata', 'changed-predecessor'] as const)
     .map(change => [workflow, change] as const)))(
   'executes next 16.4.6 successor dependency admission %s and rejects unqualified %s', (workflow, change) => {
+  checkDependencySuccessor(workflow, change, 'next')
+})
+
+it.each((['ediel-db01-current-native.yml', 'ediel-sc071-native.yml'] as const).flatMap(workflow =>
+  (['valid', 'wrong-forge-tuple', 'forge-integrity', 'forge-url', 'forge-extra-field', 'forge-root-range',
+    'wrong-tuple', 'swc-version', 'other-lock-change', 'extra-dependency', 'manifest-whitespace',
+    'lock-whitespace', 'changed-base', 'wrong-installed-version', 'env-installed-version', 'ws-installed-version',
+    'forge-installed-version', 'joi-installed-version', 'undici-installed-version', 'zod-change',
+    'core-installed-version', 'playwright-installed-version', 'wrong-browser-metadata',
+    'changed-predecessor', 'changed-predecessor-manifest'] as const).map(change => [workflow, change] as const)))(
+  'executes node-forge 1.5.0 successor dependency admission %s and rejects unqualified %s', (workflow, change) => {
+    checkDependencySuccessor(workflow, change, 'forge')
+  })
+
+function checkDependencySuccessor(workflow: string, change: string, successor: 'next' | 'forge') {
   const python = String.raw`import ast,copy,hashlib,json,pathlib,re,subprocess,sys,tempfile,textwrap,types
 repo=pathlib.Path.cwd();packet=repo;workflow=sys.argv[1];shape=sys.argv[2]
 path='.github/workflows/'+workflow
@@ -2909,8 +2924,16 @@ for n in tree.body:
   if isdb and isinstance(n,ast.For) and ast.unparse(n.iter)=='expected_sql_hashes.items()':break
   if not isdb and isinstance(n,ast.Expr) and 'dependency-inputs.json' in ast.unparse(n):break
   nodes.append(n)
-frozen={p:(packet/p).read_bytes() for p in ('package.json','package-lock.json')}
+forge=sys.argv[3]=='forge'
+# Keep the Next admission on its original manifest and lock, including the original node-forge installation.
+frozen={p:((packet/p).read_bytes() if forge else subprocess.check_output(['git','show','63504e8b0523cd57d63d052c00c62ec8bedd1b7c:'+p],cwd=repo)) for p in ('package.json','package-lock.json')}
 a=json.loads(frozen['package.json']);b=json.loads(frozen['package-lock.json'])
+node=b['packages']['node_modules/node-forge']
+if shape=='wrong-forge-tuple':node['version']='1.4.4'
+if shape=='forge-integrity':node['integrity']='sha512-wrong'
+if shape=='forge-url':node['resolved']='https://example.invalid/node-forge-1.5.0.tgz'
+if shape=='forge-extra-field':node['unexpected']=True
+if shape=='forge-root-range':b['packages']['']['dependencies']['node-forge']='^1.5.0'
 if shape=='wrong-tuple':b['packages']['node_modules/next']['version']='16.4.5'
 if shape=='swc-version':b['packages']['node_modules/@next/swc-linux-x64-gnu']['version']='16.4.5'
 if shape=='wrong-integrity':b['packages']['node_modules/next']['integrity']='sha512-wrong'
@@ -2927,7 +2950,9 @@ with tempfile.TemporaryDirectory(prefix='next-successor-admission-fixture-') as 
  root=pathlib.Path(d);base=root/'base';base.mkdir();evidence=root/'evidence';evidence.mkdir()
  for p,v in [('package.json',a),('package-lock.json',b)]:
   # Positive uses actual committed bytes, mutations intentionally recompute identities.
-  (root/p).write_bytes(frozen[p] if shape in ('valid','changed-base','wrong-installed-version') or (shape=='manifest-whitespace' and p=='package-lock.json') else frozen[p]+b'\n' if shape=='manifest-whitespace' else (json.dumps(v,indent=2)+'\n').encode())
+  data=frozen[p] if v==json.loads(frozen[p]) else (json.dumps(v,indent=2)+'\n').encode()
+  if (shape,p) in [('manifest-whitespace','package.json'),('lock-whitespace','package-lock.json')]:data+=b'\n'
+  (root/p).write_bytes(data)
   if isdb:
    oid={'package.json':'bf3a30b706a96bacf8dbcf158ed99ae405881689','package-lock.json':'0e19ad13ea476c169f63f0cb8f6c4d2164c13847'}[p]
    prior=subprocess.check_output(['git','show',oid],cwd=repo)
@@ -2939,12 +2964,15 @@ with tempfile.TemporaryDirectory(prefix='next-successor-admission-fixture-') as 
  blobs={p:meta((root/p).read_bytes()) for p in ['package.json','package-lock.json']};baseblobs={p:meta((base/p).read_bytes()) for p in blobs}
  if shape=='changed-base':
   (base/'package.json').write_text('{}');baseblobs['package.json']=meta(b'{}')
- for name,version in {'source-map-js':'1.2.2','mailauth':'7.3.1','pdf-lib':'1.17.1','xlsx':'0.20.3','zod':'4.6.7','undici':'8.12.2','next':('16.4.2' if shape=='wrong-installed-version' else '16.4.6'),'@next/env':('16.4.2' if shape=='env-installed-version' else '16.4.6'),'ws':'8.23.1','node-forge':('1.4.2' if shape=='forge-installed-version' else '1.4.4'),'joi':('18.3.2' if shape=='joi-installed-version' else '18.3.1'),'@playwright/test':'1.62.1','playwright':('1.60.0' if shape=='playwright-installed-version' else '1.62.1'),'playwright-core':('1.60.0' if shape=='core-installed-version' else '1.62.1')}.items():
+ installed_forge=('1.4.4' if shape=='forge-installed-version' else '1.5.0') if forge else ('1.4.2' if shape=='forge-installed-version' else '1.4.4')
+ for name,version in {'source-map-js':'1.2.2','mailauth':'7.3.1','pdf-lib':'1.17.1','xlsx':'0.20.3','zod':'4.6.7','undici':('8.12.1' if shape=='undici-installed-version' else '8.12.2'),'next':('16.4.2' if shape=='wrong-installed-version' else '16.4.6'),'@next/env':('16.4.2' if shape=='env-installed-version' else '16.4.6'),'ws':('8.21.0' if shape=='ws-installed-version' else '8.23.1'),'node-forge':installed_forge,'joi':('18.3.2' if shape=='joi-installed-version' else '18.3.1'),'@playwright/test':'1.62.1','playwright':('1.60.0' if shape=='playwright-installed-version' else '1.62.1'),'playwright-core':('1.60.0' if shape=='core-installed-version' else '1.62.1')}.items():
   p=root/'node_modules'/name/'package.json';p.parent.mkdir(parents=True,exist_ok=True);p.write_text(json.dumps({'version':version}))
  metadata=root/'node_modules/playwright-core/browsers.json'
  metadata.write_bytes((packet/'node_modules/playwright-core/browsers.json').read_bytes()+(b' ' if shape=='wrong-browser-metadata' else b''))
  def check_output(args,**kw):
-  if shape=='changed-predecessor' and args==['git','cat-file','blob','d68a65447ea9c5ddf32e64914168be1fce2ca7e5']:return b'{}'
+  predecessor='5951605f9112d3b7155ad6fab24e746d39ffb2bc' if forge else 'd68a65447ea9c5ddf32e64914168be1fce2ca7e5'
+  if shape=='changed-predecessor' and args==['git','cat-file','blob',predecessor]:return b'{}'
+  if shape=='changed-predecessor-manifest' and args==['git','cat-file','blob','3da7c3061b210b3527f08e6131b33e9b193cd9a8']:return b'{}'
   if args[:3]==['git','cat-file','blob']:return subprocess.check_output(args,cwd=repo)
   if args==['node','--version']:return 'v22.19.0\n'
   if args[:2]==['node','-p']:
@@ -2957,34 +2985,36 @@ with tempfile.TemporaryDirectory(prefix='next-successor-admission-fixture-') as 
  except (RuntimeError,AssertionError,KeyError) as e:result={'accepted':False,'error':str(e)}
  # Exact semantic normalizer is independently executed on each mutation too,
  # ensuring refusal is not only an opaque pair-hash outcome.
- if 'qualify_next_successor' in env:
-  try:env['qualify_next_successor'](root);result['normalizerAccepted']=True
+ normalizer='qualify_forge_successor' if forge else 'qualify_next_successor'
+ if normalizer in env:
+  try:env[normalizer](root);result['normalizerAccepted']=True
   except (RuntimeError,AssertionError,KeyError) as e:result.update(normalizerAccepted=False,normalizerError=str(e))
  print(json.dumps(result))
 `
-  const observed = JSON.parse(execFileSync('python3', ['-c', python, workflow, change], {
+  const observed = JSON.parse(execFileSync('python3', ['-c', python, workflow, change, successor], {
     cwd: root, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024,
   })) as {accepted: boolean; normalizerAccepted?: boolean}
   expect(observed.accepted).toBe(change === 'valid')
-  if (change !== 'changed-base' && change !== 'wrong-installed-version') {
+  if (change !== 'changed-base' && (successor === 'forge' || change !== 'wrong-installed-version')) {
     expect(observed.normalizerAccepted).toBe(change === 'valid')
   }
-})
-
+}
 
 it('fetches only the frozen dependency predecessor before SC071 qualification on a shallow checkout', () => {
   const python = String.raw`import hashlib,json,pathlib,re,shlex,subprocess,sys,tempfile
 repo=pathlib.Path.cwd();workflow=(repo/'.github/workflows/ediel-sc071-native.yml').read_text()
 fetches=re.findall(r'^          (git fetch --no-tags --depth=1 origin [0-9a-f]{40})$',workflow,re.M)
-assert len(fetches)==5,'sc071_qualified_dependency_fetch_required'
+assert len(fetches)==6,'sc071_qualified_dependency_fetch_required'
 assert workflow.index(fetches[0])<workflow.index('def qualify_mailauth_undici(') and workflow.index(fetches[1])<workflow.index('def qualify_forge_joi('),'sc071_dependency_fetch_after_qualification'
 assert workflow.index(fetches[2])<workflow.index('def qualify_playwright_successor('),'sc071_successor_fetch_after_qualification'
 assert fetches[3].endswith('baa20cb1292bce83bc8b13d1ce607ffaa162f29a') and workflow.index(fetches[3])<workflow.index('def qualify_ws_forge_successor('),'sc071_ws_forge_successor_fetch_after_qualification'
 assert fetches[4].endswith('577bba5073578a27747299371e01255c9533d6e8') and workflow.index(fetches[4])<workflow.index('def qualify_next_successor('),'sc071_next_successor_fetch_after_qualification'
+assert fetches[5].endswith('63504e8b0523cd57d63d052c00c62ec8bedd1b7c') and workflow.index(fetches[5])<workflow.index('def qualify_forge_successor('),'sc071_forge_successor_fetch_after_qualification'
 expected={'f7bb37021b03a953e86e09bd57551f95d3bd1d77':'360f2511a66f0d60fb697228b36cb7fead17e7872e9a5532894691ff7271f5fa','625ec084c3761d1faa348a43210024222320681c':'e025dae372c71bf915c0d707c28e70648be2900f219936751ad4dba96100a933','7f0baef1da8ff1aa410a40d0835346749281a506':'52af42e9b40c440622dd09ad15126968278ad121f9fa66451c2fac68783f0f38','a6e86ff9b2dff932b18afcd0963c3d3fae12de58':'d0501a03422daaa93721fc7813751eb5eee12a85ae85a6ff6902d48546d2edc4',
  '573c4d9650dac26a8ad62cf7f5dd3a2d7e83870f':'5e4efe56665e72e90c5ff5a300b9bf5e0dfa7f18871df7bae5983833f18a445c','566689dbc2a2dd33b553e10f6b3f567a3fcaf078':'92c0e55a7775b8e87e5a6eb02bbf908a9d6ddf7061cfad4b477d7f9f768e5a10',
  '32e703cf93dca6904773b7c8aed4bb7b657926de':'a8f30afe485b73844129489b6a7b52574b5d79eec20c9327dac02604571d48db',
  '0596caaa1266b9aff8b1248eabfdadcf3df17f35':'107c57005aef7d16ddda5b1c8af979ee60780a396ba6c2742f05166985f6c88b','d68a65447ea9c5ddf32e64914168be1fce2ca7e5':'c7b66d0fe45ca734064e6aba52fae4aff08b6ccdca7f72fd444cba49893c7d81'}
+expected['5951605f9112d3b7155ad6fab24e746d39ffb2bc']='b6893e94ab81f3b8697a8d23d26aa469814b63c73d7df5e6791fb5e1569c3234'
 with tempfile.TemporaryDirectory(prefix='sc071-shallow-dependencies-') as d:
  root=pathlib.Path(d)
  def git(*args,check=True):return subprocess.run(['git',*args],cwd=root,check=check,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
@@ -2995,6 +3025,8 @@ with tempfile.TemporaryDirectory(prefix='sc071-shallow-dependencies-') as d:
  git('update-ref','HEAD',head)
  assert git('rev-parse','--is-shallow-repository').stdout.strip()==b'true'
  assert git('rev-parse','HEAD').stdout.decode().strip()==head
+ # The package manifest remains in the shallow tip, unlike the predecessor lockfile.
+ assert hashlib.sha256(git('cat-file','blob','3da7c3061b210b3527f08e6131b33e9b193cd9a8').stdout).hexdigest()=='ea65ea69cdda80f0b1abe3adac32f4d641d68428ab461f12e03e76dca979b322'
  missing=[git('cat-file','blob',oid,check=False).returncode!=0 for oid in expected]
  assert all(missing),'sc071_shallow_negative_not_exercised'
  for fetch in fetches:git(*shlex.split(fetch)[1:])
@@ -3004,7 +3036,7 @@ with tempfile.TemporaryDirectory(prefix='sc071-shallow-dependencies-') as d:
   const observed = JSON.parse(execFileSync('python3', ['-c', python], {
     cwd: root, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, timeout: 60_000,
   })) as {missingBefore: number; qualifiedAfter: number}
-  expect(observed).toEqual({missingBefore: 9, qualifiedAfter: 9})
+  expect(observed).toEqual({missingBefore: 10, qualifiedAfter: 10})
 }, 65_000)
 
 // Execute the separate writer-input guards without altering the historical
