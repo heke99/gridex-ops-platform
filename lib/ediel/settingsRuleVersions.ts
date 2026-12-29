@@ -3,17 +3,19 @@ import {
   resolveOutboundMessageVersionRuntime,
 } from '@/lib/ediel/config'
 import { edielVersionFamilyForAssociation } from '@/lib/ediel/rulebook/guideRegistry'
-import { selectRulebookVersion } from '@/lib/ediel/rulebook/versionSelector'
+import { aperakVersionWindow } from '@/lib/ediel/adminMessageVersion'
 import type { EdielMessageRuleRow } from '@/lib/ediel/types'
 
 type SourceFamily = 'PRODAT' | 'UTILTS'
-type RuleGroup = {
+type VersionRow = Pick<EdielMessageRuleRow,
+  'id' | 'message_family' | 'message_code' | 'message_standard' | 'version_code' | 'is_active'>
+type RuleGroup<T extends VersionRow> = {
   key: string
   source: SourceFamily | null
-  rows: EdielMessageRuleRow[]
+  rows: T[]
 }
 
-function sourceFor(row: EdielMessageRuleRow, date: string): SourceFamily | null {
+function sourceFor(row: VersionRow, date: string): SourceFamily | null {
   if (row.message_standard !== 'edifact') return null
   try {
     return edielVersionFamilyForAssociation(row.version_code, date)
@@ -24,11 +26,11 @@ function sourceFor(row: EdielMessageRuleRow, date: string): SourceFamily | null 
 
 // A stored APERAK rule has no original message. Only a registered association
 // identifies its source. Never infer one from a prefix, a note or an active flag.
-export async function settingsRuleVersions(
-  rules: EdielMessageRuleRow[],
+export async function settingsRuleVersions<T extends VersionRow>(
+  rules: T[],
   date = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm' }).format(new Date()),
 ) {
-  const groups = new Map<string, RuleGroup>()
+  const groups = new Map<string, RuleGroup<T>>()
   for (const row of rules) {
     const aperak = row.message_family.trim().toUpperCase() === 'APERAK'
     const source = aperak ? sourceFor(row, date) : null
@@ -46,13 +48,7 @@ export async function settingsRuleVersions(
     try {
       if (family.trim().toUpperCase() === 'APERAK') {
         if (!source) return failed('Källfamiljen för APERAK kan inte fastställas.')
-        const selection = selectRulebookVersion({ family, code, referenceDate: date, sourceMessageFamily: source })
-        const window = {
-          selectedVersion: selection.selectedVersion,
-          currentVersion: selection.selectedVersion,
-          previousVersion: selection.previousVersion,
-          acceptedVersions: selection.acceptedVersions,
-        }
+        const window = aperakVersionWindow(source, code, date)
         return { ...group, error: null, outbound: window, inbound: window }
       }
 

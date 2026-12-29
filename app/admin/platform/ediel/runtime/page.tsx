@@ -4,47 +4,18 @@ import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
-import { isMissingRelationError } from '@/lib/tenant/scope'
-import type { EdielMessageStandard } from '@/lib/ediel/types'
-import {
-  resolveInboundAcceptedVersionsRuntime,
-  resolveOutboundMessageVersionRuntime,
-} from '@/lib/ediel/config'
+import type { EdielMessageRuleRow } from '@/lib/ediel/types'
+import { settingsRuleVersions } from '@/lib/ediel/settingsRuleVersions'
 
 export const dynamic = 'force-dynamic'
 
-type RuleRow = {
- id: string
- message_family: string | null
- message_code: string | null
- message_standard: string | null
- version_code: string | null
- is_active: boolean | null
- direction: string | null
- valid_from: string | null
- valid_to: string | null
-}
+type RuleRow = Pick<EdielMessageRuleRow,
+ 'id' | 'message_family' | 'message_code' | 'message_standard' | 'version_code' | 'is_active'>
 
 type CountFilter = {
  column: string
  value: string | string[] | boolean | null
  op?: 'eq' | 'in' | 'is' | 'neq'
-}
-
-type RuntimeGroup = {
- key: string
- family: string
- code: string
- standard: string
- activeRules: number
- ruleCount: number
- outboundSelected: string | null
- outboundCurrent: string | null
- outboundPrevious: string | null
- inboundAccepted: string[]
- inboundCurrent: string | null
- inboundPrevious: string | null
- hasAmbiguousActiveRules: boolean
 }
 
 function applyFilter(query: any, filter: CountFilter): any {
@@ -58,16 +29,14 @@ async function safeCount(
  supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>,
  table: string,
  filters: CountFilter[] = []
-): Promise<number> {
+): Promise<number | null> {
  try {
  let query: any = supabase.from(table).select('*', { count: 'exact', head: true })
  for (const filter of filters) query = applyFilter(query, filter)
  const { count, error } = await query
- if (error) throw error
- return count ?? 0
- } catch (error) {
- if (isMissingRelationError(error) || (error as { code?: string } | null)?.code === '42703') return 0
- throw error
+ return error ? null : count
+ } catch {
+ return null
  }
 }
 
@@ -84,8 +53,9 @@ function Badge({ children, tone = 'slate' }: { children: ReactNode; tone?: 'emer
  return <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${toneClass}`}>{children}</span>
 }
 
-function MetricCard({ label, value, description, tone = 'slate' }: { label: string; value: number; description: string; tone?: 'emerald' | 'amber' | 'red' | 'slate' }) {
+function MetricCard({ label, value, description, tone = 'slate' }: { label: string; value: number | null; description: string; tone?: 'emerald' | 'amber' | 'red' | 'slate' }) {
  const toneClass =
+ value === null ? 'border-amber-200 bg-amber-50' :
  tone === 'emerald'
  ? 'border-emerald-200 bg-emerald-50'
  : tone === 'amber'
@@ -97,24 +67,10 @@ function MetricCard({ label, value, description, tone = 'slate' }: { label: stri
  return (
  <div className={`rounded-3xl border p-5 shadow-sm ${toneClass}`}>
  <p className="text-sm font-semibold text-slate-700">{label}</p>
- <p className="mt-2 text-3xl font-black tracking-tight text-slate-950">{value}</p>
+ <p className="mt-2 text-3xl font-black tracking-tight text-slate-950">{value ?? 'Kan inte läsas'}</p>
  <p className="mt-2 text-sm leading-6 text-slate-700">{description}</p>
  </div>
  )
-}
-
-function groupRules(rules: RuleRow[]) {
- const map = new Map<string, RuleRow[]>()
- for (const rule of rules) {
- const family = rule.message_family ?? 'UNKNOWN'
- const code = rule.message_code ?? 'UNKNOWN'
- const standard = rule.message_standard ?? 'edifact'
- const key = `${family}__${code}__${standard}`
- const current = map.get(key) ?? []
- current.push(rule)
- map.set(key, current)
- }
- return map
 }
 
 export default async function PlatformEdielRuntimePage() {
@@ -128,46 +84,8 @@ export default async function PlatformEdielRuntimePage() {
  .order('message_code', { ascending: true })
  .order('valid_from', { ascending: false, nullsFirst: false })
 
- if (error) throw error
- const rules = (data ?? []) as RuleRow[]
- const grouped = groupRules(rules)
-
- const runtimeGroups: RuntimeGroup[] = await Promise.all(
- [...grouped.entries()].map(async ([key, groupRows]) => {
- const first = groupRows[0]
- const family = first.message_family ?? 'UNKNOWN'
- const code = first.message_code ?? 'UNKNOWN'
- const standard = (first.message_standard === 'xml' || first.message_standard === 'ai_list' ? first.message_standard : 'edifact') as EdielMessageStandard
- const [outbound, inbound] = await Promise.all([
- resolveOutboundMessageVersionRuntime({ family, code, standard }).catch(() => ({
- selectedVersion: null,
- currentVersion: null,
- previousVersion: null,
- })),
- resolveInboundAcceptedVersionsRuntime({ family, code, standard }).catch(() => ({
- acceptedVersions: [],
- currentVersion: null,
- previousVersion: null,
- })),
- ])
- const activeRules = groupRows.filter((row) => row.is_active).length
- return {
- key,
- family,
- code,
- standard,
- activeRules,
- ruleCount: groupRows.length,
- outboundSelected: outbound.selectedVersion,
- outboundCurrent: outbound.currentVersion,
- outboundPrevious: outbound.previousVersion,
- inboundAccepted: inbound.acceptedVersions,
- inboundCurrent: inbound.currentVersion,
- inboundPrevious: inbound.previousVersion,
- hasAmbiguousActiveRules: activeRules > 1,
- }
- })
- )
+ const rules = error ? [] : (data ?? []) as RuleRow[]
+ const runtimeGroups = await settingsRuleVersions(rules)
 
  const [companies, companiesMissingActor, activeRoutes, enabledRouteProfiles, failedMessages, pendingAcks] = await Promise.all([
  safeCount(supabase, 'companies', [{ column: 'status', op: 'neq', value: 'deleted_test_only' }]),
@@ -178,8 +96,8 @@ export default async function PlatformEdielRuntimePage() {
  safeCount(supabase, 'ediel_messages', [{ column: 'status', op: 'in', value: ['queued', 'prepared', 'sent', 'validated'] }]),
  ])
 
- const ambiguous = runtimeGroups.filter((row) => row.hasAmbiguousActiveRules).length
- const missingSelected = runtimeGroups.filter((row) => !row.outboundSelected).length
+ const ambiguous = runtimeGroups.filter((row) => row.activeCount > 1).length
+ const missingSelected = runtimeGroups.filter((row) => !row.outbound?.selectedVersion).length
 
  return (
  <div className="min-h-screen">
@@ -211,17 +129,17 @@ export default async function PlatformEdielRuntimePage() {
 
  <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-6">
  <MetricCard label="Bolag" value={companies} description="Tenants som finns på plattformen." tone="emerald" />
- <MetricCard label="Saknar Ediel-id" value={companiesMissingActor} description="Bolag där liveflöden ska blockeras." tone={companiesMissingActor > 0 ? 'amber' : 'emerald'} />
+ <MetricCard label="Saknar Ediel-id" value={companiesMissingActor} description="Bolag där liveflöden ska blockeras." tone={companiesMissingActor !== null && companiesMissingActor > 0 ? 'amber' : 'emerald'} />
  <MetricCard label="Aktiva routes" value={activeRoutes} description="Kommunikationsrutter markerade som aktiva." />
  <MetricCard label="Route-profiler" value={enabledRouteProfiles} description="Ediel route profiles som är påslagna." />
- <MetricCard label="Ediel-fel" value={failedMessages} description="Meddelanden i felstatus." tone={failedMessages > 0 ? 'red' : 'emerald'} />
- <MetricCard label="Pågående ACK" value={pendingAcks} description="Köade/skickade meddelanden som behöver följas." tone={pendingAcks > 0 ? 'amber' : 'emerald'} />
+ <MetricCard label="Ediel-fel" value={failedMessages} description="Meddelanden i felstatus." tone={failedMessages !== null && failedMessages > 0 ? 'red' : 'emerald'} />
+ <MetricCard label="Pågående ACK" value={pendingAcks} description="Köade/skickade meddelanden som behöver följas." tone={pendingAcks !== null && pendingAcks > 0 ? 'amber' : 'emerald'} />
  </section>
 
  <section className="grid gap-4 md:grid-cols-3">
- <MetricCard label="Regelgrupper" value={runtimeGroups.length} description="Unika family/code/standard-grupper." />
- <MetricCard label="Ambigua aktiva regler" value={ambiguous} description="Fler än en aktiv regel i samma grupp ska granskas." tone={ambiguous > 0 ? 'amber' : 'emerald'} />
- <MetricCard label="Saknar vald outbound" value={missingSelected} description="Runtime kunde inte välja outbound-version." tone={missingSelected > 0 ? 'red' : 'emerald'} />
+ <MetricCard label="Regelgrupper" value={error ? null : runtimeGroups.length} description="Unika family/code/standard-grupper." />
+ <MetricCard label="Ambigua aktiva regler" value={error ? null : ambiguous} description="Fler än en aktiv regel i samma grupp ska granskas." tone={ambiguous > 0 ? 'amber' : 'emerald'} />
+ <MetricCard label="Saknar vald outbound" value={error ? null : missingSelected} description="Runtime kunde inte välja outbound-version." tone={missingSelected > 0 ? 'red' : 'emerald'} />
  </section>
 
  <section className="rounded-3xl border border-slate-200 bg-white shadow-sm">
@@ -249,20 +167,28 @@ export default async function PlatformEdielRuntimePage() {
  </thead>
  <tbody className="divide-y divide-slate-100">
  {runtimeGroups.length === 0 ? (
- <tr><td colSpan={7} className="px-4 py-10 text-center text-slate-700">Inga Ediel-regler finns att visa.</td></tr>
+ <tr><td colSpan={7} className="px-4 py-10 text-center text-slate-700">{error ? 'Reglerna kunde inte läsas.' : 'Inga Ediel-regler finns att visa.'}</td></tr>
  ) : runtimeGroups.map((row) => (
  <tr key={row.key} className="hover:bg-slate-50">
- <td className="px-4 py-3 font-semibold text-slate-950">{row.family}</td>
+ <td className="px-4 py-3 font-semibold text-slate-950">{row.source ? `APERAK för ${row.source}` : row.family}</td>
  <td className="px-4 py-3 text-slate-700">{row.code}</td>
  <td className="px-4 py-3 text-slate-700">{row.standard}</td>
- <td className="px-4 py-3 text-slate-700">
- <div className="font-semibold text-slate-950">{row.outboundSelected ?? 'Saknas'}</div>
- <div className="text-xs text-slate-500">current {row.outboundCurrent ?? '–'} · previous {row.outboundPrevious ?? '–'}</div>
+ {row.error ? (
+ <td colSpan={2} className="px-4 py-3 text-amber-900">
+ {row.rows.map(rule => rule.version_code).join(', ')} · {row.error}
  </td>
- <td className="px-4 py-3 text-slate-700">{row.inboundAccepted.length > 0 ? row.inboundAccepted.join(', ') : 'Saknas'}</td>
- <td className="px-4 py-3 text-slate-700">{row.activeRules}/{row.ruleCount} aktiva</td>
+ ) : (
+ <>
+ <td className="px-4 py-3 text-slate-700">
+ <div className="font-semibold text-slate-950">{row.outbound?.selectedVersion ?? 'Saknas'}</div>
+ <div className="text-xs text-slate-500">current {row.outbound?.currentVersion ?? '–'} · previous {row.outbound?.previousVersion ?? '–'}</div>
+ </td>
+ <td className="px-4 py-3 text-slate-700">{row.inbound?.acceptedVersions.length ? row.inbound.acceptedVersions.join(', ') : 'Saknas'}</td>
+ </>
+ )}
+ <td className="px-4 py-3 text-slate-700">{row.activeCount}/{row.rows.length} aktiva</td>
  <td className="px-4 py-3">
- {row.hasAmbiguousActiveRules ? <Badge tone="amber">Granska</Badge> : row.outboundSelected ? <Badge tone="emerald">Klar</Badge> : <Badge tone="red">Blockerad</Badge>}
+ {row.activeCount > 1 ? <Badge tone="amber">Granska</Badge> : row.outbound?.selectedVersion ? <Badge tone="emerald">Klar</Badge> : <Badge tone="red">Blockerad</Badge>}
  </td>
  </tr>
  ))}

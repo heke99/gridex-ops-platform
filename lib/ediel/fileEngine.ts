@@ -1,3 +1,7 @@
+import { classifyCanonicalInboundAck } from "@/lib/ediel/ack/inboundAckOutcome";
+import { edielVersionFamilyForAssociation } from "@/lib/ediel/rulebook/guideRegistry";
+import { selectRulebookVersion } from "@/lib/ediel/rulebook/versionSelector";
+import { parseEdifactPayload } from "@/lib/inbound-mail/edielEmailParser";
 import { segmentComposite, tokenizeEdifact } from "@/lib/ediel/core/edifactTokenizer";
 import {AI_LIST_FORMAT_VERSION, parseAiBiTechnicalFile} from '@/lib/ediel/aiListFormat'
 // lib/ediel/fileEngine.ts
@@ -610,6 +614,33 @@ function ackStatusesFor(params: {
   };
 }
 
+// A standalone file has no database link. Verify the actual UNH profile
+// against the registered association before applying the normal version rules.
+function aperakFileVersion(rawPayload: string, version: string | null, direction: EdielDirection) {
+  const wire = tokenizeEdifact(rawPayload);
+  const headers = wire.segments.filter(segment => segment.tag === "UNH");
+  if (headers.length !== 1) throw new Error("APERAK kräver ett entydigt meddelandehuvud.");
+  const descriptor = segmentComposite(headers[0], 2, wire.una);
+  const association = descriptor[4];
+  const referenceDate = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm" }).format(new Date());
+  const source = edielVersionFamilyForAssociation(association, referenceDate);
+  if (!source || !association || association !== version) {
+    throw new Error("Källfamiljen för APERAK kan inte fastställas.");
+  }
+  const profile = classifyCanonicalInboundAck(parseEdifactPayload(rawPayload)).profile;
+  const selection = selectRulebookVersion({ family: "APERAK", sourceMessageFamily: source, referenceDate });
+  const expected = selection.messageTypeToken.split(":");
+  if (profile !== (source === "PRODAT" ? "PRODAT_16_B" : "UTILTS_25_A") ||
+      descriptor.length !== expected.length || expected.slice(0, 4).some((value, i) => descriptor[i] !== value)) {
+    throw new Error("Meddelandehuvudet stämmer inte med källfamiljen för APERAK.");
+  }
+  const allowed = direction === "inbound"
+    ? selection.acceptedVersions.includes(association)
+    : selection.selectedVersion === association;
+  if (!allowed) throw new Error("Versionen av APERAK är inte tillåten för riktningen.");
+  return selection;
+}
+
 async function withVersionValidation(params: {
   parsed: ParsedEdielFile;
   direction: EdielDirection;
@@ -627,7 +658,11 @@ async function withVersionValidation(params: {
   let resolvedVersion: string | null = params.parsed.messageVersion;
   let acceptedVersions: string[] = [];
 
-  if (params.direction === "outbound") {
+  if (params.parsed.messageFamily === "APERAK") {
+    const selection = aperakFileVersion(params.rawPayload, params.parsed.messageVersion, params.direction);
+    if (params.direction === "outbound") resolvedVersion = selection.selectedVersion;
+    else acceptedVersions = selection.acceptedVersions;
+  } else if (params.direction === "outbound") {
     resolvedVersion = await resolveOutboundMessageVersion({
       family: params.parsed.messageFamily,
       code: params.parsed.messageCode,

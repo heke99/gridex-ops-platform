@@ -22,10 +22,9 @@ import {
 } from '@/lib/ediel/db'
 import {
  getEdielRouteRuntimeByCommunicationRouteId,
- resolveInboundAcceptedVersionsRuntime,
- resolveOutboundMessageVersionRuntime,
  type ResolvedVersionWindow,
 } from '@/lib/ediel/config'
+import { messageVersionWindow } from '@/lib/ediel/adminMessageVersion'
 import { CancelMessageForm } from './CancelMessageForm'
 import {
  createAckDraftAction,
@@ -284,7 +283,7 @@ function renderVersionWindow(window: ResolvedVersionWindow | null) {
  if (!window) {
  return (
  <div className="text-sm text-slate-700">
- Versionen kunde inte fastställas. Kontrollera meddelandets datum och format.
+ Versionen kan inte fastställas
  </div>
  )
  }
@@ -379,36 +378,25 @@ export default async function AdminEdielMessageDetailPage({
  const mailChecks = message.company_id && message.direction === 'inbound' && message.message_family === 'UTILTS'
    ? await (await import('@/lib/ediel/utilts/mailChecks')).mailChecksSummary(message.company_id, message.id)
    : null
- const [relatedAckStatus, linkedMessage, routeRuntime, versionWindow, inboundReview] = await Promise.all([
+ const [relatedAckStatus, linked, routeRuntime, inboundReview] = await Promise.all([
  readBusinessAckStatusForDisplay({ actorUserId: context.userId, sourceMessageId: message.id, companyId, environment: message.environment }),
- message.related_message_id
- ? getEdielMessageById(message.related_message_id, { companyId })
+ message.related_message_id && message.company_id
+ ? getEdielMessageById(message.related_message_id, { companyId: message.company_id })
  : Promise.resolve(null),
  message.communication_route_id
  ? getEdielRouteRuntimeByCommunicationRouteId(message.communication_route_id, { companyId })
  : Promise.resolve(null),
- message.direction === 'inbound'
- ? resolveInboundAcceptedVersionsRuntime({
- family: message.message_family,
- code: String(message.message_code),
- standard: message.message_standard,
- date: message.message_received_at?.slice(0, 10) ?? message.created_at.slice(0, 10),
- })
- : resolveOutboundMessageVersionRuntime({
- family: message.message_family,
- code: String(message.message_code),
- standard: message.message_standard,
- date: message.message_created_at?.slice(0, 10) ?? message.created_at.slice(0, 10),
- fallback: message.message_version,
- environment: message.environment,
- }),
  message.direction === 'inbound' && message.message_family === 'PRODAT' && message.company_id
  ? getEdielInboundCaseForMessage(message.company_id, message.id)
  : Promise.resolve(null),
  ])
 
+ const linkedMessage = linked && linked.company_id === message.company_id && linked.environment === message.environment &&
+ linked.id === message.related_message_id ? linked : null
+ const versionWindow = await messageVersionWindow(message, linkedMessage)
+ const canProcess = !!versionWindow?.selectedVersion && !('holdReason' in relatedAckStatus) && !relatedAckStatus.heldOriginalIds.length
  const sendReadiness =
- message.direction === 'outbound'
+ message.direction === 'outbound' && canProcess
  ? await validateEdielSendContext({ message }).catch((error) => ({
  ok: false,
  blockingIssues: [{ code: 'send_readiness_error', message: operatorNotice(error instanceof Error ? error.message : null, 'Sändningsvillkoren kunde inte kontrolleras. Läs in sidan på nytt innan du går vidare.'), severity: 'blocking' as const }],
@@ -527,7 +515,7 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  ) : null}
  <form action={processEdielOperationalMessageAction}>
  <input type="hidden" name="edielMessageId" value={message.id} />
- <button
+ <button disabled={!canProcess}
  type="submit"
  className="rounded-2xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800"
  >
@@ -546,7 +534,7 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  <input type="hidden" name="ackType" value="APERAK" />
  <input type="hidden" name="outcome" value="negative" />
  <input type="hidden" name="operatorEnergyProductDecision" value="true" />
- <button type="submit" className="text-sm font-semibold text-amber-900 hover:text-amber-950">
+ <button disabled={!canProcess} type="submit" className="text-sm font-semibold text-amber-900 hover:text-amber-950">
  Avgör hållet energiproduktfel (506) och skapa negativ APERAK
  </button>
  <div className="mt-1 text-xs text-amber-800">
@@ -568,7 +556,7 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  ) : message.direction === 'inbound' ? (
  <form action={recalculateInboundAckAction} className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3">
  <input type="hidden" name="edielMessageId" value={message.id} />
- <button
+ <button disabled={!canProcess}
  type="submit"
  className="text-sm font-semibold text-emerald-800 hover:text-emerald-950"
  >
@@ -602,7 +590,7 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  placeholder="Anledning för UTILTS_ERR"
  className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
  />
- <button
+ <button disabled={!canProcess}
  type="submit"
  className="rounded-2xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700"
  >
@@ -857,7 +845,8 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  <form action={sendEdielMessageAction}>
  <input type="hidden" name="edielMessageId" value={ack.id} />
  <EdielSendButton
- label="Skicka till Edielportalen"
+ disabled={!canProcess}
+ label={canProcess ? "Skicka till Edielportalen" : "Skick blockerat"}
  pendingLabel="Skickar…"
  className="rounded-xl bg-white border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-900 hover:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
  />

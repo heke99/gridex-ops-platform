@@ -57,13 +57,24 @@ const rules = rows.map(([message_family, message_code, message_standard, version
   valid_from: '2026-01-01', valid_to: null, requires_contrl: false, requires_aperak: false,
   supports_negative_response: false, notes: null,
 }))
-const tables = { companies: [company], ediel_message_rules: rules }
+const messages: Record<string, unknown>[] = []
+const tables = { companies: [company], ediel_message_rules: rules, ediel_messages: messages }
 const { client, calls } = createFakeSupabase({ tables })
-const rpc = vi.fn((name: string, input: { p_message_family?: string, p_message_code?: string }) => {
+const rpc = vi.fn((name: string, input: Record<string, unknown>) => {
+  if (name === 'ediel_read_business_ack_status_v1') {
+    const source = messages.find(row => row.id === input.p_source_message_id)
+    if (!source) throw Error('Okänt provmeddelande')
+    return { data: {
+      version: 1, companyId, sourceMessageId: source.id, sourceDirection: source.direction,
+      environment: source.environment, ackFamily: null, heldOriginalIds: [],
+      messages: messages.filter(row => row.message_family === 'APERAK' && row.related_message_id === source.id),
+    }, error: null }
+  }
   const match = rules.find(r => r.message_family === input?.p_message_family && r.message_code === input.p_message_code && r.is_active)
   if (name === 'ediel_resolve_message_rule') return { data: match ?? null, error: null }
   if (name === 'ediel_resolve_inbound_message_rules') return { data: match ? [match] : [], error: null }
   const reads: Record<string, unknown> = {
+    gridex_read_utilts_issuer_identity_authority_v1: { mailChecks: {} },
     gridex_customer_portfolio_summary: [],
     gridex_customer_application_runtime_contract_v1: { ready: false, checks: {} },
     ediel_read_self_billing_v1: { settings: null, agreement: null, series: null },
@@ -126,8 +137,17 @@ vi.mock('@/lib/admin/guards', () => ({
   requireAdminPageKeyAccess: async () => admin,
   isPlatformAdminContext: () => true,
 }))
-vi.mock('@/lib/tenant/adminScope', () => ({
+vi.mock('@/lib/tenant/adminScope', async original => ({
+  ...await original<object>(),
   resolveAdminSelectedCompanyReadScope: async () => ({ companyId, companyName: company.name, isPlatformAdmin: true }),
+}))
+// Isolera versionsspärren. Transporten tillåter alltid sändning i dessa sidprov.
+vi.mock('@/lib/ediel/sendContextConsistency', async original => ({
+  ...await original<object>(),
+  validateEdielSendContext: async () => ({
+    ok: true, blockingIssues: [], warnings: [], resolvedEncryptionMode: 'smime',
+    resolvedSmtpMimeMode: 'ediel-smime-enveloped', sendButtonLabel: 'Skicka provmeddelande',
+  }),
 }))
 // Sidan för e-post gör annars riktiga DNS- och TCP-uppslag.
 vi.mock('@/lib/ediel/mailReadiness', async original => {
@@ -153,6 +173,7 @@ vi.mock('@/lib/ediel/operations/wrongRecipientErasure', () => ({ readWrongRecipi
 
 const outside = vi.fn(() => { throw Error('Externa anrop är inte tillåtna') })
 beforeEach(() => {
+  messages.length = 0
   calls.length = 0
   rpc.mockClear()
   vi.stubGlobal('fetch', outside)
@@ -166,13 +187,21 @@ afterEach(() => {
   expect(calls.filter(call => call.operation !== 'select')).toEqual([])
 })
 
-async function render(page: Promise<ReactNode>) {
+async function renderHtml(page: Promise<ReactNode>) {
   const errors: unknown[] = []
   const stream = await renderToReadableStream(await page, { onError: error => { errors.push(error) } })
   await stream.allReady
   const html = await new Response(stream).text()
   expect(errors).toEqual([])
-  return html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
+  return html
+}
+
+function textContent(html: string) {
+  return html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+}
+
+async function render(page: Promise<ReactNode>) {
+  return textContent(await renderHtml(page))
 }
 
 it('öppnar Ediel-inställningar med 36 regler och håller tre APERAK-versioner isär', async () => {
@@ -187,12 +216,121 @@ it('öppnar Ediel-inställningar med 36 regler och håller tre APERAK-versioner 
   expect(text).not.toContain('Det gick inte att läsa versionen för den här regeln.')
 }, 30000)
 
+it('öppnar Ediel runtimekontroll och visar varje APERAK-version eller dess radfel', async () => {
+  const page = (await import('@/app/admin/platform/ediel/runtime/page')).default
+  const html = await renderHtml(page())
+  expect(textContent(html)).toContain('Ediel runtimekontroll')
+  const rows = [...html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/g)].map(row => textContent(row[1]))
+  function singleRow(label: string) {
+    const matches = rows.filter(row => row.includes(label))
+    expect(matches, label).toHaveLength(1)
+    return matches[0]
+  }
+  const prodat = singleRow('APERAK för PRODAT')
+  const utilts = singleRow('APERAK för UTILTS')
+  expect(prodat).toContain('E2SE6A')
+  expect(prodat).not.toContain('E5SE5A')
+  expect(utilts).toContain('E5SE5A')
+  expect(utilts).not.toContain('E2SE6A')
+  const historical = singleRow('E2SE3B')
+  expect(historical).toContain('Källfamiljen för APERAK kan inte fastställas.')
+  expect(historical).not.toMatch(/E2SE6A|E5SE5A/)
+}, 30000)
+
+const messageId = '24200000-0000-4000-8000-000000000003'
+const originalId = '24200000-0000-4000-8000-000000000004'
+type Direction = 'inbound' | 'outbound'
+function message(family: string, direction: Direction, date = '2026-12-10') {
+  const sent = date + 'T09:00:00Z'
+  return {
+    id: messageId, company_id: companyId, environment: 'production', direction,
+    status: direction === 'outbound' ? 'draft' : 'received',
+    message_family: family, message_standard: 'edifact',
+    message_code: family === 'PRODAT' ? 'Z03' : family === 'UTILTS' ? 'E30' : family,
+    message_version: null, related_message_id: null,
+    created_at: '2026-12-29T09:00:00Z', message_created_at: sent, message_received_at: sent,
+    parsed_payload: {}, validation_report: {},
+  }
+}
+
+async function openMessage(...records: Record<string, unknown>[]) {
+  messages.push(...records)
+  const page = (await import('@/app/admin/ediel/messages/[id]/page')).default
+  const html = await renderHtml(page({ params: Promise.resolve({ id: messageId }) }))
+  const text = textContent(html)
+  expect(text).toContain('Versionskontroll')
+  expect(text).not.toMatch(/ediel_aperak_source_family_required|ediel_guide_resolution_missing|utilts_profile_not_effective/)
+  const buttons = [...html.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)]
+    .filter(button => button[1].includes('aria-busy'))
+    .map(button => ({ label: textContent(button[2]), disabled: /\bdisabled=/.test(button[1]) }))
+  return { text, buttons }
+}
+
+function expectUnknown(result: Awaited<ReturnType<typeof openMessage>>, hasSendButton: boolean) {
+  expect(result.text).toContain('Versionskontroll Versionen kan inte fastställas')
+  expect(result.text).not.toContain('Vald version')
+  expect(result.buttons).toEqual(hasSendButton ? [{ label: 'Skick blockerat', disabled: true }] : [])
+}
+
+for (const direction of ['inbound', 'outbound'] as const) {
+  const opposite = direction === 'inbound' ? 'outbound' : 'inbound'
+  const outbound = direction === 'outbound'
+  const ack = { ...message('APERAK', direction), related_message_id: originalId }
+  const original = { ...message('PRODAT', opposite), id: originalId }
+  const ready = outbound ? [{ label: 'Skicka provmeddelande', disabled: false }] : []
+
+  it.each([
+    ['PRODAT', 'E2SE6A'], ['UTILTS', 'E5SE5A'], ['UTILTS_ERR', 'E5SE5A'],
+  ])(direction + ' APERAK följer originalet %s', async (family, version) => {
+    const result = await openMessage(ack, { ...message(family, opposite), id: originalId })
+    expect(result.text).toContain('Versionskontroll Vald version ' + version)
+    expect(result.text).toContain('Öppna relaterat meddelande')
+    expect(result.buttons).toEqual(ready)
+  }, 30000)
+
+  it.each([
+    { reason: 'saknad länk', link: null, row: original },
+    { reason: 'annat id', link: originalId, row: { ...original, id: admin.userId } },
+    { reason: 'annat bolag', link: originalId, row: { ...original, company_id: admin.userId } },
+    { reason: 'annan miljö', link: originalId, row: { ...original, environment: 'test' } },
+    { reason: 'samma riktning', link: originalId, row: { ...original, direction } },
+    { reason: 'annan familj', link: originalId, row: { ...original, message_family: 'CONTRL' } },
+    { reason: 'annan standard', link: originalId, row: { ...original, message_standard: 'email' } },
+  ])(direction + ' APERAK utan användbart original ($reason)', async ({ link, row }) => {
+    const result = await openMessage({
+      ...ack, related_message_id: link, message_version: 'E2SE6A',
+      parsed_payload: { canonicalSourceMessageFamily: 'PRODAT' },
+    }, row)
+    expectUnknown(result, outbound)
+  }, 30000)
+
+  it.each([
+    ['PRODAT', '26A'], ['UTILTS', 'E5SE5A'],
+  ])(direction + ' %s behöver inget länkat original', async (family, version) => {
+    const result = await openMessage(message(family, direction))
+    expect(result.text).toContain('Versionskontroll Vald version ' + version)
+    expect(result.buttons).toEqual(ready)
+  }, 30000)
+
+  it.each([
+    ['PRODAT', '2026-03-15'], ['UTILTS', '2025-05-15'],
+  ])(direction + ' äldre %s från %s går att öppna utan gissad version', async (family, date) => {
+    const result = await openMessage({ ...message(family, direction, date), message_version: '16B' })
+    expectUnknown(result, outbound)
+  }, 30000)
+}
+
+it('håller även sändning av relaterad kvittens spärrad vid oklar version', async () => {
+  const result = await openMessage(message('PRODAT', 'inbound', '2026-03-15'),
+    { ...message('APERAK', 'outbound'), id: originalId, related_message_id: messageId })
+  expectUnknown(result, true)
+}, 30000)
+
 const params = Promise.resolve({ companyId })
 const searchParams = Promise.resolve({ companyId, company: companyId, environment: 'production' })
 const pages: [string, () => Promise<ReactNode>][] = [
   ['Globala Ediel-regler', async () => (await import('@/app/admin/platform/ediel/rules/page')).default()],
   ['Ediel-versioner', async () => (await import('@/app/admin/platform/ediel/versions/page')).default()],
-  ['Ediel runtimekontroll', async () => (await import('@/app/admin/platform/ediel/runtime/page')).default()],
   ['Ediel Readiness', async () => (await import('@/app/admin/ediel/readiness/page')).default({ searchParams })],
   ['Route-readiness', async () => (await import('@/app/admin/ediel/route-readiness/page')).default({ searchParams })],
   ['Aktörsgodkännande (AGT)', async () => (await import('@/app/admin/ediel/agt/page')).default({ searchParams })],
