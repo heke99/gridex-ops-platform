@@ -1,0 +1,42 @@
+name: One-time TEST revalidation of four completed pricing days on 2026-12-29
+on:
+  push:
+    branches: [codex/gridex-staging-spot-recheck-20261229]
+    paths: [.github/workflows/gridex-staging-spot-recheck-20261229.yml]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: gridex-staging-price-bootstrap
+  cancel-in-progress: false
+jobs:
+  prices:
+    if: github.repository == 'heke99/gridex-ops-platform' && github.event.created && github.actor == 'heke99' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: staging-e2e
+    timeout-minutes: 11
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /scripts/staging-spot-recheck-20261229.mjs
+      - name: Validate source and public provider data before using staging
+        env:
+          SPOT_RUN_READ_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = '3c41a61ecfc4ad419a5f4a378694f691bb7b1bdb'
+          test "$(git show -s --format=%T HEAD^)" = 'ad90aa2fe52f6c87022ff90c14a4bf8c24ed612e'
+          test "$(git diff --name-status HEAD^ HEAD)" = "$(printf 'A\t.github/workflows/gridex-staging-spot-recheck-20261229.yml\nA\tscripts/staging-spot-recheck-20261229.mjs')"
+          echo '42a150956220049a548eca6e199b18ecbab9b27f67fb3e60cca7dfdfdcde82e4  scripts/staging-spot-recheck-20261229.mjs' | sha256sum -c -
+          node scripts/staging-spot-recheck-20261229.mjs collect
+      - name: Revalidate four TEST days and preserve all prior prices
+        env:
+          SPOT_RUN_READ_TOKEN: ${{ github.token }}
+          STAGING_PROJECT: ${{ vars.GRIDEX_E2E_STAGING_PROJECT_REF }}
+          STAGING_URL: ${{ secrets.GRIDEX_E2E_SUPABASE_URL }}
+          STAGING_KEY: ${{ secrets.GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY }}
+        run: node scripts/staging-spot-recheck-20261229.mjs staging
