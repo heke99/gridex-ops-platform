@@ -1,4 +1,4 @@
-import { checkedSelfTestSource, type SelfTestSource } from './selfTestSource'
+import type { SelfTestSource } from './selfTestSource'
 import { statedPointId } from '@/lib/ediel/prodat/productDirection'
 import {prepareSourceAckDraft} from '@/lib/ediel/ack/prepareSourceAckDraft'
 // lib/ediel/selftest.ts
@@ -239,11 +239,18 @@ async function setTestRunStatus(params: {
   if (error) throw error
 }
 
+// Envelope builders are also used without a server session. Load the session
+// check only when an acknowledgement actually needs its source message.
+async function loadAckSource(source: SelfTestSource) {
+  const { checkedSelfTestSource } = await import('./selfTestSource')
+  return checkedSelfTestSource(source)
+}
+
 async function createPositiveAcks(params: {
   actorUserId: string
   source: SelfTestSource
 }): Promise<string[]> {
-  const sourceMessage = await checkedSelfTestSource(params.source)
+  const sourceMessage = await loadAckSource(params.source)
 
   const contrl = await createCanonicalAckMessage({
     actorUserId: params.actorUserId,
@@ -279,7 +286,7 @@ async function createNegativeUtiltsErr(params: {
   source: SelfTestSource
   messageText: string
 }): Promise<string> {
-  const sourceMessage = await checkedSelfTestSource(params.source)
+  const sourceMessage = await loadAckSource(params.source)
 
   const prepared=await prepareSourceAckDraft({actorUserId:params.actorUserId,sourceMessage,ackFamily:'UTILTS_ERR',messageText:params.messageText})
   if(prepared.kind==='existing')return prepared.message.id

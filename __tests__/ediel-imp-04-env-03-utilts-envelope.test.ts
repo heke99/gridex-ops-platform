@@ -1,6 +1,5 @@
 // masterplan: IMP-04, AT-IMP-04, ENV-03, AT-ENV-03
 import { describe, expect, it, vi } from 'vitest'
-vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: vi.fn() } }))
 vi.mock('@/lib/ediel/core/versionRegistry', () => ({ resolveCanonicalOutboundVersion: vi.fn(async () => 'E5SE5A') }))
 import { buildUtiltsOutboundDraft } from '@/lib/ediel/utilts'
