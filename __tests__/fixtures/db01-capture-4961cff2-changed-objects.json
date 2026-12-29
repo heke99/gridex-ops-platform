@@ -1,0 +1,37 @@
+{
+ "changed": [
+  [
+   "gridex_ediel_inbound_context",
+   "ACL",
+   "FUNCTION m08_candidates_v1(p_company_id uuid, p_environment text, p_actor uuid)"
+  ],
+  [
+   "gridex_ediel_inbound_context",
+   "FUNCTION",
+   "m08_candidates_v1(uuid, text, uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_m08_report_options_v1(p_company_id uuid, p_environment text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_ediel_rule_review_act_v1(uuid, uuid, uuid, text, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_m08_report_options_v1(uuid, text)"
+  ]
+ ],
+ "modified": [
+  [
+   "public",
+   "FUNCTION",
+   "gridex_ediel_rule_review_act_v1(uuid, uuid, uuid, text, jsonb)"
+  ]
+ ],
+ "removed": []
+}

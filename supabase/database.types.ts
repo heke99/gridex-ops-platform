@@ -121799,6 +121799,13 @@ export type Database = {
         Returns: Json
       }
       gridex_luhn_valid: { Args: { p_value: string }; Returns: boolean }
+      gridex_m08_report_options_v1: {
+        Args: { p_company_id: string; p_environment: string }
+        Returns: {
+          id: string
+          received_at: string
+        }[]
+      }
       gridex_make_idempotency_key: {
         Args: { p_parts: string[] }
         Returns: string

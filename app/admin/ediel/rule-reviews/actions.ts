@@ -2,7 +2,8 @@
 // Handläggarens åtgärder i regelprövningarna: ta ansvar, registrera underlag och avgöra.
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
-import { ZodError } from 'zod'
+import { z, ZodError } from 'zod'
+import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { formText, requireRuleReviewActor, ruleReviewErrorCode } from '@/lib/ediel/reviews/ruleReviewAccess'
 import { projectSupplyEndFollowup } from '@/lib/ediel/flows/supplyEndFollowup'
 import { actOnRuleReview, readRuleReview, reviewRpc, type OpenRuleReview, type RuleReviewAction } from '@/lib/ediel/reviews/ruleReviewStore'
@@ -92,10 +93,44 @@ function documentation(form: FormData, ruleId: string): unknown {
   }
 }
 
+const reportOptions = z.array(z.strictObject({
+  id: z.uuid(),
+  received_at: z.iso.datetime({ offset: true }).nullable(),
+})).max(100)
+
+// Använd det inloggade kontot igen. En vald referens kan ha blivit
+// otillgänglig efter att formuläret öppnades, till exempel vid ett avslutat uppdrag.
+async function verifySelectedReport(companyId: string, review: OpenRuleReview, form: FormData) {
+  const values = form.getAll('report_message_id')
+  if (values.length > 1 || (values.length === 1 && typeof values[0] !== 'string')) throw new Error('ediel_rule_review_invalid')
+  const id = formText(form, 'report_message_id')
+  const previous = review.documentation?.reportMessageId ?? null
+  if (id === null && previous === null) return
+  if (values.length !== 1 || (id !== null && !isUuid(id))
+    || (previous !== null && (typeof previous !== 'string' || !isUuid(previous)))
+    || review.company_id !== companyId || review.status === 'resolved'
+    || (review.environment !== 'test' && review.environment !== 'production')) throw new Error('ediel_rule_review_invalid')
+
+  const client = await createSupabaseServerClient()
+  const { data, error } = await client.rpc('gridex_m08_report_options_v1', {
+    p_company_id: companyId, p_environment: review.environment,
+  })
+  const options = reportOptions.safeParse(data)
+  if (error || !options.success || new Set(options.data.map(row => row.id)).size !== options.data.length)
+    throw new Error('ediel_rule_review_failed')
+  // Ett äldre val får inte försvinna när det faller utanför de 100 senaste.
+  for (const reference of [previous, id]) {
+    if (reference !== null && !options.data.some(row => row.id === reference)) {
+      throw new Error('metering_error_report_not_in_company')
+    }
+  }
+}
+
 export async function documentRuleReviewAction(form: FormData) {
   await run(async actor => {
     const review: OpenRuleReview | null = await readRuleReview(actor.companyId, formText(form, 'review_id') ?? '')
     if (!review) throw new Error('ediel_rule_review_not_found')
+    if (review.rule_id === 'M08') await verifySelectedReport(actor.companyId, review, form)
     let facts: unknown
     try { facts = documentation(form, review.rule_id) } catch { throw new Error('ediel_rule_review_invalid') }
     if (review.rule_id === SYSTEM_CERTIFICATE_RULE) {
