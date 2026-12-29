@@ -801,9 +801,14 @@ function runStep(step) {
     ? ['scripts/gridex-ci-ordinary-unit-receipt.cjs', '--merge-full']
     : step.kind === 'npm' ? ['run', step.script] : [step.file, ...(step.args || [])]
   console.log(`\n=== [${step.category}] ${step.id}: ${step.description} ===`)
+  const env = { ...process.env, GRIDEX_E2E_PARENT_MODE: requested }
+  // Match ops-hardening for this compiler only. Preserve the workflow's preload.
+  if (step.kind === 'npm' && step.id === 'typecheck-tests' && step.script === 'typecheck:tests' && env.NODE_OPTIONS) {
+    env.NODE_OPTIONS = env.NODE_OPTIONS.replace(/^--max-old-space-size=8192(?=\s|$)/, '--max-old-space-size=10240')
+  }
   const result = spawnSync(command, args, {
     cwd: root,
-    env: { ...process.env, GRIDEX_E2E_PARENT_MODE: requested },
+    env,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
   })

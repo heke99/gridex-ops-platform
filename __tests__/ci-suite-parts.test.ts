@@ -53,6 +53,9 @@ beforeAll(() => {
     if (kind === 'node') writeFileSync(at(command), 'console.log("checked")')
     else scripts[command] = 'echo checked'
   }
+  for (const command of ['typecheck:scripts', 'typecheck:tests', 'security:audit-production']) {
+    scripts[command] = 'node -e "console.log(process.env.NODE_OPTIONS)"'
+  }
   for (const stub of ['gridex-tenant-runtime-e2e.mjs', 'gridex-real-customer-e2e.mjs']) {
     writeFileSync(at('scripts', stub), 'console.log("synthetic staging stand-in")')
   }
@@ -139,11 +142,17 @@ describe('delade helprov', () => {
   }, 120_000)
   it('kör exakt hela planen med det verifierade provresultatet, utan att köra om npm test', () => {
     reset()
-    const result = node([fullRunner, '--mode=full', '--unit-parts'], fullEnv())
+    const options = '--max-old-space-size=8192 --require=./scripts/lib/unit-loopback-network-boundary.cjs'
+    const result = node([fullRunner, '--mode=full', '--unit-parts'], { ...fullEnv(), NODE_OPTIONS: options })
     expect(result.status, result.stdout + result.stderr).toBe(0)
     const report = json(at('e2e-artifacts/gridex-e2e-report.json'))
     expect(report.summary).toEqual({ total: scenarios.length, passed: scenarios.length, failed: 0 })
     expect(report.results.map((step: Record<string, string>) => [step.id, step.category, step.kind, step.script ?? step.file])).toEqual(scenarios)
+    for (const id of ['typecheck-scripts', 'typecheck-tests', 'production-dependency-audit']) {
+      const step = report.results.find((row: { id: string }) => row.id === id)
+      expect(readFileSync(at(step.log_file), 'utf8')).toContain(id === 'typecheck-tests'
+        ? '--max-old-space-size=10240 --require=./scripts/lib/unit-loopback-network-boundary.cjs' : options)
+    }
     const unit = report.results.find((step: { id: string }) => step.id === 'unit-integration-tests')
     expect(unit).toMatchObject({ status: 'passed', exit_code: 0, unit_parts: 4 })
     expect(readFileSync(at(unit.log_file), 'utf8')).toContain('Verified 4 ordinary parts covering 6 files')
