@@ -25,7 +25,7 @@ function TermsForm({ companyId, kind, title, settings }: { companyId: string; ki
       <form action={saveProductionTermsAction} className="mt-4 grid gap-4">
         <input type="hidden" name="company_id" value={companyId} />
         <input type="hidden" name="kind" value={kind} />
-        <TermsFields kind={kind} current={current} today={settings.today} mandateEditable />
+        <TermsFields receiptDraft={settings.receiptDraft} kind={kind} current={current} today={settings.today} mandateEditable />
         <div><button className={button}>Spara ny version</button></div>
       </form>
     </details>

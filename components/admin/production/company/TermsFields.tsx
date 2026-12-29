@@ -1,3 +1,4 @@
+import type { ReceiptTermsDraft } from '@/lib/production/receiptTermsDefault'
 import { MANDATE_STEPS, type TermKind, type TermVersion } from '@/lib/production/companySettings'
 import NoticeFields from './NoticeFields'
 import PriceModelFields from './PriceModelFields'
@@ -5,11 +6,13 @@ import PriceModelFields from './PriceModelFields'
 const field = 'w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm', label = 'text-xs font-bold text-slate-700'
 
 /** Fälten är desamma på plattformens bolagssida och i bolagets egen flik. Texten om självfakturering har ett eget formulär (F4). */
-export default function TermsFields({ kind, current, today, mandateEditable = false }: { kind: TermKind; current: TermVersion | null; today: string; mandateEditable?: boolean }) {
+export default function TermsFields({ kind, current, today, receiptDraft, mandateEditable = false }: { receiptDraft?: ReceiptTermsDraft | null; kind: TermKind; current: TermVersion | null; today: string; mandateEditable?: boolean }) {
+  const draft = kind === 'receipt_terms' && !current ? receiptDraft : null
   return (
     <>
-        <label className="grid gap-1"><span className={label}>Villkor</span><textarea name="terms_text" rows={5} defaultValue={current?.terms_text ?? ''} className={field} /></label>
-        <PriceModelFields current={current?.price_model ?? null} />
+        {draft && <p className="text-sm">Förslag för bolaget. Kontrollera avdraget, nollgolvet och hur överskott hanteras innan du sparar.</p>}
+        <label className="grid gap-1"><span className={label}>Villkor</span><textarea name="terms_text" rows={5} defaultValue={current?.terms_text ?? draft?.text ?? ''} className={field} /></label>
+        <PriceModelFields current={current?.price_model ?? draft?.price ?? null} />
         {kind === 'production_contract' ? (
           <>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="origin_guarantees" value="yes" defaultChecked={current?.origin_guarantees_included ?? false} /> Ursprungsgarantier ingår</label>

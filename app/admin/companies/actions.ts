@@ -10,6 +10,7 @@ import { listOperationalCompaniesForUser } from '@/lib/tenant/scope'
 import { inviteStaff, changeStaffRole, disableStaff, reactivateStaff, type StaffCommandContext } from '@/lib/tenant/staffCommands'
 import { after } from 'next/server'
 import { processInitialAdminInvite } from '@/lib/tenant/provisioningWorker'
+import { newReceiptDraftVersion } from '@/lib/production/receiptTermsDefault'
 import { provisionCompanyInvitation } from '@/lib/auth/companyInvitationFlow'
 import {
   getCompanyById,
@@ -273,7 +274,7 @@ export async function createCompanyAction(
         phone,
         website,
         industry: 'electricity_supplier',
-        metadata: {},
+        metadata: workspaceId ? {} : { receipt_terms_draft_version: newReceiptDraftVersion },
         actor_user_id: actorUserId,
         idempotency_key: idempotencyKey,
       },

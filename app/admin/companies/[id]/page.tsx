@@ -1342,7 +1342,7 @@ export default async function CompanyDetailPage({
     (emailSettings.sender_mode === 'fallback_platform_sender' && emailSettings.fallback_allowed === false)
   ))
   const invoiceProviderSelection = await loadTenantInvoiceProviderSelection(id).catch(() => null)
-  const productionSettings = await readProductionSettings(row.id, admin.userId).catch(() => null)
+  const productionSettings = await readProductionSettings(row.id, admin.userId, 'editor').catch(() => null)
   const compensationSettings = await readCompensationSettings(row.id, admin.userId).catch(() => null)
   const [
     company,
