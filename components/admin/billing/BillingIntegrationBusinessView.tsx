@@ -1,3 +1,4 @@
+import { providerFormDefault } from '@/lib/billing/providers/providerFormDefault'
 import AdminDisclosurePanel from '@/components/admin/ui/AdminDisclosurePanel'
 import { saveNordfinClientIdAction, selectInvoiceProviderAction, setInvoiceDispatchEnabledAction, testCapwayConnectionAction } from '@/app/admin/billing/integrations/actions'
 import type { InvoiceProviderCatalogEntry, TenantInvoiceProviderSelection } from '@/lib/billing/providers/registry'
@@ -18,6 +19,7 @@ export default function BillingIntegrationBusinessView({ catalog, selection, con
   notice: { tone: 'ok' | 'error'; text: string } | null
 }) {
   const selected = selection?.invoice_export_target_system
+  const providerField = providerFormDefault(selection, catalog)
   const label = (provider: unknown) => catalog.find(entry => entry.provider === provider)?.label ?? providerNames[String(provider)] ?? 'Fakturaleverantör'
   const ready = ['ready', 'active'].includes(String(connection?.status ?? ''))
   const enabled = selection?.invoice_export_enabled === true
@@ -40,8 +42,9 @@ export default function BillingIntegrationBusinessView({ catalog, selection, con
     </section>
     {canManage && !unavailable ? <AdminDisclosurePanel id="billing-select-provider" title="Ändra fakturaleverantör" defaultOpen={!selected} className="rounded-2xl border border-slate-200 bg-white p-4">
       <p className="text-sm text-slate-600">Byte av leverantör stänger av utskick tills den nya anslutningen är kontrollerad och utskick aktiveras igen.</p>
+      {providerField.notice && <p className="mt-2 text-sm text-slate-700">{providerField.notice}</p>}
       <form action={selectInvoiceProviderAction} className="mt-3 grid min-w-0 gap-3 sm:grid-cols-2">
-        <label className="grid min-w-0 gap-1 text-sm">Leverantör<select name="provider" required defaultValue={selected ?? ''} className={control}><option value="" disabled>Välj fakturaleverantör</option>{catalog.filter(entry => entry.selectable || entry.provider === selected).map(entry => <option key={entry.provider} value={entry.provider} disabled={!entry.selectable}>{entry.label}</option>)}</select></label>
+        <label className="grid min-w-0 gap-1 text-sm">Leverantör<select name="provider" required defaultValue={providerField.value} className={control}><option value="" disabled>Välj fakturaleverantör</option>{catalog.filter(entry => entry.selectable || entry.provider === selected).map(entry => <option key={entry.provider} value={entry.provider} disabled={!entry.selectable}>{entry.label}</option>)}</select></label>
         <label className="grid min-w-0 gap-1 text-sm">Användning<select name="environment" defaultValue={selection?.billing_provider_environment === 'production' ? 'production' : 'test'} className={control}><option value="test">Testfakturor</option><option value="production">Ordinarie fakturor</option></select></label>
         <button className={button}>Spara leverantör</button>
       </form>
