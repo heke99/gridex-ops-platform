@@ -1,5 +1,7 @@
 // Fallen för provet av bolagsgränsen. Argument med samma namn betyder samma sak i nästan alla
 // funktioner och får sitt värde ur ARGUMENTS. Avvikelser och JSON-kommandon står i CASES.
+import { firstZ03CompanyCases } from './firstZ03CompanyCases'
+import { signedSourceCompanyCases } from './signedSourceCompanyCases'
 import { COLLEAGUE, COMPANY, MEMBER, PLATFORM_ADMIN, type Row, type SeedGraph } from './twoCompanySeedGraph'
 import { ACTOR_ARGUMENT, type Case, type Pick, type Signature } from './companyIsolationProbe'
 
@@ -192,7 +194,80 @@ const m08 = (admin: boolean): Case['prepare'] => () => `
   insert into public.user_permissions(user_id,company_id,permission_id,permission_key,effect,status,is_active)
     select '${MEMBER.A}','${COMPANY.B}',id,key,'deny','active',true from public.permissions where key='metering.write';` : ''}`
 
+// Varsitt signerat avtal per bolag. Länk och webb är två skilda bevis.
+// Bara ett verkligt id från det egna bolaget ska ge ett nytt lås.
+const signedSwitch = (link: boolean): Case => ({
+  args: pick => ({
+    p_request_id: link ? pick('customer_contract_signature_requests') : null,
+    p_application_id: link ? null : pick('website_customer_applications'),
+    p_worker_id: 'signed-switch-' + LOCK,
+  }),
+  prepare: () => `
+    update public.companies set legal_company_id=null,status='active',is_active=true,operating_environment='test';
+    update public.customer_contract_signature_requests r set customer_id=u.id,customer_contract_id=c.id,
+      used_at=now(),revoked_at=null,created_at=now()-interval '1 hour',expires_at=now()+interval '1 hour'
+      from public.customers u join public.customer_contracts c using(company_id) where r.company_id=u.company_id;
+    update public.customer_contracts c set customer_id=u.id,customer_site_id=s.id,site_id=s.id,
+      status='signed',energy_direction='consumption',signed_at=now(),locked_at=now(),document_sha256=repeat('a',64),
+      signature_snapshot=jsonb_build_object('company_id',u.company_id,'customer_id',u.id,'contract_id',c.id,
+        ${link ? "'schema','gridex_online_contract_signature_v2','signature_request_id',r.id"
+          : "'schema','gridex_website_contract_signature_v2','application_id',w.id"})
+      from public.customers u join public.customer_sites s using(company_id)
+      join public.customer_contract_signature_requests r using(company_id) join public.website_customer_applications w using(company_id)
+      where u.company_id=c.company_id;
+    update public.customer_contracts set signature_snapshot_sha256=encode(sha256(convert_to(signature_snapshot::text,'UTF8')),'hex');
+    update public.customer_operation_jobs j set customer_id=c.customer_id,customer_site_id=c.site_id,
+      job_type='start_supplier_switch',idempotency_key='contract-signed:'||c.id,
+      payload=jsonb_strip_nulls(jsonb_build_object('trigger','contract_signed','contract_id',c.id,
+        'signature_request_id',c.signature_snapshot->>'signature_request_id')),
+      status='queued',run_after=now(),attempts=0,max_attempts=3,lock_token=null,locked_at=null,locked_by=null,
+      lifecycle_blocked_by_tenant=false,review_reason_code=null,last_error=null,last_error_code=null,
+      last_error_message=null,completed_at=null,stale_reason=null
+      from public.customer_contracts c where c.company_id=j.company_id;`,
+})
+
+const immediateZ03: Case = {
+  args: pick => {
+    const job = pick('customer_operation_jobs')
+    return { p_job_id: job, p_lock_token: LOCK, p_worker_id: 'signed-z03-' + job }
+  },
+  prepare: () => `
+    update public.companies set legal_company_id=null,status='active',is_active=true,operating_environment='test';
+    update public.customer_operation_jobs j set customer_id=u.id,customer_site_id=s.id,metering_point_id=p.id,
+      created_by=case j.company_id when '${COMPANY.A}'::uuid then '${MEMBER.A}'::uuid else '${MEMBER.B}'::uuid end,
+      status='running',attempts=1,max_attempts=3,locked_by='signed-switch-${LOCK}',locked_at=now(),heartbeat_at=now(),
+      lock_token='${LOCK}',job_type='start_supplier_switch',idempotency_key='contract-signed:'||c.id,
+      payload=jsonb_build_object('trigger','contract_signed','contract_id',c.id),lifecycle_blocked_by_tenant=false,
+      review_reason_code=null,last_error=null,last_error_code=null,last_error_message=null,completed_at=null,stale_reason=null
+      from public.customers u join public.customer_sites s using(company_id) join public.metering_points p using(company_id)
+      join public.customer_contracts c using(company_id) where j.company_id=c.company_id;
+    update public.supplier_switch_requests s set customer_id=j.customer_id,site_id=j.customer_site_id,
+      customer_site_id=j.customer_site_id,metering_point_id=j.metering_point_id,contract_id=(j.payload->>'contract_id')::uuid,
+      customer_contract_id=(j.payload->>'contract_id')::uuid,status='prepared',lifecycle_blocked=false,lifecycle_block_id=null,
+      paused_at=null,rejection_reason_code=null,rejection_reason_text=null,submitted_at=null,completed_at=null,
+      inbound_z04_message_id=null,outbound_z03_message_id=m.id
+      from public.customer_operation_jobs j join public.ediel_messages m using(company_id) where s.company_id=j.company_id;
+    update public.ediel_messages m set switch_request_id=s.id,customer_id=s.customer_id,site_id=s.site_id,
+      metering_point_id=s.metering_point_id,direction='outbound',status='queued',message_family='PRODAT',message_code='Z03',
+      message_sent_at=null,environment='test',rule_profile_version_id=gen_random_uuid(),rule_pack_checksum=repeat('a',64),
+      canonical_rule_pack_id=gen_random_uuid(),receiver_ediel_id='54321'
+      from public.supplier_switch_requests s where s.company_id=m.company_id;
+    -- Graph fixtures create a reserved outbox for each company. Supply two
+    -- ordinary, unreserved Z03 rows here. Blocked rows have separate negative tests.
+    delete from gridex_ediel_local_wait.policies_v1;
+    delete from public.ediel_smtp_throttle_waits;
+    update public.ediel_outbox o set ediel_message_id=m.id,environment='test',status='queued',attempts=0,
+      send_attempt_count=0,current_send_attempt_id=null,locked_by=null,locked_at=null,blocked_at=null,blocked_reason=null,
+      message_family='PRODAT',message_code='Z03',sent_at=null,last_error=null,source_message_id=null,
+      rule_profile_version_id=m.rule_profile_version_id,rule_pack_checksum=m.rule_pack_checksum,receiver_ediel_id=m.receiver_ediel_id
+      from public.ediel_messages m where o.company_id=m.company_id;`,
+}
+
 export const CASES: Record<string, Case | Case[]> = {
+  ...firstZ03CompanyCases,
+  ...signedSourceCompanyCases,
+  gridex_claim_signed_switch_job_v1: [signedSwitch(true), signedSwitch(false)],
+  gridex_claim_signed_z03_v1: immediateZ03,
   gridex_complete_online_signature_poa_archive_v1: {
     args: (pick, graph) => {
       const customer = pick('customers'), poa = pick('powers_of_attorney')

@@ -149,6 +149,7 @@ export const WEAK_CONTROL: Record<string, string> = {
 
 /** Tar inget id utöver bolag och handläggare. Prövas med bolag B angivet när funktionen tar en handläggare. Ett skäl som börjar med ! betyder att det egna anropet inte behöver lyckas. */
 export const WITHOUT_ID: Record<string, string> = {
+  gridex_z03_automation_enabled_v1: 'Tjänsten läser ett booleskt val med enbart bolags-id. Separata bolagsval och återkallade uppdrag prövas i first-z03-owner-consent.',
   gridex_poa_validity_end_v1: 'Ren kalenderberäkning för två datum utan bolag eller rad-id. Sommar- och vintertid samt öppet slut prövas separat.',
   gridex_expire_overdue_powers_of_attorney_v1: 'Tar bara en antalsgräns. Endast tjänsten får köra. Kontroll av utgång, rätt bolag i journalen och oförändrad motpart görs för båda bolagen.',
   ediel_verified_grid_owner_routes_v1: 'Tar bara bolag, ansvarig användare, plattformens kontrollsumma och antal. En vanlig bolagsanvändare får inte läsa andra bolags vägar.',

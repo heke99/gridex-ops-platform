@@ -184,6 +184,24 @@ describe('Endast nya utskick får använda bolagets automatik', () => {
     await exec(`set local request.jwt.claims='{"role":"authenticated","sub":"${id(2,2)}"}'`)
     await expect(exec(change(false))).rejects.toThrow('access_denied')
   })
+  it('en ägares val och ja i ett bolag ändrar inte det andra bolaget', async () => {
+    await exec(`insert into gridex_first_z03.owner_bindings(id,company_id,membership_id,owner_user_id,membership_accepted_at,live_approved_at,snapshot_id,readiness_id)
+      select ${uuid(3,2)},m.company_id,m.id,m.user_id,m.accepted_at,s.first_live_send_approved_at,s.configuration_snapshot_id,s.readiness_check_id
+      from public.company_memberships m join public.ediel_production_state s on s.company_id=m.company_id
+      where m.company_id=${uuid(1,2)} and m.user_id=${uuid(2)}`)
+    const second = 'public.gridex_first_z03_status_v1(' + uuid(1,2) + ')'
+    const secondEnabled = 'public.gridex_z03_automation_enabled_v1(' + uuid(1,2) + ')'
+    await exec(confirm())
+    expect(await value(enabled)).toBe(true)
+    expect(await value(secondEnabled)).toBe(false)
+    await exec(change(false))
+    expect(await value(enabled)).toBe(false)
+    expect(await value(second)).toMatchObject({ allowed: false, choice: { bindingId: id(3,2), enabled: true } })
+    await exec(change(true, latest))
+    await exec('select public.gridex_set_z03_automation_v1(' + [uuid(1,2),uuid(3,2),uuid(3,2),false].join(',') + ')')
+    expect(await value(second)).toMatchObject({ choice: { enabled: false } })
+    expect(await value(enabled)).toBe(true)
+  })
   it('samma knapptryckning kan inte tillämpas igen efter ändrat läge', async () => {
     await exec(change(false))
     expect(await count('gridex_first_z03.automation_choices')).toBe(1)

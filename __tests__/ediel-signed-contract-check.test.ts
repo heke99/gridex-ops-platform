@@ -85,7 +85,11 @@ it('digital accept leder till två styrkta källor exakt en gång, inget skick',
 })
 it('fel bolag, läsläge och en annan PDF får aldrig arkivera', async () => {
   await signed(false)
-  expect(await prepare({p_company_id:B.company})).toMatchObject({status:'held',reason:'scope'})
+  expect(await prepare({p_contract_id:B.contract})).toMatchObject({status:'held',reason:'scope'})
+  const denied = {ok:false,status:'held',reason:'permission'}
+  expect(await prepare({p_company_id:B.company})).toEqual(denied)
+  expect(await prepare({p_company_id:B.company,p_contract_id:B.contract,p_customer_id:B.customer,
+      p_site_id:B.site,p_point_id:B.point})).toEqual(denied)
   expect(await prepare({p_actor_user_id:B.registrar})).toMatchObject({status:'held',reason:'permission'})
   expect(await prepare({p_check_only:true})).toMatchObject({status:'held',reason:'review'})
   expect(await prepare({p_agreement_base64:base64(B.agreement)})).toMatchObject({status:'held',reason:'evidence'})

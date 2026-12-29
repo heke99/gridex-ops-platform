@@ -384,11 +384,12 @@ BEGIN
  IF auth.role() IS DISTINCT FROM 'service_role' OR p_check_only IS NULL OR (p_environment IN ('test','production')) IS NOT TRUE
     OR (p_check_only AND p_agreement_base64 IS NOT NULL) THEN RAISE EXCEPTION 'contract_check_permission' USING ERRCODE='42501'; END IF;
  PERFORM gridex_contract_source_intake.lock_graph_v1();
+ -- Bekräfta uppdraget under lås innan vi läser någon avtalsrad.
+ IF NOT EXISTS(SELECT FROM public.company_memberships WHERE company_id=p_company_id AND user_id=p_actor_user_id
+    AND is_active AND status='active' AND accepted_at IS NOT NULL) THEN RETURN '{"ok":false,"status":"held","reason":"permission"}'; END IF;
  SELECT * INTO ct FROM public.customer_contracts WHERE id=p_contract_id AND company_id=p_company_id AND customer_id=p_customer_id
     AND coalesce(customer_site_id,site_id)=p_site_id AND metering_point_id=p_point_id FOR UPDATE;
  IF ct.id IS NULL OR ct.energy_direction IS DISTINCT FROM 'consumption' THEN RETURN '{"status":"held","reason":"scope"}'; END IF;
- IF NOT EXISTS(SELECT FROM public.company_memberships WHERE company_id=p_company_id AND user_id=p_actor_user_id
-    AND is_active AND status='active' AND accepted_at IS NOT NULL) THEN RETURN '{"status":"held","reason":"permission"}'; END IF;
  IF isfinite(p_at) IS NOT TRUE OR (p_at AT TIME ZONE 'Etc/GMT-1')::date IS DISTINCT FROM ct.starts_at THEN
     RETURN '{"status":"held","reason":"date"}';
  END IF;
