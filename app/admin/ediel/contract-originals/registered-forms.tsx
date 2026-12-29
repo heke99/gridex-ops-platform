@@ -16,18 +16,18 @@ function Common({ kind, contractId }: { kind: string; contractId: string }) {
   </>
 }
 
-/** Uppgifter ur kundens avtal som en annan person godkänner. Balansansvarig för nätområdet måste vara godkänd först. */
+/** En behörig handläggare kan kontrollera ett registrerat avtal mot originalet. */
 export default function RegisteredContractForms({ contractId }: { contractId: string }) {
   return (
     <section aria-labelledby="ur-avtalet" className="space-y-3 rounded border p-4">
       <h2 id="ur-avtalet" className="text-lg font-semibold">Registrera uppgifter ur avtalet</h2>
-      <p>Leverantörsbytet behöver begärd mätmetod. Börjar leveransen en annan dag än i dag behövs också kundens uppgifter enligt avtalet. Balansansvarig för nätområdet måste vara godkänd först.</p>
+      <p>Leverantörsbytet behöver begärd mätmetod. Börjar leveransen en annan dag än i dag behövs också kundens uppgifter enligt avtalet. Bolaget måste ha en godkänd balansansvarig som täcker nätområdet. Kontrollera dina sparade uppgifter mot originalet innan de används.</p>
       <details>
         <summary>Begärd mätmetod</summary>
         <form action={registerContractSourceAction} className="mt-3 grid gap-4 sm:grid-cols-2">
           <Common kind="contract_requested_method" contractId={contractId} />
           <label className={label}>Mätmetod<select name="requestedMethod" required defaultValue="" className={control}><option value="">Välj mätmetod</option>{Object.entries(REQUESTED_METHODS).map(([code, name]) => <option key={code} value={code}>{name} ({code})</option>)}</select></label>
-          <button className={button}>Registrera för godkännande</button>
+          <button className={button}>Spara för kontroll mot originalet</button>
         </form>
       </details>
       <details>
@@ -47,7 +47,7 @@ export default function RegisteredContractForms({ contractId }: { contractId: st
           <label className={label}>Ort<input name="city" required maxLength={35} className={control} /></label>
           <label className={label}>Landskod<input name="country" required defaultValue="SE" pattern="[A-Z]{2}" className={control} /></label>
           <label className={label}>Uppgifterna gäller från<input name="validFrom" type="date" required className={control} /></label>
-          <button className={button}>Registrera för godkännande</button>
+          <button className={button}>Spara för kontroll mot originalet</button>
         </form>
       </details>
     </section>

@@ -316,6 +316,15 @@ export default async function ContractSigningPage({
                   <span>{earlyStart.text}</span>
                 </label>
               ) : null}
+              <label className="mb-5 block text-sm leading-6">
+                Mätmetod enligt ditt avtal
+                <select name="requested_metering_method" defaultValue="" className="mt-1 block w-full rounded border p-2">
+                  <option value="">Jag behöver hjälp att kontrollera detta</option>
+                  <option value="Z04">Avtalet kräver kvartsmätning</option>
+                  <option value="Z03">Nätägaren avgör mätmetoden</option>
+                </select>
+                Om uppgiften är oklar kan du ändå signera. Vi kontrollerar den innan bytet går vidare.
+              </label>
               {poaTerms?.siteAddress ? (
                 <p className="mb-4 text-sm leading-6">Anläggning: {poaTerms.siteAddress}. {poaTerms.facilityId ? `Anläggnings-ID: ${poaTerms.facilityId}.` : 'Anläggnings-ID hämtas från nätägaren med din fullmakt.'}</p>
               ) : null}

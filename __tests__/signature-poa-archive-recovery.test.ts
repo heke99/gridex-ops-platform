@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+const wake = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/customer-operations/signedSwitchDispatch',()=>({dispatchSignedSwitch:wake}))
 type Row = Record<string, unknown>
 const io = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, archives: [] as Row[], completions: [] as Row[], failArchive:false, failCompletion:false }))
 function query(table:string) {
@@ -30,13 +32,14 @@ vi.mock('@/lib/customers/poaDocuments',()=>({ensurePoaPdfArchive:async(scope:Row
   poa.document_path=path;poa.metadata={...(poa.metadata as Row),document_archive:{path,storage_bucket:'customer-documents',sha256:sha,evidence_sha256:poaMailEvidenceFingerprint(poa)}}
   return {path,pdf}
 }}))
-import { archiveOnlineSignaturePoa, recoverPendingOnlineSignaturePoas, loadOnlineSignaturePoaTerms } from '@/lib/customer-contracts/onlineSigning'
+import { deliverSignedContractReceipt, type OnlineSignatureReceipt, archiveOnlineSignaturePoa, recoverPendingOnlineSignaturePoas, loadOnlineSignaturePoaTerms } from '@/lib/customer-contracts/onlineSigning'
 import { hasExternallySendablePoa } from '@/lib/customers/poaReadiness'
 import { poaMailEvidenceFingerprint,poaMailEvidenceIssues } from '@/lib/email/poaMailEvidence'
 const signedAt='2026-10-28T10:00:00.000Z'
 const receipt={company_id:'company-a',customer_id:'customer-a',contract_id:'contract-a',request_id:'request-a',signed_at:signedAt,signature_snapshot_sha256:'sig-original'}
 const poa=()=>io.tables.powers_of_attorney[0]
 beforeEach(()=>{
+  wake.mockReset()
   io.archives=[];io.completions=[];io.failArchive=false;io.failCompletion=false
   io.tables={
     customer_contracts:[{id:'contract-a',company_id:'company-a',customer_id:'customer-a',signed_at:signedAt,signature_snapshot_sha256:'sig-original',
@@ -76,10 +79,13 @@ describe('online POA private archive continuation',()=>{
     expect(first.results[0].state).toBe('pending');expect(io.completions).toHaveLength(0)
     expect(io.tables.customer_operation_jobs[0].last_error).toMatch(/Automatiken är spärrad/)
     expect((poa().metadata as Row).online_signature_archive_pending).toBe(true)
+    expect(wake).not.toHaveBeenCalled()
+    wake.mockRejectedValueOnce(new Error('scheduled worker will retry'))
     io.failArchive=false
     const second=await recoverPendingOnlineSignaturePoas()
     expect(second.results[0].state).toBe('archived');expect(io.completions).toHaveLength(1)
     expect(poa().evidence_payload).toEqual(before)
+    expect(wake).toHaveBeenCalledExactlyOnceWith(receipt)
   })
   it('never reports completion when the atomic completion RPC fails',async()=>{
     io.failCompletion=true;await expect(archiveOnlineSignaturePoa(receipt)).rejects.toThrow('completion unavailable')
@@ -141,4 +147,12 @@ describe('online capture source spellings cannot skip original-proof requirement
     expect(hasExternallySendablePoa(poa())).toBe(false)
     expect(poaMailEvidenceIssues(poa()).map(issue=>issue.code)).toContain('poa_private_archive_pending')
   })
+})
+
+it.each(['gridex_website_contract_signature_v2','gridex_online_contract_signature_v2'])('stops another signature before POA, job or mail: %s',async schema=>{
+  io.tables.customer_contracts[0].signature_snapshot={schema,company_id:receipt.company_id,customer_id:'other',
+    contract_id:receipt.contract_id,signature_request_id:receipt.request_id}
+  await expect(deliverSignedContractReceipt(receipt as OnlineSignatureReceipt)).rejects.toThrow('signed_contract_receipt_binding_changed')
+  expect(io.archives).toHaveLength(0)
+  expect(wake).not.toHaveBeenCalled()
 })
