@@ -683,20 +683,7 @@ jobs:
               return result
 
           def current_write_api_schema_profile(schema):
-              # 836f2d95 keeps the 254 writer definitions (9ed25950); only the ACL of
-              # public.ediel_retention_session_actor_v1() (SELECT auth.uid()) adds EXECUTE for the
-              # NOLOGIN gridex_price_series_inspection_reader (20261203050200:109). 800b91b2 (928fc621f)
-              # keeps that closure byte-for-byte; 20261203120000 changes no writer name, body or ACL.
-              # 4a4a4050 (P9, 1bfd1119a) only narrows 18 table ACLs (20261204100000) outside the closure.
-              # a6782105 (e9800e044, P11) only adds ten fresh-install legacy tables; writer closure unchanged.
-              # 52401c3f (P11 merge bb341dfbe) is 4a4a4050 plus those tables; writer closure unchanged.
-              # Closed writer closure per reviewed schema capture. Captures through f38815 share
-              # the 253-function closure. 549c77d5 and 6ce5e818 (only gridex_staff_role_profile_v1
-              # changes, 20261202190000, outside every DB01 closure) share one profile. 549c77d5 (PR #1283): 20261202030001_ediel_syntax_negative_birth_utilts_unknown.sql:9
-              # adds classify_utilts_missing_bgm_v1 (called by is_bound_v1, patched at :95-101) and
-              # 20261201100400_fix_ediel_envelope_header_length_precedence.sql:10 replaces envelope(text).
-              # The new function is absent from BASE, so the same-replay baseline rows stay 96e5dbbc;
-              # the qualified reader forwards install all three exact ROOT definitions before the writer.
+              # 836f2d95 See docs/ediel/db01-reviewed-historical-profiles.md (L686).
               profile={'function_count':253,
                   'canonical_definitions_sha256':'b9a3e3ddf44f4bbf596928b5bd280ae6b483490d5933117c96e9c1017281577f',
                   'baseline_observed_rows_sha256':'96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8',
@@ -705,309 +692,139 @@ jobs:
                   profile.update(function_count=254,
                       canonical_definitions_sha256='9ed2595034990063895cb4af2126c090ab34276e56d5336633758f03f21b27ea',
                       before_catalog_sha256='94a5886d0e004ad87a21b0519e8a14fdd18b28906c840b0572a9b188ba29794e')
-              # 025b4f3c (step-1 schema batch PR #1336 head 3f6bb1a84) takes S1-E (PR #1331) into the writer closure,
-              # approved under the DB01 ownership mandate: the Z03 power-of-attorney send gate (20261208550000) and the
-              # normalised Swedish identity (20261208560000). Four writer definitions change
-              # (gridex_bilateral_prodat.outbound_capability_v1, gridex_regulated_supply.scope_v1,
-              # gridex_supply_rescission.scope_v1, public.gridex_assert_supplier_switch_ready) and four functions join
-              # (public.gridex_supplier_switch_power_of_attorney_v1, public.gridex_normalize_swedish_identity,
-              # public.gridex_swedish_legal_identity_v1, public.gridex_swedish_legal_identity_unusable_v1): 258/51e34e3d.
-              # The four new functions are absent from BASE, so the same-replay BASE rows stay 96e5dbbc (239 rows). The
-              # post-forward writer preimage a5499dc0 (257 rows, entry absent only) is the actual receipt of DB01 run
-              # 47907598638, job 146936174930 (head 4f773ec21, artifact 16105400751), after the S1-E dependencies
-              # 20261208550000/20261208560000 and a PASS guard qualification (239/389/22/881).
-              # bdd7df35 (step-2 train PR #1349 head 63c05731c: TR-09 20261208580000, EU 2026/855 20261208590000,
-              # Z04L/Z14 20261208600000, rule editions 20261208610000/20261208610100) is reviewed and approved under the
-              # DB01 ownership mandate. Its source writer closure is byte-identical to 025b4f3c (258/51e34e3d): the
-              # changed functions (gridex_transport_exception.stage_v1, the Z04L/Z14 overdue functions, the EU 2026/855
-              # manual reply/hold functions and the removed supplier start floor) lie outside the closed writer closure.
-              # 81fd49fe (step-3 train PR #1354 head 0e3d14ee5: 20261208700000-20261208729000) is likewise outside the closure:
-              # writer names, definitions, ACLs and CONTRL equal bdd7df35; it shares the 258/51e34e3d profile.
-              # 0f7807d3 (PR #1354 head 860716066) only corrects 20261208700000/20261208710000 outside the closure; same profile.
-              # 7c99ca55 (PR #1354 head d9e7d1005) adds only F-6 guards/keys on those tables, outside the closure; same profile.
+              # 025b4f3c See docs/ediel/db01-reviewed-historical-profiles.md (L708).
               if schema in ('025b4f3c0e0249ecec36f36ebbea88792f9046a32771b07f960d5414582f76f9','bdd7df35cede42353434a55603a9415b0993e4b27d230fc1567f62c231d7ca62','81fd49fe3f2b1ec15ae3d089320e2b0501c2ddd56e83d947bb66cb7d2397c3a1','0f7807d3bd174d87570732d7c5c5d1f4789c9ee6eadc0a154ba1813bb82b50fa','7c99ca55420004d02be288bb727b581bdd6601d11a98908630819e52745d0664','38c80a3c0c5d13abd4345569c29ea289746e2828ddda1ccd08e66481cfc6558a','4e30d3815a1f7d137ac1701dc2120b69245d532ce5fd2f93ba6c61381a8d44fa'):
                   profile.update(function_count=258,
                       canonical_definitions_sha256='51e34e3d301da8d19a981db10cdd0ae11883528c449f421d675e9eec584624fa',
                       before_catalog_sha256='a5499dc0ddee37b261d3f5305fb3e0cab9797458d9606713c3ee72cf6186cc4e')
-              # 0d15cf19 (train PR #1362 head 85614098f, capture run 48651222062) changes the writer closure, approved under
-              # the DB01 ownership mandate: four writer definitions change (gridex_business_expectations.mutate_v1 by
-              # 20261212300100, gridex_ediel_duplicate_responses.require_wire_v1 by 5139c5d38,
-              # gridex_method_expectations.mutate_before_requested_method_original_v1 and require_binding_v1 by
-              # 20261212300300, TF-15) and gridex_business_expectations.shift_due_to_business_day_v1 joins (20261212300100): 259/2ae0dd78.
-              # The post-forward writer preimage 5e2330fe (258 rows, entry absent only) is the actual receipt of DB01 run
-              # 48693814840, job 149675717094 (head ca37c785f, artifact 16478414167), after the writer and guard
-              # dependencies 20261212200100/20261212300100/20261212300300/20261213100000/20261213100300 and a PASS guard
-              # qualification (239/389/22/881). BASE rows stay 96e5dbbc (239).
+              # 0d15cf19 See docs/ediel/db01-reviewed-historical-profiles.md (L732).
               if schema=='0d15cf192c2a835176bec5930ef48f4257a8abf0f289f9d63a57a661c188452b':
                   profile.update(function_count=259,
                       canonical_definitions_sha256='2ae0dd783e1773c90ddd5be46565db9c36409accee003c229c3bdf3a15d73d81',
                       before_catalog_sha256='5e2330fe59b140e1ec4ba805240f9bd1406e02583113b5fd85541d1314f4197e')
-              # 8bbba44e (train PR #1362 head 2824d7af9, capture run 48705760444) only drops one customer_protected_identities
-              # policy (20261213104100), outside the writer closure: same 259/2ae0dd78 source closure. Its replay also
-              # installs customer_legal_records (20261212510000). The post-forward writer preimage 5e2330fe (258 rows, entry
-              # absent only) is the actual receipt of DB01 run 48717165765, job 149754431374 (head 9566ae212, artifact
-              # 16488850751), after a PASS guard qualification (239/389/22/881).
+              # 8bbba44e See docs/ediel/db01-reviewed-historical-profiles.md (L745).
               if schema=='8bbba44ecf40ae63120ba137a69528bd7b02e9531b38582eccad6c5cb9b769e3':
                   profile.update(function_count=259,
                       canonical_definitions_sha256='2ae0dd783e1773c90ddd5be46565db9c36409accee003c229c3bdf3a15d73d81',
                       before_catalog_sha256='5e2330fe59b140e1ec4ba805240f9bd1406e02583113b5fd85541d1314f4197e')
-              # 1292d63f (PR #1383 head 5d3dc23ac, capture run 48769013683) keeps the 259/2ae0dd78 writer source closure;
-              # 20261213104000/200100/290000/310000 lie outside it. Its replay also installs 20261213200100 (the inbound
-              # split child RPC). The post-forward writer preimage 5e2330fe (258 rows, entry absent only) is the actual
-              # receipt of DB01 run 48777192011, job 149956034711 (head 6bbc15014, artifact 16520915642), after a PASS
-              # guard qualification (239/389/22/881).
+              # 1292d63f See docs/ediel/db01-reviewed-historical-profiles.md (L754).
               if schema=='1292d63f06d4fdeb63f855a87facf773510aa5ba94c216eb2c2a2b7919838a7f':
                   profile.update(function_count=259,
                       canonical_definitions_sha256='2ae0dd783e1773c90ddd5be46565db9c36409accee003c229c3bdf3a15d73d81',
                       before_catalog_sha256='5e2330fe59b140e1ec4ba805240f9bd1406e02583113b5fd85541d1314f4197e')
-              # ec8a1562 (PR #1383 head 6bbc15014, capture run 48777192123) adds gridex_withdrawal_business_day_end_v1
-              # (20261213200000) and requalifies gridex_register_contract_withdrawal_case_v1 (20261213200150); the
-              # writer source closure stays 259/2ae0dd78 and the guard catalog 5a4b73a7. The post-forward writer preimage
-              # 5e2330fe (258 rows, entry absent only) is the actual receipt of DB01 run 48789058525, job 149996947594
-              # (head 935e1d64f, artifact 16526085563), after a PASS guard qualification (239/389/22/881).
+              # ec8a1562 See docs/ediel/db01-reviewed-historical-profiles.md (L763).
               if schema=='ec8a1562fe5882c22bccbefc74edfb2f4c6283dba04ef73adfb16de4241b78e0':
                   profile.update(function_count=259,
                       canonical_definitions_sha256='2ae0dd783e1773c90ddd5be46565db9c36409accee003c229c3bdf3a15d73d81',
                       before_catalog_sha256='5e2330fe59b140e1ec4ba805240f9bd1406e02583113b5fd85541d1314f4197e')
-              # 89d6e0ea (PR #1383 head 77387ff9e, capture run 48826975619) only scopes ux_inbound_email_split_child per
-              # company (20261213200100, F-8); writer closure 259/2ae0dd78 and guard catalog 5a4b73a7 unchanged. The
-              # post-forward writer preimage 5e2330fe (258 rows, entry absent only) is the actual receipt of DB01 run
-              # 48832491988, job 150150526677 (head bf2ad0b88, artifact 16549942625), after a PASS guard qualification.
+              # 89d6e0ea See docs/ediel/db01-reviewed-historical-profiles.md (L772).
               if schema=='89d6e0eaba76822b8d10d4c9b9babaf95923b5a902f30af9e6e2bb7e84bfe806':
                   profile.update(function_count=259,
                       canonical_definitions_sha256='2ae0dd783e1773c90ddd5be46565db9c36409accee003c229c3bdf3a15d73d81',
                       before_catalog_sha256='5e2330fe59b140e1ec4ba805240f9bd1406e02583113b5fd85541d1314f4197e')
-              # fc324c3d (PR #1392 head d49880a2a, capture run 48871632946): Z14/Z13 second causality (20261213410000),
-              # DGI held pending approval (20261213420000), ediel_rule_log_measurements (20261213510000) and the release
-              # receipt migration head by name (20261213600000). The post-forward writer preimage 5e2330fe (258 rows, entry
-              # absent only) is the actual receipt of DB01 run 48878652208, job 150314024043 (head 9be3a1f27, artifact
-              # 16571526072), after a PASS guard qualification and a PASS bounded 20261213510000 projection.
+              # fc324c3d See docs/ediel/db01-reviewed-historical-profiles.md (L780).
               if schema=='fc324c3dcc7be3d1e1bdfbcdb8879841ffca67bc96ebe3e84d63c43580c06ba0':
                   profile.update(function_count=259,
                       canonical_definitions_sha256='2ae0dd783e1773c90ddd5be46565db9c36409accee003c229c3bdf3a15d73d81',
                       before_catalog_sha256='5e2330fe59b140e1ec4ba805240f9bd1406e02583113b5fd85541d1314f4197e')
-              # 08bc56d5 (PR #1436 head 8027a273c, capture run 49007412403) adds the CRL source system proposals
-              # (20261213900000: gridex_certificate_trust.crl_source_proposals, its RPCs and the system-actor company
-              # triggers); writer closure 259/2ae0dd78 and guard catalog 5a4b73a7 unchanged. The post-forward writer
-              # preimage 5e2330fe (258 rows, entry absent only) is the actual receipt of DB01 run 49012174895, job
-              # 150753890507 (head e196d4e4b, artifact 16633745807), after a PASS guard qualification (239/389/22/881).
+              # 08bc56d5 See docs/ediel/db01-reviewed-historical-profiles.md (L789).
               if schema=='08bc56d564ed5579cc67695b61624fcd1a11c3a39293a1a3019e0182223e92f9':
                   profile.update(function_count=259,
                       canonical_definitions_sha256='2ae0dd783e1773c90ddd5be46565db9c36409accee003c229c3bdf3a15d73d81',
                       before_catalog_sha256='5e2330fe59b140e1ec4ba805240f9bd1406e02583113b5fd85541d1314f4197e')
-              # 8a69196c (PR #1441 head e4245813d, capture run 49042376663) only adds the drift alarm kind
-              # held_dgi_e66_sweep to ediel_drift_alarms_alarm_kind_check (20261214010000); writer closure 259/2ae0dd78
-              # and guard catalog 5a4b73a7 unchanged. The post-forward writer preimage 5e2330fe (258 rows, entry absent
-              # only) is the actual receipt of DB01 run 49047077741, job 150866967144 (head d8739bd60, artifact
-              # 16648921944), after a PASS guard qualification (239/389/22/881).
+              # 8a69196c See docs/ediel/db01-reviewed-historical-profiles.md (L798).
               if schema=='8a69196cd3b4c62ad1da2f8c0d71f2aa95b7974b7b93aef92d3c558b088eca48':
                   profile.update(function_count=259,
                       canonical_definitions_sha256='2ae0dd783e1773c90ddd5be46565db9c36409accee003c229c3bdf3a15d73d81',
                       before_catalog_sha256='5e2330fe59b140e1ec4ba805240f9bd1406e02583113b5fd85541d1314f4197e')
-              # 88f2eaa0 (PR #1446 head 01f5558c1, capture run 49087266092) only revokes TRUNCATE from anon and
-              # authenticated on every table (20261214100000): table ACLs only, no function or function ACL changes;
-              # writer closure 259/2ae0dd78 and guard catalog 5a4b73a7 unchanged. The post-forward writer preimage
-              # 5e2330fe (258 rows, entry absent only) is the actual receipt of DB01 run 49092826549, job 151013007792
-              # (head b36f40dec, artifact 16666759985), after a PASS guard qualification (239/389/22/881).
+              # 88f2eaa0 See docs/ediel/db01-reviewed-historical-profiles.md (L807).
               if schema=='88f2eaa09cfdbfad0f275733c5de8cd7661c3a5aea4b39aea8aae6c19977db39':
                   profile.update(function_count=259,
                       canonical_definitions_sha256='2ae0dd783e1773c90ddd5be46565db9c36409accee003c229c3bdf3a15d73d81',
                       before_catalog_sha256='5e2330fe59b140e1ec4ba805240f9bd1406e02583113b5fd85541d1314f4197e')
-              # 92e5d186 (PR #1455 head 922744da3, capture run 49125151394) only replaces four function bodies:
-              # public.ediel_read_beneficiary_export_v1 and public.ediel_read_requested_customer_change_v1 return the row's
-              # company scope (20261214200000), gridex_certificate_trust.crl_source_decide_v1 and crl_source_proposals_v1
-              # require a platform superadmin (20261214600000); no ACL changes. Writer closure 259/2ae0dd78 and guard
-              # catalog 5a4b73a7 unchanged. The post-forward writer preimage 5e2330fe (258 rows, entry absent only) is the
-              # actual receipt of DB01 run 49129862991, job 151130179900 (head ba471922f, artifact 16684587222), after a
-              # PASS guard qualification (239/389/22/881).
+              # 92e5d186 See docs/ediel/db01-reviewed-historical-profiles.md (L816).
               if schema=='92e5d186069b92c1514d87caa595ed029e02e1b25a0ab28b28202ee71a077b6e':
                   profile.update(function_count=259,
                       canonical_definitions_sha256='2ae0dd783e1773c90ddd5be46565db9c36409accee003c229c3bdf3a15d73d81',
                       before_catalog_sha256='5e2330fe59b140e1ec4ba805240f9bd1406e02583113b5fd85541d1314f4197e')
-              # 4871ff7a (PR #1456 head cb0c0d8c9 stacked on #1455, capture run 49151239265) = 92e5d186 plus one new
-              # service_role-only SECURITY DEFINER function public.gridex_avtalslank_preparation_v1 and its ACL
-              # (20261215000000; its private ledger table is outside the captured schemas). Writer closure 259/2ae0dd78,
-              # its function ACLs, CONTRL and guard catalog 5a4b73a7 unchanged. The post-forward writer preimage 5e2330fe
-              # (258 rows, entry absent only) is the actual receipt of DB01 run 49153562094, job 151205785197 (head 559027a7c,
-              # artifact 16692178851), after a PASS guard qualification (239/389/22/881).
+              # 4871ff7a See docs/ediel/db01-reviewed-historical-profiles.md (L827).
               if schema=='4871ff7aca4a210d1a36e816e0399becef5c289e6bf50ed5d27cd971701e72cd':
                   profile.update(function_count=259,
                       canonical_definitions_sha256='2ae0dd783e1773c90ddd5be46565db9c36409accee003c229c3bdf3a15d73d81',
                       before_catalog_sha256='5e2330fe59b140e1ec4ba805240f9bd1406e02583113b5fd85541d1314f4197e')
-              # d5758588 (PR #1462 head e8497ab11 stacked on #1456, capture run 49173510716) = 4871ff7a plus the
-              # service_role-only public.gridex_customer_data_purge_file_outstanding_v1 (20261214800000) and the contract
-              # termination first-notice-wins forward (20261215200000: gridex_record_customer_contract_event_v1 body,
-              # trigger function gridex_guard_customer_contract_termination_notice_v1 and its trigger on customer_contracts).
-              # Writer closure 259/2ae0dd78, its function ACLs, CONTRL and guard catalog 5a4b73a7 unchanged. The
-              # post-forward writer preimage 5e2330fe (258 rows, entry absent only) is the actual receipt of DB01 run
-              # 49181145480, job 151294093470 (head 47b3e6ba9, artifact 16706255551), after a PASS guard qualification
-              # (239/389/22/881).
-              # Calendar capture 49390570238 retains the same strict profile.
-              # Workspace capture 49343838520 must reproduce the same 259 functions, ACLs
-              # and preimage as d5758588. The only job-list change is outside that closure.
+              # d5758588 See docs/ediel/db01-reviewed-historical-profiles.md (L837).
               if schema in ('d575858829cf3fb024e0f0a0b493d88a39b9e6d0df615d8415e523b1e54ad504','d2c01e0d262bb82bec3fdb76b5b7959393c5c98df12826cdf8488df019e2239d','9b1839478838f131dc91671f1e193456f1cd28383e6c4115e96c36d34e27e66a','7ee83e7f7f692930114950b87918d567654f81c9d97c6c95754cabcbba2dc01f','9503280fe5aa967f69564860efa7f3837e58d4ab42274d585f2692717cd69f78','de11cac777e8df22ac1ce409b3efb0641ef3ce030b37f65cf8c8ea34f4148773','b6a953dfa70ccba99c3db68a22d75bfd1e7ea9479aad6385ed0e308ffff33573','df15c43210d1b8a1ff195fa95a4e59e2823286723836accbb9460d7398369c3b','65c6e895b21c98225712936951e642fc374198e8044decad3db8475bf3cbf177','7a1ba30e395041b0e3a98c04703f16f1d644897c1eb111f4ba87d21c83c21fd6','23fa2488e4dda2f94e17e66542dfb505a1790d08afe3a4d20d84d35c6365b2f2','d29add1353ca888def181dad565ccd4aca97a2f65e84052b5bb22511a2800a83','06ac24eef732247727011b7ce40846effe4154097d86d16088a9844bc863b403','2093d5ace7318707cf6b2bb55d419f10ddc1e2df64efe7f2336ee4da17d86f7c','98e25eedb7b288f9bc6f39ffde566e2f92e9bb4dd5d223d0110d4386615437c7','5b9d8af4245cefe443c7c59529426ae73d202c0e8a49abf0f335f14dfbbe812e','7a50a3f93b5829e63be6111d905789d58ca49b1c6de7017e7a578dc87db2e72d','048dbcc96e6c13870298630ba34db8e1360c6fa6755e0475ae20eabd29c132f2','226892e62b20091b6d027d52f2184235217485b38b3d872804b2330701026131','b0f23940650a7bebc97944106e60c339f8ffbc74e843410f96fb40c3f577f404','3b8caacc6cb8392632c424c0d1a66c5d2f29e404e89dd8fa9740a4b0e5e88ba0','162c523ca597492fee615c5ea08a177cc1fbd21fadfa582de7611e8c0890f546','c34f39dfe3d5287866fa8e45f3d9e8a38eae46d383753c07681bbb2b36eef0aa','3f59de29ef803d344613edebbdfabf8732f677c60ad2d538f7e324ca1a996099','f2446e817a3a874499fede8d83125d00c77e40ca71352a8ac413beb2b41f13af','db8324cd2e13193c70597924a73a9bee5f34d92f5ca43ce15d9d1d809fbc29e8','8d67c98b513bdeed51109cf5b834e4bc6b3d051f7d772deda05166bc885c1d59','98d93f56c8b48a3b9a85f74c2e6e33dbaeb592e8dde12a56d2fafa8c91d77afb','efefef384713cd554fe9aa16d77847f8a5d5d36dba5fdc04398eb9702d645278','1dffd96ad3c83355c028d96a278b4d29868f1048358a6ef7888ac5d1e7df296c','86d9716aa012f5a66036a93bb2bdf9c6e2bf07902e876b82c3c474fce4c9a608','2c968466a09631f1a11c594559c2a10c8081cda97b31029baae26dcd5f9dac02','1017ed7259f95b859d273553ecd1975c8d8fde1541244898632a0ed2086ee5a6','6bcb65121da0f6729ab87a6826363676c8bc16ab0d653027d639fc7ab421e187','48916f2e01f52c4dbfa4a027cbf91600186b979ee182cd939e3db332d363b529','cb9c950e1fc3893a863efd362ee1671218264baad7715035e82402cb630cf821','e21ac3ce506587d9ce8350f20b6ae2937554fc14d810a9bbe5f7348585dae760','bc97c88b4a2ccf9efc934547f65753b97732ca54242d8707cba5671ceea8ec9b','ec059ee59735f9a256e24f27def4a6ea1cfd552d05d8ba748559725e08ce185a','3ebb69f051b878fd3d45e3e7b20358fc9b4485bad04f5d01c52cee138816f4f1','256f9fae66b7decdfe99bd392770494630334a45a45123da28674e727ba5b4c5','46c086d94180b53b83ad46d920c503869b7e1de05738d584d5df853b27b4ca84','2e273fc7401c7296eaad023466a3c4edd7f28b0916510704bdf8b859213f9106','183b555c69483d8da747449655af5e23978edb0baddef8f265345eed44f157f6','4582242cb72fd0f1edb7c71fc236ba315b2a5c62b840f57a31f46348bdfdba22','4bc4d653201774b6cd684f9a2f51d6cc04de232b194b6b8b56094c64f6795ae0','4961cff26a28008132981c78bf756b3a5b3f2d701ad54363c3194ad4bf38c40a','34058b31f9a842d297dcf45bff1213ea9058a2906cd15116f35b10ce3d0a4efb','64de33ef8671eac8c1a240ef704a6808378ecafc7ef64857dd8dfb82b0b262da',):
                   profile.update(function_count=259,
                       canonical_definitions_sha256='2ae0dd783e1773c90ddd5be46565db9c36409accee003c229c3bdf3a15d73d81',
                       before_catalog_sha256='5e2330fe59b140e1ec4ba805240f9bd1406e02583113b5fd85541d1314f4197e')
-              # Capture 50310534061 changes only the ACK route selector body.
-              # Projected from DB01 17235379155 and 17236610771. Both exact
-              # digests must match the new run before the writer can be installed.
+              # 50310534061 See docs/ediel/db01-reviewed-historical-profiles.md (L852).
               if schema in ('de11cac777e8df22ac1ce409b3efb0641ef3ce030b37f65cf8c8ea34f4148773','b6a953dfa70ccba99c3db68a22d75bfd1e7ea9479aad6385ed0e308ffff33573','df15c43210d1b8a1ff195fa95a4e59e2823286723836accbb9460d7398369c3b','65c6e895b21c98225712936951e642fc374198e8044decad3db8475bf3cbf177','7a1ba30e395041b0e3a98c04703f16f1d644897c1eb111f4ba87d21c83c21fd6','23fa2488e4dda2f94e17e66542dfb505a1790d08afe3a4d20d84d35c6365b2f2','d29add1353ca888def181dad565ccd4aca97a2f65e84052b5bb22511a2800a83','06ac24eef732247727011b7ce40846effe4154097d86d16088a9844bc863b403','2093d5ace7318707cf6b2bb55d419f10ddc1e2df64efe7f2336ee4da17d86f7c','98e25eedb7b288f9bc6f39ffde566e2f92e9bb4dd5d223d0110d4386615437c7','5b9d8af4245cefe443c7c59529426ae73d202c0e8a49abf0f335f14dfbbe812e','7a50a3f93b5829e63be6111d905789d58ca49b1c6de7017e7a578dc87db2e72d','048dbcc96e6c13870298630ba34db8e1360c6fa6755e0475ae20eabd29c132f2','226892e62b20091b6d027d52f2184235217485b38b3d872804b2330701026131','b0f23940650a7bebc97944106e60c339f8ffbc74e843410f96fb40c3f577f404','3b8caacc6cb8392632c424c0d1a66c5d2f29e404e89dd8fa9740a4b0e5e88ba0','162c523ca597492fee615c5ea08a177cc1fbd21fadfa582de7611e8c0890f546','c34f39dfe3d5287866fa8e45f3d9e8a38eae46d383753c07681bbb2b36eef0aa','3f59de29ef803d344613edebbdfabf8732f677c60ad2d538f7e324ca1a996099','f2446e817a3a874499fede8d83125d00c77e40ca71352a8ac413beb2b41f13af','db8324cd2e13193c70597924a73a9bee5f34d92f5ca43ce15d9d1d809fbc29e8','8d67c98b513bdeed51109cf5b834e4bc6b3d051f7d772deda05166bc885c1d59','98d93f56c8b48a3b9a85f74c2e6e33dbaeb592e8dde12a56d2fafa8c91d77afb','efefef384713cd554fe9aa16d77847f8a5d5d36dba5fdc04398eb9702d645278','1dffd96ad3c83355c028d96a278b4d29868f1048358a6ef7888ac5d1e7df296c','86d9716aa012f5a66036a93bb2bdf9c6e2bf07902e876b82c3c474fce4c9a608','2c968466a09631f1a11c594559c2a10c8081cda97b31029baae26dcd5f9dac02','1017ed7259f95b859d273553ecd1975c8d8fde1541244898632a0ed2086ee5a6','6bcb65121da0f6729ab87a6826363676c8bc16ab0d653027d639fc7ab421e187','48916f2e01f52c4dbfa4a027cbf91600186b979ee182cd939e3db332d363b529','cb9c950e1fc3893a863efd362ee1671218264baad7715035e82402cb630cf821','e21ac3ce506587d9ce8350f20b6ae2937554fc14d810a9bbe5f7348585dae760','bc97c88b4a2ccf9efc934547f65753b97732ca54242d8707cba5671ceea8ec9b','ec059ee59735f9a256e24f27def4a6ea1cfd552d05d8ba748559725e08ce185a','3ebb69f051b878fd3d45e3e7b20358fc9b4485bad04f5d01c52cee138816f4f1','256f9fae66b7decdfe99bd392770494630334a45a45123da28674e727ba5b4c5','46c086d94180b53b83ad46d920c503869b7e1de05738d584d5df853b27b4ca84','2e273fc7401c7296eaad023466a3c4edd7f28b0916510704bdf8b859213f9106','183b555c69483d8da747449655af5e23978edb0baddef8f265345eed44f157f6','4582242cb72fd0f1edb7c71fc236ba315b2a5c62b840f57a31f46348bdfdba22','4bc4d653201774b6cd684f9a2f51d6cc04de232b194b6b8b56094c64f6795ae0','4961cff26a28008132981c78bf756b3a5b3f2d701ad54363c3194ad4bf38c40a','34058b31f9a842d297dcf45bff1213ea9058a2906cd15116f35b10ce3d0a4efb','64de33ef8671eac8c1a240ef704a6808378ecafc7ef64857dd8dfb82b0b262da'):
                   profile.update(canonical_definitions_sha256='2b8d023e8137a35c58c7ffaa9aa6a84b7624396a3150144a414a7a033ecd53e7',
                       before_catalog_sha256='2bcc1d0a576aa5a32adefc7c81e26a65b334b154ba3e206b98216d6e2b16add5')
               # Z04 changes only the UTC config of supply_period_source_basis_v1.
               if schema in ('98e25eedb7b288f9bc6f39ffde566e2f92e9bb4dd5d223d0110d4386615437c7','5b9d8af4245cefe443c7c59529426ae73d202c0e8a49abf0f335f14dfbbe812e','7a50a3f93b5829e63be6111d905789d58ca49b1c6de7017e7a578dc87db2e72d','048dbcc96e6c13870298630ba34db8e1360c6fa6755e0475ae20eabd29c132f2','226892e62b20091b6d027d52f2184235217485b38b3d872804b2330701026131','b0f23940650a7bebc97944106e60c339f8ffbc74e843410f96fb40c3f577f404','3b8caacc6cb8392632c424c0d1a66c5d2f29e404e89dd8fa9740a4b0e5e88ba0','162c523ca597492fee615c5ea08a177cc1fbd21fadfa582de7611e8c0890f546','c34f39dfe3d5287866fa8e45f3d9e8a38eae46d383753c07681bbb2b36eef0aa','3f59de29ef803d344613edebbdfabf8732f677c60ad2d538f7e324ca1a996099','f2446e817a3a874499fede8d83125d00c77e40ca71352a8ac413beb2b41f13af','db8324cd2e13193c70597924a73a9bee5f34d92f5ca43ce15d9d1d809fbc29e8','8d67c98b513bdeed51109cf5b834e4bc6b3d051f7d772deda05166bc885c1d59','98d93f56c8b48a3b9a85f74c2e6e33dbaeb592e8dde12a56d2fafa8c91d77afb','efefef384713cd554fe9aa16d77847f8a5d5d36dba5fdc04398eb9702d645278','1dffd96ad3c83355c028d96a278b4d29868f1048358a6ef7888ac5d1e7df296c','86d9716aa012f5a66036a93bb2bdf9c6e2bf07902e876b82c3c474fce4c9a608','2c968466a09631f1a11c594559c2a10c8081cda97b31029baae26dcd5f9dac02','1017ed7259f95b859d273553ecd1975c8d8fde1541244898632a0ed2086ee5a6','6bcb65121da0f6729ab87a6826363676c8bc16ab0d653027d639fc7ab421e187','48916f2e01f52c4dbfa4a027cbf91600186b979ee182cd939e3db332d363b529','cb9c950e1fc3893a863efd362ee1671218264baad7715035e82402cb630cf821','e21ac3ce506587d9ce8350f20b6ae2937554fc14d810a9bbe5f7348585dae760','bc97c88b4a2ccf9efc934547f65753b97732ca54242d8707cba5671ceea8ec9b','ec059ee59735f9a256e24f27def4a6ea1cfd552d05d8ba748559725e08ce185a','3ebb69f051b878fd3d45e3e7b20358fc9b4485bad04f5d01c52cee138816f4f1','256f9fae66b7decdfe99bd392770494630334a45a45123da28674e727ba5b4c5','46c086d94180b53b83ad46d920c503869b7e1de05738d584d5df853b27b4ca84','2e273fc7401c7296eaad023466a3c4edd7f28b0916510704bdf8b859213f9106','183b555c69483d8da747449655af5e23978edb0baddef8f265345eed44f157f6','4582242cb72fd0f1edb7c71fc236ba315b2a5c62b840f57a31f46348bdfdba22','4bc4d653201774b6cd684f9a2f51d6cc04de232b194b6b8b56094c64f6795ae0','4961cff26a28008132981c78bf756b3a5b3f2d701ad54363c3194ad4bf38c40a','34058b31f9a842d297dcf45bff1213ea9058a2906cd15116f35b10ce3d0a4efb','64de33ef8671eac8c1a240ef704a6808378ecafc7ef64857dd8dfb82b0b262da'):
                   profile.update(before_catalog_sha256='ef24920866ef80ac9837ba53d257a4d78a4c49c7205658689b60ef8d918e0042')
-              # c34f39df (20261222050000) keeps the same 259 names and ACLs. One writer definition changes:
-              # public.ediel_project_accepted_source_state_v1 treats a received or rejected CONTRL as answered.
-              # The writer preimage stays ef249208: this replay still holds the pre-donor projection body, and
-              # no other row of the closure changes. The installer then applies the reviewed successor body.
+              # c34f39df See docs/ediel/db01-reviewed-historical-profiles.md (L861).
               if schema=='c34f39dfe3d5287866fa8e45f3d9e8a38eae46d383753c07681bbb2b36eef0aa':
                   profile.update(canonical_definitions_sha256='e1536396c325c00516755e50770285425d8087a986afbf27e575f75768d1fea0',
                       projection_successor_body='410c86cf697b244b26dafa38e4a886a06b3916f51c992ab83c3af545b9e30032')
-              # 3f59de29 (20261222100000 to 20261223920100, capture run 51127144195) keeps the same 259 names and
-              # ACLs and the projection successor above. One writer definition changes: gridex_unattributed_intake.
-              # selection_v1 (20261223340000). It is also a guard body, so the guard donor phase installs it before
-              # this preimage is read. The preimage is the 258 actual rows of DB01 run 50943050474 (artifact
-              # 17497818932, digest ef249208) with only that body digest replaced, b8b113b8 to 09f56988.
+              # 3f59de29 See docs/ediel/db01-reviewed-historical-profiles.md (L868).
               if schema in ('3f59de29ef803d344613edebbdfabf8732f677c60ad2d538f7e324ca1a996099','f2446e817a3a874499fede8d83125d00c77e40ca71352a8ac413beb2b41f13af','db8324cd2e13193c70597924a73a9bee5f34d92f5ca43ce15d9d1d809fbc29e8','8d67c98b513bdeed51109cf5b834e4bc6b3d051f7d772deda05166bc885c1d59','98d93f56c8b48a3b9a85f74c2e6e33dbaeb592e8dde12a56d2fafa8c91d77afb','efefef384713cd554fe9aa16d77847f8a5d5d36dba5fdc04398eb9702d645278','1dffd96ad3c83355c028d96a278b4d29868f1048358a6ef7888ac5d1e7df296c','86d9716aa012f5a66036a93bb2bdf9c6e2bf07902e876b82c3c474fce4c9a608','2c968466a09631f1a11c594559c2a10c8081cda97b31029baae26dcd5f9dac02','1017ed7259f95b859d273553ecd1975c8d8fde1541244898632a0ed2086ee5a6','6bcb65121da0f6729ab87a6826363676c8bc16ab0d653027d639fc7ab421e187','48916f2e01f52c4dbfa4a027cbf91600186b979ee182cd939e3db332d363b529','cb9c950e1fc3893a863efd362ee1671218264baad7715035e82402cb630cf821','e21ac3ce506587d9ce8350f20b6ae2937554fc14d810a9bbe5f7348585dae760','bc97c88b4a2ccf9efc934547f65753b97732ca54242d8707cba5671ceea8ec9b','ec059ee59735f9a256e24f27def4a6ea1cfd552d05d8ba748559725e08ce185a','3ebb69f051b878fd3d45e3e7b20358fc9b4485bad04f5d01c52cee138816f4f1','256f9fae66b7decdfe99bd392770494630334a45a45123da28674e727ba5b4c5','46c086d94180b53b83ad46d920c503869b7e1de05738d584d5df853b27b4ca84','2e273fc7401c7296eaad023466a3c4edd7f28b0916510704bdf8b859213f9106','183b555c69483d8da747449655af5e23978edb0baddef8f265345eed44f157f6','4582242cb72fd0f1edb7c71fc236ba315b2a5c62b840f57a31f46348bdfdba22','4bc4d653201774b6cd684f9a2f51d6cc04de232b194b6b8b56094c64f6795ae0','4961cff26a28008132981c78bf756b3a5b3f2d701ad54363c3194ad4bf38c40a','34058b31f9a842d297dcf45bff1213ea9058a2906cd15116f35b10ce3d0a4efb','64de33ef8671eac8c1a240ef704a6808378ecafc7ef64857dd8dfb82b0b262da'):
                   profile.update(canonical_definitions_sha256='582096a984908cc8914f3eacf0dc0bca428b6932ba89338a9f03f781bf714ac8',
                       projection_successor_body='410c86cf697b244b26dafa38e4a886a06b3916f51c992ab83c3af545b9e30032',
                       before_catalog_sha256='26a9882667da320ae1f4f6d4f7b1d11305a929a02ab55c92d66a75cc05d5db18')
-              # efefef38 (20261226300000, capture run 51534254639) lets the readers of a received Z02 skip blanks last in three
-              # segments. One function joins the closure, gridex_received_sources.z02_readable_wire_v1(text): 260 names.
-              # Seven writer bodies change by wrapping their source text in it, six of them also guard bodies:
-              # gridex_ack_authority.wire_v1, gridex_ediel_ack_guide.prodat_outcomes_v1,
-              # validate_before_registered_responses_v1 and validate_prodat_planned_v1,
-              # gridex_ediel_duplicate_responses.require_wire_v1, gridex_received_sources.validate_prodat_responses_v1
-              # and, outside the guards, z02_core_wire_v1. The guard donor phase installs them before this preimage is
-              # read. The preimage is the 258 actual rows of DB01 run 51314022373 (artifact 17655003176, digest
-              # 26a98826) with those seven body digests replaced and the row of the new function added from its
-              # definition; the replay must reproduce it exactly before the writer can be installed.
+              # efefef38 See docs/ediel/db01-reviewed-historical-profiles.md (L877).
               if schema in ('efefef384713cd554fe9aa16d77847f8a5d5d36dba5fdc04398eb9702d645278','1dffd96ad3c83355c028d96a278b4d29868f1048358a6ef7888ac5d1e7df296c','86d9716aa012f5a66036a93bb2bdf9c6e2bf07902e876b82c3c474fce4c9a608','2c968466a09631f1a11c594559c2a10c8081cda97b31029baae26dcd5f9dac02','1017ed7259f95b859d273553ecd1975c8d8fde1541244898632a0ed2086ee5a6','6bcb65121da0f6729ab87a6826363676c8bc16ab0d653027d639fc7ab421e187','48916f2e01f52c4dbfa4a027cbf91600186b979ee182cd939e3db332d363b529','cb9c950e1fc3893a863efd362ee1671218264baad7715035e82402cb630cf821','e21ac3ce506587d9ce8350f20b6ae2937554fc14d810a9bbe5f7348585dae760','bc97c88b4a2ccf9efc934547f65753b97732ca54242d8707cba5671ceea8ec9b','ec059ee59735f9a256e24f27def4a6ea1cfd552d05d8ba748559725e08ce185a','3ebb69f051b878fd3d45e3e7b20358fc9b4485bad04f5d01c52cee138816f4f1','256f9fae66b7decdfe99bd392770494630334a45a45123da28674e727ba5b4c5','46c086d94180b53b83ad46d920c503869b7e1de05738d584d5df853b27b4ca84','2e273fc7401c7296eaad023466a3c4edd7f28b0916510704bdf8b859213f9106','183b555c69483d8da747449655af5e23978edb0baddef8f265345eed44f157f6','4582242cb72fd0f1edb7c71fc236ba315b2a5c62b840f57a31f46348bdfdba22','4bc4d653201774b6cd684f9a2f51d6cc04de232b194b6b8b56094c64f6795ae0','4961cff26a28008132981c78bf756b3a5b3f2d701ad54363c3194ad4bf38c40a','34058b31f9a842d297dcf45bff1213ea9058a2906cd15116f35b10ce3d0a4efb','64de33ef8671eac8c1a240ef704a6808378ecafc7ef64857dd8dfb82b0b262da'):
                   profile.update(function_count=260,
                       canonical_definitions_sha256='779602c09d1c583c0293530afbcca5fbbf165135056d095c845e0b94caf4acc4',
                       before_catalog_sha256='58f1fb7d971817c32481252afb5d9d9088c6a054b304940d59b8e970ac4f5fbc')
-              # 1dffd96a (capture run 51547749540) adds the reception receipt of a received Z04A/Z04D (20261227000000). One function
-              # joins the closure, gridex_received_sources.committed_supply_receptions_v1(uuid,uuid): 261 names. Two writer
-              # bodies change, both also guard bodies: gridex_ediel_ack_guide.require_before_prodat_scope_v1 and
-              # gridex_received_sources.prodat_structural_response_v1. The preimage is the 259 actual rows of DB01 run
-              # 51539573336 (artifact 17748813166, digest 58f1fb7d) with those two body digests replaced and the row of the
-              # new function added from its definition; the replay must reproduce it exactly.
+              # 1dffd96a See docs/ediel/db01-reviewed-historical-profiles.md (L891).
               if schema in ('1dffd96ad3c83355c028d96a278b4d29868f1048358a6ef7888ac5d1e7df296c','86d9716aa012f5a66036a93bb2bdf9c6e2bf07902e876b82c3c474fce4c9a608','2c968466a09631f1a11c594559c2a10c8081cda97b31029baae26dcd5f9dac02','1017ed7259f95b859d273553ecd1975c8d8fde1541244898632a0ed2086ee5a6','6bcb65121da0f6729ab87a6826363676c8bc16ab0d653027d639fc7ab421e187','48916f2e01f52c4dbfa4a027cbf91600186b979ee182cd939e3db332d363b529','cb9c950e1fc3893a863efd362ee1671218264baad7715035e82402cb630cf821','e21ac3ce506587d9ce8350f20b6ae2937554fc14d810a9bbe5f7348585dae760','bc97c88b4a2ccf9efc934547f65753b97732ca54242d8707cba5671ceea8ec9b','ec059ee59735f9a256e24f27def4a6ea1cfd552d05d8ba748559725e08ce185a','3ebb69f051b878fd3d45e3e7b20358fc9b4485bad04f5d01c52cee138816f4f1','256f9fae66b7decdfe99bd392770494630334a45a45123da28674e727ba5b4c5','46c086d94180b53b83ad46d920c503869b7e1de05738d584d5df853b27b4ca84','2e273fc7401c7296eaad023466a3c4edd7f28b0916510704bdf8b859213f9106','183b555c69483d8da747449655af5e23978edb0baddef8f265345eed44f157f6','4582242cb72fd0f1edb7c71fc236ba315b2a5c62b840f57a31f46348bdfdba22','4bc4d653201774b6cd684f9a2f51d6cc04de232b194b6b8b56094c64f6795ae0','4961cff26a28008132981c78bf756b3a5b3f2d701ad54363c3194ad4bf38c40a','34058b31f9a842d297dcf45bff1213ea9058a2906cd15116f35b10ce3d0a4efb','64de33ef8671eac8c1a240ef704a6808378ecafc7ef64857dd8dfb82b0b262da'):
                   profile.update(function_count=261,
                       canonical_definitions_sha256='221d1a00c8e7fb7ace7e106e4f08432dec76a6a115c54357da2beb8aa85165df',
                       before_catalog_sha256='331cf2be4bd728602dad4317901216416e77f7bbbb5fb52219935c2de8268dc6')
-              # 86d9716a (capture run 51556392815) lets a registered and separately approved basis replace the signed receipt for Z03 and
-              # Z08H (20261226700000) and binds Z08H to the registered rescission (20261227100000). Fifteen functions join
-              # the closure: 276 names. Nine writer bodies change. The preimage is the 260 rows confirmed by DB01 run
-              # 51551455961 (digest 331cf2be) with those nine body digests replaced and the rows of the fifteen new functions
-              # added from their definitions; the replay must reproduce it exactly.
+              # 86d9716a See docs/ediel/db01-reviewed-historical-profiles.md (L901).
               if schema in ('86d9716aa012f5a66036a93bb2bdf9c6e2bf07902e876b82c3c474fce4c9a608','2c968466a09631f1a11c594559c2a10c8081cda97b31029baae26dcd5f9dac02','1017ed7259f95b859d273553ecd1975c8d8fde1541244898632a0ed2086ee5a6','6bcb65121da0f6729ab87a6826363676c8bc16ab0d653027d639fc7ab421e187','48916f2e01f52c4dbfa4a027cbf91600186b979ee182cd939e3db332d363b529','cb9c950e1fc3893a863efd362ee1671218264baad7715035e82402cb630cf821','e21ac3ce506587d9ce8350f20b6ae2937554fc14d810a9bbe5f7348585dae760','bc97c88b4a2ccf9efc934547f65753b97732ca54242d8707cba5671ceea8ec9b','ec059ee59735f9a256e24f27def4a6ea1cfd552d05d8ba748559725e08ce185a','3ebb69f051b878fd3d45e3e7b20358fc9b4485bad04f5d01c52cee138816f4f1','256f9fae66b7decdfe99bd392770494630334a45a45123da28674e727ba5b4c5','46c086d94180b53b83ad46d920c503869b7e1de05738d584d5df853b27b4ca84','2e273fc7401c7296eaad023466a3c4edd7f28b0916510704bdf8b859213f9106','183b555c69483d8da747449655af5e23978edb0baddef8f265345eed44f157f6','4582242cb72fd0f1edb7c71fc236ba315b2a5c62b840f57a31f46348bdfdba22','4bc4d653201774b6cd684f9a2f51d6cc04de232b194b6b8b56094c64f6795ae0','4961cff26a28008132981c78bf756b3a5b3f2d701ad54363c3194ad4bf38c40a','34058b31f9a842d297dcf45bff1213ea9058a2906cd15116f35b10ce3d0a4efb','64de33ef8671eac8c1a240ef704a6808378ecafc7ef64857dd8dfb82b0b262da'):
                   profile.update(function_count=276,
                       canonical_definitions_sha256='bc0b5f1a71ec36581f28542cd7ca43563100555db6f95925f5b1cc58fcc39643',
                       before_catalog_sha256='e6f151b9d55b381fb6ffbdce09ee238441c97fa17e6d1518f99d42bca866f64a')
-              # 2c968466 (capture run 51578143885) answers a PRODAT to a wrong recipient (20261227200000) and lets that original be
-              # emptied once the answer is sent (20261227300000). Four functions join the closure: 280 names. Three writer
-              # bodies change. The preimage is the 275 actual rows of DB01 run 51563979924 (artifact 17760150510, digest
-              # e6f151b9) with those three body digests replaced and the rows of the four functions added from their
-              # definitions; the replay must reproduce it exactly.
-              # gridex_normalize_org_number already exists in BASE56, so the baseline has 240 rows instead of 239: the same 239
-              # rows (96e5dbbc) and its row. DB01 run 51586533465 observed exactly that digest (artifact 17767209679).
+              # 2c968466 See docs/ediel/db01-reviewed-historical-profiles.md (L910).
               if schema in ('2c968466a09631f1a11c594559c2a10c8081cda97b31029baae26dcd5f9dac02','1017ed7259f95b859d273553ecd1975c8d8fde1541244898632a0ed2086ee5a6','6bcb65121da0f6729ab87a6826363676c8bc16ab0d653027d639fc7ab421e187','48916f2e01f52c4dbfa4a027cbf91600186b979ee182cd939e3db332d363b529','cb9c950e1fc3893a863efd362ee1671218264baad7715035e82402cb630cf821','e21ac3ce506587d9ce8350f20b6ae2937554fc14d810a9bbe5f7348585dae760','bc97c88b4a2ccf9efc934547f65753b97732ca54242d8707cba5671ceea8ec9b','ec059ee59735f9a256e24f27def4a6ea1cfd552d05d8ba748559725e08ce185a','3ebb69f051b878fd3d45e3e7b20358fc9b4485bad04f5d01c52cee138816f4f1','256f9fae66b7decdfe99bd392770494630334a45a45123da28674e727ba5b4c5','46c086d94180b53b83ad46d920c503869b7e1de05738d584d5df853b27b4ca84','2e273fc7401c7296eaad023466a3c4edd7f28b0916510704bdf8b859213f9106','183b555c69483d8da747449655af5e23978edb0baddef8f265345eed44f157f6','4582242cb72fd0f1edb7c71fc236ba315b2a5c62b840f57a31f46348bdfdba22','4bc4d653201774b6cd684f9a2f51d6cc04de232b194b6b8b56094c64f6795ae0','4961cff26a28008132981c78bf756b3a5b3f2d701ad54363c3194ad4bf38c40a','34058b31f9a842d297dcf45bff1213ea9058a2906cd15116f35b10ce3d0a4efb','64de33ef8671eac8c1a240ef704a6808378ecafc7ef64857dd8dfb82b0b262da'):
                   profile.update(function_count=280,
                       canonical_definitions_sha256='8e89b8e0591b2c380a5c6a1aac6e4a7d9b604d56b06e3304999e272d3f37ff3a',
                       baseline_observed_rows_sha256='bfaa31e0ad543884ee2ca58d6c97ee5282dd2edcd97bef906e0aa670e8b1bb6d',
                       before_catalog_sha256='21ade5a927806121f3dbce9668a57aa1904702894b1d348806b6108b57794d48')
-              # 1017ed72 (capture run 51586895434, collection 7) keeps the 280 names. Three writer bodies change: supply_network_v1
-              # (20261230000000), claims_valid_v1 (20261230500000) and committed_permission_effects_v1 (20261230800000). The
-              # preimage is the one above with those three body digests replaced. The baseline rows are the same.
+              # 1017ed72 See docs/ediel/db01-reviewed-historical-profiles.md (L922).
               if schema in ('1017ed7259f95b859d273553ecd1975c8d8fde1541244898632a0ed2086ee5a6','6bcb65121da0f6729ab87a6826363676c8bc16ab0d653027d639fc7ab421e187','48916f2e01f52c4dbfa4a027cbf91600186b979ee182cd939e3db332d363b529','cb9c950e1fc3893a863efd362ee1671218264baad7715035e82402cb630cf821','e21ac3ce506587d9ce8350f20b6ae2937554fc14d810a9bbe5f7348585dae760','bc97c88b4a2ccf9efc934547f65753b97732ca54242d8707cba5671ceea8ec9b','ec059ee59735f9a256e24f27def4a6ea1cfd552d05d8ba748559725e08ce185a','3ebb69f051b878fd3d45e3e7b20358fc9b4485bad04f5d01c52cee138816f4f1','256f9fae66b7decdfe99bd392770494630334a45a45123da28674e727ba5b4c5','46c086d94180b53b83ad46d920c503869b7e1de05738d584d5df853b27b4ca84','2e273fc7401c7296eaad023466a3c4edd7f28b0916510704bdf8b859213f9106','183b555c69483d8da747449655af5e23978edb0baddef8f265345eed44f157f6','4582242cb72fd0f1edb7c71fc236ba315b2a5c62b840f57a31f46348bdfdba22','4bc4d653201774b6cd684f9a2f51d6cc04de232b194b6b8b56094c64f6795ae0','4961cff26a28008132981c78bf756b3a5b3f2d701ad54363c3194ad4bf38c40a','34058b31f9a842d297dcf45bff1213ea9058a2906cd15116f35b10ce3d0a4efb','64de33ef8671eac8c1a240ef704a6808378ecafc7ef64857dd8dfb82b0b262da'):
                   profile.update(canonical_definitions_sha256='e8e23129e7bdbae73d6860d5ce527fa944051fd512361c7f0ee1ed9c8f9d01d2',
                       before_catalog_sha256='f74600ddc73f7f7e56f5a477f2bb70d5f688b5a693f92d6f842aff60d9ee1b32')
-              # e21ac3ce (capture run 51641992666, collection 9) brings the three helpers of select_configured_reply_route_v2 into the
-              # closure (20270102213000): 283 names. That selector is the only writer body that changes. The preimage is the 279
-              # rows above with its body digest replaced and the three new rows added from their definitions; the replay must
-              # reproduce it exactly. The baseline rows are the same.
+              # e21ac3ce See docs/ediel/db01-reviewed-historical-profiles.md (L928).
               if schema in ('e21ac3ce506587d9ce8350f20b6ae2937554fc14d810a9bbe5f7348585dae760','bc97c88b4a2ccf9efc934547f65753b97732ca54242d8707cba5671ceea8ec9b','ec059ee59735f9a256e24f27def4a6ea1cfd552d05d8ba748559725e08ce185a','3ebb69f051b878fd3d45e3e7b20358fc9b4485bad04f5d01c52cee138816f4f1','256f9fae66b7decdfe99bd392770494630334a45a45123da28674e727ba5b4c5','46c086d94180b53b83ad46d920c503869b7e1de05738d584d5df853b27b4ca84','2e273fc7401c7296eaad023466a3c4edd7f28b0916510704bdf8b859213f9106','183b555c69483d8da747449655af5e23978edb0baddef8f265345eed44f157f6','4582242cb72fd0f1edb7c71fc236ba315b2a5c62b840f57a31f46348bdfdba22','4bc4d653201774b6cd684f9a2f51d6cc04de232b194b6b8b56094c64f6795ae0','4961cff26a28008132981c78bf756b3a5b3f2d701ad54363c3194ad4bf38c40a','34058b31f9a842d297dcf45bff1213ea9058a2906cd15116f35b10ce3d0a4efb','64de33ef8671eac8c1a240ef704a6808378ecafc7ef64857dd8dfb82b0b262da'):
                   profile.update(function_count=283,
                       canonical_definitions_sha256='3b2d8e0116202f3c3233caea6ea4f40678e22bf2a5d55802b505d637f9215f1f',
                       before_catalog_sha256='1b72818b9514f4380d2a58fc4d0973054f7fa1a0467e31a16422f430b2aa59b4')
-              # ec059ee5 (capture run 51711458254, collections 10 and 11, 20261229000000 to 20270120540091): 305 names. Nothing leaves.
-              # Joining the closure:
-              # - param, current_edition and prodat_edition_received_v1: the received PRODAT edition by day (20270103200000),
-              #   prodat_send_edition_v1: the edition to send (20270103210000).
-              # - guide_applies_v1, start_h_source_v1, start_h_approved_v1, start_h_recorded_v1: Z03H under a bilateral
-              #   agreement which a superadmin has approved (20270103400000). Off for every company until then.
-              # - own_z05lk_v1: the end of a Z05LK (20270120250000). received_object_hash_v1, received_ground_current_v1:
-              #   the network company's own Z04D as ground (20261229500000), now read by scope_v1 (20270110175000).
-              # - is_repeated_v1, claim_key_v1: a file received again gets its own negative CONTRL (20270103150000).
-              # - test_system_reply_route_v1: the reply route to the test system (20270103140000).
-              # - agent_at_receipt_v1: an agent that applied when the file came (20270103120000).
-              # - application_process_v1, application_actor_role_v1: the expected application (20270103220000).
-              # - z01_object_refusal_v1, close_rejected_z01_request_v1 and their callees prodat_physical_source_objects_v1 and
-              #   prodat_physical_scope_key_v1: a negative APERAK ends the wait for a Z02 (20270110168000).
-              # - gridex_normalize_metering_point_id: the comparison of two metering point ids, unchanged since BASE56.
-              # 19 existing writer bodies change. The preimage is the 282 rows above with those bodies replaced and the 22 new rows
-              # added from their definitions; the replay must reproduce it exactly.
-              # Three of the 22 already exist in BASE56 (the two prodat_physical functions and gridex_normalize_metering_point_id),
-              # so the baseline has 243 rows: the same 240 rows and those three.
+              # ec059ee5 See docs/ediel/db01-reviewed-historical-profiles.md (L936).
               if schema in ('ec059ee59735f9a256e24f27def4a6ea1cfd552d05d8ba748559725e08ce185a','3ebb69f051b878fd3d45e3e7b20358fc9b4485bad04f5d01c52cee138816f4f1','256f9fae66b7decdfe99bd392770494630334a45a45123da28674e727ba5b4c5','46c086d94180b53b83ad46d920c503869b7e1de05738d584d5df853b27b4ca84','2e273fc7401c7296eaad023466a3c4edd7f28b0916510704bdf8b859213f9106','183b555c69483d8da747449655af5e23978edb0baddef8f265345eed44f157f6','4582242cb72fd0f1edb7c71fc236ba315b2a5c62b840f57a31f46348bdfdba22','4bc4d653201774b6cd684f9a2f51d6cc04de232b194b6b8b56094c64f6795ae0','4961cff26a28008132981c78bf756b3a5b3f2d701ad54363c3194ad4bf38c40a','34058b31f9a842d297dcf45bff1213ea9058a2906cd15116f35b10ce3d0a4efb','64de33ef8671eac8c1a240ef704a6808378ecafc7ef64857dd8dfb82b0b262da'):
                   profile.update(function_count=305,
                       canonical_definitions_sha256='ccee7bdb1f5e9f5d4f2f170efd06d5edd0277aed8a691a39da30348139d9e4b9',
                       baseline_observed_rows_sha256='4f1b1d1d69184e78d4fe7154e21823ff22c85bc4605e416587ae93deef87d67a',
                       before_catalog_sha256='953b022a4bced4643da237a433f151ae32517f8bd1e2e18c24b6298874b6ddb5')
-              # 3ebb69f0 (capture run 51717850457, collection 12, 20270120500000 to 20270120596000): 311 names.
-              # Joining the closure:
-              # - prodat_envelope_edition_v1, prodat_original_edition_v1: which PRODAT edition an original has (20270120500000).
-              # - reply_profile_v1: a negative reply uses the edition of its send day (20270120519000).
-              # - same_decision_v1: a renewed envelope carries the same decision as the original (20270120566001).
-              # - received_prodat_spacing_v1 (20270120563001) and technical_prodat_spacing_v1 (20270120573001): blank last fields
-              #   in a received Z04 or Z14 are read as empty. An identifier or a partly blank value is left as it came.
-              # - lock_period_switch_v1: the lock order of a supply period and its switch (20270120576001).
-              # Leaving: guide_applies_v1. scope_v1 compares with prodat_send_edition_v1 instead (20270120500000).
-              # 20 existing writer bodies change. The preimage is the 304 rows above without that function, with those bodies replaced
-              # and with the seven new rows. None of the seven exists in BASE56, so the baseline rows are the same 243.
+              # 3ebb69f0 See docs/ediel/db01-reviewed-historical-profiles.md (L960).
               if schema in ('3ebb69f051b878fd3d45e3e7b20358fc9b4485bad04f5d01c52cee138816f4f1','256f9fae66b7decdfe99bd392770494630334a45a45123da28674e727ba5b4c5','46c086d94180b53b83ad46d920c503869b7e1de05738d584d5df853b27b4ca84','2e273fc7401c7296eaad023466a3c4edd7f28b0916510704bdf8b859213f9106','183b555c69483d8da747449655af5e23978edb0baddef8f265345eed44f157f6','4582242cb72fd0f1edb7c71fc236ba315b2a5c62b840f57a31f46348bdfdba22','4bc4d653201774b6cd684f9a2f51d6cc04de232b194b6b8b56094c64f6795ae0','4961cff26a28008132981c78bf756b3a5b3f2d701ad54363c3194ad4bf38c40a','34058b31f9a842d297dcf45bff1213ea9058a2906cd15116f35b10ce3d0a4efb','64de33ef8671eac8c1a240ef704a6808378ecafc7ef64857dd8dfb82b0b262da'):
                   profile.update(function_count=311,
                       canonical_definitions_sha256='77293cc378769e58631fac7a66c94322b895b3c7db4cb787c2e8ed9772abb673',
                       before_catalog_sha256='23c40ea654a7b8c9b7842168365c3ba5479c7f2b006f275b499da98969d939c1')
-              # 256f9fae (capture run 51791206983, collection 13, 20270120593001 to 20270120631001): 323 names.
-              # Joining the closure:
-              # - prepared_reading_v1, readings_key_v1, wire_tokens_by_split_v1, envelope_segments_v1, answer_groups_v1, object_names_v1,
-              #   objects_by_v1, supply_wire_from_segments_v1, supply_wires_for_scopes_v1: a large message is read once per transaction, and
-              #   by its own text. Every check still runs under the locks (20270120602000).
-              # - first_subtype_group_v1: a negative reply on the subtype names exactly its own installations (20270120602000).
-              # - start_h_replacement_v1, unsent_start_h_v1: a Z03H that provably never left may be replaced (20270120600200).
-              # 24 existing writer bodies change. The preimage is the 310 rows above with those bodies replaced and with the twelve new
-              # rows. None of the twelve exists in BASE56, so the baseline rows are the same 243.
+              # 256f9fae See docs/ediel/db01-reviewed-historical-profiles.md (L975).
               if schema in ('256f9fae66b7decdfe99bd392770494630334a45a45123da28674e727ba5b4c5','46c086d94180b53b83ad46d920c503869b7e1de05738d584d5df853b27b4ca84','2e273fc7401c7296eaad023466a3c4edd7f28b0916510704bdf8b859213f9106','183b555c69483d8da747449655af5e23978edb0baddef8f265345eed44f157f6','4582242cb72fd0f1edb7c71fc236ba315b2a5c62b840f57a31f46348bdfdba22','4bc4d653201774b6cd684f9a2f51d6cc04de232b194b6b8b56094c64f6795ae0','4961cff26a28008132981c78bf756b3a5b3f2d701ad54363c3194ad4bf38c40a','34058b31f9a842d297dcf45bff1213ea9058a2906cd15116f35b10ce3d0a4efb','64de33ef8671eac8c1a240ef704a6808378ecafc7ef64857dd8dfb82b0b262da'):
                   profile.update(function_count=323,
                       canonical_definitions_sha256='43a630a08cd232bce9a91ebaefad2ff4eb5bb76aa01c9a1e785d6ccb8da560db',
                       before_catalog_sha256='e4adb1522b74bbd09d732b78014c8ab04b209bfff4bb01a64ee6d75323ba3ef8')
-              # 46c086d9 (capture run 51807160921, collection 14, 20270120632001 to 20270120640001): 324 names.
-              # Joining the closure: imported_pdf_record_v1, which maps an imported agreement to its verified archive copy (20270120633001).
-              # The three scope_v1 bodies change: a shared grid owner counts beside the company's own (20270120640001) and an imported
-              # agreement is read through that map. The preimage is the 322 rows above with those bodies replaced and with the new row,
-              # which does not exist in BASE56, so the baseline rows are the same 243.
+              # 46c086d9 See docs/ediel/db01-reviewed-historical-profiles.md (L988).
               if schema in ('46c086d94180b53b83ad46d920c503869b7e1de05738d584d5df853b27b4ca84','2e273fc7401c7296eaad023466a3c4edd7f28b0916510704bdf8b859213f9106','183b555c69483d8da747449655af5e23978edb0baddef8f265345eed44f157f6','4582242cb72fd0f1edb7c71fc236ba315b2a5c62b840f57a31f46348bdfdba22','4bc4d653201774b6cd684f9a2f51d6cc04de232b194b6b8b56094c64f6795ae0','4961cff26a28008132981c78bf756b3a5b3f2d701ad54363c3194ad4bf38c40a','34058b31f9a842d297dcf45bff1213ea9058a2906cd15116f35b10ce3d0a4efb','64de33ef8671eac8c1a240ef704a6808378ecafc7ef64857dd8dfb82b0b262da'):
                   profile.update(function_count=324,
                       canonical_definitions_sha256='6dd6c08a5f663b173529b48aaf6fece18ebca5e47e07d6017cab45d5c5994b95',
                       before_catalog_sha256='925b1b88935c2dec2f53ec7a2e4887cfba2d4774bcfb77e330666c559230fbd9')
-              # 2e273fc7 (capture run 52036754023, collection 15, 20270120641001 to 20270120679071): 338 names.
-              # Joining the closure: reanchor_after_resend_v1, decided_rejection_facet_v1, original_parties_v1,
-              # answering_mailbox_v1, contrl_route_without_reference_v1, file_mail_v1, confirmed_missing_at_v1,
-              # current_receipts_v1, resend_pending_v1, reanchor_after_resend_v1, repeats_file_v1, reader_version_v1,
-              # remember_reading_v1, source_hash_v1.
-              # Existing writer bodies that change: ack_authority.prodat_original_edition_v1, business_expectations.mutate_v1,
-              # ediel_ack_guide.validate_before_registered_responses_v1, ediel_outbound_owner.require_utilts_err_source_v1,
-              # ediel_source_rules.require_v1, ediel_technical_ack.select_configured_reply_route_v2,
-              # ediel_transport.accepted_source_projection_current_v1,
-              # method_expectations.mutate_before_requested_method_original_v1, method_expectations.reconcile_v1,
-              # unattributed_intake.selection_v1, utilts_binding.prepared_reading_v1, utilts_binding.readings_key_v1,
-              # public.gridex_ediel_accepted_transport_projection_v1.
-              # The preimage is the 323 rows above with those bodies replaced and with the 14 new rows. None of them exists in
-              # BASE56, so the baseline rows are the same 243.
+              # 2e273fc7 See docs/ediel/db01-reviewed-historical-profiles.md (L997).
               if schema in ('2e273fc7401c7296eaad023466a3c4edd7f28b0916510704bdf8b859213f9106','183b555c69483d8da747449655af5e23978edb0baddef8f265345eed44f157f6','4582242cb72fd0f1edb7c71fc236ba315b2a5c62b840f57a31f46348bdfdba22','4bc4d653201774b6cd684f9a2f51d6cc04de232b194b6b8b56094c64f6795ae0','4961cff26a28008132981c78bf756b3a5b3f2d701ad54363c3194ad4bf38c40a','34058b31f9a842d297dcf45bff1213ea9058a2906cd15116f35b10ce3d0a4efb','64de33ef8671eac8c1a240ef704a6808378ecafc7ef64857dd8dfb82b0b262da'):
                   profile.update(function_count=338,
                       canonical_definitions_sha256='b504129935a68964f95af2a049f4a68643e06f24cd8ac99f806790bc63c46529',
@@ -1489,162 +1306,29 @@ jobs:
           canonical_selection=[{'identity':list(key),'definition_sha256':sha(expected[key]) if key in expected else None}
             for key in sorted(selected)]
           guard_catalog_sha256=(
-              # Captures 52190356851 and 52193116194 keep 1223 identities. Only the body of
-              # gridex_ediel_readiness.attestation_state_v1 changes (20270120679085, form v2).
-              # Capture 52201621635 through 20270120679143 retains the same 1223 guard objects byte for byte.
-              # Capture 52358759823 through 20270120679162 keeps all 1223 DB01 guard identities unchanged.
+              # 52190356851 See docs/ediel/db01-reviewed-historical-profiles.md (L1492).
               'bca50bcbf478230ac3d52738d680ca4c5ffdf1ab34519e7e9d9455b81b24f652' if sha(schema_source) in ('4582242cb72fd0f1edb7c71fc236ba315b2a5c62b840f57a31f46348bdfdba22','4bc4d653201774b6cd684f9a2f51d6cc04de232b194b6b8b56094c64f6795ae0','4961cff26a28008132981c78bf756b3a5b3f2d701ad54363c3194ad4bf38c40a','34058b31f9a842d297dcf45bff1213ea9058a2906cd15116f35b10ce3d0a4efb','64de33ef8671eac8c1a240ef704a6808378ecafc7ef64857dd8dfb82b0b262da') else
-              # 2e273fc7 has 549 function names and 1223 identities. Nothing leaves the scope.
-              # New in the scope with their ACLs: read_outbound_originals_v1, decided_rejection_facet_v1,
-              # point_delivery_stored_v1, point_request_v1, received_before_use_v1, current_application_of_v1,
-              # original_parties_v1, check_business_original_v1, attestable_identity_v1, attestation_state_v1,
-              # has_production_role_v1, platform_proof_v1, portal_evidence_status_v1, sharing_grant_set_v1,
-              # sharing_value_scope_v1, answering_mailbox_v1, contrl_route_without_reference_v1, confirmed_missing_at_v1,
-              # current_receipts_v1, repeats_file_v1, application_normalized_hash_v1, application_value_hash_v1,
-              # kept_reading_v1, kept_version_v1, reader_version_v1, series_of_v1, series_tokens_v1, source_hash_v1,
-              # stored_contract_tokens_v1, use_kept_reading_v1, read_v1, gridex_ediel_smode_case_points_v1,
-              # gridex_ediel_smode_effective_v1, gridex_ediel_smode_minute_v1, gridex_ediel_smode_now_v1.
-              # Changed: ack_authority.prodat_original_edition_v1, ack_authority.read_outbound_originals_v1,
-              # e66_intake.is_historical_completion_v1, e66_intake.request_upgrade_state_v1,
-              # ediel_ack_guide.validate_before_registered_responses_v1, ediel_ack_replay.current_service_grant_set_v2,
-              # ediel_duplicate_responses.read_business_original_v1, ediel_duplicate_responses.require_business_binding_v1,
-              # ediel_outbound_owner.require_utilts_err_source_v1, ediel_readiness.approved_actor_tests_v1,
-              # ediel_readiness.new_business_status_v1, ediel_readiness.production_evidence_v1, ediel_source_rules.require_v1,
-              # ediel_technical_ack.retained_source_v1, ediel_technical_ack.select_configured_reply_route_v2,
-              # ediel_transport.accepted_source_projection_current_v1, unattributed_intake.selection_v1,
-              # utilts_binding.prepare_readings_v1, utilts_binding.prepared_reading_v1, utilts_binding.readings_key_v1,
-              # utilts_binding.require_positive_storage_authority_v1, utilts_binding.stored_contract_tokens_v1,
-              # utilts_binding.stored_contract_v1, utilts_binding.supported_point_v1, utilts_binding.validate_contract_base_v1,
-              # utilts_binding.validate_contract_v1, utilts_binding.validate_decimal_source_v2,
-              # utilts_issuer.read_before_registry_v1, utilts_issuer.require_first_effect_v1.
-              # Nothing is opened: a grant among them is the one which the function had in the preceding capture.
+              # 2e273fc7 See docs/ediel/db01-reviewed-historical-profiles.md (L1497).
               '189b4206c09a5392aba8707f26f8cf271861a2f254de4d7699e96a8095990100' if collection15_schema else
-              # 46c086d9 has 517 function names, 518 definitions and 1151 identities. Nothing leaves the scope.
-              # New in the scope with their ACLs: imported_pdf_record_v1, read_before_registry_v1.
-              # Changed: gridex_bilateral_prodat.scope_v1, gridex_contract_source_intake.scope_v1,
-              # gridex_ediel_ack_replay.create_scope_v2, gridex_regulated_supply.scope_v1, gridex_utilts_issuer.read_v1.
-              # Both are closed to signed-in and anonymous callers and to the service role. The retention owner may call imported_pdf_record_v1,
-              # and has USAGE on gridex_contract_archive for that. read_before_registry_v1 is the preceding read_v1, word for word.
+              # 46c086d9 See docs/ediel/db01-reviewed-historical-profiles.md (L1522).
               '3a6f43b1ff9dc01bdceea89144c6ddae392a84a00108fef7021ea256ad9b9d8d' if collection14_schema else
-              # 256f9fae has 515 function names, 516 definitions and 1145 identities. Nothing leaves the scope.
-              # New in the scope with their ACLs: unsent_start_h_v1, start_h_replacement_v1, prepared_reading_v1,
-              # wire_tokens_by_split_v1, answer_groups_v1, object_names_v1, objects_by_v1, prodat_reason_allowed_v1,
-              # classify_subtypes_v1, subtype_evidence_v1, prodat_installations_v1, prodat_answer_obstacle_v1,
-              # prodat_open_installations_v1, record_prodat_answer_review_v1, supply_reception_period_v1,
-              # supply_reception_objects_v1, first_subtype_group_v1, envelope_segments_v1, supply_wire_from_segments_v1,
-              # supply_wires_for_scopes_v1, prepare_readings_v1, readings_key_v1, remember_reading_v1, prepare_message_v1.
-              # Changed: wire_v1, outbound_capability_v1, request_upgrade_state_v1,
-              # bound_prodat_response_before_domain_effects_v1, prodat_outcomes_v1, prodat_outcomes_v2,
-              # prodat_wire_responses_v1, require_prodat_scope_v1, validate_before_registered_responses_v1,
-              # validate_prodat_planned_v1, create_scope_v2, positive_service_scope_projection_v2, read_scope_v2,
-              # require_readonly_prodat_ledger_v2, capture_source, assert_ack_v1, classify_utilts_missing_bgm_v1, create_v1,
-              # derive_before_received_err_response_v1, envelope, require_contrl_v1, retained_source_v1,
-              # committed_supply_effects_v1, committed_supply_receptions_v1, normal_switch_wire_v1,
-              # open_object_selection_snapshot, prodat_structural_response_v1, supply_period_source_basis_v1, supply_wire_v1,
-              # validate_prodat_application_v1, validate_prodat_responses_v1, wire_tokens_bounded_v1, z02_readable_wire_v1,
-              # wire_tokens_v1, ediel_require_prodat_bilateral_positive_source_v1, resolve_canonical_ediel_rule_pack.
-              # Every new function is closed to signed-in and anonymous callers and to the service role. The retention owner may read a prepared
-              # reading and split segments, and has USAGE on gridex_utilts_binding for that.
+              # 256f9fae See docs/ediel/db01-reviewed-historical-profiles.md (L1529).
               'fd9657f652b369aebcdea866356c1d08f97311f394f6b34e4158d055c847d14d' if collection13_schema else
-              # 3ebb69f0 has 491 function names, 492 definitions and 1097 identities. guide_applies_v1 leaves with its ACL: scope_v1 no longer calls it.
-              # New in the scope with their ACLs: prodat_envelope_edition_v1, prodat_original_edition_v1,
-              # prodat_physical_source_projection_version_v1, lock_period_switch_v1, same_decision_v1, expired_v1, ledger_v1,
-              # reply_profile_v1, renew_v1, gridex_ediel_header_edition_expired_v1, retired_outbox_v1, receipt_instant_v1,
-              # require_response_source_role_v1, received_prodat_spacing_v1, technical_prodat_spacing_v1, late_link_matches_v1,
-              # stored_contract_tokens_v1. prodat_physical_source_projection_version_v1 is a second function with that name; it
-              # takes the original as argument.
-              # - renew_v1, expired_v1, ledger_v1, retired_outbox_v1, gridex_ediel_header_edition_expired_v1 (20270120566001): a negative
-              #   reply that was never sent gets a new envelope when the edition has changed. Every one is bound to the company and
-              #   environment of the original, and a reply that may have left is never replaced.
-              # - require_response_source_role_v1, receipt_instant_v1 (20270120540400): an APERAK may use the own identity that applied when
-              #   the file came. The original must belong to the same company, and the person needs the same permission as before.
-              # - late_link_matches_v1 (20270120541600): a ground approved after the message counts only with a recorded link for exactly
-              #   that company, line and original.
-              # - stored_contract_tokens_v1 (20270120542000): the former body of stored_contract_v1, which now calls it.
-              # Changed: prodat_physical_receipt_v1, prodat_physical_scoped_outcomes_v1, source_match_v1, wire_v1,
-              # classified_source_claims_wallclock_v1, source_claims_v1, own_source_capability_v1, scope_v1, current_v1,
-              # message_reference_profile_violation_v1, prodat_outcomes_v1, prodat_outcomes_v2, prodat_wire_responses_v1,
-              # require_prodat_scope_v1, unused_unh_violation_v1, validate_before_registered_responses_v1,
-              # validate_prodat_planned_v1, create_scope_v2, read_scope_v2, require_readonly_prodat_ledger_v2,
-              # read_business_original_v1, assert_ack_v1, derive_before_received_err_response_v1,
-              # prepare_before_fresh_ack_envelope_v1, pack_effective_v1, require_contrl_v1, committed_permission_effects_v1,
-              # permission_partition_wire_v1, planned_move_out_supply_window_v1, supply_wire_for_scope_v1,
-              # validate_prodat_responses_v1, scope_v1, scope_v1, selection_v1, stored_contract_v1,
-              # resolve_canonical_ediel_rule_pack.
-              # Every new function is closed to signed-in and anonymous callers. Only gridex_ediel_header_edition_expired_v1 is open to the
-              # service role.
+              # 3ebb69f0 See docs/ediel/db01-reviewed-historical-profiles.md (L1549).
               '70c4d9207bd333871f1d1cbd4ac102298ed77b54c514b92aa1f9dbd2238654c9' if collection12_schema else
-              # ec059ee5 has 476 functions and 1065 identities. Two functions leave with their ACLs: require_current_service_actor_v1 and
-              # require_business_read_actor_v1. Their callers use require_response_service_actor_v1 and
-              # require_response_read_actor_v1 instead, which take the original as last argument (20270103100000).
-              # A paused or closed company may answer a file which it has itself received, and nothing else:
-              # company_may_respond_v1 requires the protected source row of that company, environment and payload.
-              # The person still needs the same active account, membership and permission as before.
-              # canonical_tenant_operation_decision comes with it, and through it the 17 readiness functions, the rule register,
-              # and what they call. 27 of the functions below existed unchanged or nearly so before this capture:
-              # approved_actor_tests_v1, current_portal_identity_v1, evidence_summary_v1, is_portal_lapse_source_v1,
-              # last_portal_lapse_v1, mail_address_v1, measure_tenant_integrity_v1, new_business_gate_enabled_v1,
-              # new_business_role_v1, new_business_status_v1, portal_evidence_identity_v1, portal_identity_changes_v1,
-              # portal_identity_gaps_v1, portal_lapses_v1, portal_retest_until_v1, production_evidence_v1,
-              # scheduled_identity_changes_v1, current_edition, param, is_registered_v1, unregistered_tenantless_messages_v1,
-              # canonical_current_ediel_engine_schema_version, canonical_ediel_production_evidence_readiness,
-              # canonical_tenant_operation_decision, gridex_claim_billing_automation_jobs, gridex_normalize_metering_point_id,
-              # resolve_canonical_ediel_rule_pack.
-              # New with their ACLs: guide_applies_v1, own_z05lk_v1, sent_start_h_v1, start_h_approved_v1, start_h_recorded_v1,
-              # start_h_source_v1, require_response_service_actor_v1, require_response_read_actor_v1, application_actor_role_v1,
-              # application_process_v1, agent_at_receipt_v1, company_may_respond_v1, late_value_scope_v1, local_stop_v1,
-              # prodat_send_edition_v1, prodat_send_wire_v1, file_mail_v1, test_system_reply_route_v1,
-              # prodat_edition_received_v1, received_ground_current_v1, received_object_hash_v1, move_hold_v1, claim_key_v1,
-              # is_repeated_v1, area_product_v1, settlement_area_identity_v1, settlement_area_item_matches_v1,
-              # gridex_z13_prior_purposes_v1.
-              # Changed: ground_current_v1, own_source_capability_v1, recorded_closure_end_current_v1,
-              # recorded_profile_authority_v1, scope_v1, basis_v1, validate_before_registered_responses_v1,
-              # validate_prodat_planned_v1, capture_positive_service_scope_v1, current_service_grant_set_v2, read_exact_v2,
-              # require_positive_service_scope_v1, read_business_original_v1, classify_v1, family_basis_v1,
-              # reply_application_v1, require_fresh_reply_process_v1, source_matches_v1, source_wire_v1, envelope,
-              # reply_route_current_v1, require_contrl_v1, require_current_endpoint_v1, retained_source_v1,
-              # select_configured_reply_route_v2, ground_current_v1, ground_wire_current_v1, scope_v1, z13_covering_v1,
-              # outbound_source_capability_v1, scope_v1, selection_v1, stored_contract_v1,
-              # ediel_permission_source_is_current_v1, ediel_require_prodat_bilateral_positive_source_v1,
-              # ediel_require_recorded_prodat_bilateral_ack_source_v1, ediel_service_assignment_assessment_v1.
-              # Three new schema identities: gridex_ediel_readiness, gridex_ediel_responses, gridex_ediel_rules, and the USAGE of
-              # service_role on the last one (20261208610000).
+              # ec059ee5 See docs/ediel/db01-reviewed-historical-profiles.md (L1577).
               '4d3b17cd3298b8e2a3db4e7a00dc642ed98a2725b6c712c3fef2398166abcf4e' if collection11_schema else
-              # e21ac3ce has 423 functions and 953 identities. Nothing leaves the scope.
-              # New with their ACLs: reply_family_v1, reply_route_current_v1, reply_reference_matches_v1.
-              # Changed: select_configured_reply_route_v2, create_scope_v2. A route which is not of the family EDIEL_ACK is
-              # still compared with exactly the condition both had before.
+              # e21ac3ce See docs/ediel/db01-reviewed-historical-profiles.md (L1613).
               'e82bfa15d3ef731261af14a9d320641705f17d621afed0fa827a09abc52cd051' if reply_routes_schema else
-              # 1017ed72 has 420 functions and 947 identities. Nothing leaves the scope.
-              # New with their ACLs: declaration_at_v1, replaced_from_v1, stopped_from_v1, sent_basis_v1,
-              # contract_copy_preparation_intact_v1 (owned by the retention owner), history_closed_locally_v1.
-              # Changed: thirteen bodies, listed in current_guard_replacements.
+              # 1017ed72 See docs/ediel/db01-reviewed-historical-profiles.md (L1618).
               '4916ead243cd85c89225181b2dbb2a38a26e367c4a2b7a1b4769c36c0089586b' if corrected_sources_schema else
-              # 2c968466 has 414 functions and 935 identities.
-              # New with their ACLs: same_org_number_v1, own_party_v1, encoded_wire_view_v1, is_wrong_recipient_erasure_v1.
-              # Now in the scope: gridex_normalize_org_number (unchanged) with its ACL.
-              # Changed: assert_ack_v1, require_current_scope_v1, selection_v1, ediel_is_qualified_retention_transition_v1.
-              # The retention owner, which owns and runs the last one, gets USAGE on schema gridex_unattributed_intake.
+              # 2c968466 See docs/ediel/db01-reviewed-historical-profiles.md (L1623).
               '9674cc02c96216c7391efbf3ce23bb2bd599acbd3f0b8f925ad05353e2038790' if wrong_recipient_schema else
-              # 86d9716a has 409 functions and 925 identities.
-              # New: registered_ground_v1, registered_point_direction_v1, original_may_be_sent_v1,
-              # registered_brp_v1, gridex_rescission_bars_v1, termination_blocks_v1, registered_source_v1,
-              # source_basis_v1, header_tenant_basis_v1, supply_network_v1, registered_v1, other_original_v1,
-              # send_day_block_v1. Now in the scope: registry_snapshot_v1 (unchanged) and registry_basis_v1
-              # with their ACLs, schemas gridex_brp_changes and gridex_brp_sources and the ACL of the latter.
-              # Changed: calendar_cutoff_v1, registry_basis_v1, receipt_v1, scope_v1, mandate_current_v1.
-              # header_company_basis_v1 is no longer called by a guard; it stays pinned in the writer closure.
+              # 86d9716a See docs/ediel/db01-reviewed-historical-profiles.md (L1629).
               '686fae22bf909eb12cec1045927d184ba8b794957d839b419dc2daefcc198071' if registered_basis_schema else
-              # 1dffd96a adds five functions with their ACLs (893 identities) and changes six guard bodies.
-              # 20261227000000: committed_supply_receptions_v1; require_before_prodat_scope_v1, prodat_structural_response_v1,
-              # ediel_require_prodat_bilateral_positive_source_v1, ediel_require_recorded_prodat_bilateral_ack_source_v1.
-              # 20261227800000: message_may_have_left_v1, termination_refused_v1, z13_covering_v1, z13_sites_covered_v1;
-              # context_source_base_v1, require_original_source_current_v1.
+              # 1dffd96a See docs/ediel/db01-reviewed-historical-profiles.md (L1638).
               '2cd469d7b023f563abcf731dc4f38933fcb28951159059bd64c4e280b2d8ba47' if supply_reception_schema else
-              # efefef38 adds one function and its ACL (883 identities) and changes seven guard bodies, each only by reading
-              # the source through z02_readable_wire_v1: gridex_ack_authority.wire_v1, prodat_outcomes_v1,
-              # validate_before_registered_responses_v1, validate_prodat_planned_v1, duplicate_responses.require_wire_v1,
-              # inbound_context.derive_before_received_err_response_v1 and validate_prodat_responses_v1.
+              # efefef38 See docs/ediel/db01-reviewed-historical-profiles.md (L1644).
               'f0d0d169dc70769309489be152d3dc1e71c5c356d2dfcedc504814a2aba978b3' if z02_readable_schema else
               # ACK profile validity changes one selector body among the same 881 identities.
               # Z04 pins UTC on one existing guard. Keep all 881 identities.
@@ -1657,10 +1341,7 @@ jobs:
               'db0f575273e501c839e4374c1c5377d5dafb1bb511c056bc78bedfaf8ae5bee7' if sha(schema_source) in ('de11cac777e8df22ac1ce409b3efb0641ef3ce030b37f65cf8c8ea34f4148773','b6a953dfa70ccba99c3db68a22d75bfd1e7ea9479aad6385ed0e308ffff33573','df15c43210d1b8a1ff195fa95a4e59e2823286723836accbb9460d7398369c3b','65c6e895b21c98225712936951e642fc374198e8044decad3db8475bf3cbf177','7a1ba30e395041b0e3a98c04703f16f1d644897c1eb111f4ba87d21c83c21fd6','23fa2488e4dda2f94e17e66542dfb505a1790d08afe3a4d20d84d35c6365b2f2','d29add1353ca888def181dad565ccd4aca97a2f65e84052b5bb22511a2800a83','06ac24eef732247727011b7ce40846effe4154097d86d16088a9844bc863b403','2093d5ace7318707cf6b2bb55d419f10ddc1e2df64efe7f2336ee4da17d86f7c') else
               # DB176 keeps the same 881 identities. Only the two guard bodies below change.
               'e8a5b51d921975af45376ee23b2570f8c57777b267af204f240d06b9cb2ed153' if sha(schema_source)=='9503280fe5aa967f69564860efa7f3837e58d4ab42274d585f2692717cd69f78' else
-              # 0d15cf19 (train #1362 head 85614098f) keeps the 881 guard identities and ACLs of 4e30d381; only three
-              # reviewed guard bodies change: duplicate_responses.require_wire_v1 (5139c5d38, SG3 per object),
-              # switch_cancellations.context_v1 (20261213100000, Z03C) and evaluate_request_period_v1 (20261213100300, Z13).
-              # 8bbba44e (train #1362 head 2824d7af9) only drops one customer_protected_identities policy: same guard catalog.
+              # 0d15cf19 See docs/ediel/db01-reviewed-historical-profiles.md (L1660).
               '5a4b73a78f660cb61d2c7b62b76ba6a4e9a9f2c8d9c44e1e23d4f297927f3636' if sha(schema_source) in ('0d15cf192c2a835176bec5930ef48f4257a8abf0f289f9d63a57a661c188452b','8bbba44ecf40ae63120ba137a69528bd7b02e9531b38582eccad6c5cb9b769e3','1292d63f06d4fdeb63f855a87facf773510aa5ba94c216eb2c2a2b7919838a7f','ec8a1562fe5882c22bccbefc74edfb2f4c6283dba04ef73adfb16de4241b78e0','89d6e0eaba76822b8d10d4c9b9babaf95923b5a902f30af9e6e2bb7e84bfe806','fc324c3dcc7be3d1e1bdfbcdb8879841ffca67bc96ebe3e84d63c43580c06ba0','08bc56d564ed5579cc67695b61624fcd1a11c3a39293a1a3019e0182223e92f9','8a69196cd3b4c62ad1da2f8c0d71f2aa95b7974b7b93aef92d3c558b088eca48','88f2eaa09cfdbfad0f275733c5de8cd7661c3a5aea4b39aea8aae6c19977db39','92e5d186069b92c1514d87caa595ed029e02e1b25a0ab28b28202ee71a077b6e','4871ff7aca4a210d1a36e816e0399becef5c289e6bf50ed5d27cd971701e72cd','d575858829cf3fb024e0f0a0b493d88a39b9e6d0df615d8415e523b1e54ad504','d2c01e0d262bb82bec3fdb76b5b7959393c5c98df12826cdf8488df019e2239d','9b1839478838f131dc91671f1e193456f1cd28383e6c4115e96c36d34e27e66a','7ee83e7f7f692930114950b87918d567654f81c9d97c6c95754cabcbba2dc01f') else
               '553df54cc58260611c58ff1e7199adafa05aa71cd614f3965c97ea1541378007' if s1_identity_schema else
               'fc32ad745395d616c35e47c4d37abbac1abe2c46c65d59fae536bd2a6bf89c07' if price_series_inspection_schema else
