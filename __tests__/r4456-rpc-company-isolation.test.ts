@@ -66,6 +66,49 @@ const nothingFromB = (outcome: Outcome) => {
 }
 
 describe('bolagsgränsen i databasfunktionerna', () => {
+  it('reserverar fullmaktsjobbet för tjänsten och journalför bara det utgångna bolagets fullmakt', async () => {
+    const { rows } = await db.query(`select rolname, has_function_privilege(oid,
+      'public.gridex_expire_overdue_powers_of_attorney_v1(integer)', 'execute') as job,
+      has_function_privilege(oid,'public.gridex_poa_validity_end_v1(date,date)','execute') as calendar
+      from pg_roles where rolname in ('anon','authenticated','service_role') order by 1`)
+    expect(rows).toEqual([
+      { rolname: 'anon', job: false, calendar: false },
+      { rolname: 'authenticated', job: false, calendar: true },
+      { rolname: 'service_role', job: true, calendar: true },
+    ])
+    const dates = await db.query(`select public.gridex_poa_validity_end_v1('2026-03-30','2026-03-29')
+        = timestamptz '2026-03-29 22:00:00+00' as summer,
+      public.gridex_poa_validity_end_v1('2026-10-25',null) = timestamptz '2026-10-25 23:00:00+00' as winter,
+      public.gridex_poa_validity_end_v1(null,null) is null as unlimited`)
+    expect(dates.rows).toEqual([{ summer: true, winter: true, unlimited: true }])
+    for (const side of ['A', 'B'] as const) {
+      const current = graph.value('powers_of_attorney', side, 'id')
+      const other = graph.value('powers_of_attorney', side === 'A' ? 'B' : 'A', 'id')
+      await db.exec('begin')
+      try {
+        await db.exec('set local session_replication_role = replica')
+        await db.query(`update public.powers_of_attorney set status='signed', legal_bundle_version_document_id=null, legal_text_version_id=null,
+          valid_from=current_date-10,
+          valid_to=case when id=$1 then current_date-2 else current_date+2 end,valid_until=null,expires_at=null`, [current])
+        await db.exec('set local session_replication_role = origin')
+        const before = await db.query('select to_jsonb(p) as data from public.powers_of_attorney p where id=$1', [other])
+        expect(before.rows).toHaveLength(1)
+        const events = async () => (await db.query(`select company_id,power_of_attorney_id from public.power_of_attorney_events
+          where event_type='expired' and payload->>'source'='customer_operations_cron' order by id`)).rows
+        expect(await events()).toEqual([])
+        await db.query("select set_config('request.jwt.claims',$1,true)", [JSON.stringify({ role: 'service_role' })])
+        await db.exec('set local role service_role')
+        for (const expired of [1, 0]) {
+          const result = await db.query('select public.gridex_expire_overdue_powers_of_attorney_v1(1) as outcome')
+          expect(result.rows).toEqual([{ outcome: { expired } }])
+        }
+        await db.exec('reset role')
+        expect(await events()).toEqual([{ company_id: COMPANY[side], power_of_attorney_id: current }])
+        expect((await db.query('select status from public.powers_of_attorney where id=$1', [current])).rows).toEqual([{ status: 'expired' }])
+        expect((await db.query('select to_jsonb(p) as data from public.powers_of_attorney p where id=$1', [other])).rows).toEqual(before.rows)
+      } finally { await db.exec('rollback') }
+    }
+  }, 120_000)
   it('omfattar de ändrade funktionerna och har inga undantag för annat', () => {
     const present = new Set(surface.map(item => item.name))
     expect(CHANGED_IN_PLACE.filter(name => !present.has(name))).toEqual([])

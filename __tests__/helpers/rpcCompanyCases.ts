@@ -193,6 +193,58 @@ const m08 = (admin: boolean): Case['prepare'] => () => `
     select '${MEMBER.A}','${COMPANY.B}',id,key,'deny','active',true from public.permissions where key='metering.write';` : ''}`
 
 export const CASES: Record<string, Case | Case[]> = {
+  gridex_complete_online_signature_poa_archive_v1: {
+    args: (pick, graph) => {
+      const customer = pick('customers'), poa = pick('powers_of_attorney')
+      const company = customer === graph.value('customers', 'B', 'id') ? COMPANY.B : COMPANY.A
+      const hash = 'c'.repeat(64)
+      return {
+        p_customer_id: customer, p_poa_id: poa, p_request_id: pick('customer_contract_signature_requests'),
+        p_path: `companies/${company}/customers/${customer}/powers-of-attorney/${poa}/fullmakt-${hash}.pdf`,
+        p_sha256: hash, p_evidence_sha256: 'd'.repeat(64), p_size_bytes: 128,
+      }
+    },
+    // Båda bolagen har en använd signeringslänk, ett signerat original och en privat PDF.
+    prepare: () => `set local time zone 'Europe/Stockholm';
+      update public.legal_bundle_versions set locked_at=now();
+      update public.legal_bundle_version_documents d set module_key='power_of_attorney',legacy_legal_text_version_id=p.legal_text_version_id
+        from public.powers_of_attorney p where d.id=p.legal_bundle_version_document_id;
+      update public.customer_contract_signature_requests set used_at=now(),revoked_at=null,created_at=now()-interval '1 hour',expires_at=now()+interval '1 day';
+      update public.powers_of_attorney p set source='ops_online_signature',status='signed',revoked_at=null,accepted_at=now(),signed_at=now(),
+        document_id=null,reference='PROV-'||p.id,valid_from=current_date,valid_to=current_date+30,valid_until=current_date+30,
+        expires_at=(current_date+31)::timestamptz,signer_name=u.name,signer_identity_number=u.personal_number,accepted_ip='192.0.2.1',
+        signed_scope_snapshot='["supplier_switch","facility_information_lookup"]',
+        document_path='companies/'||p.company_id||'/customers/'||p.customer_id||'/powers-of-attorney/'||p.id||'/fullmakt-'||repeat('c',64)||'.pdf'
+        from public.customers u where u.company_id=p.company_id and u.id=p.customer_id;
+      update public.powers_of_attorney set fullmakt_snapshot=jsonb_build_object('power_of_attorney_id',id,
+        'customer',jsonb_build_object('name',signer_name,'identity',signer_identity_number),'scopes',signed_scope_snapshot,
+        'request_evidence',jsonb_build_object('ip_address',accepted_ip),'verification_reference',reference,
+        'legal_bundle_version_document_id',legal_bundle_version_document_id,'valid_from',valid_from,'valid_to',valid_to),
+        metadata=jsonb_build_object('document_archive',jsonb_build_object('path',document_path,
+          'storage_bucket','customer-documents','sha256',repeat('c',64),'evidence_sha256',repeat('d',64)));
+      update public.customer_contracts c set status='signed',signed_at=now(),signature_snapshot=jsonb_build_object('power_of_attorney_snapshot',p.fullmakt_snapshot)
+        from public.powers_of_attorney p where c.company_id=p.company_id and c.id=p.customer_contract_id;
+      update public.customer_contracts set signature_snapshot_sha256=encode(sha256(convert_to(signature_snapshot::text,'UTF8')),'hex');
+      update public.powers_of_attorney p set evidence_payload=jsonb_build_object('signature_request_id',r.id,
+        'signature_snapshot_sha256',c.signature_snapshot_sha256,'ip_address',p.accepted_ip,'verification_reference',p.reference)
+        from public.customer_contracts c join public.customer_contract_signature_requests r on r.customer_contract_id=c.id and r.company_id=c.company_id
+        where c.company_id=p.company_id and c.id=p.customer_contract_id;
+      insert into storage.buckets(id,name,public) values ('customer-documents','customer-documents',false) on conflict do nothing;
+      insert into storage.objects(bucket_id,name) select 'customer-documents',document_path from public.powers_of_attorney`,
+  },
+  // Handläggaren saknar rätt att ändra utkast. En behörig aktör når själva
+  // offertuppslaget. Vid byte av bolag prövar testet handläggaren igen.
+  gridex_upsert_internal_contract_offer_v3: {
+    actor: 'platform',
+    args: pick => ({
+      p_offer_id: pick('contract_offers'),
+      p_payload: { energy_direction: 'production' },
+      p_pricing_snapshot: {
+        snapshot_schema: 'gridex_contract_pricing_v6_selection', energy_direction: 'production',
+        price_options: [{}], commercial_components: [], invoice_delivery_methods: ['email'],
+      },
+    }),
+  },
   // The withdrawal intent is keyed by the customer case ID.
   // Both companies have publishable portal receipts. Only the case ID changes.
   gridex_publish_withdrawal_confirmation_v1: {
