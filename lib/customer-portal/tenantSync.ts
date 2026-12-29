@@ -1,4 +1,5 @@
-import { stockholmDayOf } from '@/lib/customers/poaReadiness'
+import { powerOfAttorneyValidityEnd } from '@/lib/customers/poaReadiness'
+import { poaReferenceConflict, portalPoaDays, verifiedPoaScopeDays, type PortalPoaBounds } from './tenantPoaValidity'
 import { createHash, randomUUID } from 'node:crypto'
 import { attemptWebhookFanoutFastPath, emitDomainEvent, replayScopedDomainEvent } from '@/lib/events/domainEvents'
 import { createOrUpdateCustomerSiteFromAddress } from '@/lib/customer-sites/addressIntake'
@@ -856,10 +857,11 @@ const TENANT_POWER_OF_ATTORNEY_SCOPES = new Set([
   'facility_information_lookup',
 ])
 
-type ExistingTenantPowerOfAttorney = {
+type ExistingTenantPowerOfAttorney = PortalPoaBounds & {
   id: string
   reference?: string | null
   legal_text_version_id?: string | null
+  legal_bundle_version_document_id?: string | null
   signed_scope_snapshot?: unknown
   scope_summary?: unknown
   fullmakt_snapshot?: unknown
@@ -868,7 +870,8 @@ type ExistingTenantPowerOfAttorney = {
   signer_identity_number?: string | null
   method?: string | null
   metadata?: unknown
-  status?: string | null
+  status: string
+  revoked_at?: string | null
 }
 
 function normalizeTenantPowerOfAttorneyScopes(scopes: string[]): string[] {
@@ -937,6 +940,13 @@ function existingPowerOfAttorneyIsExternallySendable(
   )
 }
 
+function checkPoaHistoryConflict(error: unknown) {
+  const { code, message } = asRecord(error)
+  if (code === '55000' && message === 'power_of_attorney_reference_conflict') {
+    throw poaReferenceConflict()
+  }
+}
+
 async function listExistingPowerOfAttorneys(input: {
   companyId: string
   customerId: string
@@ -944,43 +954,44 @@ async function listExistingPowerOfAttorneys(input: {
   contractId: string | null
 }): Promise<ExistingTenantPowerOfAttorney[]> {
   const selection =
-    'id,reference,legal_text_version_id,signed_scope_snapshot,scope_summary,fullmakt_snapshot,evidence_payload,signer_name,signer_identity_number,method,metadata,status'
+    'id,reference,legal_text_version_id,legal_bundle_version_document_id,signed_scope_snapshot,scope_summary,fullmakt_snapshot,evidence_payload,signer_name,signer_identity_number,method,metadata,status,revoked_at,valid_from,valid_to,valid_until,expires_at'
+  // The tenant-supplied reference is not the generated unique public reference.
+  // Never pick the newest row when an external reference is ambiguous.
   if (input.reference) {
-    const byRef = await supabaseService
-      .from('powers_of_attorney')
+    const byRef = await supabaseService.from('powers_of_attorney')
+      .select('id,contract_id,scope')
+      .eq('company_id', input.companyId).eq('customer_id', input.customerId)
+      .eq('reference', input.reference).limit(2)
+    if (byRef.error) throw byRef.error
+    const hits = byRef.data ?? []
+    if (hits.length > 1 || (hits.length && (hits[0].contract_id !== input.contractId || hits[0].scope !== 'supplier_switch'))) {
+      throw poaReferenceConflict()
+    }
+  }
+
+  // Check revocations even when a resend supplies a different reference.
+  const history: ExistingTenantPowerOfAttorney[] = []
+  const pageSize = 50
+  for (;;) {
+    let query = supabaseService.from('powers_of_attorney')
       .select(selection)
       .eq('company_id', input.companyId)
       .eq('customer_id', input.customerId)
-      .eq('reference', input.reference)
-      .order('created_at', { ascending: false })
-      .limit(5)
-    if (byRef.error) {
-      if (isMissingPortalSchemaError(byRef.error)) return []
-      throw byRef.error
-    }
-    return (byRef.data ?? []) as ExistingTenantPowerOfAttorney[]
+      .eq('scope', 'supplier_switch')
+      .order('created_at', { ascending: false }).order('id', { ascending: false })
+    query = input.contractId ? query.eq('contract_id', input.contractId) : query.is('contract_id', null)
+    const result = await (history.length
+      ? query.range(history.length, history.length + pageSize - 1)
+      : query.limit(pageSize))
+    if (result.error) throw result.error
+    const page = (result.data ?? []) as ExistingTenantPowerOfAttorney[]
+    history.push(...page)
+    if (page.length < pageSize) return history
   }
-
-  let query = supabaseService
-    .from('powers_of_attorney')
-    .select(selection)
-    .eq('company_id', input.companyId)
-    .eq('customer_id', input.customerId)
-    .eq('scope', 'supplier_switch')
-    .order('created_at', { ascending: false })
-    .limit(25)
-  query = input.contractId
-    ? query.eq('contract_id', input.contractId)
-    : query.is('contract_id', null)
-  const result = await query
-  if (result.error) {
-    if (isMissingPortalSchemaError(result.error)) return []
-    throw result.error
-  }
-  return (result.data ?? []) as ExistingTenantPowerOfAttorney[]
 }
 
 async function writePowerOfAttorney(input: {
+  days: ReturnType<typeof portalPoaDays>
   client: IntegrationApiClient
   identity: LinkedPortalIdentity
   refs: SyncRefs
@@ -1014,8 +1025,7 @@ async function writePowerOfAttorney(input: {
   const acceptedAt = input.poa.accepted_at
   const now = new Date().toISOString()
   const status = externallySendable ? 'signed' : 'draft'
-  const validFrom = clean(input.poa.valid_from) ?? stockholmDayOf(acceptedAt)
-  const validTo = clean(input.poa.valid_to)
+  const { validFrom, validTo, storedFrom, storedTo } = input.days
   const captureType = externallySendable
     ? 'structured_complete'
     : 'legacy_weak_consent'
@@ -1079,21 +1089,48 @@ async function writePowerOfAttorney(input: {
     reference,
     contractId,
   })
-  const exactExisting = existingRows.find((row) => {
+  const matching = existingRows.filter((row) => {
     const existingScopes = existingPowerOfAttorneyScopes(row)
     const exactScopes =
       existingScopes.length === scopes.length &&
       existingScopes.every((scope, index) => scope === scopes[index])
     return (
       exactScopes &&
+      (!row.legal_bundle_version_document_id || row.legal_bundle_version_document_id === poaModule.id) &&
       existingPowerOfAttorneyDocumentId(row) === poaModule.id
     )
   })
-  if (reference && existingRows.length > 0 && !exactExisting) {
-    // A reference is an immutable signer-facing identity. Reusing it with a
-    // different legal document or scope would silently widen/rebind the POA.
-    throw new Error('POWER_OF_ATTORNEY_REFERENCE_CONFLICT')
+  const ended = (row: ExistingTenantPowerOfAttorney) =>
+    !!row.revoked_at || ['revoked', 'expired', 'rejected', 'replaced', 'annulled', 'superseded'].includes(row.status) ||
+    (powerOfAttorneyValidityEnd(row)?.getTime() ?? Infinity) <= Date.parse(now)
+  // A new signature may replace a revoked mandate only as a separate row.
+  // Never interpret a replay of an old or undated acceptance as a new grant.
+  for (const row of existingRows.filter(ended)) {
+    // Older mandates may only have evidence.scopes and the dedicated document
+    // column. Use this evidence to refuse replays, never to widen update scope.
+    const document = row.legal_bundle_version_document_id ?? existingPowerOfAttorneyDocumentId(row)
+    if (document && document !== poaModule.id && document !== poaModule.legalTextVersionId) continue
+    const saved = existingPowerOfAttorneyScopes(row)
+    if (saved.length && !saved.some((scope) => scopes.includes(scope))) continue
+    // An empty legacy snapshot cannot disprove the supplier-switch scope
+    // already selected by the database. Require a later acceptance too.
+    const stop = row.revoked_at ? Date.parse(row.revoked_at) : powerOfAttorneyValidityEnd(row)?.getTime()
+    const accepted = Date.parse(acceptedAt)
+    if ((reference && reference === row.reference) || stop == null || !(stop < accepted && accepted <= Date.parse(now))) {
+      throw poaReferenceConflict()
+    }
   }
+  const exactExisting = matching.find((row) => (!reference || row.reference === reference) && !ended(row))
+  if (reference && existingRows.some((row) => row.reference === reference && row !== exactExisting)) {
+    throw poaReferenceConflict()
+  }
+
+  // A retry can omit the start. Only a new signature or a draft may
+  // derive a start from the incoming acceptance instead of the stored row.
+  const reuse = exactExisting && exactExisting.status !== 'draft' ? exactExisting : null
+  const requestedFrom = reuse ? clean(input.poa.valid_from) : validFrom
+  let storedBounds: PortalPoaBounds | null = reuse
+  if (reuse) verifiedPoaScopeDays(reuse, requestedFrom, validTo)
 
   const fullPayload = nonNull({
     company_id: input.client.company_id,
@@ -1106,8 +1143,8 @@ async function writePowerOfAttorney(input: {
     status,
     signed_at: externallySendable ? acceptedAt : null,
     accepted_at: acceptedAt,
-    valid_from: validFrom,
-    valid_to: validTo,
+    valid_from: storedFrom,
+    valid_to: storedTo,
     legal_text_version_id: poaModule.legalTextVersionId,
     signed_scope_snapshot: scopes,
     fullmakt_snapshot: fullmaktSnapshot,
@@ -1136,6 +1173,11 @@ async function writePowerOfAttorney(input: {
   const fallbackPayload = nonNull({
     company_id: input.client.company_id,
     customer_id: input.identity.customer_id,
+    // Preserve the history guard's identity and acceptance time on every write.
+    contract_id: contractId,
+    accepted_source: 'customer_portal',
+    accepted_at: acceptedAt,
+    legal_text_version_id: poaModule.legalTextVersionId,
     site_id: siteId,
     metering_point_id: meteringPointId,
     scope: 'supplier_switch',
@@ -1144,8 +1186,8 @@ async function writePowerOfAttorney(input: {
     // canonical schema is available and the same exact authorization is completed.
     status: 'draft',
     signed_at: null,
-    valid_from: validFrom,
-    valid_to: validTo,
+    valid_from: storedFrom,
+    valid_to: storedTo,
     reference,
     scope_summary: { scopes },
     fullmakt_snapshot: fullmaktSnapshot,
@@ -1168,6 +1210,11 @@ async function writePowerOfAttorney(input: {
   if (!exactExisting || (externallySendable && !persistedAsSigned)) {
     for (const payload of [fullPayload, fallbackPayload]) {
       const updatePayload = exactExisting ? { ...payload } : payload
+      if (reuse) {
+        // Do not retrigger expiry normalization for a signed legacy record.
+        delete updatePayload.valid_from
+        delete updatePayload.valid_to
+      }
       if (
         exactExisting &&
         Array.isArray(exactExisting.signed_scope_snapshot) &&
@@ -1185,18 +1232,23 @@ async function writePowerOfAttorney(input: {
             .update(updatePayload)
             .eq('id', exactExisting.id)
             .eq('company_id', input.client.company_id)
-            .select('id,status')
+            .eq('customer_id', input.identity.customer_id)
+            .eq('status', exactExisting.status)
+            .is('revoked_at', null)
+            .select('id,status,valid_from,valid_to,valid_until,expires_at')
             .maybeSingle()
         : await supabaseService
             .from('powers_of_attorney')
             .insert({ ...payload, created_at: now })
-            .select('id,status')
+            .select('id,status,valid_from,valid_to,valid_until,expires_at')
             .maybeSingle()
       if (!result.error) {
         powerOfAttorneyId = clean(result.data?.id)
         persistedAsSigned = result.data?.status === 'signed'
+        storedBounds = result.data
         break
       }
+      checkPoaHistoryConflict(result.error)
       if (!isMissingPortalSchemaError(result.error)) {
         if (result.error.code === '23514' && payload.status === 'signed') {
           const retry = {
@@ -1215,6 +1267,9 @@ async function writePowerOfAttorney(input: {
                 .update(retry)
                 .eq('id', exactExisting.id)
                 .eq('company_id', input.client.company_id)
+                .eq('customer_id', input.identity.customer_id)
+                .eq('status', exactExisting.status)
+                .is('revoked_at', null)
                 .select('id,status')
                 .maybeSingle()
             : await supabaseService
@@ -1227,6 +1282,7 @@ async function writePowerOfAttorney(input: {
             persistedAsSigned = false
             break
           }
+          checkPoaHistoryConflict(retryResult.error)
         }
         throw result.error
       }
@@ -1241,6 +1297,8 @@ async function writePowerOfAttorney(input: {
   }
 
   if (externallySendable && persistedAsSigned) {
+    if (!storedBounds) throw poaReferenceConflict()
+    const scopeDays = verifiedPoaScopeDays(storedBounds, requestedFrom, validTo)
     await completePoaCaptureEvidence({ companyId: input.client.company_id, customerId: input.identity.customer_id, powerOfAttorneyId }, {
       signerName, signerIdentity: signerIdentityNumber, method, acceptedAt, signerIp: clean(input.poa.ip_address),
     })
@@ -1254,8 +1312,7 @@ async function writePowerOfAttorney(input: {
       contractId,
       reference,
       source: 'customer_portal_api',
-      validFrom,
-      validTo,
+      ...scopeDays,
       coverage: powerOfAttorneyCoverageFromScopes(scopes),
       signedScopes: scopes,
       metadata: {
@@ -1264,6 +1321,10 @@ async function writePowerOfAttorney(input: {
         legal_bundle_version_document_id: poaModule.id,
         document_reference: input.poa.document_reference,
       },
+    }).catch((error: unknown) => {
+      // A cached signed row can be revoked before its scope is written.
+      checkPoaHistoryConflict(error)
+      throw error
     })
     await ensurePoaPdfArchive({ companyId: input.client.company_id, customerId: input.identity.customer_id, powerOfAttorneyId })
   }
@@ -1622,6 +1683,8 @@ export async function syncTenantCustomerRecords(input: {
   identity: LinkedPortalIdentity
   payload: TenantCustomerSyncPayload
 }) {
+  const poa = input.payload.power_of_attorney
+  const days = poa ? portalPoaDays(poa) : null
   const refs = await getLatestRefs(input.client, input.identity)
   const summary: SyncSummary = {
     documents: { created: 0, updated: 0, skipped: 0 },
@@ -1665,9 +1728,8 @@ export async function syncTenantCustomerRecords(input: {
     }
   }
 
-  if (input.payload.power_of_attorney) {
-    const poa = input.payload.power_of_attorney
-    const poaResult = await writePowerOfAttorney({ client: input.client, identity: input.identity, refs, poa, baseMetadata })
+  if (poa && days) {
+    const poaResult = await writePowerOfAttorney({ days, client: input.client, identity: input.identity, refs, poa, baseMetadata })
     summary.powers_of_attorney[poaResult.result === 'created' ? 'created' : poaResult.result === 'updated' ? 'updated' : 'skipped']++
     if (poaResult.signed) {
       await emitSyncEvent({ client: input.client, identity: input.identity, type: 'power_of_attorney.signed', refs, events: summary.events })

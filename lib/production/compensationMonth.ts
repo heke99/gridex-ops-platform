@@ -34,7 +34,8 @@ function matchesSnapshot(snapshot: Row | null, price: string): boolean {
   const expected = invoiceDecimal(price)
   return [ore, sek].every((value, i) => {
     if (value == null) return true
-    if (!['string','number'].includes(typeof value) || !/^\d+(\.\d+)?$/.test(String(value))) return false
+    if (typeof value === 'number' ? !Number.isFinite(value) || value < 0 :
+        typeof value !== 'string' || !/^\d+(\.\d+)?$/.test(value)) return false
     const actual = multiplyInvoiceDecimals(invoiceDecimal(String(value)), invoiceDecimal(i ? 100 : 1))
     return subtractInvoiceDecimals(actual, expected).numerator === BigInt(0)
   })
@@ -62,6 +63,9 @@ export function calculateStatement(b: StatementBasis): CompensationResult {
   // A malformed price list belongs to this period. Don't let .filter throw
   // a TypeError, which the RPC boundary must treat as a possible lost reply.
   if (!Array.isArray(b.models)) throw new Error('production_period_models_invalid')
+  const snapshot = b.contractId === null ? null : b.contractProduction
+  const signedModel = snapshot?.price_model
+  const locked = signedModel == null ? null : productionPriceModelSchema.safeParse(signedModel)
   for (let day = b.firstDay; day <= b.lastDay; day = addCalendarDays(day, 1)) {
     const current = b.models.filter(row => row.validFrom <= day).sort((a, z) => z.sequence - a.sequence)[0]
     if (!current) return stop('model_invalid')
@@ -69,9 +73,7 @@ export function calculateStatement(b: StatementBasis): CompensationResult {
       const mandate = b.mandates.filter(row => row.validFrom <= day).sort((a, z) => z.sequence - a.sequence)[0]?.mandate
       if (!nonempty(b.agentCoverage?.[day]) || mandate?.calculation?.included !== true) return stop('mandate_missing', day)
     }
-    const snapshot = b.contractId === null ? null : b.contractProduction
-    const signedModel = snapshot?.price_model
-    const parsed = productionPriceModelSchema.safeParse(signedModel ?? current.model)
+    const parsed = locked ?? productionPriceModelSchema.safeParse(current.model)
     if (!parsed.success) return stop('model_invalid')
     const model = parsed.data
     if (b.contractId !== null) {
@@ -89,7 +91,7 @@ export function calculateStatement(b: StatementBasis): CompensationResult {
       !nonempty(p.source) || !nonempty(p.id) || typeof p.orePerKwh !== 'string' || !/^-?\d+(\.\d+)?$/.test(p.orePerKwh)))) return stop('model_invalid')
     models.push({ id: current.id, sequence: current.sequence, validFrom: current.validFrom, model })
   }
-  return calculateCompensation({ ...b, models })
+  return calculateCompensation({ ...b, models }, locked?.success ? locked.data : undefined)
 }
 
 export async function prepareProductionMonth(input: Month) {

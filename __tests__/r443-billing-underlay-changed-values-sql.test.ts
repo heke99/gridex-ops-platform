@@ -1,6 +1,7 @@
 // r443: ändrade mätvärden på ett underlag som redan är fakturerat, personens beslut och energiriktning
 // SQL-funktionerna är de verkliga i PGlite, se helpers/billingUnderlayFixture.ts för utbytta gränser.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { applyForwardMigration } from './helpers/forwardMigration'
 import { evaluateBillingUnderlayReadiness, isUnderlayCorrectionBlock } from '@/lib/cis/billingReadiness'
 import {
   RUN, A, ACTOR, B, LIMIT, NIGHT, billed, bootUnderlayDatabase, calculate, closeUnderlayDatabase, consume, daily, db, day, deliver, live, manual, month, one, own,
@@ -12,6 +13,8 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
 const OUTSIDER = uuid(8), PERMISSION = uuid(9)
 beforeAll(async () => {
   await bootUnderlayDatabase()
+  await applyForwardMigration(db,'20270120587001_single_credit_completion')
+  await applyForwardMigration(db,'20270120679170_correction_full_credit')
   await seed(`insert into auth.users(id, email) values ($1, 'other@example.test')`, [OUTSIDER])
   await seed(`insert into public.permissions(id, key, name, is_active) values ($1, 'billing_underlay.write', 'x', true)`, [PERMISSION])
   await seed('update auth.users set email_confirmed_at = now()')
@@ -130,6 +133,16 @@ describe('personens beslut', () => {
     const { underlay: changed } = await deliver(whole(11))
     return { ready, changed, task: (await one<{ id: string }>(`select id from public.customer_operation_tasks where task_type = 'billing_underlay_correction_review'`)).id }
   }
+  // The replacement tests start with a fully credited original. Real
+  // issuance, including partial credits, is tested in r4456-invoice-correction-chain.
+  const creditFixture = async (basis: string, reference: string) => {
+    await seed(`update customer_invoices set status='credited', invoice_number='TEST-100', amount_inc_vat=125
+      where company_id=$1 and billing_underlay_id=$2`,[A,basis])
+    await seed(`insert into gridex_invoice_groups.single_credit_notes(company_id,original_invoice_id,original_invoice_number,
+      credit_number,mode,idempotency_key,request_sha256,reason,currency,amount_ex_vat,vat_amount,amount_inc_vat,issued_by)
+      select company_id,id,invoice_number,$3,'full',$3,repeat('a',64),'Test','SEK',-100,-25,-125,$4
+      from customer_invoices where company_id=$1 and billing_underlay_id=$2`,[A,basis,reference,ACTOR])
+  }
   const audit = () => rows(`select actor_user_id actor, company_id company, action, entity_id entity, new_values->>'reason' reason, new_values->>'creditReference' reference from public.audit_logs where action like 'billing_underlay_correction.%'`)
 
   it('fakturan står fast: den väntande raden är avgjord, månadskörningen nöjer sig och underlaget är orört', async () => {
@@ -185,12 +198,13 @@ describe('personens beslut', () => {
   it('fakturan är krediterad: ett nytt underlag skapas med den nya mängden, det gamla är historik', async () => {
     const { ready, changed, task } = await held('credited')
     await expect(calculate([month])).rejects.toThrow('billing_source_finalized_underlay_requires_correction')
-    await decide(task, 'credited', { reference: 'KR-1007' })
+    await creditFixture(ready, 'KR-001007')
+    await decide(task, 'credited', { reference: 'KR-001007' })
     expect(await underlay(ready)).toMatchObject({ status: 'failed', total_kwh: 500, metadata: { billing_replacement: { reason: 'invoice_credited' } } })
     expect(await live()).toMatchObject([{ id: changed.id, kwh: 11 }])
     const [fresh] = await calculate([month])
     expect(await live()).toEqual([{ id: fresh, kwh: 11, source: 'normalized_metering_values' }])
-    expect(await audit()).toMatchObject([{ action: 'billing_underlay_correction.credited', reference: 'KR-1007' }])
+    expect(await audit()).toMatchObject([{ action: 'billing_underlay_correction.credited', reference: 'KR-001007' }])
     // Fakturapartnerns senare status på den krediterade fakturan går fortfarande att spara.
     await onlyGuard('customer_invoices', () => rows(`update public.customer_invoices set status = 'credited' where billing_underlay_id = $1`, [ready]))
     // En misslyckad export av det krediterade underlaget kan inte köas om.
@@ -236,7 +250,8 @@ describe('personens beslut', () => {
     const status = () => rows<{ status: string }>('select status from public.customer_invoices where billing_underlay_id = $1', [ready])
     // Alla triggrar är på: det är hela kedjan som ska släppa igenom partnerns status.
     expect(await mirror('overdue')).toBe('applied')
-    await decide(task, 'credited', { reference: 'KR-1008' })
+    await creditFixture(ready, 'KR-001008')
+    await decide(task, 'credited', { reference: 'KR-001008' })
     expect((await underlay(ready)).billing_block_reason).toBe('billing_underlay_replaced')
     expect(await upsert('P-1', 'paid')).toEqual([{ status: 'paid' }])
     expect(await mirror('credited')).toBe('applied')

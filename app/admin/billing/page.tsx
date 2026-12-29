@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { canPresentCompanyOperationalAction, canPresentOperationalAction } from '@/lib/admin/actionPresentation'
 import { hasInvoiceFileDownloadPermission } from '@/lib/billing/invoiceFileAccess'
 import Link from 'next/link'
+import InternalMonthlyDrafts from './InternalMonthlyDrafts'
 import ConsolidatedInvoiceReview from './ConsolidatedInvoiceReview'
 import { listCorrectedInvoiceHolds } from '@/lib/billing/correctedInvoiceHolds'
 import RestrictedInvoiceHolds from './RestrictedInvoiceHolds'
@@ -406,6 +407,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
           </p>
         ) : null}
 
+        {companyId && !activePath && <InternalMonthlyDrafts companyId={companyId} billingMonth={selectedMonth} rows={rows} />}
         {actorCase === undefined ? (
           <p role="status">Det gick inte att kontrollera om månadskörningen har ett öppet ärende. Läs in sidan igen.</p>
         ) : actorCase ? (
