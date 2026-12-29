@@ -56,6 +56,7 @@ beforeAll(() => {
   for (const command of ['typecheck:scripts', 'typecheck:tests', 'security:audit-production']) {
     scripts[command] = 'node -e "console.log(process.env.NODE_OPTIONS)"'
   }
+  scripts['verify:contract-commercial-selection:static'] = 'npm run typecheck:tests'
   for (const stub of ['gridex-tenant-runtime-e2e.mjs', 'gridex-real-customer-e2e.mjs']) {
     writeFileSync(at('scripts', stub), 'console.log("synthetic staging stand-in")')
   }
@@ -153,6 +154,10 @@ describe('delade helprov', () => {
       expect(readFileSync(at(step.log_file), 'utf8')).toContain(id === 'typecheck-tests'
         ? '--max-old-space-size=10240 --require=./scripts/lib/unit-loopback-network-boundary.cjs' : options)
     }
+    const nested = report.results.find((step: { id: string }) => step.id === 'contract-commercial-selection')
+    expect(readFileSync(at(nested.log_file), 'utf8')).toContain(
+      '--max-old-space-size=10240 --require=./scripts/lib/unit-loopback-network-boundary.cjs',
+    )
     const unit = report.results.find((step: { id: string }) => step.id === 'unit-integration-tests')
     expect(unit).toMatchObject({ status: 'passed', exit_code: 0, unit_parts: 4 })
     expect(readFileSync(at(unit.log_file), 'utf8')).toContain('Verified 4 ordinary parts covering 6 files')
