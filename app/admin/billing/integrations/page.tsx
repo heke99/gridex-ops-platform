@@ -122,7 +122,7 @@ export default async function BillingIntegrationsPage({
         loadTenantInvoiceProviderSelection(companyId).catch(() => { settingsUnavailable = true; return null }),
       ])
     : [[], null]
-  const providerField = providerFormDefault(selection, catalog)
+  const providerField = providerFormDefault(companyId, selection, catalog)
   function providerName(provider: unknown) {
     const label = catalog.find(entry => entry.provider === provider)?.label
     if (label) return label
@@ -156,6 +156,7 @@ export default async function BillingIntegrationsPage({
       <div className="min-h-screen">
         <AdminHeader title="Fakturapartner" subtitle="Fakturaleverantör, anslutning och automatiska utskick." userEmail={admin.email} workspaceName={companyName} />
         <BillingIntegrationBusinessView
+          providerField={providerField}
           catalog={catalog}
           selection={selection}
           connection={selectedConnection}

@@ -1,4 +1,4 @@
-import { providerFormDefault } from '@/lib/billing/providers/providerFormDefault'
+import type { providerFormDefault } from '@/lib/billing/providers/providerFormDefault'
 import AdminDisclosurePanel from '@/components/admin/ui/AdminDisclosurePanel'
 import { saveNordfinClientIdAction, selectInvoiceProviderAction, setInvoiceDispatchEnabledAction, testCapwayConnectionAction } from '@/app/admin/billing/integrations/actions'
 import type { InvoiceProviderCatalogEntry, TenantInvoiceProviderSelection } from '@/lib/billing/providers/registry'
@@ -7,7 +7,8 @@ import { formatStatusLabel } from '@/lib/ui/format'
 const providerNames: Record<string, string> = { capway_aptic: 'Capway/Aptic', nordfin: 'Nordfin', file_export: 'Fakturaexport till fil' }
 const control = 'min-h-11 min-w-0 w-full rounded-xl border border-slate-300 px-3 py-2'
 const button = 'min-h-11 rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700'
-export default function BillingIntegrationBusinessView({ catalog, selection, connection, runs, canManage, unavailable, reviewCount, failedCount, notice }: {
+export default function BillingIntegrationBusinessView({ providerField, catalog, selection, connection, runs, canManage, unavailable, reviewCount, failedCount, notice }: {
+  providerField: ReturnType<typeof providerFormDefault>
   catalog: InvoiceProviderCatalogEntry[]
   selection: TenantInvoiceProviderSelection | null
   connection: Record<string, unknown> | undefined
@@ -19,7 +20,6 @@ export default function BillingIntegrationBusinessView({ catalog, selection, con
   notice: { tone: 'ok' | 'error'; text: string } | null
 }) {
   const selected = selection?.invoice_export_target_system
-  const providerField = providerFormDefault(selection, catalog)
   const label = (provider: unknown) => catalog.find(entry => entry.provider === provider)?.label ?? providerNames[String(provider)] ?? 'Fakturaleverantör'
   const ready = ['ready', 'active'].includes(String(connection?.status ?? ''))
   const enabled = selection?.invoice_export_enabled === true

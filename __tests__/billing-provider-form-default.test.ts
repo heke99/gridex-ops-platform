@@ -5,7 +5,7 @@ import BillingIntegrationsPage from '@/app/admin/billing/integrations/page'
 import { requireTenantInvoiceProvider, type TenantInvoiceProviderSelection } from '@/lib/billing/providers/registry'
 
 const io = vi.hoisted(() => ({
-  platform: false, writer: true, settings: vi.fn(), catalog: vi.fn(), read: vi.fn(),
+  companyId: "10000000-0000-4000-8000-000000000001", platform: false, writer: true, settings: vi.fn(), catalog: vi.fn(), read: vi.fn(),
   action: vi.fn(), rpc: vi.fn(), write: vi.fn(), network: vi.fn(),
 }))
 vi.mock('server-only', () => ({}))
@@ -13,7 +13,7 @@ vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
 vi.mock('@/components/admin/ui/AdminDisclosurePanel', () => ({ default: ({ children }: { children: ReactNode }) => children }))
 vi.mock('@/lib/admin/guards', () => ({ requireAdminPageKeyAccess: async () => ({ permissions: io.writer ? ['pricing.write'] : [] }) }))
 vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminSelectedCompanyReadScope: async () =>
-  ({ companyId:'tenant-a', companyName:'Synthetic', isPlatformAdmin:io.platform }) }))
+  ({ companyId:io.companyId, companyName:'Gridex El AB', isPlatformAdmin:io.platform }) }))
 vi.mock('@/lib/pricing/adminData', () => ({ fmt: String, statusBadge: () => '', safeListRows: async () => [] }))
 vi.mock('@/app/admin/billing/integrations/actions', () => ({
   reprocessInvoiceProviderEventsAction:io.action, saveNordfinClientIdAction:io.action, selectInvoiceProviderAction:io.action,
@@ -41,6 +41,8 @@ function selected(html: string) {
 }
 beforeEach(() => {
   vi.resetAllMocks()
+  io.companyId = '10000000-0000-4000-8000-000000000001'
+  vi.stubEnv('GRIDEX_EL_AB_COMPANY_ID', io.companyId)
   io.writer = true
   io.settings.mockResolvedValue(empty)
   io.catalog.mockResolvedValue(available)
@@ -53,14 +55,35 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.unstubAllGlobals()
-  expect(io.settings).toHaveBeenCalledWith('tenant-a')
-  expect(io.catalog).toHaveBeenCalledWith('tenant-a')
+  vi.unstubAllEnvs()
+  expect(io.settings).toHaveBeenCalledWith(io.companyId)
+  expect(io.catalog).toHaveBeenCalledWith(io.companyId)
   // No RPC reserving an invoice number or creating an export, no writes, ping or dispatch.
   for (const fn of [io.action, io.network, io.write, io.rpc]) expect(fn).not.toHaveBeenCalled()
   for (const [table] of io.read.mock.calls) expect(['invoice_dead_letters','invoice_provider_events']).toContain(table)
 })
 
 for (const platform of [true,false]) {
+  it.each(['other','unset','invalid'])('lämnar valet tomt även vid samma bolagsnamn, %s, plattform=' + platform, async mode => {
+    io.platform=platform
+    if (mode === 'other') io.companyId = '10000000-0000-4000-8000-000000000002'
+    if (mode === 'unset') vi.stubEnv('GRIDEX_EL_AB_COMPANY_ID', undefined)
+    if (mode === 'invalid') {
+      io.companyId = 'invalid'
+      vi.stubEnv('GRIDEX_EL_AB_COMPANY_ID',io.companyId)
+    }
+    const html = await render()
+    expect(selected(html)).toEqual([])
+    expect(html).not.toContain('Capway är förvalt')
+  })
+  it('behåller annat bolags uttryckliga val, plattform=' + platform, async () => {
+    io.platform=platform
+    io.companyId = '10000000-0000-4000-8000-000000000002'
+    io.settings.mockResolvedValue({...empty, invoice_export_target_system:'capway_aptic'})
+    const html = await render()
+    expect(selected(html)).toEqual(['capway_aptic'])
+    expect(html).not.toContain('Capway är förvalt')
+  })
   it('förväljer Capway i formuläret men lämnar utskick och leverantör osparade, plattform=' + platform, async () => {
     io.platform=platform
     const html = await render()
