@@ -1,6 +1,7 @@
 import {
   AUTHORITATIVE_EDIEL_GUIDES,
   edielSendVersion,
+  edielVersionFamilyForAssociation,
   prodatAssociationCodes,
   prodatInboundVersionRule,
   resolveAuthoritativeEdielGuide,
@@ -46,6 +47,18 @@ function canonicalGuideFamily(family: string): EdielGuideFamily | null {
     return family
   }
   return null
+}
+
+/** För fristående filer och regelrader utan original. En känd familj är
+ * inte ett versionsgodkännande. Riktning och datum prövas av selectRulebookVersion. */
+export function aperakSourceForAssociation(
+  association: string | null | undefined,
+  referenceDate: string,
+): 'PRODAT' | 'UTILTS' | null {
+  const code = normalizeFamily(association)
+  if (!code || !AUTHORITATIVE_EDIEL_GUIDES.some(guide =>
+    guide.family === 'APERAK' && guide.associationAssignedCode === code)) return null
+  return edielVersionFamilyForAssociation(code, referenceDate)
 }
 
 /** APERAK följer originalets familj: PRODAT-APERAK och UTILTS-APERAK har var sin versionsregel. */

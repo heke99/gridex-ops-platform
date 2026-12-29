@@ -1,6 +1,5 @@
 import { classifyCanonicalInboundAck } from "@/lib/ediel/ack/inboundAckOutcome";
-import { edielVersionFamilyForAssociation } from "@/lib/ediel/rulebook/guideRegistry";
-import { selectRulebookVersion } from "@/lib/ediel/rulebook/versionSelector";
+import { aperakSourceForAssociation, selectRulebookVersion } from "@/lib/ediel/rulebook/versionSelector";
 import { parseEdifactPayload } from "@/lib/inbound-mail/edielEmailParser";
 import { segmentComposite, tokenizeEdifact } from "@/lib/ediel/core/edifactTokenizer";
 import {AI_LIST_FORMAT_VERSION, parseAiBiTechnicalFile} from '@/lib/ediel/aiListFormat'
@@ -623,7 +622,7 @@ function aperakFileVersion(rawPayload: string, version: string | null, direction
   const descriptor = segmentComposite(headers[0], 2, wire.una);
   const association = descriptor[4];
   const referenceDate = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm" }).format(new Date());
-  const source = edielVersionFamilyForAssociation(association, referenceDate);
+  const source = aperakSourceForAssociation(association, referenceDate);
   if (!source || !association || association !== version) {
     throw new Error("Källfamiljen för APERAK kan inte fastställas.");
   }

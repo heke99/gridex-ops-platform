@@ -2,7 +2,7 @@ import {
   resolveInboundAcceptedVersionsRuntime,
   resolveOutboundMessageVersionRuntime,
 } from '@/lib/ediel/config'
-import { edielVersionFamilyForAssociation } from '@/lib/ediel/rulebook/guideRegistry'
+import { aperakSourceForAssociation } from '@/lib/ediel/rulebook/versionSelector'
 import { aperakVersionWindow } from '@/lib/ediel/adminMessageVersion'
 import type { EdielMessageRuleRow } from '@/lib/ediel/types'
 
@@ -18,7 +18,7 @@ type RuleGroup<T extends VersionRow> = {
 function sourceFor(row: VersionRow, date: string): SourceFamily | null {
   if (row.message_standard !== 'edifact') return null
   try {
-    return edielVersionFamilyForAssociation(row.version_code, date)
+    return aperakSourceForAssociation(row.version_code, date)
   } catch {
     return null
   }
