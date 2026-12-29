@@ -1,0 +1,227 @@
+{
+ "changed": [
+  [
+   "gridex_case_confirmation",
+   "ACL",
+   "FUNCTION portal_hold_insert_v1()"
+  ],
+  [
+   "gridex_case_confirmation",
+   "ACL",
+   "FUNCTION portal_hold_switch_v1()"
+  ],
+  [
+   "gridex_case_confirmation",
+   "ACL",
+   "FUNCTION portal_hold_v1(r public.customer_legal_records)"
+  ],
+  [
+   "gridex_case_confirmation",
+   "FUNCTION",
+   "portal_hold_insert_v1()"
+  ],
+  [
+   "gridex_case_confirmation",
+   "FUNCTION",
+   "portal_hold_switch_v1()"
+  ],
+  [
+   "gridex_case_confirmation",
+   "FUNCTION",
+   "portal_hold_v1(public.customer_legal_records)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_check_portal_poa_history_v1()"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_keep_ended_power_of_attorney_v1()"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_narrow_linked_poa_scopes_v1()"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_require_current_scope_poa_v1()"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_stop_repeated_scope_insert_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_check_portal_poa_history_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_complete_online_signature_poa_archive_v1(uuid, uuid, uuid, uuid, uuid, text, text, text, bigint)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_decide_billing_underlay_correction_v1(uuid, uuid, uuid, text, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_expire_overdue_powers_of_attorney_v1(integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_finalize_signature_before_new_business_v1(text, text, text, text, boolean, text[], text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_invoice_has_metering_credit_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_keep_ended_power_of_attorney_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_narrow_linked_poa_scopes_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_onboard_customer_graph(jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_power_of_attorney_revoke_scopes_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_publish_withdrawal_confirmation_v1(uuid, uuid, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_require_current_scope_poa_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_stop_repeated_scope_insert_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_sync_poa_expires_at()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_upsert_internal_contract_offer_v3(uuid, uuid, jsonb, jsonb, uuid)"
+  ],
+  [
+   "public",
+   "INDEX",
+   "customer_legal_records_open_withdrawal_uidx"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "authorization_scopes authorization_scopes_identical_insert_tg"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "authorization_scopes authorization_scopes_require_current_poa_tg"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "customer_legal_records portal_hold_insert"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "powers_of_attorney powers_of_attorney_narrow_scopes_tg"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "powers_of_attorney powers_of_attorney_tenant_acceptance_guard_tg"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "powers_of_attorney powers_of_attorney_terminal_guard_tg"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "supplier_switch_requests portal_hold_switch"
+  ]
+ ],
+ "modified": [
+  [
+   "public",
+   "FUNCTION",
+   "gridex_complete_online_signature_poa_archive_v1(uuid, uuid, uuid, uuid, uuid, text, text, text, bigint)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_decide_billing_underlay_correction_v1(uuid, uuid, uuid, text, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_expire_overdue_powers_of_attorney_v1(integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_finalize_signature_before_new_business_v1(text, text, text, text, boolean, text[], text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_invoice_has_metering_credit_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_onboard_customer_graph(jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_power_of_attorney_revoke_scopes_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_publish_withdrawal_confirmation_v1(uuid, uuid, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_sync_poa_expires_at()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_upsert_internal_contract_offer_v3(uuid, uuid, jsonb, jsonb, uuid)"
+  ]
+ ],
+ "removed": []
+}
