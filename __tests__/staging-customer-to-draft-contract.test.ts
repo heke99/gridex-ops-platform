@@ -2,6 +2,7 @@ import { expect,it,vi } from 'vitest'
 import { shortTestLease, archiveReceipt, isolatedMonthlyToggle, allowRequest, calendar, makeSwitch, checkReply, draftMatches, fixture, monthWire, month } from '../scripts/lib/staging-customer-to-draft.mjs'
 import { assertRawTestEdifactPreflight } from '@/lib/ediel/testing/testCenterRawEdifactImport'
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: Object.freeze({}) }))
 const run = '0123456789abcdef0123456789abcdef'
 const companyId = '12345678-1000-4000-8000-012345678901'
