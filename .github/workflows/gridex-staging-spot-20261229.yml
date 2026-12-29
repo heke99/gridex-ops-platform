@@ -1,0 +1,42 @@
+name: One-time TEST import of four new pricing days on 2026-12-29
+on:
+  push:
+    branches: [codex/gridex-staging-spot-m08-20261229]
+    paths: [.github/workflows/gridex-staging-spot-20261229.yml]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: gridex-staging-price-bootstrap
+  cancel-in-progress: false
+jobs:
+  prices:
+    if: github.repository == 'heke99/gridex-ops-platform' && github.event.created && github.actor == 'heke99' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: staging-e2e
+    timeout-minutes: 11
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /scripts/staging-spot-20261229.mjs
+      - name: Validate source and public provider data before using staging
+        env:
+          SPOT_RUN_READ_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = '03b03c4ac0850ea5203088dd03637138331e4591'
+          test "$(git show -s --format=%T HEAD^)" = '29de9640ac972116dc898913b6dfa8ba732682cd'
+          test "$(git diff --name-status HEAD^ HEAD)" = "$(printf 'A\t.github/workflows/gridex-staging-spot-20261229.yml\nA\tscripts/staging-spot-20261229.mjs')"
+          echo 'b7c3b0797bc440b729ebe909032d5b3c011da72c5095b2b0f2117b6b60dc66de  scripts/staging-spot-20261229.mjs' | sha256sum -c -
+          node scripts/staging-spot-20261229.mjs collect
+      - name: Insert four new TEST days and preserve all prior prices
+        env:
+          SPOT_RUN_READ_TOKEN: ${{ github.token }}
+          STAGING_PROJECT: ${{ vars.GRIDEX_E2E_STAGING_PROJECT_REF }}
+          STAGING_URL: ${{ secrets.GRIDEX_E2E_SUPABASE_URL }}
+          STAGING_KEY: ${{ secrets.GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY }}
+        run: node scripts/staging-spot-20261229.mjs staging
