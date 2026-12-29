@@ -190,6 +190,7 @@ export async function resolveCanonicalRouteContext(params: {
 
   const routeRuntime = await getEdielRouteRuntimeByCommunicationRouteId(route.id, {
     companyId,
+    ...(environment === 'production' && role && params.requestType !== 'ediel_ack' ? { actorSettingId: actor.actor.id } : {}),
     ...(params.ackProfile !== undefined ? { ackProfile: { ...params.ackProfile, environment,
       applicationReference: params.applicationReference ?? '' } } : {}),
   })

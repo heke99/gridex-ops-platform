@@ -6,7 +6,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: io.from } })
 vi.mock('@/lib/ediel/tenant/tenantEdielIdentity',async original=>({...await original<Record<string,unknown>>(),resolveCanonicalTenantEdielIdentity:io.identity}))
 import {getActiveEdielActorSettings} from '@/lib/ediel/config'
 import {resolveCanonicalActorContext} from '@/lib/ediel/core/actorRegistry'
-import {processActorRole} from '@/lib/ediel/core/marketRole'
+import {pairedProductionProfile, processActorRole} from '@/lib/ediel/core/marketRole'
 const company='00000000-0000-4000-8000-000000000001'
 const row=(role:string,id:string)=>({id,company_id:company,environment:'test',is_active:true,actor_role:role,ediel_id:'7300000000001',actor_ediel_id:'7300000000001',actor_name:'Synthetic'})
 const identity=(roles:string[])=>({companyId:company,environment:'test',legalActorId:'a',legalEdielId:'7300000000001',transportActorId:'a',transportEdielId:'7300000000001',roleCodes:roles,representedByTransportAgent:false,transportRelationId:null})
@@ -110,4 +110,98 @@ it.each([undefined, null, 2])('rejects a missing or inconsistent exact count of 
   io.from.mockReturnValueOnce(query)
   await expect(resolveCanonicalActorContext('test', company, 'supplier')).rejects.toThrow('incomplete_tenant_ediel_actor_settings')
   expect(io.identity).not.toHaveBeenCalled()
+})
+
+describe('samma juridiska aktör med två produktionsprofiler', () => {
+  const service = { ...row('energy_service_company', 'e'), environment: 'production' }
+  const supplier = { ...row('electricity_supplier', 's'), environment: 'production' }
+  const route = { company_id: company, environment: 'production', actor_setting_id: 'e', application_reference: '23-DGI-PRODAT' }
+  it.each([true, false])('använder rätt roll även när omvänd ordning är %s', async reversed => {
+    const rows = reversed ? [service, supplier] : [supplier, service]
+    io.rows = rows
+    io.identity.mockResolvedValue({ ...identity(['electricity_supplier', 'energy_service_company']), environment: 'production' })
+    expect(pairedProductionProfile(rows, company, { onboarding: true })).toBe(supplier)
+    expect(pairedProductionProfile(rows, company, { route })).toBe(service)
+    expect(pairedProductionProfile(rows, company, { route: { ...route, actor_setting_id: 's', application_reference: '23-DDQ-E66-S' } })).toBe(supplier)
+    await expect(resolveCanonicalActorContext('production', company, 'supplier')).resolves.toMatchObject({ actorRole: 'supplier' })
+    await expect(resolveCanonicalActorContext('production', company, 'energy_service_company')).resolves.toMatchObject({ actorRole: 'energy_service_company' })
+    await expect(getActiveEdielActorSettings('production', company)).rejects.toThrow('ambiguous_active_tenant_ediel_actor_setting')
+  })
+  it('stoppar otydlig roll, fel profil, annan juridisk ägare och utgånget datum', () => {
+    for (const invalid of [{ actor_role: 'esco' }, { role: 'supplier' }, { id: 's' }, { actor_ediel_id: '12345' },
+      { company_id: 'other' }, { environment: 'test' }, { is_active: false }, { valid_to: '2000-01-01' }]) {
+      expect(pairedProductionProfile([supplier, { ...service, ...invalid }], company, { route })).toBeNull()
+    }
+    for (const invalid of [{ actor_setting_id: null }, { actor_setting_id: 's' }, { company_id: 'other' },
+      { environment: 'test' }, { application_reference: '23-DDQ-UTILTS' }]) {
+      expect(pairedProductionProfile([supplier, service], company, { route: { ...route, ...invalid } })).toBeNull()
+    }
+    expect(pairedProductionProfile([supplier, service], company, { route, primaryId: 's' })).toBeNull()
+    expect(pairedProductionProfile([supplier, service], company, {
+      route: { ...route, metadata: { sender_settings_id: 's' } },
+    })).toBeNull()
+    expect(pairedProductionProfile([supplier, service], company, {
+      route: { ...route, actor_setting_id: null, metadata: { sender_settings_id: 'e' } },
+    })).toBe(service)
+    expect(pairedProductionProfile([supplier, service], company, {
+      route: { ...route, actor_setting_id: null, metadata: { actor_setting_id: 'e' } },
+    })).toBeNull()
+    expect(pairedProductionProfile([supplier, service, supplier], company, { onboarding: true })).toBeNull()
+  })
+})
+
+it('kunduppgift kräver leverantörens profil även om bolaget har båda roller', async () => {
+  const { resolveCustomerInfoOperationEnvironment } = await import('@/lib/ediel/customerInfoEnvironmentResolver')
+  const settings = io.rows.map(profile => ({ ...profile, environment: 'production',
+    market_roles: ['electricity_supplier', 'energy_service_company'] }))
+  const routes: Row[] = [{ id: 'r', company_id: company, message_family: 'PRODAT', message_code: 'Z01',
+    is_enabled: true, is_active: true, is_production_route: true, environment: 'production', actor_setting_id: 'e' }]
+  io.from.mockImplementation((table: string) => createFakeSupabase({ tables: {
+    ediel_actor_settings: settings, ediel_route_profiles: routes,
+  } }).client.from(table))
+  const resolve = () => resolveCustomerInfoOperationEnvironment({ companyId: company, messageFamily: 'PRODAT', messageCode: 'Z01' })
+  await expect(resolve()).resolves.toMatchObject({ status: 'blocked' })
+  routes[0].actor_setting_id = null
+  routes[0].metadata = { sender_settings_id: 'e' }
+  await expect(resolve()).resolves.toMatchObject({ status: 'blocked' })
+  routes[0].actor_setting_id = 's'
+  await expect(resolve()).resolves.toMatchObject({ status: 'blocked' })
+  routes[0].metadata = { sender_settings_id: 's', actor_setting_id: 'e' }
+  await expect(resolve()).resolves.toMatchObject({ status: 'blocked' })
+  routes[0].metadata = { sender_settings_id: 's', actor_setting_id: 's' }
+  await expect(resolve()).resolves.toMatchObject({ status: 'resolved', actorSettingId: 's', routeProfileId: 'r' })
+})
+
+it.each([false, true])('vägrar en annan rolls transport innan certifikat används, historisk profil %s', async historical => {
+  const { resolveCanonicalRouteContext } = await import('@/lib/ediel/core/routeRegistry')
+  io.identity.mockResolvedValue({ ...identity(['electricity_supplier', 'energy_service_company']), environment: 'production' })
+  const common = { company_id: company, environment: 'production', communication_route_id: 'route' }
+  const profile: Row = { ...common, id: 'current', is_active: true, actor_setting_id: 'e', receiver_certificate_id: 'cert' }
+  const view = { ...common, route_profile_id: 'current', application_reference: '23-DDQ-PRODAT', receiver_ediel_id: '51771',
+    mailbox: 'supplier@example.invalid', certificate_id: 'cert', receiver_certificate_id: 'cert' }
+  // The fake builder returns the first matching row by default. PostgREST
+  // returns PGRST116 for two rows before the active-profile retry.
+  let attempts = 0
+  io.from.mockImplementation((table: string) => createFakeSupabase({
+    errorsByTable: historical && table === 'ediel_route_runtime_v' && ++attempts % 2 === 1
+      ? { ediel_route_runtime_v: { code: 'PGRST116' } } : undefined,
+    tables: {
+    ediel_actor_settings: io.rows.map(profile => ({ ...profile, environment: 'production' })),
+    communication_routes: [{ id: 'route', company_id: company, is_active: true, environment_type: 'production', target_system: 'production_ediel' }],
+    ediel_route_profiles: historical ? [{ ...profile, id: 'old', is_active: false }, profile] : [profile],
+    ediel_route_runtime_v: historical ? [{ ...view, route_profile_id: 'old' }, view] : [view],
+  } }).client.from(table))
+  const resolve = () => resolveCanonicalRouteContext({ companyId: company, requestType: 'supplier_switch',
+    environment: 'production', applicationReference: '23-DDQ-PRODAT', preferredRouteId: 'route' })
+  await expect(resolve()).rejects.toThrow('ediel_route_profile_inactive')
+  profile.actor_setting_id = null
+  profile.metadata = { sender_settings_id: 'e' }
+  await expect(resolve()).rejects.toThrow('ediel_route_profile_inactive')
+  profile.actor_setting_id = 's'
+  await expect(resolve()).rejects.toThrow('ediel_route_profile_inactive')
+  profile.metadata = { sender_settings_id: 's', actor_setting_id: 'e' }
+  await expect(resolve()).rejects.toThrow('ediel_route_profile_inactive')
+  profile.metadata = { sender_settings_id: 's', actor_setting_id: 's' }
+  await expect(resolve()).resolves.toMatchObject({ actor: { actorRole: 'supplier' }, mailbox: 'supplier@example.invalid',
+    routeRuntime: { route_profile_id: 'current', certificate_id: 'cert' } })
 })

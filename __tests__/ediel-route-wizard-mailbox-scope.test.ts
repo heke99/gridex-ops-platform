@@ -14,6 +14,7 @@ import { createProductionRouteFromWizardAction } from '@/app/admin/platform/go-l
 
 type Row = Record<string, unknown>
 type Scenario = {
+  actors?: Row[]; actorCount?: number
   reference?: string; defaultReference?: string
   rows: Row[]; address?: string; actorAddress?: string; role?: string; storedRole?: string; primary?: string; routes?: Row[]
   truncate?: boolean; incomplete?: boolean; unfiltered?: boolean; profiles?: Row[]; profileCount?: number; updatedCount?: number
@@ -38,6 +39,9 @@ function arrange(input: Scenario) {
     calls.push({ table, method, query, body, prefer })
     if (method === 'GET') {
       if (table === 'companies') return Response.json([{ id: companyId, production_mailbox: input.address ?? null, ediel_primary_production_route_profile_id: input.primary ?? null }])
+      if (table === 'ediel_actor_settings' && input.actors) return Response.json(input.actors, {
+        headers: { 'content-range': '*/' + (input.actorCount ?? input.actors.length) },
+      })
       if (table === 'ediel_actor_settings') return Response.json([{
         application_reference: input.reference, default_application_reference: input.defaultReference,
         id: 'actor', ediel_id: 'SYNTH', role: input.storedRole ?? null, actor_role: input.role ?? 'supplier', mailbox: input.actorAddress ?? null,
@@ -65,6 +69,7 @@ function arrange(input: Scenario) {
         return Response.json(data, { headers })
       }
     }
+    if (method === 'POST' && table === 'gridex_prepare_onboarding_routes_v1' && input.actors) return Response.json(true)
     if (method === 'POST' && table === 'canonical_save_ediel_actor_profile') return Response.json({})
     if (method === 'POST' && table === 'production_route_wizard_runs') return new Response(null, { status: 201 })
     if (['ediel_route_profiles', 'communication_routes'].includes(table)) {
@@ -256,5 +261,32 @@ describe('replacement of the current primary template', () => {
       .toMatchObject({ production_application_reference: 'UTILTS', production_primary_route_id: 'new-ediel_route_profiles-UTILTS' })
     expect(calls.find(c => c.table === 'production_route_wizard_runs')?.body)
       .toMatchObject({ communication_route_id: 'new-communication_routes-meter_values', ediel_route_profile_id: 'new-ediel_route_profiles-UTILTS' })
+  })
+})
+
+describe('separata produktionsprofiler under samma juridiska aktör', () => {
+  const base = { company_id: companyId, environment: 'production', is_active: true, ediel_id: '51515', actor_ediel_id: '51515' }
+  const supplier = { ...base, actor_role: 'electricity_supplier', id: 's', mailbox: own.email_address }
+  const service = { ...base, actor_role: 'energy_service_company', id: 'e', mailbox: shared.email_address }
+  it('onboarding binder leverantörens båda skuggrutter till just dess brevlåda', async () => {
+    const { calls, form } = arrange({ rows: [shared, own], actors: [service, supplier] })
+    form.set('from_onboarding', 'true')
+    await expect(createProductionRouteFromWizardAction(form)).rejects.toThrow('status=created')
+    expect(calls.filter(c => c.table === 'gridex_prepare_onboarding_routes_v1')).toHaveLength(2)
+    const profiles = calls.filter(c => c.table === 'ediel_route_profiles' && c.method === 'POST')
+    expect(profiles).toHaveLength(2)
+    for (const { body } of profiles) expect(body).toMatchObject({
+      actor_setting_id: 's', mailbox_id: own.id, production_mode: 'shadow', tls_required: true,
+      allow_unencrypted_production: false, encryption_mode: 'smime',
+    })
+    expect(calls.find(c => c.table === 'canonical_save_ediel_actor_profile')?.body.p_command)
+      .toMatchObject({ production_profile_id: 's', actor_role: supplier.actor_role, production_mailbox: own.email_address })
+  })
+  it.each([[false, 2], [true, 3]] as const)('spärrar tvetydig eller ofullständig läsning (%s, %i)', async (prepare, count) => {
+    const { calls, form } = arrange({ rows: [shared, own], actors: [service, supplier], actorCount: count })
+    if (prepare) form.set('from_onboarding', 'true')
+    await expect(createProductionRouteFromWizardAction(form)).rejects.toThrow('status=failed')
+    expect(calls.some(c => c.table === 'canonical_save_ediel_actor_profile' ||
+      (['communication_routes', 'ediel_route_profiles'].includes(c.table) && c.method !== 'GET'))).toBe(false)
   })
 })
