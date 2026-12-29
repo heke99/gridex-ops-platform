@@ -4,7 +4,7 @@ import { it, vi } from 'vitest'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { targetError } from './lib/staging-c1-proof-findings.mjs'
-import { isFixedTestOffer, archiveReceipt, shortTestLease, isolatedMonthlyToggle, fixture, month, start, network, must, calendar, draftMatches, makeSwitch, monthWire, sha, allowRequest } from './lib/staging-customer-to-draft.mjs'
+import { isFixedTestOffer, archiveReceipt, shortTestLease, isolatedMonthlyToggle, fixture, month, start, network, must, calendar, draftMatches, makeSwitch, verifiedTestPoaReference, monthWire, sha, allowRequest } from './lib/staging-customer-to-draft.mjs'
 
 type Boundary = {companyId:string; customerId:string; billingUnderlayId:string; billingMonth:string; environment:string; actorUserId:string}
 const stop = vi.hoisted(() => ({ boundary:new Error('A4_INTERNAL_ONLY'), calls: [] as Boundary[], refused:0 }))
@@ -131,18 +131,19 @@ it('one disposable staging tenant, zero external effects, one internal draft', a
     const poa = await savePowerOfAttorney(db,{
       companyId, customer_id:customerId, site_id:siteId,scope:'supplier_switch',status:'signed',
       signed_at:'2026-09-15T10:00:00Z',valid_from:'2026-09-15',valid_to:'2027-01-31',
-      signedScopes:['supplier_switch','metering_data'],switchContract:{id:contractId,pointId:null},
+      reference:'A4P'+run.toUpperCase(),signedScopes:['supplier_switch','metering_data'],switchContract:{id:contractId,pointId:null},
       notes:'A4 synthetic fixture only. Not a real authorisation.',
     })
     const signed = await getSignedPowerOfAttorneyCoverage({companyId,customerId,powerOfAttorneyId:poa.id})
     must(poa.company_id === companyId && poa.site_id === siteId && poa.customer_id === customerId &&
       signed?.signedScopes.includes('supplier_switch') && signed.coverage.coversMeteringData,'poa')
-    const linked = await db.from('powers_of_attorney').select('power_of_attorney_reference')
+    const linked = await db.from('powers_of_attorney').select('reference,power_of_attorney_reference')
       .eq('company_id',companyId).eq('customer_id',customerId).eq('id',poa.id).eq('contract_id',contractId)
       .eq('site_id',siteId).eq('status','signed').is('revoked_at',null).single()
-    if (linked.error || !linked.data?.power_of_attorney_reference) throw new Error('A4_missing_reference')
+    if (linked.error || linked.data?.reference !== poa.reference) throw new Error('A4_missing_reference')
+    const reference=verifiedTestPoaReference(run,linked.data)
     audit.phase='wire'
-    const x = makeSwitch(companyId,run,linked.data.power_of_attorney_reference)
+    const x = makeSwitch(companyId,run,reference)
     calendar(x)
     audit.z03='render_only'
     audit.z04='synthetic_validation_only'

@@ -41,6 +41,13 @@ export function fixture(row, run, enabled = false) {
   return row.id
 }
 
+// The public resource id is server-minted. PRODAT uses the separate reference field.
+export function verifiedTestPoaReference(run, row) {
+  must(/^[0-9a-f]{32}$/.test(run) && row?.reference === 'A4P' + run.toUpperCase() &&
+    typeof row.power_of_attorney_reference === 'string' && /^poa_[a-f0-9]{32}$/.test(row.power_of_attorney_reference), 'missing_reference')
+  return row.reference
+}
+
 // This is an in-memory wire test. No send, outbox, fabricated delivery receipt or database switch.
 export function makeSwitch(companyId, run, poa) {
   must(/^[0-9a-f]{32}$/.test(run) && /^[A-Z0-9-]{1,35}$/i.test(poa), 'scope')
@@ -101,7 +108,8 @@ export function checkReply(x) {
       env.receiver === (outbound ? network : x.sender) && parsed?.messageFamily === family &&
       (!code || parsed.messageCode === code), 'message_' + (code || family))
   }
-  must(x.z03.includes(x.poa) && x.z03.includes(x.document) && x.z03.includes(x.transaction) &&
+  const references = x.z03.split("'").filter(segment => segment.startsWith('RFF+ANJ:'))
+  must(references.length === 1 && references[0] === 'RFF+ANJ:' + x.poa && x.z03.includes(x.document) && x.z03.includes(x.transaction) &&
     EdifactEnvelopeCodec.decode(x.z03).interchangeReference === x.interchange, 'z03')
   must(x.contrl.includes("UCI+" + x.interchange + "+" + x.sender + ":14+" + network + ":14+1'"), 'contrl')
   must(x.aperak.includes("RFF+ACW:" + x.document + "'") && x.aperak.includes("RFF+LI:" + x.transaction + "'") &&

@@ -1,5 +1,5 @@
 import { expect,it,vi } from 'vitest'
-import { isFixedTestOffer, shortTestLease, archiveReceipt, isolatedMonthlyToggle, allowRequest, calendar, makeSwitch, checkReply, draftMatches, fixture, monthWire, month } from '../scripts/lib/staging-customer-to-draft.mjs'
+import { verifiedTestPoaReference, isFixedTestOffer, shortTestLease, archiveReceipt, isolatedMonthlyToggle, allowRequest, calendar, makeSwitch, checkReply, draftMatches, fixture, monthWire, month } from '../scripts/lib/staging-customer-to-draft.mjs'
 import { assertRawTestEdifactPreflight } from '@/lib/ediel/testing/testCenterRawEdifactImport'
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
 vi.mock('server-only', () => ({}))
@@ -169,4 +169,24 @@ it('kräver fortfarande fast pris i öre, inga avgifter och inga aktiva externa 
     { fixed_price_ore_per_kwh: 1 }, { fixed_price_ore_per_kwh: '100' },
     { monthly_fee_sek: 1 }, { invoice_fee_sek: 1 }, { invoice_fee_sek: null },
   ]) expect(isFixedTestOffer({ ...fixed, ...change })).toBe(false)
+})
+
+it('skiljer fullmaktens publika id från dess Z03-referens och binder båda till samma prov', () => {
+  const reference='A4P'+run.toUpperCase()
+  const row={reference,power_of_attorney_reference:'poa_'+run}
+  const x = makeSwitch(companyId,run,verifiedTestPoaReference(run,row))
+  expect(x.z03).toContain("RFF+ANJ:"+reference+"'")
+  expect(x.z03).not.toContain(row.power_of_attorney_reference)
+  calendar(x)
+  for(const bad of [null,{...row,reference:null},{...row,reference:'A4P'+run.replace('0','9').toUpperCase()},
+    {...row,reference:row.power_of_attorney_reference},{...row,power_of_attorney_reference:'poa_'+run.slice(1)},
+    {...row,power_of_attorney_reference:null},{...row,power_of_attorney_reference:reference}])
+    expect(() => verifiedTestPoaReference(run,bad)).toThrow('A4_missing_reference')
+  expect(() => makeSwitch(companyId,run,row.power_of_attorney_reference)).toThrow('A4_scope')
+  expect(() => makeSwitch(companyId,run,reference+'0')).toThrow('A4_scope')
+})
+it('kräver rätt referens i exakt fullmaktssegment', () => {
+  const x=path()
+  for (const bad of ['RFF+Z09:'+x.poa,'RFF+ANJ:'+x.poa+'0',"RFF+ANJ:"+x.poa+"'RFF+ANJ:"+x.poa])
+    expect(() => checkReply({...x,z03:x.z03.replace('RFF+ANJ:'+x.poa,bad)})).toThrow('A4_z03')
 })
