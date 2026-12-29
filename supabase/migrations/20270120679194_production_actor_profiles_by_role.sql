@@ -1,3 +1,4 @@
+BEGIN;
 -- En juridisk ägare av varje aktivt Ediel-id i produktion. Två profiler
 -- får dela id endast när de uttryckligen avser samma bolag och var sin
 -- operativ roll. Inga data, mandat, godkännanden eller rutter läggs upp.
@@ -80,3 +81,4 @@ BEGIN
     FOR SHARE;$code$);
 END
 $guard$;
+COMMIT;
