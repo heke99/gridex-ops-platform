@@ -1,5 +1,5 @@
 import { expect,it,vi } from 'vitest'
-import { verifiedTestPoaReference, isFixedTestOffer, shortTestLease, archiveReceipt, isolatedMonthlyToggle, allowRequest, calendar, makeSwitch, checkReply, draftMatches, fixture, monthWire, month } from '../scripts/lib/staging-customer-to-draft.mjs'
+import { checkOnboardingEvent, verifiedTestPoaReference, isFixedTestOffer, shortTestLease, archiveReceipt, isolatedMonthlyToggle, allowRequest, calendar, makeSwitch, checkReply, draftMatches, fixture, monthWire, month } from '../scripts/lib/staging-customer-to-draft.mjs'
 import { assertRawTestEdifactPreflight } from '@/lib/ediel/testing/testCenterRawEdifactImport'
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
 vi.mock('server-only', () => ({}))
@@ -60,6 +60,27 @@ it('spärrar externa anrop, export, skick och partner', () => {
     'invoice_export_runs','rpc/openai','customer_invoices','rpc/set_partner'])expect(()=>test(s)).toThrow()
   for (const url of ['https://other.invalid/rest/v1/customers',host+'/functions/v1/mail',host.replace('https','http')+'/rest/v1/customers'])
     expect(()=>allowRequest(url,'POST',host)).toThrow()
+})
+it('binder den enda interna händelsen till rätt kund och kvitto', () => {
+  const core={operation_id:'op',customer_id:'customer',outbox_event_id:'event'}
+  const event={id:'event',company_id:companyId,event_type:'customer.onboarding_committed',
+    aggregate_type:'customer_onboarding_operation',aggregate_id:'op',idempotency_key:'customer-onboarding:op',
+    subject_customer_id:'customer',payload:{customer_id:'customer',cross_tenant_signal_visibility:'platform_only'}}
+  expect(()=>checkOnboardingEvent([event],core,companyId)).not.toThrow()
+  for (const bad of [[],[event,event],...Object.keys(event).map(key=>[{...event,[key]:'other'}]),
+    [{...event,payload:{...event.payload,customer_id:'other'}}],[{...event,payload:{...event.payload,cross_tenant_signal_visibility:'public'}}]]) {
+    expect(()=>checkOnboardingEvent(bad,core,companyId)).toThrow('A4_onboarding_event')
+  }
+})
+it('tillåter enbart läsning av händelser och deras utskickskö under kundprovet', () => {
+  const host='https://staging.invalid'
+  for (const resource of ['domain_events','event_outbox']) {
+    const url=host+'/rest/v1/'+resource
+    for (const method of ['GET','HEAD']) expect(()=>allowRequest(url,method,host)).not.toThrow()
+    for (const method of ['POST','PATCH','DELETE']) expect(()=>allowRequest(url,method,host)).toThrow('A4_forbidden_write')
+  }
+  const publish=host+'/rest/v1/rpc/gridex_publish_domain_event_v1'
+  for (const method of ['GET','HEAD','POST','PATCH']) expect(()=>allowRequest(publish,method,host)).toThrow('A4_forbidden_write')
 })
 it('kräver exakt ett internt utkast med rätt bolag, kundunderlag, pris, kWh och ingen avgift', () => {
   const input={companyId,customerId:'customer',billingUnderlayId:'underlay'}

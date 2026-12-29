@@ -4,7 +4,8 @@ import { it, vi } from 'vitest'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { targetError } from './lib/staging-c1-proof-findings.mjs'
-import { isFixedTestOffer, archiveReceipt, shortTestLease, isolatedMonthlyToggle, fixture, month, start, network, must, calendar, draftMatches, makeSwitch, verifiedTestPoaReference, monthWire, sha, allowRequest } from './lib/staging-customer-to-draft.mjs'
+import type { CanonicalOnboardingSuccess } from '@/lib/customers/canonicalOnboarding'
+import { checkOnboardingEvent, isFixedTestOffer, archiveReceipt, shortTestLease, isolatedMonthlyToggle, fixture, month, start, network, must, calendar, draftMatches, makeSwitch, verifiedTestPoaReference, monthWire, sha, allowRequest } from './lib/staging-customer-to-draft.mjs'
 
 type Boundary = {companyId:string; customerId:string; billingUnderlayId:string; billingMonth:string; environment:string; actorUserId:string}
 const stop = vi.hoisted(() => ({ boundary:new Error('A4_INTERNAL_ONLY'), calls: [] as Boundary[], refused:0 }))
@@ -17,11 +18,11 @@ vi.mock('nodemailer', () => ({default:{createTransport: () => { stop.refused++; 
 
 const noOutput = [
   'customer_invoices','invoice_export_items','invoice_export_runs','pricing_runs','contract_charge_ledger',
-  'ediel_outbox','tenant_email_outbox','manual_email_outbox','outbound_requests','supplier_switch_requests',
+  'event_outbox','ediel_outbox','tenant_email_outbox','manual_email_outbox','outbound_requests','supplier_switch_requests',
   'ediel_production_send_approvals','ediel_mailboxes','ediel_route_profiles','ediel_actor_settings',
   'tenant_counterparty_relations','integration_api_clients','webhook_subscriptions','company_invitations','customer_portal_identities',
 ] as const
-const noInput = ['customers','customer_contracts','customer_sites','metering_points','metering_values',
+const noInput = ['domain_events','customers','customer_contracts','customer_sites','metering_points','metering_values',
   'customer_supply_periods','billing_underlays','powers_of_attorney','ediel_messages','inbound_email_messages',
   'billing_automation_runs'] as const
 const companyFields = 'id,outbound_frozen,live_approved_at,test_mailbox,production_ediel_id,ediel_shared_transport_mode,updated_at,updated_by,billing_settings,slug,metadata,status,is_active,is_paused,lifecycle_status,archived_at,lifecycle_state_version,operating_environment,default_environment,live_ediel_enabled,ediel_production_enabled,ediel_first_live_send_approved_at,ediel_production_enabled_at,production_mailbox,ediel_mailbox,ediel_customer_intake_edifact_mode,ediel_primary_production_route_profile_id,invoice_export_enabled,invoice_export_target_system,billing_provider_environment,billing_automation_enabled,ediel_id'
@@ -70,10 +71,22 @@ it('one disposable staging tenant, zero external effects, one internal draft', a
   ])
   must(!profile.error && !identifier.error && !role.error,'identity_read')
   shortTestLease(profile.data,identifier.data,role.data,companyId,run)
+  let onboarding:CanonicalOnboardingSuccess|undefined
   const checkEmpty = async (tables:readonly (typeof noInput[number] | typeof noOutput[number])[]) => {
     for (const table of tables) {
       const result = await db.from(table).select('company_id',{head:true,count:'exact'}).eq('company_id',companyId)
       must(!result.error && result.status === 200 && result.count === 0,'nonempty_'+table)
+    }
+    if (onboarding) {
+      const events = await db.from('domain_events')
+        .select('id,company_id,event_type,aggregate_type,aggregate_id,idempotency_key,subject_customer_id,payload')
+        .eq('company_id',companyId).limit(2)
+      must(!events.error && events.status === 200,'onboarding_read')
+      checkOnboardingEvent(events.data,onboarding,companyId)
+      // A queue row can have a null company_id. Also check the verified event itself.
+      const queue=await db.from('event_outbox').select('domain_event_id',{head:true,count:'exact'})
+        .eq('domain_event_id',onboarding.outbox_event_id)
+      must(!queue.error && queue.status === 200 && queue.count === 0,'onboarding_queue')
     }
     const outgoing = await db.from('ediel_messages').select('id',{head:true,count:'exact'})
       .eq('company_id',companyId).eq('direction','outbound')
@@ -117,11 +130,13 @@ it('one disposable staging tenant, zero external effects, one internal draft', a
       consolidatedInvoice:false,billingAddressSameAsSite:true,duplicateResolution:'create_separate_confirmed',
       duplicateOverrideReason:'Empty disposable invoice test fixture',intakeCreateMode:'create',optionalFeeLines:[],
       signedAgreementFile:null,signedPowerOfAttorneyFile:null,gridInvoiceFile:null,postCreateAction:'open_customer',
-    } as never,{onCoreCommitted:async core=>{created=core.customer_id}})
+    } as never,{onCoreCommitted:async core=>{created=core.customer_id;onboarding=core}})
     const customerId=customer.id, siteId=customer.__createdSiteId, contractId=customer.__createdContractId
     if (!siteId || !contractId || !customerId || created !== customerId || !customer.__createdNewCustomer ||
       customer.__createdMeteringPointId || customer.__signingLink) throw new Error('A4_new_only')
     audit.phase='contract'
+    must(!!onboarding,'onboarding_receipt')
+    await checkEmpty(noOutput)
     await markInvoiceTestCustomerGraph({companyId,customerId,siteId,meteringPointId:null,contractId,actorUserId})
     const contract = await db.from('customer_contracts').select('id,status,starts_at,invoice_fee_sek,contract_offer_id')
       .eq('company_id',companyId).eq('customer_id',customerId).eq('id',contractId).single()

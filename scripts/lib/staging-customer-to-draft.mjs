@@ -216,14 +216,26 @@ export function calendar(x) {
     !allows({...state, inbound_z04_message_id:null},when,at) && !allows({...state,lifecycle_blocked:true},when,at), 'calendar')
 }
 
+// The onboarding transaction always records one local audit event. It is not a delivery.
+export function checkOnboardingEvent(rows, receipt, companyId) {
+  const e=rows?.[0]
+  must(Array.isArray(rows) && rows.length === 1 && !!receipt?.operation_id && !!receipt.customer_id &&
+    !!receipt.outbox_event_id && !!companyId && e?.company_id === companyId && e.id === receipt.outbox_event_id &&
+    e.event_type === 'customer.onboarding_committed' && e.aggregate_type === 'customer_onboarding_operation' &&
+    e.aggregate_id === receipt.operation_id && e.idempotency_key === 'customer-onboarding:'+receipt.operation_id &&
+    e.subject_customer_id === receipt.customer_id && e.payload?.customer_id === receipt.customer_id &&
+    e.payload.cross_tenant_signal_visibility === 'platform_only', 'onboarding_event')
+}
+
 export function allowRequest(url, method, project) {
   const x = new URL(url)
   must(x.origin === project && x.protocol === 'https:' && !x.username && !x.password &&
     /^\/rest\/v1\/(rpc\/)?[a-z][a-z0-9_]*$/.test(x.pathname), 'network')
   const resource = x.pathname.split('/').pop()
+  must(!x.pathname.startsWith('/rest/v1/rpc/') || !/domain_event|outbox/.test(resource), 'forbidden_write')
   if (method === 'GET' || method === 'HEAD') return
   must(['POST','PATCH'].includes(method) &&
-    !/(send|dispatch|approv|transport|outbox|invit|invoice_export|customer_invoice|partner|openai|ediel_production|queue_|mailbox|pricing_runs|outbound_requests)/.test(resource),
+    !/(send|dispatch|approv|transport|outbox|domain_event|invit|invoice_export|customer_invoice|partner|openai|ediel_production|queue_|mailbox|pricing_runs|outbound_requests)/.test(resource),
   'forbidden_write')
 }
 
