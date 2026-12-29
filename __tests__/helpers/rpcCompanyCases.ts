@@ -180,6 +180,18 @@ const raisedCredit = `${invoiceItem}; update public.invoice_export_items set pro
 const unbooked = `delete from gridex_production_settings.settled_invoices; delete from gridex_production_settings.credit_ledger; delete from gridex_production_settings.invoice_offsets;
   update public.customer_invoices set status='paid',partner_invoice_reference=id::text; update gridex_production_settings.compensation_statements set period_month='2026-11',supersedes_id=null,invoiceable=true,holds='[]',alert=null,amount_ore=100,result='{"amountSekIncVat":1,"feesSekIncVat":0,"lines":[{"vatStatus":"exempt"}]}'`
 
+// Båda bolagen har ett mejl i sin egen brevlåda före ombudsavtalets start 2026-01-01.
+// Den andra körningen ger A:s handläggare plattformsrollen men nekar metering.write i B.
+const m08 = (admin: boolean): Case['prepare'] => () => `
+  update public.ediel_rule_reviews set rule_id='M08',subject_type='metering_error',metering_point_id=null;
+  update public.ediel_mailboxes set environment='test',is_active=true,is_shared_platform_mailbox=false,metadata='{}';
+  update public.inbound_email_messages m set environment='test',mailbox_id=b.id,received_at='2025-12-31T12:00:00Z'
+    from public.ediel_mailboxes b where b.company_id=m.company_id;
+  update public.ediel_messages set inbound_email_message_id=null where inbound_email_message_id is not null;
+  ${admin ? `insert into public.admin_users(user_id,role,is_active) values ('${MEMBER.A}','platform_admin',true);
+  insert into public.user_permissions(user_id,company_id,permission_id,permission_key,effect,status,is_active)
+    select '${MEMBER.A}','${COMPANY.B}',id,key,'deny','active',true from public.permissions where key='metering.write';` : ''}`
+
 export const CASES: Record<string, Case | Case[]> = {
   gridex_queue_company_email_v1: {
     args: pick => {
@@ -469,6 +481,14 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_manual_underlay_run_v1: { args: () => ({ ...intent, p_scope: month }) },
   gridex_check_underlay_history_needs_v1: { args: pick => ({ ...intent, p_scope: { ...month, customerId: pick('customers'), meteringPointId: pick('metering_points') }, p_results: [{ historyNeed: { supplyPeriodId: pick('customer_supply_periods') } }] }) },
   gridex_store_underlay_generation_receipt_v1: { args: pick => { const customer = pick('customers'), point = pick('metering_points'); return { ...intent, p_scope: { ...month, customerId: customer, meteringPointId: point }, p_before: [], p_after: [], p_command_results: [{}], p_commands: [{ underlay: { customer_id: customer, metering_point_id: point, underlay_year: 2026, underlay_month: 12, billing_period_start: '2026-11-30T23:00:00Z', billing_period_end: '2026-12-31T23:00:00Z', energy_direction: 'consumption', status: 'pending', readiness_status: 'blocked' }, items: [] }] } } },
+  gridex_m08_report_options_v1: [false, true].map<Case>(admin => ({
+    prepare: m08(admin), args: pick => ({ p_company_id: pick('companies') }),
+  })),
+  gridex_ediel_rule_review_act_v1: [false, true].map<Case>(admin => ({
+    prepare: m08(admin), args: pick => ({
+      p_action: 'document', p_input: { documentation: { reportMessageId: pick('inbound_email_messages') } },
+    }),
+  })),
   gridex_ediel_rule_review_record_v1: { args: pick => ({ p_review: { environment: 'test', ruleId: 'KQ7', subjectType: 'prov_rad', subjectKey: 'PROV', meteringPointId: pick('metering_points'), status: 'watch', inputRefs: {}, outcome: {}, ruleEdition: 'PROV-1' } }) },
   gridex_ediel_rule_review_editions_v1: { args: pick => ({ p_subject_type: 'prov_rad', p_subject_key: pick('ediel_rule_reviews', 'subject_key') }) },
   gridex_ediel_rule_review_open_v1: { args: () => ({ p_rule_ids: ['KQ7'], p_subject_types: ['prov_rad'] }) },

@@ -22,6 +22,7 @@ const alfa = uid(0xa), beta = uid(0xb), handler = uid(0xa1), ordinary = uid(0xa2
 const person = uid(0xc1), neighbour = uid(0xc2), foreignPerson = uid(0xc3)
 const site = uid(0xf1), openSite = uid(0xf2), foreignSite = uid(0xf3), point = uid(0xe1), openPoint = uid(0xe2), foreignPoint = uid(0xe3)
 const contract = uid(0x51), openContract = uid(0x52), foreignContract = uid(0x53), mail = uid(0x61), document = uid(0x71)
+const testMail = '7b000000-0000-4000-8000-000000000098'
 const REPEATED = ['20261223530000', '20261223540000', '20261223550000', '20261223560000', '20261223570000', '20261223580000']
 const file = (version: string) => fs.readFileSync(`supabase/migrations/${fs.readdirSync('supabase/migrations').find(name => name.startsWith(version))}`, 'utf8')
 const PDF = '%PDF-1.7 Fullmakt Skyddet Testperson'
@@ -102,7 +103,9 @@ beforeAll(async () => {
     await db.query(`insert into public.customer_protected_identities(company_id,customer_id,evidence_reference,evidence_date,registered_by) values($1,$2,'U-1','2026-12-01',$3)`, [alfa, person, handler])
     await db.query(`insert into public.manual_inbound_messages(id,company_id,mailbox,from_email,subject,provider_message_id,resolution_status,processing_state,attachments)
       values($1,null,'gemensam','avsandare@example.invalid','Fullmakt','m1','ambiguous','needs_review',$2)`, [mail, JSON.stringify([attachment])])
-    await db.query(`insert into public.inbound_email_messages(id,company_id,subject,from_address,received_at) values($1,$2,'Om Skyddet Testperson','anhorig@example.invalid','2026-12-20T08:00:00Z')`, [uid(0x62), alfa])
+    await db.query(`insert into public.inbound_email_messages(id,company_id,environment,subject,from_address,received_at) values
+      ($1,$2,'production','Om Skyddet Testperson','anhorig@example.invalid','2026-12-20T08:00:00Z'),
+      ($3,$2,'test','Om Skyddet Testperson','anhorig@example.invalid','2026-12-21T08:00:00Z')`, [uid(0x62), alfa, testMail])
     await db.query(`insert into public.ediel_rule_reviews(company_id,environment,rule_id,subject_type,subject_key,status,input_refs,outcome,rule_edition,review_hash)
       values($1,'production','M08','metering_error','x','action_required','{}','{}','EMH 26B',$2)`, [alfa, 'a'.repeat(64)])
     await db.query(`insert into public.customer_authorization_documents(id,company_id,customer_id,document_type,status,title,file_path)
@@ -155,6 +158,9 @@ describe('prövningssidan (punkt 2)', { timeout: 30_000 }, () => {
     const { default: Page } = await import('@/app/admin/ediel/rule-reviews/page')
     const html = renderToStaticMarkup(await resolve(await Page({ searchParams: Promise.resolve({}) })))
     expect(html).toContain(`referens ${uid(0x62).slice(0, 8)}`)
+    expect(html).toContain(uid(0x62))
+    expect(html).not.toContain(testMail)
+    expect(html).not.toContain(`referens ${testMail.slice(0, 8)}`)
     for (const secret of ['Skyddet', 'anhorig@example.invalid']) expect(html).not.toContain(secret)
     await stack.db().exec('drop policy syntetisk_lasregel on public.inbound_email_messages')
   })
