@@ -35,7 +35,9 @@ async function finish(work: () => Promise<string>): Promise<never> {
 
 export async function registerCompanyBrpAction(form: FormData): Promise<void> {
   const own = await actor(COMPANY_BRP_WRITE_PERMISSIONS)
-  if (form.has('expectedCompanyId') && text(form, 'expectedCompanyId') !== own.companyId) throw new Error('Välj rätt bolag för åtgärden.')
+  const national = text(form, 'scope') === 'national'
+  if ((national || form.has('expectedCompanyId')) &&
+      (form.getAll('expectedCompanyId').length !== 1 || text(form, 'expectedCompanyId') !== own.companyId)) throw new Error('Välj rätt bolag för åtgärden.')
   await finish(async () => {
     const file = form.get('source')
     if (!(file instanceof File) || file.size < 1 || file.size > COMPANY_BRP_MAX_BYTES) throw new CompanyBrpError('company_brp_original_invalid')
@@ -47,12 +49,16 @@ export async function registerCompanyBrpAction(form: FormData): Promise<void> {
         if (code) areas.add(code)
       }
     }
-    if (!areas.size) throw new CompanyBrpError('company_brp_registration_invalid')
+    if (form.getAll('scope').length > 1 || (form.has('scope') && !national && text(form,'scope') !== 'area') ||
+        (national ? form.has('gridAreaCode') || form.has('dsoEdielId') : !areas.size) ||
+        form.getAll('direction').length !== 1 || form.getAll('environment').length !== 1) {
+      throw new CompanyBrpError('company_brp_registration_invalid')
+    }
     const selected = text(form, 'direction')
     if (selected !== 'both' && selected !== 'consumption' && selected !== 'production') {
       throw new CompanyBrpError('company_brp_registration_invalid')
     }
-    const directions: CompanyBrpRegistration['direction'][] = selected === 'both' ? ['consumption', 'production'] : [selected]
+    const directions: ('consumption' | 'production')[] = selected === 'both' ? ['consumption', 'production'] : [selected]
     const common = {
       environment: text(form, 'environment') as CompanyBrpRegistration['environment'],
       dsoEdielId: text(form, 'dsoEdielId'), brpEdielId: text(form, 'brpEdielId'),
@@ -61,7 +67,11 @@ export async function registerCompanyBrpAction(form: FormData): Promise<void> {
       sourceMimeType: (file.type || (/\.pdf$/i.test(file.name) ? 'application/pdf' : 'text/plain')) as CompanyBrpRegistration['sourceMimeType'],
       sourceBase64: Buffer.from(await file.arrayBuffer()).toString('base64'),
     }
-    // Registret känner igen samma underlag vid omförsök. Varje område och riktning granskas separat.
+    if (national) {
+      if (selected !== 'both') throw new CompanyBrpError('company_brp_registration_invalid')
+      return (await registerCompanyBrp(own, { ...common, gridAreaCode:null, dsoEdielId:null, direction:selected })).status
+    }
+    // Befintliga områdesuppgifter är undantag. Spara varje vald riktning för sig.
     let registered = false
     for (const gridAreaCode of areas) for (const direction of directions) {
       try {

@@ -1,0 +1,47 @@
+import { createHash } from 'node:crypto'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { expect, it, vi } from 'vitest'
+
+const rpc = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: {rpc} }))
+vi.mock('@/app/admin/ediel/signed-brp-declarations/actions', () => ({
+  registerCompanyBrpAction:vi.fn(),reviewCompanyBrpAction:vi.fn(),revokeCompanyBrpAction:vi.fn(),
+}))
+import CompanyBrpRegister from '@/app/admin/ediel/signed-brp-declarations/company-register'
+import {listCompanyBrp, registerCompanyBrp} from '@/lib/ediel/production/brpRegister'
+
+const actor={companyId:'A',actorUserId:'admin'}
+const hash=createHash('sha256').update('prov').digest('hex')
+const data={environment:'test',brpEdielId:'10002',gridAreaCode:null,dsoEdielId:null,direction:'both',
+  validFrom:'2026-01-01',validThrough:'2026-11-01',sourceReference:'Underlag',sourceVersion:'v1',
+  sourceMimeType:'text/plain',sourceBase64:'cHJvdg=='} as const
+const id='00000000-0000-4000-8000-000000000001'
+const row={...data,status:'registered',registrationId:id,sourceSha256:hash,brpName:'Syntetisk',dsoName:null,
+  registeredBy:id,registeredByName:'Person A',registeredAt:'2026-01-01',reviewedByName:null,reviewedAt:null,reviewReason:null,revokedReason:null}
+it('visar en rikstäckande uppgift och ett separat undantag med oförändrade rättigheter',async()=>{
+  rpc.mockResolvedValueOnce({data:[row]})
+  const rows=await listCompanyBrp(actor)
+  const html=(canWrite:boolean)=>renderToStaticMarkup(createElement(CompanyBrpRegister,{
+    rows,companyId:'A',userId:id,canWrite,canReview:true,feedback:null,
+  }))
+  const edit=html(true)
+  expect(edit).toContain('Hela Sverige')
+  expect(edit).toContain('Undantag')
+  expect(edit).toContain('Förbrukning och produktion')
+  expect(edit).toContain('2026-11-01')
+  expect(edit).not.toContain('value="approve"')
+  expect(edit).not.toContain('48800')
+  expect(edit).toContain('value="national"')
+  expect(html(false)).not.toContain('value="national"')
+})
+it('kräver rätt original och nekar fel datum och halv nationell avgränsning före lagring',async()=>{
+  rpc.mockReset().mockResolvedValueOnce({data:{status:'registered',registrationId:id,sourceSha256:hash}})
+  expect((await registerCompanyBrp(actor,data)).registrationId).toBe(id)
+  for(const bad of [{validThrough:'2025-12-31'},{validFrom:'2026-02-29'},{gridAreaCode:'AAA'},{dsoEdielId:'12345'},{direction:'consumption'}]){
+    await expect(registerCompanyBrp(actor,{...data,...bad} as typeof data)).rejects.toThrow('company_brp_registration_invalid')
+  }
+  expect(rpc).toHaveBeenCalledTimes(1)
+  rpc.mockResolvedValueOnce({data:{status:'registered',registrationId:id,sourceSha256:'0'.repeat(64)}})
+  await expect(registerCompanyBrp(actor,data)).rejects.toThrow('company_brp_archive_hash_mismatch')
+})
