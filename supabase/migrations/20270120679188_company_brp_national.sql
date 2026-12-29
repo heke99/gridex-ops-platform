@@ -292,14 +292,6 @@ BEGIN
      $b$ IF g.direction='both' OR EXISTS(SELECT FROM gridex_brp_changes.registry_grounds x
     WHERE x.company_id=c AND x.environment=e.environment AND x.direction='both' AND x.valid_from<=e.effective_at) THEN
    SELECT * INTO mp FROM public.metering_points WHERE id=e.metering_point_id AND company_id=c FOR SHARE;
-   -- Ellagen 8 kap. 27 § / elmarknadslagen 11 kap. 16 §. Ett
-   -- registrerat underlag ger i sig aldrig dispens från månadsskifte.
-   IF notice IS TRUE AND e.effective_at AT TIME ZONE 'Etc/GMT-1' <>
-      date_trunc('month',e.effective_at AT TIME ZONE 'Etc/GMT-1') AND
-      coalesce(gridex_brp_changes.notice_exemption_v1(c,e.environment,e.metering_point_id,e.supply_period_id,
-        e.supply_source_message_id,e.effective_at,now()),'') NOT IN ('brp_loss_restoration','late_z04_same_start','z04_supply_start') THEN
-     RETURN jsonb_build_object('status','held','missing',ARRAY['one_calendar_month_notice_boundary']);
-   END IF;
    IF gridex_brp_changes.match_national_source_v1(c,e.environment,e.metering_point_id,NULL,e.supply_period_id,e.effective_at,
       jsonb_build_object('status','authorized','legalReceiverId',mp.grid_owner_ediel_id,'gridArea',mp.grid_area_code,
         'brpEdielId',g.brp_ediel_id))->>'status' IS DISTINCT FROM 'authorized' THEN

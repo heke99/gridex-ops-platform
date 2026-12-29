@@ -1,11 +1,22 @@
 // R44.5 PB.03, NY.53, NY.63. Only synthetic tenants, contracts and market actors.
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import type { PGlite } from '@electric-sql/pglite'
 import { applyForwardMigration } from './helpers/forwardMigration'
 import {
   A,B,BRP,GRID,OTHER_GRID,OTHER_BRP,call,must,registration,approvedBrp,reviewBrp,revokeBrp,
   brpFieldSource,seedRunningSupply,createRegisteredSupplyDatabase,marketMidnight,stockholmDay,type Registered,
 } from './helpers/registeredSupplyBasisFixture'
+
+// Riktiga RPC i den lokala databasen och ordinarie månadskontroll.
+// Provet stannar före val av rutt och lämnar ingen avsändningskö.
+const io=vi.hoisted(()=>({rpc:vi.fn(),route:vi.fn(),intent:vi.fn(),queue:vi.fn()}))
+vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:io.rpc}}))
+vi.mock('@/lib/ediel/core/kernel',()=>({resolveCanonicalOutboundContext:io.route}))
+vi.mock('@/lib/ediel/intent/intentEngine',()=>({createEdielMessageIntent:io.intent}))
+vi.mock('@/lib/ediel/intent/brpChangeGateway',()=>({renderAndQueueBrpChange:io.queue}))
+vi.mock('@/lib/cis/db',()=>({createOutboundRequest:vi.fn()}))
+vi.mock('@/lib/supabase/tenantDb',()=>({tenantDb:vi.fn()}))
+import { prepareAndQueueBrpChangeZ09 } from '@/lib/ediel/flows/prodatBrpChange'
 
 let db:PGlite
 beforeAll(async()=>{
@@ -163,8 +174,20 @@ it('Z09B kräver egen händelse, leverans, rätt balansansvarig, månadsskifte o
   const future=await event('3 months')
   const first=await evaluate(future)
   expect(first).toMatchObject([{value:{status:'authorized',brpEdielId:BRP.ediel,registryGroundId}}])
-  expect(await evaluate(await event('3 months 1 day'))).toMatchObject([{value:{status:'held',missing:['one_calendar_month_notice_boundary']}}])
-  expect(await evaluate(await event('1 month'))).toMatchObject([{value:{status:'held',missing:['one_calendar_month_notice_boundary']}}])
+  io.rpc.mockImplementation((name:string,args:Record<string,unknown>)=>call(db,'service_role',name,args))
+  const prepare=(eventId:string)=>prepareAndQueueBrpChangeZ09({companyId:A.company,eventId,actorUserId:A.registrar})
+  const midMonth=await event('3 months 1 day')
+  const late=await event('1 month')
+  await expect(prepare(midMonth)).resolves.toEqual({status:'held',missing:['z09b_month_start_required']})
+  expect(io.rpc).toHaveBeenCalledWith('ediel_brp_change_notice_exemption_v1',{p_company_id:A.company,p_event_id:midMonth})
+  expect(await evaluate(late)).toMatchObject([{value:{status:'held',missing:['one_calendar_month_notice_boundary']}}])
+  await expect(prepare(late)).resolves.toEqual({status:'held',missing:['one_calendar_month_notice_boundary']})
+  expect(io.route).not.toHaveBeenCalled()
+  io.route.mockRejectedValueOnce(new Error('synthetic_stop_before_route'))
+  await expect(prepare(future)).rejects.toThrow('synthetic_stop_before_route')
+  expect(io.route).toHaveBeenCalledTimes(1)
+  expect(io.intent).not.toHaveBeenCalled()
+  expect(io.queue).not.toHaveBeenCalled()
   await approvedBrp(db,A,{brpEdielId:OTHER_BRP.ediel})
   expect(await evaluate(future)).toMatchObject([{value:{status:'held',missing:['registered_brp_conflict']}}])
 })
