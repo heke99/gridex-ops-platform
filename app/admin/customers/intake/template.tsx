@@ -6,11 +6,11 @@ import { intakeDestination, manualIntakeRoute } from '@/lib/customers/manualInta
 
 export default async function CustomerIntakeTemplate({ children }: { children: ReactNode }) {
   const route = manualIntakeRoute()
-  if (!route) return children
   const actor = await requireAdminPageAccess({ anyOf: ['customers.write', 'masterdata.read'] })
   const { companyId } = await resolveAdminSelectedCompanyReadScope(actor, { allowMissing: true })
-  const destination = await intakeDestination(route, companyId, actor.userId)
   const bound = <IntakeCompanyBinding companyId={companyId}>{children}</IntakeCompanyBinding>
+  if (!route) return bound
+  const destination = await intakeDestination(route, companyId, actor.userId)
   if (destination.kind === 'ordinary') return bound
   if (destination.kind === 'selected') {
     return <>
