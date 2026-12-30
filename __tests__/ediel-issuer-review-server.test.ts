@@ -4,6 +4,9 @@ import { afterEach,beforeEach,describe,expect,it,vi } from 'vitest'
 import { platformIssuerOverview } from '@/lib/ediel/security/issuerReview'
 import { approveIssuerAction,revokeIssuerAction } from '@/app/admin/ediel/certificate-trust/platform/issuer-actions'
 
+const {p12,inventory}=vi.hoisted(()=>({p12:vi.fn(),inventory:vi.fn()}))
+vi.mock('@/lib/ediel/security/issuerP12Evidence',()=>({readIssuerP12Evidence:p12}))
+vi.mock('@/lib/ediel/security/issuerInventoryProof',()=>({readV3InventoryProof:inventory}))
 const {access,rpc,all,one,reload}=vi.hoisted(()=>({access:vi.fn(),rpc:vi.fn(),all:vi.fn(),one:vi.fn(),reload:vi.fn()}))
 vi.mock('server-only',()=>({}))
 vi.mock('@/lib/admin/guards',()=>({requirePlatformAdminActionAccess:access,requirePlatformAdminAccess:access}))
@@ -13,7 +16,7 @@ vi.mock('@/lib/ediel/security/issuerCandidates',()=>({readEdielIssuerCandidate:o
 const actor='00000000-0000-4000-8000-000000000123'
 const decisionId='00000000-0000-4000-8000-000000000456'
 const now='2026-08-15T11:00:00.000Z'
-const source='Expisoft originalleverans 2026-08-14'
+const source='Expisoft AB, offentlig rot i validerad P12 för 21660, Ediel 24.A rev 7 A.4.2'
 const ca={version:'v3',subject:'Utgivare',issuer:'Utgivare',validFrom:'2026-08-01T10:00:00.000Z',validTo:'2027-08-01T10:00:00.000Z',
   sha256:'ab'.repeat(32),certificatePem:'public fixture',rootDerBase64:'Y2E=',source:'ldap://issuer.invalid/ca',
   crlUrl:'ldap://issuer.invalid/list',crlSha256:'c'.repeat(64),crlThisUpdate:'2026-08-14T12:00:00.000Z',crlNextUpdate:'2026-08-15T12:00:00.000Z'}
@@ -35,6 +38,8 @@ beforeEach(()=>{
   access.mockResolvedValue({userId:actor,roles:['super_admin']})
   all.mockResolvedValue([{ok:true,version:'v3',candidate:ca},{ok:false,version:'v2'}])
   one.mockResolvedValue(ca)
+  p12.mockResolvedValue({...ca})
+  inventory.mockResolvedValue({count:5,digest:'8'.repeat(64)})
   rpc.mockImplementation(async(name:string)=>({data:name===list?[]:decision,error:null}))
 })
 afterEach(()=>vi.useRealTimers())
@@ -153,5 +158,47 @@ describe('platform superadmin in admin_users with no user_roles',()=>{
     expect(all).not.toHaveBeenCalled()
     expect(one).not.toHaveBeenCalled()
     expect(rpc.mock.calls.map(([name])=>name)).toEqual([list,list,list])
+  })
+})
+
+describe('independent public root from the registered delivery',()=>{
+  it('renders the original digest without a text field or an automatic decision',async()=>{
+    const html=renderToStaticMarkup(await IssuerPanel())
+    expect(html).toContain('Kontrollerad mot originalleveransen')
+    expect(html).toContain('5 certifikatkopplingar')
+    expect(html).toContain(ca.sha256)
+    expect(html).not.toContain('<input')
+    expect(html).not.toMatch(/public fixture|Y2E=|8888888888888/)
+    expect(changes()).toHaveLength(0)
+    expect(p12).toHaveBeenCalledExactlyOnceWith(actor,ca)
+  })
+  it('does not offer manual v3 input if the server cannot confirm the delivery',async()=>{
+    p12.mockResolvedValue(null)
+    const html=renderToStaticMarkup(await IssuerPanel())
+    expect(html).toContain('Stopp.')
+    expect(html).not.toContain('<input')
+    expect(html).not.toContain('Godkänn utfärdaren')
+    expect(await approveIssuerAction(await request())).toEqual({ok:false})
+    expect(inventory).not.toHaveBeenCalled()
+    expect(changes()).toHaveLength(0)
+  })
+  it.each(['missing','different','unverified','changed','forged source'])('stops %s evidence after display',async why=>{
+    const req=await request()
+    if(why==='missing') p12.mockResolvedValue(null)
+    if(why==='different') p12.mockResolvedValue({...ca,sha256:'f'.repeat(64)})
+    if(why==='unverified') inventory.mockResolvedValue(null)
+    if(why==='changed') inventory.mockResolvedValue({count:5,digest:'7'.repeat(64)})
+    if(why==='forged source') req.source='Expisoft originalleverans 2026-08-14'
+    expect(await approveIssuerAction(req)).toEqual({ok:false})
+    expect(changes()).toHaveLength(0)
+  })
+  it('keeps v2 independent and requires a separate source',async()=>{
+    all.mockResolvedValue([{ok:true,version:'v2',candidate:{...ca,version:'v2'}}])
+    const html=renderToStaticMarkup(await IssuerPanel())
+    expect(html).toContain('Rotens SHA-256 från den oberoende källan')
+    expect(html).toContain('<input')
+    expect(p12).not.toHaveBeenCalled()
+    expect(inventory).not.toHaveBeenCalled()
+    expect(changes()).toHaveLength(0)
   })
 })

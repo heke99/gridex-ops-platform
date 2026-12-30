@@ -10,9 +10,9 @@ export default async function IssuerPanel() {
   const items=await platformIssuerOverview(userId).catch(()=>null)
   if(!items) return <p role="alert">Det gick inte att läsa utfärdarbesluten. Läs in sidan igen.</p>
   return <section className="space-y-4">
-    <h2 className="text-xl font-semibold">Godkända utfärdare för Ediel</h2>
-    <p>En superadmin kan godkänna en rot för alla bolag. Kontrollera SHA-256 mot den offentliga CA-delen av
-      originalleveransen eller be <a className="underline" href="https://eid.expisoft.se/kontakta-oss/">Expisofts support</a> om hela värdet.
+    <h2 className="text-xl font-semibold">Utfärdare för Ediel</h2>
+    <p>En superadmin kan godkänna en rot för alla bolag. För v3 jämför servern rotcertifikatet med den offentliga delen av er P12.
+      För v2 behöver du ett oberoende fingeravtryck. Be <a className="underline" href="https://eid.expisoft.se/kontakta-oss/">Expisofts support</a> om hela SHA-256 för Steria AB, EDIEL CA v2, och en ärendereferens.
       Skicka aldrig in din P12-fil eller något lösenord.</p>
     {items.map(({issuer,name,previous})=><div key={name} className="space-y-3">
       {issuer ? <IssuerReview issuer={issuer} approveAction={approveIssuerAction} revokeAction={revokeIssuerAction}/> :

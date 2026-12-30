@@ -1,4 +1,6 @@
 import 'server-only'
+import { readIssuerP12Evidence } from './issuerP12Evidence'
+import { readV3InventoryProof } from './issuerInventoryProof'
 import { createHash } from 'node:crypto'
 import { isIndependentIssuerSource } from './issuerSourceReference'
 import { z } from 'zod'
@@ -40,9 +42,24 @@ async function history(actor:string) {
 
 // Includes the server-selected source and CRL. An old open tab must not
 // authorize a different issuance or changed evidence, even for the same CA.
-function reviewId(c:EdielIssuerCandidate) {
+type OriginalProof={source:string,sha256:string,count:number,digest:string}
+async function originalProof(actor:string,c:EdielIssuerCandidate):Promise<OriginalProof|null> {
+  if(c.version!=='v3') return null
+  try {
+    const proof=await readIssuerP12Evidence(actor,c)
+    if(!proof || proof.version!=='v3' || proof.sha256!==c.sha256 ||
+      proof.subject!==c.subject || proof.issuer!==c.issuer || proof.validFrom!==c.validFrom || proof.validTo!==c.validTo)
+      return null
+    const inventory=await readV3InventoryProof(c)
+    if(!inventory || !Number.isSafeInteger(inventory.count) || inventory.count<1 ||
+      !hash.safeParse(inventory.digest).success) return null
+    return {source:'Expisoft AB, offentlig rot i validerad P12 för 21660, Ediel 24.A rev 7 A.4.2',
+      sha256:proof.sha256,count:inventory.count,digest:inventory.digest}
+  } catch { return null }
+}
+function reviewId(c:EdielIssuerCandidate,original:OriginalProof|null) {
   const proof=JSON.stringify(['ediel-ca-v1',environment,c.version,c.sha256,c.subject,c.issuer,c.validFrom,c.validTo,
-    c.source,c.crlUrl,c.crlSha256,c.crlThisUpdate,c.crlNextUpdate])
+    c.source,c.crlUrl,c.crlSha256,c.crlThisUpdate,c.crlNextUpdate,original])
   return c.version+':'+createHash('sha256').update(proof).digest('hex')
 }
 function saved(d:Decision) {
@@ -54,7 +71,7 @@ export async function platformIssuerOverview(actor:string) {
   // Read permission is checked again by the database before any directory query.
   const decisions=await history(actor)
   const reads=await readEdielIssuerCandidates()
-  return reads.map(item=>{
+  return Promise.all(reads.map(async item=>{
     const name=item.version==='v3'?'Expisoft AB · EDIEL CA v3':'Steria AB · EDIEL CA v2'
     const prior=decisions.filter(d=>d.version===item.version)
     const active=prior.filter(d=>!d.revokedAt && Date.parse(d.validTo)>Date.now())
@@ -64,14 +81,18 @@ export async function platformIssuerOverview(actor:string) {
     const c=item.candidate
     const receipt=prior.find(d=>d.rootSha256===c.sha256)
     const conflict=active.some(d=>d.rootSha256!==c.sha256)
+    const original=receipt?null:await originalProof(actor,c)
     return {name,previous,issuer:{
-      name,reviewId:reviewId(c),
+      name,reviewId:reviewId(c,original),
+      original:original?{source:original.source,sha256:original.sha256,count:original.count}:null,
       root:{subject:c.subject,issuer:c.issuer,sha256:c.sha256,validFrom:c.validFrom,validTo:c.validTo,source:c.source},
       intermediates:[],crlSources:[c.crlUrl],
-      blockedReason:conflict?'En annan rot har ett giltigt beslut för den här versionen. Kontrollera tidigare beslut.':null,
+      blockedReason:conflict?'En annan rot har ett giltigt beslut för den här versionen. Kontrollera tidigare beslut.':
+        c.version==='v3' && !receipt && !original?
+          'Stopp. Vi kunde inte bekräfta samma rot i den registrerade P12-filen, spärrlistan och nätägarnas certifikat.':null,
       decision:receipt?saved(receipt):null,
     }}
-  })
+  }))
 }
 
 export async function approveIssuer(actor:string,request:unknown) {
@@ -79,8 +100,11 @@ export async function approveIssuer(actor:string,request:unknown) {
   const v=version.parse(input.reviewId.split(':')[0])
   const prior=await history(actor)
   const c=await readEdielIssuerCandidate(v)
+  const original=await originalProof(actor,c)
+  // Never downgrade v3 to a manually supplied digest, even after a valid display.
+  if(v==='v3' && (!original || input.source!==original.source || input.fingerprint!==original.sha256)) throw failure()
   const now=Date.now()
-  if(!isIndependentIssuerSource(input.source,[c.source,c.crlUrl]) || c.version!==v || input.reviewId!==reviewId(c) || input.fingerprint!==c.sha256 ||
+  if(!isIndependentIssuerSource(input.source,[c.source,c.crlUrl]) || c.version!==v || input.reviewId!==reviewId(c,original) || input.fingerprint!==c.sha256 ||
     !(Date.parse(c.validFrom)<=now && now<Date.parse(c.validTo) &&
       Date.parse(c.crlThisUpdate)<=now && now<Date.parse(c.crlNextUpdate)) ||
     prior.some(d=>d.version===v && (d.rootSha256===c.sha256 || (!d.revokedAt && Date.parse(d.validTo)>now)))) throw failure()

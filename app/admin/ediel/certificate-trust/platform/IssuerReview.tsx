@@ -19,6 +19,7 @@ export type IssuerReviewData = {
   root: Certificate
   intermediates: Certificate[]
   crlSources: string[]
+  original?: {source:string,sha256:string,count:number} | null
   blockedReason: string | null
   decision: {
     id: string
@@ -89,14 +90,17 @@ const field = 'mt-1 block w-full rounded-md border p-2 text-sm'
 const button = 'rounded-md px-4 py-2 font-medium text-white disabled:opacity-50'
 
 function Review({ issuer, approveAction, revokeAction }: Props) {
-  const { root, decision } = issuer
+  const { root, decision, original } = issuer
   const [fingerprint, setFingerprint] = useState('')
   const [source, setSource] = useState('')
   const [confirmed, setConfirmed] = useState(false)
   const [pending, startTransition] = useTransition()
   const [result, setResult] = useState<Result | null>(null)
   const reason = block(issuer)
-  const approval = issuerApproval(issuer, { fingerprint, source, confirmed })
+  const comparison = original
+    ? { fingerprint:original.sha256,source:original.source,confirmed:true }
+    : { fingerprint,source,confirmed }
+  const approval = issuerApproval(issuer, comparison)
   const matches = digest(fingerprint) === digest(root.sha256) && !!digest(root.sha256)
 
   function decide(action: () => Promise<Result>) {
@@ -133,7 +137,12 @@ function Review({ issuer, approveAction, revokeAction }: Props) {
         </button>}
     </div>}
     {!decision && !reason && approveAction && !result?.ok && <fieldset className="grid gap-3" disabled={pending}>
-      <legend className="font-medium">Jämför med utfärdarens oberoende uppgift</legend>
+      <legend className="font-medium">{original ? 'Kontrollerad mot originalleveransen' : 'Jämför med utfärdarens oberoende uppgift'}</legend>
+      {original ? <div className="space-y-2">
+        <p>{original.source}</p>
+        <p>SHA-256 från den offentliga roten i P12-filen <code className="block break-all">{original.sha256}</code></p>
+        <p>Fingeravtrycken stämmer. Samma rot verifierar spärrlistans signatur och {original.count} certifikatkopplingar för nätägare.</p>
+      </div> : <>
       <p>Hämta hela rotens fingeravtryck från utfärdaren via en separat källa. Ange 64 hexadecimala tecken med eller utan kolon.</p>
       <label>Rotens SHA-256 från den oberoende källan
         <input className={field + ' font-mono'} autoComplete="off" spellCheck={false} required
@@ -157,9 +166,10 @@ function Review({ issuer, approveAction, revokeAction }: Props) {
       <label><input type="checkbox" disabled={!matches || !independentSource(source, issuer)}
         checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />
         {' '}Jag har kontrollerat hela rotens SHA-256 mot den oberoende källan.</label>
+      </>}
       <button type="button" className={button + ' bg-slate-900'} disabled={pending || !approval}
         onClick={() => {
-          const current = issuerApproval(issuer, { fingerprint, source, confirmed })
+          const current = issuerApproval(issuer, comparison)
           if (current) decide(() => approveAction(current))
           else setConfirmed(false)
         }}>Godkänn utfärdaren för alla bolag</button>
