@@ -11,8 +11,7 @@ import {
   runGridOwnerReadinessCompletion,
   runGridOwnerVerificationBackfill,
 } from "@/lib/grid-owners/verification";
-import { applyActorRegistryRecords, decodeRegistryUpload, readActorRegistryPriorResult, recordActorImportApplyRun, scopeActorRegistryImport } from "@/lib/actor-registry/importActorRegistry";
-import { parseActorRegistryXml } from "@/lib/actor-registry/parseActorRegistryXml";
+import { previewActorFile } from "@/app/admin/ediel/actors/review/actions";
 import { refreshCertificatesForGridOwner, refreshScheduledActorCertificates } from "@/lib/ediel/certificates/actorCertificateRefresh";
 import {
   gridOwnerInputSchema,
@@ -157,35 +156,11 @@ export async function refreshGridOwnerCertificatesAction(): Promise<void> {
 
 
 export async function importActorRegistryXmlAction(formData: FormData): Promise<void> {
-  const actor = await requirePlatformAdminActionAccess();
-  const file = formData.get("actor_registry_xml");
-
-  if (!(file instanceof File) || file.size === 0) {
-    throw new Error("Ladda upp en XML-fil med aktörsregister.");
-  }
-
-  const name = file.name || "actor-registry.xml";
-  if (!name.toLowerCase().endsWith(".xml")) {
-    throw new Error("Filen måste vara en XML-fil.");
-  }
-
-  const sourceBytes = Buffer.from(await file.arrayBuffer());
-  const prior = await readActorRegistryPriorResult({ sourceBytes, sourceKind: 'companies_xml', actorUserId: actor.userId });
-  if (prior) {
-    revalidatePath("/admin/network-owners");
-    revalidatePath("/admin/ediel/actors");
-    return;
-  }
-  // Same role scope as the Ediel actor import: grid owners and electricity
-  // suppliers only. Exact same bytes replay above; force_reprocess never
-  // re-applies an immutable batch (it was already ignored by the owner).
-  const { actors, scope } = scopeActorRegistryImport(parseActorRegistryXml(decodeRegistryUpload(sourceBytes, 'companies_xml')));
-  const applied = await applyActorRegistryRecords({ sourceBytes, sourceKind: 'companies_xml', sourceFilename: name, actorUserId: actor.userId, actors });
-  if (!applied.reusedExistingRun) await recordActorImportApplyRun(applied.uiRunId, { result: applied, importRoleScope: scope });
-
-  await runGridOwnerReadinessCompletion("network_owners_actor_registry_import");
-  revalidatePath("/admin/network-owners");
-  revalidatePath("/admin/ediel/actors");
+  // Older pages can still submit a form. Only pass the original upload to
+  // the guarded review action. Neither replay nor confirmation can apply it.
+  const review = new FormData();
+  for (const file of formData.getAll("actor_registry_xml")) review.append("source", file);
+  await previewActorFile(review);
 }
 
 export async function searchGridOwnerCertificateNowAction(formData: FormData): Promise<void> {
