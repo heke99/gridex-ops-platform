@@ -142,7 +142,9 @@ BEGIN
      AND p_independent AND isfinite(p_verified_at) AND p_verified_at<=clock_timestamp()
      AND length(p_source_reference) BETWEEN 1 AND 500 AND p_source_reference ~ '\S'
      AND p_source_reference !~* '([[:cntrl:]]|ldaps?:|sodir01[.]expisoft[.]se|-----BEGIN)'
-     AND lower(btrim(p_source_reference))<>p_verified_sha256) IS NOT TRUE
+     -- En ren kontrollsumma är aldrig en hänvisning, oavsett avskiljare eller SHA-256-prefix.
+     AND p_source_reference ~ '[[:alnum:]]'
+     AND regexp_replace(p_source_reference,'[[:space:][:punct:]]','','g') !~* '^(sha256)?[0-9a-f]{64}$') IS NOT TRUE
  THEN RAISE EXCEPTION 'ca_root_independent_evidence_required'; END IF;
  IF jsonb_typeof(p_candidates) IS DISTINCT FROM 'array' OR octet_length(p_candidates::text)>262144
  THEN RAISE EXCEPTION 'ca_root_candidate_required'; END IF;

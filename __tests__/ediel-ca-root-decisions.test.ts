@@ -142,6 +142,15 @@ it('rejects a root relabelled as a different issuer even with a matching digest'
   expect(await count()).toBe(0)
 })
 
+it('requires an independent reference beyond the hash in either environment',async()=>{
+  const colon=root.sha256.match(/../g)!.join(':')
+  for(const env of ['test','production']) {
+    for(const reference of [root.sha256,colon,'SHA-256: '+colon.toUpperCase(),colon.replaceAll(':',' : '),replacement.sha256])
+      await expect(record({env,source:reference})).rejects.toThrow('ca_root_independent_evidence_required')
+  }
+  expect(await count()).toBe(0)
+})
+
 it('checks superadmin rights for both actions and denies internal accounts',async()=>{
   await expect(record({},'authenticated')).rejects.toThrow('super_admin_required')
   await expect(record({actor:other})).rejects.toThrow('super_admin_required')
