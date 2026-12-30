@@ -1,7 +1,7 @@
 {
  "fall": "TERM03.02",
  "kord": "2026-12-30T22:59:30.799Z",
- "resultat": "STÄMMER EFTER RÄTTAT FACIT",
+ "resultat": "AVVIKELSE",
  "kontroller": [
   {
    "kontroll": "15 dygn: 360 kWh",
@@ -13,14 +13,13 @@
    "kontroll": "utkastets period slutar 15 november",
    "facit": [
     "2026-11-01",
-    "2026-11-16"
+    "2026-11-15"
    ],
    "utfall": [
     "2026-11-01",
     "2026-11-16"
    ],
-   "ok": true,
-   "anteckning": "Facit rättat efter körningen: databasens slutdatum är dagen efter sista dagen. Visningen mot kund är eget fynd SIM-27."
+   "ok": false
   }
  ],
  "bevis": {
