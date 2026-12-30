@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import type { z } from 'zod'
 import { holdAmbiguousSecondaryIdentifiers, xmlRegistryOrgNumber } from './importActorRegistry'
+import { applyActorImportRoleScope } from './importRoleScope'
 import { parseActorRegistryXml } from './parseActorRegistryXml'
 import { assessProductionGridOwnerSource } from './productionGridOwnerSource'
 import { buildRegistryFileReview, type RegistryReviewPlan, type registryReviewSnapshot } from './registryFileReview'
@@ -29,7 +30,7 @@ export function reviewedElectricityRecords(
 
   // Resolve secondary identifier collisions across the entire file before
   // selecting EL. A second claimant in GAS must still withhold the identifier.
-  const scoped = holdAmbiguousSecondaryIdentifiers(source)
+  const { actors: scoped } = applyActorImportRoleScope(holdAmbiguousSecondaryIdentifiers(source))
   const records: ParsedActorRegistryActor[] = []
   const candidates = plan.entries.filter(e => e.status === 'candidate')
   for (const id of new Set(candidates.map(e => e.edielId))) {

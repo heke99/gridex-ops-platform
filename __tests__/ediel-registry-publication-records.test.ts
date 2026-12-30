@@ -41,6 +41,15 @@ describe('private production register projection of a reviewed source', () => {
     expect(result.review.publication?.entries.find(e => e.edielId === '91999')?.status).toBe('held')
     expect(reviewedElectricityRecords(a, snapshot)).toEqual(result)
   })
+  it('keeps the original role evidence for a Netowner that also acts as an agent', () => {
+    const row = owner('70101').replace('<Role>Other</Role>', '<Role>EDI_operator</Role>')
+    const result = reviewedElectricityRecords(archive(row), snapshot)
+    expect(result.records[0].roles).toEqual(['grid_owner'])
+    expect(result.records[0].raw.originalRoles).toEqual(['Netowner', 'EDI_operator'])
+    expect(result.records[0].raw.importRoleScope).toEqual({
+      includedRoles: ['grid_owner', 'electricity_supplier', 'balance_responsible'], skippedRoles: ['edi_operator'],
+    })
+  })
   it('does not reinstate a held family from another party sharing the address', () => {
     const a = archive(owner('70101') + owner('70102', 'Netowner', '70101'))
     const result = reviewedElectricityRecords(a, snapshot)

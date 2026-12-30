@@ -39,11 +39,23 @@ BEGIN
       AND (a->'raw')-ARRAY['declaredOrgNumber','sourceFragment','sourceFragmentLength','originalMarket',
           'originalCountry','originalParentMarket','originalCompanyMarket','originalParentCountry',
           'originalCompanyCountry','originalPostalCountries','originalRoles','registryDiagnostics',
-          'extractedWith','heldAmbiguousSecondaryIdentifiers']='{}'::jsonb
+          'extractedWith','heldAmbiguousSecondaryIdentifiers','importRoleScope']='{}'::jsonb
       AND jsonb_typeof(a#>'{raw,sourceFragment}')='string' AND btrim(fragment)<>''
       AND position(convert_to(fragment,'UTF8') IN p_source)>0) IS NOT TRUE
   THEN RAISE EXCEPTION 'ediel_registry_record_invalid'; END IF;
 
+  -- Rollavgränsningen är bevis för utelämnade roller, aldrig ett tillstånd.
+  -- Den senare nätägarprövningen granskar även källans roller enligt 79089.
+  IF a->'raw' ? 'importRoleScope' AND (
+     jsonb_typeof(a#>'{raw,importRoleScope}')='object'
+     AND (a#>'{raw,importRoleScope}')-ARRAY['includedRoles','skippedRoles']='{}'::jsonb
+     AND a#>'{raw,importRoleScope,includedRoles}'='["grid_owner","electricity_supplier","balance_responsible"]'::jsonb
+     AND jsonb_typeof(a#>'{raw,originalRoles}')='array'
+     AND jsonb_array_length(a#>'{raw,originalRoles}')>1
+     AND jsonb_typeof(a#>'{raw,importRoleScope,skippedRoles}')='array'
+     AND a#>'{raw,importRoleScope,skippedRoles}'<>'[]'::jsonb
+     AND a#>'{raw,importRoleScope,skippedRoles}' <@ '["edi_operator","energy_service_company","system_supplier","other"]'::jsonb
+  ) IS NOT TRUE THEN RAISE EXCEPTION 'ediel_registry_record_role_scope_invalid'; END IF;
   FOR t IN SELECT value FROM jsonb_array_elements(a->'routes') LOOP
    IF (a->'roles' ? 'grid_owner' AND t @> '{"market":"EL","environment":"production","status":"active","isVerified":true}'::jsonb
        AND t->>'partyId'=eid AND t->>'interchangePartyId'=eid AND upper(t->>'communicationType')='SMTP'

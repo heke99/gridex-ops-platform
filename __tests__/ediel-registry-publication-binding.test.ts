@@ -72,3 +72,14 @@ it('rejects a duplicate and a missing actor and has no direct application grant'
     and has_function_privilege(rolname,'gridex_registry_import.require_write_binding_v1(bytea,jsonb,jsonb,text)','execute')`)
   expect(result.rows).toEqual([])
 })
+
+it('checks the role filter evidence separately from holding inactive roles',async()=>{
+  const includedRoles=['grid_owner','electricity_supplier','balance_responsible']
+  const raw={...actor.raw,originalRoles:['Netowner','EDI_operator'],
+    importRoleScope:{includedRoles,skippedRoles:['edi_operator']}}
+  expect((await prove([{...actor,raw}])).rows).toHaveLength(1)
+  for (const scope of [{includedRoles,skippedRoles:['grid_owner']},
+    {includedRoles,skippedRoles:[]},{...raw.importRoleScope,autoSendAllowed:true}]) {
+    await expect(prove([{...actor,raw:{...raw,importRoleScope:scope}}])).rejects.toThrow('role_scope_invalid')
+  }
+})
