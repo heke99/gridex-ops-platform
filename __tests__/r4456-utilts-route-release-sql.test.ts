@@ -377,7 +377,14 @@ describe('stored sender and register code through the real readiness view', () =
     expect(await readiness()).toMatchObject({ operational_route_ready: true, sender_settings_id: uid(740) })
   })
   it.each(["role='energy_service_company'", "environment='test'", 'valid_to=current_date-1', 'valid_from=current_date+1',
-    "actor_ediel_id='54321'", 'is_active=false'])('refuses a sender with %s', async change => {
+    "actor_ediel_id='54321'", "actor_ediel_id='54321',ediel_id='54321'", 'is_active=false'])('refuses a sender with %s', async change => {
+    if (change === "actor_ediel_id='54321'") {
+      // 79194 stoppar motstridiga id redan vid skrivning. Prova även vägens
+      // egen spärr med ett äldre aktörskort där bara actor_ediel_id finns.
+      const error = await refusal(db, () => seed(db, `update ediel_actor_settings set ${change} where id='${uid(740)}'`))
+      expect(error).toMatchObject({ code: '23514', constraint: 'ediel_active_production_id_consistent' })
+      await seed(db, `update ediel_actor_settings set ediel_id=null where id='${uid(740)}'`)
+    }
     await seed(db, `update ediel_actor_settings set ${change} where id='${uid(740)}'`)
     expect(await create()).toEqual([])
     expect(await mappings(CLIENT_A)).toEqual([])

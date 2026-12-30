@@ -1,3 +1,4 @@
+import { pairedProductionProfile } from "@/lib/ediel/core/marketRole";
 import { activeProductionProfile, selectProductionMailboxes, productionTransportMode } from "./productionMailboxScope";
 import { tenantSelect } from "@/lib/supabase/tenantQuery"
 import { supabaseService } from "@/lib/supabase/service";
@@ -268,7 +269,7 @@ function buildRouteSimulation(input: {
   const senderSubAddress =
     normalizeUpper(
       str(input.actor, "sender_subaddress", "sender_sub_address"),
-    ) ?? normalizeUpper(str(input.company, "production_sender_sub_address"));
+    ) ?? (input.actor?.actor_role === "energy_service_company" ? null : normalizeUpper(str(input.company, "production_sender_sub_address")));
   const receiverSource =
     str(prodatRoute, "receiver_source") ?? "selected_metering_point_grid_owner";
   const receiverEdielId = normalizeUpper(str(prodatRoute, "receiver_ediel_id"));
@@ -469,8 +470,9 @@ export async function getCompanyGoLiveSetupSummary(
     customerApplicationAutomation,
   ] = await Promise.all([
     safeRows<DbRow>("ediel_actor_settings", async () =>
-      tenantSelect(companyId, "ediel_actor_settings", "id,company_id,actor_name,actor_ediel_id,ediel_id,actor_role,role,environment,sender_sub_address,sender_subaddress,receiver_sub_address,receiver_subaddress,application_reference,default_application_reference,is_active,metadata,updated_at")
+      tenantSelect(companyId, "ediel_actor_settings", "id,company_id,valid_from,valid_to,actor_name,actor_ediel_id,ediel_id,actor_role,role,environment,sender_sub_address,sender_subaddress,receiver_sub_address,receiver_subaddress,application_reference,default_application_reference,is_active,metadata,updated_at")
         .eq("environment", "production")
+        .eq("is_active", true)
         .order("updated_at", { ascending: false })
         .limit(10),
     readErrors),
@@ -482,7 +484,7 @@ export async function getCompanyGoLiveSetupSummary(
         .limit(10),
     readErrors),
     safeRows<DbRow>("ediel_route_profiles", async () =>
-      tenantSelect(companyId, "ediel_route_profiles", "id,company_id,environment,route_name,message_family,application_reference,receiver_source,dynamic_receiver_strategy,sender_ediel_id,sender_sub_address,sender_subaddress,receiver_ediel_id,receiver_sub_address,receiver_subaddress,receiver_message_subaddress,is_enabled,is_active,is_production_route,is_test_route,environment_type,certificate_environment,transport_environment,encryption_mode,allow_unencrypted_production,certificate_required,receiver_certificate_id,certificate_id,security_policy_status,metadata,updated_at")
+      tenantSelect(companyId, "ediel_route_profiles", "id,company_id,environment,actor_setting_id,route_name,message_family,application_reference,receiver_source,dynamic_receiver_strategy,sender_ediel_id,sender_sub_address,sender_subaddress,receiver_ediel_id,receiver_sub_address,receiver_subaddress,receiver_message_subaddress,is_enabled,is_active,is_production_route,is_test_route,environment_type,certificate_environment,transport_environment,encryption_mode,allow_unencrypted_production,certificate_required,receiver_certificate_id,certificate_id,security_policy_status,metadata,updated_at")
         .eq("environment", "production")
         .order("updated_at", { ascending: false })
         .limit(50),
@@ -527,9 +529,12 @@ export async function getCompanyGoLiveSetupSummary(
       row.is_active === null ||
       row.is_active === undefined,
   );
-  const actor = first(activeActors) ?? first(actors);
   const brp = brps.find((row) => boolish(row.is_default)) ?? first(brps);
   const activeRoutes = routes.filter((row) => activeProductionProfile(companyId, row));
+  const actor = activeActors.length <= 1 ? first(activeActors) ?? first(actors)
+    : pairedProductionProfile(activeActors, companyId, {
+      route: activeRoutes.find(row => routeMatchesFamily(row, "PRODAT")) ?? first(activeRoutes),
+    });
   const hasProdatRoute = activeRoutes.some((route) =>
     routeMatchesFamily(route, "PRODAT"),
   );

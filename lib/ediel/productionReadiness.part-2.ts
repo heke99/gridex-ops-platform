@@ -1,3 +1,4 @@
+import { pairedProductionProfile, routeActorBinding } from "@/lib/ediel/core/marketRole";
 // Extracted from productionReadiness.ts; keep public imports on the facade module.
 import type { Tables } from "@/supabase/database.types"
 import { tenantSelect } from "@/lib/supabase/tenantQuery"
@@ -166,11 +167,8 @@ export async function getCompanyProductionReadiness(
       (row) => row.environment === "test" && row.is_active !== false,
     ),
   );
-  const productionActor = pickPrimary(
-    actors.filter(
-      (row) => row.environment === "production" && row.is_active !== false,
-    ),
-    text(company.ediel_primary_actor_setting_id),
+  const productionActors = actors.filter(
+    (row) => row.environment === "production" && row.is_active !== false,
   );
   const testRoute = pickPrimary(
     routes.filter((row) => row.environment === "test" && isEnabled(row)),
@@ -206,6 +204,11 @@ export async function getCompanyProductionReadiness(
       activeProductionRoutes,
       text(company.ediel_primary_production_route_profile_id),
     );
+  const productionActor = productionActors.length <= 1
+    ? pickPrimary(productionActors)
+    : pairedProductionProfile(productionActors, companyId, {
+      route: productionRoute, primaryId: text(company.ediel_primary_actor_setting_id),
+    });
   const productionBrp =
     brps.find(
       (row) =>
@@ -213,9 +216,15 @@ export async function getCompanyProductionReadiness(
     ) ??
     brps.find((row) => isEnabled(row) && text(row.brp_ediel_id)) ??
     null;
-  const productionMailbox = productionMailboxForRoute(company, productionRoute, mailboxes, actors);
+  const boundMailbox = (route: RouteProfileRow | null) => {
+    const binding = route && routeActorBinding(route);
+    if (binding === false) return null;
+    return productionMailboxForRoute(company, binding && route ? { ...route, actor_setting_id: binding } : route, mailboxes, actors);
+  };
+  const productionMailbox = boundMailbox(productionRoute);
   const separateUtiltsBindingMissing = productionUtiltsRoute && productionUtiltsRoute !== productionRoute &&
-    !productionMailboxForRoute(company, productionUtiltsRoute, mailboxes, actors);
+    ((productionActors.length > 1 && !pairedProductionProfile(productionActors, companyId, { route: productionUtiltsRoute })) ||
+      !boundMailbox(productionUtiltsRoute));
   const sendLock = locks[0] ?? null;
   const latestClockHealth = (await getLatestSystemClockHealth({
     companyId,

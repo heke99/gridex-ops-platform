@@ -103,12 +103,12 @@
   ],
   "sections": {
     "columns": {
-      "count": 18256,
-      "sha256": "099157187ff79511a3ef2d6732bedf401a2cd3962350bc01eafcc0752ebd3fb5"
+      "count": 18257,
+      "sha256": "21ee63be43d30fb33ef6bbee2ccd1748f66ba406f993b3d799adb27c92154839"
     },
     "constraints": {
-      "count": 6710,
-      "sha256": "cb5bf3da3418eaef4f86eb7d4e783b606162832a9f77f8b7e592b19b6093f710"
+      "count": 6713,
+      "sha256": "de8dd85ced457ee35997f8799e0e2eb1dec83395d79c8e78e88286e044bf2675"
     },
     "enums": {
       "count": 4,
@@ -119,16 +119,16 @@
       "sha256": "8932c4a79fcdd9faea353c042d57caa599bc42d04571424296270cdaa929338b"
     },
     "function_grants": {
-      "count": 6951,
-      "sha256": "779911a1a42cf482cfa9bb29fac12665de410692c584c59c55b128286ebd30e5"
+      "count": 6956,
+      "sha256": "cecb758b548837a2678a1d2f7397fc6ecde66057c982bda8a78548c97d86f7e3"
     },
     "functions": {
-      "count": 4341,
-      "sha256": "c3cc4ae04919496aef748507ee95677b477e3fb484175c4351e0d87f770f6d0c"
+      "count": 4345,
+      "sha256": "1196c401ecaa4d3f188eafdb798439435fd406ab439b5c33f3110b3357e6c6bd"
     },
     "indexes": {
-      "count": 3861,
-      "sha256": "8a3d679618968376c400d0274ecfee3295728341b6e606fe91a18bfee744ab35"
+      "count": 3862,
+      "sha256": "fd069d3aecef35e620232e0468a7d34c67c8bf5cd04e0e459faa3ce69e1b4681"
     },
     "policies": {
       "count": 2942,
@@ -140,7 +140,7 @@
     },
     "relations": {
       "count": 1339,
-      "sha256": "f981f240b70fb29f0933594a44d516facb4bc7deb610074b19465d12a222b25b"
+      "sha256": "f69ed7e75be13274906d167d08319f0118ca73dbbefc06e2c1f58fed23c50cd1"
     },
     "schema_grants": {
       "count": 267,
@@ -151,9 +151,9 @@
       "sha256": "440f49c295e23c9c0bc1bd21285236a595e147cd039b1f90738f251ed0cf8f70"
     },
     "triggers": {
-      "count": 2193,
-      "sha256": "8f8ae053f647f60a5369636f81c6669473d6016b4b0796cfb50fe0a6b87470e2"
+      "count": 2194,
+      "sha256": "1c2b66c0e899a4a0f3d3edda1021051d570544d0515d82d854955bbed3ed52c5"
     }
   },
-  "sha256": "e5d375ae93fe97ed660664b9bbf3ad5e260cbd072e998c2292e1c0248a8e9b4a"
+  "sha256": "8016d82306a6a9eaa4c313085140c560d97d569aba71f4d74e55c74810b702d6"
 }

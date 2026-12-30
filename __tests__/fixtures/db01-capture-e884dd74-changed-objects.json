@@ -1,0 +1,88 @@
+{
+ "changed": [
+  [
+   "public",
+   "CONSTRAINT",
+   "ediel_actor_settings ediel_active_production_id_one_owner"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_materialize_company_operational_routes(uuid, text, text, uuid, uuid, text, boolean)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_prepare_onboarding_routes_v1(uuid, uuid, uuid[])"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_resolve_ediel_route_for_process(uuid, text, text, text, text)"
+  ],
+  [
+   "public",
+   "INDEX",
+   "ediel_active_production_id_one_profile_per_role"
+  ],
+  [
+   "public",
+   "INDEX",
+   "ediel_actor_settings_unique_active_production_ediel_idx"
+  ],
+  [
+   "public",
+   "TABLE",
+   "ediel_actor_settings"
+  ],
+  [
+   "public",
+   "VIEW",
+   "gridex_company_route_readiness_v"
+  ],
+  [
+   "public",
+   "VIEW",
+   "gridex_route_materialization_readiness_v"
+  ]
+ ],
+ "modified": [
+  [
+   "public",
+   "FUNCTION",
+   "gridex_materialize_company_operational_routes(uuid, text, text, uuid, uuid, text, boolean)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_prepare_onboarding_routes_v1(uuid, uuid, uuid[])"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_resolve_ediel_route_for_process(uuid, text, text, text, text)"
+  ],
+  [
+   "public",
+   "TABLE",
+   "ediel_actor_settings"
+  ],
+  [
+   "public",
+   "VIEW",
+   "gridex_company_route_readiness_v"
+  ],
+  [
+   "public",
+   "VIEW",
+   "gridex_route_materialization_readiness_v"
+  ]
+ ],
+ "removed": [
+  [
+   "public",
+   "INDEX",
+   "ediel_actor_settings_unique_active_production_ediel_idx"
+  ]
+ ]
+}

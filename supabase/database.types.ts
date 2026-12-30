@@ -115672,6 +115672,17 @@ export type Database = {
         Args: { p_company_id: string; p_grid_owner_id: string }
         Returns: Json
       }
+      ediel_verified_permission_route_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_assignment_id: string
+          p_code: string
+          p_company_id: string
+          p_expected_version: number
+          p_permission_id: string
+        }
+        Returns: Json
+      }
       ediel_verify_imported_grid_owners_v1: {
         Args: {
           p_actor_user_id: string

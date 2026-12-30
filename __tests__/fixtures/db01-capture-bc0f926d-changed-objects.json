@@ -1,0 +1,128 @@
+{
+ "changed": [
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "verified_grid_owner_targets_v1(uuid, uuid, text, uuid, uuid)"
+  ],
+  [
+   "gridex_service_permission",
+   "ACL",
+   "FUNCTION bind_verified_route_v1()"
+  ],
+  [
+   "gridex_service_permission",
+   "ACL",
+   "FUNCTION require_route_current_v1(c uuid, attempted uuid, original uuid)"
+  ],
+  [
+   "gridex_service_permission",
+   "ACL",
+   "FUNCTION verified_route_v1(b jsonb)"
+  ],
+  [
+   "gridex_service_permission",
+   "FUNCTION",
+   "bind_verified_route_v1()"
+  ],
+  [
+   "gridex_service_permission",
+   "FUNCTION",
+   "require_route_current_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "gridex_service_permission",
+   "FUNCTION",
+   "verified_route_v1(jsonb)"
+  ],
+  [
+   "gridex_service_permission",
+   "TABLE",
+   "origins"
+  ],
+  [
+   "gridex_service_permission",
+   "TRIGGER",
+   "origins service_permission_origin_verified_route"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_verified_permission_route_v1(p_company_id uuid, p_assignment_id uuid, p_actor_user_id uuid, p_expected_version bigint, p_code text, p_permission_id uuid)"
+  ],
+  [
+   "public",
+   "CONSTRAINT",
+   "ediel_route_profiles ediel_route_profiles_platform_actor_role_excl"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_open_verified_grid_owner_route_v1(uuid, uuid, text, jsonb, uuid, text, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_require_service_permission_origin_current_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_verified_permission_route_v1(uuid, uuid, uuid, bigint, text, uuid)"
+  ],
+  [
+   "public",
+   "INDEX",
+   "ediel_route_profiles_platform_actor_route_uidx"
+  ],
+  [
+   "public",
+   "VIEW",
+   "gridex_company_route_readiness_v"
+  ],
+  [
+   "public",
+   "VIEW",
+   "gridex_route_materialization_readiness_v"
+  ]
+ ],
+ "modified": [
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "verified_grid_owner_targets_v1(uuid, uuid, text, uuid, uuid)"
+  ],
+  [
+   "gridex_service_permission",
+   "TABLE",
+   "origins"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_open_verified_grid_owner_route_v1(uuid, uuid, text, jsonb, uuid, text, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_require_service_permission_origin_current_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "VIEW",
+   "gridex_company_route_readiness_v"
+  ],
+  [
+   "public",
+   "VIEW",
+   "gridex_route_materialization_readiness_v"
+  ]
+ ],
+ "removed": [
+  [
+   "public",
+   "INDEX",
+   "ediel_route_profiles_platform_actor_route_uidx"
+  ]
+ ]
+}

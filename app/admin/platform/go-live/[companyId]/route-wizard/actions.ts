@@ -1,5 +1,7 @@
 "use server";
 
+import { pairedProductionProfile } from "@/lib/ediel/core/marketRole";
+
 import { unstable_rethrow } from 'next/navigation'
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -112,7 +114,7 @@ async function getProductionSettings(companyId: string) {
   return { supplierMailbox: data.production_mailbox?.trim() || null, primaryId: data.ediel_primary_production_route_profile_id };
 }
 
-async function getProductionActorSetting(companyId: string): Promise<{
+async function getProductionActorSetting(companyId: string, onboarding: boolean): Promise<{
   edielId: string;
   senderSubAddress: string | null;
   actorSettingId: string;
@@ -120,16 +122,19 @@ async function getProductionActorSetting(companyId: string): Promise<{
   mailbox: string | null;
   hasApplicationReference: boolean;
 } | null> {
-  const { data, error } = await tenantSelect(companyId, "ediel_actor_settings", "id,ediel_id,actor_ediel_id,sender_subaddress,sender_sub_address,actor_role,role,is_active,mailbox,application_reference,default_application_reference")
+  const { data, error, count } = await tenantSelect(companyId, "ediel_actor_settings", "id,company_id,environment,valid_from,valid_to,ediel_id,actor_ediel_id,sender_subaddress,sender_sub_address,actor_role,role,is_active,mailbox,application_reference,default_application_reference", { count: "exact" })
     .eq("environment", "production")
     .eq("is_active", true)
     .order("id", { ascending: true })
-    .limit(2);
+    .limit(3);
 
   if (error) throw error;
   const rows = (data ?? []) as Array<Record<string, unknown>>;
-  if (rows.length > 1) throw new Error("Flera aktiva production-profiler finns för bolaget.");
-  const row = rows[0] ?? null;
+  if (count != null && count !== rows.length) throw new Error("Alla aktörsprofiler kunde inte läsas.");
+  // Only the onboarding RPC verifies the two mandates and prepares the supplier pair.
+  const row = rows.length <= 1 ? rows[0] ?? null
+    : onboarding && count === rows.length ? pairedProductionProfile(rows, companyId, { onboarding: true }) : null;
+  if (rows.length > 1 && !row) throw new Error("Flera aktiva production-profiler finns för bolaget.");
   const edielId = String(row?.ediel_id ?? row?.actor_ediel_id ?? "")
     .trim()
     .toUpperCase();
@@ -430,7 +435,7 @@ export async function createProductionRouteFromWizardAction(
           throw new Error("Använd bolagets registrerade uppgifter för båda meddelandefamiljerna.");
         await prepareOnboardingRoutes(null);
       }
-      const actorSetting = await getProductionActorSetting(companyId);
+      const actorSetting = await getProductionActorSetting(companyId, onboarding);
       if (!actorSetting) {
         outcome = {
           status: "blocked",

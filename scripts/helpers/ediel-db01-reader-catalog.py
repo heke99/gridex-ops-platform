@@ -308,6 +308,12 @@ READER_SCOPE_BY_SCHEMA = {
     # Capture 52358759823 through 20270120679162. M08 adds no DB01 reader or grant.
     '4961cff26a28008132981c78bf756b3a5b3f2d701ad54363c3194ad4bf38c40a':
         'bd8386d9365111612e1fa233c4f9fb368690971ee546de273fcb99276fa8326b',
+    # Capture 52636457940 through 20270120679195. No reader scope changes.
+    'e884dd747ee22ee4d1fefa6b38ddfaa035350a9438bb4edff56c026d92661824':
+        'bd8386d9365111612e1fa233c4f9fb368690971ee546de273fcb99276fa8326b',
+    # Capture 52643390486 through 20270120679197. No reader scope changes.
+    'bc0f926db97bb62a140ace7080d0d4ab517957406f35d4b8c2a5df3591426716':
+        'bd8386d9365111612e1fa233c4f9fb368690971ee546de273fcb99276fa8326b',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
