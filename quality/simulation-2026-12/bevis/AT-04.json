@@ -1,0 +1,164 @@
+{
+ "fall": "AT-04",
+ "kord": "2026-12-30T20:05:23.296Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "andra gången: endast CONTRL 4",
+   "facit": [
+    [
+     "CONTRL",
+     "4"
+    ]
+   ],
+   "utfall": [],
+   "ok": false
+  },
+  {
+   "kontroll": "en affärseffekt",
+   "facit": {
+    "a": [
+     {
+      "status": "accepted"
+     }
+    ],
+    "p": [
+     {
+      "status": "confirmed_by_grid_owner",
+      "end_date": null,
+      "start_date": "2027-01-19"
+     }
+    ]
+   },
+   "utfall": {
+    "a": [
+     {
+      "status": "accepted"
+     }
+    ],
+    "p": [
+     {
+      "status": "confirmed_by_grid_owner",
+      "end_date": null,
+      "start_date": "2027-01-19"
+     }
+    ]
+   },
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "motor": {
+   "motor": {
+    "workerId": "inbound-mail-engine-2026-12-30T20:05:22.291Z",
+    "startedAt": "2026-12-30T20:05:22.291Z",
+    "finishedAt": "2026-12-30T20:05:22.868Z",
+    "mailboxesChecked": 1,
+    "configuredMailboxes": 1,
+    "dueMailboxes": 1,
+    "skippedLockedMailboxes": 0,
+    "skippedNotDueMailboxes": 0,
+    "fetchedMessages": 1,
+    "storedEmails": 1,
+    "dedupedEmails": 0,
+    "processedJobs": 1,
+    "failedJobs": 0,
+    "overdueTasks": {
+     "ackOverdue": 0,
+     "z04Overdue": 0,
+     "z14Overdue": 0,
+     "z04Failed": 0,
+     "unavailable": [],
+     "deferred": [],
+     "failedWrites": 0
+    },
+    "inboundEmailMessageIds": [
+     "265e1eaa-712b-4f05-a3aa-a2c43d973e54"
+    ],
+    "edielMessageIds": [],
+    "debug": {
+     "configuredMailboxes": [
+      {
+       "mailboxId": "4d979ead-05d5-4b8d-8659-8c380aff3da3",
+       "mailboxName": "Synthetic native IMAPS mailbox",
+       "companyId": "f05ba631-a4f6-43c3-928a-69efae572691",
+       "environment": "test",
+       "lastPolledAt": "2026-12-30T20:05:20.41+00:00",
+       "lockedAt": null,
+       "pollIntervalMinutes": 5
+      }
+     ],
+     "dueMailboxes": [
+      {
+       "mailboxId": "4d979ead-05d5-4b8d-8659-8c380aff3da3",
+       "mailboxName": "Synthetic native IMAPS mailbox",
+       "companyId": "f05ba631-a4f6-43c3-928a-69efae572691",
+       "environment": "test",
+       "lastPolledAt": "2026-12-30T20:05:20.41+00:00",
+       "lockedAt": null,
+       "pollIntervalMinutes": 5
+      }
+     ],
+     "skippedLocked": [],
+     "skippedNotDue": [],
+     "messagesFetched": 1,
+     "messagesStored": 1,
+     "jobsProcessed": 1,
+     "customerOperationJobs": {
+      "claimed": 0,
+      "completed": 0,
+      "needsReview": 0,
+      "failed": 0,
+      "statusNotPersisted": 0,
+      "followUpEventFailures": 0,
+      "exhaustedTerminalized": 0,
+      "errors": []
+     },
+     "errorsByMailbox": [],
+     "configurationError": null,
+     "autoProcessedEdielMessages": 0,
+     "autoProcessErrors": []
+    },
+    "results": [
+     {
+      "outcome": "complete",
+      "mailboxId": "4d979ead-05d5-4b8d-8659-8c380aff3da3",
+      "mailboxName": "Synthetic native IMAPS mailbox",
+      "environment": "test",
+      "fetched": 1,
+      "unseenFetched": 1,
+      "seenRecentFetched": 0,
+      "searchedSeenRecentSince": null,
+      "folder": "INBOX",
+      "stored": 1,
+      "deduped": 0,
+      "skippedLocked": false,
+      "inboundEmailMessageIds": [
+       "265e1eaa-712b-4f05-a3aa-a2c43d973e54"
+      ],
+      "dedupedInboundEmailMessageIds": [],
+      "processed": 0,
+      "errors": []
+     }
+    ]
+   },
+   "utkorg": {
+    "runId": "a61eb891-c178-4737-8447-0160d14cdc34",
+    "remainingReady": 0,
+    "claimed": 0,
+    "processed": 0,
+    "sent": 0,
+    "repaired": 0,
+    "failed": 0,
+    "blocked": 0,
+    "deliveryUncertain": 0,
+    "staleDeliveryUncertain": 0,
+    "results": [],
+    "stoppedBy": "queue_empty",
+    "batches": 1
+   }
+  },
+  "svar": [],
+  "uppgifter": []
+ }
+}

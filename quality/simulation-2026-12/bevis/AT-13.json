@@ -1,0 +1,224 @@
+{
+ "fall": "AT-13",
+ "kord": "2026-12-30T20:03:35.108Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "starta byte, 13 dagar: meddelande i kö",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "starta byte, 13 dagar: orsak visas",
+   "facit": "orsak om tiden",
+   "utfall": "Handbokens senaste sänddag har passerat. Ange ett nytt giltigt startdatum.",
+   "ok": true
+  },
+  {
+   "kontroll": "knappen Förbered Z03, 13 dagar: meddelande i kö",
+   "facit": 0,
+   "utfall": 1,
+   "ok": false
+  },
+  {
+   "kontroll": "knappen Förbered Z03, 13 dagar: brev som lämnade systemet",
+   "facit": 0,
+   "utfall": 1,
+   "ok": false
+  },
+  {
+   "kontroll": "starta byte, 14 dagar: meddelande i kö",
+   "facit": 1,
+   "utfall": 0,
+   "ok": false
+  },
+  {
+   "kontroll": "14 dagar: Z03 lämnar systemet",
+   "facit": 1,
+   "utfall": 0,
+   "ok": false
+  },
+  {
+   "kontroll": "starta byte, över 14 månader: meddelande i kö",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "starta byte, över 14 månader: orsak visas",
+   "facit": "orsak om tiden",
+   "utfall": "Handbokens sändfönster öppnar 2027-01-14.",
+   "ok": true
+  },
+  {
+   "kontroll": "knappen Förbered Z03, över 14 månader: meddelande i kö",
+   "facit": 0,
+   "utfall": 1,
+   "ok": false
+  },
+  {
+   "kontroll": "knappen Förbered Z03, över 14 månader: brev som lämnade systemet",
+   "facit": 0,
+   "utfall": 1,
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "starta byte 13 dagar": {
+   "start": "2027-01-12",
+   "ok": false,
+   "message": "Handbokens senaste sänddag har passerat. Ange ett nytt giltigt startdatum.",
+   "schedule": {
+    "ok": false,
+    "window": {
+     "requestedStartDate": "2027-01-12",
+     "transactionSubtype": "L",
+     "sendWindowOpensAt": "2025-11-11T23:00:00.000Z",
+     "sendWindowClosesAt": "2026-12-29T22:59:59.999Z",
+     "sendNotBefore": "2025-11-11T23:00:00.000Z",
+     "windowOpen": false,
+     "reason": "expired"
+    },
+    "blockers": [
+     {
+      "code": "supplier_switch_send_window_expired",
+      "message": "Handbokens senaste sänddag har passerat. Ange ett nytt giltigt startdatum."
+     }
+    ],
+    "policyVersion": "Z03L-SANDFONSTER@d26ff641c11904a5aba173b0d011d3242d83f86cb408f58160b9f75e41154350"
+   }
+  },
+  "knapp 13 dagar": {
+   "fel": ""
+  },
+  "knapp 13 dagar utkorg körd": {
+   "runId": "49ee2de1-36e2-41da-9290-9782b696142e",
+   "remainingReady": 0,
+   "claimed": 2,
+   "processed": 2,
+   "sent": 1,
+   "repaired": 0,
+   "failed": 1,
+   "blocked": 0,
+   "deliveryUncertain": 0,
+   "staleDeliveryUncertain": 0,
+   "results": [
+    {
+     "id": "70fa6518-26be-4a01-aa76-f07f2d35fe99",
+     "status": "failed",
+     "messageId": null,
+     "error": "42501: ediel_accepted_projection_actor_forbidden"
+    },
+    {
+     "id": "22f9cea3-053e-47aa-9a6f-23956c8bd5dc",
+     "status": "sent",
+     "messageId": "<051b7f28-78b1-0819-0c25-8820f76f5480@example.invalid>",
+     "delivery": "new_acceptance"
+    }
+   ],
+   "stoppedBy": "queue_empty",
+   "batches": 1
+  },
+  "knapp 13 dagar efter": {
+   "utkorg": [
+    {
+     "fel": null,
+     "status": "sent"
+    }
+   ],
+   "uppgifter": [],
+   "meddelanden": [
+    {
+     "id": "f8a3a2e3-ea4c-481f-9a4f-022202aebd3d",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40004:ZZ+60004:ZZ+261230:2103+BF4071EEA3",
+     "status": "sent",
+     "direction": "outbound",
+     "created_at": "2026-12-30T20:03:19.335241+00:00",
+     "ack_outcome": null,
+     "message_code": "Z03",
+     "message_family": "PRODAT",
+     "external_reference": "Z03EA9D692B44C14BFF9DA012D6C3642534"
+    }
+   ]
+  },
+  "starta byte 14 dagar": {
+   "start": "2027-01-13",
+   "ok": false,
+   "message": "Nätägaren är inte verifierad för leverantörsbyte (verified). Verifierad för kundflöde och Ediel-readiness."
+  },
+  "utsänt": [],
+  "utkorg": [],
+  "starta byte över 14 månader": {
+   "start": "2028-03-15",
+   "ok": false,
+   "message": "Handbokens sändfönster öppnar 2027-01-14.",
+   "schedule": {
+    "ok": false,
+    "window": {
+     "requestedStartDate": "2028-03-15",
+     "transactionSubtype": "L",
+     "sendWindowOpensAt": "2027-01-14T23:00:00.000Z",
+     "sendWindowClosesAt": "2028-03-01T22:59:59.999Z",
+     "sendNotBefore": "2027-01-14T23:00:00.000Z",
+     "windowOpen": false,
+     "reason": "too_early"
+    },
+    "blockers": [
+     {
+      "code": "supplier_switch_send_window_too_early",
+      "message": "Handbokens sändfönster öppnar 2027-01-14."
+     }
+    ],
+    "policyVersion": "Z03L-SANDFONSTER@d26ff641c11904a5aba173b0d011d3242d83f86cb408f58160b9f75e41154350"
+   }
+  },
+  "knapp över 14 månader": {
+   "fel": ""
+  },
+  "knapp över 14 månader utkorg körd": {
+   "runId": "0c082213-a7ce-4d36-ac46-e429790a6393",
+   "remainingReady": 0,
+   "claimed": 1,
+   "processed": 1,
+   "sent": 1,
+   "repaired": 0,
+   "failed": 0,
+   "blocked": 0,
+   "deliveryUncertain": 0,
+   "staleDeliveryUncertain": 0,
+   "results": [
+    {
+     "id": "6c06d39c-7445-4f02-b35d-5ce72edded95",
+     "status": "sent",
+     "messageId": "<78484233-9e4f-b03f-b9e6-6321c3d1ca93@example.invalid>",
+     "delivery": "new_acceptance"
+    }
+   ],
+   "stoppedBy": "queue_empty",
+   "batches": 1
+  },
+  "knapp över 14 månader efter": {
+   "utkorg": [
+    {
+     "fel": null,
+     "status": "sent"
+    }
+   ],
+   "uppgifter": [],
+   "meddelanden": [
+    {
+     "id": "dcf55777-6b35-43b5-8b51-9e45d5578694",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40007:ZZ+60007:ZZ+261230:2103+A5D328DE47",
+     "status": "sent",
+     "direction": "outbound",
+     "created_at": "2026-12-30T20:03:33.470165+00:00",
+     "ack_outcome": null,
+     "message_code": "Z03",
+     "message_family": "PRODAT",
+     "external_reference": "Z038BBFD76AEE8C4A90A92E828F9A3909FD"
+    }
+   ]
+  }
+ }
+}
