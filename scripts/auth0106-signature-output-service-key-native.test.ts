@@ -1,6 +1,6 @@
 // scenario: AUTH01.06 (signature output half; the client-bundle half needs a production build and is not run here)
 // Owned native stack only. A positive online contract signature runs through the product's own finalizer
-// (finalizeOnlineContractSignature -> gridex_finalize_customer_contract_signature_v2 -> deliverSignedContractReceipt) with the
+// (finalizeOnlineContractSignature -> gridex_finalize_customer_contract_signature_v4 -> deliverSignedContractReceipt) with the
 // stack's real service-role key in the server environment. The key is used privately (the IP evidence HMAC falls back to it),
 // but must not appear in the receipt, the stored contract/request rows, the queued confirmation e-mail, the logs or the
 // archived contract document bytes.
@@ -57,11 +57,21 @@ it('AUTH01.06 positive signature stores status and receipt; no output surface ca
   expect(prepared.error).toBeNull()
 
   const ip = '203.0.113.7'
-  const signed = await finalizeOnlineContractSignature({ token, ipAddress: ip, userAgent: 'synthetic-agent/1.0',
+  const pending = await loadOnlineSignatureReceipt(token)
+  expect(pending).toMatchObject({ contract_id: contractId, company_id: f.companyId, customer_id: f.customerId,
+    order_terms: { payment_obligation: { version: 'payment_obligation_v1' } } })
+  const offer = pending!.order_terms!.production_receipt_terms
+  const orderConfirmation = {
+    payment_obligation: { version: pending!.order_terms!.payment_obligation.version, accepted: true },
+    ...(offer ? { production_receipt_terms: { id: offer.id, sha256: offer.sha256, accepted: false } } : {}),
+  }
+  const signed = await finalizeOnlineContractSignature({ token, ipAddress: ip, userAgent: 'synthetic-agent/1.0', orderConfirmation,
     // The customer accepts the power of attorney on the page exactly as the product form posts it.
     powerOfAttorneyAccepted: true, powerOfAttorneyTermsVersion: ONLINE_POA_TERMS_VERSION })
   expect(signed.receipt).toMatchObject({ contract_id: contractId, company_id: f.companyId })
   expect(signed.receipt?.signed_at).toBeTruthy()
+  expect(sql(`SELECT signature_snapshot->'payment_obligation' FROM public.customer_contracts
+    WHERE id=${literal(contractId)} AND company_id=${literal(f.companyId)}`)).toMatchObject(orderConfirmation.payment_obligation)
   // Positive control: the key was really used privately, as the HMAC secret of the stored IP evidence.
   const ipHash = evidenceIpHash(ip)!
   expect(sql<string>(`SELECT to_jsonb(signed_ip_hash) FROM public.customer_contracts WHERE id=${literal(contractId)} AND company_id=${literal(f.companyId)}`)).toBe(ipHash)

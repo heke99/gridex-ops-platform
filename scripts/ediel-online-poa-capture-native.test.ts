@@ -1,6 +1,6 @@
 // Native synthetic local tenants only; actual execution is required for proof.
 // Existing publication fixture supplies a real graph; the target is a NEW
-// unsigned contract with NULL commercial dates, its own V2 consent and PDF.
+// unsigned contract with NULL commercial dates, its own payment and POA consent and PDF.
 // No claimed browser/customer authentication, provider delivery or activation.
 import {createHash,randomBytes,randomUUID} from 'node:crypto'
 import {PDFDocument} from 'pdf-lib'
@@ -8,6 +8,7 @@ import {spawn} from 'node:child_process'
 import {createClient,type SupabaseClient} from '@supabase/supabase-js'
 import {afterAll,beforeAll,expect,it} from 'vitest'
 import {supabaseService} from '@/lib/supabase/service'
+import {orderTerms} from '@/lib/customer-contracts/productionReceiptTerms'
 import {archiveOnlineSignaturePoa} from '@/lib/customer-contracts/onlineSigning'
 import {poaMailEvidenceFingerprint} from '@/lib/email/poaMailEvidence'
 import {futureNativeSupplyDate,literal,nativeSql as sql,seedNormalSwitchNativeFixture,type NormalSwitchStageNativeFixture} from './helpers/ediel-normal-switch-native-fixture'
@@ -18,7 +19,14 @@ import {resolvePricingConfiguration} from '@/lib/pricing/priceSourceResolver'
 import {calculatePriceComponents} from '@/lib/pricing/priceComponentCalculator'
 import type {BillingUnderlayInput} from '@/lib/pricing/types'
 
-type Pending={contractId:string;requestId:string;tokenHash:string}
+type Pending={contractId:string;requestId:string;tokenHash:string;answer:ReturnType<typeof paymentAnswer>}
+function paymentAnswer(raw:unknown) {
+ const terms=orderTerms.parse(raw)
+ expect(terms.payment_obligation.version).toBe('payment_obligation_v1')
+ const offer=terms.production_receipt_terms
+ return {payment_obligation:{version:terms.payment_obligation.version,accepted:true},
+  ...(offer?{production_receipt_terms:{id:offer.id,sha256:offer.sha256,accepted:false}}:{})}
+}
 type Receipt={company_id:string;customer_id:string;contract_id:string;request_id:string;signed_at:string;signature_snapshot_sha256:string;power_of_attorney_id:string;already_signed:boolean}
 let f:NormalSwitchStageNativeFixture
 let overlay:ReturnType<typeof installPoaContractTriggerProfile>|undefined
@@ -32,8 +40,8 @@ function guard(){overlay!.assertInstalled()}
 beforeAll(() => suspendInvoiceFeeRule(sql), 180_000)
 afterAll(() => restoreInvoiceFeeRule(sql), 60_000)
 beforeAll(async()=>{
- overlay=installPoaContractTriggerProfile()
- // The base's V1/manual-POA data is NEVER substituted for target V2 evidence.
+ overlay=installPoaContractTriggerProfile(true)
+ // The base's V1/manual-POA data is NEVER substituted for target V4 evidence.
  f=await seedNormalSwitchNativeFixture({deferOriginal:true,requestedStartDate:futureNativeSupplyDate()})
  sql(`INSERT INTO public.user_permissions(user_id,company_id,permission_id,permission_key)
  SELECT ${literal(f.actorUserId)},${literal(f.companyId)},id,key FROM public.permissions p
@@ -56,7 +64,7 @@ async function pending():Promise<Pending>{
  price_plan_version_id,price_book_id,legal_bundle_version_id,offer_reference,commercial_snapshot,legal_snapshot)
  SELECT ${literal(contractId)},c.company_id,c.customer_id,c.site_id,c.metering_point_id,c.contract_offer_id,
  'draft','v1',${literal(f.requestedStartDate)}::date,NULL,NULL,
- '{"test_center":{"kind":"invoice_test_customer"},"test":"SYNTHETIC V2 POA NATIVE"}',${literal(f.actorUserId)},
+ '{"test_center":{"kind":"invoice_test_customer"},"test":"SYNTHETIC V4 POA NATIVE"}',${literal(f.actorUserId)},
  v.id,p.contract_product_id,v.contract_product_version_id,v.price_plan_id,v.price_plan_version_id,
  v.price_book_id,v.legal_bundle_version_id,v.offer_reference,p.commercial_snapshot,l.rendered_snapshot
  FROM public.customer_contracts c JOIN public.contract_publication_versions v ON v.id=c.contract_publication_version_id
@@ -77,11 +85,16 @@ async function requestFor(contractId:string):Promise<Pending>{
  expect(result.error?.code??null).toBeNull()
  const r=result.data as {ok:boolean;request_id:string};expect(r.ok).toBe(true)
  expect(typeof r.request_id==='string'&&/^[a-f0-9-]{36}$/.test(r.request_id)).toBe(true)
- return {contractId,requestId:r.request_id,tokenHash}
+ const pending=await supabaseService.rpc('gridex_get_customer_contract_signature_receipt_v1',{p_token_hash:tokenHash})
+ expect(pending.error).toBeNull()
+ expect(pending.data).toMatchObject({company_id:f.companyId,customer_id:f.customerId,contract_id:contractId,request_id:r.request_id})
+ const answer=paymentAnswer((pending.data as {order_terms:unknown}).order_terms)
+ return {contractId,requestId:r.request_id,tokenHash,answer}
 }
 const params=(p:Pending,extra:Record<string,unknown>={})=>({p_token_hash:p.tokenHash,
- p_signed_ip_hash:digest('SYNTHETIC LOCAL LOOPBACK ONLY'),p_signed_user_agent:'SYNTHETIC local V2 native; no customer browser proof',
+ p_signed_ip_hash:digest('SYNTHETIC LOCAL LOOPBACK ONLY'),p_signed_user_agent:'SYNTHETIC local V4 native; no customer browser proof',
  p_signer_ip:'127.0.0.1',p_poa_accepted:true,p_poa_scopes:['supplier_switch','facility_information_lookup'],p_poa_terms_version:'ops_online_poa_v1',...extra})
+const confirmed=(p:Pending,extra:Record<string,unknown>={})=>({...params(p,extra),p_requested_method:null,p_order_confirmation:p.answer})
 // Six real authored fees and four explicit areas: the certificate is deliberately
 // absent from the customer-card scalar fields. It must survive both authoring
 // and the later preferred signing aliases unchanged.
@@ -127,7 +140,7 @@ function editArgs(p:Pending,patch:Record<string,unknown>,extra:Record<string,unk
  return {p_company_id:f.companyId,p_customer_id:f.customerId,p_contract_id:p.contractId,p_actor_user_id:f.actorUserId,
   p_edit_id:randomUUID(),p_expected_updated_at:updated,p_patch:patch,p_acknowledge_current_terms:true,...extra}
 }
-function revisionGraph(p:Pending){return sql<{contract:Record<string,unknown>;ledger:Record<string,unknown>}>(`SELECT jsonb_build_object('contract',to_jsonb(c),'ledger',to_jsonb(s))
+function revisionGraph(p:Pick<Pending,'contractId'>){return sql<{contract:Record<string,unknown>;ledger:Record<string,unknown>}>(`SELECT jsonb_build_object('contract',to_jsonb(c),'ledger',to_jsonb(s))
  FROM public.customer_contracts c JOIN public.contract_price_snapshots s ON s.id=c.contract_price_snapshot_id AND s.company_id=c.company_id AND s.contract_id=c.id
  WHERE c.id=${literal(p.contractId)} AND c.company_id=${literal(f.companyId)} AND c.customer_id=${literal(f.customerId)}`)}
 function authoredState(){
@@ -139,7 +152,7 @@ function authoredState(){
  'products',(SELECT coalesce(jsonb_agg(to_jsonb(v) ORDER BY v.id),'[]') FROM public.contract_product_versions v JOIN public.contract_products p ON p.id=v.contract_product_id WHERE p.company_id=${literal(f.companyId)}),
  'publications',(SELECT coalesce(jsonb_agg(to_jsonb(v) ORDER BY v.id),'[]') FROM public.contract_publication_versions v JOIN public.contract_product_versions c ON c.id=v.contract_product_version_id JOIN public.contract_products p ON p.id=c.contract_product_id WHERE p.company_id=${literal(f.companyId)}))::text))`)
 }
-async function signed(p:Pending){const r=await supabaseService.rpc('gridex_finalize_customer_contract_signature_v2',params(p));expect(r.error?.code??null).toBeNull();const receipt=r.data as Receipt;expect(receipt).toMatchObject({company_id:f.companyId,customer_id:f.customerId,contract_id:p.contractId,request_id:p.requestId,already_signed:false});return receipt}
+async function signed(p:Pending){const r=await supabaseService.rpc('gridex_finalize_customer_contract_signature_v4',confirmed(p));expect(r.error?.code??null).toBeNull();const receipt=r.data as Receipt;expect(receipt).toMatchObject({company_id:f.companyId,customer_id:f.customerId,contract_id:p.contractId,request_id:p.requestId,already_signed:false});return receipt}
 function original(p:Pending){return sql<{poa:Record<string,unknown>;signature:Record<string,unknown>;signedAt:string;usedAt:string;startsAt:null;endsAt:null;price:string;job:Record<string,unknown>}>(`SELECT jsonb_build_object('poa',to_jsonb(p),'signature',c.signature_snapshot,
  'signedAt',c.signed_at,'usedAt',r.used_at,'startsAt',c.starts_at,'endsAt',c.ends_at,'price',s.snapshot_hash,
  'job',(SELECT to_jsonb(j) FROM public.customer_operation_jobs j WHERE j.company_id=c.company_id AND j.customer_id=c.customer_id AND j.idempotency_key='contract-signed:'||c.id::text AND j.job_type='start_supplier_switch'))
@@ -147,6 +160,16 @@ function original(p:Pending){return sql<{poa:Record<string,unknown>;signature:Re
  JOIN public.customer_contract_signature_requests r ON r.customer_contract_id=c.id AND r.id=${literal(p.requestId)}
  JOIN public.contract_price_snapshots s ON s.id=c.contract_price_snapshot_id AND s.contract_id=c.id AND s.company_id=c.company_id
  WHERE c.company_id=${literal(f.companyId)} AND c.id=${literal(p.contractId)} AND p.source='ops_online_signature'`)}
+
+it('requires payment acceptance before private consumption signatures and refuses the legacy path',async()=>{
+ const p=await pending(),before=effects()
+ const legacy=await supabaseService.rpc('gridex_finalize_customer_contract_signature_v2',params(p))
+ expect(legacy.error).toMatchObject({code:'23514',message:'payment_obligation_required'})
+ expect(effects()).toEqual(before)
+ const missing=await supabaseService.rpc('gridex_finalize_customer_contract_signature_v4',{...confirmed(p),p_order_confirmation:{}})
+ expect(missing.error).toMatchObject({code:'23514',message:'payment_obligation_required'})
+ expect(effects()).toEqual(before)
+})
 
 it('captures exact NULL-start contract/customer/tenant/site/legal/price/IP/verifier and one real acceptance clock; gates its operation until private archive',async()=>{
  const p=await pending();await signed(p);const v=original(p),poa=v.poa
@@ -157,9 +180,9 @@ it('captures exact NULL-start contract/customer/tenant/site/legal/price/IP/verif
  expect(poa.evidence_payload).toMatchObject({capture_source:'actual_signing_request',signature_request_id:p.requestId,ip_address:'127.0.0.1',verification_reference:expect.any(String)})
  expect(v.job).toMatchObject({status:'blocked',review_reason_code:'poa_archive_pending',payload:expect.objectContaining({contract_id:p.contractId,online_poa_id:poa.id,signature_request_id:p.requestId})})
  expect(sql<number>(`SELECT to_jsonb(count(*)) FROM public.customer_authorization_documents WHERE company_id=${literal(f.companyId)} AND power_of_attorney_id=${literal(poa.id)}`)).toBe(0)
- expect(v.signature).toMatchObject({pricing_snapshot_sha256:v.price,accepted_at:v.signedAt,signature_request_id:p.requestId,
+ expect(v.signature).toMatchObject({payment_obligation:expect.objectContaining(p.answer.payment_obligation),pricing_snapshot_sha256:v.price,accepted_at:v.signedAt,signature_request_id:p.requestId,
  power_of_attorney_snapshot:expect.objectContaining({power_of_attorney_id:poa.id})})
- const snapshotBefore=effects();const replay=await supabaseService.rpc('gridex_finalize_customer_contract_signature_v2',params(p,{p_signer_ip:'127.0.0.2',p_poa_scopes:['supplier_switch']}))
+ const snapshotBefore=effects();const replay=await supabaseService.rpc('gridex_finalize_customer_contract_signature_v4',confirmed(p,{p_signer_ip:'127.0.0.2',p_poa_scopes:['supplier_switch']}))
  expect(replay.error?.code??null).toBeNull();expect((replay.data as Receipt).already_signed).toBe(true);expect(effects()).toEqual(snapshotBefore)
 })
 
@@ -188,7 +211,7 @@ it('edits an unsigned six-fee/four-area agreement through real authoring, revoke
  expect(replay.error).toBeNull();expect(replay.data).toEqual(saved.data);expect(effects()).toEqual(afterSave)
  const conflict=await supabaseService.rpc('gridex_edit_unsigned_customer_contract_v1',{...args,p_patch:{...args.p_patch,invoice_fee_sek:26}})
  expect(conflict.error?.message).toContain('unsigned_contract_edit_idempotency_conflict');expect(effects()).toEqual(afterSave)
- const refused=await supabaseService.rpc('gridex_finalize_customer_contract_signature_v2',params(p))
+ const refused=await supabaseService.rpc('gridex_finalize_customer_contract_signature_v4',confirmed(p))
  expect(refused.error?.message).toContain('signature_link_revoked');expect(effects()).toEqual(afterSave)
  const current=await requestFor(p.contractId);await signed(current);const frozen=revisionGraph(p)
  expect(frozen.ledger.price_components_snapshot).toEqual(expected)
@@ -267,9 +290,9 @@ it('rechecks the actual signed winner after waiting on the contract, without a n
   while(!sql<boolean>(`SELECT to_jsonb(EXISTS(SELECT FROM pg_stat_activity WHERE pid<>pg_backend_pid() AND wait_event_type='Lock' AND query LIKE '%gridex_edit_unsigned_customer_contract_v1%'))`)){
    if(Date.now()>end)throw Error('native_unsigned_contract_wait_not_observed');await new Promise(r=>setTimeout(r,20))
   }
-  // Genuine local V2 finalization, explicit synthetic consent/IP only. This is
+  // Genuine local V4 finalization, explicit synthetic consent/IP only. This is
   // not a status-field edit or evidence copied from another contract.
-  lock.child.stdin.end(`SELECT public.gridex_finalize_customer_contract_signature_v2(${literal(p.tokenHash)},${literal(digest('SYNTHETIC native race'))},'SYNTHETIC native concurrency','127.0.0.1',true,ARRAY['supplier_switch','facility_information_lookup'],'ops_online_poa_v1');COMMIT;\n`)
+  lock.child.stdin.end(`SELECT public.gridex_finalize_customer_contract_signature_v4(${literal(p.tokenHash)},${literal(digest('SYNTHETIC native race'))},'SYNTHETIC native concurrency','127.0.0.1',true,ARRAY['supplier_switch','facility_information_lookup'],'ops_online_poa_v1',NULL,${literal(p.answer)}::jsonb);COMMIT;\n`)
   expect(await lock.done).toBe(0);const result=await attempt
   expect(result.error?.message).toContain('unsigned_contract_edit_signed_or_locked')
   expect(revisionGraph(p).contract).toMatchObject({status:'signed',invoice_fee_sek:19})
@@ -304,12 +327,15 @@ it.each([
  ['bad scopes',{p_poa_scopes:['supplier_switch','terminate_any_contract']},'poa_explicit_scopes_invalid'],
  ['wrong terms version',{p_poa_terms_version:'not-current'},'poa_explicit_scopes_invalid'],
 ] as const)('rejects %s with zero tenant effects',async(_name,change,code)=>{
- const p=await pending(),before=effects();const r=await supabaseService.rpc('gridex_finalize_customer_contract_signature_v2',params(p,change));expect(r.error?.message).toContain(code);expect(effects()).toEqual(before)
+ const p=await pending(),before=effects();const r=await supabaseService.rpc('gridex_finalize_customer_contract_signature_v4',confirmed(p,change));expect(r.error?.message).toContain(code);expect(effects()).toEqual(before)
 })
 
 it('rejects anon/authenticated JWT finalization even with the exact bearer hash',async()=>{
  const p=await pending(),before=effects()
- for(const client of [anon,own,foreign]){const r=await client.rpc('gridex_finalize_customer_contract_signature_v2',params(p));expect(r.error).not.toBeNull()}
+ for(const client of [anon,own,foreign]){const r=await client.rpc('gridex_finalize_customer_contract_signature_v2',params(p));expect(r.error).not.toBeNull()
+  const current=await client.rpc('gridex_finalize_customer_contract_signature_v4',confirmed(p))
+  expect(current.error).not.toBeNull()
+ }
  expect(effects()).toEqual(before)
 })
 
@@ -407,10 +433,10 @@ it('rechecks expiry after actual blocked-row lock acquisition, never committing 
  try{
   await waitUntil(()=>output.includes('POA_LOCK_READY'))
   const expiry=sql<string>(`UPDATE public.customer_contract_signature_requests SET expires_at=clock_timestamp()+interval '2 seconds' WHERE id=${literal(p.requestId)} AND company_id=${literal(f.companyId)} RETURNING to_jsonb(expires_at)`)
-  const before=effects();const invocation=supabaseService.rpc('gridex_finalize_customer_contract_signature_v2',params(p))
+  const before=effects();const invocation=supabaseService.rpc('gridex_finalize_customer_contract_signature_v4',confirmed(p))
   // Force the PostgREST thenable to start now while the independent lock holds.
   const invocationResponse=Promise.resolve(invocation);response=invocationResponse
-  await waitUntil(()=>sql<boolean>(`SELECT to_jsonb(EXISTS(SELECT FROM pg_stat_activity WHERE pid<>pg_backend_pid() AND wait_event_type='Lock' AND query LIKE '%gridex_finalize_customer_contract_signature_v2%'))`))
+  await waitUntil(()=>sql<boolean>(`SELECT to_jsonb(EXISTS(SELECT FROM pg_stat_activity WHERE pid<>pg_backend_pid() AND wait_event_type='Lock' AND query LIKE '%gridex_finalize_customer_contract_signature_v4%'))`))
   expect(Date.now()).toBeLessThan(Date.parse(expiry))
   await new Promise(r=>setTimeout(r,Math.max(0,Date.parse(expiry)-Date.now()+50)))
   child.stdin.end('COMMIT;\n');expect(await done).toBe(0)
@@ -475,7 +501,7 @@ it('creates the first canonical receipt for an unsigned manual PDF contract thro
  expect(created.error).toBeNull()
  expect(sql<number>(`SELECT to_jsonb(count(*)) FROM public.contract_price_snapshots WHERE contract_id=${literal(contractId)}`)).toBe(0)
  const imported=await importedNativeFixturePdf(contractId)
- const after=revisionGraph({contractId,requestId:'not-used',tokenHash:'not-used'})
+ const after=revisionGraph({contractId})
  expect(after.contract).toMatchObject({status:'signed',signed_at:expect.any(String),invoice_fee_sek:19,document_sha256:imported.checksum})
  expect(after.ledger).toMatchObject({snapshot_quality:'canonical',source:'admin_signed_document_import',invoice_delivery_method:null})
  const components=after.ledger.price_components_snapshot as Array<Record<string,unknown>>
