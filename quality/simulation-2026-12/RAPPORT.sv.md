@@ -15,15 +15,15 @@ Allt är påhittade uppgifter i en avskild lokal miljö. Ingen produktkod, migre
 | 0 Uppsättning | klart |
 | 1 Tjugo fall | klart: 12 godkända, 8 fel |
 | 2 Ediel, alla fall | klart så långt det går lokalt. Fall som inte är provade står nedan |
-| 3 Avtal, mätvärden, faktura | pågår |
-| 4 Inloggning, API, sidor | pågår |
-| 5 Femtio kunder | pågår med 12 kunder, sedan 50 |
-| 6 Effektivitet | läsning klar, ren mätning av sidor och nattjobb återstår |
+| 3 Avtal, mätvärden, faktura | klart så långt det går lokalt |
+| 4 Inloggning, API, sidor | klart så långt det går lokalt |
+| 5 Femtio kunder | 12 kunder körda. Två körningar med 50 kunder från tom databas pågår |
+| 6 Effektivitet | klart. Inget är ändrat eller borttaget |
 
 ## Godkända fall
 **Steg 2:** AT-02 (styrtecken, fel antal, saknat slut), AT-03, AT-05 och AT-06 (gemensam brevlåda), AT-15, AT-16, AT-20, AT-22, AT-27, AT-29, AT-30b, AT-36, AT-37, AT-38/N18, AT-39, AT-42, AT-43, AT-46, AT-54, AT-55 (Z04D utan 319), AT-56, AT-58, AT-60, AT-63, AT-67, AT-68, AT-69, EDIEL02.01, EDIEL02.02 (gemensam brevlåda), EDIEL02.05, EDIEL03.01, 03.02, 03.03, 03.05, N05, N23, N24.
 
-**Steg 3:** BILLNEG01.01, 01.02, 01.04, TERM01 (utom SIM-20), TERM02 (utom SIM-21), TERM02.02 (minuspris), TERM02.03 (0 kWh ger bara fast avgift), TERM02.08, TERM03.02 (avslut mitt i månaden), TERM03.05 (leverantörsbyte utan dubbel faktura), preliminärt dygn stoppar fakturan, MAIN04.03, 04.04, 04.05 (pris per timme, summa, moms, behörighet, ingen dubblett), PROV.A26, fakturafilen och dess nummer. En kredit kan inte överstiga fakturan.
+**Steg 3:** BILLNEG01.01, 01.02, 01.04, TERM01 (utom SIM-20), TERM02 (utom SIM-21), TERM02.02 (minuspris), TERM02.03 (0 kWh ger bara fast avgift), TERM02.08, TERM03.02 (avslut mitt i månaden), TERM03.05 (leverantörsbyte utan dubbel faktura), preliminärt dygn stoppar fakturan, MAIN04.03, 04.04, 04.05 (pris per timme, summa, moms, behörighet, ingen dubblett), MAIN05.02–05.06 (en fil, samma innehåll vid ny hämtning, annat bolag nekas), DELIVERY01.05, CUSTODY01.03, PROV.A26, fakturafilen och dess nummer. En kredit kan inte överstiga fakturan.
 
 **Steg 4:** AUTH01.01, 01.03, 01.05, 01.06, API01.03, 01.04, 01.05, EVENT01.01, 01.03, 01.04, 01.05, N21. Jobbadresser kräver nyckel. Ingen tabell visar ett annat bolags rader för en handläggare. Mina sidor räknar månadsförbrukning rätt vid överlapp och sommartid.
 
@@ -48,9 +48,28 @@ De 18 enhetsprovsfilerna gav 475 godkända prov och inget fel.
 | AT-26 | Provdatan slutar 2026-12-31 och perioden måste ha passerat. Kan köras tidigast 2027-01-01 |
 | AT-70 | Gäller efter 2027-04-14. Klockan i databasen har inte ändrats |
 | N03 med mandat | Kräver ett registrerat ombudsmandat. Utan mandat täcks av AT-12 |
+| UI01.01, UI01.04, AUTH01.04 | Bara delvis provade. Kundkortet visar rätt anläggning. Fakturan syns inte på Mina sidor innan den är utfärdad, vilket är rätt |
+| N16 solel hela vägen till faktura | Räknereglerna är provade (TERM02, SIM-21). Ingen hel kedja med produktion är körd |
 | N13 automatisk signering | Signeringen byggs om i #1647, som inte är på main |
 | API01.01, 01.02 | Kräver adressuppslag hos en extern tjänst |
 | MAIN06.01–03 | Fakturapartnerns filformat är inte känt |
+
+## Sidtider lokalt
+En sida i taget, en användare, produktionsbygge på denna dator. Alla tal finns i `steg6/sidtider.txt`.
+
+| Sida | 50 kunder | 5 000 kunder |
+|---|---|---|
+| Översikt | 195 ms | 238 ms |
+| Kundlista | 155 ms | 213 ms |
+| Kundsökning | 137 ms | 452 ms |
+| Kundkort | 185 ms | 190 ms |
+| Arbetskö | 243 ms | 261 ms |
+| Mätvärden | 118 ms | 128 ms |
+| Fakturor | 139 ms | 140 ms |
+| Superadmin: alla bolag (138 bolag) | 1,7 s | 1,9 s |
+| Superadmin: bolagsstatistik (138 bolag) | inte klar | 12,6 s |
+
+**Slutsats:** handläggarens sidor klarar 5 000 kunder. Superadmins sidor växer med antalet bolag (SIM-72). Sparande av mätvärden är det långsammaste i Ediel-flödet (SIM-65). Alla sidor svarade utan serverfel.
 
 ## Alla fynd, viktigast först
 
