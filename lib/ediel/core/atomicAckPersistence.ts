@@ -34,7 +34,11 @@ export async function persistAtomicOutboundAck(input:CreateEdielMessageInput,aut
  authority.checkTime?.()
  let {data,error,status}=await create()
  // Only a lock that the database itself refused is tried again. Nothing was written, unlike when a commit is uncertain.
- if((error as {code?:unknown}|null)?.code==='55P03'&&status!==0&&![502,503,504].includes(status??0)){
+ const lockCode=(error as {code?:unknown}|null)?.code
+ // PostgreSQL may abort either side of a collision between ACK replay and
+ // the outbox foreign key. Only an explicit rollback can reuse this draft.
+ const deadlock=lockCode==='40P01'&&data===null&&(status===400||status===500)
+ if((lockCode==='55P03'||deadlock)&&status!==0&&![502,503,504].includes(status??0)){
   // If the turn ran out, keep the actual lock error and do not start a second write.
   try { authority.checkTime?.() } catch { throw error }
   await new Promise(resolve=>setTimeout(resolve,50))
