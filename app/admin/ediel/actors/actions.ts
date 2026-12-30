@@ -1,4 +1,5 @@
-'use server'
+// Internal implementation. Keep the general importer out of the Server Action manifest.
+// Only reviewEntry.ts can delegate here after checking the supplementary file format.
 
 import { readRegistryRouteSource, verifyElRegistryActor, type SourceQualifiedRegistryRoute } from '@/lib/actor-registry/registryMarketSource'
 import { revalidatePath } from 'next/cache'

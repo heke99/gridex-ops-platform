@@ -2,7 +2,21 @@
 
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
 import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
-import { importPlatformActorsAction } from './actions'
+import * as registry from './actions'
+
+// Each delegated operation checks its own permission before reading or writing.
+export async function verifyImportedGridOwnersAction(previous: registry.ImportedGridOwnerState, form: FormData) {
+  return registry.verifyImportedGridOwnersAction(previous, form)
+}
+export async function resolvePlatformActorImportIssueAction(form: FormData) {
+  return registry.resolvePlatformActorImportIssueAction(form)
+}
+export async function saveEdielPartyRegistryEntryAction(form: FormData) {
+  return registry.saveEdielPartyRegistryEntryAction(form)
+}
+export async function verifyPlatformActorForCustomerFlowAction(form: FormData) {
+  return registry.verifyPlatformActorForCustomerFlowAction(form)
+}
 
 // The XML review accepts only the original bytes. Keep the existing TXT/CSV
 // parser and its preview, confirmation, audit and field protection intact.
@@ -22,5 +36,5 @@ export async function importSupplementaryActorFile(form: FormData) {
   if (text.includes('\0') || text.trimStart().startsWith('<')) {
     throw new Error('Ladda upp XML via Granska XML i aktörsregistret.')
   }
-  await importPlatformActorsAction(form)
+  await registry.importPlatformActorsAction(form)
 }

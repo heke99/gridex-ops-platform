@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import * as entry from '@/app/admin/ediel/actors/reviewEntry'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -44,6 +46,15 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 describe('XML entry points', () => {
+  it('keeps the legacy XML apply function out of the public Server Actions', () => {
+    const source = readFileSync('app/admin/ediel/actors/actions.ts', 'utf8')
+    expect(source).not.toMatch(/['"]use server['"]/)
+    expect(source).toContain('export async function importPlatformActorsAction(')
+    expect(Object.keys(entry).sort()).toEqual([
+      'importSupplementaryActorFile', 'resolvePlatformActorImportIssueAction', 'saveEdielPartyRegistryEntryAction',
+      'verifyImportedGridOwnersAction', 'verifyPlatformActorForCustomerFlowAction',
+    ])
+  })
   it.each(['platform_admin', 'company_admin', 'operations_agent'])('blocks %s before looking up a private preview', async role => {
     isolated.roles = [role]
     await expect(ReviewPage({ searchParams: Promise.resolve({ preview: 'private' }) })).rejects.toThrow('redirect /admin/ediel/actors')

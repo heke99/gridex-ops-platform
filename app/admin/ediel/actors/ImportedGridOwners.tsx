@@ -1,7 +1,8 @@
 'use client'
 
 import { useActionState } from 'react'
-import { verifyImportedGridOwnersAction, type ImportedGridOwnerReport } from './actions'
+import type { ImportedGridOwnerReport } from './actions'
+import { verifyImportedGridOwnersAction } from './reviewEntry'
 
 const reasons: Record<string, string> = {
   identity: 'Kontrollera svenskt organisationsnummer, namn, land och Ediel-id.',
