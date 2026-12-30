@@ -177,7 +177,10 @@ export async function runMonthlyBillingAutomationForCompany(input: { companyId: 
           }
         }
 
-        const metering = await runMeteringMarketDataAutopilot({ companyId: input.companyId, billingMonth: periodMonth, actorUserId })
+        const metering = await runMeteringMarketDataAutopilot({
+          companyId: input.companyId, billingMonth: periodMonth, actorUserId,
+          ...(provider === null ? { internalDrafts: true } : {}),
+        })
         const production = provider === null ? { receipts: [], blocked: 0 } : await prepareProductionMonth({
           companyId: input.companyId, billingMonth: periodMonth, actorUserId,
           automationRun: { id: automationRunId, lockToken },
