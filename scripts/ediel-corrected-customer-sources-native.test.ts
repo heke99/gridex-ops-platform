@@ -134,7 +134,7 @@ const numberContract = (f: { companyId: string; contractId: string }) => { sql(`
 /** Ett leverantörsbyte vars Z03 bygger på en registrerad och godkänd uppgift som går att återkalla. Vid inflyttning gäller uppgiften först från startdagen. */
 async function switchWithApprovedSource(billing?: Billing, moveIn = false) {
   mail()
-  const f = await seedNormalSwitchNativeFixture({ deferOriginal: true, requestedStartDate: futureNativeSupplyDate(20), provider: mail })
+  const f = await seedNormalSwitchNativeFixture({ deferOriginal: true, correctedSource: true, requestedStartDate: futureNativeSupplyDate(20), provider: mail })
   numberContract(f)
   if (billing) withoutChoice(f, billing)
   if (moveIn) sql(`UPDATE public.supplier_switch_requests SET prodat_variant='LK',prodat_reason='Z23',request_type='move_in' WHERE id=${literal(f.switchId)} AND company_id=${literal(f.companyId)}`)
