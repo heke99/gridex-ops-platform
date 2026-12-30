@@ -1,0 +1,66 @@
+import { createHash } from 'node:crypto'
+import { expect, it, vi } from 'vitest'
+import { previewElectricityChanges } from '@/lib/actor-registry/previewElectricityChanges'
+import { buildRegistryFileReview } from '@/lib/actor-registry/registryFileReview'
+import { parseActorRegistryXml } from '@/lib/actor-registry/parseActorRegistryXml'
+
+const rpc=vi.hoisted(()=>vi.fn())
+vi.mock('server-only',()=>({}))
+vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc}}))
+const admin='00000000-0000-4000-8000-000000000001'
+const id='00000000-0000-4000-8000-000000000002'
+const xml=Buffer.from(`<CompanyListMessage><Header GeneratedAt="2026-12-27T15:52:55Z"/>
+ <Market Code="EL" CountryCode="SE"><Company><Name>Provnät</Name><Key Type="EdielId">70101</Key>
+ <Role>Netowner</Role><EdielAddressing><EDIFACTDetails Type="PRODAT">
+ <CommunicationAddress Type="SMTP">prov@example.invalid</CommunicationAddress><PartyId>70101</PartyId>
+ <InterchangePartyId>70101</InterchangePartyId></EDIFACTDetails></EdielAddressing></Company></Market></CompanyListMessage>`)
+const snapshot={snapshotHash:'b'.repeat(64),actors:[],unidentified:[],gridOwners:[]}
+const sourceSha256=createHash('sha256').update(xml).digest('hex')
+const archive={previewId:id,generatedAt:'2026-12-27T15:52:55Z',receivedAt:'2026-12-27T16:00:00Z',
+  sourceSha256,snapshotSha256:snapshot.snapshotHash,planSha256:'c'.repeat(64),
+  reviewPlan:buildRegistryFileReview(parseActorRegistryXml(xml.toString('utf8')),snapshot)}
+const record={actor:['Provnät',null,null,'SE','active',null,'xml_import',false,false,'created','EL',['grid_owner']],
+  identifiers:[],roles:[],aliases:[],routes:[],markets:[['EL',sourceSha256]]}
+const change={id:'70101',change:'new',before:null,after:record}
+const receipt={previewId:id,published:false,decisionId:null,bindingSha256:'d'.repeat(64),
+  recordsSha256:'f'.repeat(64),effects:[change]}
+function arrange(reply:unknown,failed=false) {
+  rpc.mockReset().mockImplementation(async (name:string,args:Record<string,unknown>)=>{
+    expect(args.p_actor_user_id).toBe(admin)
+    switch (name) {
+      case 'ediel_read_registry_preview_v1': return {data:archive}
+      case 'ediel_registry_review_source_v1': return {data:{sourceSha256,sourceBase64:xml.toString('base64')}}
+      case 'ediel_registry_review_snapshot_v1': return {data:snapshot}
+      case 'ediel_preview_registry_changes_v1':
+        expect(args.p_preview_id).toBe(id)
+        expect(args.p_recomputed_plan).toEqual(archive.reviewPlan)
+        expect(args.p_records).toMatchObject([{edielId:'70101',market:'EL',certificates:[]}])
+        return failed?{error:{message:'private detail'}}:{data:reply}
+      default: throw Error('unexpected RPC '+name)
+    }
+  })
+}
+it('projects only visible fields for an archived file, without publishing or approving it', async()=>{
+  arrange(receipt)
+  const result=await previewElectricityChanges(admin,id)
+  expect(result.effects[0].fields).toContainEqual({label:'Namn',before:[],after:['Provnät']})
+  expect(JSON.stringify(result)).not.toMatch(/raw|CompanyListMessage|sourceFragment|sourceBase64|recordsSha256|p_actor_user_id/)
+  expect(rpc.mock.calls.filter(([name])=>name==='ediel_preview_registry_changes_v1')).toHaveLength(1)
+})
+it('only shows changed fields for an existing actor',async()=>{
+  arrange({...receipt,effects:[{...change,change:'changed',before:{...record,actor:['Gammalt namn',...record.actor.slice(1)]}}]})
+  expect((await previewElectricityChanges(admin,id)).effects[0].fields).toEqual([
+    {label:'Namn',before:['Gammalt namn'],after:['Provnät']},
+  ])
+})
+it.each([{published:true},{decisionId:id},{previewId:admin},{effects:[]},{effects:[change,change]},
+  {effects:[{...change,id:'70202'}]},{effects:[{...change,after:{...record,raw:'private'}}]},
+  {effects:[{...change,change:'changed'}]},{effects:[{...change,change:'changed',before:record}]}])(
+  'rejects unexpected effects or a mismatched receipt %#',async patch=>{
+    arrange({...receipt,...patch})
+    await expect(previewElectricityChanges(admin,id)).rejects.toThrow('registry_effects_unconfirmed')
+  })
+it('does not forward database errors from the simulator',async()=>{
+  arrange(null,true)
+  await expect(previewElectricityChanges(admin,id)).rejects.toThrow(/^registry_effects_unconfirmed$/)
+})
