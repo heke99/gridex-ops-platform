@@ -1,0 +1,342 @@
+{
+ "changed": [
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION registry_ca_compare_v1(p_snapshot jsonb, p_expected jsonb)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION registry_ca_evidence_v1(p_scope jsonb)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION registry_ca_review_v1(p_company uuid, p_owner uuid, p_plan uuid, p_route uuid, p_receiver text, p_family text, p_address text, p_subaddress text, p_expected jsonb)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "registry_ca_compare_v1(jsonb, jsonb)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "registry_ca_evidence_v1(jsonb)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "registry_ca_review_v1(uuid, uuid, uuid, uuid, text, text, text, text, jsonb)"
+  ],
+  [
+   "gridex_ediel_transport",
+   "FUNCTION",
+   "mutate_v1(jsonb)"
+  ],
+  [
+   "gridex_ediel_transport",
+   "TRIGGER",
+   "attempts registry_previous_test_recipient"
+  ],
+  [
+   "gridex_outbound_dispatch",
+   "FUNCTION",
+   "mutate_v1(jsonb)"
+  ],
+  [
+   "gridex_outbound_dispatch",
+   "TRIGGER",
+   "attempts registry_previous_test_recipient"
+  ],
+  [
+   "gridex_outbound_dispatch",
+   "TRIGGER",
+   "events registry_previous_test_recipient"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION apply_legacy_auto_holds_v1(p_displayed jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION apply_previous_electricity_stops_v1(p_publication jsonb, p_new text, p_installed uuid, p_expected jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION auto_route_image_v1()"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION commit_registry_write_v1(p_actor uuid, p_preview uuid, p_plan jsonb, p_records jsonb, p_binding text)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION legacy_auto_holds_v1()"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION nightly_auto_hold_v1(p_route uuid)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION previous_electricity_outcome_v1(p_plan jsonb, p_receipt jsonb, p_changes jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION previous_electricity_plan_v1(p_publication jsonb, p_new text, p_installed uuid)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION refuse_previous_test_recipient_v1()"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION require_legacy_auto_holds_v1(p_displayed jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION require_prior_rights_v1(p_prior jsonb, p_new text, p_receipt jsonb, p_publication jsonb, p_changes jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION require_published_dispatch_v1(p_company uuid, p_message uuid)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION retired_el_route_v1(r public.platform_actor_routes)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION simulate_registry_write_v3(p_actor uuid, p_preview uuid, p_plan jsonb, p_records jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION simulate_registry_write_v4(p_actor uuid, p_preview uuid, p_plan jsonb, p_records jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "CONSTRAINT",
+   "previous_electricity_stops previous_electricity_stops_pkey"
+  ],
+  [
+   "gridex_registry_import",
+   "FK CONSTRAINT",
+   "previous_electricity_stops previous_electricity_stops_actor_id_fkey"
+  ],
+  [
+   "gridex_registry_import",
+   "FK CONSTRAINT",
+   "previous_electricity_stops previous_electricity_stops_prior_plan_fkey"
+  ],
+  [
+   "gridex_registry_import",
+   "FK CONSTRAINT",
+   "previous_electricity_stops previous_electricity_stops_route_id_fkey"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "apply_legacy_auto_holds_v1(jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "apply_previous_electricity_stops_v1(jsonb, text, uuid, jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "auto_route_image_v1()"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "commit_registry_write_v1(uuid, uuid, jsonb, jsonb, text)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "legacy_auto_holds_v1()"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "nightly_auto_hold_v1(uuid)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "previous_electricity_outcome_v1(jsonb, jsonb, jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "previous_electricity_plan_v1(jsonb, text, uuid)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "refuse_previous_test_recipient_v1()"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "require_legacy_auto_holds_v1(jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "require_prior_rights_v1(jsonb, text, jsonb, jsonb, jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "require_published_dispatch_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "retired_el_route_v1(public.platform_actor_routes)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "review_effects_v1(uuid, uuid, jsonb, jsonb, text, text)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "simulate_registry_write_v3(uuid, uuid, jsonb, jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "simulate_registry_write_v4(uuid, uuid, jsonb, jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "ROW SECURITY",
+   "previous_electricity_stops"
+  ],
+  [
+   "gridex_registry_import",
+   "TABLE",
+   "previous_electricity_stops"
+  ],
+  [
+   "gridex_registry_import",
+   "TRIGGER",
+   "previous_electricity_stops previous_el_stops_immutable"
+  ],
+  [
+   "gridex_registry_import",
+   "TRIGGER",
+   "previous_electricity_stops previous_el_stops_no_truncate"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_commit_registry_changes_v1(p_actor_user_id uuid, p_preview_id uuid, p_recomputed_plan jsonb, p_records jsonb, p_binding text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_confirm_registry_changes_v1(p_actor_user_id uuid, p_preview_id uuid, p_recomputed_plan jsonb, p_records jsonb, p_binding text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_registry_recipient_candidates_v1(p_actor_user_id uuid, p_company_id uuid, p_route_id uuid, p_receiver text, p_family text, p_snapshot jsonb, p_expected jsonb)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_registry_recipient_comparison_v1(p_actor_user_id uuid, p_company_id uuid, p_route_id uuid, p_receiver text, p_family text, p_snapshot jsonb, p_expected jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_commit_registry_changes_v1(uuid, uuid, jsonb, jsonb, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_confirm_registry_changes_v1(uuid, uuid, jsonb, jsonb, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_registry_recipient_candidates_v1(uuid, uuid, uuid, text, text, jsonb, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_registry_recipient_comparison_v1(uuid, uuid, uuid, text, text, jsonb, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_verify_imported_grid_owners_v1(uuid, uuid, boolean, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_verify_registry_grid_owner_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_apply_actor_auto_send_readiness(uuid)"
+  ]
+ ],
+ "modified": [
+  [
+   "gridex_ediel_transport",
+   "FUNCTION",
+   "mutate_v1(jsonb)"
+  ],
+  [
+   "gridex_outbound_dispatch",
+   "FUNCTION",
+   "mutate_v1(jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "review_effects_v1(uuid, uuid, jsonb, jsonb, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_verify_imported_grid_owners_v1(uuid, uuid, boolean, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_verify_registry_grid_owner_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_apply_actor_auto_send_readiness(uuid)"
+  ]
+ ],
+ "removed": []
+}

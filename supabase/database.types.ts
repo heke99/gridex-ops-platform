@@ -112527,6 +112527,16 @@ export type Database = {
         }
         Returns: Json
       }
+      ediel_commit_registry_changes_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_binding: string
+          p_preview_id: string
+          p_recomputed_plan: Json
+          p_records: Json
+        }
+        Returns: Json
+      }
       ediel_compare_and_set_prodat_object_case_v1: {
         Args: {
           p_actor_user_id: string
@@ -112556,6 +112566,16 @@ export type Database = {
           p_actor_user_id: string
           p_company_id: string
           p_policy_id: string
+        }
+        Returns: Json
+      }
+      ediel_confirm_registry_changes_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_binding: string
+          p_preview_id: string
+          p_recomputed_plan: Json
+          p_records: Json
         }
         Returns: Json
       }
@@ -114577,6 +114597,30 @@ export type Database = {
       }
       ediel_registry_file_decision_v1: {
         Args: { p_actor_user_id: string; p_preview_id: string }
+        Returns: Json
+      }
+      ediel_registry_recipient_candidates_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_expected: Json
+          p_family: string
+          p_receiver: string
+          p_route_id: string
+          p_snapshot: Json
+        }
+        Returns: Json
+      }
+      ediel_registry_recipient_comparison_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_expected: Json
+          p_family: string
+          p_receiver: string
+          p_route_id: string
+          p_snapshot: Json
+        }
         Returns: Json
       }
       ediel_registry_review_snapshot_v1: {

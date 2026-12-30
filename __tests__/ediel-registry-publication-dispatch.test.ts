@@ -4,10 +4,9 @@
 // are replaced with a controlled proceed flag. Nothing in this test contacts a provider.
 import { createHash } from 'node:crypto'
 import { PGlite } from '@electric-sql/pglite'
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { canonicalSchema, functionDdl, readMigration, tableDdl } from './helpers/canonicalPgliteSchema'
 
-const db = new PGlite()
 const id = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0')
 const [company, other, owner, actor, admin, prodat, utilts, plan, run, ui] = Array.from({length:10}, (_,i)=>id(i+1))
 const namespace = 'gridex_registry_import.'
@@ -19,10 +18,28 @@ const address = 'receiver@example.invalid'
 const xml = '<companies><actor id="77777"/></companies>'
 const hash = (value:string)=>createHash('sha256').update(value).digest('hex')
 const digest = hash(xml)
+// Replay the two historical migrations, never the latest dumped journal wrappers:
+// the latter already contain the guard after a fresh schema export.
+const business = readMigration('20261226400000_company_new_business_gate.sql')
+const requeue = readMigration('20270120665001_ediel_requeue_keeps_origin.sql')
+const requeueTargets = journals.map(j=>{
+  const marker = `('${j}.mutate_v1(jsonb)',`
+  const start = requeue.indexOf(marker)
+  const end = requeue.indexOf('),\n', start)
+  if (start<0 || end<0) throw Error('missing requeue patch for '+j)
+  return requeue.slice(start,end+1)
+})
+const requeuePatch = requeue.slice(requeue.indexOf('DO $patch$'),requeue.indexOf('END $patch$;')+'END $patch$;'.length)
+  .replace(/(FOR item IN SELECT \* FROM \(VALUES)[\s\S]*?(?=\) AS patches\()/,(_,start:string)=>start+requeueTargets.join(',\n'))
+
+// An explicit XML application is binding. When absent, the profile and wire must
+// still agree. Exercise both cases, with only one isolated database open at a time.
+describe.sequential.each(['23-DDQ-PRODAT',null])('PRODAT registry APP %s',registryApp=>{
+let db: PGlite
 const routes = ['PRODAT','UTILTS'].map((family,i)=>({
   edielId:receiver, family, status:'candidate', reason:null,
   routeSha256:hash(JSON.stringify(['gridex/registry-route/v1',receiver,'EL','production',family,'SMTP',address,
-    i ? null : 'SCH',receiver,'160','SVK',receiver,'ZZ',i ? null : '23-DDQ-PRODAT','UNOC','3'])),
+    i ? null : 'SCH',receiver,'160','SVK',receiver,'ZZ',i ? null : registryApp,'UNOC','3'])),
 }))
 const source = {
   edielId:receiver, countryCode:'SE', name:'Sjö Elnät', market:'EL', roles:['grid_owner'],
@@ -30,12 +47,13 @@ const source = {
     market:'EL', environment:'production', messageFamily:family, status:'active', isVerified:true,
     communicationType:'SMTP', communicationAddress:address, subaddress:i ? null : 'SCH',
     partyId:receiver, partyIdQualifier:'160', partyIdResponsible:'SVK', interchangePartyId:receiver,
-    interchangeIdQualifier:'ZZ', applicationReference:i ? null : '23-DDQ-PRODAT', ediCharset:'UNOC', ediSyntax:'3',
+    interchangeIdQualifier:'ZZ', applicationReference:i ? null : registryApp, ediCharset:'UNOC', ediSyntax:'3',
   })),
 }
 const publication = {version:1, entries:[{edielId:receiver,role:'grid_owner',status:'candidate',reasons:[]}],routes}
 
 beforeAll(async()=>{
+  db = new PGlite()
   await db.exec(`
    CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
    CREATE SCHEMA gridex_ediel_readiness; CREATE SCHEMA gridex_registry_import;
@@ -78,7 +96,7 @@ beforeAll(async()=>{
       edi_charset,edi_syntax,registry_market,is_verified,status,metadata)
       SELECT rid,'${actor}',family,'SMTP','${address}',sub,'${receiver}','160','SVK','${receiver}','ZZ',app,
         'UNOC','3','EL',true,'active','{"subaddress_status":"not_required_confirmed","tlsRequired":true}'
-      FROM (VALUES('${prodat}'::uuid,'PRODAT','SCH','23-DDQ-PRODAT'),('${utilts}'::uuid,'UTILTS',null,null)) t(rid,family,sub,app);
+      FROM (VALUES('${prodat}'::uuid,'PRODAT','SCH',${registryApp ? `'${registryApp}'` : 'NULL'}),('${utilts}'::uuid,'UTILTS',null,null)) t(rid,family,sub,app);
     SELECT validate_publication_plan_v1('${JSON.stringify(publication)}');
     INSERT INTO xml_previews(actor_user_id,source_bytes,source_sha256,generated_at,received_at,snapshot_sha256,review_plan,plan_sha256)
       SELECT '${admin}',convert_to('${xml}','UTF8'),'${digest}','2026-12-27 16:52:55+00',now()-interval '3 minutes',
@@ -131,7 +149,7 @@ beforeAll(async()=>{
       CREATE TABLE ${j}.attempts(id uuid,company_id uuid,message_id uuid,binding jsonb);
       CREATE FUNCTION ${j}.mutate_before_new_business_v1(p_input jsonb) RETURNS jsonb
         LANGUAGE sql AS $$ SELECT jsonb_build_object('proceed',p_input->'proceed') $$;
-      ${functionDdl(j+'.mutate_v1')}
+      ${functionDdl(j+'.mutate_v1',business)}
     `).join('\n')}
     CREATE FUNCTION gridex_ediel_transport.require_requeue_unanswered_v1(uuid,uuid) RETURNS void LANGUAGE sql AS $$ SELECT $$;
     CREATE FUNCTION gridex_ediel_readiness.require_new_business_v1(uuid,uuid,text) RETURNS void LANGUAGE sql AS $$ SELECT $$;
@@ -158,13 +176,31 @@ beforeAll(async()=>{
       [message,company,channel,profile,owner,family,code,receiver,address,sub,application,payload])
   }
   // Existing queued messages predate both installation of the guard and installation of a source.
-  await db.exec(readMigration(migration))
+  await db.exec(requeuePatch)
+  const journalBodies = async () => (await db.query<{body:string}>(`SELECT prosrc AS body FROM pg_proc
+    WHERE oid IN ('${journals[0]}.mutate_v1(jsonb)'::regprocedure,'${journals[1]}.mutate_v1(jsonb)'::regprocedure)
+    ORDER BY oid`)).rows.map(x=>x.body)
+  const before = await journalBodies()
+  expect(before).toHaveLength(2)
+  for(const body of before) {
+    expect(body).toContain('require_requeue_unanswered_v1')
+    expect(body).toContain('require_new_business_v1')
+    expect(body).not.toContain('require_published_dispatch_v1')
+  }
+  const ddl = readMigration(migration)
+  await db.exec(ddl)
+  const after = await journalBodies()
+  expect(after).toHaveLength(2)
+  for(const body of after) expect(body.match(/require_published_dispatch_v1/g)).toHaveLength(1)
+  // Replaying the migration's wrapper step against the post-export state must be a no-op.
+  await db.exec(ddl.slice(ddl.indexOf('DO $guard$'),ddl.lastIndexOf('COMMIT;')))
+  expect(await journalBodies()).toEqual(after)
 },60000)
 
 // Synthetic immutable pre-commit evidence. Deliberately bind even the negative cases
 // to their exact effect hash so a matching source alone cannot make them pass.
 const oldHold = {
-  routeId:id(90),actorId:actor,edielId:receiver,family:'PRODAT',address,subaddress:'SCH',reference:'23-DDQ-PRODAT',
+  routeId:id(90),actorId:actor,edielId:receiver,family:'PRODAT',address,subaddress:'SCH',reference:registryApp,
   reason:'legacy_market_unverified',roleSha256:'c'.repeat(64),rowSha256:'d'.repeat(64),
   before:{status:'active',autoSend:true,verified:true},after:{status:'needs_review',autoSend:false,verified:false},
 }
@@ -201,6 +237,28 @@ const dispatch = async (journal:string, action:string, messageId=prodatMessage, 
 beforeEach(async()=>{ await db.exec('BEGIN') })
 afterEach(async()=>{ await db.exec('ROLLBACK') })
 afterAll(async()=>{ await db.close() })
+
+// The upstream business decision is stubbed. These assertions isolate publication
+// and delivery routing, not legal authorisation or full EDIFACT validation.
+it.each([
+  ['Z01','23-DDQ-PRODAT'],['Z03','23-DDQ-PRODAT'],['Z08','23-DDQ-PRODAT'],
+  ['Z09','23-DDQ-PRODAT'],['Z13','23-DGI-PRODAT'],['Z18','23-DGI-PRODAT'],
+])('revalidates %s (%s) at its own journal before handoff',async (code,application)=>{
+  const journal = code==='Z08' ? journals[1] : journals[0]
+  await install()
+  await db.query("UPDATE ediel_route_profiles SET application_reference=$1 WHERE message_family='PRODAT'",[application])
+  await db.query(`UPDATE ediel_messages SET message_code=$1,application_reference=$2,
+    raw_payload=replace(replace(raw_payload,'BGM+Z03','BGM+'||$1),'23-DDQ-PRODAT',$2) WHERE id=$3`,
+    [code,application,prodatMessage])
+  if (registryApp && application!==registryApp) {
+    await expect(dispatch(journal,'prepare')).rejects.toThrow('ediel_registry_route_dispatch_source_mismatch')
+    return
+  }
+  expect(await dispatch(journal,'prepare')).toEqual({proceed:true})
+  expect(await dispatch(journal,'enter')).toEqual({proceed:true})
+  await db.exec("UPDATE platform_actor_routes SET auto_send_allowed=false WHERE message_family='PRODAT'")
+  await expect(dispatch(journal,'enter')).rejects.toThrow('ediel_registry_publication_route_required')
+})
 
 it.each(journals)('rechecks the queued recipient in %s even when the file changes between prepare and enter', async journal=>{
   await install()
@@ -275,7 +333,7 @@ it.each([
   await expect(dispatch(journals[0],'prepare')).rejects.toThrow('ediel_registry_'+failure)
 })
 
-it.each([
+const rejectedDecisions: {name:string;args:Parameters<typeof install>}[] = [
   {name:'v3 without separate electricity review',args:[3]},
   {name:'obsolete actor-only evidence',args:[1]},
   {name:'v2 confirmation even with a list of holds',args:[2]},
@@ -283,7 +341,8 @@ it.each([
   {name:'other legal recipient',args:[4,null,'77778']},
   {name:'only UTILTS was reviewed',args:[4,null,receiver,['UTILTS']]},
   {name:'different reviewed route',args:[4,null,receiver,['PRODAT'],[routes[1].routeSha256]]},
-] satisfies {name:string;args:Parameters<typeof install>}[])('rejects $name',async ({args})=>{
+]
+it.each(rejectedDecisions)('rejects $name',async ({args})=>{
   await install(...args)
   await expect(dispatch(journals[1],'enter')).rejects.toThrow('ediel_registry_dispatch_decision_required')
 })
@@ -321,12 +380,12 @@ it('adds no callable access to the private guard',async()=>{
 const previous = { ...firstFile, priorPlanId: id(310), previousSha256: hash('prior-file') }
 const changed = {
   routeId:prodat,actorId:actor,edielId:receiver,family:'PRODAT',address:'old@example.invalid',subaddress:'SCH',
-  reference:'23-DDQ-PRODAT',reason:'changed_wire',oldWireSha256:'c'.repeat(64),candidateWireSha256:routes[0].routeSha256,
+  reference:registryApp,reason:'changed_wire',oldWireSha256:'c'.repeat(64),candidateWireSha256:routes[0].routeSha256,
   before:oldHold.before,held:oldHold.after,rowSha256:'c'.repeat(64),
 }
 const result = {
   routeId:prodat,oldRightRetained:false,disposition:'same_id_new_wire',
-  replacement:{address,subaddress:'SCH',reference:'23-DDQ-PRODAT',wireSha256:routes[0].routeSha256,
+  replacement:{address,subaddress:'SCH',reference:registryApp,wireSha256:routes[0].routeSha256,
     autoSend:false,status:'active',verified:true},
 }
 async function secondFile(input:object|null, addPrevious=true) {
@@ -397,4 +456,5 @@ it.each(['same_id_new_wire','separate_route'])('requires the current reviewed ad
   expect(await dispatch(journals[0],'prepare')).toEqual({proceed:true})
   await db.exec('UPDATE platform_actor_routes SET auto_send_allowed=false')
   await expect(dispatch(journals[0],'enter')).rejects.toThrow('ediel_registry_publication_route_required')
+})
 })
