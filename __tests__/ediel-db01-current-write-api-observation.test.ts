@@ -926,7 +926,8 @@ print(json.dumps({'reception':e['supply_reception_schema'],'basis':e['registered
         FROM unnest(ARRAY['anon', 'authenticated', 'service_role', 'gridex_ediel_retention_owner']) r
       UNION ALL SELECT 'guard owner', p.oid::regprocedure::text, pg_get_userbyid(p.proowner)::text FROM pg_proc p JOIN pg_namespace s ON s.oid = p.pronamespace
         WHERE s.nspname || '.' || p.proname = ANY ($1)
-      ORDER BY 1, 2`, [names, tables])).rows as Array<{ kind: string }>
+      -- The requeue constraint and its backing index share a name. Compare both in stable order.
+      ORDER BY 1, 2, 3`, [names, tables])).rows as Array<{ kind: string }>
     const names = ['gridex_received_sources.committed_supply_receptions_v1', 'gridex_service_permission.message_may_have_left_v1',
       'gridex_service_permission.termination_refused_v1', 'gridex_service_permission.z13_covering_v1', 'gridex_service_permission.z13_sites_covered_v1',
       'gridex_ediel_ack_guide.require_before_prodat_scope_v1', 'gridex_received_sources.prodat_structural_response_v1',
