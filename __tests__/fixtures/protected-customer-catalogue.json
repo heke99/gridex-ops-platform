@@ -26,6 +26,8 @@
    "names": ["gridex_received_sources.epoch"] }
  ],
  "functions": [
+  {"reason": "Beslutsstatus för hela bolaget. Bara utsedd ägare eller superadmin får läsa. Svaret innehåller enbart bolags-id, beslutsläge och ägarens egen inställning med versions-id. Exakt svar provas för skyddad kund i first-z03-owner-consent.",
+   "names": ["gridex_first_z03_status_v1(uuid)"]},
   { "reason": "Endast plattformsadministratör med metering.write i valt bolag. m08_candidates_v1 utesluter skyddade granskningspunkter via owned_v1 och closed_companies_for_v1. Svaret innehåller bara meddelande-id och mottagningstid.",
    "names": ["gridex_m08_report_options_v1(uuid,text)"] },
   { "reason": "Endast personal och deras behörighet i det valda bolaget.",
@@ -50,6 +52,8 @@
    "names": ["gridex_retry_supplier_switch_outbound_v1(uuid,uuid,uuid,uuid,text,timestamp with time zone,text,timestamp with time zone)", "gridex_update_manual_supplier_switch_status_v1(uuid,uuid,text,timestamp with time zone,text,text,text)"] }
  ],
  "unanswered": [
+  {"reason": "En vanlig medarbetare saknar personligt ägaruppdrag. first-z03-owner-consent provar samtliga tre anrop med rätt uppdrag, utan uppdrag och med skyddad kund. Ingen av skrivfunktionerna lämnar kunduppgifter.",
+   "names": ["gridex_first_z03_status_v1(uuid)", "gridex_confirm_first_z03_v1(uuid,uuid,uuid,uuid,boolean)", "gridex_set_z03_automation_v1(uuid,uuid,uuid,boolean)"]},
   { "reason": "3.13 kräver ett produktionsval för en bestämd mätpunkt. R19 prövar kundbehörigheten separat med samma ogiltiga val. r4456-proposals-sql prövar giltigt val per bolag.",
    "names": ["public.gridex_production_proposal_v1(uuid,uuid,uuid,uuid,jsonb,text,text,uuid)"] },
   { "reason": "r4456-metering-archive-access prövar beslut, personal och nekad åtkomst. r4456-metering-archive-read prövar läsningen med ett giltigt beslut och med skyddad kund.",

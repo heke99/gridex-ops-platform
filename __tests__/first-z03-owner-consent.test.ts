@@ -281,6 +281,27 @@ describe('Personligt ägaruppdrag och åtskilda bolag', () => {
       select ${uuid(2)},${uuid(1)},id,key from public.permissions where key in ('switching.read','switching.write');
   `
   const tenantOnly = 'update gridex_first_z03.owner_bindings set require_platform_owner=false'
+  const protect = `insert into public.customer_protected_identities
+    (company_id,customer_id,evidence_reference,evidence_date,registered_by)
+    values (${uuid(1)},${uuid(4)},'synthetic',current_date,${uuid(2)})`
+  it('status för bolaget röjer ingen skyddad kund och ett beslut om kunden nekas', async () => {
+    await exec(protect)
+    expect(await value('gridex_protected_customers.is_protected_v1(' + uuid(1) + ',' + uuid(4) + ')')).toBe(true)
+    await exec('set local role authenticated')
+    expect(await status()).toEqual({ allowed: false, pending: false, companyId: id(1), bindingId: id(3),
+      choice: { bindingId: id(3), version: id(3), enabled: true } })
+    await expect(exec(confirm())).rejects.toThrow('first_z03_unsigned_contract_required')
+  })
+  it.each([
+    ['select public.gridex_first_z03_status_v1(' + uuid(1) + ')', 'first_z03_access_denied'],
+    [confirm(), 'first_z03_access_denied'],
+    [change(false), 'z03_automation_access_denied'],
+  ])('skyddad kund och handläggare utan personligt uppdrag nekas %s', async (sql, reason) => {
+    await exec(protect)
+    await exec('delete from public.admin_users where user_id=' + uuid(2, 2))
+    await exec(`set local request.jwt.claims='{"sub":"${id(2,2)}","role":"authenticated"}'; set local role authenticated`)
+    await expect(exec(sql)).rejects.toThrow(reason)
+  })
   it('det strikta förstavalet kräver fortfarande plattformens superadmin', async () => {
     await exec(localOwner)
     await expect(exec(confirm())).rejects.toThrow('first_z03_access_denied')
