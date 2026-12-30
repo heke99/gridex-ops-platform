@@ -284,7 +284,41 @@ it('carries the admin price through a local signature and calculates with it aft
          $1,$2,$3,$4,'kund@example.invalid',now()+interval '1 day',$5,'internal')`,
       [CLIENT_A, t.customer, t.contract, tokenHash(t.token), REGISTRAR],
     )
-    await signOnline(db, t)
+    // This is a separate production contract. A consumption order answer
+    // must be refused without consuming the request or changing its price.
+    const receipt = async () => (await db.query<{ value: Record<string, unknown> }>(
+      'select public.gridex_get_customer_contract_signature_receipt_v1($1) as value', [tokenHash(t.token)],
+    )).rows[0].value
+    const pending = await receipt()
+    // Signature preparation strips null JSON fields from the published price.
+    const expected = await db.query<{ production: Record<string, unknown> }>(
+      'select jsonb_strip_nulls($1::jsonb) as production', [JSON.stringify(selected.production)],
+    )
+    const scope = {
+      company_id: CLIENT_A, customer_id: t.customer, contract_id: t.contract,
+      offer_reference: t.offerReference, contract_publication_version_id: t.version,
+      legal_bundle_version_id: t.legal, price_plan_version_id: t.plan,
+      pricing_snapshot: { production: expected.rows[0].production }, order_terms: null,
+    }
+    expect(pending).toMatchObject({
+      ...scope, request_id: expect.any(String), status: 'pending_signature', signed_at: null,
+    })
+    await expect(signOnline(db, t)).rejects.toMatchObject({ message: 'order_offer_unavailable' })
+    expect(await receipt()).toEqual(pending)
+
+    // Match finalizeOnlineContractSignature when the receipt contains no
+    // order terms and no metering method was requested. Explicit POA retained.
+    const accepted = await db.query<{ value: Record<string, unknown> }>(
+      'select public.gridex_finalize_customer_contract_signature_v2($1,$2,$3,$4,true,$5,$6) as value',
+      [tokenHash(t.token), 'ip-summa', 'Provläsare', '192.0.2.8',
+        ['supplier_switch', 'facility_information_lookup'], 'ops_online_poa_v1'],
+    )
+    expect(accepted.rows[0].value).toMatchObject({
+      ...scope, request_id: pending.request_id, status: 'signed', signed_at: expect.any(String),
+      already_signed: false, power_of_attorney_id: expect.any(String),
+      pricing_snapshot_sha256: pending.pricing_snapshot_sha256,
+      signature_snapshot_sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+    })
     await db.exec('reset role')
     const replacement = { ...quarter, adjustmentOrePerKwh: '99' }
     port.read.mockResolvedValue(settings({ ...terms, id: uid(502), price_model: replacement }))
