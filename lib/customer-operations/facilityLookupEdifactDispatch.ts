@@ -382,6 +382,7 @@ export async function dispatchFacilityLookupEdifact(input: {
       verifiedContext = await resolveCanonicalOutboundContext({
         requestType: 'customer_masterdata', gridOwner, preferredRouteId: routeId,
         companyId: request.company_id, environment, messageStandard: 'edifact',
+        applicationReference: FACILITY_LOOKUP_APPLICATION_REFERENCE,
       })
     } catch (error) {
       return markDispatchBlocked({
@@ -389,6 +390,11 @@ export async function dispatchFacilityLookupEdifact(input: {
         message: error instanceof Error ? error.message : String(error),
       })
     }
+    const { gridOwnerMatchesFacility } = await import('@/lib/energy/gridOwnerRequests')
+    if (!gridOwner.ediel_id || !await gridOwnerMatchesFacility({
+      companyId: request.company_id, customerId: request.customer_id,
+      customerSiteId: request.customer_site_id, gridAreaCode: request.grid_area_code,
+    }, gridOwner.id, gridOwner.ediel_id)) return blockedOwner()
     const { route, routeRuntime } = verifiedContext
     if (verifiedContext.companyId !== request.company_id || verifiedContext.environment !== environment
       || route.company_id !== request.company_id || route.grid_owner_id !== gridOwner.id || route.id !== routeId

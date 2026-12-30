@@ -3,7 +3,7 @@ import type { GridOwnerInformationRequestInput, GridOwnerInformationRequestResul
 import { normaliseGridAreaCode } from '@/lib/energy/resolver'
 import { evaluateGridOwnerBusinessApproval } from '@/lib/ediel/gridOwnerBusinessApproval'
 import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
-import { intakeGridOwnerEdielId } from '@/lib/grid-owners/platformGridOwnerResolver'
+import { currentGridRegistryDate, intakeGridOwnerEdielId } from '@/lib/grid-owners/platformGridOwnerResolver'
 
 function clean(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
@@ -24,12 +24,53 @@ function compactRecord(input: Record<string, unknown>): Record<string, unknown> 
   return Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined))
 }
 
+// Intake verifies tenant eligibility. Also check the current site and area:
+// the registry key is a platform UUID, while the request holds the OPS UUID.
+export async function gridOwnerMatchesFacility(
+  input: GridOwnerInformationRequestInput, ownerId: string, edielId: string,
+): Promise<boolean> {
+  let code = normaliseGridAreaCode(input.gridAreaCode)
+  if (input.customerSiteId) {
+    const { data: site, error } = await supabaseService.from('customer_sites')
+      .select('id,company_id,customer_id,grid_owner_id,grid_owner_ediel_id,grid_area_code,facility_data_verified_at,resolution_status')
+      .eq('company_id', input.companyId)
+      .eq('id', input.customerSiteId)
+      .maybeSingle()
+    if (error || !site || site.company_id !== input.companyId || site.id !== input.customerSiteId ||
+      (input.customerId && site.customer_id !== input.customerId) ||
+      (site.grid_owner_id && site.grid_owner_id !== ownerId) ||
+      (site.grid_owner_ediel_id && clean(site.grid_owner_ediel_id) !== edielId)) return false
+    const siteCode = normaliseGridAreaCode(site.grid_area_code)
+    if (code && siteCode && code !== siteCode) return false
+    code ??= siteCode
+    if (!site.grid_owner_id && (site.facility_data_verified_at ||
+        ['manual_verified', 'facility_verified'].includes(site.resolution_status ?? ''))) return false
+  }
+  if (!code) return true
+  const { data, error, count } = await supabaseService.from('platform_grid_areas')
+    .select('grid_area_code,grid_owner_id,valid_from,valid_to,is_active,platform_grid_owners(id,is_active,ops_grid_owner_id,ediel_id)', { count: 'exact' })
+    .eq('grid_area_code', code)
+    .eq('is_active', true)
+  if (error || !data || count !== data.length) return false
+  const today = currentGridRegistryDate()
+  const current = data.filter(row => row.is_active && row.grid_area_code === code &&
+    (!row.valid_from || row.valid_from <= today) && (!row.valid_to || row.valid_to >= today))
+  if (current.length !== 1) return false
+  const area = current[0]
+  const mapped = area.platform_grid_owners as unknown as {
+    id: string; is_active: boolean; ops_grid_owner_id: string | null; ediel_id: string | null
+  } | null
+  return Boolean(mapped && mapped.is_active && mapped.id === area.grid_owner_id &&
+    mapped.ops_grid_owner_id === ownerId && mapped.ediel_id === edielId)
+}
+
 async function patchRequestCanonicalContext(input: {
   requestId: string
   companyId: string
   gridOwnerId?: string | null
   gridAreaCode?: string | null
   priceArea?: PriceArea | null
+  manual?: { siteId: string; ownerId: string; updatedAt: string; status: string }
 }) {
   const patch = compactRecord({
     grid_owner_id: clean(input.gridOwnerId) ?? undefined,
@@ -38,12 +79,20 @@ async function patchRequestCanonicalContext(input: {
     updated_at: new Date().toISOString(),
   })
   if (Object.keys(patch).length <= 1) return
-  await supabaseService
+  let query = supabaseService
     .from('grid_owner_information_requests')
     .update(patch)
     .eq('id', input.requestId)
     .eq('company_id', input.companyId)
-    .then(() => undefined, () => undefined)
+  if (input.manual) {
+    query = query.eq('customer_site_id', input.manual.siteId)
+      .eq('channel', 'manual_email').eq('status', input.manual.status)
+      .eq('grid_owner_id', input.manual.ownerId).eq('updated_at', input.manual.updatedAt)
+      .is('sent_at', null).is('dispatch_attempted_at', null)
+      .is('outbound_request_id', null).is('ediel_message_id', null)
+      .in('dispatch_status', ['not_started', 'ready'])
+  }
+  await query.then(() => undefined, () => undefined)
 }
 
 async function findOperationalRouteReadiness(input: GridOwnerInformationRequestInput) {
@@ -176,10 +225,10 @@ async function existingOpenRequest(input: GridOwnerInformationRequestInput) {
 // same facility lookup, otherwise the site would have two competing open
 // requests with different statuses.
 async function existingOpenManualRequest(input: GridOwnerInformationRequestInput) {
-  if (!input.customerSiteId) return null
-  const { data, error } = await supabaseService
+  if (!input.companyId || !input.customerSiteId) return null
+  const { data, error, count } = await supabaseService
     .from('grid_owner_information_requests')
-    .select('id,status,channel,grid_owner_id,grid_area_code,price_area')
+    .select('id,status,channel,company_id,customer_id,customer_site_id,grid_owner_id,grid_area_code,price_area,updated_at,sent_at,dispatch_status,dispatch_attempted_at,outbound_request_id,ediel_message_id', { count: 'exact' })
     .eq('company_id', input.companyId)
     .eq('customer_site_id', input.customerSiteId)
     .eq('channel', 'manual_email')
@@ -188,20 +237,59 @@ async function existingOpenManualRequest(input: GridOwnerInformationRequestInput
       'manual_email_sent', 'waiting_manual_response', 'manual_response_received', 'needs_review',
     ])
     .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle()
+    .limit(2)
 
   if (error) {
     if (missingSchema(error)) return null
     throw error
   }
-  return data ?? null
+  if (!data?.length) return null
+  return count === 1 && data.length === 1 ? data[0] : 'ambiguous' as const
 }
 
 export async function ensureGridOwnerInformationRequest(input: GridOwnerInformationRequestInput): Promise<GridOwnerInformationRequestResult> {
   const warnings: string[] = []
   const gridAreaCode = normaliseGridAreaCode(input.gridAreaCode)
   const priceArea = normalisePriceArea(input.priceArea)
+
+  const ownerId = clean(input.gridOwnerId)
+  // Missing-facility lookups belong to the manual e-mail pipeline. If a manual
+  // request is already open for this site, do not create a parallel Ediel
+  // request — the manual flow owns the conversation with the grid owner.
+  const manualOpen = await existingOpenManualRequest(input)
+  if (manualOpen) {
+    if (manualOpen !== 'ambiguous' && ownerId && input.customerSiteId &&
+        manualOpen.company_id === input.companyId && manualOpen.customer_site_id === input.customerSiteId &&
+        (!input.customerId || manualOpen.customer_id === input.customerId) &&
+        manualOpen.channel === 'manual_email' && manualOpen.grid_owner_id === ownerId &&
+        ['draft', 'ready_to_send', 'ready_to_send_manual_email'].includes(manualOpen.status) &&
+        ['not_started', 'ready'].includes(manualOpen.dispatch_status) &&
+        !manualOpen.sent_at && !manualOpen.dispatch_attempted_at && !manualOpen.outbound_request_id &&
+        !manualOpen.ediel_message_id && manualOpen.updated_at &&
+        (!manualOpen.grid_area_code || !gridAreaCode || normaliseGridAreaCode(manualOpen.grid_area_code) === gridAreaCode)) {
+      // The manual request remains in charge even if verification is unavailable.
+      const verified = await intakeGridOwnerEdielId(input.companyId, ownerId).catch(() => null)
+      if (verified && await gridOwnerMatchesFacility({
+        ...input, customerId: manualOpen.customer_id ?? input.customerId,
+        gridAreaCode: normaliseGridAreaCode(manualOpen.grid_area_code) ?? gridAreaCode,
+      }, ownerId, verified)) {
+        await patchRequestCanonicalContext({
+          requestId: manualOpen.id,
+          companyId: input.companyId,
+          gridAreaCode: manualOpen.grid_area_code ? null : gridAreaCode,
+          priceArea: manualOpen.price_area ? null : priceArea,
+          manual: { siteId: input.customerSiteId, ownerId, updatedAt: manualOpen.updated_at, status: manualOpen.status },
+        })
+      }
+    }
+    return {
+      requestId: null,
+      status: 'skipped',
+      channel: 'manual',
+      nextStep: 'En manuell nätägarbegäran pågår redan för anläggningen. Hantera den manuella förfrågan i stället för att skapa en Ediel-begäran.',
+      warnings: ['manual_request_in_progress'],
+    }
+  }
 
   if (!input.companyId || (!gridAreaCode && !input.gridOwnerId)) {
     return {
@@ -213,28 +301,6 @@ export async function ensureGridOwnerInformationRequest(input: GridOwnerInformat
     }
   }
 
-  // Missing-facility lookups belong to the manual e-mail pipeline. If a manual
-  // request is already open for this site, do not create a parallel Ediel
-  // request — the manual flow owns the conversation with the grid owner.
-  const manualOpen = await existingOpenManualRequest(input)
-  if (manualOpen) {
-    await patchRequestCanonicalContext({
-      requestId: String(manualOpen.id),
-      companyId: input.companyId,
-      gridOwnerId: clean(manualOpen.grid_owner_id) ?? input.gridOwnerId,
-      gridAreaCode: normaliseGridAreaCode(manualOpen.grid_area_code) ?? gridAreaCode,
-      priceArea: normalisePriceArea(manualOpen.price_area) ?? priceArea,
-    })
-    return {
-      requestId: null,
-      status: 'skipped',
-      channel: 'manual',
-      nextStep: 'En manuell nätägarbegäran pågår redan för anläggningen. Hantera den manuella förfrågan i stället för att skapa en Ediel-begäran.',
-      warnings: ['manual_request_in_progress'],
-    }
-  }
-
-  const ownerId = clean(input.gridOwnerId)
   const edielId = ownerId ? await intakeGridOwnerEdielId(input.companyId, ownerId) : null
   const review = (reason: string): GridOwnerInformationRequestResult => ({
     requestId: null, status: 'needs_review', channel: 'manual',
@@ -242,11 +308,12 @@ export async function ensureGridOwnerInformationRequest(input: GridOwnerInformat
     warnings: [reason],
   })
   if (!ownerId || !edielId) return review('grid_owner_not_verified')
+  if (!await gridOwnerMatchesFacility(input, ownerId, edielId)) return review('grid_owner_facility_mismatch')
   const operationalRoute = await findOperationalRouteReadiness(input)
   const binding = operationalRoute?.approval.routeReadiness
   if ((operationalRoute?.ready && !binding) || (binding && (binding.company_id !== input.companyId ||
       binding.grid_owner_id !== ownerId || binding.grid_owner_ediel_id !== edielId))) return review('grid_owner_route_mismatch')
-  async function reuseRequest(existing: NonNullable<Awaited<ReturnType<typeof existingOpenRequest>>>, verifiedOwnerId: string): Promise<GridOwnerInformationRequestResult> {
+  async function reuseRequest(existing: NonNullable<Awaited<ReturnType<typeof existingOpenRequest>>>, verifiedOwnerId: string, verifiedEdielId: string): Promise<GridOwnerInformationRequestResult> {
     if ((existing.grid_owner_id && existing.grid_owner_id !== verifiedOwnerId) ||
         (existing.grid_area_code && gridAreaCode && normaliseGridAreaCode(existing.grid_area_code) !== gridAreaCode)) {
       return review('grid_owner_request_mismatch')
@@ -257,7 +324,13 @@ export async function ensureGridOwnerInformationRequest(input: GridOwnerInformat
         return review('grid_owner_contact_route_changed')
       }
     }
-    await patchRequestCanonicalContext({
+    if (existing.channel === 'ediel' && existing.status === 'ready_to_send' && !operationalRoute?.ready) {
+      return review('grid_owner_route_not_ready')
+    }
+    if (existing.grid_area_code && !gridAreaCode && !await gridOwnerMatchesFacility({
+      ...input, gridAreaCode: existing.grid_area_code,
+    }, verifiedOwnerId, verifiedEdielId)) return review('grid_owner_facility_mismatch')
+    if (!['sent', 'waiting_response'].includes(existing.status)) await patchRequestCanonicalContext({
       requestId: String(existing.id),
       companyId: input.companyId,
       gridOwnerId: clean(existing.grid_owner_id) ?? input.gridOwnerId,
@@ -332,7 +405,7 @@ export async function ensureGridOwnerInformationRequest(input: GridOwnerInformat
   }
 
   const existing = await existingOpenRequest(input)
-  if (existing) return reuseRequest(existing, ownerId)
+  if (existing) return reuseRequest(existing, ownerId, edielId)
 
   const contactRoute = operationalRoute?.ready ? null : await findContactRoute(input, ownerId)
   if (contactRoute === 'ambiguous') return review('grid_owner_contact_route_ambiguous')
@@ -394,7 +467,7 @@ export async function ensureGridOwnerInformationRequest(input: GridOwnerInformat
     // The existing unique open-request indexes serialize concurrent first use.
     if (error.code === '23505') {
       const winner = await existingOpenRequest(input)
-      if (winner) return reuseRequest(winner, ownerId)
+      if (winner) return reuseRequest(winner, ownerId, edielId)
     }
     if (missingSchema(error)) {
       return {

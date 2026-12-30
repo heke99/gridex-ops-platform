@@ -1,4 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest'
+import { currentActorProfiles, processActorRole, operationalProfileRole } from '@/lib/ediel/core/marketRole'
+import { resolveApplicationReferenceForProcess } from '@/lib/ediel/intent/applicationReferencePolicy'
 import { ensureGridOwnerInformationRequest } from '@/lib/energy/gridOwnerRequests'
 import { dispatchFacilityLookupEdifact } from '@/lib/customer-operations/facilityLookupEdifactDispatch'
 
@@ -11,8 +13,16 @@ const input = {companyId:company,gridOwnerId:owner,gridAreaCode:'ABC'}
 const contact = {id:'local',grid_owner_id:owner,grid_area_code:'ABC',company_id:company,channel:'email'}
 const request = {id:'request',company_id:company,grid_owner_id:owner,grid_area_code:'ABC',
   status:'ready_to_send',channel:'ediel',customer_id:'customer',customer_site_id:'site',request_type:'facility_lookup'}
+const site = {id:'site',company_id:company,customer_id:'customer',grid_owner_id:owner,
+  grid_owner_ediel_id:'77777',grid_area_code:'ABC',resolution_status:'manual_verified'}
+const mapped = {id:platform,ops_grid_owner_id:owner,is_active:true,ediel_id:'77777'}
+const area = {grid_area_code:'ABC',grid_owner_id:platform,is_active:true,platform_grid_owners:mapped}
+const fullInput = {...input,customerId:'customer',customerSiteId:'site',priceArea:'SE2'}
+const manual = {...request,channel:'manual_email',status:'draft',dispatch_status:'not_started',
+  grid_area_code:null,updated_at:'2026-01-02T00:00:00Z'}
 const io = vi.hoisted(()=>({
   approved:vi.fn(), rpc:vi.fn(), readiness:vi.fn(), resolve:vi.fn(), outbound:vi.fn(), intent:vi.fn(), queue:vi.fn(),
+  sites:[] as Row[],areas:[] as Row[],manual:[] as Row[],updates:[] as Row[],
   rows:[] as Row[], inserted:[] as Row[], patches:[] as string[], past:null as Row|null,
   seen:[] as URL[], count:null as number|null, previous:null as Row|null,
 }))
@@ -29,6 +39,7 @@ vi.mock('@/lib/supabase/service',async()=>{
       const table = u.pathname.split('/').at(-1)!
       if (init?.method === 'PATCH') {
         io.patches.push(table)
+        io.updates.push(JSON.parse(String(init.body)))
         return new Response(null,{status:204})
       }
       if (table === 'grid_owner_information_requests') {
@@ -38,8 +49,11 @@ vi.mock('@/lib/supabase/service',async()=>{
           return Response.json({id:'created',...value})
         }
         if (u.searchParams.get('id')) return Response.json([request])
-        return Response.json(io.previous && !u.searchParams.has('channel') ? [io.previous] : [])
+        if (u.searchParams.has('channel')) return Response.json(io.manual,{headers:{'Content-Range':'*/'+io.manual.length}})
+        return Response.json(io.previous ? [io.previous] : [])
       }
+      if (table === 'customer_sites') return Response.json(io.sites)
+      if (table === 'platform_grid_areas') return Response.json(io.areas,{headers:{'Content-Range':'*/'+io.areas.length}})
       if (table === 'grid_owner_contact_routes') {
         return Response.json(io.rows,{headers:{'Content-Range':'*/'+(io.count ?? io.rows.length)}})
       }
@@ -57,7 +71,6 @@ vi.mock('@/lib/supabase/service',async()=>{
   })}
 })
 vi.mock('@/lib/supabase/tenantDb',()=>({tenantDb:(companyId:string)=>({companyId,unscoped:()=>({rpc:io.rpc})})}))
-vi.mock('@/lib/ediel/core/applicationReferenceResolver',()=>({resolveApplicationReference:vi.fn()}))
 vi.mock('@/lib/energy/resolver',()=>({normaliseGridAreaCode:(v?:string)=>v?.trim().toUpperCase() ?? null}))
 vi.mock('@/lib/ediel/gridOwnerBusinessApproval',()=>({evaluateGridOwnerBusinessApproval:io.approved}))
 vi.mock('@/lib/ediel/prodat/z01OriginalReplay',()=>({readZ01OriginalForRequest:async()=>null}))
@@ -70,7 +83,10 @@ vi.mock('@/lib/ediel/flows/shared',()=>({resolveOutboundRuntimeEnvironment:vi.fn
 vi.mock('@/lib/ediel/intent/intentEngine',()=>({createEdielMessageIntent:io.intent}))
 vi.mock('@/lib/ediel/intent/renderGateway',()=>({renderAndQueueFacilityLookupZ01:io.queue}))
 vi.mock('@/lib/ediel/intent/tenantStatusTranslator',()=>({translateBlockingReasonsForTenant:()=>''}))
-vi.mock('@/lib/ediel/intent/renderers/facilityLookupZ01',()=>({FACILITY_LOOKUP_APPLICATION_REFERENCE:'synthetic'}))
+vi.mock('@/lib/ediel/intent/renderers/facilityLookupZ01',async()=>{
+  const policy = await import('@/lib/ediel/intent/applicationReferencePolicy')
+  return {FACILITY_LOOKUP_APPLICATION_REFERENCE:policy.resolveApplicationReferenceForProcess('facility_lookup')}
+})
 vi.mock('@/lib/ediel/outbox/legacyOutboundBridge',()=>({markLegacyOutboundSupersededByIntent:vi.fn()}))
 
 const context = () => ({
@@ -83,6 +99,7 @@ const dispatch = (environment:'test'|'production'='production') => dispatchFacil
 })
 beforeEach(()=>{
   vi.resetAllMocks()
+  io.sites=[site]; io.areas=[area]; io.manual=[]; io.updates=[]
   io.rows=[]; io.patches=[]; io.inserted=[]; io.seen=[]; io.previous=null; io.count=null; io.past=null
   io.rpc.mockResolvedValue({data:[{id:owner,edielId:'77777',name:'Sjö Elnät'}],error:null})
   io.approved.mockResolvedValue({businessProductionApproved:false,blockers:[]})
@@ -180,4 +197,106 @@ it.each(['owner','company','route','receiver','profile','repair'])('blocks %s mi
   expect(io.intent).not.toHaveBeenCalled()
   expect(io.queue).not.toHaveBeenCalled()
   expect(io.patches).toEqual(['grid_owner_information_requests'])
+})
+
+function approveLookup() {
+  io.approved.mockResolvedValue({
+    businessProductionApproved:true,blockers:[],communicationRouteId:'route',edielRouteProfileId:'profile',
+    routeReadiness:{company_id:company,grid_owner_id:owner,grid_owner_ediel_id:'77777'},
+  })
+}
+
+it('only supplements missing fields on an unsent manual request for the same verified owner',async()=>{
+  io.manual=[manual]
+  expect(await ensureGridOwnerInformationRequest(fullInput)).toMatchObject({warnings:['manual_request_in_progress']})
+  expect(io.inserted).toEqual([])
+  expect(io.updates).toEqual([{price_area:'SE2',grid_area_code:'ABC',updated_at:expect.any(String)}])
+  const filter = io.seen.at(-1)!.searchParams
+  for (const [k,v] of Object.entries({company_id:company,customer_site_id:'site',grid_owner_id:owner,
+    updated_at:manual.updated_at,status:'draft',channel:'manual_email'})) {
+    expect(filter.get(k)).toBe('eq.'+v)
+  }
+  expect(filter.get('sent_at')).toBe('is.null')
+})
+
+it.each(['unknown','conflict','unverified','unavailable','area','mapping','sent','sent-time','queued','multiple','missing-input'])(
+  'keeps a manual request untouched and prevents parallel requests for %s',async kind=>{
+    io.manual=[manual]
+    if (kind==='unknown') io.manual=[{...manual,grid_owner_id:null}]
+    if (kind==='conflict') io.manual=[{...manual,grid_owner_id:other}]
+    if (kind==='unverified') io.rpc.mockResolvedValue({data:[],error:null})
+    if (kind==='unavailable') io.rpc.mockRejectedValue(Error('verification unavailable'))
+    if (kind==='area') io.manual=[{...manual,grid_area_code:'XYZ'}]
+    if (kind==='mapping') io.areas=[{...area,platform_grid_owners:{...mapped,ops_grid_owner_id:other}}]
+    if (kind==='sent') io.manual=[{...manual,status:'manual_email_sent'}]
+    if (kind==='sent-time') io.manual=[{...manual,sent_at:manual.updated_at}]
+    if (kind==='queued') io.manual=[{...manual,dispatch_status:'queued'}]
+    if (kind==='multiple') io.manual.push({...manual,id:'duplicate'})
+    const lookup = kind==='missing-input' ? {...fullInput,gridOwnerId:null,gridAreaCode:null} : fullInput
+    expect(await ensureGridOwnerInformationRequest(lookup)).toMatchObject({status:'skipped',warnings:['manual_request_in_progress']})
+    expect(io.patches).toEqual([])
+    expect(io.inserted).toEqual([])
+    expect(io.approved).not.toHaveBeenCalled()
+  })
+
+it('holds a previously ready Ediel request if approval has lapsed',async()=>{
+  io.previous=request
+  expect(await ensureGridOwnerInformationRequest(fullInput)).toMatchObject({
+    status:'needs_review',requestId:null,warnings:['grid_owner_route_not_ready'],
+  })
+  expect(io.patches).toEqual([])
+  expect(io.inserted).toEqual([])
+})
+
+it.each(['other-owner','area-identity','other-actor','two-areas','inactive','expired','another-company','another-site','another-customer','site-area'])(
+  'does not use a valid route if the current site or area fails verification for %s',async kind=>{
+    approveLookup()
+    if (kind==='other-owner') io.areas=[{...area,platform_grid_owners:{...mapped,ops_grid_owner_id:other}}]
+    if (kind==='area-identity') io.areas=[{...area,grid_owner_id:other}]
+    if (kind==='other-actor') io.areas=[{...area,platform_grid_owners:{...mapped,ediel_id:'77778'}}]
+    if (kind==='two-areas') io.areas.push(area)
+    if (kind==='inactive') io.areas=[{...area,platform_grid_owners:{...mapped,is_active:false}}]
+    if (kind==='expired') io.areas=[{...area,valid_to:'2020-01-01'}]
+    if (kind==='another-company') io.sites=[{...site,company_id:other}]
+    if (kind==='another-site') io.sites=[{...site,id:'different'}]
+    if (kind==='another-customer') io.sites=[{...site,customer_id:'different'}]
+    if (kind==='site-area') io.sites=[{...site,grid_area_code:'XYZ'}]
+    expect(await ensureGridOwnerInformationRequest(fullInput)).toMatchObject({
+      status:'needs_review',warnings:['grid_owner_facility_mismatch'],
+    })
+    expect(io.inserted).toEqual([])
+    expect(io.patches).toEqual([])
+  })
+
+it.each(['site','area','repair'])('rechecks the %s before the production queue',async kind=>{
+  approveLookup()
+  expect(await ensureGridOwnerInformationRequest(fullInput)).toMatchObject({status:'ready_to_send',channel:'ediel'})
+  expect(io.inserted).toMatchObject([{grid_owner_id:owner,customer_site_id:'site',communication_route_id:'route'}])
+  if (kind==='repair') io.past={id:'legacy',communication_route_id:'route'}
+  if (kind==='area') io.areas=[{...area,platform_grid_owners:{...mapped,ops_grid_owner_id:other}}]
+  else io.sites=[{...site,grid_owner_id:other}]
+  expect(await dispatch()).toMatchObject({status:'blocked',blockerCode:'facility_lookup_owner_route_mismatch'})
+  expect(io.outbound).not.toHaveBeenCalled()
+  expect(io.intent).not.toHaveBeenCalled()
+  expect(io.queue).not.toHaveBeenCalled()
+  expect(io.patches).toEqual(['grid_owner_information_requests'])
+})
+
+it('selects only the supplier profile when both production roles are active',async()=>{
+  const profiles=currentActorProfiles(['energy_service_company','electricity_supplier'].map(actor_role=>({
+    company_id:company,actor_role,is_active:true,
+  })),2,company)
+  expect(profiles).toHaveLength(2)
+  io.resolve.mockImplementation(({applicationReference})=>{
+    const role=processActorRole(applicationReference)
+    const matching=profiles.filter(profile=>!role || operationalProfileRole(profile)===role)
+    if (matching.length!==1) throw Error('ambiguous_active_tenant_ediel_actor_setting')
+    expect(matching[0].actor_role).toBe('electricity_supplier')
+    return {...context(),applicationReference}
+  })
+  expect(await dispatch()).toMatchObject({status:'queued'})
+  const applicationReference=resolveApplicationReferenceForProcess('facility_lookup')
+  expect(io.resolve).toHaveBeenCalledWith(expect.objectContaining({applicationReference}))
+  expect(io.intent).toHaveBeenCalledWith(expect.objectContaining({applicationReference}))
+  expect(io.queue).toHaveBeenCalledOnce()
 })
