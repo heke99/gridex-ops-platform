@@ -39,6 +39,7 @@ type FacilityLookupRequestRow = {
   ediel_message_id?: string | null
   operation_id?: string | null
   metadata: JsonRecord | null
+  updated_at?: string
   created_by?: string | null
 }
 
@@ -118,13 +119,24 @@ async function patchRequest(input: {
   companyId: string
   requestId: string
   patch: JsonRecord
+  expected?: FacilityLookupRequestRow
 }) {
-  const { error } = await supabaseService
+  const update = supabaseService
     .from('grid_owner_information_requests')
-    .update({ ...input.patch, updated_at: new Date().toISOString() })
+    .update({ ...input.patch, updated_at: new Date().toISOString() }, { count: 'exact' })
     .eq('company_id', input.companyId)
     .eq('id', input.requestId)
+  if (input.expected) {
+    // A competing winner may have been published after the last check.
+    const expected = input.expected
+    update.eq('status', expected.status)
+    if (expected.updated_at) update.eq('updated_at', expected.updated_at)
+    if (expected.ediel_message_id) update.eq('ediel_message_id', expected.ediel_message_id)
+    else update.is('ediel_message_id', null)
+  }
+  const { count, error } = await update
   if (error && !missingSchema(error)) throw error
+  return count !== 0
 }
 
 async function safePatch(table: string, input: { companyId: string; id: string | null | undefined; patch: JsonRecord }) {
@@ -145,7 +157,8 @@ async function markDispatchBlocked(input: {
   details?: JsonRecord
 }): Promise<FacilityLookupEdifactDispatchResult> {
   const metadata = requestMetadata(input.request)
-  await patchRequest({
+  const applied = await patchRequest({
+    expected: input.request,
     companyId: input.request.company_id,
     requestId: input.request.id,
     patch: {
@@ -167,7 +180,7 @@ async function markDispatchBlocked(input: {
     },
   })
 
-  if (input.request.customer_id) {
+  if (applied && input.request.customer_id) {
     // Tenant sees plain Swedish; the raw technical code/message stays in payload
     // for superadmin diagnostics only (PART 6).
     const blockingReasons = Array.isArray((input.details as JsonRecord | undefined)?.blockingReasons)
@@ -316,6 +329,50 @@ async function createFacilityLookupIntent(input: FacilityBinding & { actorUserId
   })
 }
 
+function intentRace(error: unknown) {
+  return error instanceof Error && ['facility_lookup_intent_source_conflict',
+    'facility_lookup_intent_winner_invalid', 'facility_lookup_intent_winner_missing'].includes(error.message)
+}
+
+// A losing operation cannot fail or repair the winner. Never re-render or
+// queue here. Only the original replay verifier can acknowledge a winner.
+async function readConcurrentDispatch(
+  request: FacilityLookupRequestRow, actorUserId: string, environment: EdielEnvironment,
+  routeId: string, profileId: string | null, receiver: string | null, pinnedOperation: string | null,
+): Promise<FacilityLookupEdifactDispatchResult> {
+  const stop: FacilityLookupEdifactDispatchResult = {
+    requestId: request.id, status: 'blocked', outboundRequestId: null, edielMessageId: null,
+    communicationRouteId: null, edielRouteProfileId: null, operationId: null,
+    blockerCode: 'facility_lookup_concurrent_dispatch',
+    blockerMessage: 'En annan behandling av nätägarbegäran behöver kontrolleras.',
+  }
+  const row = await readFacilityLookupRequest({ companyId: request.company_id, requestId: request.id })
+  if (!row || row.status !== 'waiting_response' || row.channel !== 'ediel' || row.request_type !== 'facility_lookup' ||
+      row.company_id !== request.company_id || row.id !== request.id || row.customer_id !== request.customer_id ||
+      row.customer_site_id !== request.customer_site_id || row.grid_owner_id !== request.grid_owner_id ||
+      row.communication_route_id !== routeId || !profileId || row.ediel_route_profile_id !== profileId ||
+      !row.operation_id || !row.ediel_message_id || !row.outbound_request_id || !receiver ||
+      [pinnedOperation, request.operation_id].some(value => value && value !== row.operation_id) ||
+      (request.outbound_request_id && request.outbound_request_id !== row.outbound_request_id)) return stop
+  try {
+    const original = await readZ01OriginalForRequest({
+      actorUserId, companyId: row.company_id, requestId: row.id, requestKind: 'facility_lookup',
+      customerId: row.customer_id, siteId: row.customer_site_id, operationId: row.operation_id, environment, routeId,
+      messageIds: [row.ediel_message_id, clean(requestMetadata(row).ediel_message_id)], outboundIds: [row.outbound_request_id],
+    })
+    if (!original || original.outbound.grid_owner_id !== row.grid_owner_id ||
+        original.outbound.id !== row.outbound_request_id || original.message.id !== row.ediel_message_id ||
+        original.message.route_profile_id !== profileId || original.message.receiver_ediel_id !== receiver ||
+        original.message.source_operation_id !== row.operation_id) return stop
+    return { requestId: row.id, status: 'already_waiting', outboundRequestId: row.outbound_request_id,
+      edielMessageId: row.ediel_message_id, communicationRouteId: routeId, edielRouteProfileId: profileId,
+      operationId: row.operation_id, blockerCode: null, blockerMessage: null }
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('z01_original_')) return stop
+    throw error
+  }
+}
+
 export async function dispatchFacilityLookupEdifact(input: {
   companyId: string
   requestId: string
@@ -416,6 +473,8 @@ export async function dispatchFacilityLookupEdifact(input: {
     message: 'Nätägaren och mottagaren på bolagets väg måste stämma överens.',
   })
   if (!gridOwner) return blockedOwner()
+  const concurrent = () => readConcurrentDispatch(request, actorUserId, environment,
+    routeReadiness.communicationRouteId!, routeReadiness.routeProfileId ?? null, gridOwner.ediel_id, clean(input.operationId))
   const existingOutbound = await findExistingDispatchForRequest(request)
   if (existingOutbound === 'unresolved') return blockedOwner()
   const operationId = clean(input.operationId) ?? clean(request.operation_id) ?? clean(existingOutbound?.operation_id) ?? randomUUID()
@@ -477,13 +536,16 @@ export async function dispatchFacilityLookupEdifact(input: {
         environment,
         messageStandard: 'edifact',
       })
-      const intent = await createFacilityLookupIntent({
-        actorUserId,
-        request,
-        routeContext,
-        routeProfileId: routeReadiness.routeProfileId,
-        operationId: repairOperationId,
-      })
+      let intent
+      try {
+        intent = await createFacilityLookupIntent({
+          actorUserId, request, routeContext, routeProfileId: routeReadiness.routeProfileId, operationId: repairOperationId,
+        })
+      } catch (error) {
+        if (intentRace(error)) return concurrent()
+        throw error
+      }
+      if (intent.edielMessageId || (intent.outboxStatus && intent.outboxStatus !== 'not_queued')) return concurrent()
       if (binding && ((storedIntentId && intent.id !== storedIntentId) ||
           !matchesIntent(intent, binding, clean(existingOutbound.id)))) return blockedOwner()
       const rendered = await renderAndQueueFacilityLookupZ01({
@@ -618,7 +680,10 @@ export async function dispatchFacilityLookupEdifact(input: {
   }
 
   // createOutboundRequest may return an existing row after a unique-key race.
-  if (binding && !matchesOutbound(outbound, binding)) return blockedOwner()
+  if (binding && !matchesOutbound(outbound, binding)) {
+    if (outbound.operation_id !== operationId || outbound.response_payload?.edielMessageId) return concurrent()
+    return blockedOwner()
+  }
   let intentId: string | null = null
   let rendered: Awaited<ReturnType<typeof renderAndQueueFacilityLookupZ01>>
   let routeContext: Awaited<ReturnType<typeof resolveCanonicalOutboundContext>>
@@ -639,6 +704,7 @@ export async function dispatchFacilityLookupEdifact(input: {
       routeProfileId: routeReadiness.routeProfileId,
       operationId,
     })
+    if (intent.edielMessageId || (intent.outboxStatus && intent.outboxStatus !== 'not_queued')) return concurrent()
     if (binding && ((storedIntentId && intent.id !== storedIntentId) ||
         !matchesIntent(intent, binding, outbound.id))) return blockedOwner()
     intentId = intent.id
@@ -651,6 +717,7 @@ export async function dispatchFacilityLookupEdifact(input: {
       operationId,
     })
   } catch (error) {
+    if (intentRace(error)) return concurrent()
     // Unexpected error before/after intent creation must still leave a controlled
     // blocked state on the request (never a silent dispatch_status='ready').
     return markDispatchBlocked({

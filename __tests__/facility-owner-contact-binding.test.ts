@@ -21,7 +21,7 @@ const fullInput = {...input,customerId:'customer',customerSiteId:'site',priceAre
 const manual = {...request,channel:'manual_email',status:'draft',dispatch_status:'not_started',
   grid_area_code:null,updated_at:'2026-01-02T00:00:00Z'}
 const io = vi.hoisted(()=>({
-  approved:vi.fn(), rpc:vi.fn(), readiness:vi.fn(), resolve:vi.fn(), outbound:vi.fn(), intent:vi.fn(), queue:vi.fn(),
+  onRequestPatch:vi.fn(), original:vi.fn(), event:vi.fn(), approved:vi.fn(), rpc:vi.fn(), readiness:vi.fn(), resolve:vi.fn(), outbound:vi.fn(), intent:vi.fn(), queue:vi.fn(),
   stored:[] as Row[], competing:[] as Row[], current:{} as Row, sites:[] as Row[],areas:[] as Row[],manual:[] as Row[],updates:[] as Row[],
   rows:[] as Row[], inserted:[] as Row[], patches:[] as string[], past:null as Row|null,
   seen:[] as URL[], count:null as number|null, previous:null as Row|null,
@@ -40,6 +40,7 @@ vi.mock('@/lib/supabase/service',async()=>{
       if (init?.method === 'PATCH') {
         io.patches.push(table)
         io.updates.push(JSON.parse(String(init.body)))
+        if (table === 'grid_owner_information_requests') io.onRequestPatch(io.updates.at(-1))
         return new Response(null,{status:204})
       }
       if (table === 'grid_owner_information_requests') {
@@ -74,11 +75,11 @@ vi.mock('@/lib/supabase/service',async()=>{
 vi.mock('@/lib/supabase/tenantDb',()=>({tenantDb:(companyId:string)=>({companyId,unscoped:()=>({rpc:io.rpc})})}))
 vi.mock('@/lib/energy/resolver',()=>({normaliseGridAreaCode:(v?:string)=>v?.trim().toUpperCase() ?? null}))
 vi.mock('@/lib/ediel/gridOwnerBusinessApproval',()=>({evaluateGridOwnerBusinessApproval:io.approved}))
-vi.mock('@/lib/ediel/prodat/z01OriginalReplay',()=>({readZ01OriginalForRequest:async()=>null}))
+vi.mock('@/lib/ediel/prodat/z01OriginalReplay',()=>({readZ01OriginalForRequest:io.original}))
 vi.mock('@/lib/ediel/prodat/z01WireReferences',()=>({allocateZ01WireReferences:()=>({})}))
 vi.mock('@/lib/cis/db',()=>({createOutboundRequest:io.outbound}))
 vi.mock('@/lib/customer-operations/customerProcessRouteReadiness',()=>({evaluateCustomerProcessRouteReadiness:io.readiness}))
-vi.mock('@/lib/customers/customerOperationEvents',()=>({emitCustomerOperationEvent:vi.fn()}))
+vi.mock('@/lib/customers/customerOperationEvents',()=>({emitCustomerOperationEvent:io.event}))
 vi.mock('@/lib/ediel/core/kernel',()=>({resolveCanonicalOutboundContext:io.resolve}))
 vi.mock('@/lib/ediel/flows/shared',()=>({resolveOutboundRuntimeEnvironment:vi.fn()}))
 vi.mock('@/lib/ediel/intent/intentEngine',()=>({createEdielMessageIntent:io.intent}))
@@ -100,6 +101,7 @@ const dispatch = (environment:'test'|'production'='production') => dispatchFacil
 })
 beforeEach(()=>{
   vi.resetAllMocks()
+  io.original.mockResolvedValue(null)
   io.stored=[]; io.competing=[]; io.current=request; io.sites=[site]; io.areas=[area]; io.manual=[]; io.updates=[]
   io.rows=[]; io.patches=[]; io.inserted=[]; io.seen=[]; io.previous=null; io.count=null; io.past=null
   io.rpc.mockResolvedValue({data:[{id:owner,edielId:'77777',name:'Sjö Elnät'}],error:null})
@@ -398,3 +400,91 @@ it.each(['returned-outbound','returned-intent','returned-intent-repair'])(
     expect(io.queue).not.toHaveBeenCalled()
     expect(io.patches).toEqual(['grid_owner_information_requests'])
   })
+
+it.each(['winner','missing','ambiguous','changed-owner','other-profile','repair','outbound','already-rendered','locked-operation'])(
+  'never overwrites a concurrent Z01 winner and only returns a proven original (%s)',async kind=>{
+    if(kind==='repair') repair()
+    const winner={...request,status:'waiting_response',dispatch_status:'queued',ediel_message_id:'message',
+      operation_id:'operation',communication_route_id:'route',ediel_route_profile_id:'profile',outbound_request_id:'outbound',
+      grid_owner_id:kind==='changed-owner' ? platform : owner,metadata:{ediel_message_id:'message',preserve:true}}
+    const publishWinner=()=>{
+      io.current=winner
+      if(kind==='ambiguous') io.original.mockRejectedValue(new Error('z01_original_source_ambiguous'))
+      else if(kind!=='missing') io.original.mockResolvedValue({outbound:legacy,message:{
+        id:'message',communication_route_id:'route',route_profile_id:kind==='other-profile'?'other':'profile',
+        source_operation_id:'operation',receiver_ediel_id:'77777',
+      }})
+    }
+    if(kind==='outbound')io.outbound.mockImplementation(async()=>{publishWinner();return legacy})
+    else io.intent.mockImplementation(async value=>{
+      publishWinner()
+      if(kind==='already-rendered') return {...value,id:'intent',edielMessageId:'message',outboxStatus:'queued'}
+      throw new Error('facility_lookup_intent_source_conflict')
+    })
+    const result=kind==='locked-operation' ? await dispatchFacilityLookupEdifact({
+      companyId:company,requestId:request.id,actorUserId:'admin',environment:'production',operationId:'explicit',
+    }) : await dispatch()
+    if(['winner','repair','outbound','already-rendered'].includes(kind)) {
+      expect(result).toMatchObject({status:'already_waiting',edielMessageId:'message',operationId:'operation'})
+      expect(io.original).toHaveBeenLastCalledWith(expect.objectContaining({
+        actorUserId:'admin',companyId:company,customerId:'customer',siteId:'site',requestId:'request',operationId:'operation',
+        environment:'production',routeId:'route',messageIds:['message','message'],outboundIds:['outbound'],
+      }))
+    } else expect(result).toMatchObject({status:'blocked',blockerCode:'facility_lookup_concurrent_dispatch',edielMessageId:null})
+    expect(io.seen.filter(u=>u.pathname.endsWith('/grid_owner_information_requests'))).toHaveLength(2)
+    expect(io.patches).toEqual([])
+    expect(io.event).not.toHaveBeenCalled()
+    expect(io.queue).not.toHaveBeenCalled()
+  })
+
+it('keeps waiting_response when two live dispatcher calls race with distinct automatic operation ids',async()=>{
+  let notify!:()=>void
+  const winnerPublished=new Promise<void>(resolve=>{notify=resolve})
+  let first=true
+  io.intent.mockImplementation(async value=>{
+    if (first) {
+      first=false
+      return {...value,id:'intent',outboxStatus:'not_queued'}
+    }
+    await winnerPublished
+    throw new Error('facility_lookup_intent_source_conflict')
+  })
+  io.onRequestPatch.mockImplementation((patch:Row)=>{
+    io.current={...request,...patch}
+    const operationId=patch.operation_id
+    io.original.mockResolvedValue({
+      outbound:{...legacy,operation_id:operationId},
+      message:{id:'message',source_operation_id:operationId,communication_route_id:'route',route_profile_id:'profile',receiver_ediel_id:'77777'},
+    })
+    notify()
+  })
+  const results=await Promise.all([dispatch(),dispatch()])
+  expect(results.map(r=>r.status).sort()).toEqual(['already_waiting','queued'])
+  expect(new Set(io.intent.mock.calls.map(([r])=>r.operationId)).size).toBe(2)
+  expect(io.current).toMatchObject({status:'waiting_response',dispatch_status:'queued',ediel_message_id:'message'})
+  expect(results.every(r=>r.operationId===io.current.operation_id)).toBe(true)
+  expect(io.onRequestPatch).toHaveBeenCalledTimes(1)
+  expect(io.queue).toHaveBeenCalledTimes(1)
+  expect(io.event).toHaveBeenCalledTimes(1)
+})
+
+it.each(['source_conflict','winner_invalid','winner_missing'])('holds an unresolved intent race without any write (%s)',async fault=>{
+  io.intent.mockRejectedValue(new Error('facility_lookup_intent_'+fault))
+  expect(await dispatch()).toMatchObject({status:'blocked',blockerCode:'facility_lookup_concurrent_dispatch'})
+  expect(io.patches).toEqual([])
+  expect(io.event).not.toHaveBeenCalled()
+  expect(io.queue).not.toHaveBeenCalled()
+})
+
+it('only writes an ordinary failure against the exact unqueued version read earlier',async()=>{
+  const updated='2027-01-02T03:04:05.001Z'
+  io.current={...request,updated_at:updated}
+  io.intent.mockRejectedValue(new Error('unexpected_error'))
+  expect(await dispatch()).toMatchObject({status:'blocked',blockerCode:'facility_lookup_dispatch_unexpected_error'})
+  const guarded=io.seen.filter(u=>u.pathname.endsWith('/grid_owner_information_requests')).at(-1)!.searchParams
+  expect(guarded.get('company_id')).toBe('eq.'+company)
+  expect(guarded.get('id')).toBe('eq.'+request.id)
+  expect(guarded.get('status')).toBe('eq.ready_to_send')
+  expect(guarded.get('updated_at')).toBe('eq.'+updated)
+  expect(guarded.get('ediel_message_id')).toBe('is.null')
+})
