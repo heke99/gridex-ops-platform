@@ -10,6 +10,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: stri
 vi.mock('@/lib/ediel/security/outboundRecipientCertificate', async original => ({ ...await original<object>(), resolveOutboundRecipientCertificate: io.resolve }))
 vi.mock('@/lib/ediel/security/expisoftCertificateDirectory', () => ({ fetchReceiverCertificatesFromExpisoft: io.search }))
 
+import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
 import { evaluateEdielRouteContract } from '@/lib/ediel/outbox/routeContract'
 import { openCompanyProductionRoutes } from '@/lib/ediel/productionRouteOpening'
 import { loadProductionRouteOverview } from '@/lib/ediel/productionRouteOverview'
@@ -53,6 +54,26 @@ const row = async (id: string) => (await db.query<Record<string, unknown> & { me
 const noCertificates = () => seed(db, 'delete from ediel_certificates')
 const refused = () => io.resolve.mockRejectedValue(new Error('certificate_not_trusted'))
 
+// The route consumer verifies the current actor and the actual UNB, including
+// the difference between a represented supplier and the transport sender.
+async function enableSupplierIdentity(company: string) {
+  await seed(db, `
+    insert into tenant_ediel_profiles(company_id,environment,market,is_enabled,valid_from)
+      values ('${company}','production','electricity',true,'2026-01-01');
+    update tenant_actor_roles r set actor_id=i.actor_id from tenant_actor_identifiers i
+     where i.company_id='${company}' and i.environment='production' and i.identifier_type='EdielId'
+       and r.company_id=i.company_id and r.environment=i.environment and r.role_code='electricity_supplier'`)
+}
+
+const requestWire = (company: string, sender: string) => EdifactEnvelopeCodec.encode({
+  sender, receiver: NETWORK, senderQualifier: 'ZZ', receiverQualifier: 'ZZ', environment: 'production',
+  applicationReference: '23-DDQ-E66-T', interchangeReference: 'ROUTEE73', acknowledgementRequest: true,
+  messages: [{ messageReference: 'M1', messageTypeToken: 'UTILTS:D:02B:UN:E5SE5A', businessSegments: [
+    'BGM+E73::260+DOC+9', 'DTM+137:202609301200:203', `NAD+MS+${EDIEL_ID[company]}:SVK:260`,
+    `NAD+MR+${NETWORK}:SVK:260`, 'IDE+24+OBJECT',
+  ] }],
+})
+
 describe('a company with approved tests', () => {
   it('gets its UTILTS and PRODAT routes opened, and nothing is sent', async () => {
     const outcome = await open(GRIDEX)
@@ -67,8 +88,10 @@ describe('a company with approved tests', () => {
     expect(io.resolve).toHaveBeenCalledWith(expect.objectContaining({ companyId: GRIDEX, messageFamily: 'UTILTS', smtpTo: NETWORK_ADDRESS, receiverEdielId: NETWORK }))
   })
   it('an E73 on the opened route is ready for the outbox with the certificate registered as PRODAT, and nothing is sent', async () => {
+    await enableSupplierIdentity(GRIDEX)
     const e73 = (company = GRIDEX, more: object = {}) => evaluateEdielRouteContract({ id: uid(790), direction: 'outbound', company_id: company, environment: 'production', message_standard: 'edifact', message_family: 'UTILTS', message_code: 'E73',
-      communication_route_id: ROUTE[company], route_profile_id: PROFILE[company], sender_ediel_id: EDIEL_ID[company], receiver_ediel_id: NETWORK, receiver_email: NETWORK_ADDRESS, application_reference: '23-DDQ-E66-T', ...more } as never)
+      communication_route_id: ROUTE[company], route_profile_id: PROFILE[company], sender_ediel_id: EDIEL_ID[company], receiver_ediel_id: NETWORK, receiver_email: NETWORK_ADDRESS, application_reference: '23-DDQ-E66-T',
+      raw_payload: requestWire(company, EDIEL_ID[company]), ...more } as never)
     expect(await e73()).toMatchObject({ ok: false }); await open(GRIDEX)
     expect(await e73()).toMatchObject({ ok: true, blocker: null, certificateId: CERTIFICATE[GRIDEX], receiverEmail: NETWORK_ADDRESS })
     expect(await e73(GRIDEX, { receiver_email: PRODAT_ADDRESS })).toMatchObject({ ok: false, blocker: 'route_receiver_email_mismatch' })
@@ -79,17 +102,20 @@ describe('a company with approved tests', () => {
   })
   it('the company that owns the shared id and a client behind it use the same certificate and address, each on its own route', async () => {
     const SHARED = uid(740), COMPANIES = [GRIDEX, CLIENT_A]
+    for (const company of COMPANIES) await enableSupplierIdentity(company)
     expect((await db.query('select company_id from tenant_counterparty_relations where company_id=$1', [GRIDEX])).rows).toEqual([])
     await seed(db, `delete from ediel_certificates where company_id='${CLIENT_A}'; update ediel_certificates set id='${SHARED}',company_id=null,scope='platform_shared' where company_id='${GRIDEX}'`)
     io.resolve.mockImplementation(async () => ({ raw: { id: SHARED, owner_ediel_id: NETWORK, message_family: 'PRODAT', environment: 'production', status: 'active' }, fingerprintSha256: 'ab' }))
     const e73 = (company: string, route: string, sender = '54321') => evaluateEdielRouteContract({ id: uid(791), direction: 'outbound', company_id: company, environment: 'production', message_standard: 'edifact', message_family: 'UTILTS', message_code: 'E73',
-      communication_route_id: ROUTE[route], route_profile_id: PROFILE[route], sender_ediel_id: sender, receiver_ediel_id: NETWORK, receiver_email: NETWORK_ADDRESS, application_reference: '23-DDQ-E66-T' } as never)
+      communication_route_id: ROUTE[route], route_profile_id: PROFILE[route], sender_ediel_id: sender, receiver_ediel_id: NETWORK, receiver_email: NETWORK_ADDRESS, application_reference: '23-DDQ-E66-T',
+      raw_payload: requestWire(company, sender) } as never)
     for (const company of COMPANIES) {
       expect((await open(company)).results.find(result => result.routeProfileId === PROFILE[company])).toMatchObject({ opened: true })
       expect(await profileRow(db, company)).toMatchObject({ company_id: company, sender_ediel_id: EDIEL_ID[company], receiver_certificate_id: SHARED, receiver_email: NETWORK_ADDRESS })
       // The transport agent's id is in UNB for both.
       expect(await e73(company, company)).toMatchObject({ ok: true, blocker: null, certificateId: SHARED, receiverEmail: NETWORK_ADDRESS })
     }
+    expect(await e73(CLIENT_A, CLIENT_A, EDIEL_ID[CLIENT_A])).toMatchObject({ ok: false, blocker: 'route_sender_subaddress_mismatch' })
     expect(await e73(GRIDEX, CLIENT_A)).toMatchObject({ ok: false }); expect(await e73(CLIENT_A, GRIDEX)).toMatchObject({ ok: false })
     expect(await profileRow(db, CLIENT_B)).toMatchObject({ is_enabled: false })
   })
