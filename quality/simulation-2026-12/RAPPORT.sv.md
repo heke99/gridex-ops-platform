@@ -74,6 +74,7 @@ De 18 filerna gav 475 godkända prov och inget fel.
 | SIM-62 | hög | långsamt | Databasproven är ojämnt delade | bekräftat | litet | nej |
 | SIM-65 | hög | långsamt | Ett dygn E66 tar för lång tid att spara | bekräftat | stort | nej |
 | SIM-72 | hög | långsamt | Superadmins sidor gör hundratals till över tusen frågor per sidvisning | bekräftat | medel | nej |
+| SIM-27 | hög | fel | Fakturans period visas en dag för långt för kunden och i fakturafilen | säkert i koden, inte kört | litet | nej |
 | SIM-14 | medel | fel | Fel mottagare får inget negativt APERAK i testmiljön | bekräftat | litet | nej |
 | SIM-15 | medel | fel | Z18V går inte att sända i testmiljön | bekräftat | litet | ja |
 | SIM-16 | medel | fel | Orsaken i ett negativt APERAK visas inte för handläggaren | bekräftat | litet | ja |
@@ -86,6 +87,7 @@ De 18 filerna gav 475 godkända prov och inget fel.
 | SIM-66 | medel | risk | 704 främmande nycklar saknar ett index som hjälper | bekräftat | medel | nej |
 | SIM-68 | medel | onödigt | 83 produktfiler används bara av prov och skript | säkert i koden, inte kört | medel | nej |
 | SIM-73 | medel | krångligt | Handläggaren måste skriva in interna id för hand | säkert i koden, inte kört | medel | nej |
+| SIM-75 | medel | krångligt | Superadmins meny har omkring 90 länkar och flera sidor för samma sak | säkert i koden, inte kört | medel | nej |
 | SIM-18 | låg | fel | Period i framtiden får E50 i stället för APERAK 42/245 | bekräftat | litet | nej |
 | SIM-19 | låg | risk | Mellanslag sist i ett fält godtas och loggas bara | bekräftat | litet | nej |
 | SIM-20 | låg | fel | Kvartalsbrevet för anvisade avtal räknas tre dagar för tidigt | bekräftat | litet | nej |
@@ -258,6 +260,14 @@ De 18 filerna gav 475 godkända prov och inget fel.
 - **Minsta rättning:** En samlad databasfråga som räknar per bolag. Arbete: medel.
 - **Öppen PR:** nej
 
+### SIM-27 Fakturans period visas en dag för långt för kunden och i fakturafilen
+- **Allvar och typ:** hög, fel, säkert i koden, inte kört
+- **Plats:** lib/customer-portal/format.ts:60-63; lib/billing/invoiceFileExport.ts:290,407,1095; lib/billing/settledInvoiceDocument.ts:17
+- **Så syns det:** Databasens slutdatum är dagen efter sista dagen. November sparas som 2026-11-01 till 2026-12-01 (TERM02.03), avslut 15 november som 2026-11-16 (TERM03.02). Visning och fil skriver ut datumet utan att dra av en dag. Repots egna filprov räknar med 2026-09-30 som slut, alltså en annan regel än databasens.
+- **Rätt:** November visas som 1 till 30 november på Mina sidor, i dokumentet och i filen.
+- **Minsta rättning:** Dra av en dag på ett gemensamt ställe där perioden visas eller exporteras. Låt filproven använda databasens regel. Arbete: litet.
+- **Öppen PR:** nej
+
 ### SIM-14 Fel mottagare får inget negativt APERAK i testmiljön
 - **Allvar och typ:** medel, fel, bekräftat
 - **Plats:** supabase/migrations/20261227200000_…sql:258; lib/ediel/ack/wrongRecipientAck.ts:110,130
@@ -352,6 +362,14 @@ De 18 filerna gav 475 godkända prov och inget fel.
 - **Så syns det:** Läst i koden. Formulären har fria textfält för databasens id. Kund-id och mätpunkts-id är obligatoriska vid mätvärden.
 - **Rätt:** Sök på namn, kundnummer eller anläggnings-id och välj i en lista.
 - **Minsta rättning:** Byt fälten mot den sökning som kundsidorna redan har. Arbete: medel.
+- **Öppen PR:** nej
+
+### SIM-75 Superadmins meny har omkring 90 länkar och flera sidor för samma sak
+- **Allvar och typ:** medel, krångligt, säkert i koden, inte kört
+- **Plats:** lib/admin/navigation.ts:145-291
+- **Så syns det:** Läst i menyn. Fem ingångar till Ediel-meddelanden (rad 211-214 och Control Tower), fyra köer för osäkra matchningar och granskning (218, 272-274), tre sidor om vägar och beredskap (254, 255, 260) och tre arbets- eller händelselistor.
+- **Rätt:** En arbetskö och en meddelandelista med filter. Resten nås från posten.
+- **Minsta rättning:** Slå ihop menyvalen i steg. Behåll sidorna tills användningen är mätt. Arbete: medel.
 - **Öppen PR:** nej
 
 ### SIM-18 Period i framtiden får E50 i stället för APERAK 42/245
