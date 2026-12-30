@@ -124,7 +124,7 @@ Underlagen ligger i `bevis/`. Tre extra fall visade fel utanför listan: AT-01b,
 - Miljö: test, med tillåtna affärseffekter och driftens väg för E66 påslagen. Driftens schemalagda jobb kördes för hand.
 - För startad leverans sändes Z03 direkt som startläge. Kvittenser, Z04, Z05 och E66 gick som brev.
 - AT-09: samma referens i två bolag sattes som startläge.
-- AT-28: mätvärdena behandlades i en egen körning, eftersom repots provhjälp har attrapper som störde.
+- AT-28: mätvärdena behandlades i en egen körning, eftersom repots provhjälp har attrapper som störde. Därför visar `AT-28.json` avvikelser som inte är systemfel. `AT-28-fortsatt.json` gäller.
 - Ingen faktura skickades.
 
 ### Text till Codex

@@ -1,6 +1,6 @@
 {
  "fall": "AT-28",
- "kord": "2026-12-30T21:26:43.520Z",
+ "kord": "2026-12-30T21:31:47.674Z",
  "resultat": "AVVIKELSE",
  "kontroller": [
   {
@@ -65,7 +65,7 @@
    {
     "typ": "CONTRL",
     "app": "23-DGI-E66-T",
-    "ra": "UNA:+.? 'UNB+UNOC:3+40070:ZZ+60068:ZZ+261230:2226+1244A155AD07B1++23-DGI-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NCD00A6B27E244+60068:ZZ+40070:ZZ+1'UNT+3+1'UNZ+1+1244A155AD07B1'"
+    "ra": "UNA:+.? 'UNB+UNOC:3+40071:ZZ+60069:ZZ+261230:2230+09EF62E504AA74++23-DGI-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N6BFF875001C54+60069:ZZ+40071:ZZ+1'UNT+3+1'UNZ+1+09EF62E504AA74'"
    }
   ],
   "handelserUtan": [
@@ -99,14 +99,15 @@
    {
     "typ": "CONTRL",
     "app": "23-DGI-E66-T",
-    "ra": "UNA:+.? 'UNB+UNOC:3+40070:ZZ+60068:ZZ+261230:2226+80A6A2684747BE++23-DGI-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NA52374DD41464+60068:ZZ+40070:ZZ+1'UNT+3+1'UNZ+1+80A6A2684747BE'"
+    "ra": "UNA:+.? 'UNB+UNOC:3+40071:ZZ+60069:ZZ+261230:2230+6805FCE0913A67++23-DGI-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N07F89561EA474+60069:ZZ+40071:ZZ+1'UNT+3+1'UNZ+1+6805FCE0913A67'"
    }
   ],
+  "svarEfterLas": [],
   "med": [
    {
     "typ": "CONTRL",
     "app": "23-DGI-E66-T",
-    "ra": "UNA:+.? 'UNB+UNOC:3+40070:ZZ+60068:ZZ+261230:2226+14A9D9B9584DDA++23-DGI-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N245533D2AD034+60068:ZZ+40070:ZZ+1'UNT+3+1'UNZ+1+14A9D9B9584DDA'"
+    "ra": "UNA:+.? 'UNB+UNOC:3+40071:ZZ+60069:ZZ+261230:2230+A0817A912E443F++23-DGI-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N3716B4D4D7004+60069:ZZ+40071:ZZ+1'UNT+3+1'UNZ+1+A0817A912E443F'"
    }
   ],
   "handelserMed": [
@@ -164,12 +165,22 @@
     "m": "Meddelandet kunde inte sparas i databasen. Inget svar på innehållet är skickat. Kontrollera meddelandet, bevaka kvittensfristen och kör det igen.",
     "r": "UTILTS_NOT_SAVED",
     "event_type": "validated"
+   },
+   {
+    "m": "Ediel message länkat till processobjekt.",
+    "r": null,
+    "event_type": "linked"
+   },
+   {
+    "m": "Ediel message länkat till processobjekt.",
+    "r": null,
+    "event_type": "linked"
    }
   ],
   "grant": {
    "status": "active",
-   "grantId": "489ab15c-0cf6-4e8f-8a4c-97a31ecdc9bb",
-   "assignmentId": "4333bf0a-5538-4825-884e-88c0c4abeba8",
+   "grantId": "6e2db7d4-0cb1-43dc-8bb7-eb44e2af9b80",
+   "assignmentId": "4f00bb55-b0da-4ad5-8f43-5b24e39d7509",
    "grantVersion": 2,
    "accessGranted": true,
    "assignmentVersion": 2
