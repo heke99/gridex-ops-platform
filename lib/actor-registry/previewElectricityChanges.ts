@@ -46,16 +46,19 @@ const labels=['Namn','Juridiskt namn','Organisationsnummer','Land','Status','Mat
 
 function display(value:z.infer<typeof scalar>) {
   if (value===null) return 'Ej angivet'
+  if (value==='') return 'Tomt fält'
   if (typeof value==='boolean') return value?'Ja':'Nej'
   return String(value)
 }
 function project(value:z.infer<typeof actor>) {
   const values:Record<string,string[]>={}
   value.actor.forEach((v,i)=>{values[labels[i]]=Array.isArray(v)?v:[display(v)]})
-  for (const [label,rows] of [
-    ['Identifierare',value.identifiers],['Roller',value.roles],['Alternativa namn',value.aliases],
-    ['Marknader och källfiler',value.markets],
-  ] as const) values[label]=rows.map(r=>r.map(display).join(' · '))
+  for (const [label,rows,columns] of [
+    ['Identifierare',value.identifiers,['Typ','Värde','Kvalificerare','Kodansvarig','Källa','Verifierad','Giltig från','Giltig till']],
+    ['Roller',value.roles,['Roll','Källa','Aktiv','Marknad']],
+    ['Alternativa namn',value.aliases,['Namn','Källa','Säkerhet','Verifierat']],
+    ['Marknader och källfiler',value.markets,['Marknad','Kontrollsumma']],
+  ] as const) values[label]=rows.map(r=>r.map((v,i)=>columns[i]+' '+display(v)).join(' · '))
   values['Meddelandevägar']=value.routes.map(r=>routeKeys.map(k=>routeLabels[k]+' '+display(r[k])).join(' · '))
   return values
 }

@@ -64,3 +64,19 @@ it('does not forward database errors from the simulator',async()=>{
   arrange(null,true)
   await expect(previewElectricityChanges(admin,id)).rejects.toThrow(/^registry_effects_unconfirmed$/)
 })
+it('displays the SQL route fields with exact endpoint and explicit empty, null and boolean values',async()=>{
+  const route={
+    market:'EL',environment:'production',family:'PRODAT',reference:null,address:'inbox@example.invalid',subaddress:'',
+    wire:'a'.repeat(64),status:'needs_review',source:'xml_import',validFrom:null,validTo:null,verified:true,
+    autoSend:false,requiresPoa:false,conflict:null,requiresMandate:null,subaddressStatus:null,type:'SMTP',
+    partyId:'70101',partyQualifier:null,partyResponsible:null,interchangeId:'70101',interchangeQualifier:null,
+    charset:null,syntax:null,blankReview:true,sourceSha256,
+  }
+  arrange({...receipt,effects:[{...change,after:{...record,routes:[route]}}]})
+  const result=await previewElectricityChanges(admin,id)
+  const detail=result.effects[0].fields.find(f=>f.label==='Meddelandevägar')?.after[0]
+  for (const text of ['Adress inbox@example.invalid','Underadress Tomt fält','Verifierad Ja',
+    'Automatisk sändning Nej','Referens Ej angivet']) expect(detail).toContain(text)
+  arrange({...receipt,effects:[{...change,after:{...record,routes:[{...route,metadata:{hidden:'private'}}]}}]})
+  await expect(previewElectricityChanges(admin,id)).rejects.toThrow('registry_effects_unconfirmed')
+})
