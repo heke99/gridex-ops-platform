@@ -35677,9 +35677,101 @@ BEGIN
         AND (x.platform_market_actor_id=r.actor_id OR x.ediel_id=r.party_id)
       ORDER BY x.company_id NULLS LAST,x.id LIMIT 1
     ) g
-    LEFT JOIN public.ediel_route_profiles own ON own.company_id=company.id AND own.environment='production'
+
+    LEFT JOIN LATERAL (
+     SELECT p.id AS profile_id,cr.id AS channel_id,m.id AS mapping_id
+     FROM public.ediel_route_profiles p
+     JOIN public.ediel_actor_settings st ON st.company_id=p.company_id AND st.id=p.actor_setting_id
+      AND st.id<>setting.id AND st.environment='production' AND st.is_active
+      AND st.actor_ediel_id=company.production_ediel_id AND st.ediel_id=st.actor_ediel_id
+      AND (st.valid_from IS NULL OR st.valid_from<=current_date) AND (st.valid_to IS NULL OR st.valid_to>=current_date)
+      AND st.application_reference=p.application_reference AND st.default_application_reference=p.application_reference
+      AND gridex_ediel_readiness.new_business_role_v1(coalesce(st.role,st.actor_role))=gridex_ediel_readiness.new_business_role_v1(st.actor_role)
+     JOIN public.canonical_ediel_profile_identities i ON i.company_id=st.company_id AND i.profile_id=st.id AND i.environment='production'
+      AND gridex_ediel_readiness.new_business_role_v1(i.actor_role)=gridex_ediel_readiness.new_business_role_v1(st.actor_role)
+     JOIN public.communication_routes cr ON cr.company_id=p.company_id AND cr.id=p.communication_route_id
+      AND cr.environment_type='production' AND cr.is_active AND cr.route_type='ediel_partner' AND cr.grid_owner_id=g.id
+      AND cr.counterparty_ediel_id=r.party_id AND cr.target_email=r.communication_address AND cr.endpoint=cr.target_email
+      AND cr.target_system='production_ediel' AND cr.market_party_role='grid_owner' AND cr.route_group='grid_owner'
+      AND cr.supported_payload_version='PRODAT' AND cr.supported_message_families='["PRODAT"]'::jsonb
+      AND cr.supported_message_codes=CASE WHEN p.message_code IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(p.message_code) END
+      AND cr.auth_config->>'platform_actor_route_id'=r.id::text AND cr.auth_config->>'platform_market_actor_id'=r.actor_id::text
+      AND cr.auth_config->>'materialized_from' IN ('gridex_materialize_company_operational_routes','platform_actor_routes')
+     JOIN public.company_market_party_routes m ON m.company_id=p.company_id AND m.route_profile_id=p.id AND m.communication_route_id=cr.id
+      AND m.environment='production' AND m.message_family='PRODAT' AND m.active AND m.market_party_id=r.actor_id AND m.platform_actor_route_id=r.id
+      AND m.message_code IS NOT DISTINCT FROM p.message_code AND m.metadata->>'sender_settings_id'=st.id::text
+     WHERE family='PRODAT' AND r.application_reference IS NULL AND nullif(r.metadata->>'message_code','') IS NULL
+      AND p.company_id=company.id AND p.environment='production' AND p.message_family='PRODAT'
+      AND p.sender_ediel_id=company.production_ediel_id AND p.own_ediel_id=p.sender_ediel_id
+      AND p.receiver_ediel_id=r.party_id AND p.counterparty_ediel_id=r.party_id
+      AND p.receiver_subaddress IS NOT DISTINCT FROM nullif(r.subaddress,'') AND p.receiver_sub_address IS NOT DISTINCT FROM p.receiver_subaddress
+      AND p.receiver_source='fixed_counterparty' AND p.receiver_email=r.communication_address AND p.smtp_to=p.receiver_email
+      AND p.metadata->>'platform_actor_route_id'=r.id::text AND p.metadata->>'platform_market_actor_id'=r.actor_id::text
+      AND p.metadata->>'sender_settings_id'=st.id::text AND coalesce(p.metadata->>'actor_setting_id',st.id::text)=st.id::text
+      AND p.metadata->>'sourceSha256'=src.source_sha256 AND NOT p.metadata ? 'quarantineReason'
+      AND NOT EXISTS(SELECT FROM unnest(ARRAY[cr.auth_config,m.metadata,p.metadata]) d
+       WHERE coalesce(d->>'actor_setting_id',st.id::text)<>st.id::text
+        OR coalesce(d->>'sender_settings_id',st.id::text)<>st.id::text
+        OR coalesce(d->>'platform_actor_route_id',r.id::text)<>r.id::text
+        OR coalesce(d->>'platform_market_actor_id',r.actor_id::text)<>r.actor_id::text
+        OR coalesce(d->>'sourceSha256',src.source_sha256)<>src.source_sha256
+        OR coalesce(d->>'application_reference',p.application_reference)<>p.application_reference
+        OR coalesce(d->>'applicationReference',p.application_reference)<>p.application_reference
+        OR (nullif(d->>'message_code','') IS NOT NULL AND d->>'message_code' IS DISTINCT FROM p.message_code))
+      AND p.is_active AND p.is_enabled AND NOT p.is_test_route AND p.default_test_flag=0
+      AND (p.valid_from IS NULL OR p.valid_from<=now()) AND (p.valid_to IS NULL OR p.valid_to>now())
+      AND coalesce(p.business_code,p.message_code) IS NOT DISTINCT FROM p.message_code
+      AND p.ack_policy=p.ack_mode AND p.message_standard='edifact' AND p.payload_format='edifact'
+      AND (p.direction IS NULL OR p.direction IN ('outbound','both'))
+      AND ((p.production_mode='live' AND p.is_production_ready) OR
+       (p.production_mode='shadow' AND NOT p.is_production_ready AND p.metadata->'preparedForApproval'='true'))
+      AND p.tls_required AND p.transport_type='smtp' AND p.encryption_mode='smime' AND p.transport_security_mode='required_encrypted'
+      AND p.certificate_required AND NOT p.allow_unencrypted_production AND p.security_policy_status='approved'
+      AND p.receiver_certificate_id IN (SELECT * FROM gridex_certificate_trust.valid_recipient_certificates_v1(company.id,'production',r.party_id))
+      AND EXISTS(SELECT FROM public.ediel_certificates c WHERE c.id=p.receiver_certificate_id AND gridex_ediel_readiness.certificate_is_fetched_v1(c))
+      AND EXISTS(SELECT FROM public.audit_logs al WHERE al.company_id=company.id AND al.entity_type='ediel_route_profile'
+       AND al.entity_id=p.id::text AND al.metadata->>'communicationRouteId'=cr.id::text AND al.metadata->>'mappingId'=m.id::text
+       AND al.metadata->>'receiverCertificateId'=p.receiver_certificate_id::text AND al.metadata->>'platformActorRouteId'=r.id::text
+       AND (al.action='verified_grid_owner_route_opened' AND p.production_mode='live' OR
+        al.action='verified_grid_owner_route_prepared' AND al.metadata->>'preparedVersion'=p.route_version::text
+         AND al.metadata->'preparation'=coalesce(p.metadata->'verifiedGridOwnerProof',p.metadata-'preparedForApproval')
+         AND al.metadata->>'relatedEvidence'=encode(sha256(convert_to(jsonb_build_array(cr.auth_config,m.metadata)::text,'UTF8')),'hex')))
+      AND ((role_key='esco' AND gridex_ediel_readiness.new_business_role_v1(st.actor_role)='supplier'
+        AND p.application_reference='23-DDQ-PRODAT' AND (
+         (p.message_code='Z03' AND cr.route_scope='supplier_switch' AND p.ack_mode='contrl_and_aperak') OR
+         (p.message_code='Z01' AND cr.route_scope='customer_masterdata' AND p.ack_mode='contrl_only')))
+       OR (role_key='supplier' AND gridex_ediel_readiness.new_business_role_v1(st.actor_role)='esco'
+        AND p.application_reference='23-DGI-PRODAT' AND cr.route_scope='metering_access'
+        AND (p.message_code IS NULL OR p.message_code IN ('Z13','Z18')) AND p.ack_mode='contrl_and_aperak'))
+    ) peer ON true
+    LEFT JOIN public.ediel_route_profiles own ON own.company_id=company.id AND own.environment='production' AND own.id IS DISTINCT FROM peer.profile_id
      AND own.message_family=family AND own.metadata->>'platform_actor_route_id'=r.id::text
     WHERE (p_route_id IS NULL OR r.id=p_route_id) AND r.matches=1 AND r.auto_send_allowed
+     AND (family<>'PRODAT' OR (
+       coalesce(nullif(setting.application_reference,''),CASE role_key WHEN 'supplier' THEN '23-DDQ-PRODAT' WHEN 'esco' THEN '23-DGI-PRODAT' END)
+        =CASE role_key WHEN 'supplier' THEN '23-DDQ-PRODAT' WHEN 'esco' THEN '23-DGI-PRODAT' END
+       AND coalesce(nullif(setting.default_application_reference,''),CASE role_key WHEN 'supplier' THEN '23-DDQ-PRODAT' WHEN 'esco' THEN '23-DGI-PRODAT' END)
+        =CASE role_key WHEN 'supplier' THEN '23-DDQ-PRODAT' WHEN 'esco' THEN '23-DGI-PRODAT' END
+       AND (NOT EXISTS(SELECT FROM public.ediel_actor_settings st WHERE st.company_id=company.id AND st.environment='production'
+           AND st.id<>setting.id AND st.is_active AND gridex_ediel_readiness.new_business_role_v1(st.actor_role) IN ('supplier','esco')
+           AND (st.valid_from IS NULL OR st.valid_from<=current_date) AND (st.valid_to IS NULL OR st.valid_to>=current_date))
+         OR (setting.application_reference=CASE role_key WHEN 'supplier' THEN '23-DDQ-PRODAT' WHEN 'esco' THEN '23-DGI-PRODAT' END
+           AND setting.default_application_reference=setting.application_reference))
+       AND (own.id IS NULL OR (
+         (role_key<>'esco' OR own.production_mode='disabled' OR
+           coalesce(own.metadata->'verifiedGridOwnerProof',own.metadata)->>'sourceSha256'=src.source_sha256)
+         AND own.application_reference=CASE role_key WHEN 'supplier' THEN '23-DDQ-PRODAT' WHEN 'esco' THEN '23-DGI-PRODAT' END
+         AND coalesce(own.metadata->>'actor_setting_id',setting.id::text)=setting.id::text
+         AND own.metadata->>'sender_settings_id'=setting.id::text))
+       AND (role_key<>'esco' OR (
+        CASE WHEN coalesce(nullif(r.metadata->>'message_code',''),own.message_code) IS NOT NULL
+         THEN coalesce(nullif(r.metadata->>'message_code',''),own.message_code) IN ('Z13','Z18')
+         ELSE cap->'codes' <@ '["Z13","Z18"]'::jsonb AND NOT EXISTS(
+          SELECT FROM jsonb_array_elements_text(cap->'codes') z(code) WHERE (applications->z.code ? '23-DGI-PRODAT') IS NOT TRUE)
+        END))
+       AND (peer.profile_id IS NULL OR role_key='esco' OR own.message_code IN ('Z01','Z03')
+        OR (own.id IS NULL AND cap->'codes' ? 'Z03'))))
+
      AND g.n=1 AND gridex_ediel_readiness.verified_grid_owner_binding_v1(company.id,r.id,g.id)
      AND r.interchange_party_id=r.party_id AND r.party_id ~ '^[0-9]{5}$' AND r.party_id NOT IN ('91100','91109',company.production_ediel_id,split_part(identity_unb,':',1))
      AND lower(r.communication_type)='smtp' AND r.communication_address ~ '^[^[:space:]@<>;,]+@[^[:space:]@<>;,]+\.[^[:space:]@<>;,]+$'
@@ -35741,12 +35833,12 @@ BEGIN
            AND mr.metadata->>'materialized_from' IN ('gridex_materialize_company_operational_routes','platform_actor_routes')
            AND mr.platform_actor_route_id=r.id AND mr.market_party_id=r.actor_id)))))
      AND NOT EXISTS(SELECT FROM public.ediel_route_profiles x WHERE x.company_id=company.id AND x.environment='production' AND x.message_family=family
-       AND x.receiver_ediel_id=r.interchange_party_id AND x.id IS DISTINCT FROM own.id)
+       AND x.receiver_ediel_id=r.interchange_party_id AND x.id IS DISTINCT FROM own.id AND x.id IS DISTINCT FROM peer.profile_id)
      AND NOT EXISTS(SELECT FROM public.communication_routes x WHERE x.company_id=company.id AND x.environment_type='production' AND x.route_scope<>'ediel_ack'
-       AND x.id IS DISTINCT FROM own.communication_route_id AND (x.auth_config->>'platform_actor_route_id'=r.id::text
+       AND x.id IS DISTINCT FROM own.communication_route_id AND x.id IS DISTINCT FROM peer.channel_id AND (x.auth_config->>'platform_actor_route_id'=r.id::text
        OR (x.grid_owner_id=g.id AND (x.supported_payload_version=family OR x.supported_message_families ? family))))
      AND NOT EXISTS(SELECT FROM public.company_market_party_routes x WHERE x.company_id=company.id AND x.environment='production' AND x.message_family=family
-       AND x.market_party_id=r.actor_id AND (x.route_profile_id IS DISTINCT FROM own.id OR NOT x.active));
+       AND x.market_party_id=r.actor_id AND (x.route_profile_id IS DISTINCT FROM own.id OR NOT x.active) AND x.id IS DISTINCT FROM peer.mapping_id);
   END LOOP;
  END LOOP;
 END $_$;
@@ -69016,6 +69108,31 @@ CREATE FUNCTION gridex_service_permission.bind_requested_method_v1() RETURNS tri
 END $$;
 
 --
+-- Name: bind_verified_route_v1(); Type: FUNCTION; Schema: gridex_service_permission; Owner: -
+--
+
+CREATE FUNCTION gridex_service_permission.bind_verified_route_v1() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE proof jsonb;
+BEGIN
+ NEW.verified_route_hash:=NULL;
+ IF NEW.basis->>'environment'='test' THEN RETURN NEW; END IF;
+ proof:=gridex_service_permission.verified_route_v1(NEW.basis);
+ IF proof IS NULL OR NOT EXISTS(
+  SELECT FROM public.ediel_message_intents i WHERE i.id=NEW.intent_id AND i.company_id=NEW.company_id
+   AND i.company_id::text=proof->>'companyId' AND i.environment='production' AND i.business_process='metering_permission'
+   AND i.message_family='PRODAT' AND i.message_code=proof->>'messageCode' AND i.message_code=NEW.message_code
+   AND i.receiver_ediel_id=proof->>'receiver' AND i.application_reference=proof->>'applicationReference'
+   AND i.route_profile_id::text=proof->>'routeProfileId' AND i.communication_route_id::text=proof->>'communicationRouteId'
+   AND NEW.assignment_id::text=proof->>'assignmentId' AND NEW.permission_id::text=proof->>'permissionId')
+ THEN RAISE EXCEPTION 'ediel_permission_route_unverified'; END IF;
+ NEW.verified_route_hash:=sha256(convert_to((proof-'capabilityFingerprint')::text,'UTF8'));
+ RETURN NEW;
+END $$;
+
+--
 -- Name: context_before_agreement_reference_v1(uuid, uuid, uuid, bigint, text, uuid); Type: FUNCTION; Schema: gridex_service_permission; Owner: -
 --
 
@@ -69675,6 +69792,41 @@ BEGIN
 END $$;
 
 --
+-- Name: require_route_current_v1(uuid, uuid, uuid); Type: FUNCTION; Schema: gridex_service_permission; Owner: -
+--
+
+CREATE FUNCTION gridex_service_permission.require_route_current_v1(c uuid, attempted uuid, original uuid) RETURNS void
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE b jsonb; proof jsonb; bound bytea;
+BEGIN
+ SELECT o.basis,o.verified_route_hash INTO b,bound FROM gridex_service_permission.origins o WHERE o.company_id=c AND o.message_id=original;
+ IF NOT FOUND THEN
+  -- Andra flöden (TGT och energidelning S) har egna ursprung. Saknat
+  -- tjänsteursprung får däremot aldrig bli en väg runt uppdragskontrollen.
+  IF EXISTS(SELECT FROM public.ediel_messages m LEFT JOIN public.ediel_message_intents i
+    ON i.id=m.intent_id AND i.company_id=m.company_id
+    WHERE m.company_id=c AND m.id=original AND m.environment='production' AND m.direction='outbound'
+     AND m.message_family='PRODAT' AND m.message_code IN ('Z13','Z18')
+     AND (i.payload ? 'sourcePermissionBasis' OR m.parsed_payload ? 'sourcePermissionBasis'
+      OR m.parsed_payload->>'draftType'='service_permission'))
+  THEN RAISE EXCEPTION 'ediel_permission_route_stale'; END IF;
+  RETURN;
+ END IF;
+ IF b->>'environment'='test' THEN RETURN; END IF;
+ proof:=gridex_service_permission.verified_route_v1(b);
+ IF proof IS NULL OR bound IS DISTINCT FROM sha256(convert_to((proof-'capabilityFingerprint')::text,'UTF8'))
+    OR NOT EXISTS(
+  SELECT FROM public.ediel_messages m WHERE m.company_id=c AND m.id=attempted AND m.environment='production'
+    AND m.direction='outbound' AND m.message_family='PRODAT' AND m.message_code=b->>'code'
+    AND m.receiver_ediel_id=b->>'legalReceiverId' AND m.application_reference=proof->>'applicationReference'
+    AND m.route_profile_id::text=proof->>'routeProfileId' AND m.communication_route_id::text=proof->>'communicationRouteId'
+    AND (m.route_version IS NULL OR m.route_version::text=proof->>'routeVersion'))
+ THEN RAISE EXCEPTION 'ediel_permission_route_stale'; END IF;
+END $$;
+
+--
 -- Name: reserve_v1(uuid, uuid, uuid, bigint, text, uuid, uuid); Type: FUNCTION; Schema: gridex_service_permission; Owner: -
 --
 
@@ -69816,6 +69968,7 @@ CREATE TABLE gridex_service_permission.origins (
     basis jsonb NOT NULL,
     message_id uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    verified_route_hash bytea,
     CONSTRAINT origins_message_code_check CHECK ((message_code = ANY (ARRAY['Z13'::text, 'Z18'::text])))
 );
 
@@ -69903,6 +70056,146 @@ CREATE FUNCTION gridex_service_permission.unhandled_history_ends_v1(p_company_id
   SELECT u.message_id, u.received_at, u.readable FROM gridex_service_permission.unapplied_history_messages_v1(p_company_id, p_permission_id, 'Z15') u
   WHERE NOT u.refused ORDER BY u.received_at, u.message_id
 $$;
+
+--
+-- Name: verified_route_v1(jsonb); Type: FUNCTION; Schema: gridex_service_permission; Owner: -
+--
+
+CREATE FUNCTION gridex_service_permission.verified_route_v1(b jsonb) RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $_$
+DECLARE
+ p_company_id uuid := (b->>'companyId')::uuid;
+ expected_code text := b->>'code';
+ p_grid_owner_id uuid;
+ v_company record; v_route record; v_setting uuid; v_cap jsonb; v_build text; v_options jsonb;
+ v_identity jsonb; v_unb text; v_mailbox text; v_source jsonb; v_refs jsonb;
+BEGIN
+ IF (b->>'status'='authorized' AND b->>'environment'='production' AND expected_code IN ('Z13','Z18')
+   AND p_company_id IS NOT NULL AND b->>'legalReceiverId' ~ '^[0-9]{5}$') IS NOT TRUE THEN RETURN NULL; END IF;
+ SELECT g.id INTO STRICT p_grid_owner_id FROM public.grid_owners g
+  WHERE g.environment='production' AND (g.company_id=p_company_id OR g.company_id IS NULL)
+   AND g.platform_market_actor_id=(b->>'dsoActorId')::uuid AND g.ediel_id=b->>'legalReceiverId'
+   AND (g.company_id IS NOT NULL OR NOT EXISTS(SELECT FROM public.grid_owners local_owner
+    WHERE local_owner.company_id=p_company_id AND local_owner.environment='production'
+     AND (local_owner.platform_market_actor_id=g.platform_market_actor_id OR local_owner.ediel_id=g.ediel_id)));
+ SELECT c.production_ediel_id,c.production_mailbox,coalesce(s.first_live_send_approved_by,s.approved_by) AS approver INTO STRICT v_company
+ FROM public.companies c JOIN public.ediel_production_state s ON s.company_id=c.id AND s.state='live'
+ WHERE c.id=p_company_id AND c.is_active AND c.status='active' AND NOT c.is_paused AND c.lifecycle_status NOT IN ('suspended','closing','closed')
+  AND c.suspended_at IS NULL AND c.archived_at IS NULL AND c.closed_at IS NULL AND s.first_live_send_approved_at IS NOT NULL
+  AND EXISTS(SELECT FROM public.ediel_send_locks l WHERE l.company_id=c.id AND l.environment='production' AND NOT l.locked AND l.status<>'active')
+  AND NOT EXISTS(SELECT FROM public.ediel_send_locks l WHERE l.company_id=c.id AND l.environment='production' AND l.locked)
+  AND EXISTS(SELECT FROM public.canonical_tenant_operation_decision(c.id,'ediel.production.send') d WHERE d.allowed);
+ IF public.canonical_actor_is_platform_admin(v_company.approver) IS NOT TRUE THEN RETURN NULL; END IF;
+ SELECT r.capability_fingerprint INTO STRICT v_build FROM public.platform_release_receipts r WHERE r.environment='production'
+  AND r.status='verified' AND r.verified_at IS NOT NULL AND nullif(r.ci_run_id,'') IS NOT NULL
+  AND nullif(r.deployment_id,'') IS NOT NULL AND r.capability_fingerprint IS NOT NULL
+  ORDER BY r.verified_at DESC,r.recorded_at DESC,r.id LIMIT 1;
+ v_options:=public.ediel_production_activation_options_v1(v_company.approver,p_company_id,v_build);
+ IF v_options->'ownChanges' IS DISTINCT FROM '[]'::jsonb THEN RETURN NULL; END IF;
+ SELECT k INTO STRICT v_cap FROM jsonb_array_elements(v_options->'capabilities') k WHERE k->>'actorRole'='esco'
+  AND k->>'messageFamily'='PRODAT' AND k->'codes' ? expected_code AND k->'ready'='true' AND k->'actorTestApproved'='true';
+ SELECT s.profile_id INTO STRICT v_setting FROM gridex_ediel_readiness.sender_profiles_v1(p_company_id,jsonb_build_array(v_cap)) s
+  WHERE NOT s.locked AND s.ediel_id=v_company.production_ediel_id AND EXISTS(
+    SELECT FROM public.canonical_ediel_profile_identities i WHERE i.company_id=p_company_id AND i.environment='production'
+     AND i.profile_id=s.profile_id AND gridex_ediel_readiness.new_business_role_v1(i.actor_role)='esco');
+ v_identity:=gridex_ediel_readiness.current_portal_identity_v1(p_company_id,'esco','PRODAT');
+ v_unb:=v_identity#>>'{unbEdielIds,0}'; v_mailbox:=v_identity#>>'{edielAddresses,0}';
+ IF jsonb_array_length(v_identity->'unbEdielIds') IS DISTINCT FROM 1 OR jsonb_array_length(v_identity->'edielAddresses') IS DISTINCT FROM 1
+  OR v_company.production_ediel_id IS DISTINCT FROM b->>'legalSenderId'
+  OR gridex_ediel_readiness.verified_grid_owner_sender_v1(p_company_id,'esco',v_company.production_ediel_id,
+     split_part(v_unb,':',1))->>'legal' IS DISTINCT FROM b->>'providerActorId'
+ THEN RETURN NULL; END IF;
+ v_refs:=gridex_ediel_readiness.verified_grid_owner_applications_v1('esco','PRODAT')->expected_code;
+
+ SELECT p.id AS profile,p.route_version,cr.id AS channel,m.id AS mapping,r.id AS registry,g.name,a.id AS actor,g.ediel_id,p.application_reference,
+  p.ack_mode,src.source_sha256 AS source
+ INTO STRICT v_route
+ FROM gridex_ediel_readiness.verified_grid_owner_switch_targets_v1(p_company_id,p_grid_owner_id) t
+ JOIN public.grid_owners g ON g.id=t.grid_owner_id AND (g.company_id IS NULL OR g.company_id=p_company_id)
+ JOIN public.platform_market_actors a ON a.id=t.platform_actor_id AND a.id=(b->>'dsoActorId')::uuid AND g.ediel_id=b->>'legalReceiverId'
+ JOIN public.platform_actor_routes r ON r.id=t.registry_route_id AND r.auto_send_allowed
+ JOIN gridex_registry_import.route_market_current src ON src.route_id=r.id
+ JOIN public.company_market_party_routes m ON m.company_id=p_company_id AND m.market_party_id=a.id AND m.active
+  AND m.platform_actor_route_id=r.id AND m.message_family='PRODAT' AND m.environment='production'
+ JOIN public.communication_routes cr ON cr.company_id=m.company_id AND cr.id=m.communication_route_id AND cr.grid_owner_id=g.id
+  AND cr.is_active AND cr.route_type='ediel_partner' AND cr.route_scope='metering_access' AND cr.environment_type='production'
+  AND cr.target_system='production_ediel' AND cr.target_email=r.communication_address AND cr.endpoint=cr.target_email
+  AND cr.counterparty_ediel_id=g.ediel_id AND cr.market_party_role='grid_owner' AND cr.route_group='grid_owner'
+  AND cr.supported_payload_version='PRODAT' AND cr.supported_message_families='["PRODAT"]'
+  AND cr.supported_message_codes IN ('[]'::jsonb,jsonb_build_array(expected_code))
+ JOIN public.ediel_route_profiles p ON p.company_id=m.company_id AND p.id=m.route_profile_id AND p.communication_route_id=cr.id
+  AND p.is_active AND p.is_enabled AND p.is_production_ready AND p.production_mode='live' AND p.is_production_route IS NOT FALSE
+  AND p.environment='production' AND p.environment_type='production' AND NOT p.is_test_route AND p.default_test_flag=0
+  AND p.message_standard='edifact' AND p.payload_format='edifact' AND p.message_family='PRODAT'
+  AND (p.direction IS NULL OR p.direction IN ('outbound','both')) AND p.actor_setting_id=v_setting
+  AND (p.valid_from IS NULL OR p.valid_from<=now()) AND (p.valid_to IS NULL OR p.valid_to>now())
+  AND p.sender_ediel_id=v_company.production_ediel_id AND p.own_ediel_id=p.sender_ediel_id AND p.mailbox=v_mailbox
+  AND p.sender_subaddress IS NOT DISTINCT FROM nullif(split_part(v_unb,':',2),'')
+  AND p.sender_sub_address IS NOT DISTINCT FROM p.sender_subaddress AND p.own_subaddress IS NOT DISTINCT FROM p.sender_subaddress
+  AND p.receiver_ediel_id=g.ediel_id AND p.counterparty_ediel_id=g.ediel_id AND p.receiver_source='fixed_counterparty'
+  AND p.receiver_email=r.communication_address AND p.smtp_to=p.receiver_email AND lower(p.smtp_to)<>v_mailbox
+  AND p.receiver_subaddress IS NOT DISTINCT FROM nullif(r.subaddress,'') AND p.receiver_sub_address IS NOT DISTINCT FROM p.receiver_subaddress
+  AND p.counterparty_subaddress IS NOT DISTINCT FROM p.receiver_subaddress
+  AND (p.receiver_message_subaddress IS NULL OR p.receiver_message_subaddress=p.receiver_subaddress)
+  AND (NOT p.subaddress_required OR p.receiver_subaddress IS NOT NULL)
+  AND v_refs ? p.application_reference AND (r.application_reference IS NULL OR r.application_reference=p.application_reference)
+  AND p.ack_mode='contrl_and_aperak' AND p.ack_policy=p.ack_mode AND p.transport_type='smtp'
+  AND p.tls_required AND p.encryption_mode='smime' AND p.transport_security_mode='required_encrypted'
+  AND p.certificate_required AND NOT p.allow_unencrypted_production AND p.security_policy_status='approved'
+ JOIN public.ediel_actor_settings sender ON sender.company_id=p.company_id AND sender.id=v_setting
+  AND sender.environment='production' AND sender.is_active AND sender.actor_ediel_id=p.sender_ediel_id
+  AND (sender.ediel_id IS NULL OR sender.ediel_id=p.sender_ediel_id)
+  AND gridex_ediel_readiness.new_business_role_v1(sender.actor_role)='esco'
+  AND gridex_ediel_readiness.new_business_role_v1(coalesce(sender.role,sender.actor_role))='esco'
+  AND sender.application_reference=p.application_reference AND sender.default_application_reference=p.application_reference
+  AND (sender.valid_from IS NULL OR sender.valid_from<=current_date) AND (sender.valid_to IS NULL OR sender.valid_to>=current_date)
+  AND NOT EXISTS(SELECT FROM public.ediel_actor_settings other WHERE other.company_id=p.company_id
+    AND other.environment='production' AND other.is_active AND other.id<>sender.id
+    AND gridex_ediel_readiness.new_business_role_v1(other.actor_role)='esco'
+    AND (other.valid_from IS NULL OR other.valid_from<=current_date) AND (other.valid_to IS NULL OR other.valid_to>=current_date))
+ JOIN public.ediel_mailboxes mb ON mb.is_active AND mb.environment='production' AND lower(btrim(mb.email_address))=v_mailbox
+  AND (mb.company_id=p.company_id OR (mb.company_id IS NULL AND mb.is_shared_platform_mailbox))
+  AND (p.mailbox_id IS NULL OR mb.id=p.mailbox_id)
+ JOIN public.ediel_certificates cert ON cert.id=p.receiver_certificate_id
+  AND cert.id IN (SELECT * FROM gridex_certificate_trust.valid_recipient_certificates_v1(p.company_id,'production',g.ediel_id))
+  AND gridex_ediel_readiness.certificate_is_fetched_v1(cert)
+  AND gridex_certificate_trust.certificate_fingerprint_v1(cert) ~ '^[0-9a-f]{64}$'
+ WHERE v_cap->'routes' @> jsonb_build_array(jsonb_build_object('id',p.id))
+  AND p.metadata->>'platform_actor_route_id'=r.id::text AND cr.auth_config->>'platform_actor_route_id'=r.id::text
+  AND NOT EXISTS(SELECT FROM unnest(ARRAY[p.metadata,cr.auth_config,m.metadata]) d
+   WHERE d->>'platform_market_actor_id' IS DISTINCT FROM a.id::text OR d->>'sender_settings_id' IS DISTINCT FROM v_setting::text
+    OR coalesce(d->>'actor_setting_id',v_setting::text)<>v_setting::text
+    OR d->>'sourceSha256' IS DISTINCT FROM src.source_sha256
+    OR coalesce(d->>'application_reference',p.application_reference)<>p.application_reference
+    OR coalesce(d->>'applicationReference',p.application_reference)<>p.application_reference
+    OR d->>'platform_actor_route_id' IS DISTINCT FROM r.id::text
+    OR NOT EXISTS(SELECT FROM gridex_registry_import.route_market_sources h WHERE h.route_id=r.id AND h.actor_id=a.id AND h.market='EL'
+      AND h.source_sha256=d->>'sourceSha256' AND h.wire_tuple=gridex_registry_import.route_tuple_v1(r)))
+  AND NOT EXISTS(SELECT FROM unnest(ARRAY[p.business_code,p.message_code,m.message_code,p.metadata->>'message_code',m.metadata->>'message_code',
+    cr.auth_config->>'message_code',r.metadata->>'message_code']) code WHERE nullif(code,'') IS NOT NULL AND code<>expected_code)
+  AND NOT EXISTS(SELECT FROM unnest(ARRAY[cert.owner_subaddress,cert.metadata->>'owner_subaddress',cert.metadata->>'ownerSubaddress']) sub
+    WHERE nullif(btrim(sub),'') IS NOT NULL AND upper(btrim(sub)) IS DISTINCT FROM upper(p.receiver_subaddress))
+  AND NOT EXISTS(SELECT FROM unnest(ARRAY[cert.message_family,cert.metadata->>'messageFamily',cert.metadata->>'message_family']) fam
+    WHERE nullif(btrim(fam),'') IS NOT NULL AND upper(btrim(fam))<>'PRODAT')
+  AND NOT EXISTS(SELECT FROM unnest(ARRAY[cert.message_type,cert.metadata->>'messageType',cert.metadata->>'message_type']) typ
+    WHERE nullif(btrim(typ),'') IS NOT NULL AND upper(btrim(typ)) NOT IN ('PRODAT',expected_code))
+  AND NOT EXISTS(SELECT FROM unnest(ARRAY[cert.metadata->>'businessCode',cert.metadata->>'business_code']) restrict_code
+    WHERE nullif(btrim(restrict_code),'') IS NOT NULL AND upper(btrim(restrict_code)) NOT IN ('*',expected_code));
+ v_source:=gridex_registry_import.dispatch_source_v1(p_company_id,v_route.channel,v_route.profile,'production','PRODAT',v_route.application_reference);
+ IF (v_source->>'routeId'=v_route.registry::text AND v_source->>'sourceSha256'=v_route.source AND v_source->>'market'='EL'
+  AND v_source->>'actorId'=v_route.actor::text AND v_source->>'legalEdielId'=v_route.ediel_id AND v_source->'roles' ? 'grid_owner'
+  -- En ny deklaration kan ha hunnit in före registerlåset i dispatch_source_v1.
+  AND gridex_ediel_readiness.verified_grid_owner_binding_v1(p_company_id,v_route.registry,p_grid_owner_id))
+ IS NOT TRUE THEN RETURN NULL; END IF;
+ RETURN jsonb_build_object('companyId',p_company_id,'gridOwnerId',p_grid_owner_id,'registryRouteId',v_route.registry,
+  'routeProfileId',v_route.profile,'communicationRouteId',v_route.channel,'sourceSha256',v_route.source,
+  'capabilityFingerprint',v_build,'applicationReference',v_route.application_reference,'ackMode',v_route.ack_mode,
+  'senderSettingId',v_setting,'routeVersion',v_route.route_version,'messageCode',expected_code,
+  'assignmentId',b->>'assignmentId','permissionId',b->>'permissionId','dsoActorId',v_route.actor,'receiver',v_route.ediel_id);
+EXCEPTION WHEN no_data_found OR too_many_rows THEN RETURN NULL;
+END $_$;
 
 --
 -- Name: wait_after_z13_ack_v1(); Type: FUNCTION; Schema: gridex_service_permission; Owner: -
@@ -92498,6 +92791,12 @@ BEGIN
   AND v_code IS NULL AND p_candidate->'codes' ? 'Z03' THEN v_code:='Z03'; END IF;
  IF v_family='PRODAT' AND v_code='Z03' AND (v_scope='supplier_switch' AND v_ack='contrl_and_aperak') IS NOT TRUE
  THEN RETURN held; END IF;
+
+ IF v_family='PRODAT' AND (CASE p_candidate->>'role'
+   WHEN 'esco' THEN v_scope='metering_access' AND v_app='23-DGI-PRODAT' AND v_ack='contrl_and_aperak'
+     AND (v_code IS NULL OR v_code IN ('Z13','Z18'))
+   WHEN 'supplier' THEN v_scope IN ('supplier_switch','customer_masterdata') AND v_app='23-DDQ-PRODAT'
+   END) IS NOT TRUE THEN RETURN held; END IF;
  v_source:=gridex_registry_import.route_source_v1(v_registry);
  -- Lås även möjligheten att lägga till en ny spärr eller lokal dubblett
  -- mellan sista kontrollen och skrivningen, i registerimportens låsordning.
@@ -92532,6 +92831,17 @@ BEGIN
   IF NOT FOUND THEN RETURN held; END IF;
 
   IF p_candidate->'receiverScopes'->>p_certificate_id::text IS NULL THEN RETURN held; END IF;
+ END IF;
+
+ IF v_family='PRODAT' THEN
+  PERFORM 1 FROM public.ediel_route_profiles p
+   JOIN public.ediel_actor_settings st ON st.company_id=p.company_id AND st.id=p.actor_setting_id
+   JOIN public.communication_routes cr ON cr.company_id=p.company_id AND cr.id=p.communication_route_id
+   JOIN public.company_market_party_routes m ON m.company_id=p.company_id AND m.route_profile_id=p.id
+   JOIN public.ediel_certificates c ON c.id=p.receiver_certificate_id
+   WHERE p.company_id=p_company_id AND p.environment='production' AND p.message_family='PRODAT'
+    AND p.metadata->>'platform_actor_route_id'=v_registry::text AND p.actor_setting_id<>v_setting
+   ORDER BY p.id FOR SHARE OF p,st,cr,m,c;
  END IF;
  IF NOT EXISTS(SELECT FROM gridex_ediel_readiness.verified_grid_owner_targets_v1(p_company_id,p_actor_user_id,p_capability_fingerprint,v_registry) x
    WHERE x=p_candidate) THEN RETURN held; END IF;
@@ -97771,12 +98081,16 @@ BEGIN
  IF EXISTS(SELECT FROM public.ediel_messages m WHERE m.company_id=p_company_id AND m.id=p_message_id AND m.direction='outbound' AND m.message_family='PRODAT' AND m.message_code IN('Z13','Z18') AND m.status='cancelled') THEN RAISE EXCEPTION 'ediel_service_permission_message_cancelled';END IF;
  PERFORM gridex_service_permission.require_original_source_current_v1(p_company_id,p_message_id);
  SELECT operation.* INTO op FROM gridex_received_sources.prodat_recovery_messages link JOIN gridex_received_sources.prodat_recovery_operations operation ON operation.id=link.operation_id WHERE link.message_id=p_message_id AND operation.company_id=p_company_id;
- IF op.id IS NULL THEN RETURN;END IF;
+ IF op.id IS NULL THEN
+  PERFORM gridex_service_permission.require_route_current_v1(p_company_id,p_message_id,p_message_id);
+  RETURN;
+ END IF;
  PERFORM public.ediel_require_prodat_recovery_current_v1(p_company_id,p_message_id);
  -- Same original service authority, without treating its preparer as today's
  -- transport executor. No new intent is rebound to an old service origin.
  origin:=gridex_received_sources.qualified_recovery_origin_v1(p_company_id,op.id);
  PERFORM gridex_service_permission.require_original_source_current_v1(p_company_id,(origin->>'sourceOriginMessageId')::uuid);
+ PERFORM gridex_service_permission.require_route_current_v1(p_company_id,p_message_id,(origin->>'sourceOriginMessageId')::uuid);
 END$$;
 
 --
@@ -101010,6 +101324,23 @@ BEGIN
  INTO result FROM qualified q JOIN (SELECT id FROM approved GROUP BY id HAVING count(*)=1) ok ON ok.id=q.id;
  RETURN result;
 END $_$;
+
+--
+-- Name: ediel_verified_permission_route_v1(uuid, uuid, uuid, bigint, text, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.ediel_verified_permission_route_v1(p_company_id uuid, p_assignment_id uuid, p_actor_user_id uuid, p_expected_version bigint, p_code text, p_permission_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE b jsonb;
+BEGIN
+ b:=gridex_service_permission.context_v1(p_company_id,p_assignment_id,p_actor_user_id,p_expected_version,p_code,p_permission_id);
+ IF (b->>'companyId'=p_company_id::text AND b->>'assignmentId'=p_assignment_id::text AND b->>'code'=p_code
+     AND b->>'permissionId'=p_permission_id::text AND b->>'assignmentVersion'=p_expected_version::text) IS NOT TRUE
+ THEN RETURN NULL; END IF;
+ RETURN gridex_service_permission.verified_route_v1(b);
+END $$;
 
 --
 -- Name: ediel_verify_imported_grid_owners_v1(uuid, uuid, boolean, text); Type: FUNCTION; Schema: public; Owner: -
@@ -222332,7 +222663,8 @@ CREATE VIEW public.gridex_company_route_readiness_v WITH (security_invoker='true
             p.default_application_reference,
             p.own_reference,
             p.current_profile,
-            count(*) FILTER (WHERE p.current_profile) OVER (PARTITION BY p.company_id, p.environment, p.own_reference) AS role_count
+            count(*) FILTER (WHERE p.current_profile) OVER (PARTITION BY p.company_id, p.environment, p.own_reference) AS role_count,
+            count(*) FILTER (WHERE (p.current_profile AND (p.own_reference IS NOT NULL))) OVER (PARTITION BY p.company_id, p.environment) AS active_profiles
            FROM current_profiles p
         ), grid_owner_actor AS (
          SELECT go.id AS grid_owner_id,
@@ -222391,7 +222723,7 @@ CREATE VIEW public.gridex_company_route_readiness_v WITH (security_invoker='true
                   WHERE ((x.company_id = cs.company_id) AND (x.environment = cs.environment) AND ((x.platform_market_actor_id = goa.platform_market_actor_id) OR (x.ediel_id = goa.grid_owner_ediel_id)))))))) AND (NOT (EXISTS ( SELECT
                    FROM public.grid_owners x
                   WHERE ((NOT (x.company_id IS DISTINCT FROM goa.company_id)) AND (x.environment = goa.environment) AND (x.id <> goa.grid_owner_id) AND ((x.platform_market_actor_id = goa.platform_market_actor_id) OR (x.ediel_id = goa.grid_owner_ediel_id)))))))))
-             JOIN platform_routes pr ON (((pr.actor_id = goa.platform_market_actor_id) AND (pr.environment = cs.environment) AND (pr.message_family = ANY (ARRAY['PRODAT'::text, 'UTILTS'::text])) AND ((pr.message_family IS DISTINCT FROM 'PRODAT'::text) OR (pr.environment IS DISTINCT FROM 'production'::text) OR (cs.current_profile AND (cs.role_count = 1) AND (cs.actor_ediel_id ~ '^[0-9]{5}$'::text) AND ((cs.ediel_id IS NULL) OR (cs.ediel_id = cs.actor_ediel_id)) AND ((cs.role IS NULL) OR ((cs.own_reference = '23-DDQ-PRODAT'::text) AND (cs.role = ANY (ARRAY['supplier'::text, 'electricity_supplier'::text]))) OR ((cs.own_reference = '23-DGI-PRODAT'::text) AND (cs.role = 'energy_service_company'::text))) AND (cs.own_reference =
+             JOIN platform_routes pr ON (((pr.actor_id = goa.platform_market_actor_id) AND (pr.environment = cs.environment) AND (pr.message_family = ANY (ARRAY['PRODAT'::text, 'UTILTS'::text])) AND ((pr.message_family IS DISTINCT FROM 'PRODAT'::text) OR (pr.environment IS DISTINCT FROM 'production'::text) OR (cs.current_profile AND (cs.role_count = 1) AND ((cs.active_profiles = 1) OR ((cs.application_reference = cs.own_reference) AND (cs.default_application_reference = cs.own_reference))) AND (cs.actor_ediel_id ~ '^[0-9]{5}$'::text) AND ((cs.ediel_id IS NULL) OR (cs.ediel_id = cs.actor_ediel_id)) AND ((cs.role IS NULL) OR ((cs.own_reference = '23-DDQ-PRODAT'::text) AND (cs.role = ANY (ARRAY['supplier'::text, 'electricity_supplier'::text]))) OR ((cs.own_reference = '23-DGI-PRODAT'::text) AND (cs.role = 'energy_service_company'::text))) AND (cs.own_reference =
                 CASE
                     WHEN (pr.message_code = ANY (ARRAY['Z13'::text, 'Z14'::text, 'Z15'::text, 'Z18'::text])) THEN '23-DGI-PRODAT'::text
                     ELSE '23-DDQ-PRODAT'::text
@@ -222400,7 +222732,7 @@ CREATE VIEW public.gridex_company_route_readiness_v WITH (security_invoker='true
                 CASE
                     WHEN (pr.message_family = 'PRODAT'::text) THEN 'Z01'::text
                     ELSE ''::text
-                END) = COALESCE(pr.message_code, ''::text)) AND (COALESCE((cmpr.platform_actor_route_id)::text, (cmpr.metadata ->> 'platform_actor_route_id'::text)) = (pr.platform_actor_route_id)::text) AND (cmpr.active = true))))
+                END) = COALESCE(pr.message_code, ''::text)) AND (COALESCE((cmpr.platform_actor_route_id)::text, (cmpr.metadata ->> 'platform_actor_route_id'::text)) = (pr.platform_actor_route_id)::text) AND ((pr.environment <> 'production'::text) OR (pr.message_family <> 'PRODAT'::text) OR (COALESCE((cmpr.metadata ->> 'sender_settings_id'::text), (cs.id)::text) = (cs.id)::text)) AND (cmpr.active = true))))
           WHERE (cs.is_active AND (cs.environment = ANY (ARRAY['test'::text, 'production'::text])))
         ), resolved AS (
          SELECT m.company_id,
@@ -223101,7 +223433,8 @@ CREATE VIEW public.gridex_route_materialization_readiness_v WITH (security_invok
             p.default_application_reference,
             p.own_reference,
             p.current_profile,
-            count(*) FILTER (WHERE p.current_profile) OVER (PARTITION BY p.company_id, p.environment, p.own_reference) AS role_count
+            count(*) FILTER (WHERE p.current_profile) OVER (PARTITION BY p.company_id, p.environment, p.own_reference) AS role_count,
+            count(*) FILTER (WHERE (p.current_profile AND (p.own_reference IS NOT NULL))) OVER (PARTITION BY p.company_id, p.environment) AS active_profiles
            FROM current_profiles p
         )
  SELECT g.company_id,
@@ -223143,10 +223476,10 @@ CREATE VIEW public.gridex_route_materialization_readiness_v WITH (security_invok
     eas.id AS sender_settings_id
    FROM (((((public.grid_owners g
      LEFT JOIN public.platform_actor_routes r ON (((r.actor_id = g.platform_market_actor_id) AND (COALESCE(r.status, ''::text) = 'active'::text) AND (g.environment = r.environment) AND (COALESCE(r.is_verified, false) = true))))
-     LEFT JOIN public.communication_routes cr ON (((cr.company_id = g.company_id) AND (cr.grid_owner_id = g.id) AND ((cr.auth_config ->> 'platform_actor_route_id'::text) = (r.id)::text))))
+     LEFT JOIN public.communication_routes cr ON (((cr.company_id = g.company_id) AND (cr.grid_owner_id = g.id) AND ((cr.auth_config ->> 'platform_actor_route_id'::text) = (r.id)::text) AND ((r.environment <> 'production'::text) OR (r.message_family <> 'PRODAT'::text) OR ((cr.route_scope = 'metering_access'::text) = COALESCE(((r.metadata ->> 'message_code'::text) = ANY (ARRAY['Z13'::text, 'Z14'::text, 'Z15'::text, 'Z18'::text])), false))))))
      LEFT JOIN public.ediel_route_profiles rp ON (((rp.company_id = g.company_id) AND (rp.communication_route_id = cr.id) AND ((rp.metadata ->> 'platform_actor_route_id'::text) = (r.id)::text))))
-     LEFT JOIN public.company_market_party_routes cmpr ON (((cmpr.company_id = g.company_id) AND (cmpr.market_party_id = g.platform_market_actor_id) AND (upper(cmpr.message_family) = upper(COALESCE(r.message_family, 'PRODAT'::text))) AND (cmpr.active = true) AND (COALESCE((cmpr.metadata ->> 'environment'::text), COALESCE(r.environment, 'production'::text)) = COALESCE(r.environment, 'production'::text)) AND (COALESCE((cmpr.metadata ->> 'message_code'::text), COALESCE((r.metadata ->> 'message_code'::text), ''::text)) = COALESCE((r.metadata ->> 'message_code'::text), COALESCE((cmpr.metadata ->> 'message_code'::text), ''::text))))))
-     LEFT JOIN company_sender eas ON (((eas.company_id = g.company_id) AND (eas.environment = COALESCE(r.environment, 'production'::text)) AND ((r.message_family IS DISTINCT FROM 'PRODAT'::text) OR (r.environment IS DISTINCT FROM 'production'::text) OR (eas.current_profile AND (eas.role_count = 1) AND (eas.actor_ediel_id ~ '^[0-9]{5}$'::text) AND ((eas.ediel_id IS NULL) OR (eas.ediel_id = eas.actor_ediel_id)) AND ((eas.role IS NULL) OR ((eas.own_reference = '23-DDQ-PRODAT'::text) AND (eas.role = ANY (ARRAY['supplier'::text, 'electricity_supplier'::text]))) OR ((eas.own_reference = '23-DGI-PRODAT'::text) AND (eas.role = 'energy_service_company'::text))) AND (eas.own_reference =
+     LEFT JOIN public.company_market_party_routes cmpr ON (((cmpr.company_id = g.company_id) AND (cmpr.market_party_id = g.platform_market_actor_id) AND ((r.environment <> 'production'::text) OR (r.message_family <> 'PRODAT'::text) OR ((cmpr.route_profile_id = rp.id) AND (cmpr.communication_route_id = cr.id) AND (cmpr.platform_actor_route_id = r.id))) AND (upper(cmpr.message_family) = upper(COALESCE(r.message_family, 'PRODAT'::text))) AND (cmpr.active = true) AND (COALESCE((cmpr.metadata ->> 'environment'::text), COALESCE(r.environment, 'production'::text)) = COALESCE(r.environment, 'production'::text)) AND (COALESCE((cmpr.metadata ->> 'message_code'::text), COALESCE((r.metadata ->> 'message_code'::text), ''::text)) = COALESCE((r.metadata ->> 'message_code'::text), COALESCE((cmpr.metadata ->> 'message_code'::text), ''::text))))))
+     LEFT JOIN company_sender eas ON (((eas.company_id = g.company_id) AND (eas.environment = COALESCE(r.environment, 'production'::text)) AND ((r.message_family IS DISTINCT FROM 'PRODAT'::text) OR (r.environment IS DISTINCT FROM 'production'::text) OR (eas.current_profile AND (eas.role_count = 1) AND ((eas.active_profiles = 1) OR ((eas.application_reference = eas.own_reference) AND (eas.default_application_reference = eas.own_reference))) AND (eas.actor_ediel_id ~ '^[0-9]{5}$'::text) AND ((eas.ediel_id IS NULL) OR (eas.ediel_id = eas.actor_ediel_id)) AND ((eas.role IS NULL) OR ((eas.own_reference = '23-DDQ-PRODAT'::text) AND (eas.role = ANY (ARRAY['supplier'::text, 'electricity_supplier'::text]))) OR ((eas.own_reference = '23-DGI-PRODAT'::text) AND (eas.role = 'energy_service_company'::text))) AND (eas.own_reference =
         CASE
             WHEN ((r.metadata ->> 'message_code'::text) = ANY (ARRAY['Z13'::text, 'Z14'::text, 'Z15'::text, 'Z18'::text])) THEN '23-DGI-PRODAT'::text
             ELSE '23-DDQ-PRODAT'::text
@@ -240015,6 +240348,22 @@ ALTER TABLE ONLY public.ediel_route_profiles
     ADD CONSTRAINT ediel_route_profiles_pkey PRIMARY KEY (id);
 
 --
+-- Name: ediel_route_profiles ediel_route_profiles_platform_actor_role_excl; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ediel_route_profiles
+    ADD CONSTRAINT ediel_route_profiles_platform_actor_role_excl EXCLUDE USING gist (company_id WITH =, ((metadata ->> 'platform_actor_route_id'::text)) WITH =, environment WITH =, COALESCE(message_family, ''::text) WITH =, (
+CASE
+    WHEN ((environment = 'production'::text) AND (message_family = 'PRODAT'::text) AND ((actor_setting_id)::text = (metadata ->> 'sender_settings_id'::text)) AND ((metadata ->> 'platform_market_actor_id'::text) IS NOT NULL) AND ((metadata ->> 'sourceSha256'::text) ~ '^[0-9a-f]{64}$'::text)) THEN
+    CASE
+        WHEN ((application_reference = '23-DDQ-PRODAT'::text) AND (message_code = ANY (ARRAY['Z01'::text, 'Z03'::text]))) THEN int4range(0, 1)
+        WHEN ((application_reference = '23-DGI-PRODAT'::text) AND ((message_code IS NULL) OR (message_code = ANY (ARRAY['Z13'::text, 'Z18'::text])))) THEN int4range(1, 2)
+        ELSE int4range(0, 2)
+    END
+    ELSE int4range(0, 2)
+END) WITH &&) WHERE ((metadata ? 'platform_actor_route_id'::text));
+
+--
 -- Name: ediel_routing_decisions ediel_routing_decisions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -247606,12 +247955,6 @@ CREATE INDEX ediel_route_profiles_message_route_idx ON public.ediel_route_profil
 --
 
 CREATE INDEX ediel_route_profiles_party_resolution_idx ON public.ediel_route_profiles USING btree (party_id, environment, message_family, business_code, is_enabled);
-
---
--- Name: ediel_route_profiles_platform_actor_route_uidx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE UNIQUE INDEX ediel_route_profiles_platform_actor_route_uidx ON public.ediel_route_profiles USING btree (company_id, ((metadata ->> 'platform_actor_route_id'::text)), environment, COALESCE(message_family, ''::text)) WHERE (metadata ? 'platform_actor_route_id'::text);
 
 --
 -- Name: ediel_route_profiles_receiver_certificate_idx; Type: INDEX; Schema: public; Owner: -
@@ -261757,6 +262100,12 @@ CREATE TRIGGER service_permission_origin_immutable BEFORE DELETE OR UPDATE ON gr
 --
 
 CREATE TRIGGER service_permission_origin_no_truncate BEFORE TRUNCATE ON gridex_service_permission.origins FOR EACH STATEMENT EXECUTE FUNCTION gridex_service_permission.origin_immutable_v1();
+
+--
+-- Name: origins service_permission_origin_verified_route; Type: TRIGGER; Schema: gridex_service_permission; Owner: -
+--
+
+CREATE TRIGGER service_permission_origin_verified_route BEFORE INSERT ON gridex_service_permission.origins FOR EACH ROW EXECUTE FUNCTION gridex_service_permission.bind_verified_route_v1();
 
 --
 -- Name: request_timing_receipts sharing_v_scope_lock; Type: TRIGGER; Schema: gridex_service_permission; Owner: -
@@ -323133,6 +323482,12 @@ REVOKE ALL ON FUNCTION gridex_service_permission.bind_message_v1() FROM PUBLIC;
 REVOKE ALL ON FUNCTION gridex_service_permission.bind_requested_method_v1() FROM PUBLIC;
 
 --
+-- Name: FUNCTION bind_verified_route_v1(); Type: ACL; Schema: gridex_service_permission; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_service_permission.bind_verified_route_v1() FROM PUBLIC;
+
+--
 -- Name: FUNCTION context_before_agreement_reference_v1(c uuid, aid uuid, actor uuid, expected_version bigint, code text, pid uuid); Type: ACL; Schema: gridex_service_permission; Owner: -
 --
 
@@ -323272,6 +323627,12 @@ REVOKE ALL ON FUNCTION gridex_service_permission.require_original_source_current
 REVOKE ALL ON FUNCTION gridex_service_permission.require_requested_method_v1(m public.ediel_messages, basis jsonb) FROM PUBLIC;
 
 --
+-- Name: FUNCTION require_route_current_v1(c uuid, attempted uuid, original uuid); Type: ACL; Schema: gridex_service_permission; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_service_permission.require_route_current_v1(c uuid, attempted uuid, original uuid) FROM PUBLIC;
+
+--
 -- Name: FUNCTION reserve_v1(c uuid, aid uuid, actor uuid, expected_version bigint, code text, pid uuid, iid uuid); Type: ACL; Schema: gridex_service_permission; Owner: -
 --
 
@@ -323307,6 +323668,12 @@ REVOKE ALL ON FUNCTION gridex_service_permission.unapplied_history_messages_v1(p
 --
 
 REVOKE ALL ON FUNCTION gridex_service_permission.unhandled_history_ends_v1(p_company_id uuid, p_permission_id uuid) FROM PUBLIC;
+
+--
+-- Name: FUNCTION verified_route_v1(b jsonb); Type: ACL; Schema: gridex_service_permission; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_service_permission.verified_route_v1(b jsonb) FROM PUBLIC;
 
 --
 -- Name: FUNCTION wait_after_z13_ack_v1(); Type: ACL; Schema: gridex_service_permission; Owner: -
@@ -328538,6 +328905,13 @@ GRANT ALL ON FUNCTION public.ediel_verified_grid_owner_switch_v1(p_company_id uu
 
 REVOKE ALL ON FUNCTION public.ediel_verified_intake_grid_owners_v1(p_company_id uuid, p_grid_owner_id uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.ediel_verified_intake_grid_owners_v1(p_company_id uuid, p_grid_owner_id uuid) TO service_role;
+
+--
+-- Name: FUNCTION ediel_verified_permission_route_v1(p_company_id uuid, p_assignment_id uuid, p_actor_user_id uuid, p_expected_version bigint, p_code text, p_permission_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.ediel_verified_permission_route_v1(p_company_id uuid, p_assignment_id uuid, p_actor_user_id uuid, p_expected_version bigint, p_code text, p_permission_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.ediel_verified_permission_route_v1(p_company_id uuid, p_assignment_id uuid, p_actor_user_id uuid, p_expected_version bigint, p_code text, p_permission_id uuid) TO service_role;
 
 --
 -- Name: FUNCTION ediel_verify_imported_grid_owners_v1(p_actor_user_id uuid, p_ui_run_id uuid, p_apply boolean, p_preview_digest text); Type: ACL; Schema: public; Owner: -
