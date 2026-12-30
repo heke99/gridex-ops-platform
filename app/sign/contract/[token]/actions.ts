@@ -1,5 +1,6 @@
 'use server'
 
+import { readPaymentOrder } from '@/components/website/WebsitePaymentOrder'
 import { headers } from 'next/headers'
 import { redirect, unstable_rethrow } from 'next/navigation'
 import { PRODUCTION_OFFERS_CLOSED } from '@/lib/production/offerGate'
@@ -25,12 +26,16 @@ export async function signContractAction(formData: FormData) {
   const choices = formData.getAll('early_start_request')
   const version = choices.length === 1 && typeof choices[0] === 'string' && /^[1-9][0-9]*$/.test(choices[0])
     ? Number(choices[0]) : null
+  const methods = formData.getAll('requested_metering_method')
+  const method = methods.length === 1 ? methods[0] : null
   let waiting = false
   try {
     const result = await finalizeOnlineContractSignature({
       token,
+      orderConfirmation: readPaymentOrder(formData),
       ipAddress,
       userAgent,
+      requestedMeteringMethod: method === 'Z03' || method === 'Z04' ? method : null,
       earlyStartVersion: Number.isSafeInteger(version) ? version : null,
       powerOfAttorneyAccepted: formData.get('power_of_attorney_accepted') === 'yes',
       powerOfAttorneyTermsVersion: String(formData.get('power_of_attorney_terms_version') ?? ''),

@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createHash } from 'node:crypto'
 
 const ports = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), route: vi.fn(), context: vi.fn() }))
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: ports.from, rpc: ports.rpc } }))
 vi.mock('@/lib/routes/routeDecisionEngine', async importActual => ({
   ...await importActual<typeof import('@/lib/routes/routeDecisionEngine')>(), resolveEdielRoute: ports.route,
@@ -211,6 +212,13 @@ class FiniteBoundary {
         expect(args).toMatchObject({ p_actor_user_id: n.actor, p_company_id: n.company })
         if (!['communication.write', 'ediel_testing.write'].includes(String(args.p_permission))) this.deny(`permission:${String(args.p_permission)}`)
         return { data: true, error: null }
+      case 'ediel_ensure_signed_contract_sources_v1': {
+        expect(args).toEqual({ p_company_id: n.company, p_contract_id: n.contract, p_customer_id: n.customer,
+          p_site_id: n.site, p_point_id: n.point, p_actor_user_id: n.actor, p_environment: 'test',
+          p_at: startAt, p_check_only: true, p_agreement_base64: null })
+        return { data: { status: 'ready', companyId: n.company, contractId: n.contract, customerId: n.customer,
+          siteId: n.site, meteringPointId: n.point, actorUserId: n.actor, environment: 'test', at: startAt }, error: null }
+      }
       case 'ediel_customer_life_event_export_at_v1':
         expect(args).toEqual({ p_company_id: n.company, p_customer_id: n.customer, p_actor_user_id: n.actor, p_as_of: startAt })
         return { data: { status: 'not_applicable' }, error: null }
@@ -621,6 +629,7 @@ describe.each(profiles)('ordinary supplier Z03$variant staged finite consumer', 
     expect(boundary.rows.ediel_message_intents[0]).toMatchObject({ id: n.intent, ediel_message_id: n.message,
       render_status: 'rendered', outbox_status: 'not_queued', operation_id: n.switch })
     expect(boundary.originalBindInput).toEqual({ p_company_id: n.company, p_switch_id: n.switch, p_message_id: n.message, p_actor_user_id: n.actor })
+    expect(boundary.stages.filter(stage => stage === 'ediel_ensure_signed_contract_sources_v1')).toHaveLength(1)
     expect(boundary.stages.filter(stage => stage === 'ediel_bind_switch_original_v1')).toHaveLength(1)
     expect(boundary.rows.ediel_business_references.length).toBeGreaterThan(0)
     expect(boundary.rows.ediel_message_events).toHaveLength(1)

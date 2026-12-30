@@ -15,6 +15,7 @@ import {
 } from '@/lib/customer-operations/switchReadiness'
 
 export type EnsureSwitchAutomationInput = {
+  manualZ03?: true
   actorUserId: string
   switchRequestId: string
   /** Company authorized by the initial customer action, never a form field. */
@@ -316,6 +317,7 @@ async function prepareInitial(input: EnsureSwitchAutomationInput, context: Await
   }
 
   const message = await prepareAndQueueEdielZ03({
+    ...(input.manualZ03 === true ? { manualZ03: true as const } : {}),
     actorUserId: input.actorUserId,
     switchRequestId: context.switchRequest.id,
     communicationRouteId: input.communicationRouteId ?? null,

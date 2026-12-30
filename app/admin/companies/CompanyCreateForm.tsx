@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { ReceiptTermsPreview } from './ReceiptTermsPreview'
 import { useActionState, useState, type ChangeEvent } from 'react'
 import type { CompanyActionState } from './actions'
 
@@ -87,6 +88,7 @@ export default function CompanyCreateForm({ owners, createAction }: {
         </div>
       </div>
 
+      {!owner && <ReceiptTermsPreview name={values.name ?? ''} />}
       {result.message && <p role="alert" className="rounded-2xl bg-red-50 p-4 text-sm text-red-900">{result.message}</p>}
       <button disabled={pending} className="w-full rounded-2xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-800">
         {pending ? 'Skapar…' : owner ? 'Skapa separat arbetsyta' : 'Skapa bolag'}

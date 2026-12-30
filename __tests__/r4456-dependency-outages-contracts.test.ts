@@ -23,7 +23,7 @@ vi.mock('@/lib/website/customerApplicationCommunication',()=>({
 vi.mock('@/lib/email/sendCompanyEmail',()=>({sendCompanyEmail:io.queue}))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{
   ...pgliteServiceClient(()=>io.db,{fault:({kind,target})=>{
-    if(io.signingDown&&kind==='rpc'&&target==='gridex_finalize_customer_contract_signature_v2'){
+    if(io.signingDown&&kind==='rpc'&&/^gridex_finalize_customer_contract_signature_v[234]$/.test(target)){
       io.blocked++
       throw Error('local_signing_unavailable')
     }
@@ -67,6 +67,7 @@ const confirmation=()=>rows(`select company_id,state,attempts,last_error from cu
 const submit=(t:Signable)=>{
   const form=new FormData()
   form.set('token',t.token)
+  form.set('payment_obligation','payment_obligation_v1')
   return signContractAction(form)
 }
 const view=async(t:Signable,error?:string)=>renderToStaticMarkup(await ContractSigningPage({
@@ -85,7 +86,9 @@ async function checkAdmin(company:string|null,failures:number,waiting:number){
 beforeAll(async()=>{
   vi.stubEnv('SIGNATURE_EVIDENCE_SECRET','local-only')
   io.db=await createNewBusinessDatabase()
-  await applyForwardMigration(io.db,'20270101100000_new_business_waits_for_actor_test')
+  await applyForwardMigration(io.db, '20270101100000_new_business_waits_for_actor_test')
+  await applyForwardMigration(io.db, '20270120679189_signed_contract_source_check.sql')
+  await applyForwardMigration(io.db, '20270120679192_production_receipt_terms_evidence.sql')
   await prepareSigning(io.db)
   await io.db.exec(`set request.jwt.claims='{"role":"service_role"}'`)
   for(const [index,c] of companies.entries()){

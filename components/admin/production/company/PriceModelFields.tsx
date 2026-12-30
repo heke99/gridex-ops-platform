@@ -5,7 +5,7 @@ function Text({ name, title, value }: { name: string; title: string; value: stri
 }
 
 /** PB.06. Nothing is filled in for the company, apart from the two standards in the rule. */
-export default function PriceModelFields({ current }: { current: Record<string, unknown> | null }) {
+export default function PriceModelFields({ current, receiptTerms = false }: { current: Record<string, unknown> | null; receiptTerms?: boolean }) {
   const saved = (key: string) => (typeof current?.[key] === 'string' ? current[key] : '')
   const adjustment = saved('adjustmentOrePerKwh')
   return (
@@ -23,7 +23,9 @@ export default function PriceModelFields({ current }: { current: Record<string, 
       <label className="grid gap-1"><span className={label}>Månadsavgift för del av månad</span>
         <select name="price_partial_month" defaultValue={saved('monthlyFeePartialMonth')} className={field}><option value="">Välj om det finns en avgift</option><option value="full">Hela avgiften</option><option value="per_day">Per dag</option></select></label>
       <label className="grid gap-1"><span className={label}>Vid negativt pris</span>
-        <select name="price_negative" defaultValue={saved('negativePrice') || 'floor_zero'} className={field}><option value="floor_zero">Priset räknas aldrig under 0 öre</option><option value="pay_negative">Kunden betalar</option></select></label>
+        <select name="price_negative" defaultValue={saved('negativePrice') || 'floor_zero'} className={field}><option value="floor_zero">Priset räknas aldrig under 0 öre</option><option value="pay_negative">Kunden betalar om priset efter justering är negativt</option>
+          {receiptTerms && <option value="pay_negative_spot_only">Endast negativt spotpris efter kundens godkännande</option>}</select>
+        {receiptTerms && <span className="text-sm">Det sista valet kräver kvartspris med 2 öre i avdrag per kWh exklusive moms och 0 kr i månadsavgift. Avdraget kan aldrig ge skuld. Vid negativt spotpris betalar kunden bara den negativa delen, utan avdrag, om kunden godkänt det. Annars gäller lägst 0 öre.</span>}</label>
       <Text name="approval" title="Godkänt av på ekonomi (krävs om kunden betalar)" value={saved('accountingApproval')} />
       <label className="flex items-center gap-2 text-sm md:col-span-2"><input type="checkbox" name="price_shared" value="yes" defaultChecked={current?.sharedUnusedCompensated === true} /> Delad el som mottagaren inte kunde använda ersätts</label>
     </fieldset>

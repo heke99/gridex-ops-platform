@@ -359,6 +359,12 @@ CREATE SCHEMA gridex_locked_pricing_evidence;
 CREATE SCHEMA gridex_manual_inbound;
 
 --
+-- Name: gridex_manual_mail_read; Type: SCHEMA; Schema: -; Owner: -
+--
+
+CREATE SCHEMA gridex_manual_mail_read;
+
+--
 -- Name: gridex_metering_method_changes; Type: SCHEMA; Schema: -; Owner: -
 --
 
@@ -12723,6 +12729,151 @@ CREATE FUNCTION gridex_case_confirmation.cover_withdrawal_acceptances_v1(verifie
     AND a.provider_message_id=verified.provider_message_id AND a.lock_token<>verified.lock_token
     AND a.projected_at IS NULL AND verified.projected_at IS NOT NULL AND verified.covered_by_lock_token IS NULL
 $$;
+
+--
+-- Name: portal_hold_insert_v1(); Type: FUNCTION; Schema: gridex_case_confirmation; Owner: -
+--
+
+CREATE FUNCTION gridex_case_confirmation.portal_hold_insert_v1() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+BEGIN
+  PERFORM gridex_case_confirmation.portal_hold_v1(NEW);
+  RETURN NEW;
+END
+$$;
+
+--
+-- Name: portal_hold_switch_v1(); Type: FUNCTION; Schema: gridex_case_confirmation; Owner: -
+--
+
+CREATE FUNCTION gridex_case_confirmation.portal_hold_switch_v1() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+  agreement uuid;
+BEGIN
+  FOR agreement IN SELECT DISTINCT k FROM unnest(ARRAY[NEW.contract_id,NEW.customer_contract_id,
+      nullif(NEW.metadata->>'contract_id','')::uuid]) k WHERE k IS NOT NULL ORDER BY k
+  LOOP
+    PERFORM pg_advisory_xact_lock(hashtextextended(NEW.company_id::text||':'||agreement::text,0));
+    IF EXISTS (SELECT FROM public.customer_legal_records r
+        WHERE r.company_id=NEW.company_id AND r.contract_id=agreement AND r.closed_at IS NULL
+          AND r.kind='withdrawal_request' AND r.details->>'channel'='portal') THEN
+      RAISE EXCEPTION 'portal_withdrawal_switch_on_hold' USING ERRCODE='23514';
+    END IF;
+  END LOOP;
+  RETURN NEW;
+END
+$$;
+
+--
+-- Name: customer_legal_records; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.customer_legal_records (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    company_id uuid NOT NULL,
+    customer_id uuid NOT NULL,
+    contract_id uuid,
+    metering_point_id uuid,
+    kind text NOT NULL,
+    occurred_on date NOT NULL,
+    due_by date,
+    closed_at timestamp with time zone,
+    details jsonb DEFAULT '{}'::jsonb NOT NULL,
+    legal_basis text NOT NULL,
+    legal_hold boolean DEFAULT false NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by uuid,
+    CONSTRAINT customer_legal_records_details_check CHECK (((jsonb_typeof(details) = 'object'::text) AND (pg_column_size(details) < 4000))),
+    CONSTRAINT customer_legal_records_kind_check CHECK ((kind = ANY (ARRAY['withdrawal_request'::text, 'contract_end_notice'::text, 'dynamic_price_consent'::text, 'terms_change_notice'::text, 'final_invoice_watch'::text, 'preliminary_billing_watch'::text, 'grid_agreement_evidence'::text, 'social_services_notice'::text, 'estate_case'::text]))),
+    CONSTRAINT customer_legal_records_legal_basis_check CHECK (((length(btrim(legal_basis)) >= 3) AND (length(btrim(legal_basis)) <= 300)))
+);
+
+ALTER TABLE ONLY public.customer_legal_records FORCE ROW LEVEL SECURITY;
+
+--
+-- Name: portal_hold_v1(public.customer_legal_records); Type: FUNCTION; Schema: gridex_case_confirmation; Owner: -
+--
+
+CREATE FUNCTION gridex_case_confirmation.portal_hold_v1(r public.customer_legal_records) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $_$
+DECLARE
+  c public.customer_contracts%ROWTYPE;
+  card uuid := r.customer_id;
+  parent uuid;
+  visited uuid[] := '{}';
+  location uuid;
+  meter uuid;
+  work_id uuid;
+  receipt text := r.details->>'receiptReference';
+  refs jsonb;
+BEGIN
+  IF r.contract_id IS NULL OR coalesce(receipt,'') !~ '^ANGER-[0-9A-F]{8}$' THEN
+    RAISE EXCEPTION 'portal_withdrawal_invalid_record' USING ERRCODE='23514';
+  END IF;
+  -- A historical contract stays on the old card. Main only permits new cases
+  -- on the primary card. Require the exact same evidence as the portal reader.
+  LOOP
+    SELECT merged_into_customer_id INTO parent FROM public.customers
+      WHERE company_id=r.company_id AND id=card FOR SHARE;
+    IF NOT FOUND OR card=ANY(visited) THEN
+      RAISE EXCEPTION 'portal_withdrawal_customer_unverified' USING ERRCODE='23514';
+    END IF;
+    EXIT WHEN parent IS NULL;
+    visited:=array_append(visited,card);
+    card:=parent;
+  END LOOP;
+  IF card<>r.customer_id AND NOT (r.customer_id=ANY(public.gridex_merged_read_ids_v1(r.company_id,ARRAY[card]))) THEN
+    RAISE EXCEPTION 'portal_withdrawal_customer_unverified' USING ERRCODE='23514';
+  END IF;
+
+  -- Same lock order as customer card withdrawal: customer, agreement key, agreement row.
+  PERFORM pg_advisory_xact_lock(hashtextextended(r.company_id::text||':'||r.contract_id::text,0));
+  SELECT * INTO c FROM public.customer_contracts
+    WHERE company_id=r.company_id AND customer_id=r.customer_id AND id=r.contract_id FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'portal_withdrawal_contract_not_found' USING ERRCODE='23514';
+  END IF;
+
+  -- Never copy an unverified site from a historical contract to a new card.
+  SELECT s.id INTO location FROM public.customer_sites s
+    WHERE s.company_id=r.company_id AND s.customer_id=card AND s.id=coalesce(c.site_id,c.customer_site_id)
+      AND (c.customer_site_id IS NULL OR c.customer_site_id=s.id) FOR SHARE;
+  SELECT m.id INTO meter FROM public.metering_points m
+    WHERE m.company_id=r.company_id AND m.customer_id=card AND m.id=c.metering_point_id
+      AND ((c.site_id IS NULL AND c.customer_site_id IS NULL)
+        OR (m.site_id=location AND (m.customer_site_id IS NULL OR m.customer_site_id=location))) FOR SHARE;
+  IF c.metering_point_id IS NOT NULL AND meter IS NULL THEN location:=NULL; END IF;
+
+  refs:=jsonb_build_object('legalRecordId',r.id,'receiptReference',receipt,'receivedChannel','portal',
+    'scopeType','contract','scopeId',r.contract_id,'contractId',r.contract_id,'pendingStaffDecision',true);
+  INSERT INTO public.customer_cases(company_id,customer_id,customer_contract_id,site_id,metering_point_id,
+    case_type,status,priority,title,source,withdrawal_requested_at,withdrawal_deadline_at,
+    cancellation_status,billing_manual_review,next_action,metadata,created_by,updated_by)
+  VALUES(r.company_id,card,r.contract_id,location,meter,'withdrawal','action_required','high',
+    'Begäran om ånger via Mina sidor','customer_portal_withdrawal_v1',r.created_at,c.withdrawal_deadline_at,
+    'manual_review',true,'Vi granskar din begäran och återkommer med besked.',refs,r.created_by,r.created_by)
+  RETURNING id INTO work_id;
+
+  -- Use a contract-specific task even when a meter is already known.
+  INSERT INTO public.customer_operation_tasks(company_id,customer_id,site_id,metering_point_id,
+    task_type,status,priority,title,description,metadata,created_by,updated_by)
+  VALUES(r.company_id,card,CASE WHEN meter IS NULL THEN location END,meter,
+    'portal_contract_withdrawal_review','open','high','Pröva kundens ånger',
+    'Kontrollera ångerinformation och pågående byte innan leverans.',
+    refs||jsonb_build_object('customerCaseId',work_id),r.created_by,r.created_by);
+  INSERT INTO public.customer_case_events(company_id,customer_id,customer_case_id,event_type,message,payload,created_by)
+  VALUES(r.company_id,card,work_id,'portal_withdrawal_received','Ånger mottagen via Mina sidor.',refs,r.created_by);
+  INSERT INTO gridex_case_confirmation.withdrawal_intents(case_id,company_id,customer_id)
+  VALUES(work_id,r.company_id,card);
+END
+$_$;
 
 --
 -- Name: protect_held_underlay_contract_v1(); Type: FUNCTION; Schema: gridex_case_confirmation; Owner: -
@@ -49203,6 +49354,61 @@ declare v_key bytea;begin
  end if;
  return old;
 end$$;
+
+--
+-- Name: open_v1(uuid, uuid, integer); Type: FUNCTION; Schema: gridex_manual_mail_read; Owner: -
+--
+
+CREATE FUNCTION gridex_manual_mail_read.open_v1(p_message_id uuid, p_company_id uuid, p_part integer) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    SET row_security TO 'on'
+    AS $$
+DECLARE
+ m public.manual_inbound_messages%ROWTYPE; attachment jsonb; result jsonb; allow_parts boolean;
+BEGIN
+ IF p_message_id IS NULL OR (p_company_id IS NULL AND (p_part IS NOT NULL OR public.gridex_user_is_platform_admin() IS NOT TRUE)) THEN RETURN NULL; END IF;
+ SELECT src.* INTO m FROM public.manual_inbound_messages src JOIN gridex_manual_mail_read.visible_v1 v ON v.id=src.id
+ WHERE src.id=p_message_id AND (p_company_id IS NULL OR (src.company_id=p_company_id AND public.gridex_can_read_company(p_company_id)))
+ FOR SHARE OF src NOWAIT;
+ IF NOT FOUND THEN RETURN NULL; END IF;
+ -- Any live part decision keeps the entire letter in platform review. Only
+ -- gridex_read_company_mail_attachment_v1 may return an assigned part to a company.
+ -- Even a platform reviewer must use the platform path (NULL company) for this letter.
+ IF p_company_id IS NOT NULL AND EXISTS (SELECT FROM public.manual_inbound_attachment_decisions d
+   WHERE d.manual_inbound_message_id=m.id AND d.superseded_at IS NULL) THEN RETURN NULL; END IF;
+ allow_parts:=p_company_id IS NULL OR public.gridex_actor_has_company_permission(auth.uid(),p_company_id,'documents.read') IS TRUE;
+ IF p_part IS NOT NULL AND (p_part NOT BETWEEN 0 AND 99999 OR NOT allow_parts) THEN RETURN NULL; END IF;
+ -- Journal a protected opening under the actual company and identity, including
+ -- a customer linked by request. A failed journal write aborts the opening.
+ IF m.company_id IS NOT NULL AND
+    ((public.gridex_protected_file_access_v1(m.company_id,auth.uid(),m.id,'document')->>'access') IN ('none','allowed')) IS NOT TRUE
+ THEN RETURN NULL; END IF;
+ IF p_part IS NOT NULL THEN
+   attachment:=public.gridex_manual_mail_attachment_part_v1(m.attachments,p_part);
+   result:=jsonb_build_object('mimePart',p_part,'filename',attachment->>'filename','sha256',attachment->>'sha256',
+     'contentType',attachment->>'contentType','sizeBytes',attachment->'sizeBytes','contentBase64',attachment->>'contentBase64');
+ ELSE
+   result:=jsonb_build_object('id',m.id,'company_id',m.company_id,'customer_id',m.customer_id,'request_id',m.request_id,
+     'customer_site_id',m.customer_site_id,'resolution_status',m.resolution_status,'processing_state',m.processing_state,
+     'from_email',m.from_email,'to_email',m.to_email,'subject',m.subject,'received_at',m.received_at,
+     'body_text',m.body_text,'normalized_text',CASE WHEN p_company_id IS NULL THEN m.normalized_text END,
+     'attachments',CASE WHEN NOT allow_parts
+       THEN '[]'::jsonb ELSE (SELECT coalesce(jsonb_agg(jsonb_build_object(
+       'mimePart',a->'mimePart','filename',a->'filename','contentType',a->'contentType','sizeBytes',a->'sizeBytes',
+       'sha256',a->'sha256','capturedIssue',a->'capturedIssue','downloadable',
+       jsonb_typeof(a->'contentBase64')='string' AND length(a->>'contentBase64')>0 AND jsonb_typeof(a->'mimePart')='number') ORDER BY n),'[]')
+       FROM jsonb_array_elements(CASE WHEN jsonb_typeof(m.attachments)='array' THEN m.attachments ELSE '[]' END) WITH ORDINALITY parts(a,n)) END);
+   IF p_company_id IS NULL THEN
+     result:=result||jsonb_build_object('correlation_evidence',m.correlation_evidence,'extracted_payload',m.extracted_payload);
+   END IF;
+ END IF;
+ INSERT INTO public.audit_logs(company_id,actor_user_id,actor_type,entity_type,entity_id,action,metadata)
+ VALUES(p_company_id,auth.uid(),'user','manual_inbound_message',m.id::text,
+   CASE WHEN p_part IS NULL THEN 'manual_mail_read_authorized' ELSE 'manual_mail_part_read_authorized' END,
+   jsonb_strip_nulls(jsonb_build_object('mimePart',p_part)));
+ RETURN result;
+END $$;
 
 --
 -- Name: bind_message_v1(); Type: FUNCTION; Schema: gridex_metering_method_changes; Owner: -
@@ -113649,6 +113855,82 @@ BEGIN
 END $$;
 
 --
+-- Name: gridex_check_portal_poa_history_v1(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_check_portal_poa_history_v1() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+  prior record;
+  prior_scopes text[];
+  stopped_at timestamptz;
+  document_id text := coalesce(NEW.legal_bundle_version_document_id::text,
+    NEW.evidence_payload->>'legal_bundle_version_document_id',
+    NEW.fullmakt_snapshot->>'legal_bundle_version_document_id');
+  -- tenantSync always persists the normalized scopes in the snapshot, even
+  -- when completing a draft whose original signed_scope_snapshot is empty.
+  incoming_scopes jsonb := NEW.fullmakt_snapshot->'scopes';
+BEGIN
+  -- Lock live rows too. A concurrent revocation still looks signed at the
+  -- start of this statement. FOR SHARE waits for that UPDATE and checks the
+  -- committed version, holding the lock until this write commits or aborts.
+  FOR prior IN
+    SELECT p.reference, p.status, p.revoked_at,
+      least(p.expires_at, (CASE WHEN pg_typeof(p.valid_to)='date'::regtype
+      THEN public.gridex_poa_validity_end_v1(p.valid_to::date,p.valid_until)
+      ELSE least(p.valid_to::timestamptz,public.gridex_poa_validity_end_v1(NULL::date,p.valid_until)) END)) AS validity_end,
+      coalesce(p.legal_bundle_version_document_id::text,
+        nullif(btrim(p.evidence_payload->>'legal_bundle_version_document_id'),''),
+        nullif(btrim(p.fullmakt_snapshot->>'legal_bundle_version_document_id'),''),
+        nullif(btrim(p.metadata->>'legal_bundle_document_id'),''),
+        p.legal_text_version_id::text) AS prior_document,
+      CASE
+        WHEN jsonb_typeof(p.signed_scope_snapshot)='array' THEN p.signed_scope_snapshot
+        WHEN jsonb_typeof(p.evidence_payload->'scopes')='array' THEN p.evidence_payload->'scopes'
+        WHEN jsonb_typeof(p.fullmakt_snapshot->'scopes')='array' THEN p.fullmakt_snapshot->'scopes'
+        WHEN jsonb_typeof(p.scope_summary->'scopes')='array' THEN p.scope_summary->'scopes'
+        ELSE '[]'::jsonb
+      END AS scopes
+    FROM public.powers_of_attorney p
+    WHERE p.company_id=NEW.company_id AND p.customer_id=NEW.customer_id
+      AND p.contract_id IS NOT DISTINCT FROM NEW.contract_id
+      AND p.scope=NEW.scope AND p.id IS DISTINCT FROM NEW.id
+    ORDER BY p.id FOR SHARE OF p
+  LOOP
+    IF prior.revoked_at IS NULL
+       AND prior.status NOT IN ('revoked','expired','rejected','replaced','annulled','superseded')
+       AND (prior.validity_end IS NULL OR prior.validity_end > statement_timestamp()) THEN
+      CONTINUE;
+    END IF;
+    IF NEW.reference IS NOT NULL AND NEW.reference=prior.reference THEN
+      RAISE EXCEPTION 'power_of_attorney_reference_conflict' USING ERRCODE='55000';
+    END IF;
+    IF prior.prior_document IS NOT NULL AND document_id IS NOT NULL
+       AND prior.prior_document <> document_id
+       AND prior.prior_document IS DISTINCT FROM NEW.legal_text_version_id::text THEN
+      CONTINUE;
+    END IF;
+    -- Unknown or empty archived scopes cannot rule out a supplier switch.
+    SELECT array_agg(lower(btrim(s))) INTO prior_scopes
+      FROM jsonb_array_elements_text(prior.scopes) AS scope_value(s)
+      WHERE btrim(s)<>'';
+    IF prior_scopes IS NOT NULL AND jsonb_typeof(incoming_scopes)='array'
+       AND jsonb_array_length(incoming_scopes)>0 AND NOT (incoming_scopes ?| prior_scopes) THEN
+      CONTINUE;
+    END IF;
+    stopped_at := coalesce(prior.revoked_at, prior.validity_end);
+    IF stopped_at IS NULL OR NEW.accepted_at IS NULL
+       OR NEW.accepted_at <= stopped_at OR NEW.accepted_at > statement_timestamp() THEN
+      RAISE EXCEPTION 'power_of_attorney_reference_conflict' USING ERRCODE='55000';
+    END IF;
+  END LOOP;
+  RETURN NEW;
+END
+$$;
+
+--
 -- Name: gridex_check_staff_bulk_metering_e73_claim_v1(uuid, uuid, uuid, text, uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -118055,6 +118337,8 @@ declare
   d public.customer_authorization_documents%rowtype;
   s public.authorization_scopes%rowtype;
   v_document_id uuid;
+  archive_from date;
+  archive_to date;
 begin
   if auth.role() is distinct from 'service_role' then
     raise exception using errcode='42501',message='signature_service_role_required';
@@ -118088,6 +118372,23 @@ begin
     or p.legal_bundle_version_document_id::text is distinct from p.fullmakt_snapshot->>'legal_bundle_version_document_id' then
     raise exception using errcode='23514',message='poa_archive_original_binding_invalid';
   end if;
+
+  IF pg_typeof(p.valid_from)='date'::regtype THEN
+    archive_from:=p.valid_from;
+    archive_to:=p.valid_to;
+  ELSE
+    -- The signed snapshot is checked against the contract above.
+    -- Require its exact Stockholm midnights. Never round a partial day.
+    archive_from:=(p.fullmakt_snapshot->>'valid_from')::date;
+    archive_to:=(p.fullmakt_snapshot->>'valid_to')::date;
+    IF archive_from IS NULL OR archive_to IS NULL OR NOT isfinite(archive_from)
+      OR NOT isfinite(archive_to) OR archive_from>archive_to
+      OR p.valid_from IS DISTINCT FROM (archive_from::timestamp AT TIME ZONE 'Europe/Stockholm')
+      OR p.valid_to IS DISTINCT FROM ((archive_to+1)::timestamp AT TIME ZONE 'Europe/Stockholm')
+      OR p.valid_until IS DISTINCT FROM archive_to OR p.expires_at IS DISTINCT FROM p.valid_to THEN
+      RAISE EXCEPTION 'poa_archive_validity_conflict' USING ERRCODE='55000';
+    END IF;
+  END IF;
   a:=p.metadata->'document_archive';
   if coalesce(p_sha256,'')!~'^[a-f0-9]{64}$' or coalesce(p_evidence_sha256,'')!~'^[a-f0-9]{64}$'
     or p_size_bytes is null or p_size_bytes<=0
@@ -118126,7 +118427,7 @@ begin
     if s.company_id is distinct from p_company_id or s.customer_id is distinct from p_customer_id
       or s.status<>'active' or s.revoked_at is not null or s.scope_type<>'supplier_switch_data'
       or s.signed_scope_snapshot is distinct from p.signed_scope_snapshot
-      or s.valid_from is distinct from p.valid_from or s.valid_to is distinct from p.valid_to
+      or s.valid_from is distinct from archive_from or s.valid_to is distinct from archive_to
       or s.covers_grid_owner_data is distinct from true or s.covers_current_supplier_contract is distinct from true
       or s.covers_metering_data is distinct from (p.signed_scope_snapshot ? 'facility_information_lookup')
       or s.metadata->>'powerOfAttorneyId' is distinct from p.id::text
@@ -118138,7 +118439,7 @@ begin
       covers_grid_owner_data,covers_current_supplier_contract,covers_metering_data,signed_scope_snapshot,
       valid_from,valid_to,evidence_note,metadata)
     values(p_company_id,p_customer_id,v_document_id,'supplier_switch_data','active',true,true,
-      p.signed_scope_snapshot ? 'facility_information_lookup',p.signed_scope_snapshot,p.valid_from,p.valid_to,
+      p.signed_scope_snapshot ? 'facility_information_lookup',p.signed_scope_snapshot,archive_from,archive_to,
       'Uttryckligen godkänd fullmakt, verifierad mot originalsignering och privat PDF.',
       jsonb_build_object('source','ops_online_signature','powerOfAttorneyId',p.id,'authorizationDocumentId',v_document_id,
         'signature_request_id',p_request_id,'signature_snapshot_sha256',c.signature_snapshot_sha256));
@@ -126885,6 +127186,47 @@ BEGIN
  -- Ett utkast med den gamla mängden kan varken stå fast eller krediteras. Det kan inte heller en låst period utan
  -- utfärdad faktura eller skickad export: då skulle uppgiften stängas och månaden förbli ofakturerad.
  IF v_draft OR NOT v_issued THEN RAISE EXCEPTION 'billing_correction_invoice_not_issued' USING ERRCODE='55000'; END IF;
+ IF p_decision='credited' THEN
+  DECLARE
+   original public.customer_invoices%rowtype;
+   seen boolean:=false;
+   matched boolean:=false;
+   credits record;
+  BEGIN
+   -- Single, grouped and price-series originals. An export alone proves
+   -- neither issuance of a credit note nor its allocation to this underlay.
+   FOR original IN SELECT i.* FROM public.customer_invoices i
+    WHERE i.company_id=p_company_id AND i.status NOT IN ('cancelled','void')
+     AND (i.billing_underlay_id=u.id OR EXISTS(
+       SELECT FROM gridex_invoice_groups.sources s
+        WHERE (s.company_id,s.billing_underlay_id,s.invoice_id)=(p_company_id,u.id,i.id))
+      OR EXISTS(SELECT FROM gridex_billing_source.price_series_reservation_members m
+       JOIN gridex_billing_source.price_series_invoice_drafts d
+        ON (d.company_id,d.reservation_id)=(m.company_id,m.reservation_id)
+       WHERE (m.company_id,m.billing_underlay_id,d.invoice_id)=(p_company_id,u.id,i.id)))
+    ORDER BY i.id FOR SHARE
+   LOOP
+    seen:=true;
+    IF original.status IS DISTINCT FROM 'credited' OR original.customer_id IS DISTINCT FROM u.customer_id
+       OR original.amount_inc_vat IS NULL OR original.amount_inc_vat<=0 THEN
+     RAISE EXCEPTION 'billing_correction_full_credit_required' USING ERRCODE='55000';
+    END IF;
+    -- Allow several genuine partial notes only if together they credit the
+    -- original in full. A paid balance of zero is not proof of a credit.
+    SELECT -sum(note.amount_inc_vat) AS total, bool_or(note.credit_number=v_reference) AS referenced
+      INTO credits FROM gridex_invoice_groups.single_credit_notes note
+      WHERE (note.company_id,note.original_invoice_id,note.original_invoice_number,note.currency)
+          =(p_company_id,original.id,original.invoice_number,original.currency);
+    IF credits.total IS DISTINCT FROM original.amount_inc_vat THEN
+     RAISE EXCEPTION 'billing_correction_full_credit_required' USING ERRCODE='55000';
+    END IF;
+    matched:=matched OR coalesce(credits.referenced,false);
+   END LOOP;
+   IF NOT seen OR NOT matched THEN
+    RAISE EXCEPTION 'billing_correction_full_credit_required' USING ERRCODE='55000';
+   END IF;
+  END;
+ END IF;
  v_at:=clock_timestamp();
  INSERT INTO gridex_billing_source.correction_decisions(task_id,company_id,underlay_id,decision,actor_user_id,decided_at) VALUES(t.id,p_company_id,u.id,p_decision,p_actor_user_id,v_at);
  v_decision:=jsonb_build_object('kind',p_decision,'reason',v_reason,'creditReference',v_reference,'actorUserId',p_actor_user_id,'decidedAt',v_at,
@@ -136507,8 +136849,12 @@ begin
     from public.powers_of_attorney
     where status in ('signed', 'active', 'accepted', 'sent', 'draft')
       and (valid_to is not null or valid_until is not null)
-      and public.gridex_poa_validity_end_v1(valid_to, valid_until) <= v_now
-    order by least(valid_to, valid_until), id
+      and (CASE WHEN pg_typeof(valid_to)='date'::regtype
+        THEN public.gridex_poa_validity_end_v1(valid_to::date, valid_until)
+        ELSE least(valid_to::timestamptz,public.gridex_poa_validity_end_v1(NULL::date,valid_until)) END) <= v_now
+    order by (CASE WHEN pg_typeof(valid_to)='date'::regtype
+        THEN public.gridex_poa_validity_end_v1(valid_to::date, valid_until)
+        ELSE least(valid_to::timestamptz,public.gridex_poa_validity_end_v1(NULL::date,valid_until)) END), id
     limit v_limit
     for update skip locked
   ),
@@ -136523,7 +136869,9 @@ begin
     insert into public.power_of_attorney_events (company_id, power_of_attorney_id, event_type, payload)
     select company_id, id, 'expired',
            jsonb_build_object('valid_to', valid_to, 'valid_until', valid_until, 'source', 'customer_operations_cron',
-             'calendar', 'Europe/Stockholm', 'boundary', public.gridex_poa_validity_end_v1(valid_to, valid_until))
+             'calendar', 'Europe/Stockholm', 'boundary', (CASE WHEN pg_typeof(valid_to)='date'::regtype
+        THEN public.gridex_poa_validity_end_v1(valid_to::date, valid_until)
+        ELSE least(valid_to::timestamptz,public.gridex_poa_validity_end_v1(NULL::date,valid_until)) END))
     from expired
     returning 1
   )
@@ -138210,6 +138558,8 @@ declare
   v_signer_identity text;
   v_valid_from date;
   v_valid_to date;
+  v_poa_start_storage public.powers_of_attorney.valid_from%TYPE;
+  v_poa_end_storage public.powers_of_attorney.valid_to%TYPE;
   v_verifier text;
   v_scope text;
   v_site_id uuid;
@@ -138376,6 +138726,16 @@ begin
     v_verifier:=public.gridex_new_public_resource_reference('poa_verification');
     v_valid_from:=(v_accepted_at at time zone 'Europe/Stockholm')::date;
     v_valid_to:=(v_valid_from+interval '12 months')::date-1;
+    IF pg_typeof(v_poa_start_storage)='date'::regtype THEN
+      v_poa_start_storage:=v_valid_from;
+    ELSE
+      v_poa_start_storage:=v_valid_from::timestamp AT TIME ZONE 'Europe/Stockholm';
+    END IF;
+    IF pg_typeof(v_poa_end_storage)='date'::regtype THEN
+      v_poa_end_storage:=v_valid_to;
+    ELSE
+      v_poa_end_storage:=public.gridex_poa_validity_end_v1(v_valid_to,NULL::date);
+    END IF;
     v_poa_snapshot:=jsonb_build_object(
       'schema','ops_online_poa_v1','power_of_attorney_id',v_poa_id,'signature_request_id',v_request.id,
       'company_id',v_contract.company_id,'customer_id',v_contract.customer_id,'customer_site_id',v_site_id,
@@ -138484,7 +138844,7 @@ begin
       signer_name,signer_identity_number,customer_number,accepted_ip,accepted_ip_hash,accepted_user_agent,
       legal_bundle_version_document_id,fullmakt_snapshot,signed_scope_snapshot,scope_summary,evidence_payload,reference,metadata)
     values(v_poa_id,v_contract.company_id,v_contract.customer_id,v_site_id,v_site_id,v_contract.id,v_contract.id,
-      'supplier_switch','signed',v_accepted_at,v_accepted_at,v_valid_from,v_valid_to,v_valid_to,'ops_online_signature','ops_online_signature','secure_link_click',
+      'supplier_switch','signed',v_accepted_at,v_accepted_at,v_poa_start_storage,v_poa_end_storage,v_valid_to,'ops_online_signature','ops_online_signature','secure_link_click',
       v_signer_name,v_signer_identity,v_customer.customer_number,p_signer_ip,
       encode(extensions.digest(convert_to(p_signer_ip,'UTF8'),'sha256'),'hex'),left(p_signed_user_agent,1000),
       v_poa_doc.id,v_poa_snapshot,to_jsonb(p_poa_scopes),jsonb_build_object('scopes',to_jsonb(p_poa_scopes)),
@@ -146403,13 +146763,20 @@ CREATE FUNCTION public.gridex_invoice_has_metering_credit_v1(p_company_id uuid, 
     AS $$
   SELECT current_setting('role', true) = 'service_role' AND EXISTS (
     SELECT 1 FROM public.customer_invoices i
-    JOIN gridex_invoice_groups.single_credit_notes n ON n.company_id=i.company_id AND n.original_invoice_id=i.id
-      AND n.original_invoice_number=i.invoice_number AND n.mode='full' AND n.amount_inc_vat=-i.amount_inc_vat
+    JOIN public.billing_underlays u ON (u.company_id,u.id,u.customer_id)=(i.company_id,i.billing_underlay_id,i.customer_id)
     JOIN gridex_billing_source.correction_decisions d ON d.company_id=i.company_id
       AND d.underlay_id=i.billing_underlay_id AND d.decision='credited'
     JOIN public.audit_logs a ON a.company_id=d.company_id AND a.actor_user_id=d.actor_user_id
       AND a.entity_type='billing_underlay' AND a.entity_id=d.underlay_id::text
-      AND a.action='billing_underlay_correction.credited' AND a.new_values->>'creditReference'=n.credit_number
+      AND a.action='billing_underlay_correction.credited'
+      AND i.amount_inc_vat>0 AND EXISTS (
+        SELECT 1 FROM gridex_invoice_groups.single_credit_notes n
+        WHERE (n.company_id,n.original_invoice_id,n.original_invoice_number,n.currency)
+            =(i.company_id,i.id,i.invoice_number,i.currency)
+        HAVING -sum(n.amount_inc_vat)=i.amount_inc_vat
+          AND bool_or(n.credit_number=(a.new_values->>'creditReference'))
+          AND max(n.issued_at)<=d.decided_at
+      )
       AND a.metadata->>'taskId'=d.task_id::text
     JOIN gridex_billing_source.correction_journal j ON j.company_id=d.company_id AND j.underlay_id=d.underlay_id
     JOIN public.ediel_messages m ON m.company_id=j.company_id AND m.id=j.new_source_message_id
@@ -147118,6 +147485,53 @@ CREATE FUNCTION public.gridex_jsonb_valid_phone(p_value jsonb) RETURNS boolean
     SET search_path TO 'public', 'pg_temp'
     AS $$
   select length(regexp_replace(coalesce(p_value->>'phone',''),'[^0-9]','','g')) >= 7
+$$;
+
+--
+-- Name: gridex_keep_ended_power_of_attorney_v1(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_keep_ended_power_of_attorney_v1() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+  elapsed boolean := least(OLD.expires_at,
+    (CASE WHEN pg_typeof(OLD.valid_to)='date'::regtype
+      THEN public.gridex_poa_validity_end_v1(OLD.valid_to::date,OLD.valid_until)
+      ELSE least(OLD.valid_to::timestamptz,public.gridex_poa_validity_end_v1(NULL::date,OLD.valid_until)) END)) <= statement_timestamp();
+BEGIN
+  IF (OLD.status IN ('revoked','expired','rejected','replaced','annulled','superseded')
+      AND NEW.status IS DISTINCT FROM OLD.status)
+     OR (OLD.revoked_at IS NOT NULL AND (
+         NEW.revoked_at IS DISTINCT FROM OLD.revoked_at OR
+         (NEW.status IS DISTINCT FROM OLD.status AND NEW.status <> 'revoked')))
+     OR (elapsed AND (
+         (NEW.status IS DISTINCT FROM OLD.status AND NEW.status NOT IN ('expired','revoked'))
+         OR NEW.valid_to IS DISTINCT FROM OLD.valid_to
+         OR NEW.valid_until IS DISTINCT FROM OLD.valid_until
+         OR NEW.expires_at IS DISTINCT FROM OLD.expires_at)) THEN
+    RAISE EXCEPTION 'power_of_attorney_ended' USING ERRCODE='55000';
+  END IF;
+
+  IF (OLD.accepted_source='customer_portal' AND OLD.scope='supplier_switch')
+      OR (NEW.accepted_source='customer_portal' AND NEW.scope='supplier_switch') THEN
+    DECLARE
+      old_end timestamptz := least(OLD.expires_at,(CASE WHEN pg_typeof(OLD.valid_to)='date'::regtype
+      THEN public.gridex_poa_validity_end_v1(OLD.valid_to::date,OLD.valid_until)
+      ELSE least(OLD.valid_to::timestamptz,public.gridex_poa_validity_end_v1(NULL::date,OLD.valid_until)) END));
+      new_end timestamptz := least(NEW.expires_at,(CASE WHEN pg_typeof(NEW.valid_to)='date'::regtype
+      THEN public.gridex_poa_validity_end_v1(NEW.valid_to::date,NEW.valid_until)
+      ELSE least(NEW.valid_to::timestamptz,public.gridex_poa_validity_end_v1(NULL::date,NEW.valid_until)) END));
+    BEGIN
+      IF (OLD.valid_from IS NOT NULL AND (NEW.valid_from IS NULL OR NEW.valid_from<OLD.valid_from))
+          OR (old_end IS NOT NULL AND (new_end IS NULL OR new_end>old_end)) THEN
+        RAISE EXCEPTION 'power_of_attorney_reference_conflict' USING ERRCODE='55000';
+      END IF;
+    END;
+  END IF;
+  RETURN NEW;
+END
 $$;
 
 --
@@ -154883,6 +155297,65 @@ CREATE FUNCTION public.gridex_monthly_billing_state_v1(p_company_id uuid, p_peri
 $$;
 
 --
+-- Name: gridex_narrow_linked_poa_scopes_v1(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_narrow_linked_poa_scopes_v1() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+  starts timestamptz := CASE WHEN pg_typeof(NEW.valid_from)='date'::regtype
+    THEN NEW.valid_from::date::timestamp AT TIME ZONE 'Europe/Stockholm'
+    ELSE NEW.valid_from::timestamptz END;
+  ends timestamptz := least(NEW.expires_at, CASE WHEN pg_typeof(NEW.valid_to)='date'::regtype
+    THEN public.gridex_poa_validity_end_v1(NEW.valid_to::date,NEW.valid_until)
+    ELSE least(NEW.valid_to::timestamptz,public.gridex_poa_validity_end_v1(NULL::date,NEW.valid_until)) END);
+  first_day date := (starts AT TIME ZONE 'Europe/Stockholm')::date;
+  last_day date := (ends AT TIME ZONE 'Europe/Stockholm')::date - 1;
+  s record;
+  lo date;
+  hi date;
+BEGIN
+  -- Regular revocation has its own trigger. A wider grant must never be recreated here.
+  IF NEW.status='revoked' THEN RETURN NEW; END IF;
+  IF (OLD.id,OLD.company_id,OLD.customer_id) IS DISTINCT FROM (NEW.id,NEW.company_id,NEW.customer_id)
+      OR current_setting('transaction_isolation') NOT IN ('read committed','read uncommitted')
+      OR NOT isfinite(starts) OR NOT isfinite(ends) THEN
+    RAISE EXCEPTION 'power_of_attorney_reference_conflict' USING ERRCODE='55000';
+  END IF;
+  -- Round inwards, only full calendar days in Stockholm can be represented.
+  IF starts > (first_day::timestamp AT TIME ZONE 'Europe/Stockholm') THEN first_day := first_day+1; END IF;
+
+  FOR s IN
+    SELECT a.id,a.valid_from,a.valid_to FROM public.authorization_scopes a
+    WHERE a.company_id=NEW.company_id AND a.customer_id=NEW.customer_id
+      AND a.status='active' AND a.revoked_at IS NULL
+      AND (a.authorization_document_id IS NULL AND
+           coalesce(a.metadata->>'powerOfAttorneyId',a.metadata->>'power_of_attorney_id')=NEW.id::text
+        OR EXISTS (SELECT FROM public.customer_authorization_documents d
+             WHERE d.company_id=a.company_id AND d.customer_id=a.customer_id AND d.id=a.authorization_document_id
+               AND (d.power_of_attorney_id=NEW.id OR (d.power_of_attorney_id IS NULL AND
+                 coalesce(a.metadata->>'powerOfAttorneyId',a.metadata->>'power_of_attorney_id')=NEW.id::text))))
+    ORDER BY a.id FOR UPDATE OF a
+  LOOP
+    lo := greatest(first_day,s.valid_from);
+    hi := least(last_day,s.valid_to);
+    IF (lo,hi) IS NOT DISTINCT FROM (s.valid_from,s.valid_to) THEN CONTINUE; END IF;
+    IF lo>hi OR ends<=clock_timestamp() OR NEW.revoked_at IS NOT NULL
+       OR NEW.status IS NULL OR NEW.status NOT IN ('active','accepted','signed') THEN
+      UPDATE public.authorization_scopes SET status='blocked',updated_at=statement_timestamp()
+        WHERE id=s.id AND company_id=NEW.company_id AND customer_id=NEW.customer_id;
+    ELSE
+      UPDATE public.authorization_scopes SET valid_from=lo,valid_to=hi,updated_at=statement_timestamp()
+        WHERE id=s.id AND company_id=NEW.company_id AND customer_id=NEW.customer_id;
+    END IF;
+  END LOOP;
+  RETURN NEW;
+END
+$$;
+
+--
 -- Name: gridex_network_contact_v1(text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -156010,6 +156483,9 @@ declare
   v_command_components text[];
   v_contract_components text[];
 begin
+  if lower(btrim(v_channel)) = 'website' and v_channel <> 'website' then
+    raise exception 'unsupported_onboarding_channel' using errcode = '22023';
+  end if;
   if v_channel<>'website' then
     return public.gridex_onboard_customer_graph_quote_commit_v2(p_command);
   end if;
@@ -156127,7 +156603,53 @@ begin
     end if;
   end if;
 
-  return public.gridex_onboard_customer_graph_quote_commit_v2(p_command);
+  declare
+    result jsonb;
+    identity_key text;
+    stored public.customers%rowtype;
+    application_id uuid := (v_quote_command->>'application_id')::uuid;
+  begin
+    if (p_command->>'idempotency_key') is distinct from ('website:' || application_id::text) then
+      raise exception 'website_application_reservation_invalid' using errcode = '23514';
+    end if;
+    -- The core compares digit strings. Use the existing representation for
+    -- matching only when the company's canonical identity agrees. Preserve
+    -- the original application payload and the core's selected-ID checks.
+    identity_key := public.gridex_swedish_legal_identity_v1(
+      p_command#>>'{customer,org_number}',p_command#>>'{customer,personal_number}',
+      (statement_timestamp() at time zone 'Europe/Stockholm')::date);
+    select c.* into stored from public.customers c
+      where c.company_id=v_company_id and c.legal_identity_key=identity_key
+        and (nullif(p_command->>'existing_customer_id','') is null
+          or c.id=(p_command->>'existing_customer_id')::uuid) for share;
+    if found then
+      if nullif(btrim(p_command#>>'{customer,org_number}'),'') is not null then
+        p_command := jsonb_set(p_command,'{customer,org_number}',to_jsonb(stored.normalized_org_number));
+      else
+        p_command := jsonb_set(p_command,'{customer,personal_number}',to_jsonb(stored.normalized_personal_number));
+      end if;
+    end if;
+    p_command := p_command || jsonb_build_object('matching_policy','create_only','update_existing',false);
+    begin
+      result := public.gridex_onboard_customer_graph_quote_commit_v2(p_command);
+    exception when check_violation then
+      -- The inner function validates the entire quote and reservation first.
+      -- Its exception rolls back the case too. Re-run only the core and
+      -- commit ONLY a review case. Every other outcome rolls back.
+      if sqlerrm <> 'website_onboarding_graph_not_committed' then raise; end if;
+      result := public.gridex_onboard_customer_graph_core(p_command);
+      if result->'ok' is distinct from 'false'::jsonb
+         or result->>'code' is distinct from 'ambiguous_customer_match' then raise; end if;
+    end;
+    if result->'ok' = 'false'::jsonb and result->>'code' = 'ambiguous_customer_match' then
+      return result || jsonb_build_object('candidate_customer_ids','[]'::jsonb);
+    end if;
+    -- A historical replay or resolved staff link must not become a public write.
+    if result->'created_new_customer' is distinct from 'true'::jsonb then
+      raise exception 'website_existing_customer_link_forbidden' using errcode = '23514';
+    end if;
+    return result;
+  end;
 end
 $$;
 
@@ -160206,7 +160728,18 @@ BEGIN
          updated_at = statement_timestamp()
    WHERE s.company_id = NEW.company_id
      AND s.customer_id = NEW.customer_id
-     AND s.metadata ->> 'powerOfAttorneyId' = NEW.id::text
+     AND (
+       (s.authorization_document_id IS NULL AND
+         coalesce(s.metadata->>'powerOfAttorneyId',s.metadata->>'power_of_attorney_id')=NEW.id::text)
+       OR EXISTS (
+         SELECT FROM public.customer_authorization_documents d
+         WHERE d.company_id=NEW.company_id AND d.customer_id=NEW.customer_id
+           AND d.id=s.authorization_document_id
+           AND (d.power_of_attorney_id=NEW.id
+                OR (d.power_of_attorney_id IS NULL AND
+                  coalesce(s.metadata->>'powerOfAttorneyId',s.metadata->>'power_of_attorney_id')=NEW.id::text))
+       )
+     )
      AND (s.status IS DISTINCT FROM 'revoked' OR s.revoked_at IS NULL);
   RETURN NEW;
 END
@@ -166163,7 +166696,7 @@ end $$;
 CREATE FUNCTION public.gridex_publish_withdrawal_confirmation_v1(p_company_id uuid, p_case_id uuid, p_payload jsonb) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog'
-    AS $$
+    AS $_$
 DECLARE
  q gridex_case_confirmation.withdrawal_intents%ROWTYPE;
  recipient text;
@@ -166189,7 +166722,8 @@ BEGIN
  SELECT work.customer_contract_id,work.created_by INTO STRICT contract_id,actor_id
  FROM public.customer_cases work
  WHERE work.company_id=q.company_id AND work.customer_id=q.customer_id AND work.id=q.case_id
-   AND work.case_type='withdrawal' AND work.source='customer_card_contract_withdrawal_v1' FOR SHARE;
+   AND work.case_type='withdrawal' AND work.source IN
+      ('customer_card_contract_withdrawal_v1','customer_portal_withdrawal_v1') FOR SHARE;
  SELECT * INTO q FROM gridex_case_confirmation.withdrawal_intents
  WHERE company_id=p_company_id AND case_id=p_case_id FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'withdrawal_confirmation_case_missing' USING ERRCODE='P0002'; END IF;
@@ -166217,6 +166751,27 @@ BEGIN
       OR jsonb_typeof(p_payload->'branding') IS DISTINCT FROM 'object' THEN
      RAISE EXCEPTION 'withdrawal_confirmation_payload_invalid' USING ERRCODE='22023';
    END IF;
+   DECLARE
+     receipt_line text;
+   BEGIN
+     IF EXISTS (SELECT FROM public.customer_cases w WHERE w.id=q.case_id AND w.company_id=q.company_id
+        AND w.customer_id=q.customer_id AND w.source='customer_portal_withdrawal_v1') THEN
+       SELECT 'Mottaget '||to_char(r.created_at AT TIME ZONE 'Europe/Stockholm','YYYY-MM-DD HH24:MI:SS')
+              ||' svensk tid. Kvittonummer '||(r.details->>'receiptReference')||'.'
+         INTO STRICT receipt_line
+         FROM public.customer_cases w JOIN public.customer_legal_records r
+           ON r.company_id=w.company_id AND r.contract_id=w.customer_contract_id
+          AND r.id=(w.metadata->>'legalRecordId')::uuid AND r.created_at=w.withdrawal_requested_at
+          AND r.details->>'receiptReference'=w.metadata->>'receiptReference'
+         WHERE w.company_id=q.company_id AND w.customer_id=q.customer_id AND w.id=q.case_id
+           AND r.kind='withdrawal_request' AND r.details->>'channel'='portal'
+           AND r.details->>'receiptReference' ~ '^ANGER-[0-9A-F]{8}$'
+           AND r.customer_id=ANY(public.gridex_merged_read_ids_v1(q.company_id,ARRAY[q.customer_id]))
+         FOR SHARE OF r;
+       p_payload:=p_payload||jsonb_build_object('html','<p>'||receipt_line||'</p>'||(p_payload->>'html'),
+          'text',receipt_line||E'\n'||coalesce(p_payload->>'text',''));
+     END IF;
+   END;
    mail_key:='tenant-email:'||q.company_id::text||':'||q.outbox_id::text;
    INSERT INTO public.communication_logs(
      company_id,customer_id,contract_id,channel,template_key,recipient_email,sender_email,
@@ -166247,7 +166802,7 @@ BEGIN
    jsonb_build_object('templateKey','withdrawal_received','confirmationState',state_out,
      'outboxId',CASE WHEN state_out='queued' THEN q.outbox_id END),actor_id);
  RETURN jsonb_build_object('state',state_out,'outboxId',CASE WHEN state_out='queued' THEN q.outbox_id END,'existing',false);
-END $$;
+END $_$;
 
 --
 -- Name: gridex_published_website_offer_integrity(uuid); Type: FUNCTION; Schema: public; Owner: -
@@ -169804,6 +170359,16 @@ BEGIN
    'sha256', o.sha256, 'frozenAt', o.frozen_at, 'reversedAt', o.reversed_at) ORDER BY o.invoice_id), '[]')
   FROM gridex_production_settings.invoice_offsets o WHERE o.company_id = p_company_id AND o.invoice_id = ANY (p_invoice_ids));
 END $$;
+
+--
+-- Name: gridex_read_manual_mail_v1(uuid, uuid, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_read_manual_mail_v1(p_message_id uuid, p_company_id uuid, p_part integer) RETURNS jsonb
+    LANGUAGE sql
+    SET search_path TO 'pg_catalog'
+    SET row_security TO 'on'
+    RETURN (SELECT gridex_manual_mail_read.open_v1(m.id, gridex_read_manual_mail_v1.p_company_id, gridex_read_manual_mail_v1.p_part) AS open_v1 FROM public.manual_inbound_messages m WHERE (m.id = gridex_read_manual_mail_v1.p_message_id));
 
 --
 -- Name: gridex_read_metering_archive_v1(uuid, uuid, uuid, date, date, text); Type: FUNCTION; Schema: public; Owner: -
@@ -179463,6 +180028,101 @@ BEGIN
 END $$;
 
 --
+-- Name: gridex_require_current_scope_poa_v1(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_require_current_scope_poa_v1() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+  document_poa public.powers_of_attorney.id%TYPE;
+  document_type text;
+  mandate_id public.powers_of_attorney.id%TYPE;
+  camel text := NEW.metadata->>'powerOfAttorneyId';
+  snake text := NEW.metadata->>'power_of_attorney_id';
+  mandate record;
+BEGIN
+  IF NEW.authorization_document_id IS NOT NULL THEN
+    SELECT d.power_of_attorney_id, d.document_type INTO document_poa, document_type
+      FROM public.customer_authorization_documents d
+      WHERE d.company_id=NEW.company_id AND d.customer_id=NEW.customer_id
+        AND d.id=NEW.authorization_document_id FOR SHARE OF d;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'power_of_attorney_reference_conflict' USING ERRCODE='55000';
+    END IF;
+  END IF;
+
+  -- Leave authorizations unrelated to a mandate alone. An existing link
+  -- cannot be removed to turn a stale write into such an authorization.
+  IF document_poa IS NULL AND document_type IS DISTINCT FROM 'power_of_attorney'
+     AND camel IS NULL AND snake IS NULL THEN
+    IF TG_OP='UPDATE' AND (OLD.metadata->>'powerOfAttorneyId' IS NOT NULL
+       OR OLD.metadata->>'power_of_attorney_id' IS NOT NULL
+       OR (OLD.authorization_document_id IS DISTINCT FROM NEW.authorization_document_id
+          AND EXISTS (SELECT FROM public.customer_authorization_documents old_doc
+            WHERE old_doc.company_id=OLD.company_id AND old_doc.customer_id=OLD.customer_id
+              AND old_doc.id=OLD.authorization_document_id AND old_doc.power_of_attorney_id IS NOT NULL))) THEN
+      RAISE EXCEPTION 'power_of_attorney_reference_conflict' USING ERRCODE='55000';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  mandate_id := coalesce(document_poa::text,camel,snake);
+  IF mandate_id IS NULL OR (NEW.authorization_document_id IS NOT NULL AND document_poa IS NULL)
+     OR camel<>mandate_id::text OR snake<>mandate_id::text
+     OR NEW.revoked_at IS NOT NULL
+     OR (TG_OP='UPDATE' AND (OLD.revoked_at IS NOT NULL OR OLD.status='revoked')) THEN
+    RAISE EXCEPTION 'power_of_attorney_reference_conflict' USING ERRCODE='55000';
+  END IF;
+
+  -- An UPDATE already owns the scope row. A revoker locks the mandate
+  -- first and then its scopes. Do not deadlock or abort that revocation.
+  IF TG_OP='UPDATE' THEN
+    SELECT p.status,p.revoked_at,p.valid_from,p.expires_at,p.valid_to,p.valid_until INTO mandate
+      FROM public.powers_of_attorney p WHERE p.company_id=NEW.company_id
+        AND p.customer_id=NEW.customer_id AND p.id=mandate_id FOR SHARE OF p NOWAIT;
+  ELSE
+    SELECT p.status,p.revoked_at,p.valid_from,p.expires_at,p.valid_to,p.valid_until INTO mandate
+      FROM public.powers_of_attorney p WHERE p.company_id=NEW.company_id
+        AND p.customer_id=NEW.customer_id AND p.id=mandate_id FOR SHARE OF p;
+  END IF;
+  IF NOT FOUND OR mandate.status IS NULL OR mandate.status NOT IN ('signed','accepted','active')
+     OR mandate.revoked_at IS NOT NULL
+     OR least(mandate.expires_at,
+        (CASE WHEN pg_typeof(mandate.valid_to)='date'::regtype
+      THEN public.gridex_poa_validity_end_v1(mandate.valid_to::date,mandate.valid_until)
+      ELSE least(mandate.valid_to::timestamptz,public.gridex_poa_validity_end_v1(NULL::date,mandate.valid_until)) END)) <= clock_timestamp() THEN
+    RAISE EXCEPTION 'power_of_attorney_reference_conflict' USING ERRCODE='55000';
+  END IF;
+
+  -- The whole inclusive Stockholm date range must fit. A null scope
+  -- boundary is unbounded, never a default for a bounded mandate.
+  DECLARE
+    mandate_start timestamptz := CASE WHEN pg_typeof(mandate.valid_from)='date'::regtype
+        THEN mandate.valid_from::date::timestamp AT TIME ZONE 'Europe/Stockholm'
+        ELSE mandate.valid_from::timestamptz END;
+    mandate_end timestamptz := least(mandate.expires_at,
+        CASE WHEN pg_typeof(mandate.valid_to)='date'::regtype
+             THEN public.gridex_poa_validity_end_v1(mandate.valid_to::date,mandate.valid_until)
+             ELSE least(mandate.valid_to::timestamptz,
+                        public.gridex_poa_validity_end_v1(NULL::date,mandate.valid_until)) END);
+    scope_start timestamptz := NEW.valid_from::timestamp AT TIME ZONE 'Europe/Stockholm';
+    scope_end timestamptz := public.gridex_poa_validity_end_v1(NEW.valid_to,NULL::date);
+  BEGIN
+    IF (mandate_start IS NOT NULL AND (scope_start IS NULL OR scope_start<mandate_start))
+        OR (mandate_end IS NOT NULL AND (scope_end IS NULL OR scope_end>mandate_end))
+        OR scope_start>=scope_end OR NOT isfinite(scope_start) OR NOT isfinite(scope_end) THEN
+      RAISE EXCEPTION 'power_of_attorney_reference_conflict' USING ERRCODE='55000';
+    END IF;
+  END;
+  RETURN NEW;
+EXCEPTION WHEN invalid_text_representation OR lock_not_available THEN
+  RAISE EXCEPTION 'power_of_attorney_reference_conflict' USING ERRCODE='55000';
+END
+$$;
+
+--
 -- Name: gridex_require_customer_contract_canonical_binding(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -187395,6 +188055,54 @@ CREATE FUNCTION public.gridex_stockholm_next_day_boundary_v1(p_at timestamp with
 $$;
 
 --
+-- Name: gridex_stop_repeated_scope_insert_v1(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_stop_repeated_scope_insert_v1() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+  mandate public.powers_of_attorney.id%TYPE;
+BEGIN
+  -- This trigger sorts before authorization_scopes_require_current_poa_tg,
+  -- which takes FOR SHARE on the document. Do not upgrade two shared locks.
+  SELECT d.power_of_attorney_id INTO mandate FROM public.customer_authorization_documents d
+   WHERE d.id=NEW.authorization_document_id AND d.company_id=NEW.company_id
+     AND d.customer_id=NEW.customer_id AND d.power_of_attorney_id::text=NEW.metadata->>'powerOfAttorneyId'
+   FOR NO KEY UPDATE OF d;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'power_of_attorney_reference_conflict' USING ERRCODE='55000';
+  END IF;
+  -- A concurrent mandate change can in turn require this document via an
+  -- existing grant. Do not wait for the mandate while holding the document.
+  PERFORM FROM public.powers_of_attorney p
+   WHERE p.id=mandate AND p.company_id=NEW.company_id AND p.customer_id=NEW.customer_id
+   FOR SHARE OF p NOWAIT;
+  IF NOT FOUND OR current_setting('transaction_isolation') NOT IN ('read committed','read uncommitted')
+      OR EXISTS (
+        SELECT FROM public.authorization_scopes s
+         WHERE s.company_id=NEW.company_id AND s.customer_id=NEW.customer_id
+           AND s.authorization_document_id=NEW.authorization_document_id
+           AND s.status='active' AND s.revoked_at IS NULL AND s.scope_type=NEW.scope_type
+           AND s.metadata->>'updatedFrom'='power_of_attorney_workflow'
+           AND s.metadata->>'powerOfAttorneyId'=NEW.metadata->>'powerOfAttorneyId'
+           AND s.valid_from IS NOT DISTINCT FROM NEW.valid_from
+           AND s.valid_to IS NOT DISTINCT FROM NEW.valid_to
+           AND s.signed_scope_snapshot=NEW.signed_scope_snapshot
+           AND s.covers_grid_owner_data=NEW.covers_grid_owner_data
+           AND s.covers_current_supplier_contract=NEW.covers_current_supplier_contract
+           AND s.covers_metering_data=NEW.covers_metering_data
+      ) THEN
+    RAISE EXCEPTION 'power_of_attorney_reference_conflict' USING ERRCODE='55000';
+  END IF;
+  RETURN NEW;
+EXCEPTION WHEN lock_not_available THEN
+  RAISE EXCEPTION 'power_of_attorney_reference_conflict' USING ERRCODE='55000';
+END
+$$;
+
+--
 -- Name: gridex_store_billing_underlay(uuid, jsonb, jsonb, uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -189985,7 +190693,9 @@ CREATE FUNCTION public.gridex_sync_poa_expires_at() RETURNS trigger
     SET search_path TO 'public', 'pg_catalog', 'pg_temp'
     AS $$
 begin
-  new.expires_at := public.gridex_poa_validity_end_v1(new.valid_to, new.valid_until);
+  new.expires_at := (CASE WHEN pg_typeof(new.valid_to)='date'::regtype
+        THEN public.gridex_poa_validity_end_v1(new.valid_to::date, new.valid_until)
+        ELSE least(new.valid_to::timestamptz,public.gridex_poa_validity_end_v1(NULL::date,new.valid_until)) END);
   return new;
 end;
 $$;
@@ -193151,6 +193861,41 @@ begin
     raise exception using
       errcode='22023',
       message='commercial_pricing_snapshot_incomplete';
+  end if;
+
+  if (p_pricing_snapshot->'production') ? 'price_model_version_id' then
+    declare
+      latest gridex_production_settings.term_versions%rowtype;
+      today date;
+    begin
+      perform public.gridex_assert_contract_permission(
+        p_actor_user_id,case when p_offer_id is null then 'contracts.create' else 'contracts.edit_draft' end
+      );
+      perform public.gridex_assert_contract_permission(p_actor_user_id,'pricing.write');
+      if p_company_id is null or gridex_production_settings.settings_reader_v1(p_company_id,p_actor_user_id) is not true then
+        raise exception 'production_settings_forbidden' using errcode='42501';
+      end if;
+      -- A snapshot taken before waiting must not hide a completed price change.
+      if pg_catalog.current_setting('transaction_isolation') not in ('read committed','read uncommitted') then
+        raise exception 'production_price_fresh_snapshot_required' using errcode='25000';
+      end if;
+      perform pg_catalog.pg_advisory_xact_lock_shared(gridex_production_settings.lock_key_v1(p_company_id));
+      today:=gridex_production_settings.stockholm_day_v1(pg_catalog.clock_timestamp());
+      if gridex_production_settings.production_offer_open_v1(p_company_id,today) is not true then
+        raise exception 'production_offers_closed' using errcode='23514';
+      end if;
+      -- Same lookup as ediel_read_production_settings_v1, including a future
+      -- version. Never silently substitute an older effective price.
+      latest:=gridex_production_settings.current_terms_v1(p_company_id,'production_contract','infinity'::date);
+      if latest.id is null or latest.valid_from>today or latest.price_model is null
+         or p_pricing_snapshot->>'energy_direction' is distinct from 'production'
+         or p_pricing_snapshot#>'{production,enabled}' is distinct from 'true'::jsonb
+         or p_pricing_snapshot#>'{production,price_model_version_id}' is distinct from to_jsonb(latest.id)
+         or p_pricing_snapshot#>'{production,price_model}' is distinct from
+            ('{"sharedUnusedCompensated":false}'::jsonb || latest.price_model) then
+        raise exception 'production_price_version_changed' using errcode='23514';
+      end if;
+    end;
   end if;
 
   v_result:=public.gridex_upsert_internal_contract_offer_v2(
@@ -205331,6 +206076,124 @@ CREATE TABLE gridex_manual_inbound.retired_source_keys (
 COMMENT ON TABLE gridex_manual_inbound.retired_source_keys IS 'Immutable SHA256 identities of authorized deleted manual-mail sources; no mailbox, provider identifier, body or sender is stored.';
 
 --
+-- Name: manual_inbound_attachment_decisions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.manual_inbound_attachment_decisions (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    company_id uuid,
+    manual_inbound_message_id uuid NOT NULL,
+    mime_part integer NOT NULL,
+    sha256 text NOT NULL,
+    decision text NOT NULL,
+    reason text NOT NULL,
+    decided_by uuid NOT NULL,
+    decided_at timestamp with time zone DEFAULT now() NOT NULL,
+    superseded_at timestamp with time zone,
+    superseded_by uuid,
+    customer_id uuid,
+    customer_linked_by uuid,
+    customer_linked_at timestamp with time zone,
+    CONSTRAINT manual_inbound_attachment_decisions_company_check CHECK (((decision = 'assigned'::text) = (company_id IS NOT NULL))),
+    CONSTRAINT manual_inbound_attachment_decisions_decision_check CHECK ((decision = ANY (ARRAY['assigned'::text, 'kept_central'::text]))),
+    CONSTRAINT manual_inbound_attachment_decisions_mime_part_check CHECK (((mime_part >= 0) AND (mime_part <= 99999))),
+    CONSTRAINT manual_inbound_attachment_decisions_reason_check CHECK (((reason = btrim(reason)) AND ((length(reason) >= 3) AND (length(reason) <= 500)))),
+    CONSTRAINT manual_inbound_attachment_decisions_sha256_check CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT manual_inbound_attachment_decisions_superseded_check CHECK (((superseded_at IS NULL) = (superseded_by IS NULL)))
+);
+
+ALTER TABLE ONLY public.manual_inbound_attachment_decisions FORCE ROW LEVEL SECURITY;
+
+--
+-- Name: TABLE manual_inbound_attachment_decisions; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.manual_inbound_attachment_decisions IS 'PROV.A05: one current decision per MIME part of a centrally held mail. A company gets only the part assigned to it, never the mail.';
+
+--
+-- Name: COLUMN manual_inbound_attachment_decisions.reason; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.manual_inbound_attachment_decisions.reason IS 'Platform reviewer basis. Not granted to tenant sessions.';
+
+--
+-- Name: COLUMN manual_inbound_attachment_decisions.customer_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.manual_inbound_attachment_decisions.customer_id IS 'Kunden handlingen gäller. NULL: okänd, och handlingen är begränsad. Lämnas inte till bolagets sessioner.';
+
+--
+-- Name: visible_v1; Type: VIEW; Schema: gridex_manual_mail_read; Owner: -
+--
+
+CREATE VIEW gridex_manual_mail_read.visible_v1 WITH (security_barrier='true') AS
+ SELECT id,
+    company_id,
+    customer_id,
+    request_id,
+    customer_site_id,
+    metering_point_id,
+    grid_owner_id,
+    resolution_status,
+    processing_state,
+    from_email,
+    to_email,
+    subject,
+    received_at,
+    tenant_resolution_method,
+    entity_resolution_method,
+    intent,
+    business_process,
+    provider_message_id,
+    in_reply_to,
+    confidence_score,
+    public.gridex_manual_mail_has_pending_partial_v1(m.*) AS gridex_manual_mail_has_pending_partial_v1,
+    jsonb_build_object('manual_automation', jsonb_build_object('state', (extracted_payload #> '{manual_automation,state}'::text[]), 'multi_site', jsonb_build_object('reviewCount', (extracted_payload #> '{manual_automation,multi_site,reviewCount}'::text[])), 'continuation', jsonb_build_object('status', (extracted_payload #> '{manual_automation,continuation,status}'::text[]), 'reviewRequired', (extracted_payload #> '{manual_automation,continuation,reviewRequired}'::text[])), 'documentReading', jsonb_build_object('status', (extracted_payload #> '{manual_automation,documentReading,status}'::text[]), 'started_at', (extracted_payload #> '{manual_automation,documentReading,started_at}'::text[])), 'application', jsonb_build_object('applied', (extracted_payload #> '{manual_automation,application,applied}'::text[]), 'complete', (extracted_payload #> '{manual_automation,application,complete}'::text[]), 'responseStatus', (extracted_payload #> '{manual_automation,application,responseStatus}'::text[])), 'site_applications', ( SELECT jsonb_object_agg(e.k, jsonb_build_object('application', jsonb_build_object('applied', (e.v #> '{application,applied}'::text[]), 'complete', (e.v #> '{application,complete}'::text[]), 'responseStatus', (e.v #> '{application,responseStatus}'::text[])))) AS jsonb_object_agg
+           FROM jsonb_each(
+                CASE
+                    WHEN (jsonb_typeof((m.extracted_payload #> '{manual_automation,site_applications}'::text[])) = 'object'::text) THEN (m.extracted_payload #> '{manual_automation,site_applications}'::text[])
+                    ELSE '{}'::jsonb
+                END) e(k, v))), 'ai_read_only', jsonb_build_object('status', (extracted_payload #> '{ai_read_only,status}'::text[]), 'started_at', (extracted_payload #> '{ai_read_only,started_at}'::text[]))) AS extracted_payload
+   FROM public.manual_inbound_messages m
+  WHERE ((current_setting('role'::text, true) = 'authenticated'::text) AND (auth.role() = 'authenticated'::text) AND (auth.uid() IS NOT NULL) AND ( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((company_id IS NOT NULL) AND public.gridex_can_read_company(company_id) AND (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)) AND (NOT (EXISTS ( SELECT
+           FROM public.manual_inbound_attachment_decisions d
+          WHERE ((d.manual_inbound_message_id = m.id) AND (d.superseded_at IS NULL))))))) AND
+        CASE
+            WHEN (customer_id IS NOT NULL) THEN (NOT (customer_id IN ( SELECT gridex_protected_customers.hidden_links_from_caller_v1(true) AS hidden_links_from_caller_v1)))
+            ELSE (((request_id IS NULL) OR (NOT (request_id IN ( SELECT gridex_protected_customers.hidden_owned_from_caller_v1(true) AS hidden_owned_from_caller_v1)))) AND ((customer_site_id IS NULL) OR (NOT (customer_site_id IN ( SELECT gridex_protected_customers.hidden_owned_from_caller_v1(true) AS hidden_owned_from_caller_v1)))) AND ((metering_point_id IS NULL) OR (NOT (metering_point_id IN ( SELECT gridex_protected_customers.hidden_owned_from_caller_v1(true) AS hidden_owned_from_caller_v1)))) AND ((request_id IS NOT NULL) OR (company_id IS NULL) OR (NOT (company_id IN ( SELECT gridex_protected_customers.closed_from_caller_v1() AS closed_from_caller_v1)))))
+        END);
+
+--
+-- Name: diagnostics_v1; Type: VIEW; Schema: gridex_manual_mail_read; Owner: -
+--
+
+CREATE VIEW gridex_manual_mail_read.diagnostics_v1 WITH (security_barrier='true') AS
+ SELECT v.id,
+    v.company_id,
+    v.request_id,
+    v.grid_owner_id,
+    v.customer_id,
+    v.customer_site_id,
+    v.metering_point_id,
+    v.resolution_status,
+    v.tenant_resolution_method,
+    v.entity_resolution_method,
+    v.intent,
+    v.business_process,
+    v.processing_state,
+    v.from_email,
+    v.to_email,
+    v.subject,
+    v.provider_message_id,
+    v.in_reply_to,
+    v.confidence_score,
+    v.received_at,
+    jsonb_build_object('ai_read_only', (m.extracted_payload -> 'ai_read_only'::text), 'sender_credible', (m.extracted_payload -> 'sender_credible'::text), 'sender_verification', (m.extracted_payload -> 'sender_verification'::text), 'manual_automation', jsonb_build_object('sourceHash', (m.extracted_payload #> '{manual_automation,sourceHash}'::text[]), 'application', (m.extracted_payload #> '{manual_automation,application}'::text[]), 'site_applications', (m.extracted_payload #> '{manual_automation,site_applications}'::text[]))) AS extracted_payload
+   FROM (gridex_manual_mail_read.visible_v1 v
+     JOIN public.manual_inbound_messages m ON ((m.id = v.id)))
+  WHERE ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin);
+
+--
 -- Name: contract_request_revocations; Type: TABLE; Schema: gridex_metering_method_changes; Owner: -
 --
 
@@ -215692,32 +216555,6 @@ CREATE TABLE public.customer_invoice_lines (
 );
 
 --
--- Name: customer_legal_records; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.customer_legal_records (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    company_id uuid NOT NULL,
-    customer_id uuid NOT NULL,
-    contract_id uuid,
-    metering_point_id uuid,
-    kind text NOT NULL,
-    occurred_on date NOT NULL,
-    due_by date,
-    closed_at timestamp with time zone,
-    details jsonb DEFAULT '{}'::jsonb NOT NULL,
-    legal_basis text NOT NULL,
-    legal_hold boolean DEFAULT false NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    created_by uuid,
-    CONSTRAINT customer_legal_records_details_check CHECK (((jsonb_typeof(details) = 'object'::text) AND (pg_column_size(details) < 4000))),
-    CONSTRAINT customer_legal_records_kind_check CHECK ((kind = ANY (ARRAY['withdrawal_request'::text, 'contract_end_notice'::text, 'dynamic_price_consent'::text, 'terms_change_notice'::text, 'final_invoice_watch'::text, 'preliminary_billing_watch'::text, 'grid_agreement_evidence'::text, 'social_services_notice'::text, 'estate_case'::text]))),
-    CONSTRAINT customer_legal_records_legal_basis_check CHECK (((length(btrim(legal_basis)) >= 3) AND (length(btrim(legal_basis)) <= 300)))
-);
-
-ALTER TABLE ONLY public.customer_legal_records FORCE ROW LEVEL SECURITY;
-
---
 -- Name: customer_lifecycle_decisions; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -223561,6 +224398,60 @@ UNION ALL
         END > 0) OR (spot_price_monthly_summaries.verified_at IS NULL) OR (spot_price_monthly_summaries.locked_at IS NULL) OR (spot_price_monthly_summaries.locked_at < spot_price_monthly_summaries.verified_at) OR (NULLIF(btrim(spot_price_monthly_summaries.source_checksum), ''::text) IS NULL)));
 
 --
+-- Name: gridex_manual_mail_diagnostics_v1; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.gridex_manual_mail_diagnostics_v1 WITH (security_invoker='true', security_barrier='true') AS
+ SELECT id,
+    company_id,
+    request_id,
+    grid_owner_id,
+    customer_id,
+    customer_site_id,
+    metering_point_id,
+    resolution_status,
+    tenant_resolution_method,
+    entity_resolution_method,
+    intent,
+    business_process,
+    processing_state,
+    from_email,
+    to_email,
+    subject,
+    provider_message_id,
+    in_reply_to,
+    confidence_score,
+    received_at,
+    extracted_payload
+   FROM gridex_manual_mail_read.diagnostics_v1 v
+  WHERE (id IN ( SELECT m.id
+           FROM public.manual_inbound_messages m))
+  ORDER BY received_at DESC, id DESC
+ LIMIT 150;
+
+--
+-- Name: gridex_manual_mail_review_v1; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.gridex_manual_mail_review_v1 WITH (security_invoker='true', security_barrier='true') AS
+ SELECT id,
+    company_id,
+    customer_id,
+    request_id,
+    customer_site_id,
+    resolution_status,
+    processing_state,
+    from_email,
+    to_email,
+    subject,
+    received_at,
+    extracted_payload,
+    gridex_manual_mail_has_pending_partial_v1
+   FROM gridex_manual_mail_read.visible_v1 v
+  WHERE (id IN ( SELECT m.id
+           FROM public.manual_inbound_messages m));
+
+--
 -- Name: market_price_previews; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -226876,53 +227767,6 @@ ALTER TABLE ONLY public.manual_email_outbox FORCE ROW LEVEL SECURITY;
 --
 
 COMMENT ON COLUMN public.manual_email_outbox.recipient_resolution IS 'Recipient resolution evidence: resolution_mode (real_grid_owner_contact|safe_recipient_override|manual_override|missing_contact), selected_to_email, actual_grid_owner_contact_email, contact source table/id, contact_verified, environment, reason, production_safe_override_warning, externally_sendable.';
-
---
--- Name: manual_inbound_attachment_decisions; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.manual_inbound_attachment_decisions (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    company_id uuid,
-    manual_inbound_message_id uuid NOT NULL,
-    mime_part integer NOT NULL,
-    sha256 text NOT NULL,
-    decision text NOT NULL,
-    reason text NOT NULL,
-    decided_by uuid NOT NULL,
-    decided_at timestamp with time zone DEFAULT now() NOT NULL,
-    superseded_at timestamp with time zone,
-    superseded_by uuid,
-    customer_id uuid,
-    customer_linked_by uuid,
-    customer_linked_at timestamp with time zone,
-    CONSTRAINT manual_inbound_attachment_decisions_company_check CHECK (((decision = 'assigned'::text) = (company_id IS NOT NULL))),
-    CONSTRAINT manual_inbound_attachment_decisions_decision_check CHECK ((decision = ANY (ARRAY['assigned'::text, 'kept_central'::text]))),
-    CONSTRAINT manual_inbound_attachment_decisions_mime_part_check CHECK (((mime_part >= 0) AND (mime_part <= 99999))),
-    CONSTRAINT manual_inbound_attachment_decisions_reason_check CHECK (((reason = btrim(reason)) AND ((length(reason) >= 3) AND (length(reason) <= 500)))),
-    CONSTRAINT manual_inbound_attachment_decisions_sha256_check CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text)),
-    CONSTRAINT manual_inbound_attachment_decisions_superseded_check CHECK (((superseded_at IS NULL) = (superseded_by IS NULL)))
-);
-
-ALTER TABLE ONLY public.manual_inbound_attachment_decisions FORCE ROW LEVEL SECURITY;
-
---
--- Name: TABLE manual_inbound_attachment_decisions; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public.manual_inbound_attachment_decisions IS 'PROV.A05: one current decision per MIME part of a centrally held mail. A company gets only the part assigned to it, never the mail.';
-
---
--- Name: COLUMN manual_inbound_attachment_decisions.reason; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public.manual_inbound_attachment_decisions.reason IS 'Platform reviewer basis. Not granted to tenant sessions.';
-
---
--- Name: COLUMN manual_inbound_attachment_decisions.customer_id; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public.manual_inbound_attachment_decisions.customer_id IS 'Kunden handlingen gäller. NULL: okänd, och handlingen är begränsad. Lämnas inte till bolagets sessioner.';
 
 --
 -- Name: market_process_policies; Type: TABLE; Schema: public; Owner: -
@@ -245314,6 +246158,12 @@ CASE
 END));
 
 --
+-- Name: customer_legal_records_open_withdrawal_uidx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX customer_legal_records_open_withdrawal_uidx ON public.customer_legal_records USING btree (company_id, contract_id) WHERE ((kind = 'withdrawal_request'::text) AND (closed_at IS NULL) AND (contract_id IS NOT NULL));
+
+--
 -- Name: customer_lifecycle_decisions_company_customer_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -262449,10 +263299,22 @@ CREATE TRIGGER audit_logs_normalize_context_v1 BEFORE INSERT OR UPDATE ON public
 CREATE TRIGGER authorization_scopes_await_poa_verification_tg BEFORE INSERT OR UPDATE OF status, authorization_document_id ON public.authorization_scopes FOR EACH ROW EXECUTE FUNCTION public.gridex_authorization_scope_awaits_poa_verification_v1();
 
 --
+-- Name: authorization_scopes authorization_scopes_identical_insert_tg; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER authorization_scopes_identical_insert_tg BEFORE INSERT ON public.authorization_scopes FOR EACH ROW WHEN (((new.status = 'active'::text) AND (new.revoked_at IS NULL) AND (new.scope_type = 'supplier_switch_data'::text) AND (new.authorization_document_id IS NOT NULL) AND ((new.metadata ->> 'powerOfAttorneyId'::text) IS NOT NULL) AND ((new.metadata ->> 'updatedFrom'::text) = 'power_of_attorney_workflow'::text))) EXECUTE FUNCTION public.gridex_stop_repeated_scope_insert_v1();
+
+--
 -- Name: authorization_scopes authorization_scopes_no_widen_tg; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE TRIGGER authorization_scopes_no_widen_tg BEFORE UPDATE OF covers_grid_owner_data, covers_current_supplier_contract, covers_metering_data, signed_scope_snapshot ON public.authorization_scopes FOR EACH ROW EXECUTE FUNCTION public.gridex_protect_authorization_scope_coverage();
+
+--
+-- Name: authorization_scopes authorization_scopes_require_current_poa_tg; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER authorization_scopes_require_current_poa_tg BEFORE INSERT OR UPDATE OF status, authorization_document_id, metadata, revoked_at, valid_from, valid_to ON public.authorization_scopes FOR EACH ROW WHEN ((new.status = 'active'::text)) EXECUTE FUNCTION public.gridex_require_current_scope_poa_v1();
 
 --
 -- Name: ediel_messages b_retained_smime_ack_actor; Type: TRIGGER; Schema: public; Owner: -
@@ -267629,6 +268491,18 @@ CREATE TRIGGER permission_access AFTER INSERT ON public.metering_value_sources F
 CREATE TRIGGER platform_default_legal_templates_set_updated_at BEFORE UPDATE ON public.platform_default_legal_templates FOR EACH ROW EXECUTE FUNCTION public.gridex_platform_default_legal_templates_set_updated_at();
 
 --
+-- Name: customer_legal_records portal_hold_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER portal_hold_insert AFTER INSERT ON public.customer_legal_records FOR EACH ROW WHEN (((new.kind = 'withdrawal_request'::text) AND (new.closed_at IS NULL) AND ((new.details ->> 'channel'::text) = 'portal'::text))) EXECUTE FUNCTION gridex_case_confirmation.portal_hold_insert_v1();
+
+--
+-- Name: supplier_switch_requests portal_hold_switch; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER portal_hold_switch BEFORE INSERT OR UPDATE OF status, contract_id, customer_contract_id, company_id, metadata ON public.supplier_switch_requests FOR EACH ROW WHEN ((new.status = ANY (ARRAY['ready'::text, 'queued'::text, 'prepared'::text, 'processing'::text]))) EXECUTE FUNCTION gridex_case_confirmation.portal_hold_switch_v1();
+
+--
 -- Name: portfolio_monthly_prices portfolio_monthly_prices_locked_immutable; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -267695,6 +268569,12 @@ CREATE TRIGGER powers_of_attorney_materialize_scopes_tg AFTER INSERT OR UPDATE O
 CREATE TRIGGER powers_of_attorney_materialize_website_snapshot_tg BEFORE INSERT OR UPDATE ON public.powers_of_attorney FOR EACH ROW EXECUTE FUNCTION public.gridex_materialize_signed_website_poa_snapshot();
 
 --
+-- Name: powers_of_attorney powers_of_attorney_narrow_scopes_tg; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER powers_of_attorney_narrow_scopes_tg AFTER UPDATE ON public.powers_of_attorney FOR EACH ROW WHEN (((old.valid_from IS DISTINCT FROM new.valid_from) OR (old.valid_to IS DISTINCT FROM new.valid_to) OR (old.valid_until IS DISTINCT FROM new.valid_until) OR (old.expires_at IS DISTINCT FROM new.expires_at))) EXECUTE FUNCTION public.gridex_narrow_linked_poa_scopes_v1();
+
+--
 -- Name: powers_of_attorney powers_of_attorney_online_capture_guard_tg; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -267729,6 +268609,18 @@ CREATE TRIGGER powers_of_attorney_signed_scope_immutable_tg BEFORE UPDATE OF sig
 --
 
 CREATE TRIGGER powers_of_attorney_sync_expires_at_tg BEFORE INSERT OR UPDATE OF valid_to, valid_until, expires_at ON public.powers_of_attorney FOR EACH ROW EXECUTE FUNCTION public.gridex_sync_poa_expires_at();
+
+--
+-- Name: powers_of_attorney powers_of_attorney_tenant_acceptance_guard_tg; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER powers_of_attorney_tenant_acceptance_guard_tg BEFORE INSERT OR UPDATE OF accepted_at, accepted_source, status ON public.powers_of_attorney FOR EACH ROW WHEN (((new.accepted_source = 'customer_portal'::text) AND (new.scope = 'supplier_switch'::text) AND (new.status = ANY (ARRAY['signed'::text, 'draft'::text])))) EXECUTE FUNCTION public.gridex_check_portal_poa_history_v1();
+
+--
+-- Name: powers_of_attorney powers_of_attorney_terminal_guard_tg; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER powers_of_attorney_terminal_guard_tg BEFORE UPDATE ON public.powers_of_attorney FOR EACH ROW EXECUTE FUNCTION public.gridex_keep_ended_power_of_attorney_v1();
 
 --
 -- Name: powers_of_attorney powers_of_attorney_verified_before_signed_tg; Type: TRIGGER; Schema: public; Owner: -
@@ -311838,9 +312730,249 @@ REVOKE ALL ON FUNCTION gridex_bilateral_prodat.lock_supply_v1() FROM PUBLIC;
 -- Name: TABLE ediel_messages; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT SELECT,MAINTAIN ON TABLE public.ediel_messages TO authenticated;
+GRANT MAINTAIN ON TABLE public.ediel_messages TO authenticated;
 GRANT ALL ON TABLE public.ediel_messages TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.ediel_messages TO gridex_ediel_retention_owner;
+
+--
+-- Name: COLUMN ediel_messages.id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(id) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.company_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(company_id) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.direction; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(direction) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.message_family; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(message_family) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.message_code; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(message_code) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.message_version; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(message_version) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.process_type; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(process_type) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.environment; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(environment) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.test_flag; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(test_flag) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.status; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(status) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.sender_ediel_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(sender_ediel_id) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.sender_sub_address; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(sender_sub_address) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.receiver_ediel_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(receiver_ediel_id) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.receiver_sub_address; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(receiver_sub_address) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.receiver_email; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(receiver_email) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.subject; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(subject) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.file_name; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(file_name) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.interchange_reference; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(interchange_reference) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.external_reference; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(external_reference) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.correlation_reference; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(correlation_reference) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.transaction_reference; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(transaction_reference) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.related_message_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(related_message_id) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.communication_route_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(communication_route_id) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.outbound_request_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(outbound_request_id) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.switch_request_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(switch_request_id) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.grid_owner_data_request_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(grid_owner_data_request_id) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.customer_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(customer_id) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.site_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(site_id) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.metering_point_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(metering_point_id) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.contrl_status; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(contrl_status) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.aperak_status; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(aperak_status) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.ack_outcome; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(ack_outcome) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.message_received_at; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(message_received_at) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.message_sent_at; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(message_sent_at) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.acknowledged_at; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(acknowledged_at) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.failed_at; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(failed_at) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.ack_due_at; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(ack_due_at) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.created_at; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(created_at) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.updated_at; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(updated_at) ON TABLE public.ediel_messages TO authenticated;
+
+--
+-- Name: COLUMN ediel_messages.grid_owner_information_request_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(grid_owner_information_request_id) ON TABLE public.ediel_messages TO authenticated;
 
 --
 -- Name: FUNCTION matched_closure_operation_v1(m public.ediel_messages, w jsonb, own jsonb); Type: ACL; Schema: gridex_bilateral_prodat; Owner: -
@@ -313027,6 +314159,31 @@ REVOKE ALL ON FUNCTION gridex_business_expectations.z01_request_refused_v1(p_com
 --
 
 REVOKE ALL ON FUNCTION gridex_case_confirmation.cover_withdrawal_acceptances_v1(verified gridex_case_confirmation.withdrawal_provider_acceptances) FROM PUBLIC;
+
+--
+-- Name: FUNCTION portal_hold_insert_v1(); Type: ACL; Schema: gridex_case_confirmation; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_case_confirmation.portal_hold_insert_v1() FROM PUBLIC;
+
+--
+-- Name: FUNCTION portal_hold_switch_v1(); Type: ACL; Schema: gridex_case_confirmation; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_case_confirmation.portal_hold_switch_v1() FROM PUBLIC;
+
+--
+-- Name: TABLE customer_legal_records; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.customer_legal_records TO service_role;
+GRANT SELECT ON TABLE public.customer_legal_records TO authenticated;
+
+--
+-- Name: FUNCTION portal_hold_v1(r public.customer_legal_records); Type: ACL; Schema: gridex_case_confirmation; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_case_confirmation.portal_hold_v1(r public.customer_legal_records) FROM PUBLIC;
 
 --
 -- Name: FUNCTION protect_held_underlay_contract_v1(); Type: ACL; Schema: gridex_case_confirmation; Owner: -
@@ -319724,6 +320881,13 @@ REVOKE ALL ON FUNCTION gridex_manual_inbound.reject_retired_source_v1() FROM PUB
 --
 
 REVOKE ALL ON FUNCTION gridex_manual_inbound.retire_deleted_source_v1() FROM PUBLIC;
+
+--
+-- Name: FUNCTION open_v1(p_message_id uuid, p_company_id uuid, p_part integer); Type: ACL; Schema: gridex_manual_mail_read; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_manual_mail_read.open_v1(p_message_id uuid, p_company_id uuid, p_part integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION gridex_manual_mail_read.open_v1(p_message_id uuid, p_company_id uuid, p_part integer) TO authenticated;
 
 --
 -- Name: FUNCTION bind_message_v1(); Type: ACL; Schema: gridex_metering_method_changes; Owner: -
@@ -329894,6 +331058,12 @@ REVOKE ALL ON FUNCTION public.gridex_check_facility_reply_address_v1() FROM PUBL
 REVOKE ALL ON FUNCTION public.gridex_check_municipal_silence_v1() FROM PUBLIC;
 
 --
+-- Name: FUNCTION gridex_check_portal_poa_history_v1(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_check_portal_poa_history_v1() FROM PUBLIC;
+
+--
 -- Name: FUNCTION gridex_check_staff_bulk_metering_e73_claim_v1(p_company_id uuid, p_actor_user_id uuid, p_request_id uuid, p_environment text, p_token uuid); Type: ACL; Schema: public; Owner: -
 --
 
@@ -334048,6 +335218,12 @@ GRANT ALL ON FUNCTION public.gridex_jsonb_valid_phone(p_value jsonb) TO authenti
 GRANT ALL ON FUNCTION public.gridex_jsonb_valid_phone(p_value jsonb) TO service_role;
 
 --
+-- Name: FUNCTION gridex_keep_ended_power_of_attorney_v1(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_keep_ended_power_of_attorney_v1() FROM PUBLIC;
+
+--
 -- Name: FUNCTION gridex_keep_running_monthly_lock_v1(); Type: ACL; Schema: public; Owner: -
 --
 
@@ -334612,9 +335788,21 @@ GRANT ALL ON FUNCTION public.gridex_manual_mail_attachment_part_v1(p_attachments
 -- Name: TABLE manual_inbound_messages; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.manual_inbound_messages TO anon;
-GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.manual_inbound_messages TO authenticated;
+GRANT INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.manual_inbound_messages TO anon;
+GRANT INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.manual_inbound_messages TO authenticated;
 GRANT ALL ON TABLE public.manual_inbound_messages TO service_role;
+
+--
+-- Name: COLUMN manual_inbound_messages.id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(id) ON TABLE public.manual_inbound_messages TO authenticated;
+
+--
+-- Name: COLUMN manual_inbound_messages.company_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(company_id) ON TABLE public.manual_inbound_messages TO authenticated;
 
 --
 -- Name: FUNCTION gridex_manual_mail_has_pending_partial_v1(public.manual_inbound_messages); Type: ACL; Schema: public; Owner: -
@@ -335016,6 +336204,12 @@ GRANT ALL ON FUNCTION public.gridex_missing_metering_points_v1(p_company uuid, p
 
 REVOKE ALL ON FUNCTION public.gridex_monthly_billing_state_v1(p_company_id uuid, p_period_month text) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.gridex_monthly_billing_state_v1(p_company_id uuid, p_period_month text) TO service_role;
+
+--
+-- Name: FUNCTION gridex_narrow_linked_poa_scopes_v1(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_narrow_linked_poa_scopes_v1() FROM PUBLIC;
 
 --
 -- Name: FUNCTION gridex_network_contact_v1(p_environment text); Type: ACL; Schema: public; Owner: -
@@ -336676,6 +337870,13 @@ REVOKE ALL ON FUNCTION public.gridex_read_invoice_production_offsets_v1(p_compan
 GRANT ALL ON FUNCTION public.gridex_read_invoice_production_offsets_v1(p_company_id uuid, p_invoice_ids uuid[]) TO service_role;
 
 --
+-- Name: FUNCTION gridex_read_manual_mail_v1(p_message_id uuid, p_company_id uuid, p_part integer); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_read_manual_mail_v1(p_message_id uuid, p_company_id uuid, p_part integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_read_manual_mail_v1(p_message_id uuid, p_company_id uuid, p_part integer) TO authenticated;
+
+--
 -- Name: FUNCTION gridex_read_metering_archive_v1(p_company_id uuid, p_permission_id uuid, p_site_id uuid, p_from date, p_to date, p_basis text); Type: ACL; Schema: public; Owner: -
 --
 
@@ -337819,6 +339020,12 @@ REVOKE ALL ON FUNCTION public.gridex_requeue_uncertain_withdrawal_email_v1(p_com
 GRANT ALL ON FUNCTION public.gridex_requeue_uncertain_withdrawal_email_v1(p_company_id uuid, p_outbox_id uuid, p_reviewed_attempt_id uuid) TO service_role;
 
 --
+-- Name: FUNCTION gridex_require_current_scope_poa_v1(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_require_current_scope_poa_v1() FROM PUBLIC;
+
+--
 -- Name: FUNCTION gridex_require_customer_contract_canonical_binding(); Type: ACL; Schema: public; Owner: -
 --
 
@@ -338777,6 +339984,12 @@ GRANT ALL ON FUNCTION public.gridex_step_mixed_e66_worker_v1(p_company uuid, p_e
 --
 
 GRANT ALL ON FUNCTION public.gridex_stockholm_next_day_boundary_v1(p_at timestamp with time zone) TO service_role;
+
+--
+-- Name: FUNCTION gridex_stop_repeated_scope_insert_v1(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_stop_repeated_scope_insert_v1() FROM PUBLIC;
 
 --
 -- Name: FUNCTION gridex_store_billing_underlay(p_company_id uuid, p_underlay jsonb, p_items jsonb, p_actor_user_id uuid); Type: ACL; Schema: public; Owner: -
@@ -340227,6 +341440,60 @@ GRANT SELECT ON TABLE gridex_locked_pricing_evidence.run_seals TO gridex_price_s
 GRANT SELECT ON TABLE gridex_manual_inbound.retired_source_keys TO service_role;
 
 --
+-- Name: TABLE manual_inbound_attachment_decisions; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT ON TABLE public.manual_inbound_attachment_decisions TO service_role;
+
+--
+-- Name: COLUMN manual_inbound_attachment_decisions.id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(id) ON TABLE public.manual_inbound_attachment_decisions TO authenticated;
+
+--
+-- Name: COLUMN manual_inbound_attachment_decisions.company_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(company_id) ON TABLE public.manual_inbound_attachment_decisions TO authenticated;
+
+--
+-- Name: COLUMN manual_inbound_attachment_decisions.sha256; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(sha256) ON TABLE public.manual_inbound_attachment_decisions TO authenticated;
+
+--
+-- Name: COLUMN manual_inbound_attachment_decisions.decision; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(decision) ON TABLE public.manual_inbound_attachment_decisions TO authenticated;
+
+--
+-- Name: COLUMN manual_inbound_attachment_decisions.decided_at; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(decided_at) ON TABLE public.manual_inbound_attachment_decisions TO authenticated;
+
+--
+-- Name: COLUMN manual_inbound_attachment_decisions.superseded_at; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(superseded_at) ON TABLE public.manual_inbound_attachment_decisions TO authenticated;
+
+--
+-- Name: TABLE visible_v1; Type: ACL; Schema: gridex_manual_mail_read; Owner: -
+--
+
+GRANT SELECT ON TABLE gridex_manual_mail_read.visible_v1 TO authenticated;
+
+--
+-- Name: TABLE diagnostics_v1; Type: ACL; Schema: gridex_manual_mail_read; Owner: -
+--
+
+GRANT SELECT ON TABLE gridex_manual_mail_read.diagnostics_v1 TO authenticated;
+
+--
 -- Name: TABLE source_revision; Type: ACL; Schema: gridex_partner_postal_cache; Owner: -
 --
 
@@ -341519,13 +342786,6 @@ GRANT ALL ON TABLE public.customer_invoice_lines TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.customer_invoice_lines TO gridex_ediel_retention_owner;
 
 --
--- Name: TABLE customer_legal_records; Type: ACL; Schema: public; Owner: -
---
-
-GRANT ALL ON TABLE public.customer_legal_records TO service_role;
-GRANT SELECT ON TABLE public.customer_legal_records TO authenticated;
-
---
 -- Name: TABLE customer_lifecycle_decisions; Type: ACL; Schema: public; Owner: -
 --
 
@@ -342815,14 +344075,92 @@ GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.ediel_unlinked_test_m
 -- Name: TABLE ediel_unresolved_items; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_unresolved_items TO authenticated;
+GRANT INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_unresolved_items TO authenticated;
 GRANT ALL ON TABLE public.ediel_unresolved_items TO service_role;
+
+--
+-- Name: COLUMN ediel_unresolved_items.id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(id) ON TABLE public.ediel_unresolved_items TO authenticated;
+
+--
+-- Name: COLUMN ediel_unresolved_items.company_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(company_id) ON TABLE public.ediel_unresolved_items TO authenticated;
+
+--
+-- Name: COLUMN ediel_unresolved_items.source_message_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(source_message_id) ON TABLE public.ediel_unresolved_items TO authenticated;
+
+--
+-- Name: COLUMN ediel_unresolved_items.issue_type; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(issue_type) ON TABLE public.ediel_unresolved_items TO authenticated;
+
+--
+-- Name: COLUMN ediel_unresolved_items.extracted_identifiers; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(extracted_identifiers) ON TABLE public.ediel_unresolved_items TO authenticated;
+
+--
+-- Name: COLUMN ediel_unresolved_items.status; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(status) ON TABLE public.ediel_unresolved_items TO authenticated;
+
+--
+-- Name: COLUMN ediel_unresolved_items.created_at; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(created_at) ON TABLE public.ediel_unresolved_items TO authenticated;
+
+--
+-- Name: COLUMN ediel_unresolved_items.environment; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(environment) ON TABLE public.ediel_unresolved_items TO authenticated;
+
+--
+-- Name: COLUMN ediel_unresolved_items.inbound_email_message_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(inbound_email_message_id) ON TABLE public.ediel_unresolved_items TO authenticated;
+
+--
+-- Name: COLUMN ediel_unresolved_items.ediel_message_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(ediel_message_id) ON TABLE public.ediel_unresolved_items TO authenticated;
+
+--
+-- Name: COLUMN ediel_unresolved_items.reason; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(reason) ON TABLE public.ediel_unresolved_items TO authenticated;
+
+--
+-- Name: COLUMN ediel_unresolved_items.message_code; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(message_code) ON TABLE public.ediel_unresolved_items TO authenticated;
+
+--
+-- Name: COLUMN ediel_unresolved_items.updated_at; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(updated_at) ON TABLE public.ediel_unresolved_items TO authenticated;
 
 --
 -- Name: TABLE ediel_unresolved_messages; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_unresolved_messages TO authenticated;
+GRANT INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_unresolved_messages TO authenticated;
 GRANT ALL ON TABLE public.ediel_unresolved_messages TO service_role;
 
 --
@@ -343366,6 +344704,18 @@ GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gr
 GRANT ALL ON TABLE public.gridex_locked_spot_periods_missing_evidence_v TO service_role;
 
 --
+-- Name: TABLE gridex_manual_mail_diagnostics_v1; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT ON TABLE public.gridex_manual_mail_diagnostics_v1 TO authenticated;
+
+--
+-- Name: TABLE gridex_manual_mail_review_v1; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT ON TABLE public.gridex_manual_mail_review_v1 TO authenticated;
+
+--
 -- Name: TABLE market_price_previews; Type: ACL; Schema: public; Owner: -
 --
 
@@ -343804,48 +345154,6 @@ GRANT ALL ON TABLE public.manual_communication_mailboxes TO service_role;
 
 GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.manual_email_outbox TO authenticated;
 GRANT ALL ON TABLE public.manual_email_outbox TO service_role;
-
---
--- Name: TABLE manual_inbound_attachment_decisions; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT ON TABLE public.manual_inbound_attachment_decisions TO service_role;
-
---
--- Name: COLUMN manual_inbound_attachment_decisions.id; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(id) ON TABLE public.manual_inbound_attachment_decisions TO authenticated;
-
---
--- Name: COLUMN manual_inbound_attachment_decisions.company_id; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(company_id) ON TABLE public.manual_inbound_attachment_decisions TO authenticated;
-
---
--- Name: COLUMN manual_inbound_attachment_decisions.sha256; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(sha256) ON TABLE public.manual_inbound_attachment_decisions TO authenticated;
-
---
--- Name: COLUMN manual_inbound_attachment_decisions.decision; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(decision) ON TABLE public.manual_inbound_attachment_decisions TO authenticated;
-
---
--- Name: COLUMN manual_inbound_attachment_decisions.decided_at; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(decided_at) ON TABLE public.manual_inbound_attachment_decisions TO authenticated;
-
---
--- Name: COLUMN manual_inbound_attachment_decisions.superseded_at; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(superseded_at) ON TABLE public.manual_inbound_attachment_decisions TO authenticated;
 
 --
 -- Name: TABLE market_process_policies; Type: ACL; Schema: public; Owner: -

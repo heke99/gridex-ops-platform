@@ -561,7 +561,7 @@ export async function prepareSwitchProdatAction(
 
   const message =
     messageCode === "Z03"
-      ? await prepareAndQueueEdielZ03(params)
+      ? await prepareAndQueueEdielZ03({ ...params, manualZ03: true })
       : messageCode === "Z04"
         ? await prepareAndQueueEdielZ04(params)
         : messageCode === "Z05"

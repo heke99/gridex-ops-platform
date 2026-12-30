@@ -37,6 +37,8 @@ import { supabaseService } from '@/lib/supabase/service'
 export type ProdatSwitchCode = 'Z03' | 'Z04' | 'Z05' | 'Z06' | 'Z09' | 'Z10' | 'Z13' | 'Z14' | 'Z15' | 'Z18'
 
 type PrepareProdatSwitchParams = {
+  /** Server-side explicit user action. The database also requires that user's session. */
+  manualZ03?: true
   actorUserId: string
   switchRequestId: string
   communicationRouteId?: string | null
@@ -162,6 +164,9 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
     ?? switchRequest.contract_id
   if (!contractId) throw new Error('Ärendet saknar ett bestämt avtal. Inget Z03 har skapats.')
 
+  if (environment === 'production' && params.manualZ03 !== true) {
+    await (await import('@/lib/ediel/production/firstZ03Consent')).requireZ03Automation(companyId, contractId)
+  }
   const switchGate = await supabaseService.rpc('gridex_assert_supplier_switch_ready', {
     p_company_id: companyId,
     p_contract_id: contractId,
@@ -253,11 +258,12 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
     gridOwner,
   }
   // Underlaget och själva meddelandet prövas först. Stoppas de har inget skapats, och ett köat försök ligger kvar orört.
+  const selection = {
+    companyId, contractId, customerId: switchRequest.customer_id, siteId: switchRequest.site_id, meteringPointId: switchRequest.metering_point_id,
+    actorUserId, environment: routeContext.environment, requestedStartDate: switchRequest.requested_start_date,
+  }
   const assertBasis = async () => {
-    await assertSwitchBasisAvailable({
-      companyId, contractId, customerId: switchRequest.customer_id, siteId: switchRequest.site_id, meteringPointId: switchRequest.metering_point_id,
-      actorUserId, environment: routeContext.environment, requestedStartDate: switchRequest.requested_start_date,
-    })
+    await assertSwitchBasisAvailable(selection, { bilateral: subtype === 'H' })
     await assertSwitchRenders({ routeContext, source })
   }
   const attempt = { companyId, switchRequestId: switchRequest.id, environment: routeContext.environment, actorUserId }
@@ -310,6 +316,8 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
     },
   })
 
+  // Även vid återanvändning av ett befintligt utskick ska avtalskällorna fortfarande vara giltiga.
+  await assertSwitchBasisAvailable(selection, { bilateral: subtype === 'H', checkOnly: true })
   const wireReferences=allocateProdatSwitchWireReferences('Z03',switchRequest.id,routeContext.senderEdielId,routeContext.receiverEdielId)
   const siteRecord = site as unknown as Record<string, unknown>
   const facilityIdentifier = String(siteRecord.normalized_facility_id ?? siteRecord.facility_id ?? '').trim() || null
@@ -369,6 +377,10 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
     )
   }
 
+  if (routeContext.environment === 'production') {
+    await (await import('@/lib/ediel/production/firstZ03Consent')).registerZ03Origin(
+      companyId, contractId, switchRequest.id, intent.id, actorUserId, params.manualZ03 === true)
+  }
   const {message,queuedFromDraft} = await renderAndQueueNormalSwitch({intentId:intent.id,actorUserId,outboundRequestId:outbound.id,routeContext,source:{...source,externalReference},replacement:replacement&&{...replacement,outboundRequest:outbound}}).catch(async (error: unknown) => {
     if (replacement) await discardZ03Draft({ ...attempt, intentId: intent.id })
     if (replacement && subtype === 'H' && typeof error === 'object' && error && 'message' in error &&

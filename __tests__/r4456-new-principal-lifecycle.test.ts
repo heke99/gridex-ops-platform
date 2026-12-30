@@ -1,6 +1,8 @@
 // r4456 24.2. Inga databasanrop i användarresan. Id:n kommer från formulären.
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { renderToReadableStream } from 'react-dom/server'
+import { applyForwardMigration } from './helpers/forwardMigration'
+import { prepareFirstZ03Principal, recordEarlierTransport, signedSwitchJobs } from './helpers/firstZ03PrincipalFixture'
 import { minimalPdf } from './helpers/minimalPdf'
 import { createNativeRestStack } from './helpers/nativeRestStack'
 import { customerFiles, platform, principalRecipient, supplierId, transportId, users, acceptIncoming, useNativeTransportProof, advancePrincipalClock } from './helpers/newPrincipalPlatform'
@@ -101,7 +103,15 @@ beforeAll(async () => {
     EDIEL_SMTP_FROM: SHARED_ADDRESS, EDIEL_SMTP_HOST: 'smtp.example.invalid', EDIEL_SMTP_PORT: '465',
     EDIEL_SMTP_USER: 'synthetic-user', EDIEL_SMTP_PASS: 'synthetic-only', EDIEL_EMAIL_PROVIDER: 'strato',
   })) vi.stubEnv(key, value)
-  await stack.start(platform)
+  await stack.start(async db => {
+    await platform(db)
+    if (!useNativeTransportProof) {
+      await applyForwardMigration(db, '20270120679189_signed_contract_source_check.sql')
+      await applyForwardMigration(db, '20270120679190_first_z03_owner_consent.sql')
+      await applyForwardMigration(db, '20270120679191_immediate_signed_switch.sql')
+      await applyForwardMigration(db, '20270120679192_production_receipt_terms_evidence.sql')
+    }
+  })
   // Supabase Auth lägger inbjudans adress i minnets inkorg.
   // Övriga anrop går till den lokala nätbryggan.
   const rest = globalThis.fetch
@@ -144,6 +154,7 @@ beforeAll(async () => {
       switchErrors.push({ code, message, details })
     }
     if (!response.ok && ['/rest/v1/rpc/gridex_finalize_customer_contract_signature_v2',
+      '/rest/v1/rpc/gridex_finalize_customer_contract_signature_v3', '/rest/v1/rpc/gridex_finalize_customer_contract_signature_v4',
       '/rest/v1/rpc/gridex_complete_online_signature_poa_archive_v1'].includes(url.pathname)) {
       const { code, message } = await response.clone().json()
       signatureErrors.push({ code, message })
@@ -659,6 +670,25 @@ it('prövar de fasta rutterna med bolagets godkända avsändarprofil', async () 
   expect(boundary.sent).not.toHaveBeenCalled()
 }, 120000)
 
+it('kräver ägarens kundbundna beslut före signering och ett separat transportkvitto före nästa kund', async () => {
+  stack.signIn(APPROVER, company)
+  const { readFirstZ03Status, firstZ03Allowed } = await import('@/lib/ediel/production/firstZ03Consent')
+  const { approveFirstZ03Action } = await import('@/app/admin/platform/go-live/first-z03-actions')
+  const draft = await prepareFirstZ03Principal(stack.db(), company)
+  const pending = await readFirstZ03Status(company)
+  expect(pending).toMatchObject({ allowed: false, pending: false, bindingId: expect.any(String) })
+  const subject = { contractId: draft.contract_id }
+  expect(await firstZ03Allowed(company, subject)).toBe(false)
+  const result = await submit(approveFirstZ03Action.bind(null, company, pending.bindingId!), { ...draft, first_z03: 'approve' })
+  expect(result.status, result.message).toBe('ok')
+  expect(await readFirstZ03Status(company)).toMatchObject({ allowed: false, pending: true })
+  expect(await firstZ03Allowed(company, subject)).toBe(false)
+  expect(boundary.sent).not.toHaveBeenCalled()
+  expect(boundary.deliveries).toHaveLength(0)
+  await recordEarlierTransport(stack.db(), company, pending.bindingId!)
+  expect(await readFirstZ03Status(company)).toMatchObject({ allowed: true, pending: false })
+}, 120000)
+
 const point = '735999888000000017'
 const normalizationErrors: string[] = []
 let sealedValues = 0
@@ -1020,11 +1050,19 @@ it('låter en andra kund signera digitalt och hämtar det arkiverade avtalet', a
   expect(terms).not.toContain('Servicetillägg')
   expect(terms.includes(digitalPoint)).toBe(true)
   expect(terms.includes('name="power_of_attorney_accepted"')).toBe(true)
+  expect(terms).toContain('Beställ el med betalningsskyldighet')
+  expect(terms).toContain('Lokalt avtal om mottagning')
+  expect(terms).not.toContain('name="negative_spot_payment"')
+  const payment = terms.match(/<input[^>]*name="payment_obligation"[^>]*>/)?.[0]
+  expect(payment).toContain('required')
+  expect(payment).not.toContain('checked')
   const { signContractAction } = await import('@/app/sign/contract/[token]/actions')
   const { storage } = await customerStorage()
   try {
     const result = await submit(signContractAction, {
       token: field(terms, 'token'), power_of_attorney_accepted: 'yes',
+      payment_obligation: field(terms, 'payment_obligation'),
+      receipt_version: field(terms, 'receipt_version'), receipt_sha256: field(terms, 'receipt_sha256'),
       power_of_attorney_terms_version: field(terms, 'power_of_attorney_terms_version'),
     })
     expect(signatureErrors).toEqual([])
@@ -1068,15 +1106,20 @@ it('tar med kundens valda tillägg i avtalets pris och på fakturan', async () =
   expect(frozenPriceLines(rows.at(-1)!.price_snapshot).join(' ')).toContain('Servicetillägg: 15 kr/mån')
 }, 120000)
 
-it('registrerar bytet för den digitalt signerande kunden på rätt punkt utan att påbörja leverans', async () => {
+it('startar ett byte direkt för den digitala kunden och stoppar manuella dubbletter före leverans', async () => {
   stack.signIn(users[2].id, company)
   const { storage } = await customerStorage()
   try {
     const before = stack.calls.length
-    const outcome = await switchFromCard({ customerId: digitalCustomerId, siteId: digitalSiteId })
-    expect(outcome).toBeUndefined()
-    expect(stack.calls.slice(before).filter(c => c.method === 'POST' && c.path === 'rpc/gridex_create_supplier_switch_v1'))
-      .toEqual([expect.objectContaining({ role: 'authenticated' })])
+    const posted = stack.calls.slice(0, before).filter(c => c.method === 'POST')
+    expect(posted.filter(c => c.path === 'rpc/gridex_claim_signed_switch_job_v1'))
+      .toEqual([expect.objectContaining({ role: 'service_role' })])
+    expect(posted.filter(c => c.path === 'rpc/gridex_create_supplier_switch_v1'))
+      .toEqual([expect.objectContaining({ role: 'authenticated' }), expect.objectContaining({ role: 'service_role' })])
+    await expect(switchFromCard({ customerId: digitalCustomerId, siteId: digitalSiteId }))
+      .rejects.toThrow('Det finns redan ett öppet leverantörsbyte för anläggningen.')
+    expect(stack.calls.slice(before).filter(c => c.method === 'POST' && c.path === 'rpc/gridex_create_supplier_switch_v1')).toEqual([])
+    expect(switchErrors).toEqual([])
     stack.signIn(REGISTRAR, company)
     const row = await readSwitch(digitalPointId, 2)
     expect(row).toContain(digitalPoint)
@@ -1087,6 +1130,11 @@ it('registrerar bytet för den digitalt signerande kunden på rätt punkt utan a
     switchId = row?.match(/href="\/admin\/operations\/switches\/([a-f0-9-]+)"/)?.[1] ?? ''
     expect(switchId).toBeTruthy()
     expect(switchId).not.toBe(firstSwitchId)
+    expect(await signedSwitchJobs(stack.db(), company, digitalCustomerId)).toEqual([
+      { digital: false, status: 'queued', attempts: 0, trigger: 'contract_signed' },
+      { digital: false, status: 'queued', attempts: 0, trigger: null },
+      { digital: true, status: 'needs_review', attempts: 1, trigger: 'contract_signed' },
+    ])
     expect(boundary.sent).not.toHaveBeenCalled()
   } finally { storage.mockRestore() }
 }, 120000)
@@ -1109,13 +1157,13 @@ it('visar varför handläggaren ännu inte kan förbereda Z03', async () => {
     const request = () => prepareZ03WithReasonAction(null, form({ switchRequestId: id, forceRegenerate: field(prepare!, 'forceRegenerate') }))
     // Platform administration cannot substitute for an accepted company membership.
     const denied = await request()
-    expect(denied?.error).toContain('aktivt medlemskap')
+    expect(denied?.error).toContain('Du saknar behörighet för kontrollen.')
     expect((await summary()).includes('Befintliga Z03: 0')).toBe(true)
     stack.signIn(users[0].id, company)
-    expect((await request())?.error).toContain('rätt behörighet')
+    expect((await request())?.error).toContain('aktivt medlemskap och rätt behörighet')
     stack.signIn(users[2].id, company)
     const missing = await request()
-    expect(missing?.error).toContain('Registrera kundens uppgifter ur avtalet')
+    expect(missing?.error).toBe('En avvikelse behöver utredas. Kontrollera underlaget innan du försöker igen.')
     stack.signIn(REGISTRAR, company)
     expect((await summary()).includes('Befintliga Z03: 0')).toBe(true)
   } finally { storage.mockRestore() }
@@ -1172,13 +1220,18 @@ it('förbereder Z03 efter att både kundens uppgifter och mätmetod har granskat
     expect(field(check!, 'request_id')).toBe(id)
     const { processCustomerOperationJobs } = await import('@/lib/customer-operations/automation')
     const result = await processCustomerOperationJobs({ workerId: 'lokalt-prov-kundbyte', limit: 10 })
-    // Ett jobb per underskrift och ett per ärende. Båda vägarna delar samma förberedelse.
-    expect(result).toMatchObject({ claimed: 4, failed: 0, statusNotPersisted: 0 })
-    expect(result.completed).toBe(1)
+    // Det digitala avtalet har redan prövats direkt vid underskriften.
+    // Bara de två jobben för det inskannade avtalet återstår för arbetaren.
+    expect(result).toMatchObject({ claimed: 2, completed: 1, needsReview: 0, failed: 0,
+      statusNotPersisted: 0, followUpEventFailures: 0, exhaustedTerminalized: 0, errors: [] })
+    expect(await signedSwitchJobs(stack.db(), company, digitalCustomerId)).toEqual([
+      { digital: false, status: 'queued', attempts: 1, trigger: 'contract_signed' },
+      { digital: false, status: 'completed', attempts: 1, trigger: null },
+      { digital: true, status: 'needs_review', attempts: 1, trigger: 'contract_signed' },
+    ])
     stack.signIn(REGISTRAR, company)
     const ready = await summary()
     expect(ready.includes('Befintliga Z03: 1')).toBe(true)
-    expect(result.needsReview).toBeGreaterThanOrEqual(1)
     stack.signIn(users[2].id, company)
     const events = (await import('@/app/admin/events/page')).default
     const history = await page(events({ searchParams: Promise.resolve({}) }))

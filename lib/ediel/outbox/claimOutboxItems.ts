@@ -153,17 +153,24 @@ export async function claimEdielOutboxItem(params: {
   outboxItemId: string
   workerId: string
   actorUserId: string
+  signedJob?: { companyId: string; id: string; lockToken: string }
 }): Promise<ClaimedEdielOutboxItem | null> {
   const outboxItemId = clean(params.outboxItemId)
   const actorUserId = clean(params.actorUserId)
   if (!outboxItemId) throw new Error('ediel_outbox_item_id_required')
   if (!actorUserId) throw new Error('ediel_outbox_actor_user_id_required')
 
-  const { data, error } = await supabaseService.rpc('claim_ediel_outbox_item', {
+  const args = {
     p_outbox_item_id: outboxItemId,
     p_worker_id: assertWorkerId(params.workerId),
     p_actor_user_id: actorUserId,
-  })
+  }
+  const { data, error } = params.signedJob
+    ? await supabaseService.rpc('gridex_claim_signed_z03_v1', {
+        ...args, p_company_id: params.signedJob.companyId,
+        p_job_id: params.signedJob.id, p_lock_token: params.signedJob.lockToken,
+      })
+    : await supabaseService.rpc('claim_ediel_outbox_item', args)
 
   if (error) throw error
   const rows = Array.isArray(data) ? data : data ? [data] : []

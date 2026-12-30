@@ -61,6 +61,25 @@ function runRoundtrip(overrides: Record<string, string> = {}, rejectCompany = fa
 }
 
 describe('staging contract roundtrip guarded writer', () => {
+  it('loads the real production model only through the staging pricing module', () => {
+    const script = `
+      import { register } from 'node:module';
+      import assert from 'node:assert/strict';
+      register(new URL('./scripts/helpers/contract-staging-pricing-loader.mjs', import.meta.url));
+      const { normalizeContractPricing } = await import('./lib/pricing/contractPricingVersioning.ts');
+      const p = normalizeContractPricing({
+        name: 'Inmatning', contractType: 'variable_quarterly', customerType: 'private', priceAreas: 'SE3',
+        productionEnabled: true, productionVatRate: '0', productionCompensationOrePerKwh: '72,5',
+      });
+      assert.equal(p.snapshot.production.price_model.fixedOrePerKwh, '72.5');
+      await assert.rejects(import('@/lib/production/priceModel'), { code: 'ERR_MODULE_NOT_FOUND' });
+    `
+    const result = spawnSync(process.execPath, [
+      '--experimental-strip-types', '--input-type=module', '--eval', script,
+    ], { cwd: process.cwd(), env: { NODE_ENV: 'test' }, encoding: 'utf8', timeout: 15_000 })
+    expect(result.status, result.stderr).toBe(0)
+  })
+
   it('uses the guarded draft writer, exact tenant read and ordinary cleanup only', () => {
     const result = runRoundtrip()
     expect(result.status, result.stderr).toBe(0)

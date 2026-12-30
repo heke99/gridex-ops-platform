@@ -4,8 +4,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const id = (n: number) => `16160000-0000-4000-8000-${String(n).padStart(12, '0')}`
-const io = vi.hoisted(() => ({ order: [] as string[], existing: null as unknown, context: vi.fn(), method: vi.fn(), brp: vi.fn(), gateway: vi.fn(), render: vi.fn(), createInput: null as unknown }))
+const io = vi.hoisted(() => ({ order: [] as string[], existing: null as unknown, environment: 'test', eligibility: vi.fn(), origin: vi.fn(), inputs: [] as unknown[], signed: vi.fn(), context: vi.fn(), method: vi.fn(), brp: vi.fn(), gateway: vi.fn(), render: vi.fn(), createInput: null as unknown }))
 vi.mock('server-only', () => ({}))
+vi.mock('@/lib/ediel/flows/switchEnvironment', () => ({ resolveSwitchRuntimeEnvironment: async () => io.environment }))
+vi.mock('@/lib/ediel/production/firstZ03Consent', () => ({
+  firstZ03Allowed: async () => true, requireZ03Automation: io.eligibility, registerZ03Origin: io.origin,
+}))
+vi.mock('@/lib/ediel/production/signedContractCheck', () => ({ ensureSignedContractSources: io.signed }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: async (name: string) => ({ data: name === 'ediel_replace_unsent_switch_z03_v1' ? { status: 'none' } : { ok: true }, error: null }) } }))
 vi.mock('@/lib/cis/db', () => ({
   findOpenOutboundBySource: async () => io.existing, repairOutboundRequestCommunicationRoute: vi.fn(), updateOutboundRequestStatus: vi.fn(),
@@ -21,7 +26,7 @@ vi.mock('@/lib/ediel/outbox/createOutboxItem', () => ({ createOutboxItem: vi.fn(
 vi.mock('@/lib/ediel/db', () => ({ getEdielMessageById: vi.fn(), linkEdielMessage: vi.fn() }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({}) }))
 vi.mock('@/lib/masterdata/db', () => ({
-  getGridOwnerById: async () => ({ id: id(55), company_id: id(1), ediel_id: '54321', environment: 'test', is_active: true, lifecycle_status: 'active' }),
+  getGridOwnerById: async () => ({ id: id(55), company_id: id(1), ediel_id: '54321', environment: io.environment, is_active: true, lifecycle_status: 'active' }),
   getCustomerSiteById: async () => ({ id: id(3), company_id: id(1), customer_id: id(2), grid_owner_id: id(55) }),
   getMeteringPointById: async () => ({ id: id(5), company_id: id(1), customer_id: id(2), site_id: id(3), grid_owner_id: id(55), grid_area_code: 'TES', meter_point_id: '735999888000000017' }),
 }))
@@ -30,15 +35,17 @@ vi.mock('@/lib/operations/db', () => ({ createSupplierSwitchEvent: vi.fn(), getS
 vi.mock('@/lib/ediel/prodat', () => ({ allocateProdatSwitchWireReferences: () => ({ interchangeReference: 'I', messageReference: '1', transactionReference: 'T', documentReference: 'D' }) }))
 vi.mock('@/lib/ediel/flows/prodatSwitchCancellation', () => ({ prepareAndQueueSwitchCancellation: vi.fn() }))
 vi.mock('@/lib/ediel/intent/switchRenderGateway', () => ({ renderAndQueueNormalSwitch: io.gateway, assertSwitchRenders: io.render }))
-vi.mock('@/lib/ediel/intent/intentEngine', () => ({ createEdielMessageIntent: async () => { io.order.push('avsikt skapad'); return { id: id(90), validationStatus: 'validated' } } }))
+vi.mock('@/lib/ediel/intent/intentEngine', () => ({ createEdielMessageIntent: async (args: unknown) => { io.inputs.push(args); io.order.push('avsikt skapad'); return { id: id(90), validationStatus: 'validated' } } }))
 vi.mock('@/lib/ediel/core/productionGuards', () => ({ isEdielPortalParty: () => true }))
-vi.mock('@/lib/ediel/flows/routeDecisionContext', () => ({ resolveDecisionBackedOutboundContext: async () => ({ environment: 'test', senderEdielId: '40001', receiverEdielId: '54321', route: { id: id(11) }, routeDecision: { edielRouteProfileId: id(10) } }) }))
+vi.mock('@/lib/ediel/flows/routeDecisionContext', () => ({ resolveDecisionBackedOutboundContext: async () => ({ environment: io.environment, senderEdielId: '40001', receiverEdielId: '54321', route: { id: id(11) }, routeDecision: { edielRouteProfileId: id(10) } }) }))
 vi.mock('@/lib/ediel/rulebook/canonicalRulePackRegistry', () => ({ resolveCanonicalRulePack: async () => ({ originalVersion: '26.A:r3', unhAssociationCode: 'E2SE6A', fieldMatrixVersion: '26.A', rulePackId: id(20), messageProfileId: id(21), profileKey: 'key' }) }))
 
 import { prepareAndQueueEdielZ03 } from '@/lib/ediel/flows/prodatSwitch'
 
 const prepare = (changes: Record<string, unknown> = {}) => prepareAndQueueEdielZ03({ actorUserId: id(9), switchRequestId: id(4), environment: 'test', ...changes })
 beforeEach(() => {
+  io.environment = 'test'; io.inputs = []; io.eligibility.mockReset(); io.origin.mockReset()
+  io.signed.mockReset().mockResolvedValue(undefined)
   vi.clearAllMocks(); io.order = []; io.existing = null
   io.context.mockResolvedValue({}); io.method.mockResolvedValue({ status: 'authorized' }); io.brp.mockResolvedValue({ status: 'authorized' }); io.render.mockResolvedValue(undefined)
   io.gateway.mockResolvedValue({ message: { id: id(91) }, queuedFromDraft: false })
@@ -64,6 +71,12 @@ describe('underlaget för Z03 prövas före utskicket', () => {
     await prepare()
     const scope = { companyId: id(1), actorUserId: id(9), environment: 'test', customerId: id(2), siteId: id(3), meteringPointId: id(5) }
     const at = '2027-01-31T23:00:00.000Z'
+    for (const [index, checkOnly] of [false, true].entries()) {
+      expect(io.signed).toHaveBeenNthCalledWith(index + 1, {
+        ...scope, at, checkOnly, requestedStartDate: '2027-02-01', contractId: id(6),
+      })
+    }
+    expect(io.signed.mock.invocationCallOrder[0]).toBeLessThan(io.context.mock.invocationCallOrder[0])
     expect(io.context).toHaveBeenCalledExactlyOnceWith({ ...scope, requireCustomerMasterdata: true, asOf: at })
     expect(io.method).toHaveBeenCalledExactlyOnceWith({ companyId: id(1), contractId: id(6), actorUserId: id(9), environment: 'test' })
     expect(io.brp).toHaveBeenCalledExactlyOnceWith({ ...scope, contractId: id(6), at, supplyPeriodId: null })
@@ -74,10 +87,42 @@ describe('underlaget för Z03 prövas före utskicket', () => {
     expect(io.order).toEqual(['äldre försök avbrutet', 'utskick skapat', 'avsikt skapad'])
   })
 
-  it('ett utskick som redan finns återanvänds utan ny prövning; meddelandet prövar själv', async () => {
+  it('vid avvikelse innan första beredning lämnas utskicket orört', async () => {
+    io.signed.mockRejectedValueOnce(Error('contract_check_signature'))
+    await expect(prepare()).rejects.toThrow('contract_check_signature')
+    expect(io.context).not.toHaveBeenCalled()
+    expect(io.order).toEqual([])
+  })
+
+  it('tvist som upptäcks vid omläsning stoppar meddelandet', async () => {
+    io.signed.mockResolvedValueOnce(undefined).mockRejectedValueOnce(Error('contract_check_dispute'))
+    await expect(prepare()).rejects.toThrow('contract_check_dispute')
+    expect(io.gateway).not.toHaveBeenCalled()
+    expect(io.order).toEqual(['utskick skapat'])
+  })
+
+  it('ett befintligt utskick får en läskontroll av avtalskällorna utan ny beredning', async () => {
     io.existing = { id: id(50), operation_id: id(4), customer_id: id(2), site_id: id(3), metering_point_id: id(5), payload: { environment: 'test' } }
     await prepare()
     expect(io.context).not.toHaveBeenCalled()
+    expect(io.signed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ checkOnly: true }))
     expect(io.order).toEqual(['avsikt skapad'])
   })
+})
+
+
+it('samma indata för automatik och manuellt ger exakt samma underlag till ordinarie renderare', async () => {
+  io.environment = 'production'
+  const first = await prepare({ environment: 'production' })
+  const outbound = io.createInput
+  const second = await prepare({ environment: 'production', manualZ03: true })
+  expect(io.eligibility).toHaveBeenCalledExactlyOnceWith(id(1), id(6))
+  expect(io.origin).toHaveBeenNthCalledWith(1,id(1),id(6),id(4),id(90),id(9),false)
+  expect(io.origin).toHaveBeenNthCalledWith(2,id(1),id(6),id(4),id(90),id(9),true)
+  expect(io.inputs).toHaveLength(2)
+  expect(io.inputs[1]).toStrictEqual(io.inputs[0])
+  expect(io.createInput).toStrictEqual(outbound)
+  expect(io.gateway.mock.calls[1]).toStrictEqual(io.gateway.mock.calls[0])
+  expect(second).toStrictEqual(first)
+  expect(JSON.stringify([io.inputs, io.gateway.mock.calls, outbound])).not.toMatch(/manualZ03|z03_automation|gridex_first_z03/)
 })

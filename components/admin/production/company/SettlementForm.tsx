@@ -8,7 +8,7 @@ import { workedExample } from '@/lib/production/workedExample'
 import SettingsForm from './SettingsForm'
 
 const field = 'w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm', label = 'text-xs font-bold text-slate-700', card = 'flex gap-3 rounded-2xl border border-slate-200 p-4 text-sm has-[:checked]:border-emerald-600 has-[:checked]:bg-emerald-50'
-export type ExamplePrice = { priceOrePerKwh: string; adjustmentOrePerKwh: string; monthlyFeeSekExVat: string; feeVatPercent: string; feeVatConfirmed: boolean; quarterHour: boolean; negativePrice: 'floor_zero' | 'pay_negative' }
+export type ExamplePrice = { priceOrePerKwh: string; adjustmentOrePerKwh: string; monthlyFeeSekExVat: string; feeVatPercent: string; feeVatConfirmed: boolean; quarterHour: boolean; negativePrice: 'floor_zero' | 'pay_negative' | 'pay_negative_spot_only' }
 type Mode = SettlementSettings['mode']; type Surplus = SettlementSettings['surplus']
 
 /** PB.07. Valen till vänster och en faktura till höger som räknas om direkt. Exemplet sparas aldrig. */
@@ -51,8 +51,10 @@ export function InvoiceExample({ mode, surplus, heading, price }: { mode: Mode; 
   const [values, setValues] = useState({ kwh: '300', electricity: '900', price: price.priceOrePerKwh, direction: number(price.adjustmentOrePerKwh) < 0 ? 'deduction' : 'surcharge',
     adjustment: price.adjustmentOrePerKwh.replace(/^-/, ''), fee: price.monthlyFeeSekExVat, vat: 'exempt' })
   const set = (key: keyof typeof values) => (event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setValues(old => ({ ...old, [key]: event.target.value }))
+  const spotOnly = price.negativePrice === 'pay_negative_spot_only'
+  const [accepted, setAccepted] = useState(false)
   const example = workedExample({ kwh: values.kwh, priceOrePerKwh: values.price, adjustmentOrePerKwh: `${values.direction === 'deduction' && number(values.adjustment) > 0 ? '-' : ''}${values.adjustment}`,
-    monthlyFeeSekExVat: values.fee, feeVatPercent: price.feeVatPercent, taxable: values.vat === 'taxable', electricitySek: values.electricity, mode, surplus, invoiceHeading: heading.trim() || null, negativePrice: price.negativePrice })
+    monthlyFeeSekExVat: values.fee, feeVatPercent: price.feeVatPercent, taxable: values.vat === 'taxable', electricitySek: values.electricity, mode, surplus, invoiceHeading: heading.trim() || null, negativePrice: price.negativePrice, spotPaymentAccepted: spotOnly && accepted })
   const input = (key: 'kwh' | 'electricity' | 'price' | 'adjustment' | 'fee', title: string) => <label className="grid gap-1"><span className={label}>{title}</span><input inputMode="decimal" value={values[key]} onChange={set(key)} className={field} /></label>
   return (
     <section aria-label="Räkneexempel" className="grid content-start gap-4 rounded-3xl bg-slate-50 p-5">
@@ -61,10 +63,15 @@ export function InvoiceExample({ mode, surplus, heading, price }: { mode: Mode; 
       <div className="grid gap-3 sm:grid-cols-2">
         {input('kwh', 'Kunden producerar, kWh')}
         {input('electricity', 'Kundens elfaktura, kronor med moms')}
-        {input('price', price.quarterHour ? 'Genomsnittligt elpris, öre per kWh' : 'Ert pris, öre per kWh')}
+        {input('price', spotOnly ? 'Spotpris under en kvart, öre per kWh' : price.quarterHour ? 'Genomsnittligt elpris, öre per kWh' : 'Ert pris, öre per kWh')}
+        {spotOnly ? <>
+          <p>Avdrag högst 2 öre/kWh exklusive moms vid positivt pris. Ingen månadsavgift. All produktion i exemplet sker under en kvart.</p>
+          <label><input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)} /> Visa exemplet som om kunden godkänt betalning vid negativt spotpris. Annars gäller lägst 0 öre.</label>
+        </> : <>
         <label className="grid gap-1"><span className={label}>Påslag eller avdrag</span><select value={values.direction} onChange={set('direction')} className={field}><option value="deduction">Avdrag från kunden</option><option value="surcharge">Påslag till kunden</option></select></label>
         {input('adjustment', 'Storlek, öre per kWh')}
         {input('fee', 'Er månadsavgift, kronor utan moms')}
+        </>}
         <label className="grid gap-1"><span className={label}>Kundens moms</span><select value={values.vat} onChange={set('vat')} className={field}><option value="exempt">Undantagen från moms</option><option value="taxable">Momspliktig</option></select></label>
       </div>
       {!example ? <p role="status" className="text-sm text-amber-900">Fyll i alla fält med siffror för att se exemplet.</p> : (

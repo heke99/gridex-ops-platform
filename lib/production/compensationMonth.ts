@@ -16,7 +16,7 @@ export type StatementBasis = {
   confirmedFeeVatPercent: string | null; exemptionWarningDistanceSek: string | null
   mandates: Array<{ id: string; sequence: number; validFrom: string; mandate: Record<string, { included: boolean }> | null }>
   models: Array<{ id: string; sequence: number; validFrom: string; model: Row | null
-    selfBillingTerms: string | null }>
+    selfBillingTerms: string | null; spotPaymentAccepted?: boolean }>
   vatStatuses: CustomerVatStatus[]
   intervals: Array<{ id: string; start: string; end: string; kwh: string; sourceMessageId: string | null
     sharing?: CompensationInput['intervals'][number]['sharing']; qualityEstablished: boolean; qualified: boolean; qualityStatus: string | null; billingStatus: string; billingGateStatus: string }>
@@ -34,7 +34,8 @@ function matchesSnapshot(snapshot: Row | null, price: string): boolean {
   const expected = invoiceDecimal(price)
   return [ore, sek].every((value, i) => {
     if (value == null) return true
-    if (!['string','number'].includes(typeof value) || !/^\d+(\.\d+)?$/.test(String(value))) return false
+    if (typeof value === 'number' ? !Number.isFinite(value) || value < 0 :
+        typeof value !== 'string' || !/^\d+(\.\d+)?$/.test(value)) return false
     const actual = multiplyInvoiceDecimals(invoiceDecimal(String(value)), invoiceDecimal(i ? 100 : 1))
     return subtractInvoiceDecimals(actual, expected).numerator === BigInt(0)
   })
@@ -62,6 +63,9 @@ export function calculateStatement(b: StatementBasis): CompensationResult {
   // A malformed price list belongs to this period. Don't let .filter throw
   // a TypeError, which the RPC boundary must treat as a possible lost reply.
   if (!Array.isArray(b.models)) throw new Error('production_period_models_invalid')
+  const snapshot = b.contractId === null ? null : b.contractProduction
+  const signedModel = snapshot?.price_model
+  const locked = signedModel == null ? null : productionPriceModelSchema.safeParse(signedModel)
   for (let day = b.firstDay; day <= b.lastDay; day = addCalendarDays(day, 1)) {
     const current = b.models.filter(row => row.validFrom <= day).sort((a, z) => z.sequence - a.sequence)[0]
     if (!current) return stop('model_invalid')
@@ -69,12 +73,11 @@ export function calculateStatement(b: StatementBasis): CompensationResult {
       const mandate = b.mandates.filter(row => row.validFrom <= day).sort((a, z) => z.sequence - a.sequence)[0]?.mandate
       if (!nonempty(b.agentCoverage?.[day]) || mandate?.calculation?.included !== true) return stop('mandate_missing', day)
     }
-    const snapshot = b.contractId === null ? null : b.contractProduction
-    const signedModel = snapshot?.price_model
-    const parsed = productionPriceModelSchema.safeParse(signedModel ?? current.model)
+    const parsed = locked ?? productionPriceModelSchema.safeParse(current.model)
     if (!parsed.success) return stop('model_invalid')
     const model = parsed.data
     if (b.contractId !== null) {
+      if (model.negativePrice === 'pay_negative_spot_only') return stop('contract_price_unconfirmed')
       if (!b.contractSnapshotId || snapshot?.enabled !== true) return stop('contract_price_unconfirmed')
       if (signedModel == null && (invoiceDecimal(model.monthlyFeeSekExVat).numerator !== BigInt(0) ||
           (model.sharedUnusedCompensated && sharingDays.has(day)))) return stop('contract_price_unconfirmed')
@@ -87,9 +90,9 @@ export function calculateStatement(b: StatementBasis): CompensationResult {
     if (models.at(-1)?.id === current.id) continue
     if (model.kind === 'quarter_hour' && (!b.priceArea || b.spotPrices.some(p =>
       !nonempty(p.source) || !nonempty(p.id) || typeof p.orePerKwh !== 'string' || !/^-?\d+(\.\d+)?$/.test(p.orePerKwh)))) return stop('model_invalid')
-    models.push({ id: current.id, sequence: current.sequence, validFrom: current.validFrom, model })
+    models.push({ id: current.id, sequence: current.sequence, validFrom: current.validFrom, model, spotPaymentAccepted: current.spotPaymentAccepted === true })
   }
-  return calculateCompensation({ ...b, models })
+  return calculateCompensation({ ...b, models }, locked?.success ? locked.data : undefined)
 }
 
 export async function prepareProductionMonth(input: Month) {

@@ -12,7 +12,9 @@ import {
 } from "react";
 import type { ContractOfferRow, ContractType } from "@/lib/customer-contracts/types";
 import {
+  previewProductionPriceAction,
   saveContractOfferAction,
+  type ProductionPricePreview,
   type SaveContractOfferState,
 } from "@/app/admin/contracts/actions";
 import { InvoiceFeeNotice } from "@/components/admin/contracts/InvoiceFeeNotice";
@@ -72,6 +74,13 @@ function snapshotValue(
     if (typeof production?.enabled === "boolean") return production.enabled;
     if (snapshot.energy_direction === "production" ||
       pricing?.energy_direction === "production" || offer?.energy_direction === "production") return true;
+  }
+  if (key === "production_company_price") {
+    if (production?.price_model_version_id) return true;
+    const model = asRecord(production?.price_model);
+    return !!model && (model.kind !== "fixed" || Number(model.adjustmentOrePerKwh) !== 0 ||
+      Number(model.monthlyFeeSekExVat) !== 0 || model.sharedUnusedCompensated === true ||
+      model.negativePrice !== "floor_zero");
   }
   if (key === "production_compensation_ore_per_kwh") {
     const compensation = production?.compensation_ore_per_kwh ?? production?.fixed_compensation_ore_per_kwh;
@@ -277,6 +286,32 @@ export default function ContractOfferAdminForm({
   const [productionEnabled, setProductionEnabled] = useState(
     asBoolean(snapshotValue(offer, "production_enabled")),
   );
+  const hasCompanyPrice = asBoolean(snapshotValue(offer, "production_company_price"));
+  const [priceSource, setPriceSource] = useState(hasCompanyPrice ? "" : "manual");
+  const [loadingPrice, setLoadingPrice] = useState(false);
+  const [preview, setPreview] = useState<{
+    companyId: string;
+    offerId: string | null;
+    result: ProductionPricePreview;
+  } | null>(null);
+  const offerId = offer?.id ?? null;
+  const shownPrice = preview?.companyId === companyId && preview.offerId === offerId ? preview.result : null;
+  const priceMissing = productionEnabled && (!priceSource ||
+    (priceSource === "company" && (loadingPrice || !shownPrice || !("version" in shownPrice))));
+
+  async function loadPrice() {
+    setLoadingPrice(true);
+    setPreview(null);
+    try {
+      const result = await previewProductionPriceAction(companyId, Boolean(offerId));
+      setPreview({ companyId, offerId, result });
+    } catch {
+      setPreview({ companyId, offerId, result: { error: "Priset kunde inte hämtas. Försök igen." } });
+    } finally {
+      setLoadingPrice(false);
+    }
+  }
+
   const initialGreenFeeMode: GreenFeeMode =
     offer?.green_fee_mode === "sek_month" ||
     offer?.green_fee_mode === "ore_per_kwh"
@@ -321,6 +356,7 @@ export default function ContractOfferAdminForm({
   function submitWithoutReset(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!isHydrated || isSaving) return;
+    if (priceMissing) return;
 
     const form = event.currentTarget;
     if (!form.reportValidity()) return;
@@ -930,16 +966,61 @@ export default function ContractOfferAdminForm({
         </label>
         {productionEnabled ? (
           <div className="mt-4 grid min-w-0 gap-4 lg:grid-cols-2 2xl:grid-cols-3">
-            <WebsitePricingField
-              name="production_compensation_ore_per_kwh"
-              placeholder="Produktionsersättning öre/kWh"
-              visibilityName="show_production_compensation_on_website"
-              defaultValue={asString(
-                snapshotValue(offer, "production_compensation_ore_per_kwh"),
-              )}
-              required
-              helpText="Obligatorisk och måste vara över 0 när produktionsavräkning är aktiverad."
-            />
+            <div className="min-w-0 space-y-3 lg:col-span-2 2xl:col-span-3">
+              {hasCompanyPrice ? (
+                <p className="text-sm text-emerald-950">
+                  Sparade villkor gäller tills du gör ett nytt val och sparar.
+                  {" "}{asString(snapshotValue(offer, "public_price_text"))}
+                </p>
+              ) : null}
+              <label className="block text-sm font-semibold text-emerald-950">
+                Ersättning för producerad el
+                <select
+                  name="production_price_source"
+                  value={priceSource}
+                  required
+                  disabled={loadingPrice}
+                  className={controlClass}
+                  onChange={(event) => {
+                    setPriceSource(event.target.value);
+                    setPreview(null);
+                  }}
+                >
+                  {hasCompanyPrice ? <option value="">Välj pris för utkastet</option> : null}
+                  <option value="manual">Ange ett fast pris</option>
+                  <option value="company">Använd bolagets prismodell</option>
+                </select>
+              </label>
+              {priceSource === "company" ? (
+                <div className="space-y-2 text-sm text-emerald-950" aria-live="polite">
+                  <button type="button" className="font-bold underline" disabled={loadingPrice || isSaving} onClick={loadPrice}>
+                    {loadingPrice ? "Hämtar villkoren…" : "Hämta bolagets pris och villkor"}
+                  </button>
+                  {shownPrice && "version" in shownPrice ? (
+                    <>
+                      <input type="hidden" name="production_price_version" value={shownPrice.version} />
+                      <p>{shownPrice.text}</p>
+                      <p>Kunden ser prisvillkoren på avtalskortet. Kontrollera dem innan du sparar.</p>
+                    </>
+                  ) : shownPrice ? (
+                    <p role="alert">{shownPrice.error}</p>
+                  ) : <p>Hämta och kontrollera villkoren innan du sparar.</p>}
+                </div>
+              ) : null}
+            </div>
+            <fieldset hidden={priceSource !== "manual"} disabled={priceSource !== "manual"} className="min-w-0">
+              <WebsitePricingField
+                name="production_compensation_ore_per_kwh"
+                placeholder="Produktionsersättning öre/kWh"
+                visibilityName="show_production_compensation_on_website"
+                defaultVisible={asBoolean(snapshotValue(offer, "show_production_compensation_on_website"))}
+                defaultValue={hasCompanyPrice ? "" : asString(
+                  snapshotValue(offer, "production_compensation_ore_per_kwh"),
+                )}
+                required={priceSource === "manual"}
+                helpText="Det fasta priset måste vara över 0 öre/kWh."
+              />
+            </fieldset>
             <input
               name="production_vat_rate"
               required
@@ -964,7 +1045,7 @@ export default function ContractOfferAdminForm({
 
       <button
         type="submit"
-        disabled={!isHydrated || isSaving || priceAreas.length === 0}
+        disabled={!isHydrated || isSaving || priceAreas.length === 0 || priceMissing}
         className="w-full rounded-2xl bg-emerald-700 px-5 py-4 text-sm font-black text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-400"
       >
         {isSaving

@@ -10,7 +10,7 @@ const base = {
   adjustmentOrePerKwh: decimal,
   monthlyFeeSekExVat: decimal.refine(value => Number(value) >= 0),
   monthlyFeePartialMonth: z.enum(['full', 'per_day']).optional(),
-  negativePrice: z.enum(['floor_zero', 'pay_negative']),
+  negativePrice: z.enum(['floor_zero', 'pay_negative', 'pay_negative_spot_only']),
   /** Who approved that the customer pays when the price is negative. */
   accountingApproval: z.string().trim().min(2).max(200).optional(),
   sharedUnusedCompensated: z.boolean().default(false),
@@ -20,7 +20,12 @@ export const productionPriceModelSchema = z.discriminatedUnion('kind', [
   z.strictObject({ ...base, kind: z.literal('quarter_hour') }),
 ]).superRefine((model, context) => {
   if (Number(model.monthlyFeeSekExVat) > 0 && !model.monthlyFeePartialMonth) context.addIssue({ code: 'custom', path: ['monthlyFeePartialMonth'], message: 'required' })
-  if (model.negativePrice === 'pay_negative' && !model.accountingApproval) context.addIssue({ code: 'custom', path: ['accountingApproval'], message: 'required' })
+  if (model.negativePrice === 'pay_negative_spot_only') {
+    if (model.kind !== 'quarter_hour') context.addIssue({ code: 'custom', path: ['kind'], message: 'quarter_hour_required' })
+    if (Number(model.adjustmentOrePerKwh) !== -2) context.addIssue({ code: 'custom', path: ['adjustmentOrePerKwh'], message: 'deduction_required' })
+    if (Number(model.monthlyFeeSekExVat) !== 0) context.addIssue({ code: 'custom', path: ['monthlyFeeSekExVat'], message: 'zero_required' })
+  }
+  if (model.negativePrice !== 'floor_zero' && !model.accountingApproval) context.addIssue({ code: 'custom', path: ['accountingApproval'], message: 'required' })
 })
 export type ProductionPriceModel = z.output<typeof productionPriceModelSchema>
 
@@ -41,6 +46,9 @@ export function priceModelFromForm(form: FormData): { model: ProductionPriceMode
     monthlyFeeSekExVat: text('monthly_fee'), negativePrice: text('negative') || undefined, sharedUnusedCompensated: text('shared') === 'yes',
     ...(text('partial_month') ? { monthlyFeePartialMonth: text('partial_month') } : {}), ...(text('approval') ? { accountingApproval: text('approval') } : {}),
   })
+  if (parsed.success && parsed.data.negativePrice === 'pay_negative_spot_only' && form.get('kind') !== 'receipt_terms') {
+    return { model: null, missing: [FIELDS.negativePrice] }
+  }
   return parsed.success ? { model: parsed.data, missing: [] }
     : { model: null, missing: [...new Set(parsed.error.issues.map(issue => FIELDS[String(issue.path[0])] ?? 'okänt fält'))] }
 }

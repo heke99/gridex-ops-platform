@@ -509,7 +509,31 @@ function reviewedGridOwnerFixture(file: string, bytes: Buffer) {
   if (sha256(source) !== '427b32b20c6516f2eb0e6a1d061acb6948343cf3fffc5704f8fecd6d823963f6') throw Error('fixture_reviewed_grid_owner_digest_mismatch')
   return Buffer.from(source)
 }
+// Reproduce only the reviewed historical producer. The current native fixture
+// must still pass the signed dates and check the resulting scope in the database.
+function reviewedBoundedPoaFixture(file: string, bytes: Buffer) {
+  if (file !== 'scripts/helpers/ediel-normal-switch-native-fixture.ts'
+    || sha256(bytes) !== '86ef2ffc09440a97a4d4100a683ebfaba0ebc7102f69c7c47fa87efd9481082a') return bytes
+  const steps: [string, string][] = [
+    [' const signedPoa=await savePowerOfAttorney(', ' await savePowerOfAttorney('],
+    [' // The authorization must fit the exact signed mandate. Null bounds would make it unlimited.\n' +
+      " expect(signedPoa).toMatchObject({id:poa.id,company_id:companyId,customer_id:customerId,status:'signed',valid_from:'2026-01-01',valid_to:'2099-01-01'})\n", ''],
+    [',validFrom:signedPoa.valid_from,validTo:signedPoa.valid_to', ''],
+    [" const scope=await supabaseService.from('authorization_scopes').select('status,valid_from,valid_to')\n" +
+      "  .eq('company_id',companyId).eq('customer_id',customerId).eq('authorization_document_id',authorizationDocumentId!).single()\n" +
+      ' expect(scope.error).toBeNull()\n' +
+      " expect(scope.data).toEqual({status:'active',valid_from:signedPoa.valid_from,valid_to:signedPoa.valid_to})\n", ''],
+  ]
+  let source = bytes.toString('utf8')
+  for (const [current, previous] of steps) {
+    if (source.split(current).length !== 2) throw Error('fixture_reviewed_poa_bounds_inverse_not_exact')
+    source = source.replace(current, () => previous)
+  }
+  if (sha256(source) !== '2aad3051d218bf78933bb969997715640343b8ae314a3fffe68fdc48060cac19') throw Error('fixture_reviewed_poa_bounds_digest_mismatch')
+  return Buffer.from(source)
+}
 function reviewedProducerFixture(file: string, bytes: Buffer) {
+  bytes = reviewedBoundedPoaFixture(file, bytes)
   bytes = reviewedGridOwnerFixture(file, bytes)
   bytes = reviewedNotNullFixture(file, bytes)
   if (file === 'scripts/ediel-source-owner-native.config.ts') bytes = reviewedPoaConfig(bytes)
@@ -1420,4 +1444,28 @@ it('refuses an unreviewed owner scope inside the normal switch helper', () => {
   const altered = current.replace('sharedIntakeOwner?null:companyId', 'sharedIntakeOwner?companyId:null')
   expect(altered).not.toBe(current)
   expect(() => reviewedProducerFixture(file, Buffer.from(altered))).toThrow(/fixture_reviewed_/)
+})
+
+it('restores only the exact predecessor of the bounded mandate fixture', () => {
+  const file = 'scripts/helpers/ediel-normal-switch-native-fixture.ts'
+  const current = readFileSync(file)
+  const prior = reviewedBoundedPoaFixture(file, current)
+  expect(sha256(prior)).toBe('2aad3051d218bf78933bb969997715640343b8ae314a3fffe68fdc48060cac19')
+  expect(sha256(current)).toBe('86ef2ffc09440a97a4d4100a683ebfaba0ebc7102f69c7c47fa87efd9481082a')
+  expect(reviewedBoundedPoaFixture(file, prior)).toBe(prior)
+  expect(reviewedBoundedPoaFixture('other.ts', current)).toBe(current)
+  expect(reviewedProducerFixture(file, current)).toEqual(reviewedProducerFixture(file, prior))
+})
+
+it.each([
+  ['missing start', 'validFrom:signedPoa.valid_from', 'validFrom:null'],
+  ['unbounded end', 'validTo:signedPoa.valid_to', 'validTo:null'],
+  ['wrong customer', ".eq('customer_id',customerId).eq('authorization_document_id'", ".eq('customer_id',companyId).eq('authorization_document_id'"],
+  ['missing scope check', ' expect(scope.error).toBeNull()\n', ''],
+])('rejects altered mandate evidence for %s', (_name, from, to) => {
+  const file = 'scripts/helpers/ediel-normal-switch-native-fixture.ts'
+  const source = readFileSync(file, 'utf8')
+  const altered = Buffer.from(source.replace(from, to))
+  expect(altered.toString('utf8')).not.toBe(source)
+  expect(() => reviewedProducerFixture(file, altered)).toThrow('fixture_reviewed_normal_source_unavailable')
 })

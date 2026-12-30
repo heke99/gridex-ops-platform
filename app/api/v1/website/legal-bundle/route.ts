@@ -14,6 +14,8 @@ import {
 import { scheduleUsageEvent } from '@/lib/audit/actionLogger'
 import { canonicalApiError } from '@/lib/api/apiError'
 
+import { publicWebsiteTerms, websiteOrderTerms } from '@/lib/customer-contracts/productionReceiptTerms'
+
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
@@ -51,6 +53,9 @@ async function getLegalBundle(request: NextRequest) {
     const earlyStart = bundle.complete && bundle.legal?.withdrawal_required === true &&
       (bundle.offerCustomerType === 'private' || bundle.offerCustomerType === 'both')
       ? await websiteEarlyStartOffer(request.nextUrl.searchParams) : null
+    const order = bundle.complete && bundle.offerEnergyDirection === 'consumption' &&
+      (bundle.offerCustomerType === 'private' || bundle.offerCustomerType === 'both')
+      ? await websiteOrderTerms(auth.context.companyId, bundle.offerId) : null
     const statusCode = bundle.complete ? 200 : 422
     await logIntegrationApiRequest({
       client: auth.client,
@@ -85,6 +90,7 @@ async function getLegalBundle(request: NextRequest) {
             slug: bundle.tenant.slug,
           },
           legal: bundle.legal,
+          ...(order ? { order_terms: publicWebsiteTerms(order) } : {}),
           ...(earlyStart ? { early_start_offer: earlyStart } : {}),
           complete: bundle.complete,
           missing_types: bundle.missing_types,

@@ -13,7 +13,7 @@ export const CONTRACT_ORIGINAL_TOTAL_MAX_BYTES=2*CONTRACT_ORIGINAL_MAX_BYTES
 export const CONTRACT_ORIGINAL_KINDS=['masterdata_declaration','contract_requested_method','metering_method_event','production_contract_event'] as const
 export type ContractOriginalKind=typeof CONTRACT_ORIGINAL_KINDS[number]
 export type ContractOriginalSubmission={contractId:string;environment:'test'|'production';kind:ContractOriginalKind;agreementBase64:string;sourceBase64:string;issuerKeyId:string|null;representationId:string|null;signatureHex:string|null}
-export type ContractOriginalArtifact={status:'archived'|'authorized'|'held'|'rejected'|'revoked';artifactId:string;kind:ContractOriginalKind;contractId:string;environment:'test'|'production';sourceId:string|null;sourceHash:string;agreementHash:string;claimsHash:string;nativeScope:Record<string,unknown>;claims:Record<string,unknown>;submittedBy:string;capturedAt:string;missing:string[];
+export type ContractOriginalArtifact={status:'archived'|'authorized'|'held'|'rejected'|'revoked';artifactId:string;kind:ContractOriginalKind;contractId:string;environment:'test'|'production';sourceId:string|null;sourceHash:string;agreementHash:string;claimsHash:string;nativeScope:Record<string,unknown>;claims:Record<string,unknown>;registeredFromContract?:boolean;submittedBy:string;capturedAt:string;missing:string[];
  /** Dagen då en senare godkänd version av kunduppgifterna tar över. */replacedFrom?:string|null
  /** Dagen då uppgiften slutar gälla för att en senare version har återkallats. */stoppedFrom?:string|null}
 export type ContractOriginalReview={artifactId:string;sourceHash:string;agreementHash:string;claimsHash:string;decision:'approve'|'hold'|'reject';reason:string}

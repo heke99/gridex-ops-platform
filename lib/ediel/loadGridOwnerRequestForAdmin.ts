@@ -3,7 +3,7 @@ import 'server-only'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import type { GridOwnerDataRequestRow } from '@/lib/cis/types'
 import { UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
-import type { EdielMessageRow } from '@/lib/ediel/types'
+import { requestMessageColumns, type RequestMessage } from '@/lib/ediel/sessionMessageColumns'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { supabaseService } from '@/lib/supabase/service'
 import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
@@ -50,7 +50,7 @@ function readMeteringResponses(value: unknown, count: number) {
 
 function meteringEnvironment(
  requestId: string,
- messages: EdielMessageRow[],
+ messages: RequestMessage[],
  companyId: string,
 ) {
  const environments = new Set(messages
@@ -149,11 +149,14 @@ export async function loadGridOwnerRequestForAdmin(inputId: string) {
  if (!tenantScope.isPlatformAdmin && companyId !== tenantScope.companyId) return null
 
  async function readMessages() {
-  const { data, error } = await supabase.from('ediel_messages').select('*')
+  if (!companyId) return { rows: [], environment: null }
+  const { data, error } = await supabase.from('ediel_messages').select(requestMessageColumns)
+   .eq('company_id', companyId)
    .eq('grid_owner_data_request_id', id).order('created_at', { ascending: false })
   if (error) throw error
-  const rows = (data as EdielMessageRow[] | null) ?? []
-  return { rows, environment: companyId ? meteringEnvironment(id, rows, companyId) : null }
+  const rows = ((data as RequestMessage[] | null) ?? [])
+    .filter(message => message.company_id === companyId && message.grid_owner_data_request_id === id)
+  return { rows, environment: meteringEnvironment(id, rows, companyId) }
  }
  const meteringRequest = request.request_scope === 'meter_values' || request.request_scope === 'billing_underlay'
  const matchedActor = user?.id === access.userId

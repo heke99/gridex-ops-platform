@@ -7,10 +7,13 @@ import { createFakeDb, type FakeDb } from './helpers/poaMailFakeDb'
 import type { JobRow } from '@/lib/customer-operations/automation.part-1'
 
 const io = vi.hoisted(() => ({
-  guard: vi.fn(), company: vi.fn(), authorize: vi.fn(), basis: vi.fn(),
+  send: vi.fn(), claim: vi.fn(), guard: vi.fn(), company: vi.fn(), authorize: vi.fn(), basis: vi.fn(),
   db: null as unknown as FakeDb, rpc: vi.fn(), event: vi.fn(), produce: vi.fn(), coverage: vi.fn(),
   owner: vi.fn(), locks: new Map<string, string>(),
 }))
+vi.mock('@/lib/ediel/outbox/claimOutboxItems', () => ({ claimEdielOutboxItem: io.claim }))
+vi.mock('@/lib/ediel/outbox/sendOutboxItem', () => ({ sendOutboxItem: io.send }))
+vi.mock('server-only', () => ({}))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('@/lib/admin/guards', () => ({ requireAdminActionAccess: io.guard }))
 vi.mock('@/lib/tenant/entityGuards', () => ({ assertCompanyAccessForGuard: io.company }))
@@ -48,6 +51,7 @@ vi.mock('@/lib/ediel/orchestrator', () => ({
 
 import { heldBasisMessage } from '@/lib/ediel/production/registeredBasisText'
 import { prepareInitialSwitchEdielFromCustomerAction } from '@/app/admin/customers/[id]/switch-actions'
+import { dispatchSignedSwitch } from '@/lib/customer-operations/signedSwitchDispatch'
 import { processCustomerOperationJobs, processSupplierSwitch } from '@/lib/customer-operations/automation.part-3'
 import { ensureInitialSwitchEdielAutomation } from '@/lib/operations/edielAutomation'
 import { checkSupplierSwitchReadiness } from '@/lib/customer-operations/switchReadiness'
@@ -107,6 +111,13 @@ beforeEach(() => {
   io.coverage.mockResolvedValue({ covered: true, missing: [], schemaAvailable: true })
   io.produce.mockResolvedValue({ id: id(14), message_code: 'Z03', outbound_request_id: id(13) })
   io.rpc.mockImplementation(async (name: string, args: Record<string, string>) => {
+    if (name === 'gridex_z03_automation_contract_v1') return { data: false, error: null }
+    if (name === 'gridex_claim_signed_switch_job_v1') {
+      const row = io.db.tables.customer_operation_jobs[0]
+      if (row.status !== 'queued') return { data: [], error: null }
+      Object.assign(row, { status: 'running', locked_by: args.p_worker_id, attempts: 1 })
+      return {data: [structuredClone(row)], error: null}
+    }
     if (name === 'gridex_terminalize_exhausted_customer_operation_jobs') return { data: 0, error: null }
     if (name === 'gridex_claim_customer_operation_jobs') return { data: structuredClone(io.db.tables.customer_operation_jobs), error: null }
     if (name === 'gridex_ediel_accepted_transport_projection_v1') return { data: null, error: null }
@@ -413,6 +424,8 @@ it.each(['behörig', 'ej godkänd', 'behörighet saknas'])('ordinarie kökörnin
 })
 
 it.each([
+  ['customer_masterdata_source_held', 'contract_check_signature', /Signaturen/],
+  ['customer_masterdata_source_held', 'contract_check_dispute', /tvistig/],
   ['customer_masterdata_source_held', 'source_qualified_customer_identity_registered_address_at_requested_time', /namn.*adress/],
   ['prodat_new_agreement_requested_method_held', 'unique_authentic_new_agreement_requested_method_declaration', /mätmetod/],
 ] as const)('saknat underlag %s visar rätt avtalsoriginal och lämnar möjlighet att förbereda vid komplettering',
@@ -457,3 +470,64 @@ it.each(['contract-signed', 'customer_card'])('%s först av två samtidiga jobb 
   expect(io.db.tables.ediel_messages).toHaveLength(1)
   expect(io.db.tables.ediel_dedupe_keys).toHaveLength(1)
 })
+
+it.each(['link','website','uncertain','other_company','held','missing_receipt','earlier','claimed_elsewhere','production_off','turned_off'])(
+  'signering väcker bara rätt jobb och skickar högst ett Z03 vid dubbelklick och omkörning, %s', async mode => {
+    const link = mode !== 'website'
+    const receipt = { company_id:companyId, customer_id:customerId, contract_id:contractId,
+      ...(link ? {request_id:id(23)} : {application_id:id(24)}) }
+    io.db.tables.customer_sites[0].address_hash = 'local-address'
+    io.db.tables.customer_operation_jobs = [{
+      ...job, company_id: mode === 'other_company' ? id(25) : companyId,
+      status: 'queued', attempts: 0, idempotency_key:'contract-signed:' + contractId,
+      payload:{trigger:'contract_signed',contract_id:contractId,...(link?{signature_request_id:id(23)}:{})},
+      request_snapshot:{address_hash:'local-address'},
+    }]
+    io.produce.mockImplementationOnce(async () => {
+      committedOriginal()
+      if (mode === 'missing_receipt') io.db.tables.ediel_outbox = []
+      return io.db.tables.ediel_messages[0]
+    })
+    io.claim.mockResolvedValue(mode === 'earlier' ? null : {id:id(19), company_id:companyId, ediel_message_id:id(14),
+      status:'sending', locked_by:mode === 'claimed_elsewhere' ? 'cron' : 'signed-z03-'+job.id, current_send_attempt_id:id(27)})
+    io.send.mockResolvedValue({status:mode === 'uncertain' ? 'delivery_uncertain' : 'sent',messageId:id(14)})
+    if (mode === 'production_off') Object.assign(io.db.tables.companies[0], {
+      operating_environment:'production', ediel_production_status:'live', live_approved_at:'2026-01-03T00:00:00Z',
+      ediel_production_enabled:true, live_ediel_enabled:true,
+    })
+    if (mode === 'turned_off') io.basis.mockRejectedValueOnce(new Error('z03_automation_paused'))
+    if (mode === 'held') io.basis.mockRejectedValueOnce(new Error(heldBasisMessage('customer_masterdata_source_held',
+      ['source_qualified_customer_identity_registered_address_at_requested_time'])))
+    if (mode === 'other_company') {
+      await expect(dispatchSignedSwitch(receipt)).rejects.toThrow('signed_switch_claim_mismatch')
+    } else {
+      await Promise.all([dispatchSignedSwitch(receipt),dispatchSignedSwitch(receipt)])
+    }
+    await dispatchSignedSwitch(receipt)
+    expect(io.rpc.mock.calls.some(([name])=>['gridex_claim_customer_operation_jobs','gridex_terminalize_exhausted_customer_operation_jobs'].includes(name))).toBe(false)
+    if (mode === 'production_off' || mode === 'turned_off') {
+      if (mode === 'production_off') expect(io.rpc).toHaveBeenCalledWith('gridex_z03_automation_contract_v1',
+        {p_company_id:companyId,p_contract_id:contractId})
+      expect(io.db.tables.customer_operation_jobs[0]).toMatchObject({
+        status:'skipped',result:{reason_code:'z03_automation_paused'},
+      })
+      expect(io.produce).not.toHaveBeenCalled()
+      expect(io.send).not.toHaveBeenCalled()
+      return
+    }
+    if (mode === 'other_company' || mode === 'held') {
+      expect(io.produce).not.toHaveBeenCalled()
+      expect(io.send).not.toHaveBeenCalled()
+      return
+    }
+    expect(io.db.tables.customer_operation_jobs[0].status).toBe('completed')
+    expect(io.produce).toHaveBeenCalledOnce()
+    if (['missing_receipt','earlier','claimed_elsewhere'].includes(mode)) expect(io.send).not.toHaveBeenCalled()
+    else {
+      expect(io.send).toHaveBeenCalledOnce()
+      expect(io.claim).toHaveBeenCalledWith({actorUserId,outboxItemId:id(19),workerId:'signed-z03-'+job.id,
+        signedJob:{companyId,id:job.id,lockToken:job.lock_token}})
+      expect(io.send).toHaveBeenCalledWith({actorUserId,outboxItemId:id(19),workerId:'signed-z03-'+job.id,
+        alreadyClaimed:true,sendAttemptId:id(27)})
+    }
+  })

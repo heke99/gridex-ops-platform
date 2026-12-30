@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Gridex Website Integration API",
-    "version": "2026-12-25.1",
+    "version": "2026-12-29.1",
     "description": "Production API for electricity retail websites and backend integrations. Gridex owns published offers, authoritative pricing and quotes, legal document versions, customer and contract lifecycle state, and downstream processing. Integrations provide verified customer input and use public references only."
   },
   "servers": [
@@ -9735,6 +9735,90 @@
         "x-public-id-policy": "none"
       }
     },
+    "/api/v1/openapi/2026-12-29.1/website-integration-v1.json": {
+      "get": {
+        "summary": "Immutable Website Integration OpenAPI release 2026-12-29.1",
+        "description": "Immutable Website Integration OpenAPI release 2026-12-29.1.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Versionerad OpenAPI JSON",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2026-12-29.1"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified. The supplied If-None-Match value matches the current ETag.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2026-12-29.1"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            }
+          }
+        },
+        "x-required-scopes": [],
+        "operationId": "getApiV1Openapi202612291WebsiteIntegrationV1Json",
+        "x-scope-mode": "all",
+        "x-rate-limit-class": "read",
+        "x-idempotency-required": false,
+        "x-cache-policy": "public-immutable",
+        "x-public-id-policy": "none"
+      }
+    },
     "/api/v1/openapi/2026-12-25.1/website-integration-v1.json": {
       "get": {
         "summary": "Immutable Website Integration OpenAPI release 2026-12-25.1",
@@ -10316,6 +10400,90 @@
         },
         "x-required-scopes": [],
         "operationId": "getApiV1Openapi202611101CustomerPortalV1Json",
+        "x-scope-mode": "all",
+        "x-rate-limit-class": "read",
+        "x-idempotency-required": false,
+        "x-cache-policy": "public-immutable",
+        "x-public-id-policy": "none"
+      }
+    },
+    "/api/v1/openapi/2026-12-29.1/customer-portal-v1.json": {
+      "get": {
+        "summary": "Immutable Customer Portal OpenAPI release 2026-12-29.1",
+        "description": "Immutable Customer Portal OpenAPI release 2026-12-29.1.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Versionerad OpenAPI JSON",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2026-12-29.1"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified. The supplied If-None-Match value matches the current ETag.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2026-12-29.1"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            }
+          }
+        },
+        "x-required-scopes": [],
+        "operationId": "getApiV1Openapi202612291CustomerPortalV1Json",
         "x-scope-mode": "all",
         "x-rate-limit-class": "read",
         "x-idempotency-required": false,
@@ -12000,6 +12168,75 @@
           },
           "settlement": {
             "$ref": "#/components/schemas/WebsiteQuoteSettlement"
+          },
+          "consents": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "early_start_request": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "requested",
+                  "version"
+                ],
+                "properties": {
+                  "requested": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              },
+              "order_confirmation": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "payment_obligation"
+                ],
+                "properties": {
+                  "payment_obligation": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "version",
+                      "accepted"
+                    ],
+                    "properties": {
+                      "version": {
+                        "type": "string",
+                        "const": "payment_obligation_v1"
+                      },
+                      "accepted": {
+                        "type": "boolean",
+                        "const": true
+                      }
+                    }
+                  },
+                  "production_receipt_terms": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "sha256",
+                      "accepted"
+                    ],
+                    "properties": {
+                      "sha256": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
+                      "accepted": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                },
+                "description": "Required for a private consumption order. Include production_receipt_terms exactly when offered and echo its current sha256. Send accepted=true only for a separate explicit opt-in to optional_payment. Otherwise send false for a zero floor. Missing, stale or invalid confirmation returns HTTP 422 order_confirmation_invalid."
+              }
+            }
           }
         },
         "additionalProperties": false,
@@ -15431,6 +15668,153 @@
               "$ref": "#/components/schemas/WebsiteLegalRequirement"
             },
             "description": "Customer-facing acceptance surface. Private consumer offers normally contain agreement, power_of_attorney and withdrawal. Business offers omit withdrawal when no withdrawal modules are published."
+          },
+          "order_terms": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "payment_obligation"
+            ],
+            "properties": {
+              "payment_obligation": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "version",
+                  "text",
+                  "button"
+                ],
+                "properties": {
+                  "version": {
+                    "type": "string",
+                    "const": "payment_obligation_v1"
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "button": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              },
+              "production_receipt_terms": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "sequence_number",
+                  "sha256",
+                  "valid_from",
+                  "created_at",
+                  "terms_text",
+                  "price_model"
+                ],
+                "properties": {
+                  "sequence_number": {
+                    "type": "string",
+                    "pattern": "^[1-9][0-9]*$"
+                  },
+                  "sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "valid_from": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "created_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "terms_text": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "examples": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "optional_payment": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "price_model": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "negativePrice",
+                      "adjustmentOrePerKwh",
+                      "monthlyFeeSekExVat"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "quarter_hour",
+                          "fixed"
+                        ]
+                      },
+                      "negativePrice": {
+                        "type": "string",
+                        "enum": [
+                          "floor_zero",
+                          "pay_negative_spot_only"
+                        ]
+                      },
+                      "adjustmentOrePerKwh": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "monthlyFeeSekExVat": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "fixedOrePerKwh": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "monthlyFeePartialMonth": {
+                        "type": "string",
+                        "enum": [
+                          "per_day",
+                          "full"
+                        ]
+                      },
+                      "sharedUnusedCompensated": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "price_model": {
+                      "properties": {
+                        "negativePrice": {
+                          "const": "pay_negative_spot_only"
+                        }
+                      }
+                    }
+                  }
+                },
+                "then": {
+                  "required": [
+                    "examples",
+                    "optional_payment"
+                  ]
+                },
+                "else": {
+                  "not": {
+                    "required": [
+                      "optional_payment"
+                    ]
+                  }
+                }
+              }
+            },
+            "description": "For a complete private consumption offer, show the payment text and use the exact payment button label at the final order step. Show the applicable receipt terms, deduction and examples before signing. Render optional_payment as a separate unchecked opt-in only when supplied."
           }
         }
       },
@@ -15953,19 +16337,19 @@
         "properties": {
           "release_version": {
             "type": "string",
-            "const": "2026-12-25.1"
+            "const": "2026-12-29.1"
           },
           "website_openapi_version": {
             "type": "string",
-            "const": "2026-12-25.1"
+            "const": "2026-12-29.1"
           },
           "customer_portal_openapi_version": {
             "type": "string",
-            "const": "2026-12-25.1"
+            "const": "2026-12-29.1"
           },
           "staff_openapi_version": {
             "type": "string",
-            "const": "2026-12-25.1"
+            "const": "2026-12-29.1"
           },
           "runtime_contract_version": {
             "type": "string",
@@ -15973,7 +16357,7 @@
           },
           "guide_version": {
             "type": "string",
-            "const": "2026-12-25.1"
+            "const": "2026-12-29.1"
           },
           "released_at": {
             "type": "string",
@@ -16061,7 +16445,7 @@
           },
           "contract_version": {
             "type": "string",
-            "const": "2026-12-25.1"
+            "const": "2026-12-29.1"
           },
           "url": {
             "type": "string",
@@ -17830,7 +18214,7 @@
     "website_openapi_url": "https://app.gridex.se/api/v1/openapi/website-integration-v1.json",
     "customer_portal_openapi_url": "https://app.gridex.se/api/v1/openapi/customer-portal-v1.json"
   },
-  "x-gridex-release-version": "2026-12-25.1",
+  "x-gridex-release-version": "2026-12-29.1",
   "x-error-codes": [
     "missing_api_token",
     "api_key_header_retired",

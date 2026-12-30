@@ -229,6 +229,13 @@ export async function resumeStuckEdielIntents(input: {
   let automationActorUserId: string | null = null
   const seen = new Set<string>()
   for (const row of rows) {
+    // A previous live switch without a confirmed queue requires a human decision.
+    // The automatic repair job can neither infer consent nor repeat a manual dispatch.
+    if (intentEnvironment(row.environment) !== 'test' && text(row.business_process) === 'supplier_switch'
+      && normalizeProdatSwitchCode(text(row.message_code), 'supplier_switch') === 'Z03') {
+      skipped += 1
+      continue
+    }
     // Utan en egen användare på raden gäller Ediel-automatikens konto. Ordet system är ingen användare i databasen.
     let actorUserId = userActorUuid(input.actorUserId) ?? userActorUuid(row.created_by)
     if (!actorUserId) {

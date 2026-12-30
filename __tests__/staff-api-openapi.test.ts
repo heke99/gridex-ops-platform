@@ -13,7 +13,8 @@ import { PUBLIC_API_ROUTES, publicRouteContract } from '@/lib/api/publicRouteReg
 import { buildOpenApiReleaseManifest } from '@/lib/integrations/openApiReleaseManifest'
 import { serializeOpenApiDocument } from '@/lib/integrations/openApiResponse'
 import { GET as currentStaffDocument } from '@/app/api/v1/openapi/staff-v1.json/route'
-import { GET as immutableStaffDocument } from '@/app/api/v1/openapi/2026-12-25.1/staff-v1.json/route'
+import { GET as decemberStaffDocument } from '@/app/api/v1/openapi/2026-12-25.1/staff-v1.json/route'
+import { GET as immutableStaffDocument } from '@/app/api/v1/openapi/2026-12-29.1/staff-v1.json/route'
 import { GET as firstStaffReleaseDocument } from '@/app/api/v1/openapi/2026-10-04.1/staff-v1.json/route'
 import { API_DOCUMENTATION_VERSION, STAFF_API_CONTRACT_VERSION } from '@/lib/integrations/websiteIntegrationContract'
 
@@ -134,6 +135,10 @@ describe('Staff API public contract', () => {
   it('serves identical current and immutable staff documents with correct cache and version headers', async () => {
     const request = new NextRequest('https://app.gridex.se/api/v1/openapi/staff-v1.json')
     const current = await currentStaffDocument(request)
+    const previous = await decemberStaffDocument(request)
+    expect(previous.headers.get('x-gridex-contract-version')).toBe('2026-12-25.1')
+    expect(previous.headers.get('cache-control')).toContain('immutable')
+    expect(await previous.text()).toBe(serializeOpenApiDocument(JSON.parse(readFileSync('docs/openapi/releases/2026-12-25.1/staff-v1.json', 'utf8'))))
     const immutable = await immutableStaffDocument(request)
     expect(await current.text()).toBe(serializeOpenApiDocument(staff))
     expect(await immutable.text()).toBe(serializeOpenApiDocument(staff))

@@ -14,6 +14,7 @@ import { getNewBusinessWait } from '@/lib/customer-contracts/waitingNewBusiness'
 import { isRejectedSignatureLink } from '@/lib/customer-contracts/signatureReceiptReadError'
 import { loadVerifiedCompanySupportMailto } from './companyContact'
 import { signContractAction } from './actions'
+import { WebsitePaymentOrder } from '@/components/website/WebsitePaymentOrder'
 import SignSubmitButton from './SignSubmitButton'
 import { portalContractTypeLabel } from '@/lib/customer-portal/labels'
 import { canonicalLegalModuleLabel, isCanonicalLegalModule } from '@/lib/legal/canonicalModules'
@@ -316,6 +317,15 @@ export default async function ContractSigningPage({
                   <span>{earlyStart.text}</span>
                 </label>
               ) : null}
+              <label className="mb-5 block text-sm leading-6">
+                Mätmetod enligt ditt avtal
+                <select name="requested_metering_method" defaultValue="" className="mt-1 block w-full rounded border p-2">
+                  <option value="">Jag behöver hjälp att kontrollera detta</option>
+                  <option value="Z04">Avtalet kräver kvartsmätning</option>
+                  <option value="Z03">Nätägaren avgör mätmetoden</option>
+                </select>
+                Om uppgiften är oklar kan du ändå signera. Vi kontrollerar den innan bytet går vidare.
+              </label>
               {poaTerms?.siteAddress ? (
                 <p className="mb-4 text-sm leading-6">Anläggning: {poaTerms.siteAddress}. {poaTerms.facilityId ? `Anläggnings-ID: ${poaTerms.facilityId}.` : 'Anläggnings-ID hämtas från nätägaren med din fullmakt.'}</p>
               ) : null}
@@ -333,7 +343,10 @@ export default async function ContractSigningPage({
                     Försök igen med samma länk
                   </a>
                 </div>
-              ) : <SignSubmitButton />}
+              ) : <>
+                {receipt.order_terms && <WebsitePaymentOrder terms={receipt.order_terms} />}
+                <SignSubmitButton label={receipt.order_terms?.payment_obligation.button} />
+              </>}
             </form>
           </section>
         )}

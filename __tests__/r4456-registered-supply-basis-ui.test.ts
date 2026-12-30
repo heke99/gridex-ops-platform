@@ -223,6 +223,30 @@ describe('sidan för avtalsoriginal', () => {
   })
 
   const decision = (changes: Record<string, string> = {}) => form({ artifactId: id(7), sourceHash: sha, agreementHash: sha, claimsHash: sha, decision: 'approve', reason: 'Kontrollerad', ...changes })
+  it('tillåter egen kontroll av registrerad PDF men aldrig av utgivarens underlag eller vid tidigare avvikelse',async()=>{
+    for(const kind of ['masterdata_declaration','contract_requested_method']){
+      const own=await page({registeredFromContract:true,kind})
+      expect(own).toContain('Verifiera mot originalet')
+      expect(own).toContain('name="attest"')
+      expect(own).not.toContain('En annan behörig person måste granska uppgiften.')
+    }
+    for(const change of [{kind:'metering_method_event'},{status:'held'},{status:'rejected'},{registeredFromContract:'true'}]){
+      expect(await page({registeredFromContract:true,...change})).not.toContain('Verifiera mot originalet')
+    }
+    io.access.permissions=[...write]
+    expect(await page({registeredFromContract:true})).not.toContain('Verifiera mot originalet')
+  })
+  it('binder en aktiv kontroll till båda originalen, uppgifterna och motiveringen',async()=>{
+    io.review.mockResolvedValue({status:'authorized',artifactId:id(7)})
+    await expect(reviewContractOriginalAction(decision({attest:'checked'}))).rejects.toThrow('redirect:')
+    expect(io.review).toHaveBeenCalledWith({artifactId:id(7),sourceHash:sha,claimsHash:sha,agreementHash:sha,decision:'approve',reason:'Kontrollerat mot signerat original. Kontrollerad'})
+    const invalid:Record<string,string>[]=[{attest:'off'},{attest:'checked',decision:'hold'},{reason:'Kontrollerat mot signerat original. X'}]
+    for(const bad of invalid){
+      await expect(reviewContractOriginalAction(decision(bad))).rejects.toThrow('contract_original_review_invalid')
+    }
+    expect(io.review).toHaveBeenCalledTimes(1)
+    expect(await page({},{error:'contract_check_dispute'})).toContain('Inget Z03 får skickas')
+  })
   it.each([['contract_intake_independent_exact_hash_bound_review_required', 'Den som registrerade uppgiften får inte granska den.'], ['contract_intake_current_company_network_source_required', 'Nätägaren är inte styrkt']])('visar varför granskningen stoppades: %s', async (code, text) => {
     io.review.mockRejectedValue({ message: code })
     await expect(reviewContractOriginalAction(decision())).rejects.toThrow(`redirect:/admin/ediel/contract-originals?artifactId=${id(7)}&error=${code}`)
@@ -320,6 +344,6 @@ it.each([
 
 it('skälet kan visas för handläggaren och inleds med koden', () => {
   const message = heldBasisMessage('prodat_new_agreement_brp_held', ['registered_brp_wrong_direction', 'okänd_kod'])
-  expect(message).toBe('prodat_new_agreement_brp_held:registered_brp_wrong_direction,okänd_kod Den godkända balansansvariga gäller den andra riktningen. Förbrukning och produktion registreras var för sig.')
+  expect(message).toBe('prodat_new_agreement_brp_held:registered_brp_wrong_direction,okänd_kod Den godkända uppgiften gäller den andra riktningen. Kontrollera om avtalet omfattar förbrukning, produktion eller båda.')
   expect(isSafeUserMessage(message)).toBe(true)
 })

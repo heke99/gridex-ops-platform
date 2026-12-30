@@ -38,6 +38,9 @@ describe('skälet när Z03 stoppas', () => {
   }
 
   it.each([
+    ['customer_masterdata_source_held', 'contract_check_name', 'Kundnamnet'],
+    ['customer_masterdata_source_held', 'contract_check_network', 'Nätägaren'],
+    ['customer_masterdata_source_held', 'first_z03_owner_consent_required', 'Ägaren måste godkänna'],
     ['prodat_new_agreement_brp_held', 'registered_brp_not_approved', 'Balansansvarig är registrerad men inte godkänd.'],
     ['prodat_new_agreement_requested_method_held', 'unique_authentic_new_agreement_requested_method_declaration', 'Begärd mätmetod'],
     ['customer_masterdata_source_held', 'registered_masterdata_revoked', 'Kunduppgifterna ur avtalet är återkallade.'],
@@ -137,6 +140,10 @@ describe('återkallelse av kunduppgifter', () => {
 })
 
 it.each([
+  ['contract_check_signature', 'Signaturen'], ['contract_check_identity', 'identitet'],
+  ['contract_check_dispute', 'tvistig'], ['contract_check_poa', 'Fullmakten'],
+  ['contract_check_point', 'mätpunkt'], ['contract_check_date', 'startdatumet'],
+  ['registered_brp_missing', 'hela Sverige'], ['registered_brp_wrong_direction', 'andra riktningen'],
   ['registered_rescission_kind_missing', 'Rätta den registrerade uppsägningen på avtalet'], ['registered_rescission_clause_page_outside_original', 'ange rätt sida'],
   ['registered_masterdata_revoked', 'Registrera rätt uppgifter på nytt'], ['current_unpurged_signed_masterdata_originals', 'Kontrollera avtalet'],
 ])('%s säger vad som ska göras', (code, text) => {

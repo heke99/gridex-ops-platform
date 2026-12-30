@@ -1,5 +1,7 @@
 // Fallen för provet av bolagsgränsen. Argument med samma namn betyder samma sak i nästan alla
 // funktioner och får sitt värde ur ARGUMENTS. Avvikelser och JSON-kommandon står i CASES.
+import { firstZ03CompanyCases } from './firstZ03CompanyCases'
+import { signedSourceCompanyCases } from './signedSourceCompanyCases'
 import { COLLEAGUE, COMPANY, MEMBER, PLATFORM_ADMIN, type Row, type SeedGraph } from './twoCompanySeedGraph'
 import { ACTOR_ARGUMENT, type Case, type Pick, type Signature } from './companyIsolationProbe'
 
@@ -192,7 +194,149 @@ const m08 = (admin: boolean): Case['prepare'] => () => `
   insert into public.user_permissions(user_id,company_id,permission_id,permission_key,effect,status,is_active)
     select '${MEMBER.A}','${COMPANY.B}',id,key,'deny','active',true from public.permissions where key='metering.write';` : ''}`
 
+// Varsitt signerat avtal per bolag. Länk och webb är två skilda bevis.
+// Bara ett verkligt id från det egna bolaget ska ge ett nytt lås.
+const signedSwitch = (link: boolean): Case => ({
+  args: pick => ({
+    p_request_id: link ? pick('customer_contract_signature_requests') : null,
+    p_application_id: link ? null : pick('website_customer_applications'),
+    p_worker_id: 'signed-switch-' + LOCK,
+  }),
+  prepare: () => `
+    update public.companies set legal_company_id=null,status='active',is_active=true,operating_environment='test';
+    update public.customer_contract_signature_requests r set customer_id=u.id,customer_contract_id=c.id,
+      used_at=now(),revoked_at=null,created_at=now()-interval '1 hour',expires_at=now()+interval '1 hour'
+      from public.customers u join public.customer_contracts c using(company_id) where r.company_id=u.company_id;
+    update public.customer_contracts c set customer_id=u.id,customer_site_id=s.id,site_id=s.id,
+      status='signed',energy_direction='consumption',signed_at=now(),locked_at=now(),document_sha256=repeat('a',64),
+      signature_snapshot=jsonb_build_object('company_id',u.company_id,'customer_id',u.id,'contract_id',c.id,
+        ${link ? "'schema','gridex_online_contract_signature_v2','signature_request_id',r.id"
+          : "'schema','gridex_website_contract_signature_v2','application_id',w.id"})
+      from public.customers u join public.customer_sites s using(company_id)
+      join public.customer_contract_signature_requests r using(company_id) join public.website_customer_applications w using(company_id)
+      where u.company_id=c.company_id;
+    update public.customer_contracts set signature_snapshot_sha256=encode(sha256(convert_to(signature_snapshot::text,'UTF8')),'hex');
+    update public.customer_operation_jobs j set customer_id=c.customer_id,customer_site_id=c.site_id,
+      job_type='start_supplier_switch',idempotency_key='contract-signed:'||c.id,
+      payload=jsonb_strip_nulls(jsonb_build_object('trigger','contract_signed','contract_id',c.id,
+        'signature_request_id',c.signature_snapshot->>'signature_request_id')),
+      status='queued',run_after=now(),attempts=0,max_attempts=3,lock_token=null,locked_at=null,locked_by=null,
+      lifecycle_blocked_by_tenant=false,review_reason_code=null,last_error=null,last_error_code=null,
+      last_error_message=null,completed_at=null,stale_reason=null
+      from public.customer_contracts c where c.company_id=j.company_id;`,
+})
+
+const immediateZ03: Case = {
+  args: pick => {
+    const job = pick('customer_operation_jobs')
+    return { p_job_id: job, p_lock_token: LOCK, p_worker_id: 'signed-z03-' + job }
+  },
+  prepare: () => `
+    update public.companies set legal_company_id=null,status='active',is_active=true,operating_environment='test';
+    update public.customer_operation_jobs j set customer_id=u.id,customer_site_id=s.id,metering_point_id=p.id,
+      created_by=case j.company_id when '${COMPANY.A}'::uuid then '${MEMBER.A}'::uuid else '${MEMBER.B}'::uuid end,
+      status='running',attempts=1,max_attempts=3,locked_by='signed-switch-${LOCK}',locked_at=now(),heartbeat_at=now(),
+      lock_token='${LOCK}',job_type='start_supplier_switch',idempotency_key='contract-signed:'||c.id,
+      payload=jsonb_build_object('trigger','contract_signed','contract_id',c.id),lifecycle_blocked_by_tenant=false,
+      review_reason_code=null,last_error=null,last_error_code=null,last_error_message=null,completed_at=null,stale_reason=null
+      from public.customers u join public.customer_sites s using(company_id) join public.metering_points p using(company_id)
+      join public.customer_contracts c using(company_id) where j.company_id=c.company_id;
+    update public.supplier_switch_requests s set customer_id=j.customer_id,site_id=j.customer_site_id,
+      customer_site_id=j.customer_site_id,metering_point_id=j.metering_point_id,contract_id=(j.payload->>'contract_id')::uuid,
+      customer_contract_id=(j.payload->>'contract_id')::uuid,status='prepared',lifecycle_blocked=false,lifecycle_block_id=null,
+      paused_at=null,rejection_reason_code=null,rejection_reason_text=null,submitted_at=null,completed_at=null,
+      inbound_z04_message_id=null,outbound_z03_message_id=m.id
+      from public.customer_operation_jobs j join public.ediel_messages m using(company_id) where s.company_id=j.company_id;
+    update public.ediel_messages m set switch_request_id=s.id,customer_id=s.customer_id,site_id=s.site_id,
+      metering_point_id=s.metering_point_id,direction='outbound',status='queued',message_family='PRODAT',message_code='Z03',
+      message_sent_at=null,environment='test',rule_profile_version_id=gen_random_uuid(),rule_pack_checksum=repeat('a',64),
+      canonical_rule_pack_id=gen_random_uuid(),receiver_ediel_id='54321'
+      from public.supplier_switch_requests s where s.company_id=m.company_id;
+    -- Graph fixtures create a reserved outbox for each company. Supply two
+    -- ordinary, unreserved Z03 rows here. Blocked rows have separate negative tests.
+    delete from gridex_ediel_local_wait.policies_v1;
+    delete from public.ediel_smtp_throttle_waits;
+    update public.ediel_outbox o set ediel_message_id=m.id,environment='test',status='queued',attempts=0,
+      send_attempt_count=0,current_send_attempt_id=null,locked_by=null,locked_at=null,blocked_at=null,blocked_reason=null,
+      message_family='PRODAT',message_code='Z03',sent_at=null,last_error=null,source_message_id=null,
+      rule_profile_version_id=m.rule_profile_version_id,rule_pack_checksum=m.rule_pack_checksum,receiver_ediel_id=m.receiver_ediel_id
+      from public.ediel_messages m where o.company_id=m.company_id;`,
+}
+
 export const CASES: Record<string, Case | Case[]> = {
+  ...firstZ03CompanyCases,
+  ...signedSourceCompanyCases,
+  gridex_claim_signed_switch_job_v1: [signedSwitch(true), signedSwitch(false)],
+  gridex_claim_signed_z03_v1: immediateZ03,
+  gridex_complete_online_signature_poa_archive_v1: {
+    args: (pick, graph) => {
+      const customer = pick('customers'), poa = pick('powers_of_attorney')
+      const company = customer === graph.value('customers', 'B', 'id') ? COMPANY.B : COMPANY.A
+      const hash = 'c'.repeat(64)
+      return {
+        p_customer_id: customer, p_poa_id: poa, p_request_id: pick('customer_contract_signature_requests'),
+        p_path: `companies/${company}/customers/${customer}/powers-of-attorney/${poa}/fullmakt-${hash}.pdf`,
+        p_sha256: hash, p_evidence_sha256: 'd'.repeat(64), p_size_bytes: 128,
+      }
+    },
+    // Båda bolagen har en använd signeringslänk, ett signerat original och en privat PDF.
+    prepare: () => `set local time zone 'Europe/Stockholm';
+      update public.legal_bundle_versions set locked_at=now();
+      update public.legal_bundle_version_documents d set module_key='power_of_attorney',legacy_legal_text_version_id=p.legal_text_version_id
+        from public.powers_of_attorney p where d.id=p.legal_bundle_version_document_id;
+      update public.customer_contract_signature_requests set used_at=now(),revoked_at=null,created_at=now()-interval '1 hour',expires_at=now()+interval '1 day';
+      update public.powers_of_attorney p set source='ops_online_signature',status='signed',revoked_at=null,accepted_at=now(),signed_at=now(),
+        document_id=null,reference='PROV-'||p.id,valid_from=current_date,valid_to=current_date+30,valid_until=current_date+30,
+        expires_at=(current_date+31)::timestamptz,signer_name=u.name,signer_identity_number=u.personal_number,accepted_ip='192.0.2.1',
+        signed_scope_snapshot='["supplier_switch","facility_information_lookup"]',
+        document_path='companies/'||p.company_id||'/customers/'||p.customer_id||'/powers-of-attorney/'||p.id||'/fullmakt-'||repeat('c',64)||'.pdf'
+        from public.customers u where u.company_id=p.company_id and u.id=p.customer_id;
+      update public.powers_of_attorney set fullmakt_snapshot=jsonb_build_object('power_of_attorney_id',id,
+        'customer',jsonb_build_object('name',signer_name,'identity',signer_identity_number),'scopes',signed_scope_snapshot,
+        'request_evidence',jsonb_build_object('ip_address',accepted_ip),'verification_reference',reference,
+        'legal_bundle_version_document_id',legal_bundle_version_document_id,'valid_from',valid_from,'valid_to',valid_to),
+        metadata=jsonb_build_object('document_archive',jsonb_build_object('path',document_path,
+          'storage_bucket','customer-documents','sha256',repeat('c',64),'evidence_sha256',repeat('d',64)));
+      update public.customer_contracts c set status='signed',signed_at=now(),signature_snapshot=jsonb_build_object('power_of_attorney_snapshot',p.fullmakt_snapshot)
+        from public.powers_of_attorney p where c.company_id=p.company_id and c.id=p.customer_contract_id;
+      update public.customer_contracts set signature_snapshot_sha256=encode(sha256(convert_to(signature_snapshot::text,'UTF8')),'hex');
+      update public.powers_of_attorney p set evidence_payload=jsonb_build_object('signature_request_id',r.id,
+        'signature_snapshot_sha256',c.signature_snapshot_sha256,'ip_address',p.accepted_ip,'verification_reference',p.reference)
+        from public.customer_contracts c join public.customer_contract_signature_requests r on r.customer_contract_id=c.id and r.company_id=c.company_id
+        where c.company_id=p.company_id and c.id=p.customer_contract_id;
+      insert into storage.buckets(id,name,public) values ('customer-documents','customer-documents',false) on conflict do nothing;
+      insert into storage.objects(bucket_id,name) select 'customer-documents',document_path from public.powers_of_attorney`,
+  },
+  // Handläggaren saknar rätt att ändra utkast. En behörig aktör når själva
+  // offertuppslaget. Vid byte av bolag prövar testet handläggaren igen.
+  gridex_upsert_internal_contract_offer_v3: {
+    actor: 'platform',
+    args: pick => ({
+      p_offer_id: pick('contract_offers'),
+      p_payload: { energy_direction: 'production' },
+      p_pricing_snapshot: {
+        snapshot_schema: 'gridex_contract_pricing_v6_selection', energy_direction: 'production',
+        price_options: [{}], commercial_components: [], invoice_delivery_methods: ['email'],
+      },
+    }),
+  },
+  // The withdrawal intent is keyed by the customer case ID.
+  // Both companies have publishable portal receipts. Only the case ID changes.
+  gridex_publish_withdrawal_confirmation_v1: {
+    args: (pick, graph) => ({
+      p_case_id: pick('customer_cases'),
+      p_payload: { toEmail: graph.value('customers', 'A', 'email'), from: 'sender@example.invalid',
+        senderEmail: 'sender@example.invalid', subject: 'Prov', html: '<p>Prov</p>', text: 'Prov', branding: {} },
+    }),
+    prepare: () => `update public.customer_legal_records set kind='withdrawal_request', closed_at=null,
+        details='{"channel":"portal","receiptReference":"ANGER-AABB0011"}'::jsonb;
+      update public.customer_cases w set case_type='withdrawal', source='customer_portal_withdrawal_v1',
+        customer_contract_id=r.contract_id, withdrawal_requested_at=r.created_at,
+        metadata=jsonb_build_object('legalRecordId',r.id,'receiptReference',r.details->>'receiptReference')
+        from public.customer_legal_records r where w.company_id=r.company_id and w.customer_id=r.customer_id;
+      update gridex_case_confirmation.withdrawal_intents q set state='pending',completed_at=null,case_id=w.id
+        from public.customer_cases w where q.company_id=w.company_id and q.customer_id=w.customer_id`,
+  },
   gridex_queue_company_email_v1: {
     args: pick => {
       const id = pick('communication_logs')
@@ -222,6 +366,14 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_register_customer_lifecycle_decision_v1: [decision('withdrawal', 'customer'), decision('withdrawal', 'contract', 'customer_contracts'), decision('cancelled', 'contract', 'customer_contracts'),
     decision('withdrawal', 'site', 'customer_sites'), decision('withdrawal', 'metering_point', 'metering_points')],
   gridex_save_company_invoice_reference_v1: { args: () => ({ p_expected_revision: 0, p_reference: { information_url: 'https://prov.example.invalid/kund', terms_url: 'https://prov.example.invalid/avtal', advice_contact: 'Prov rådgivning' } }), prepare: () => both('public.companies', 'legal_company_id=null') },
+  // A:s offert når kontrollen av offertens innehåll. En främmande referens
+  // måste ge exakt samma svar som en okänd, innan någon kund får kopplas.
+  gridex_onboard_customer_graph: { args: (pick, graph) => {
+    const id = graph.id('website_customer_applications', 'A')
+    return { p_command: { company_id: COMPANY.A, channel: 'website', idempotency_key: 'website:' + id,
+      quote: { application_id: id, quote_reference: pick('website_contract_quotes', 'quote_reference'), quote_hash: 'incorrect' },
+      customer: {}, contract: {} } }
+  } },
   gridex_commit_customer_application_provisioning: { args: pick => ({ p_customer_application_id: pick('website_customer_applications'), p_customer_site_id: pick('customer_sites'), p_metering_point_id: pick('metering_points'),
     p_power_of_attorney_id: pick('powers_of_attorney'), p_operation_id: '60000000-0000-4000-8000-000000000001', p_state: 'pending_review' }),
     prepare: () => both('public.powers_of_attorney', "status='signed',revoked_at=null,valid_from=null,valid_to=null") },
@@ -464,10 +616,10 @@ export const CASES: Record<string, Case | Case[]> = {
     update public.metering_permissions q set outbound_z13_message_id=m.id from public.ediel_messages m where m.company_id=q.company_id;
     update gridex_service_permission.origins o set message_id=m.id,message_code='Z13',permission_id=q.id,assignment_id=a.id,basis=jsonb_build_object('companyId',m.company_id,'customerId',m.customer_id,'permissionId',q.id,'assignmentId',a.id,'mode','V','environment','test','legalReceiverId','40001')
       from public.ediel_messages m join public.metering_permissions q on q.company_id=m.company_id join public.ediel_service_assignments a on a.company_id=m.company_id where m.company_id=o.company_id` },
-  gridex_invoice_has_metering_credit_v1: { prepare: () => `${message('UTILTS', 'E66')}; ${both('public.customer_invoices', "status='credited',amount_inc_vat=100,invoice_number='PROV-1',partner_invoice_reference='PROV-'||company_id")};
-    update public.customer_invoices i set billing_underlay_id=u.id from public.billing_underlays u where u.company_id=i.company_id;
-    update gridex_invoice_groups.single_credit_notes n set credit_number='KR-000001',currency='SEK',original_invoice_id=i.id,original_invoice_number=i.invoice_number,mode='full',amount_ex_vat=-80,vat_amount=-20,amount_inc_vat=-100 from public.customer_invoices i where i.company_id=n.company_id;
-    update gridex_billing_source.correction_decisions d set decision='credited',underlay_id=u.id from public.billing_underlays u where u.company_id=d.company_id;
+  gridex_invoice_has_metering_credit_v1: { prepare: () => `${message('UTILTS', 'E66')}; ${both('public.customer_invoices', "status='credited',currency='SEK',amount_inc_vat=100,invoice_number='PROV-1',partner_invoice_reference='PROV-'||company_id")};
+    update public.customer_invoices i set billing_underlay_id=u.id,customer_id=u.customer_id from public.billing_underlays u where u.company_id=i.company_id;
+    update gridex_invoice_groups.single_credit_notes n set credit_number='KR-000001',currency='SEK',original_invoice_id=i.id,original_invoice_number=i.invoice_number,mode='full',issued_at='2026-12-01T10:00:00Z',amount_ex_vat=-80,vat_amount=-20,amount_inc_vat=-100 from public.customer_invoices i where i.company_id=n.company_id;
+    update gridex_billing_source.correction_decisions d set decision='credited',decided_at='2026-12-01T10:01:00Z',underlay_id=u.id from public.billing_underlays u where u.company_id=d.company_id;
     update gridex_billing_source.correction_journal j set underlay_id=u.id,new_source_message_id=m.id from public.billing_underlays u join public.ediel_messages m on m.company_id=u.company_id where u.company_id=j.company_id;
     insert into public.audit_logs(company_id,actor_type,actor_user_id,entity_type,entity_id,action,request_id,correlation_id,resource_type,resource_id,new_values,metadata) select d.company_id,'user',d.actor_user_id,'billing_underlay',d.underlay_id::text,'billing_underlay_correction.credited','PROV','PROV','billing_underlay',d.underlay_id::text,jsonb_build_object('creditReference',n.credit_number),jsonb_build_object('taskId',d.task_id) from gridex_billing_source.correction_decisions d join gridex_invoice_groups.single_credit_notes n on n.company_id=d.company_id` },
   gridex_register_bilateral_prodat_agreement_v1: { args: () => ({ p_first_day: '2027-02-01', p_last_day: '2027-02-28' }), prepare: () => `update public.platform_actor_identifiers set identifier_type='EdielId',identifier_value=left(id::text,8),is_verified=true,valid_from=null,valid_to=null;
@@ -516,6 +668,13 @@ export const CASES: Record<string, Case | Case[]> = {
   ediel_mark_production_specification_v1: { args: pick => ({ p_item_id: pick('customer_invoices'), p_method: 'paper', p_email_log_id: null }), prepare: () => specification },
   gridex_read_portal_production_day_v1: statement,
   ediel_stale_production_periods_v1: { args: () => ({ p_run_month: '2026-12' }), prepare: () => run() },
+  gridex_read_manual_mail_v1: {
+    args: pick => ({ p_message_id: pick('manual_inbound_messages'), p_part: null }),
+    prepare: () => [
+      both('public.manual_inbound_messages', "body_text='Provbrev '||id::text,attachments='[]'::jsonb"),
+      both('public.manual_inbound_attachment_decisions', 'superseded_at=now(),superseded_by=decided_by'),
+    ].join('; '),
+  },
   gridex_read_invoice_production_offsets_v1: { args: pick => ({ p_invoice_ids: [pick('customer_invoices')] }) },
   ediel_decide_production_credit_v1: { args: () => ({ p_decision: 'own', p_reason: 'Kontrollerat' }), prepare: () => raisedCredit },
   gridex_invoice_credit_totals_v1: { args: pick => ({ p_invoice_ids: [pick('customer_invoices')] }) },
