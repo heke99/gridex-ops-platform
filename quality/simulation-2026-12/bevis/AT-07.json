@@ -1,0 +1,147 @@
+{
+ "fall": "AT-07",
+ "kord": "2026-12-30T20:08:23.644Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "utan radbrytningar: CONTRL 1",
+   "facit": [
+    [
+     "CONTRL",
+     "1"
+    ]
+   ],
+   "utfall": [
+    [
+     "CONTRL",
+     "1"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "utan radbrytningar: negativt APERAK 42 fält 208",
+   "facit": [
+    [
+     "42",
+     "208"
+    ]
+   ],
+   "utfall": [],
+   "ok": false
+  },
+  {
+   "kontroll": "utan radbrytningar: obunden handläggningspost",
+   "facit": [
+    null
+   ],
+   "utfall": [
+    null
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "med radbrytningar: CONTRL 1",
+   "facit": [
+    [
+     "CONTRL",
+     "1"
+    ]
+   ],
+   "utfall": [
+    [
+     "CONTRL",
+     "1"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "med radbrytningar: negativt APERAK 42 fält 208",
+   "facit": [
+    [
+     "42",
+     "208"
+    ]
+   ],
+   "utfall": [],
+   "ok": false
+  },
+  {
+   "kontroll": "med radbrytningar: obunden handläggningspost",
+   "facit": [
+    null
+   ],
+   "utfall": [
+    null
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "ingen effekt i bolaget",
+   "facit": [],
+   "utfall": [],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "utan radbrytningar": {
+   "svar": [
+    {
+     "typ": "CONTRL",
+     "app": "23-DDQ-PRODAT",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40014:ZZ+60014:ZZ+261230:2108+A4F7DAA7685678++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N493CCCBB34DB4+60014:ZZ+40014:ZZ+1'UNT+3+1'UNZ+1+A4F7DAA7685678'"
+    }
+   ],
+   "olosta": [
+    {
+     "reason": "Underrätta avsändaren genast. Färdig text: \"Ert PRODAT-meddelande med referens N493CCCBB34DB4 kom till oss 2026-12-30 kl. 21.08. Mottagaren i meddelandet är 39999, som inte finns hos oss. Vi svarar med negativt APERAK, använder inte innehållet och sänder det inte vidare. Sänd meddelandet till rätt mottagare.\"",
+     "status": "open",
+     "severity": "critical",
+     "company_id": null,
+     "issue_type": "ediel_wrong_recipient_notice"
+    }
+   ],
+   "handelser": [
+    {
+     "m": "Inbound Ediel-mail blockerades innan affärsuppdatering eftersom tenant inte kunde lösas säkert."
+    },
+    {
+     "m": "Tekniskt original behålls i skyddad staging utan juridisk tenant eller affärseffekt."
+    },
+    {
+     "m": "APERAK skapades inte: ediel_prodat_ack_physical_scope_required"
+    }
+   ]
+  },
+  "med radbrytningar": {
+   "svar": [
+    {
+     "typ": "CONTRL",
+     "app": "23-DDQ-PRODAT",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40014:ZZ+60014:ZZ+261230:2108+ACFD3F45C2F8C0++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N45EAD469DE014+60014:ZZ+40014:ZZ+1'UNT+3+1'UNZ+1+ACFD3F45C2F8C0'"
+    }
+   ],
+   "olosta": [
+    {
+     "reason": "Underrätta avsändaren genast. Färdig text: \"Ert PRODAT-meddelande med referens N45EAD469DE014 kom till oss 2026-12-30 kl. 21.08. Mottagaren i meddelandet är 39999, som inte finns hos oss. Vi svarar med negativt APERAK, använder inte innehållet och sänder det inte vidare. Sänd meddelandet till rätt mottagare.\"",
+     "status": "open",
+     "severity": "critical",
+     "company_id": null,
+     "issue_type": "ediel_wrong_recipient_notice"
+    }
+   ],
+   "handelser": [
+    {
+     "m": "Inbound Ediel-mail blockerades innan affärsuppdatering eftersom tenant inte kunde lösas säkert."
+    },
+    {
+     "m": "Tekniskt original behålls i skyddad staging utan juridisk tenant eller affärseffekt."
+    },
+    {
+     "m": "APERAK skapades inte: ediel_prodat_ack_physical_scope_required"
+    }
+   ]
+  }
+ }
+}

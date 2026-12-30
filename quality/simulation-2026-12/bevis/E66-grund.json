@@ -1,0 +1,45 @@
+{
+ "fall": "E66-grund",
+ "kord": "2026-12-30T20:10:08.130Z",
+ "resultat": "AVBRUTET",
+ "hinder": "Error: Command failed: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -XAtq -v ON_ERROR_STOP=1\nERROR:  column \"value\" does not exist\nLINE 1: ...in(period_start) forsta,max(period_end) sista,sum(value) sum...\n                                                             ^\n\n    at genericNodeError (node:internal/errors:983:15)\n    at wrappedFn (node:internal/errors:537:14)\n    at checkExecSyncError (node:child_process:916:11)\n    at execFileSync (node:child_process:952:15)\n    at nativeSql (/tmp/claude-0/s/256070355818/scratchpad/wt/scripts/helpers/billing-normal-switch-native-fixture.ts:41:12)\n    at rader (/tmp/claude-0/s/256070355818/scratchpad/wt/quality/simulation-2026-12/sim/miljo.ts:64:68)\n    at varden (/tmp/claude-0/s/256070355818/scratchpad/wt/quality/simulation-2026-12/sim/leverans.ts:24:50)\n    at /tmp/claude-0/s/256070355818/scratchpad/wt/quality/simulation-2026-12/sim/a4-leverans.sim.test.ts:6:198\n    at processTicksAndRejections (node:internal/process/task_queues:103:5)\n    at Object.kor (/tmp/claude-0/s/256070355818/scratchpad/wt/quality/simulation-2026-12/sim/miljo.ts:78:48)",
+ "kontroller": [
+  {
+   "kontroll": "CONTRL 1 och positivt APERAK",
+   "facit": [],
+   "utfall": [
+    "CONTRLCONTRL"
+   ],
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "perioder": [
+   {
+    "id": "80c2b3e5-b2de-4d62-973a-37a472870cce",
+    "status": "active",
+    "end_date": null,
+    "start_date": "2026-10-01",
+    "market_end_at": null,
+    "market_start_at": "2026-09-30T23:00:00+00:00"
+   }
+  ],
+  "e66": "UNA:+.? '\r\nUNB+UNOC:3+60015:ZZ+40015:ZZ+261230:2110+N61074D44DBA44++23-DDQ-E66-T++1++1'\r\nUNH+1+UTILTS:D:02B:UN:E5SE5A'\r\nBGM+E66::260+NE66751F0FEBB05244+9+AB'\r\nDTM+137:202612302110:203'\r\nDTM+735:?+0100:406'\r\nMKS+23+E02::260'\r\nNAD+MS+60015:SVK:260'\r\nNAD+MR+40015:SVK:260'\r\nNAD+DDQ'\r\nIDE+24+NTXC1D054E8444447E'\r\nLOC+172+735123456789979333::9'\r\nLOC+239+TES:SVK:260'\r\nLIN+++8716867000030:::9'\r\nDTM+324:202612280000202612290000:719'\r\nDTM+597:202612290000:203'\r\nDTM+354:15:806'\r\nSTS+7++E23::260'\r\nMEA+AAZ++KWH'\r\nCCI+++E12::260'\r\nCAV+E17::260'\r\nSEQ++1'\r\nQTY+136:0.25'\r\nSEQ++2'\r\nQTY+136:0.25'\r\nSEQ++3'\r\nQTY+136:0.25'\r\nSEQ++4'\r\nQTY+136:0.25'\r\nSEQ++5'\r\nQTY+136:0.25'\r\nSEQ++6'\r\nQTY+136:0.25'\r\nSEQ++7'\r\nQTY+136:0.25'\r\nSEQ++8'\r\nQTY+136:0.25'\r\nSEQ++9'\r\nQTY+136:0.25'\r\nSEQ++10'\r\nQTY+136:0.25'\r\nSEQ++11'\r\nQTY+136:0.25'\r\nSEQ++12'\r\nQTY+136:0.25'\r\nSEQ++13'\r\nQTY+136:0.25'\r\nSEQ++14'\r\nQTY+136:0.25'\r\nSEQ++15'\r\nQTY+136:0.25'\r\nSEQ++16'\r\nQTY+136:0.25'\r\nSEQ++17'\r\nQTY+136:0.25'\r\nSEQ++18'\r\nQTY+136:0.25'\r\nSEQ++19'\r\nQTY+136:0.25'\r\nSEQ++20'\r\nQTY+136:0.25'\r\nSEQ++21'\r\nQTY+136:0.25'\r\nSEQ++22'\r\nQTY+136:0.25'\r\nSEQ++23'\r\nQTY+136:0.25'\r\nSEQ++24'\r\nQTY+136:0.25'\r\nSEQ++25'\r\nQTY+136:0.25'\r\nSEQ++26'\r\nQTY+136:0.25'\r\nSEQ++27'\r\nQTY+136:0.25",
+  "utkorg": [
+   {
+    "id": "e6d4fece-7a70-4198-a074-30f32130e01c",
+    "status": "sent",
+    "messageId": "<ade8b6e6-8024-2af1-99d2-33b7e35468be@example.invalid>",
+    "delivery": "new_acceptance"
+   }
+  ],
+  "fel": [],
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40015:ZZ+60015:ZZ+261230:2110+CE55CDFBA8BF7D++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N61074D44DBA44+60015:ZZ+40015:ZZ+1'UNT+3+1'UNZ+1+CE55CDFBA8BF7D'"
+   }
+  ]
+ }
+}

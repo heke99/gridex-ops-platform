@@ -79,3 +79,19 @@ export function fall(id: string) {
 }
 export const dagar = (n: number) => { const d = new Date(new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Stockholm' }) + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
 export { normaltid }
+/** Den gemensamma brevlådan som drifthämtningen läser. Kvittensvägarna pekas om till den. */
+export function gemensamBrevlada(...bolag: { companyId: string }[]) {
+  const i = seedPollMailbox(bolag[0].companyId)
+  sql(`UPDATE public.ediel_mailboxes SET company_id=NULL,is_shared_platform_mailbox=true WHERE id=${lit(i.mailboxId)}`)
+  for (const b of bolag) sql(`UPDATE public.ediel_route_profiles SET mailbox=${lit(i.address)} WHERE company_id=${lit(b.companyId)} AND mailbox IS NOT NULL`)
+  return i
+}
+export async function hamtaGemensam(inbox: ReturnType<typeof seedPollMailbox>, actorUserId: string) {
+  sandSom(inbox.address)
+  const motor = await runInboundEdielMailEngine({ environment: 'test', mailboxId: inbox.mailboxId, sharedOnly: true, force: true, actorUserId, allowTestEnvironmentBusinessEffects: true })
+  return { motor, utkorg: await drainEdielOutbox({ actorUserId, environment: 'test' }) }
+}
+export const olosta = (medd: string) => rader(`SELECT issue_type,severity,status,company_id,left(reason,500) reason FROM public.ediel_unresolved_items WHERE ${medd} ORDER BY created_at`)
+export const kontrollsvar = (l: Last[]) => l.map(m => m.typ === 'CONTRL' ? ['CONTRL', m.seg('UCI')[0][4][0]] : m.typ === 'APERAK' ? ['APERAK', m.seg('BGM')[0].slice(1).map(x => x.join(':')).join('+'), ...m.seg('ERC').map(e => e[1][0]), ...m.seg('FTX').map(f => (f[3]?.[0] ?? '') + (f[4] ? '/' + f[4].join(':') : ''))] : [m.typ, m.seg('BGM')[0]?.[1]?.[0] ?? '', ...m.seg('STS').filter(s => s[1][0] === 'E01').map(s => s.slice(1).map(x => x.join(':')).join('+'))])
+export const byten = (c: string) => rader<{ status: string }[]>(`SELECT status FROM public.supplier_switch_requests WHERE company_id=${lit(c)}`)
+export const perioder = (c: string) => rader<{ status: string; start_date: string; end_date: string | null }[]>(`SELECT id,status,start_date,end_date,market_start_at,market_end_at FROM public.customer_supply_periods WHERE company_id=${lit(c)}`)
