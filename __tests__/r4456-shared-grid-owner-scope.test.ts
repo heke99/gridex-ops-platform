@@ -21,6 +21,7 @@ const register = [
 const platform = [
   // Reads shared and company-specific owners to detect collisions before a global import.
   'gridex_registry_import.review_snapshot_core_v1',
+  'gridex_registry_import.owner_state_v1',
   ...register,
   'public.gridex_audit_critical_row_change',
   'public.gridex_ops_health_checks',
@@ -107,10 +108,46 @@ beforeAll(async () => {
   await applyForwardMigration(db, '20270120679088_verified_grid_owner_switch')
   await applyForwardMigration(db, '20270120679089_verify_imported_grid_owners')
   await applyForwardMigration(db, '20270120679090_verified_intake_grid_owners')
+  await applyForwardMigration(db, '20270120679242_registry_publication')
+  await applyForwardMigration(db, '20270120679243_ca_root_decisions')
+  await applyForwardMigration(db, '20270120679244_ca_root_decision_rpc')
+  await applyForwardMigration(db, '20270120679245_ca_recipient_review')
+  await applyForwardMigration(db, '20270120679254_registry_owner_state')
 }, 300000)
 afterAll(async () => {
   await db?.close()
 })
+it('never returns private or test rows in a shared owner comparison', async () => {
+  const name = 'gridex_registry_import.owner_state_v1'
+  const readers = (await catalog()).filter(row => row.name === name)
+  expect(readers).toHaveLength(1)
+  expect(readers[0].body).toMatch(/g\.company_id IS NULL AND g\.environment='production'/i)
+  const grants = await db.query(`select rolname, has_function_privilege(oid, $1::regprocedure, 'execute') as allowed
+    from pg_roles where rolname in ('anon','authenticated','service_role') order by rolname`, [name + '(jsonb)'])
+  expect(grants.rows).toEqual(['anon', 'authenticated', 'service_role'].map(rolname => ({ rolname, allowed: false })))
+  await db.exec('begin')
+  try {
+    await quietly(
+      db,
+      `insert into public.grid_owners(id,company_id,environment,name,owner_code,ediel_id) values
+        ('${id(781)}',null,'test','hidden-test-owner','TEST70101','70101'),
+        ('${id(782)}','${other}','production','hidden-private-owner','PRIV70102','70102'),
+        ('${id(783)}',null,'production','shared-owner','EL70103','70103')`,
+    )
+    const request = ['70101', '70102', '70103'].map(edielId => ({ market: 'EL', roles: ['grid_owner'], edielId }))
+    const result = await db.query<{ evidence: { owners: unknown; existing: unknown; rowHashes: Record<string, string> } }>(
+      'select gridex_registry_import.owner_state_v1($1) as evidence',
+      [JSON.stringify(request)],
+    )
+    const { owners, existing, rowHashes } = result.rows[0].evidence
+    expect(owners).toEqual({ '70103': [expect.objectContaining({ name: 'shared-owner', edielId: '70103' })] })
+    expect(existing).toEqual({ [id(783)]: '70103' })
+    expect(Object.keys(rowHashes)).toEqual(['70103'])
+    expect(JSON.stringify(result.rows)).not.toContain('hidden-test-owner')
+    expect(JSON.stringify(result.rows)).not.toContain('hidden-private-owner')
+  } finally { await db.exec('rollback') }
+})
+
 it('limits the collision check to an internal read for a current superadmin', async () => {
   const name = 'gridex_registry_import.review_snapshot_core_v1'
   const readers = (await catalog()).filter(row => row.name === name)

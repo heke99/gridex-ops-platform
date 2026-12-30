@@ -323,6 +323,8 @@ export const CASES: Record<string, Case | Case[]> = {
   ediel_registry_review_source_v1: { args: () => ({ p_preview_id: LOCK }) },
   ediel_registry_file_decision_v1: { args: () => ({ p_preview_id: LOCK }) },
   ediel_approve_registry_preview_v1: { args: () => ({ p_preview_id: LOCK }) },
+  ediel_preview_registry_changes_v1: { args: () => ({ p_preview_id: LOCK, p_recomputed_plan: {}, p_records: [] }) },
+  ediel_revoke_ca_root_decision_v1: { args: () => ({ p_decision_id: LOCK, p_environment: 'test', p_version: 'v3' }) },
   ediel_verify_registry_el_actor_v1: {
     args: () => ({ p_actor_id: '80000000-0000-4000-8000-000000000002', p_route_id: null }),
   },
