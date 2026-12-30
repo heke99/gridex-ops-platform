@@ -21,6 +21,7 @@ import NewBusinessSection from '@/app/admin/ediel/readiness/NewBusinessSection'
 import { saveAgtReadinessAction } from '@/app/admin/ediel/readiness/actions'
 import { approvePortalStatusAction, markTestCompanyAction, registerPortalStatusAction, savePortalSystemAction, setNewBusinessGateAction, unmarkTestCompanyAction } from '@/app/admin/ediel/readiness/newBusinessActions'
 import { saveSimpleSystemTestCompanySetupAction } from '@/app/admin/ediel/system-tests/actions.part-1'
+import { resolveCanonicalActorContext } from '@/lib/ediel/core/actorRegistry'
 import { resolveCanonicalOutboundContext } from '@/lib/ediel/core/kernelLegacy'
 import { evaluateEdielEnvironmentGate } from '@/lib/ediel/testing/environmentGate'
 import { readNewBusinessOverview, readTestCompanies } from '@/lib/tenant/edielPortalStatus'
@@ -336,7 +337,10 @@ describe('hela vägen: subadressen från bolagets avsändarinställning', () => 
   const send = async (id: number, code: string, variant: string) => {
     const route = await resolve()
     expect(route.senderEdielId).toBe('54321')
-    const messageId = await message(io.db, id, CLIENT_A, { code, variant, subaddress: route.senderSubAddress ?? undefined })
+    return prepareFile(id, code, variant, route.senderSubAddress ?? undefined)
+  }
+  const prepareFile = async (id: number, code: string, variant: string, subaddress?: string) => {
+    const messageId = await message(io.db, id, CLIENT_A, { code, variant, subaddress })
     return io.db.query('select gridex_ediel_transport.mutate_v1($1)', [JSON.stringify({ action: 'prepare', companyId: CLIENT_A, messageId, environment: 'production', binding: { from: SHARED_ADDRESS } })])
       .then(() => null, (error: unknown) => error)
   }
@@ -350,8 +354,8 @@ describe('hela vägen: subadressen från bolagets avsändarinställning', () => 
   beforeEach(async () => {
     await seed(io.db, `delete from ediel_agt_readiness where company_id='${CLIENT_A}';
       insert into communication_routes(id,company_id,route_name,target_system,route_scope,environment_type,is_active) values ('${ROUTE}','${CLIENT_A}','Rutt','ediel','supplier_switch','production',true);
-      insert into ediel_route_profiles(id,company_id,communication_route_id,environment,is_enabled,is_active,message_family) values ('${PROFILE}','${CLIENT_A}','${ROUTE}','production',true,true,'PRODAT');
-      insert into ediel_actor_settings(id,company_id,actor_name,actor_ediel_id,ediel_id,actor_role,role,market_roles,environment,is_active,sender_sub_address,sender_subaddress) values ('${SETTING}','${CLIENT_A}','A','11001','11001','supplier','supplier','["supplier"]','production',true,'GAMMAL','SUB')`)
+      insert into ediel_route_profiles(id,company_id,communication_route_id,environment,is_enabled,is_active,message_family,sender_sub_address) values ('${PROFILE}','${CLIENT_A}','${ROUTE}','production',true,true,'PRODAT','SUB');
+      insert into ediel_actor_settings(id,company_id,actor_name,actor_ediel_id,ediel_id,actor_role,role,market_roles,environment,is_active,sender_sub_address,sender_subaddress) values ('${SETTING}','${CLIENT_A}','A','11001','11001','supplier','supplier','["supplier"]','production',true,'SUB','SUB')`)
     await saveSystem(io.db)
     await register(io.db, CLIENT_A, { change: { unbEdielId: '54321:SUB', evidenceReference: 'bevis/sub' } })
     await approve(io.db, CLIENT_A)
@@ -362,24 +366,71 @@ describe('hela vägen: subadressen från bolagets avsändarinställning', () => 
     expect((await resolve()).senderSubAddress).toBe('SUB')
     expect(await send(410, 'Z03', 'L')).toBeNull()
     await io.db.query(`update ediel_actor_settings set sender_subaddress_prodat='NY' where id='${SETTING}'`)
+    await expect(resolve()).rejects.toThrow('route_sender_subaddress_mismatch')
+    await io.db.query(`update ediel_route_profiles set sender_sub_address='NY' where id='${PROFILE}'`)
     expect((await resolve()).senderSubAddress).toBe('NY')
     expect(await send(411, 'Z03', 'L')).toMatchObject({ code: 'GX168', message: 'ediel_new_business_stopped' })
     expect(await decide(CLIENT_A)).toMatchObject({ status: 'under_test', deadlineAt: expect.any(String) })
   })
 
-  it('UTILTS får sin egen subadress, PRODAT sin', async () => {
+  it('aktören väljer familjens värde och reservvärde, men vägen stoppar underadress på UTILTS', async () => {
+    const actor = (family: 'PRODAT' | 'UTILTS') => resolveCanonicalActorContext('production', CLIENT_A, 'supplier', family)
+    const metering = () => resolveCanonicalOutboundContext({ companyId: CLIENT_A, environment: 'production',
+      requestType: 'meter_values', preferredRouteId: ROUTE, receiverEdielId: '91101', applicationReference: '23-DDQ-E66-T' })
     await io.db.query(`update ediel_actor_settings set sender_subaddress_prodat='PSUB', sender_subaddress_utilts='USUB' where id='${SETTING}'`)
-    const subaddress = async (applicationReference: string) => (await resolveCanonicalOutboundContext({ companyId: CLIENT_A, environment: 'production', requestType: 'supplier_switch', preferredRouteId: ROUTE, receiverEdielId: '91101', applicationReference })).senderSubAddress
-    expect(await subaddress('23-DDQ-PRODAT')).toBe('PSUB')
-    expect(await subaddress('23-DDQ-E66-T')).toBe('USUB')
+    expect((await actor('PRODAT')).senderSubAddress).toBe('PSUB')
+    expect((await actor('UTILTS')).senderSubAddress).toBe('USUB')
+    await expect(resolve()).rejects.toThrow('route_sender_subaddress_mismatch')
+    await io.db.query(`update ediel_route_profiles set sender_sub_address='PSUB' where id='${PROFILE}'`)
+    expect((await resolve()).senderSubAddress).toBe('PSUB')
+    await io.db.query(`update communication_routes set route_scope='meter_values' where id='${ROUTE}'`)
+    await io.db.query(`update ediel_route_profiles set message_family='UTILTS', sender_sub_address='USUB' where id='${PROFILE}'`)
+    await expect(metering()).rejects.toThrow('route_sender_subaddress_mismatch')
     await io.db.query(`update ediel_actor_settings set sender_subaddress_utilts=null where id='${SETTING}'`)
-    expect(await subaddress('23-DDQ-E66-T')).toBe('SUB')
+    expect((await actor('UTILTS')).senderSubAddress).toBe('SUB')
+    await io.db.query(`update ediel_route_profiles set sender_sub_address='SUB' where id='${PROFILE}'`)
+    await expect(metering()).rejects.toThrow('route_sender_subaddress_mismatch')
+    await io.db.query(`update ediel_actor_settings set sender_subaddress=null, sender_sub_address=null where id='${SETTING}'`)
+    await expect(metering()).rejects.toThrow('route_sender_subaddress_mismatch')
+    await io.db.query(`update ediel_route_profiles set sender_sub_address=null where id='${PROFILE}'`)
+    expect((await metering()).senderSubAddress).toBeNull()
+    expect((await actor('PRODAT')).senderSubAddress).toBe('PSUB')
+    expect(await rows('select id from ediel_messages union all select id from ediel_outbox')).toEqual([])
   })
 
-  it('en rutt med egen subadress går före inställningen, och sätter Under test', async () => {
+  it('motstridiga aktörsfält stoppas även om det ena fältet matchar vägen', async () => {
+    await io.db.query(`update ediel_actor_settings set sender_sub_address='GAMMAL' where id='${SETTING}'`)
+    expect((await resolveCanonicalActorContext('production', CLIENT_A, 'supplier', 'PRODAT')).senderSubAddress).toBe('SUB')
+    await expect(resolve()).rejects.toThrow('route_sender_subaddress_mismatch')
+    await io.db.query(`update ediel_route_profiles set sender_sub_address=null where id='${PROFILE}'`)
+    await expect(resolve()).rejects.toThrow('route_sender_subaddress_mismatch')
+  })
+
+  it('avvikande väg stoppas före filbygge och en äldre fil med samma avvikelse sätter Under test', async () => {
     await io.db.query(`update ediel_route_profiles set sender_sub_address='RUTT' where id='${PROFILE}'`)
-    expect((await resolve()).senderSubAddress).toBe('RUTT')
-    expect(await send(412, 'Z13', 'V')).toMatchObject({ code: 'GX168' })
+    await expect(resolve()).rejects.toThrow('route_sender_subaddress_mismatch')
+    await expect(send(412, 'Z13', 'V')).rejects.toThrow('route_sender_subaddress_mismatch')
+    expect(await rows('select id from ediel_messages union all select id from ediel_outbox')).toEqual([])
+    expect(await prepareFile(412, 'Z13', 'V', 'RUTT')).toMatchObject({ code: 'GX168', message: 'ediel_new_business_stopped' })
     expect(await decide(CLIENT_A)).toMatchObject({ status: 'under_test', deadlineAt: expect.any(String) })
+    expect(await rows('select id from ediel_outbox')).toEqual([])
+  })
+
+  it('i testmiljön får vägens egen underadress fortfarande gå före aktörens', async () => {
+    await io.db.exec('begin')
+    try {
+      await seed(io.db, `
+        update ediel_actor_settings set environment='test' where id='${SETTING}';
+        update communication_routes set environment_type='bilateral_test' where id='${ROUTE}';
+        update ediel_route_profiles set environment='test',sender_sub_address='RUTT' where id='${PROFILE}';
+        insert into tenant_ediel_profiles(company_id,environment,market,is_enabled,valid_from) values ('${CLIENT_A}','test','electricity',true,'2026-01-01');
+        insert into tenant_actor_identifiers(id,company_id,environment,actor_id,identifier_type,identifier_value,valid_from) values ('${uid(420)}','${CLIENT_A}','test','${uid(23)}','EdielId','11001','2026-01-01');
+        insert into tenant_actor_roles(company_id,environment,actor_id,role_code,valid_from) values ('${CLIENT_A}','test','${uid(23)}','electricity_supplier','2026-01-01');`)
+      expect((await resolveCanonicalActorContext('test', CLIENT_A, 'supplier', 'PRODAT')).senderSubAddress).toBe('SUB')
+      const route = await resolveCanonicalOutboundContext({ companyId: CLIENT_A, environment: 'test',
+        requestType: 'supplier_switch', preferredRouteId: ROUTE, receiverEdielId: '91101', applicationReference: '23-DDQ-PRODAT' })
+      expect(route.senderSubAddress).toBe('RUTT')
+      expect(await rows('select id from ediel_messages union all select id from ediel_outbox')).toEqual([])
+    } finally { await io.db.exec('rollback') }
   })
 })

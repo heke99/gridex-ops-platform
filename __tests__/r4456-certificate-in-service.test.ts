@@ -41,6 +41,8 @@ import { clearInboundPrivateKeyCache } from '@/lib/ediel/security/privateCertifi
 import { unpackInboundSmimeIfNeeded } from '@/lib/ediel/transport/smime'
 import { evaluateCertificateStatus } from '@/lib/ediel/security/certificateStatus'
 import type { EdielMessageRow } from '@/lib/ediel/types'
+import { resolveProdatApplicationReferenceForProcess } from '@/lib/ediel/core/applicationReferenceResolver'
+import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
 import { evaluateEdielRouteContract } from '@/lib/ediel/outbox/routeContract'
 import { claimEdielOutboxItemsWithProgress } from '@/lib/ediel/outbox/claimOutboxItems'
 import { DIRECTORY_UNAVAILABLE } from '@/lib/ediel/outbox/directoryWait'
@@ -148,20 +150,52 @@ it('provar kön på nytt efter katalogstoppet och lämnar varje rad till transpo
   expect(evaluateCertificateStatus(expired,expiry).isUsableForSmime).toBe(false)
   // Rutterna är syntetiska. Ordinarie kod prövar mottagarens certifikat
   // och sparar väntan när katalogen inte kan nås.
+  // A och B har egna leverantörskort men använder C som ombud. C sänder för egen räkning.
+  const reference = resolveProdatApplicationReferenceForProcess('supplier_switch')
+  const payload = (i: number) => EdifactEnvelopeCodec.encode({
+    sender: '33333', receiver: '99999', senderQualifier: 'ZZ', receiverQualifier: 'ZZ',
+    environment: 'production', applicationReference: reference, interchangeReference: `CERT${i}`, acknowledgementRequest: true,
+    messages: [{ messageReference: 'M1', messageTypeToken: 'PRODAT:D:97A:UN:E2SE6A',
+      businessSegments: ['BGM+Z03+DOC+9+NA', 'DTM+137:202609301200:203', 'DTM+ZZZ:1:805',
+        `NAD+FR+${11111*(i+1)}:160:SVK+++++++SE`, 'NAD+DO+99999:160:SVK+++++++SE',
+        'LIN+1', 'DTM+92:202701150000:203', 'CCI++Z13', 'CAV+Z22'] }],
+  })
+  await seed(io.db, `
+    insert into platform_actor_identifiers(actor_id,identifier_type,identifier_value,is_verified)
+      values('${id(600)}','EdielId','33333',true);
+    ${companies.map((company,i) => `
+      insert into tenant_ediel_profiles(company_id,environment,is_enabled) values('${company}','production',true);
+      insert into tenant_actor_roles(company_id,environment,actor_id,role_code)
+        select company_id,environment,actor_id,'electricity_supplier' from tenant_actor_identifiers
+        where company_id='${company}' and environment='production' and identifier_type='EdielId';
+      insert into ediel_actor_settings(id,company_id,environment,actor_name,actor_ediel_id,ediel_id,actor_role,is_active,default_test_flag)
+        values('${id(610+i)}','${company}','production','Prov','${11111*(i+1)}','${11111*(i+1)}','supplier',true,0);
+      ${company === C ? '' : `
+        insert into tenant_counterparty_relations(company_id,environment,counterparty_actor_id,relation_type,is_enabled,
+          edi_agreement_reference,edi_agreement_signed_on,mandate_roles,svk_approved_on)
+        values('${company}','production','${id(600)}','ediel_transport_agent',true,
+          'prov-${i}',current_date-1,array['electricity_supplier'],current_date-1);`}
+    `).join('')}`)
   let replaced = false
   io.route.mockImplementation(async (routeId: string, {companyId}: {companyId: string}) => {
     const index = companies.indexOf(companyId)
     if (index < 0 || routeId !== id(400+index)) return null
-    return route('99999',replaced ? id(500+index) : null)
+    return { ...route('99999',replaced ? id(500+index) : null), company_id: companyId,
+      actor_setting_id: id(610+index), application_reference: reference }
   })
   await seed(io.db,companies.map((company,i)=>`
     insert into ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,status,
-        raw_payload,rule_profile_version_id,rule_pack_checksum,sender_ediel_id,receiver_ediel_id,receiver_email,communication_route_id)
-      values('${id(200+i)}','${company}','production','outbound','edifact','PRODAT','Z03','queued','prov','${id(77)}',
+        raw_payload,application_reference,rule_profile_version_id,rule_pack_checksum,sender_ediel_id,receiver_ediel_id,receiver_email,communication_route_id)
+      values('${id(200+i)}','${company}','production','outbound','edifact','PRODAT','Z03','queued',$wire$${payload(i)}$wire$,'${reference}','${id(77)}',
         repeat('a',64),'33333','99999','nat@example.invalid','${id(400+i)}');
     insert into ediel_outbox(id,company_id,ediel_message_id,status,priority,lock_key,message_family,environment)
       values('${id(300+i)}','${company}','${id(200+i)}','queued',${[30,10,20][i]},'prov${i}','PRODAT','production');
   `).join(''))
+  // Samma transportör ger inte A rätt att använda B:s aktörskort.
+  const [first] = (await io.db.query<EdielMessageRow>('select * from ediel_messages where id=$1 and company_id=$2', [id(200), A])).rows
+  io.route.mockResolvedValueOnce({ ...route('99999', null), company_id: A, actor_setting_id: id(611), application_reference: reference })
+  expect(await evaluateEdielRouteContract(first)).toMatchObject({ ok: false, blocker: 'route_sender_subaddress_mismatch' })
+  expect(io.provider).not.toHaveBeenCalled()
   const next = async () => (await claimEdielOutboxItemsWithProgress({ environment:'production', limit:1,workerId:'prov' })).items
   const order = [1,2,0]
   for (const ready of [false,true]) {
