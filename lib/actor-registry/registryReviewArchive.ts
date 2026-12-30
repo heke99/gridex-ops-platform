@@ -102,6 +102,7 @@ export async function approveReviewedFile(userId:string,request:unknown) {
   // SQL checks this exact plan under its import locks before recording a decision.
   const xml=new TextDecoder('utf-8',{fatal:true}).decode(bytes)
   const plan=buildRegistryFileReview(parseActorRegistryXml(xml),snapshot)
+  if (!plan.publication) throw Error('registry_publication_evidence_required')
   const saved=await supabaseService.rpc('ediel_approve_registry_preview_v1',{
     p_actor_user_id:userId,p_preview_id:input.previewId,p_source_sha256:input.sourceSha256,
     p_snapshot_sha256:input.snapshotSha256,p_plan_sha256:input.planSha256,p_recomputed_plan:plan,

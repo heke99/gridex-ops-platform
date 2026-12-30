@@ -10,6 +10,11 @@ export const dynamic = 'force-dynamic'
 type Row = ArchivedReview['reviewPlan']['rows'][number]
 const titles = { absent:'Saknas i eldelen', unclear:'Oklara uppgifter', changed:'Ändrade', new:'Nya', same:'Oförändrade' }
 const label:Record<string,string> = {
+  grid_owner:'Nätägare',electricity_supplier:'Elleverantör',balance_responsible:'Balansansvarig',
+  role_missing:'Rollen saknas i eldelen',market_changed:'Marknaden har ändrats',
+  legal_identity_changed:'Kontrollera juridiskt namn och organisationsnummer',
+  owner_identity_changed:'Kontrollera nätägarens organisationsnummer',inactive_owner:'Nätägaren är avstängd',
+  duplicate_owner:'Flera nätägare har samma id',unverified:'Underlaget är inte bekräftat',
   test_actor:'Testaktör',invalid_id:'Ogiltigt id',missing_actor:'Saknas i filen',gas_only:'Bara gas',
   unknown_market:'Oklar marknad',ambiguous_actor:'Flera aktörer',unknown_identity:'Oklar identitet',
   grid_owner_role_missing:'Elnätsrollen saknas',missing_route:'Adress saknas',ambiguous_route:'Flera adresser',
@@ -75,6 +80,30 @@ function Comparison({id,name,before,after,notes}:{
   </details>
 }
 
+function Reassessment({plan}:{plan:NonNullable<ArchivedReview['reviewPlan']['publication']>}) {
+  const groups = [
+    {name:'Roller',items:plan.entries.map(e=>({id:e.edielId,kind:explain(e.role),reasons:e.reasons}))},
+    ...(['PRODAT','UTILTS'] as const).map(family=>({
+      name:family,items:plan.routes.filter(r=>r.family===family)
+        .map(r=>({id:r.edielId,kind:family,reasons:r.reason?[r.reason]:[]})),
+    })),
+  ]
+  return <section className={section}>
+    <h2 className={heading}>Omprövning av roller och vägar</h2>
+    <p>Förslaget gäller el i produktion. En träff i filen behöver fortfarande kontrolleras mot bland annat uppdrag och certifikat. Inga vägar öppnas av filbeslutet.</p>
+    {groups.map(({name,items})=>{
+      const held=items.filter(r=>r.reasons.length)
+      const candidates=items.filter(r=>!r.reasons.length)
+      return <details key={name} className="rounded-lg border p-3">
+        <summary className="cursor-pointer font-semibold">{name} · {held.length} föreslås spärrade · {candidates.length} för fortsatt kontroll</summary>
+        <ul className="mt-2 text-sm">{[...held,...candidates].map(r=>
+          <li key={r.id+'-'+r.kind} className="border-t py-2">{r.id} · {r.kind} · {r.reasons.length ?
+            <strong className="text-amber-900">{r.reasons.map(explain).join(' · ')}</strong> : 'Fortsatt kontroll'}</li>)}</ul>
+      </details>
+    })}
+  </section>
+}
+
 function Result({review}:{review:Awaited<ReturnType<typeof readReview>>}) {
   const {item,drift,age}=review
   const plan=item.reviewPlan
@@ -96,6 +125,7 @@ function Result({review}:{review:Awaited<ReturnType<typeof readReview>>}) {
         <p>Testposter i urvalet {scope.test}. De får inte användas i produktion. Antalen visar inga godkända sändningsvägar.</p>
       </div>}
     </section>
+    {plan.publication && <Reassessment plan={plan.publication}/>}
     <section className={section}>
       <h2 className={heading}>Jämförelse per Ediel-id</h2>
       <p>Öppna en rad för att jämföra uppgifterna. Saknade aktörer behöver granskas. Inga uppgifter raderas.</p>
@@ -129,6 +159,7 @@ async function fileDecisionPanel(userId:string,item:ArchivedReview,drift:boolean
   </section>
   if (drift) return null
   if (!item.reviewPlan.roleScope) return <p role="alert">Den här kopian saknar rollurval. Ladda upp filen igen före beslut.</p>
+  if (!item.reviewPlan.publication) return <p role="alert">Kopian saknar underlag för omprövning. Kontrollera att det är den fullständiga filen och jämför den igen före beslut.</p>
   return <form action={approveActorFile} className={section}>
     <h2 className={heading}>Ett beslut för alla bolag och roller</h2>
     <p>Du godkänner den granskade filen som gemensam källa för elmarknaden.

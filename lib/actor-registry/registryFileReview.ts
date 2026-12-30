@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { buildRegistryPublicationPlan } from './registryPublicationPlan'
 import { applyActorImportRoleScope } from './importRoleScope'
 import { planGridOwnerReconciliation } from './gridOwnerReconciliation'
 import { normalizeOrgNumber, normalizeRole } from './normalizeActor'
@@ -30,7 +31,20 @@ export const registryReviewSnapshot = z.object({
 })
 
 const values = z.record(z.string(),z.string())
+const publication = z.strictObject({
+  version:z.literal(1),
+  entries:z.array(z.strictObject({
+    edielId:z.string().min(1), role:z.enum(['grid_owner','electricity_supplier','balance_responsible']),
+    status:z.enum(['held','candidate']), reasons:z.array(z.string().min(1)),
+  }).refine(e=>(e.status==='held')===(e.reasons.length>0))).min(1),
+  routes:z.array(z.strictObject({
+    edielId:z.string().min(1), family:z.enum(['PRODAT','UTILTS']), status:z.enum(['held','candidate']),
+    reason:z.string().min(1).nullable(), routeSha256:digest.nullable(),
+  }).refine(r=>r.status==='held' ? !!r.reason && r.routeSha256===null : r.reason===null && !!r.routeSha256)),
+})
+
 export const registryReviewPlan = z.object({
+  publication:publication.optional(),
   version: z.literal(1),
   // Earlier private copies remain readable, but cannot supply a new plan.
   roleScope: z.object({
@@ -187,7 +201,16 @@ export function buildRegistryFileReview(source: ParsedActorRegistryActor[], snap
     balancing:actors.filter(a=>a.roles.includes('balance_responsible')).length,
     test:actors.filter(a=>isProductionTestActor(a.edielId,a.name) || isProductionTestActor(a.edielId,a.legalName)).length,
   }
+  // Read-only previews remain useful for rejected, test-only and out-of-scope files.
+  // Never authorize one of these to close every entry in an existing register.
+  let proposalForPublication
+  try {
+    proposalForPublication=buildRegistryPublicationPlan(source,snapshot)
+  } catch (error) {
+    if (!(error instanceof Error && error.message==='registry_publication_identified_actor_required')) throw error
+  }
   return registryReviewPlan.parse({
+    ...(proposalForPublication ? {publication:proposalForPublication} : {}),
     roleScope,
     version:1,electricity:electricity.length,gas,unknownMarket:source.length-electricity.length-gas,rows,
     owners,
