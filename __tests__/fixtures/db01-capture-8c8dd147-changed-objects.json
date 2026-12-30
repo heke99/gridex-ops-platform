@@ -1,0 +1,156 @@
+{
+ "changed": [
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION require_preview_admin_v1(p_actor_user_id uuid)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION review_snapshot_core_v1(p_actor_user_id uuid)"
+  ],
+  [
+   "gridex_registry_import",
+   "CONSTRAINT",
+   "xml_file_decisions xml_file_decisions_pkey"
+  ],
+  [
+   "gridex_registry_import",
+   "CONSTRAINT",
+   "xml_file_decisions xml_file_decisions_preview_id_key"
+  ],
+  [
+   "gridex_registry_import",
+   "CONSTRAINT",
+   "xml_file_decisions xml_file_decisions_source_sha256_key"
+  ],
+  [
+   "gridex_registry_import",
+   "CONSTRAINT",
+   "xml_previews xml_previews_actor_user_id_source_sha256_snapshot_sha256_pl_key"
+  ],
+  [
+   "gridex_registry_import",
+   "CONSTRAINT",
+   "xml_previews xml_previews_pkey"
+  ],
+  [
+   "gridex_registry_import",
+   "FK CONSTRAINT",
+   "xml_file_decisions xml_file_decisions_preview_id_fkey"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "require_preview_admin_v1(uuid)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "review_snapshot_core_v1(uuid)"
+  ],
+  [
+   "gridex_registry_import",
+   "ROW SECURITY",
+   "xml_file_decisions"
+  ],
+  [
+   "gridex_registry_import",
+   "ROW SECURITY",
+   "xml_previews"
+  ],
+  [
+   "gridex_registry_import",
+   "TABLE",
+   "xml_file_decisions"
+  ],
+  [
+   "gridex_registry_import",
+   "TABLE",
+   "xml_previews"
+  ],
+  [
+   "gridex_registry_import",
+   "TRIGGER",
+   "xml_file_decisions xml_file_decision_immutable"
+  ],
+  [
+   "gridex_registry_import",
+   "TRIGGER",
+   "xml_file_decisions xml_file_decision_no_truncate"
+  ],
+  [
+   "gridex_registry_import",
+   "TRIGGER",
+   "xml_previews xml_preview_immutable"
+  ],
+  [
+   "gridex_registry_import",
+   "TRIGGER",
+   "xml_previews xml_preview_no_truncate"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_approve_registry_preview_v1(p_actor_user_id uuid, p_preview_id uuid, p_source_sha256 text, p_snapshot_sha256 text, p_plan_sha256 text, p_recomputed_plan jsonb)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_archive_registry_preview_v1(p_actor_user_id uuid, p_source_base64 text, p_source_sha256 text, p_snapshot_sha256 text, p_review_plan jsonb)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_read_registry_preview_v1(p_actor_user_id uuid, p_preview_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_registry_file_decision_v1(p_actor_user_id uuid, p_preview_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_registry_review_snapshot_v1(p_actor_user_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_registry_review_source_v1(p_actor_user_id uuid, p_preview_id uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_approve_registry_preview_v1(uuid, uuid, text, text, text, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_archive_registry_preview_v1(uuid, text, text, text, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_read_registry_preview_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_registry_file_decision_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_registry_review_snapshot_v1(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_registry_review_source_v1(uuid, uuid)"
+  ]
+ ],
+ "modified": [],
+ "removed": []
+}
