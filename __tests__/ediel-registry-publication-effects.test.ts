@@ -66,6 +66,8 @@ it('includes the old and new endpoint, subaddress and send state, preserving an 
 it.each([
   "INSERT INTO public.platform_actor_roles SELECT id,'grid_owner','xml_import',true,null FROM public.platform_market_actors",
   "INSERT INTO public.platform_actor_aliases(actor_id,alias) SELECT id,'Nytt namn' FROM public.platform_market_actors",
+  "UPDATE public.platform_actor_routes SET metadata=jsonb_build_object('representation_requires_mandate',true)",
+  "UPDATE public.platform_actor_routes SET metadata=jsonb_build_object('subaddress_status','not_required_confirmed')",
   "UPDATE public.platform_actor_routes SET party_id_qualifier='OTHER'",
   "INSERT INTO gridex_registry_import.route_market_current SELECT id,repeat('a',64) FROM public.platform_actor_routes",
   "UPDATE public.platform_actor_identifiers SET is_verified=false",

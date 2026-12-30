@@ -43,6 +43,10 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog SE
          'wire',gridex_certificate_trust.ca_route_digest_v1(k.k,r),'status',r.status,'source',r.source,
          'validFrom',r.valid_from,'validTo',r.valid_to,'verified',r.is_verified,'autoSend',r.auto_send_allowed,
          'requiresPoa',r.requires_poa,'conflict',r.metadata->'sourceTargetConflict',
+         'requiresMandate',r.metadata->'representation_requires_mandate','subaddressStatus',r.metadata->'subaddress_status',
+         'type',r.communication_type,'partyId',r.party_id,'partyQualifier',r.party_id_qualifier,
+         'partyResponsible',r.party_id_responsible,'interchangeId',r.interchange_party_id,
+         'interchangeQualifier',r.interchange_id_qualifier,'charset',r.edi_charset,'syntax',r.edi_syntax,
          'blankReview',r.metadata->'blank_subaddress_requires_review','sourceSha256',c.source_sha256) AS row_value
        FROM public.platform_actor_routes r LEFT JOIN gridex_registry_import.route_market_current c ON c.route_id=r.id
        WHERE r.actor_id=k.id
