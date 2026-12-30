@@ -2,7 +2,8 @@ import { supabaseService } from '@/lib/supabase/service'
 import type { GridOwnerInformationRequestInput, GridOwnerInformationRequestResult, PriceArea } from '@/lib/energy/types'
 import { normaliseGridAreaCode } from '@/lib/energy/resolver'
 import { evaluateGridOwnerBusinessApproval } from '@/lib/ediel/gridOwnerBusinessApproval'
-import { resolvePlatformGridOwnerByAnyId } from '@/lib/grid-owners/platformGridOwnerResolver'
+import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
+import { intakeGridOwnerEdielId } from '@/lib/grid-owners/platformGridOwnerResolver'
 
 function clean(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
@@ -82,49 +83,39 @@ function metadataWithOperationalRoute(input: {
   }
 }
 
-async function findContactRoute(input: GridOwnerInformationRequestInput) {
+async function findContactRoute(input: GridOwnerInformationRequestInput, ownerId: string) {
   const gridAreaCode = normaliseGridAreaCode(input.gridAreaCode)
   const query = supabaseService
     .from('grid_owner_contact_routes')
-    .select('*')
+    .select('id,company_id,grid_owner_id,grid_area_code,template_id,channel,requires_poa,auto_send_allowed', { count: 'exact' })
     .eq('status', 'active')
     .eq('request_type', input.requestType ?? 'facility_lookup')
-    .or(`company_id.is.null,company_id.eq.${input.companyId}`)
-    .order('priority', { ascending: true })
-    .limit(25)
+    .eq('grid_owner_id', ownerId)
+    .or(`company_id.is.null,${postgrestEq('company_id',input.companyId)}`)
 
-  const { data, error } = await query
+  const { data, error, count } = await query
   if (error) {
     if (missingSchema(error)) return null
     throw error
   }
 
-  const rows = data ?? []
-  return rows.find((row) => {
-    const ownerMatches = !row.grid_owner_id || !input.gridOwnerId || row.grid_owner_id === input.gridOwnerId
-    const areaMatches = !row.grid_area_code || !gridAreaCode || String(row.grid_area_code).toUpperCase() === gridAreaCode
-    return ownerMatches && areaMatches
-  }) ?? rows[0] ?? null
+  // The result limit may hide a competing route. Never infer the recipient
+  // from priority, area alone or the first row of a partial result.
+  if (!data || count !== data.length) return 'ambiguous' as const
+  const matches = data.filter(row => row.grid_owner_id === ownerId &&
+    (row.company_id === null || row.company_id === input.companyId) &&
+    (row.grid_area_code === null || (gridAreaCode && normaliseGridAreaCode(row.grid_area_code) === gridAreaCode)))
+  if (matches.length > 1) return 'ambiguous' as const
+  return matches[0] ?? null
 }
 
-async function findActorRoute(input: GridOwnerInformationRequestInput) {
-  if (!input.gridOwnerId) return null
-
-  // input.gridOwnerId can be either a platform_grid_owners.id or an OPS
-  // grid_owners.id (customer_sites store the OPS id) — resolve across both.
-  const owner = await resolvePlatformGridOwnerByAnyId({
-    gridOwnerId: input.gridOwnerId,
-    select: 'id,name,ediel_id',
-  })
-
-  const edielId = clean(owner?.ediel_id)
-  if (!edielId) return null
-
+async function findActorRoute(edielId: string) {
   const identifier = await supabaseService
     .from('platform_actor_identifiers')
     .select('actor_id')
     .eq('identifier_type', 'EdielId')
     .eq('identifier_value', edielId)
+    .eq('is_verified', true)
     .maybeSingle()
 
   if (identifier.error) {
@@ -139,16 +130,19 @@ async function findActorRoute(input: GridOwnerInformationRequestInput) {
     .eq('actor_id', identifier.data.actor_id)
     .eq('message_family', 'PRODAT')
     .eq('environment', 'production')
-    .order('is_verified', { ascending: false })
-    .limit(1)
-    .maybeSingle()
+    .eq('registry_market', 'EL')
+    .eq('party_id', edielId)
+    .eq('interchange_party_id', edielId)
+    .eq('status', 'active')
+    .eq('is_verified', true)
+    .limit(2)
 
   if (route.error) {
     if (missingSchema(route.error)) return null
     throw route.error
   }
 
-  return route.data ?? null
+  return route.data?.length === 1 ? route.data[0] : null
 }
 
 
@@ -240,8 +234,29 @@ export async function ensureGridOwnerInformationRequest(input: GridOwnerInformat
     }
   }
 
+  const ownerId = clean(input.gridOwnerId)
+  const edielId = ownerId ? await intakeGridOwnerEdielId(input.companyId, ownerId) : null
+  const review = (reason: string): GridOwnerInformationRequestResult => ({
+    requestId: null, status: 'needs_review', channel: 'manual',
+    nextStep: 'Kontrollera nätägaren, nätområdet och kontaktvägen innan en förfrågan skapas.',
+    warnings: [reason],
+  })
+  if (!ownerId || !edielId) return review('grid_owner_not_verified')
   const operationalRoute = await findOperationalRouteReadiness(input)
-  async function reuseRequest(existing: NonNullable<Awaited<ReturnType<typeof existingOpenRequest>>>): Promise<GridOwnerInformationRequestResult> {
+  const binding = operationalRoute?.approval.routeReadiness
+  if ((operationalRoute?.ready && !binding) || (binding && (binding.company_id !== input.companyId ||
+      binding.grid_owner_id !== ownerId || binding.grid_owner_ediel_id !== edielId))) return review('grid_owner_route_mismatch')
+  async function reuseRequest(existing: NonNullable<Awaited<ReturnType<typeof existingOpenRequest>>>, verifiedOwnerId: string): Promise<GridOwnerInformationRequestResult> {
+    if ((existing.grid_owner_id && existing.grid_owner_id !== verifiedOwnerId) ||
+        (existing.grid_area_code && gridAreaCode && normaliseGridAreaCode(existing.grid_area_code) !== gridAreaCode)) {
+      return review('grid_owner_request_mismatch')
+    }
+    if (existing.contact_route_id && !['sent', 'waiting_response'].includes(existing.status)) {
+      const current = await findContactRoute(input, verifiedOwnerId)
+      if (!current || current === 'ambiguous' || current.id !== existing.contact_route_id) {
+        return review('grid_owner_contact_route_changed')
+      }
+    }
     await patchRequestCanonicalContext({
       requestId: String(existing.id),
       companyId: input.companyId,
@@ -317,22 +332,24 @@ export async function ensureGridOwnerInformationRequest(input: GridOwnerInformat
   }
 
   const existing = await existingOpenRequest(input)
-  if (existing) return reuseRequest(existing)
+  if (existing) return reuseRequest(existing, ownerId)
 
-  const contactRoute = operationalRoute?.ready ? null : await findContactRoute(input)
-  const actorRoute = contactRoute || operationalRoute?.ready ? null : await findActorRoute(input)
+  const contactRoute = operationalRoute?.ready ? null : await findContactRoute(input, ownerId)
+  if (contactRoute === 'ambiguous') return review('grid_owner_contact_route_ambiguous')
+  const actorRoute = contactRoute || operationalRoute?.ready ? null : await findActorRoute(edielId)
   if (!contactRoute && !actorRoute && !operationalRoute?.ready) warnings.push('grid_owner_contact_route_missing')
   if (actorRoute && (!actorRoute.is_verified || actorRoute.status !== 'active')) warnings.push('actor_route_needs_verification')
   if (operationalRoute && !operationalRoute.ready) warnings.push(...operationalRoute.approval.blockers.map((b) => b.code))
 
   const channel = (operationalRoute?.ready ? 'ediel' : contactRoute?.channel ?? (actorRoute ? 'ediel' : 'manual')) as 'email' | 'ediel' | 'portal' | 'manual'
-  const routeIsSendReady = Boolean(operationalRoute?.ready) || Boolean(contactRoute && channel !== 'manual') || Boolean(actorRoute?.is_verified && actorRoute.status === 'active')
-  const status = routeIsSendReady ? 'ready_to_send' : actorRoute ? 'needs_review' : 'draft'
+  // A directory entry cannot establish this company's Ediel sending permission.
+  const routeIsSendReady = Boolean(operationalRoute?.ready) || Boolean(contactRoute && channel !== 'manual' && channel !== 'ediel')
+  const status = routeIsSendReady ? 'ready_to_send' : actorRoute || channel === 'ediel' ? 'needs_review' : 'draft'
   const now = new Date().toISOString()
   const routeMetadata = operationalRoute
     ? metadataWithOperationalRoute({ approval: operationalRoute.approval })
     : {
-        auto_send_allowed: Boolean(contactRoute?.auto_send_allowed ?? actorRoute?.auto_send_allowed),
+        auto_send_allowed: Boolean(routeIsSendReady && contactRoute?.auto_send_allowed),
         production_guard: 'switch_blocked_until_facility_verified',
         route_source: contactRoute ? 'grid_owner_contact_routes' : actorRoute ? 'platform_actor_routes' : 'manual',
       }
@@ -377,7 +394,7 @@ export async function ensureGridOwnerInformationRequest(input: GridOwnerInformat
     // The existing unique open-request indexes serialize concurrent first use.
     if (error.code === '23505') {
       const winner = await existingOpenRequest(input)
-      if (winner) return reuseRequest(winner)
+      if (winner) return reuseRequest(winner, ownerId)
     }
     if (missingSchema(error)) {
       return {
@@ -412,11 +429,13 @@ export async function ensureGridOwnerInformationRequest(input: GridOwnerInformat
     edielMessageId: data.ediel_message_id ?? null,
     operationId: data.operation_id ?? null,
     dispatchStatus: data.dispatch_status ?? null,
-    nextStep: status === 'ready_to_send'
+    nextStep: operationalRoute?.ready
       ? 'Nätägarbegäran är redo att skickas via produktionsklar Ediel-route. Leverantörsbyte är blockerat tills anläggningsuppgifter är mottagna.'
-      : actorRoute
-        ? 'Verifiera importerad Ediel-route/subadress innan sändning. Leverantörsbyte är blockerat tills route och anläggningsuppgifter är gröna.'
-        : 'Komplettera kontaktväg eller hantera nätägarbegäran manuellt. Leverantörsbyte är blockerat tills anläggningsuppgifter är mottagna.',
+      : contactRoute
+        ? 'Kontrollera kontaktvägen och fullmakten före nästa steg.'
+        : actorRoute
+          ? 'Verifiera importerad Ediel-route/subadress innan sändning. Leverantörsbyte är blockerat tills route och anläggningsuppgifter är gröna.'
+          : 'Komplettera kontaktväg eller hantera nätägarbegäran manuellt. Leverantörsbyte är blockerat tills anläggningsuppgifter är mottagna.',
     warnings,
   }
 }

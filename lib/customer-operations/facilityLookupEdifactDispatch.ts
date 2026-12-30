@@ -2,7 +2,7 @@ import {readZ01OriginalForRequest} from '@/lib/ediel/prodat/z01OriginalReplay'
 import {allocateZ01WireReferences} from '@/lib/ediel/prodat/z01WireReferences'
 import { randomUUID } from 'node:crypto'
 import { createOutboundRequest } from '@/lib/cis/db'
-import { resolvePlatformGridOwnerByAnyId } from '@/lib/grid-owners/platformGridOwnerResolver'
+import { resolvePlatformGridOwnerByAnyId, verifiedIntakeGridOwners } from '@/lib/grid-owners/platformGridOwnerResolver'
 import { supabaseService } from '@/lib/supabase/service'
 import { evaluateCustomerProcessRouteReadiness } from '@/lib/customer-operations/customerProcessRouteReadiness'
 import { emitCustomerOperationEvent } from '@/lib/customers/customerOperationEvents'
@@ -83,13 +83,21 @@ async function readFacilityLookupRequest(input: { companyId: string; requestId: 
   return (data as FacilityLookupRequestRow | null) ?? null
 }
 
-async function readGridOwner(gridOwnerId: string | null | undefined): Promise<JsonRecord | null> {
-  // Requests/sites may carry the OPS grid_owners.id while Ediel routing needs
-  // the platform row — resolve across both namespaces via ops_grid_owner_id.
-  return resolvePlatformGridOwnerByAnyId({
-    gridOwnerId: clean(gridOwnerId),
-    select: 'id,name,ediel_id,owner_code,platform_market_actor_id',
+async function readGridOwner(companyId: string, ownerId: string, environment: EdielEnvironment) {
+  // communication_routes.grid_owner_id uses the same OPS id as the request.
+  // Never replace it with a platform row id or a similarly named network.
+  if (environment === 'production') {
+    const owners = await verifiedIntakeGridOwners(companyId, ownerId)
+    if (owners.length !== 1 || owners[0].id !== ownerId) return null
+    return { id: ownerId, name: owners[0].name, ediel_id: owners[0].edielId }
+  }
+  // Bilateral test owners need not be eligible for production intake.
+  const row = await resolvePlatformGridOwnerByAnyId({
+    gridOwnerId: ownerId,
+    select: 'id,name,ediel_id,ops_grid_owner_id,is_active',
   })
+  if (!row || row.is_active === false || (row.ops_grid_owner_id ?? row.id) !== ownerId) return null
+  return { id: ownerId, name: clean(row.name), ediel_id: clean(row.ediel_id) }
 }
 
 async function findExistingDispatchForRequest(request: FacilityLookupRequestRow): Promise<JsonRecord | null> {
@@ -354,7 +362,40 @@ export async function dispatchFacilityLookupEdifact(input: {
     preferredRouteId: routeReadiness.communicationRouteId,
     explicitEnvironment: input.environment ?? null,
   })
-  const gridOwner = await readGridOwner(request.grid_owner_id)
+  const gridOwner = await readGridOwner(request.company_id, request.grid_owner_id, environment)
+  const blockedOwner = () => markDispatchBlocked({
+    request, actorUserId, code: 'facility_lookup_owner_route_mismatch',
+    message: 'Nätägaren och mottagaren på bolagets väg måste stämma överens.',
+  })
+  if (!gridOwner) return blockedOwner()
+  let verifiedContext: Awaited<ReturnType<typeof resolveCanonicalOutboundContext>> | undefined
+  if (environment === 'production') {
+    const routeId = routeReadiness.communicationRouteId
+    const profileId = routeReadiness.routeProfileId
+    if (!profileId || (request.communication_route_id && request.communication_route_id !== routeId)
+      || (request.ediel_route_profile_id && request.ediel_route_profile_id !== profileId)
+      || (existingOutbound?.communication_route_id && existingOutbound.communication_route_id !== routeId)
+      || (existingOutbound?.ediel_route_profile_id && existingOutbound.ediel_route_profile_id !== profileId)) return blockedOwner()
+    // An explicit route may otherwise fall back to another active route.
+    // Check both the new lookup and repair before creating or modifying an outbound row.
+    try {
+      verifiedContext = await resolveCanonicalOutboundContext({
+        requestType: 'customer_masterdata', gridOwner, preferredRouteId: routeId,
+        companyId: request.company_id, environment, messageStandard: 'edifact',
+      })
+    } catch (error) {
+      return markDispatchBlocked({
+        request, actorUserId, code: 'facility_lookup_dispatch_unexpected_error',
+        message: error instanceof Error ? error.message : String(error),
+      })
+    }
+    const { route, routeRuntime } = verifiedContext
+    if (verifiedContext.companyId !== request.company_id || verifiedContext.environment !== environment
+      || route.company_id !== request.company_id || route.grid_owner_id !== gridOwner.id || route.id !== routeId
+      || routeRuntime?.company_id !== request.company_id || routeRuntime.communication_route_id !== routeId
+      || routeRuntime.route_profile_id !== profileId || routeRuntime.receiver_ediel_id !== gridOwner.ediel_id
+      || verifiedContext.receiverEdielId !== gridOwner.ediel_id) return blockedOwner()
+  }
 
   if (existingOutbound?.id) {
     const responsePayload = isRecord(existingOutbound.response_payload) ? existingOutbound.response_payload : {}
@@ -372,9 +413,9 @@ export async function dispatchFacilityLookupEdifact(input: {
 
     if (!existingMessageId) {
       const repairOperationId = clean(existingOutbound.operation_id) ?? operationId
-      const routeContext = await resolveCanonicalOutboundContext({
+      const routeContext = verifiedContext ?? await resolveCanonicalOutboundContext({
         requestType: 'customer_masterdata',
-        gridOwner: gridOwner as never,
+        gridOwner,
         preferredRouteId: clean(existingOutbound.communication_route_id) ?? routeReadiness.communicationRouteId,
         companyId: request.company_id,
         environment,
@@ -521,9 +562,9 @@ export async function dispatchFacilityLookupEdifact(input: {
   let rendered: Awaited<ReturnType<typeof renderAndQueueFacilityLookupZ01>>
   let routeContext: Awaited<ReturnType<typeof resolveCanonicalOutboundContext>>
   try {
-    routeContext = await resolveCanonicalOutboundContext({
+    routeContext = verifiedContext ?? await resolveCanonicalOutboundContext({
       requestType: 'customer_masterdata',
-      gridOwner: gridOwner as never,
+      gridOwner,
       preferredRouteId: routeReadiness.communicationRouteId,
       companyId: request.company_id,
       environment,
