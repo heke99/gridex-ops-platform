@@ -521,7 +521,7 @@ export async function resolveOrCreateGridOwnerForIntake(params: {
       gridOwnerId: null,
       warnings: [
         ...warnings,
-        "Vald nätägare är inte verifierad för bolaget. Kund sparas utan nätägare och leverantörsbyte blockeras. Be en superadministratör kontrollera aktören.",
+        "Vald nätägare är inte verifierad för bolaget. Kund sparas utan nätägare och leverantörsbyte blockeras. Be en superadministratör kontrollera aktören, Ediel-ID och sändväg.",
       ],
     };
   }
