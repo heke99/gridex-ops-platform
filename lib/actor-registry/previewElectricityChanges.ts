@@ -34,12 +34,58 @@ const actor = z.strictObject({
   identifiers:z.array(line(8)), roles:z.array(line(4)), aliases:z.array(line(4)),
   routes:z.array(route), markets:z.array(line(2)),
 })
+const actorChanges=z.array(z.strictObject({
+  id:z.string().regex(/^[0-9]{5}$/), change:z.enum(['new','changed']), before:actor.nullable(), after:actor,
+}).refine(e=>(e.change==='new')===(e.before===null))).min(1).max(4096)
+const ownerLabels={
+  name:'Namn',code:'Kod',edielId:'Ediel-id',country:'Land',orgNumber:'Organisationsnummer',
+  organizationNumber:'Registrerat organisationsnummer',source:'Källa',active:'Aktiv',lifecycle:'Livscykel',
+  address:'Kommunikationsadress',prodatSubaddress:'Underadress PRODAT',utiltsSubaddress:'Underadress UTILTS',
+  actor:'Kopplad aktör',routes:'Kontrollsummor för vägar',actorStatus:'Registerstatus',
+  review:'Manuell kontroll',reviewReason:'Orsak till kontroll',status:'Verifiering',reasons:'Orsaker',
+  scope:'Elmarknad',excluded:'Undantagen',customer:'Kundflöde',switch:'Leverantörsbyte',
+  prodat:'PRODAT för kundflöde',utilts:'UTILTS för mätvärden',
+}
+const ownerKeys=Object.keys(ownerLabels) as Array<keyof typeof ownerLabels>
+const ownerRow=z.record(z.enum(ownerKeys),z.union([scalar,z.array(z.string())]))
+const reasons={
+  identity:'Kontrollera namn, organisationsnummer och Ediel-id.',manual_review:'En manuell granskning återstår.',
+  own_actor:'Aktören är registrerad som vår egen.',scope:'Aktören kan inte användas som nätägare för el.',
+  multiple_roles:'Aktörens roller eller marknader kräver kontroll.',certificate:'Det saknas ett användbart certifikat för PRODAT.',
+  ambiguous:'Flera nätägarposter kan passa.',binding:'Kopplingen mellan aktör och nätägare stämmer inte.',
+  route:'Vägen kan inte verifieras mot originalet.',contact:'Kontaktuppgifterna eller vägarna behöver granskas.',
+  readiness:'Alla krav för nätägaren är ännu inte uppfyllda.',
+}
+const outcome=z.strictObject({
+  before:z.array(ownerRow),after:z.array(ownerRow),reason:z.enum(Object.keys(reasons) as Array<keyof typeof reasons>).nullable(),
+  families:z.array(z.enum(['PRODAT','UTILTS'])),newOwner:z.boolean(),
+})
+const ownerComparison=z.strictObject({version:z.literal(2),actors:actorChanges,
+  ownerResults:z.strictObject({baseline:digest,owners:z.record(z.string().regex(/^[0-9]{5}$/),outcome)})})
 const receipt=z.strictObject({
   previewId:z.uuid(), recordsSha256:digest, bindingSha256:digest, decisionId:z.null(), published:z.literal(false),
-  effects:z.array(z.strictObject({
-    id:z.string().regex(/^[0-9]{5}$/), change:z.enum(['new','changed']), before:actor.nullable(), after:actor,
-  }).refine(e=>(e.change==='new')===(e.before===null))).min(1).max(4096),
+  effects:z.union([actorChanges,z.tuple([ownerComparison])]),
 })
+function ownerFields(id:string,value:z.infer<typeof outcome>,candidates:string[]):Field[] {
+  const {before,after,reason,families,newOwner}=value
+  if ([...before,...after].some(row=>row.edielId!==id) || new Set(families).size!==families.length ||
+      families.some(f=>!candidates.includes(f)) ||
+      (reason?(newOwner || families.length || before.length!==after.length):
+        !families.length || after.length!==1 || after[0].actor!==id || before.length!==(newOwner?0:1))) {
+    throw Error('registry_effects_unconfirmed')
+  }
+  const lines=(rows:typeof before)=>rows.map(row=>ownerKeys.map(k=>{
+    const value=row[k]
+    return ownerLabels[k]+' '+(Array.isArray(value)?value.join(', ')||'Inga':display(value))
+  }).join(' · '))
+  const result=reason?reasons[reason]:[
+    (newOwner?'Ny nätägarpost. ':'')+'Godkänd i registerprovet för '+families.join(' och ')+'.',
+    ...candidates.filter(f=>!families.some(v=>v===f)).map(f=>f+' ingår inte i verifieringen.'),
+    'Sändrätten kontrolleras separat.',
+  ].join(' ')
+  return [{label:'Nätägare',before:lines(before),after:lines(after)},
+    {label:'Resultat för nätägaren',before:[],after:[result]}]
+}
 const source=z.object({sourceBase64:z.string().min(1).max(23_000_000),sourceSha256:digest})
 const labels=['Namn','Juridiskt namn','Organisationsnummer','Land','Status','Matchning','Källa',
   'Synlig för bolag','Saknas i senaste filen','Importstatus','Marknad','Roller i källan']
@@ -91,12 +137,15 @@ export async function previewElectricityChanges(userId:string,previewId:string):
   })
   const checked=receipt.safeParse(response.data)
   if (response.error || !checked.success || checked.data.previewId!==id) throw Error('registry_effects_unconfirmed')
-  const {effects,bindingSha256}=checked.data
+  const {effects:responseEffects,bindingSha256}=checked.data
+  const head=responseEffects[0]
+  const combined=head && 'version' in head?head:null
+  const effects=combined?combined.actors:actorChanges.parse(responseEffects)
   const allowed=new Set(records.map(r=>r.edielId))
   if (new Set(effects.map(e=>e.id)).size!==effects.length || effects.some(e=>!allowed.has(e.id))) {
     throw Error('registry_effects_unconfirmed')
   }
-  return {previewId:id,sourceSha256:item.sourceSha256,bindingSha256,effects:effects.map(e=>{
+  const rows:ElectricityPreview['effects']=effects.map(e=>{
     const before:Record<string,string[]>=e.before?project(e.before):{}
     const fields=Object.entries(project(e.after)).flatMap(([label,after])=>{
       const prior=before[label]??[]
@@ -104,5 +153,22 @@ export async function previewElectricityChanges(userId:string,previewId:string):
     })
     if (!fields.length) throw Error('registry_effects_unconfirmed')
     return {id:e.id,change:e.change,fields}
-  })}
+  })
+  // Older comparisons are display-only and never represent a verified owner decision.
+  if (combined) {
+    const owners=combined.ownerResults.owners
+    const plan=review.publication
+    const entries=plan?.entries.filter(e=>e.role==='grid_owner'&&e.status==='candidate')
+    if (!plan || !entries || entries.length!==Object.keys(owners).length) throw Error('registry_effects_unconfirmed')
+    for (const {edielId} of entries) {
+      const current=owners[edielId]
+      if (!current) throw Error('registry_effects_unconfirmed')
+      const candidates=plan.routes.filter(r=>r.edielId===edielId&&r.status==='candidate').map(r=>r.family)
+      const fields=ownerFields(edielId,current,candidates)
+      const row=rows.find(e=>e.id===edielId)
+      if (!row) throw Error('registry_effects_unconfirmed')
+      row.fields.push(...fields)
+    }
+  }
+  return {previewId:id,sourceSha256:item.sourceSha256,bindingSha256,effects:rows}
 }

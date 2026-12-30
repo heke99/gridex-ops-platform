@@ -80,3 +80,32 @@ it('displays the SQL route fields with exact endpoint and explicit empty, null a
   arrange({...receipt,effects:[{...change,after:{...record,routes:[{...route,metadata:{hidden:'private'}}]}}]})
   await expect(previewElectricityChanges(admin,id)).rejects.toThrow('registry_effects_unconfirmed')
 })
+
+const held={before:[],after:[],reason:'certificate',families:[],newOwner:false}
+const owner={name:'Provnät',code:'70101',edielId:'70101',country:'SE',orgNumber:null,organizationNumber:null,
+  source:'xml_import',active:true,lifecycle:'active',address:'prov@example.invalid',prodatSubaddress:'',
+  utiltsSubaddress:null,actor:'70101',routes:['a'.repeat(64)],actorStatus:'verified',review:false,
+  reviewReason:null,status:'verified',reasons:[],scope:'EL',excluded:false,customer:true,switch:true,prodat:true,utilts:false}
+const ownerReceipt=(owners:unknown)=>({...receipt,effects:[{version:2,actors:[change],
+  ownerResults:{baseline:'e'.repeat(64),owners}}]})
+it('shows a stopped network owner without disclosing the internal baseline',async()=>{
+  arrange(ownerReceipt({'70101':held}))
+  const result=await previewElectricityChanges(admin,id)
+  expect(result.effects[0].fields.at(-1)?.after).toEqual(['Det saknas ett användbart certifikat för PRODAT.'])
+  expect(JSON.stringify(result)).not.toContain('e'.repeat(64))
+})
+it('shows only verified owner fields and distinguishes review from send rights',async()=>{
+  arrange(ownerReceipt({'70101':{before:[],after:[owner],reason:null,families:['PRODAT'],newOwner:true}}))
+  const result=await previewElectricityChanges(admin,id)
+  const detail=JSON.stringify(result.effects[0].fields)
+  expect(detail).toContain('Kommunikationsadress prov@example.invalid')
+  expect(detail).toContain('Underadress PRODAT Tomt fält')
+  expect(detail).toContain('Sändrätten kontrolleras separat.')
+})
+it.each([{}, {'70102':held}, {'70101':{...held,reason:'unknown'}}, {'70101':{...held,privateData:'hidden'}},
+  {'70101':{...held,families:['PRODAT']}},{'70101':{...held,reason:null,families:['UTILTS'],newOwner:true,after:[owner]}},
+  {'70101':{...held,reason:null,families:['PRODAT'],newOwner:true,after:[{...owner,actor:'70202'}]}}])(
+  'rejects incomplete or unbound owner results %#',async owners=>{
+    arrange(ownerReceipt(owners))
+    await expect(previewElectricityChanges(admin,id)).rejects.toThrow('registry_effects_unconfirmed')
+  })
