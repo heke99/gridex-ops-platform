@@ -95,6 +95,7 @@ export const ADMIN_PATH_ACCESS: Readonly<Record<string, AdminPathAccess>> = {
 
   '/admin/ediel': platform,
   '/admin/ediel/actors': platform,
+  '/admin/ediel/actors/review': platform,
   '/admin/ediel/agt': platform,
   '/admin/ediel/agt/[testCaseCode]': platform,
   '/admin/ediel/ai-list': allOf('communication.read', 'customers.read'),
