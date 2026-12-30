@@ -21,9 +21,9 @@ Allt är påhittade uppgifter i en avskild lokal miljö. Ingen produktkod, migre
 | 6 Effektivitet | läsning klar, ren mätning av sidor och nattjobb återstår |
 
 ## Godkända fall
-**Steg 2:** AT-02 (styrtecken, fel antal, saknat slut), AT-03, AT-05 och AT-06 (gemensam brevlåda), AT-15, AT-16, AT-20, AT-22, AT-27, AT-29, AT-30b, AT-36, AT-37, AT-38/N18, AT-39, AT-42, AT-43, AT-46, AT-54, AT-55 (Z04D utan 319), AT-56, AT-58, AT-60, AT-63, AT-67, AT-68, AT-69, EDIEL02.02 (gemensam brevlåda), EDIEL03.01, 03.02, 03.03, 03.05, N05, N23, N24.
+**Steg 2:** AT-02 (styrtecken, fel antal, saknat slut), AT-03, AT-05 och AT-06 (gemensam brevlåda), AT-15, AT-16, AT-20, AT-22, AT-27, AT-29, AT-30b, AT-36, AT-37, AT-38/N18, AT-39, AT-42, AT-43, AT-46, AT-54, AT-55 (Z04D utan 319), AT-56, AT-58, AT-60, AT-63, AT-67, AT-68, AT-69, EDIEL02.01, EDIEL02.02 (gemensam brevlåda), EDIEL02.05, EDIEL03.01, 03.02, 03.03, 03.05, N05, N23, N24.
 
-**Steg 3:** BILLNEG01.01, 01.02, 01.04, TERM01 (utom SIM-20), TERM02 (utom SIM-21), TERM02.03 (0 kWh ger bara fast avgift), TERM02.08, PROV.A26, fakturafilen och dess nummer. En kredit kan inte överstiga fakturan.
+**Steg 3:** BILLNEG01.01, 01.02, 01.04, TERM01 (utom SIM-20), TERM02 (utom SIM-21), TERM02.02 (minuspris), TERM02.03 (0 kWh ger bara fast avgift), TERM02.08, TERM03.02 (avslut mitt i månaden), TERM03.05 (leverantörsbyte utan dubbel faktura), preliminärt dygn stoppar fakturan, MAIN04.03, 04.04, 04.05 (pris per timme, summa, moms, behörighet, ingen dubblett), PROV.A26, fakturafilen och dess nummer. En kredit kan inte överstiga fakturan.
 
 **Steg 4:** AUTH01.01, 01.03, 01.05, 01.06, API01.03, 01.04, 01.05, EVENT01.01, 01.03, 01.04, 01.05, N21. Jobbadresser kräver nyckel. Ingen tabell visar ett annat bolags rader för en handläggare. Mina sidor räknar månadsförbrukning rätt vid överlapp och sommartid.
 
@@ -34,10 +34,12 @@ Allt är påhittade uppgifter i en avskild lokal miljö. Ingen produktkod, migre
 | AT-61 Z03LK | r4456-z09d-plan |
 | AT-64 Z13 utan nätavtal | ediel-grid-owner-utilts-agreement |
 | AT-65 tidsgräns 21 dagar | ediel-r443-smode-repeat, -responses, -retroactive |
+| AT-72 klartext utan certifikat | ediel-prodat-plaintext-no-certificate-native |
+| EDIEL01.05, 02.03 rättelse, samma innehåll, avbrott | ediel-utilts-consumption-native: 158 av 159 prov. Det sista kräver en miljövariabel som jag inte satte |
 | AT-71 AI-lista | ediel-ai-list-format, ediel-ai-bi-inbound-registration, r4456-bi-list |
 | N14, N15 osäker bilaga och text som försöker styra AI | manual-mail-ai-reader, manual-mail-ai-resume, manual-mail-document-routing |
 
-De 18 filerna gav 475 godkända prov och inget fel.
+De 18 enhetsprovsfilerna gav 475 godkända prov och inget fel.
 
 ## Inte provat, med skäl
 | Fall | Skäl |

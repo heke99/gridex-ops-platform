@@ -1,12 +1,17 @@
 {
  "fall": "AT-42",
- "kord": "2026-12-30T22:48:42.106Z",
+ "kord": "2026-12-30T23:29:30.072Z",
  "resultat": "ALLA KONTROLLER STÄMMER",
  "kontroller": [
   {
    "kontroll": "två svar",
    "facit": 2,
    "utfall": 2,
+   "ok": true
+  },
+  {
+   "kontroll": "omstarten gick att göra",
+   "facit": "ok",
    "ok": true
   },
   {
@@ -19,22 +24,22 @@
    "kontroll": "samma enda period",
    "facit": [
     {
-     "id": "0fcf76dd-1cea-439e-a3df-a710083cf7d3",
+     "id": "c35b783b-0229-4e75-8137-3b46a9ef5f38",
      "status": "confirmed_by_grid_owner",
      "end_date": null,
-     "start_date": "2027-01-19",
+     "start_date": "2027-01-20",
      "market_end_at": null,
-     "market_start_at": "2027-01-18T23:00:00+00:00"
+     "market_start_at": "2027-01-19T23:00:00+00:00"
     }
    ],
    "utfall": [
     {
-     "id": "0fcf76dd-1cea-439e-a3df-a710083cf7d3",
+     "id": "c35b783b-0229-4e75-8137-3b46a9ef5f38",
      "status": "confirmed_by_grid_owner",
      "end_date": null,
-     "start_date": "2027-01-19",
+     "start_date": "2027-01-20",
      "market_end_at": null,
-     "market_start_at": "2027-01-18T23:00:00+00:00"
+     "market_start_at": "2027-01-19T23:00:00+00:00"
     }
    ],
    "ok": true
@@ -43,11 +48,15 @@
  "bevis": {
   "jobb": [
    {
-    "status": "done"
+    "status": "done",
+    "attempts_count": 1
    }
   ],
-  "sparr": {
-   "fel": "Command failed: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -XAtq -v ON_ERROR_STOP=1\nERROR:  column \"completed_at\" of relation \"inbound_processing_jobs\" does not exist\nLINE 1: ...rocessing_jobs SET status='queued',locked_at=NULL,completed_...\n                                                             ^\n"
-  }
+  "efter": [
+   {
+    "status": "done",
+    "attempts_count": 2
+   }
+  ]
  }
 }
