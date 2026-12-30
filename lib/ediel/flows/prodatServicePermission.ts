@@ -5,8 +5,8 @@ import { createOutboundRequest } from '@/lib/cis/db'
 import { assertEdielTenantActor } from '@/lib/ediel/services/authorization'
 import { coordinateEdielServicePermission,resolveEdielServicePermissionCommand } from '@/lib/ediel/services/commands'
 import { readServicePermissionOrigin, type ServicePermissionOriginBasis } from '@/lib/ediel/services/permissionOrigin'
-import { resolveCanonicalOutboundContext } from '@/lib/ediel/core/kernel'
 import { resolveApplicationReferenceForProcess } from '@/lib/ediel/intent/applicationReferencePolicy'
+import { resolvePermissionRoute } from './verifiedPermissionRoute'
 import { createEdielMessageIntent } from '@/lib/ediel/intent/intentEngine'
 import { renderAndQueueServicePermission } from '@/lib/ediel/intent/renderGateway'
 import { cancelledPermissionRequestNotice } from '@/lib/ediel/services/cancelledPermissionRequest'
@@ -172,9 +172,8 @@ async function prepare(input: PrepareServicePermissionParams, code: 'Z13' | 'Z18
     }
   }
   const applicationReference = resolveApplicationReferenceForProcess('metering_permission')
-  const route = await resolveCanonicalOutboundContext({ requestType: 'metering_access', companyId: input.providerCompanyId,
-    environment: basis.environment, receiverEdielId: basis.legalReceiverId,
-    preferredRouteId: input.preferredRouteId, applicationReference })
+  const route = await resolvePermissionRoute(origin, basis, applicationReference, input.preferredRouteId)
+  if (!route) return { status: 'held' as const, missing: ['verified_service_permission_route_required'] }
   if (route.actor.tenantIdentity?.legalActorId !== basis.providerActorId || route.actor.legalActorEdielId !== basis.legalSenderId || !route.actor.marketRoles.includes('energy_service_company')) throw new Error('ediel_permission_canonical_legal_esco_required')
   const routeProfileId = route.routeRuntime?.route_profile_id
   if (!routeProfileId) throw new Error('ediel_permission_canonical_route_profile_required')

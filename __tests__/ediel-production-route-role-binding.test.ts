@@ -16,6 +16,7 @@ beforeAll(async () => {
   db = await createFullCanonicalDatabase()
   await applyForwardMigration(db, '20270120679194_production_actor_profiles_by_role')
   await applyForwardMigration(db, '20270120679195_production_route_role_binding')
+  await applyForwardMigration(db, '20270120679196_role_bound_verified_prodat_routes')
   // Fiktiva id och egna nät per bolag. Endast fixturen läggs upp utan utlösare.
   await seed(db, `
     insert into companies(id,name,status,is_active,production_ediel_id) values
@@ -159,4 +160,14 @@ it('saknad avsändare har begriplig stopporsak även före materialisering', asy
       where company_id=$1 and message_family='PRODAT'`, [GRIDEX])).rows).toEqual([{
     blocker_code: 'sender_settings_missing', readiness_message: 'Kontrollera avsändarens roll och profil för denna PRODAT-väg.',
   }])
+})
+
+it.each([['Z03', supplier], ['Z13', esco]])('kräver angiven referens för %s när båda roller finns', async (code, setting) => {
+  await codes(code)
+  await expectSender(setting)
+  await seed(db, `update ediel_actor_settings set application_reference=null,default_application_reference=null where id='${setting}'`)
+  await expectSender(null)
+  await expectSender(uid(85), CLIENT_A)
+  await seed(db, `update ediel_actor_settings set is_active=false where company_id='${GRIDEX}' and id<>'${setting}'`)
+  await expectSender(setting)
 })

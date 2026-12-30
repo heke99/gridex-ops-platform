@@ -37,7 +37,11 @@ function project(target: Target) {
   const newSwitch = messageFamily === 'PRODAT' && target.role === 'supplier' && !target.prepared && target.codes.includes('Z03')
   const messageCode = target.code ?? (messageFamily === 'UTILTS' ? 'E73' : newSwitch ? 'Z03' : target.codes[0])
   if (!messageCode || !target.codes.includes(messageCode)) return null
-  if (messageFamily === 'PRODAT' && !newSwitch && !target.code && target.codes.length !== 1) return null
+  // En gemensam nätägaradress får avse båda medgivandeprocesserna
+  // endast när deras normala projektioner sammanfaller. Behåll koden
+  // från registret även när ingen kod är deklarerad.
+  const permissions = messageFamily === 'PRODAT' && target.role === 'esco'
+  if (messageFamily === 'PRODAT' && !newSwitch && !permissions && !target.code && target.codes.length !== 1) return null
   if (messageFamily === 'UTILTS' && (target.subaddress || (target.code && target.code !== 'E73') ||
     !target.codes.includes('E73') || !target.receiverScopes || Object.keys(target.receiverScopes).length)) return null
   let application = target.application
@@ -51,6 +55,17 @@ function project(target: Target) {
   if (application && processActorRole(application) !== (target.role === 'supplier' ? 'supplier' : 'energy_service_company')) return null
   const scope = routeScopeForProcess({ messageFamily, messageCode, applicationReference: application })
   const ack = projectCanonicalAckMode({ messageFamily, messageCode })
+  if (permissions) {
+    for (const code of target.code ? [target.code] : target.codes) {
+      if (code !== 'Z13' && code !== 'Z18') return null
+      const reference = validateRouteDeclaredApplicationReference({
+        messageFamily, businessCode: code, routeProfile: { applicationReference: target.application },
+      })
+      if (!reference.ok || reference.policyApplicationReference !== application ||
+        routeScopeForProcess({ messageFamily, messageCode: code, applicationReference: application }) !== scope ||
+        projectCanonicalAckMode({ messageFamily, messageCode: code }) !== ack) return null
+    }
+  }
   return scope ? { application, scope, ack, messageCode: newSwitch ? messageCode : target.code } : null
 }
 

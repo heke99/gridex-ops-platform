@@ -1002,6 +1002,8 @@
     "20270120679144_ediel_rule_edition_utilts_agreement.sql": "10a98b3957ba1c1c19caf07d8f9ff79661093c807c18c792d30709e49588ed59",
     "20270120679162_ediel_m08_report_scope.sql": "ffcbfc76cca035374444730e6a91a9a7d640df6e862c0c076564f151e8138247",
     "20270120679194_production_actor_profiles_by_role.sql": "f837d738b4b3193367f2e6dbc0fad79f912153c8dd2dbb28457f99e4826363da",
-    "20270120679195_production_route_role_binding.sql": "da5ba207597e28c44a1a0178ffb7c240a38679748c0a2b6a8b8da872cf99171d"
+    "20270120679195_production_route_role_binding.sql": "da5ba207597e28c44a1a0178ffb7c240a38679748c0a2b6a8b8da872cf99171d",
+    "20270120679196_role_bound_verified_prodat_routes.sql": "72001f5287fa250366791706ccfb026a0b094125f84842f3ea00780b40dcb6ba",
+    "20270120679197_verified_permission_route_selection.sql": "d62ac931a90a73ce440b7fee2dd34066636436a0be146586a9e4feb2a204c692"
   }
 }
