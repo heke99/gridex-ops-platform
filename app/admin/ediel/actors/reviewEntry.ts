@@ -5,8 +5,19 @@ import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
 import * as registry from './actions'
 
 // Each delegated operation checks its own permission before reading or writing.
-export async function verifyImportedGridOwnersAction(previous: registry.ImportedGridOwnerState, form: FormData) {
-  return registry.verifyImportedGridOwnersAction(previous, form)
+export async function verifyImportedGridOwnersAction(_previous: registry.ImportedGridOwnerState, form: FormData) {
+  // The old batch may refer to a superseded XML file. Only allow a
+  // historical comparison, including for submissions from an older tab.
+  const [mode, ...moreModes] = form.getAll('mode')
+  const [id, ...moreIds] = form.getAll('uiRunId')
+  if (mode !== 'preview' || moreModes.length || typeof id !== 'string' || moreIds.length ||
+      form.has('confirmOwners') || form.has('previewDigest')) {
+    return { error: 'Äldre importer är bara historik. Granska den nya XML-filen i aktörsregistret.' }
+  }
+  const preview = new FormData()
+  preview.set('mode', 'preview')
+  preview.set('uiRunId', id)
+  return registry.verifyImportedGridOwnersAction({}, preview)
 }
 export async function resolvePlatformActorImportIssueAction(form: FormData) {
   return registry.resolvePlatformActorImportIssueAction(form)

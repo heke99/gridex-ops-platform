@@ -69,7 +69,7 @@ function Comparison({id,name,before,after,notes}:{
       {notes.length > 0 && <span className="ml-2 text-amber-900">{notes.join(' · ')}</span>}
     </summary>
     <div className="mt-3 grid gap-3 md:grid-cols-2">
-      <div className="min-w-0 bg-slate-50 p-3"><h4 className="mb-2 font-bold">Nu i registret</h4><Values items={before}/></div>
+      <div className="min-w-0 bg-slate-50 p-3"><h4 className="mb-2 font-bold">I registret vid jämförelsen</h4><Values items={before}/></div>
       <div className="min-w-0 bg-teal-50 p-3"><h4 className="mb-2 font-bold">I filen</h4><Values items={after}/></div>
     </div>
   </details>
@@ -78,6 +78,7 @@ function Comparison({id,name,before,after,notes}:{
 function Result({review}:{review:Awaited<ReturnType<typeof readReview>>}) {
   const {item,drift,age}=review
   const plan=item.reviewPlan
+  const scope=plan.roleScope
   return <>
     <section className={section}>
       <h2 className={heading}>Privat granskningskopia</h2>
@@ -87,6 +88,13 @@ function Result({review}:{review:Awaited<ReturnType<typeof readReview>>}) {
       {age.warn && <p role="alert">Filen är minst en vecka gammal. Kontrollera om det finns en nyare fil i Edielportalen.</p>}
       {drift && <p role="alert">Registret har ändrats. Ladda upp filen igen för att jämföra med dagens uppgifter.</p>}
       <p>{plan.electricity} elposter · {plan.gas} gasposter utanför elurvalet · {plan.unknownMarket} med oklar marknad</p>
+      {scope && <div className="space-y-1">
+        <h3 className="font-bold">Rollurval före kontroll av uppgifterna</h3>
+        <p>{scope.included} av {plan.electricity} elposter har minst en av de tre rollerna. {scope.outside} utanför urvalet.</p>
+        <p>Nätägare {scope.owners} · Elleverantörer {scope.suppliers} · Balansansvariga {scope.balancing}</p>
+        <p>Flera roller kan finnas på samma post. {scope.narrowed} poster har även andra roller som lämnas utanför.</p>
+        <p>Testposter i urvalet {scope.test}. De får inte användas i produktion. Antalen visar inga godkända sändningsvägar.</p>
+      </div>}
     </section>
     <section className={section}>
       <h2 className={heading}>Jämförelse per Ediel-id</h2>
@@ -115,11 +123,12 @@ async function fileDecisionPanel(userId:string,item:ArchivedReview,drift:boolean
   const saved=await readFileDecision(userId,item).catch(()=>undefined)
   if (saved===undefined) return <p role="alert">Filbeslutet kan inte bekräftas. Läs in sidan igen.</p>
   if (saved) return <section className={section}>
-    <h2 className={heading}>Filen godkändes {date(saved.approvedAt)}</h2>
+    <h2 className={heading}>Filen godkändes som underlag {date(saved.approvedAt)}</h2>
     <p>Registret har inte ändrats genom detta beslut. Sändlåsen ligger kvar.</p>
     <p className="break-all text-sm">Kvitto {saved.decisionId}</p>
   </section>
   if (drift) return null
+  if (!item.reviewPlan.roleScope) return <p role="alert">Den här kopian saknar rollurval. Ladda upp filen igen före beslut.</p>
   return <form action={approveActorFile} className={section}>
     <h2 className={heading}>Ett beslut för alla bolag och roller</h2>
     <p>Du godkänner den granskade filen som gemensam källa för elmarknaden.
@@ -134,7 +143,7 @@ async function fileDecisionPanel(userId:string,item:ArchivedReview,drift:boolean
     </details>
     {(['previewId','sourceSha256','snapshotSha256','planSha256'] as const).map(key=>
       <input key={key} type="hidden" name={key} value={item[key]}/>)}
-    <button className="rounded-lg bg-teal-900 px-4 py-3 font-semibold text-white">Godkänn hela filen</button>
+    <button className="rounded-lg bg-teal-900 px-4 py-3 font-semibold text-white">Godkänn hela filen som underlag</button>
   </form>
 }
 

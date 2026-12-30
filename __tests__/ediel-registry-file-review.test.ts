@@ -244,3 +244,49 @@ it('keeps the comparison visible but withholds approval if the decision cannot b
     .mockResolvedValueOnce({data:{...decision,published:true}})
   await expect(approveActorFile(approvalForm())).rejects.toThrow('error=decision')
 })
+
+it('counts electricity rows only once across overlapping roles and includes test rows only as warnings', async()=>{
+  const included=company('91109').replace('<Role>Netowner</Role>', '<Role>PowerSupplier</Role><Role>BalanceResponsible</Role><Role>SystemSupplier</Role>')
+  const outside=company('70299').replace('Netowner','SystemSupplier')
+  const rows=parseActorRegistryXml(source(company('70298')+included+outside))
+  const result=buildRegistryFileReview(rows,snapshot)
+  expect(result.electricity).toBe(3)
+  expect(result.gas).toBe(2)
+  expect(result.roleScope).toEqual({included:2,outside:1,narrowed:1,owners:1,suppliers:1,balancing:1,test:1})
+  expect(result.rows.find(row=>row.id==='91109')?.holds).toContain('Testpost')
+  rpc.mockResolvedValueOnce({data:{...archive,reviewPlan:result}}).mockResolvedValueOnce({data:snapshot}).mockResolvedValueOnce({data:null})
+  const html=renderToStaticMarkup(await ReviewPage({searchParams:Promise.resolve({preview:previewId})}))
+  expect(html).toContain('2 av 3 elposter')
+  expect(html).toContain('1 utanför urvalet')
+  expect(html).toContain('Testposter i urvalet 1')
+  expect(html).toContain('Godkänn hela filen som underlag')
+  expect(html).toContain('Flera roller kan finnas på samma post')
+})
+
+it('retains an older copy without a role summary for reading only',async()=>{
+  const past=structuredClone(archive)
+  delete past.reviewPlan.roleScope
+  rpc.mockResolvedValueOnce({data:past}).mockResolvedValueOnce({data:snapshot}).mockResolvedValueOnce({data:null})
+  const html=renderToStaticMarkup(await ReviewPage({searchParams:Promise.resolve({preview:previewId})}))
+  expect(html).toContain('70104')
+  expect(html).toContain('saknar rollurval')
+  expect(html).not.toContain('Godkänn hela filen')
+  expect(rpc.mock.calls.map(([name])=>name)).toEqual([
+    'ediel_read_registry_preview_v1','ediel_registry_review_snapshot_v1','ediel_registry_file_decision_v1',
+  ])
+})
+
+it('shows a case-only change when the saved route address differs from the normalized import',()=>{
+  const rows=parseActorRegistryXml(source(company('70101')))
+  const route=rows[0].routes[0]
+  const actor={...snapshot.actors[0],routes:[{
+    messageFamily:'PRODAT',environment:'production',applicationReference:null,subaddress:null,
+    communicationType:'SMTP',communicationAddress:'Inbox@example.invalid',partyId:'70101',interchangePartyId:'70101',
+    partyIdQualifier:null,partyIdResponsible:null,interchangeIdQualifier:null,ediCharset:null,ediSyntax:null,
+  }]}
+  expect(route.communicationAddress).toBe('inbox@example.invalid')
+  const result=buildRegistryFileReview(rows,{...snapshot,actors:[actor]})
+  expect(result.rows[0].before[0]['Väg PRODAT']).toContain('Inbox@example.invalid')
+  expect(result.rows[0].after[0]['Väg PRODAT']).toContain('inbox@example.invalid')
+  expect(result.rows[0].changed).toContain('Väg PRODAT')
+})

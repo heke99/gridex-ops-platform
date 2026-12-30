@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { applyActorImportRoleScope } from './importRoleScope'
 import { planGridOwnerReconciliation } from './gridOwnerReconciliation'
 import { normalizeOrgNumber, normalizeRole } from './normalizeActor'
 import { assessProductionGridOwnerSource, isProductionTestActor } from './productionGridOwnerSource'
@@ -31,6 +32,11 @@ export const registryReviewSnapshot = z.object({
 const values = z.record(z.string(),z.string())
 export const registryReviewPlan = z.object({
   version: z.literal(1),
+  // Earlier private copies remain readable, but cannot supply a new plan.
+  roleScope: z.object({
+    included:z.int().nonnegative(), outside:z.int().nonnegative(), narrowed:z.int().nonnegative(),
+    owners:z.int().nonnegative(), suppliers:z.int().nonnegative(), balancing:z.int().nonnegative(), test:z.int().nonnegative(),
+  }).optional(),
   electricity: z.number().int(), gas: z.number().int(), unknownMarket: z.number().int(),
   rows: z.array(z.object({
     id: z.string(), change: z.enum(['new','changed','absent','same','unclear']),
@@ -70,7 +76,7 @@ function projection(item: Source) {
   }
   for (const family of new Set(item.routes.map(r => r.messageFamily))) {
     result['Väg ' + family] = item.routes.filter(r => r.messageFamily === family && r.environment === 'production')
-      .map(r => JSON.stringify([r.communicationType, r.communicationAddress?.toLowerCase(), r.subaddress || null,
+      .map(r => JSON.stringify([r.communicationType, r.communicationAddress, r.subaddress || null,
         r.interchangePartyId, r.interchangeIdQualifier, r.partyId, r.partyIdQualifier, r.partyIdResponsible,
         r.ediCharset, r.ediSyntax, r.applicationReference || null])).sort().join('\n')
   }
@@ -171,7 +177,18 @@ export function buildRegistryFileReview(source: ParsedActorRegistryActor[], snap
     }
   }
   const gas = source.filter(a => a.market === 'GAS').length
+  // Count rows before qualification. The role filter can include a test
+  // identity, so these numbers must never be treated as an allow-list.
+  const { actors, scope } = applyActorImportRoleScope(electricity)
+  const roleScope = {
+    included:scope.inScope, outside:scope.outOfScopeCount, narrowed:scope.narrowedCount,
+    owners:actors.filter(a=>a.roles.includes('grid_owner')).length,
+    suppliers:actors.filter(a=>a.roles.includes('electricity_supplier')).length,
+    balancing:actors.filter(a=>a.roles.includes('balance_responsible')).length,
+    test:actors.filter(a=>isProductionTestActor(a.edielId,a.name) || isProductionTestActor(a.edielId,a.legalName)).length,
+  }
   return registryReviewPlan.parse({
+    roleScope,
     version:1,electricity:electricity.length,gas,unknownMarket:source.length-electricity.length-gas,rows,
     owners,
     flags,

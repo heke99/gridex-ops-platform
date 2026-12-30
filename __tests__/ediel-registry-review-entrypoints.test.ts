@@ -13,6 +13,7 @@ const isolated = vi.hoisted(() => ({
   read: vi.fn(),
   archive: vi.fn(),
   supplement: vi.fn(),
+  previousImport: vi.fn(),
 }))
 vi.mock('@/lib/admin/guards', () => ({
   requirePlatformAdminAccess: async () => ({ userId: 'synthetic-admin', roles: isolated.roles }),
@@ -26,7 +27,7 @@ vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('@/lib/actor-registry/registryReviewArchive', () => ({
   readReview: isolated.read, archiveReview: isolated.archive, maxReviewBytes: 512, approveReviewedFile: vi.fn(),
 }))
-vi.mock('@/app/admin/ediel/actors/actions', () => ({ importPlatformActorsAction: isolated.supplement }))
+vi.mock('@/app/admin/ediel/actors/actions', () => ({ importPlatformActorsAction: isolated.supplement, verifyImportedGridOwnersAction: isolated.previousImport }))
 vi.mock('@/lib/supabase/server', () => ({}))
 vi.mock('@/lib/masterdata/db', () => ({}))
 vi.mock('@/lib/grid-owners/verification', () => ({}))
@@ -124,5 +125,46 @@ describe('XML entry points', () => {
     await importSupplementaryActorFile(form)
     expect(isolated.supplement).toHaveBeenCalledExactlyOnceWith(form)
     expect(isolated.archive).not.toHaveBeenCalled()
+  })
+})
+
+describe('historical owner imports', () => {
+  it.each([['apply'], ['preview', 'apply'], ['apply', 'preview'], []])('never delegates a historical decision (%s)', async (...modes: string[]) => {
+    const form = new FormData()
+    for (const mode of modes) form.append('mode', mode)
+    form.set('uiRunId', '00000000-0000-4000-8000-000000000022')
+    form.set('previewDigest', 'a'.repeat(64))
+    form.set('confirmOwners', 'GODKÄNN')
+    const state = await entry.verifyImportedGridOwnersAction({}, form)
+    expect(state.error).toContain('historik')
+    expect(isolated.previousImport).not.toHaveBeenCalled()
+  })
+  it('only delegates an explicit preview, without confirmations, prior client state or hidden fields', async () => {
+    const form = new FormData()
+    form.set('uiRunId', '00000000-0000-4000-8000-000000000022')
+    form.set('mode', 'preview')
+    form.set('actorUserId', 'other')
+    isolated.previousImport.mockResolvedValueOnce({ error: 'historical read' })
+    expect(await entry.verifyImportedGridOwnersAction({error:'client'}, form)).toEqual({error:'historical read'})
+    expect(isolated.previousImport).toHaveBeenCalledTimes(1)
+    const [state, safe] = isolated.previousImport.mock.calls[0]
+    expect(state).toEqual({})
+    expect(Object.fromEntries(safe)).toEqual({ mode:'preview', uiRunId:form.get('uiRunId') })
+    for (const key of ['confirmOwners', 'previewDigest', 'uiRunId']) {
+      const bad = new FormData()
+      for (const [k,v] of form.entries()) bad.append(k,v)
+      bad.append(key, 'extra')
+      expect((await entry.verifyImportedGridOwnersAction({}, bad)).error).toContain('historik')
+    }
+    expect(isolated.previousImport).toHaveBeenCalledTimes(1)
+  })
+  it('marks the old source as history without a submit path for approval', async () => {
+    const {default:History} = await import('@/app/admin/ediel/actors/ImportedGridOwners')
+    const html = renderToStaticMarkup(createElement(History,{uiRunId:'run',filename:'old.xml',date:'2025-01-03'}))
+    expect(html).toContain('Importhistorik')
+    expect(html).toContain('old.xml')
+    expect(html).toContain('kan inte godkännas')
+    expect(html).not.toContain('value="apply"')
+    expect(readFileSync('app/admin/ediel/actors/ImportedGridOwners.tsx','utf8')).not.toMatch(/confirmOwners|value="apply"/)
   })
 })
