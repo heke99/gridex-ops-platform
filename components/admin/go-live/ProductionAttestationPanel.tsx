@@ -39,10 +39,24 @@ function Attestation({ item }: { item: ProductionAttestation }) {
   )
 }
 
+// Server-only display hint for the first attestation. Never use a shared mailbox or an agent's id.
+// EDIEL_INITIAL_ATTESTATION_SUGGESTION = company UUID | legal Ediel id | editable reference
+function initialReference(companyId: string, view: ProductionAttestationView | null, live: boolean): string {
+  if (!view?.mayAttest || live || view.companyId !== companyId || view.attestations.length || !view.items.length) return ''
+  const parts = process.env.EDIEL_INITIAL_ATTESTATION_SUGGESTION?.split('|').map(value => value.trim())
+  if (parts?.length !== 3) return ''
+  const [tenant, legalId, reference] = parts
+  if (tenant !== companyId || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(tenant)
+    || !/^[0-9]{5}$/.test(legalId) || !view.items.every(item => !item.approved && item.identity.legalEdielId === legalId)
+    || !reference || reference.length > 500 || /[\r\n]/.test(reference)) return ''
+  return reference
+}
+
 /** Superadmins godkännande. gaps är null när listan inte kunde läsas. */
 export function ProductionAttestationPanel({ companyId, view, options, gaps, live }: {
   companyId: string; view: ProductionAttestationView | null; options: ProductionActivationOptions | null; gaps: ApprovalGap[] | null; live: boolean
 }) {
+  const reference = initialReference(companyId, view, live)
   const active = view?.attestations.filter((item) => !item.endedAt) ?? []
   const ended = view?.attestations.filter((item) => item.endedAt) ?? []
   const waiting = active.some((item) => !item.settledAt)
@@ -108,10 +122,10 @@ export function ProductionAttestationPanel({ companyId, view, options, gaps, liv
             <label className="flex items-start gap-2 text-sm font-semibold text-amber-950"><input type="checkbox" name="confirm_held_messages" value={options?.heldDigest ?? ''} className="mt-1" />
               Spärren har stoppat {held} meddelanden. Jag har kontrollerat dem och vill att de köas igen när bolaget blir aktivt.</label>
           ) : null}
-          <details className="text-sm">
+          <details className="text-sm" open={Boolean(reference)}>
             <summary className="cursor-pointer font-semibold">Frivilliga uppgifter</summary>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
-              <label className="font-semibold">Länk eller referens<input name="reference" maxLength={500} className={FIELD} /></label>
+              <label className="font-semibold">Länk eller referens<input name="reference" defaultValue={reference} maxLength={500} className={FIELD} /></label>
               <label className="font-semibold">Testdatum<input name="tested_on" type="date" className={FIELD} /></label>
               <label className="font-semibold sm:col-span-2">Anteckning<input name="note" maxLength={500} className={FIELD} /></label>
             </div>

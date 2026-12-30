@@ -334,7 +334,11 @@ async function applyCanonicalRuntimeDecision(params: {
     try{deathStatusContext=await loadCustomerLifeEventValidationContext(params.message,params.actorUserId)}
     catch(error){lifeEventSourceReadFailure=formatErrorMessage(error,'Kundhändelsens skyddade källa kunde inte läsas.')}
   }
-  const decision = await resolveCanonicalRuntimeDecisionWithRegistry(params.message,{deathStatusContext,actorUserId:params.actorUserId},{commitZ04DReference:true});
+  // These series are evaluated once, on the row reloaded after technical validation.
+  // Keep the original policy and both authorities. A pre-update runtime belongs to a different row.
+  const deferInitialUtiltsRuntime = params.message.message_family === "UTILTS" && ["S02", "S03", "E31"].includes(params.message.message_code)
+    && ![params.message, params.originalMessage].some(row => isActorTestingInboundCandidate(row) || inboundBusinessEffectsSuppressed(row));
+  const decision = await resolveCanonicalRuntimeDecisionWithRegistry(params.message,{deathStatusContext,actorUserId:params.actorUserId},{commitZ04DReference:true,deferInitialUtiltsRuntime});
   // Registrets PRODAT-regler i läget logg sparas per bolag. Kastar aldrig och ändrar varken beslut eller kvittens.
   await recordCanonicalProdatRuleLog({...params.message,company_id:params.resolvedCompanyId},decision);
   // Only the opaque result of this exact rule invocation may keep independent
