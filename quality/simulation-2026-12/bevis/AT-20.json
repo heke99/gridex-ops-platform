@@ -1,0 +1,90 @@
+{
+ "fall": "AT-20",
+ "kord": "2026-12-30T22:21:28.368Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "Z03C sänt med samma referens och typ Z24",
+   "facit": [
+    [
+     "Z03",
+     true,
+     true
+    ]
+   ],
+   "utfall": [],
+   "ok": false
+  },
+  {
+   "kontroll": "Z04C: CONTRL 1 och positivt APERAK",
+   "facit": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "utfall": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "ärendet återtaget och ingen leverans kvar",
+   "facit": "återtaget",
+   "utfall": {
+    "byte": [
+     "cancelled_before_start"
+    ],
+    "per": [
+     [
+      "cancelled",
+      "2027-01-19",
+      null
+     ]
+    ]
+   },
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "bekraftad": {
+   "byte": [
+    "accepted"
+   ],
+   "per": [
+    [
+     "confirmed_by_grid_owner",
+     "2027-01-19",
+     null
+    ]
+   ]
+  },
+  "aterta": "{\"fel\":\"Ingen aktiv communication_route hittades för supplier_switch.\"}",
+  "z03c": [],
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40020:ZZ+60020:ZZ+261230:2321+4AA814D9623071++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N01FD76EDA57A4+60020:ZZ+40020:ZZ+1'UNT+3+1'UNZ+1+4AA814D9623071'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40020:ZZ+60020:ZZ+261230:2321+30542B6939DAA0++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202612302321:203'DTM+178:202612302321:203'RFF+ACW:Z04BA20952A229543C'NAD+FR+40020:160:SVK+++++++SE'NAD+DO+60020:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789385226'RFF+LI:LI0B95DE7FA16147179CD4E9A12F174739'UNT+12+1'UNZ+1+30542B6939DAA0'"
+   }
+  ],
+  "fel": [],
+  "efter": {
+   "byte": [
+    "cancelled_before_start"
+   ],
+   "per": [
+    [
+     "cancelled",
+     "2027-01-19",
+     null
+    ]
+   ]
+  },
+  "uppgifter": []
+ }
+}

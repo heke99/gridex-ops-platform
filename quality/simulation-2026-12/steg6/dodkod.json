@@ -1,0 +1,8734 @@
+{
+"filer": 7537,
+"produktfiler": 3171,
+"nas_fran_appen": 3065,
+"ingen_alls": [
+".patch-backups/gridex-ops-platform-api-canonical-patch-2026-07-30-20260730T085932Z/app/api/v1/customer-portal/sync/route.ts",
+".patch-backups/gridex-ops-platform-api-canonical-patch-2026-07-30-20260730T085932Z/app/api/v1/events/route.ts",
+".patch-backups/gridex-ops-platform-api-canonical-patch-2026-07-30-20260730T085932Z/app/api/v1/website/customer-events/route.ts",
+".patch-backups/gridex-ops-platform-api-canonical-patch-2026-07-30-20260730T085932Z/app/api/v1/website/legal-bundle/route.ts",
+".patch-backups/gridex-ops-platform-api-canonical-patch-2026-07-30-20260730T085932Z/app/developers/customer-portal-api/page.tsx",
+".patch-backups/gridex-ops-platform-api-canonical-patch-2026-07-30-20260730T085932Z/lib/api/publicRouteRegistry.ts",
+".patch-backups/gridex-ops-platform-api-canonical-patch-2026-07-30-20260730T085932Z/lib/customer-portal/customerEvents.ts",
+".patch-backups/gridex-ops-platform-api-canonical-patch-2026-07-30-20260730T085932Z/lib/customer-portal/externalApi.ts",
+".patch-backups/gridex-ops-platform-api-canonical-patch-2026-07-30-20260730T085932Z/lib/external-contracts/publicationDto.ts",
+".patch-backups/gridex-ops-platform-api-canonical-patch-2026-07-30-20260730T085932Z/lib/integrations/websiteIntegrationContract.ts",
+".patch-backups/gridex-ops-platform-api-canonical-patch-2026-07-30-20260730T085932Z/lib/website/customerApplications.ts",
+".patch-backups/gridex-ops-platform-api-canonical-patch-2026-07-30-20260730T085932Z/lib/website/publicContracts.ts",
+".patch-backups/gridex-ops-platform-api-canonical-patch-2026-07-30-20260730T085932Z/scripts/check-api-documentation-version.cjs",
+".patch-backups/gridex-ops-platform-api-canonical-patch-2026-07-30-20260730T085932Z/scripts/gridex-canonical-fixed-area-flow-regression.cjs",
+".patch-backups/gridex-ops-platform-api-canonical-patch-2026-07-30-20260730T085932Z/scripts/gridex-canonical-market-resolution-quote-billing-regression.cjs",
+".patch-backups/gridex-ops-platform-api-canonical-patch-2026-07-30-20260730T085932Z/scripts/gridex-canonical-portfolio-pricing-regression.cjs",
+".patch-backups/gridex-ops-platform-api-canonical-patch-2026-07-30-20260730T085932Z/scripts/gridex-contract-api-signature-visibility-regression.cjs",
+".patch-backups/gridex-ops-platform-api-canonical-patch-2026-07-30-20260730T085932Z/scripts/gridex-contract-commercial-selection-regression.cjs",
+".patch-backups/gridex-ops-platform-api-canonical-patch-2026-07-30-20260730T085932Z/scripts/gridex-contract-go-live-regression.cjs",
+".patch-backups/gridex-ops-platform-api-canonical-patch-2026-07-30-20260730T085932Z/scripts/gridex-contract-security-energy-direction-regression.cjs",
+".patch-backups/gridex-ops-platform-api-canonical-patch-2026-07-30-20260730T085932Z/scripts/gridex-invoice-fee-canonical-regression.cjs",
+".patch-backups/gridex-ops-platform-api-canonical-patch-2026-07-30-20260730T085932Z/scripts/gridex-market-price-api-regression.cjs",
+"test-runs/gridex-intake-flow/check-missing-facility-flow.mjs",
+"test-runs/gridex-intake-flow/inspect-missing-facility-flow.mjs"
+],
+"bara_prov": [
+"app/admin/billing/invoice-files/actions.ts",
+"app/admin/companies/[id]/email-template-actions.ts",
+"app/admin/companies/[id]/tenant-platform-actions.ts",
+"app/admin/ediel/correction-actions.ts",
+"app/admin/ediel/document-reference-actions.ts",
+"components/admin/customers/CustomerCardLegacyTabRedirect.tsx",
+"components/admin/customers/CustomerOperationsCard.tsx",
+"components/website/WebsiteEarlyStartRequest.tsx",
+"lib/analytics/biddingZoneResolver.ts",
+"lib/billing/fullCreditProjection.ts",
+"lib/billing/invoiceCadence.ts",
+"lib/customer-contracts/avtalslank/client.ts",
+"lib/customer-contracts/avtalslank/evidence.ts",
+"lib/customer-contracts/avtalslank/preparation.ts",
+"lib/customer-portal/partnerInvoices.ts",
+"lib/customers/readinessScore.ts",
+"lib/ediel/ack/errorCodeMapper.ts",
+"lib/ediel/aiBiReconciliation.ts",
+"lib/ediel/core/canonicalizeEdifact.ts",
+"lib/ediel/core/edifactParser.ts",
+"lib/ediel/core/unb.ts",
+"lib/ediel/core/unh.ts",
+"lib/ediel/core/unsmSourceConflicts.ts",
+"lib/ediel/core/unt.ts",
+"lib/ediel/core/unz.ts",
+"lib/ediel/decisionEngine.ts",
+"lib/ediel/flows/prodatBilateralClosure.ts",
+"lib/ediel/inbound/inboundFacilityRecognition.ts",
+"lib/ediel/intent/bilateralClosureGateway.ts",
+"lib/ediel/intent/renderers/bilateralClosure.ts",
+"lib/ediel/metering/meteringEngine.ts",
+"lib/ediel/metering/meteringGapDetection.ts",
+"lib/ediel/metering/meteringQualityMapper.ts",
+"lib/ediel/metering/meteringValueEngine.ts",
+"lib/ediel/metering/meteringValueStorage.ts",
+"lib/ediel/operations/agreements166.ts",
+"lib/ediel/operations/balanceNoticeReview.ts",
+"lib/ediel/operations/permissionDeadlineReview.ts",
+"lib/ediel/operations/registrationReview.ts",
+"lib/ediel/operations/sharingAgreementReview.ts",
+"lib/ediel/operations/statutoryDeadlines.ts",
+"lib/ediel/permissions/permissionEngine.ts",
+"lib/ediel/permissions/permissionStateMachine.ts",
+"lib/ediel/permissions/z14HandleResponse.ts",
+"lib/ediel/permissions/z15HandleTermination.ts",
+"lib/ediel/prodat/buildProdat.ts",
+"lib/ediel/prodat/parseProdat.ts",
+"lib/ediel/prodat/prodatAperak.ts",
+"lib/ediel/prodat/prodatBusinessRules.ts",
+"lib/ediel/prodat/profiles.ts",
+"lib/ediel/prodat/validateProdat.ts",
+"lib/ediel/prodat/z03.ts",
+"lib/ediel/prodatContext.ts",
+"lib/ediel/profiles/messageProfileCatalog.ts",
+"lib/ediel/retention/customerLifecycleRetention.ts",
+"lib/ediel/rulebook/companyLifecycle.ts",
+"lib/ediel/rulebook/networkCosts.ts",
+"lib/ediel/services/evidenceReview.ts",
+"lib/ediel/services/periodicReason.ts",
+"lib/ediel/sla/contrlPriorityPreview.ts",
+"lib/ediel/sources/correctionContextCapture.ts",
+"lib/ediel/sources/documentReferenceCapture.ts",
+"lib/ediel/transport/deadLetter.ts",
+"lib/ediel/transport/inboundProcessor.ts",
+"lib/ediel/utilts/canonicalMessageEngine.ts",
+"lib/ediel/utilts/e66.ts",
+"lib/ediel/utilts/e73BatchPreview.ts",
+"lib/ediel/utilts/e74ProductCombinations.ts",
+"lib/ediel/utilts/e74Request.ts",
+"lib/ediel/utilts/engine.ts",
+"lib/ediel/utilts/meteringObservationParser.ts",
+"lib/ediel/utilts/parseUtilts.ts",
+"lib/ediel/utilts/validateUtilts.ts",
+"lib/email/sendApplicationEmail.ts",
+"lib/energy/svkPostalGridOwnerVerification.ts",
+"lib/gdpr/restrictionEdielContacts.ts",
+"lib/inbound-mail/manualMailDocumentParserWorker.cjs",
+"lib/integrations/publicApiErrorRegistry.ts",
+"lib/integrations/publicContractFeedSnapshot.ts",
+"lib/production/z09dCorrection.ts",
+"lib/rbac/getUserPermissions.ts",
+"lib/tenant/companies.ts",
+"lib/website/contractLegalMailEvidence.ts"
+],
+"exporter": [
+[
+"app/admin/cis/actions.ts",
+"queueOutboundRequestAction",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"app/admin/cis/actions.ts",
+"ingestBillingUnderlayAction",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/cis/actions.ts",
+"prepareGridOwnerDataRequestEdielAction",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"app/admin/cis/actions.ts",
+"queueReadyBillingExportsFromBillingAction",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/companies/[id]/ediel-actions.ts",
+"createOrUpdateCompanyEdielActorSettingAction",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/companies/[id]/ediel-actions.ts",
+"validateActorSettingAction",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/companies/[id]/ediel-actions.ts",
+"activateTestActorSettingAction",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/companies/[id]/ediel-actions.ts",
+"activateProductionActorSettingAction",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/companies/[id]/ediel-actions.ts",
+"lockProductionSendingAction",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/companies/[id]/ediel-actions.ts",
+"unlockProductionSendingAction",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/contracts/actions.ts",
+"archiveContractOfferAction",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/contracts/actions.ts",
+"deleteContractOfferAction",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/contracts/actions.ts",
+"pauseContractOfferAction",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/contracts/actions.ts",
+"setContractChannelPermissionAction",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/customers/[id]/actions.part-1.ts",
+"applyEdielMeteringMethodToSwitchSnapshots",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/[id]/actions.part-1.ts",
+"isBillableCustomerAction",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/[id]/actions.part-2.ts",
+"customerOperationActionError",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/[id]/actions.part-2.ts",
+"customerDataRequestActionState",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/[id]/actions.part-4.ts",
+"insertLifecycleFollowUpTask",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/customers/[id]/actions.part-4.ts",
+"blockBillingForLifecycleDecision",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/customers/[id]/business-actions.ts",
+"registerCancellationBusinessAction",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/customers/[id]/business-actions.ts",
+"endAgreementBusinessAction",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/customers/[id]/business-actions.ts",
+"requestMeteringAccessBusinessAction",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/customers/[id]/business-actions.ts",
+"requestHistoricalMeteringAccessBusinessAction",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/customers/[id]/business-actions.ts",
+"terminateMeteringAccessBusinessAction",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/customers/[id]/business-actions.ts",
+"sendCustomerConfirmationBusinessAction",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/customers/[id]/contracts/[contractId]/signature/actions.ts",
+"updateContractWithSigningFeedbackAction",
+"bara prov",
+"används i egen fil"
+],
+[
+"app/admin/customers/[id]/document-actions.part-1.ts",
+"normalizeJsonObject",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/[id]/document-actions.part-1.ts",
+"mergeObjectRecord",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/[id]/page.part-1.tsx",
+"maskSensitiveValue",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/[id]/page.part-1.tsx",
+"TENANT_CUSTOMER_WORKSPACE_TAB_IDS",
+"bara prov",
+"används i egen fil"
+],
+[
+"app/admin/customers/[id]/page.part-1.tsx",
+"CUSTOMER_WORKSPACE_TAB_IDS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/[id]/page.part-1.tsx",
+"buildCustomerLifecycleSummary",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/customers/[id]/profile-actions.part-1.ts",
+"isNextControlFlowError",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/[id]/profile-actions.part-1.ts",
+"requireValue",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/[id]/profile-actions.part-1.ts",
+"saveCustomerProfileImpl",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/[id]/profile-actions.part-1.ts",
+"normalizeLifecycleMode",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/[id]/profile-actions.part-1.ts",
+"normalizeIsoDateOrToday",
+"bara prov",
+"används i egen fil"
+],
+[
+"app/admin/customers/[id]/profile-actions.part-1.ts",
+"buildMoveOutNote",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/[id]/profile-actions.part-1.ts",
+"closeCustomerLifecycleImpl",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/[id]/profile-actions.part-2.ts",
+"deleteStorageObjectsForCustomer",
+"bara prov",
+"används i egen fil"
+],
+[
+"app/admin/customers/[id]/profile-actions.part-2.ts",
+"markCustomerAsTestDataImpl",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/[id]/profile-actions.part-2.ts",
+"archiveCustomerImpl",
+"bara prov",
+"används i egen fil"
+],
+[
+"app/admin/customers/[id]/profile-actions.part-2.ts",
+"PROTECTED_DELETE_MESSAGE",
+"bara prov",
+"används i egen fil"
+],
+[
+"app/admin/customers/[id]/profile-actions.part-2.ts",
+"deleteCustomerForRecreateImpl",
+"bara prov",
+"används i egen fil"
+],
+[
+"app/admin/customers/[id]/switch-actions.ts",
+"continueSwitchEdielAutomationFromCustomerAction",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/customers/[id]/workspaceGroups.ts",
+"TENANT_WORKSPACE_GROUPS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/[id]/workspaceGroups.ts",
+"activeTenantGroup",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"app/admin/customers/[id]/workspaceGroups.ts",
+"PLATFORM_WORKSPACE_GROUPS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/actions.part-1.ts",
+"INTAKE_VALUE_FIELDS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/actions.part-1.ts",
+"normalizeIntakeCreateMode",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/actions.part-1.ts",
+"normalizePostCreateAction",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/actions.part-1.ts",
+"normalizePostCreateRequestTarget",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/actions.part-1.ts",
+"getFileValue",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/actions.part-1.ts",
+"formDataFlag",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/actions.part-1.ts",
+"normalizeInlineCreateChoice",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/actions.part-1.ts",
+"SIGNED_AGREEMENT_REQUIRES_CONTRACT_MESSAGE",
+"bara prov",
+"används i egen fil"
+],
+[
+"app/admin/customers/actions.part-1.ts",
+"SIGNING_EMAIL_REQUIRED_MESSAGE",
+"bara prov",
+"används i egen fil"
+],
+[
+"app/admin/customers/actions.part-1.ts",
+"validateContractSigningChoice",
+"bara prov",
+"används i egen fil"
+],
+[
+"app/admin/customers/actions.part-2.ts",
+"uploadCustomerIntakeDocuments",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/actions.part-2.ts",
+"findMatchingCustomersByColumn",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/actions.part-2.ts",
+"findMatchingSites",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/actions.part-2.ts",
+"findMatchingMeteringPoints",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/actions.part-2.ts",
+"INTAKE_IDENTITY_MATCH_PRESENTATION",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/actions.part-2.ts",
+"findIntakeIdentityDuplicateMatches",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/actions.part-2.ts",
+"findIntakeDuplicateMatches",
+"bara prov",
+"används i egen fil"
+],
+[
+"app/admin/customers/actions.part-2.ts",
+"duplicateWarningsFromMatches",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/actions.part-3.ts",
+"resolveGridOwnerIdForImport",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/actions.part-3.ts",
+"recalculateImportBatchCounters",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/actions.part-4.ts",
+"importPreviewLabel",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/actions.part-4.ts",
+"importUniqueKey",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/actions.part-4.ts",
+"importRowMissingFields",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/actions.part-4.ts",
+"importRowUncertainFields",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/actions.part-4.ts",
+"calculateImportConfidence",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/actions.part-4.ts",
+"classifyImportRow",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/actions.part-4.ts",
+"importRowWarnings",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/customers/page.part-1.tsx",
+"isNonBlockingRuntimeDbError",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-1.ts",
+"messageJsonRecord",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-1.ts",
+"isFormFileLike",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-1.ts",
+"arrayBufferFromBase64",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-1.ts",
+"normalizeTgtUploadFieldValue",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-1.ts",
+"uploadedTextValuesForFieldCode",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-1.ts",
+"uploadedTextHasSameNewAndOldMeterNumber",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-1.ts",
+"uploadedTextHasFieldCode",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-1.ts",
+"uploadedTextLooksLikeZ10MeterChangeContext",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-1.ts",
+"uploadedTextLooksLikeConstantMissing",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-1.ts",
+"effectiveTgtParsedPayloadForMessage",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-1.ts",
+"extractFacilityIdsForTgtFieldFromText",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-1.ts",
+"fieldValuesFromTgtRow",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-1.ts",
+"findZ05FacilityMismatchTgtRowForMessage",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-1.ts",
+"minimalRequestedTgtCaseData",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-1.ts",
+"isProdatPermissionMessage",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-1.ts",
+"inferTgtRoleCodeForAckResolution",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-1.ts",
+"fallbackStaticTgtCaseCodeForPermissionMessage",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-1.ts",
+"formStringList",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-1.ts",
+"EDIEL_TEST_SUITES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-1.ts",
+"EDIEL_TEST_ROLE_CODES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-1.ts",
+"isEdielTestSuite",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-1.ts",
+"isEdielTestRoleCode",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-3.ts",
+"runEdielOperationalMessageAction",
+"bara prov",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-3.ts",
+"resolveUtiltsErrMessageTextForAckAction",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-3.ts",
+"edielIlikeLiteral",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/ediel/actions.part-3.ts",
+"uniqueNonEmpty",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/ediel/actions.part-3.ts",
+"resolveProdatPermissionContextForAck",
+"bara prov",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-3.ts",
+"resolveBackendAperakDecision",
+"bara prov",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-4.ts",
+"parseLineItemReferencesByZ07",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-4.ts",
+"withLineItemReferences",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-4.ts",
+"createAndSendTgtAperakPreset",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-4.ts",
+"TGT_S142_APERAK_APPLICATION_ERRORS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-4.ts",
+"deriveS142LineItemReferences",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/ediel/actions.part-4.ts",
+"TGT_S142B_APERAK_APPLICATION_ERRORS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-4.ts",
+"TGT_S143_APERAK_APPLICATION_ERRORS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-4.ts",
+"prepareSwitchProdatAction",
+"bara prov",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-4.ts",
+"actionJsonObject",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-4.ts",
+"normalizeProdatReason",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actions.part-4.ts",
+"normalizeCustomerIdQualifier",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actors/ImportedGridOwners.tsx",
+"ImportedGridOwnerSummary",
+"bara prov",
+"används i egen fil"
+],
+[
+"app/admin/ediel/actors/actions.ts",
+"refreshExpisoftReceiverCertificateAction",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/ediel/agt/actions.ts",
+"createAgtSupplierOutboundDraftAction",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/ediel/agt/actions.ts",
+"createAllAgtSupplierTestRunsAction",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/ediel/agt/actions.ts",
+"cleanupAgtCaseDraftMessagesAction",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/ediel/metering-archive/workspace.tsx",
+"ArchiveResult",
+"bara prov",
+"används i egen fil"
+],
+[
+"app/admin/ediel/outbox/actions.ts",
+"processEdielOutboxAction",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"app/admin/ediel/outbox/queue-form.tsx",
+"QueueRunFeedback",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/requested-changes/workspace.tsx",
+"requestedChangeInstant",
+"bara prov",
+"används i egen fil"
+],
+[
+"app/admin/ediel/route-readiness/actions.ts",
+"checkRouteProfileProductionReadinessAction",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/ediel/route-readiness/actions.ts",
+"applyRouteProfileReadinessFixesAction",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"app/admin/ediel/supply-rescission-sources/disconnection-form.tsx",
+"disconnectionBody",
+"bara prov",
+"används i egen fil"
+],
+[
+"app/admin/ediel/supply-rescission-sources/disconnection-form.tsx",
+"suggestedActionDay",
+"bara prov",
+"används i egen fil"
+],
+[
+"app/admin/ediel/supply-rescission-sources/workspace.tsx",
+"existingZ08hText",
+"bara prov",
+"används i egen fil"
+],
+[
+"app/admin/ediel/supply-rescission-sources/workspace.tsx",
+"reviewFeedback",
+"bara prov",
+"används i egen fil"
+],
+[
+"app/admin/ediel/system-tests/actions.part-1.ts",
+"formBool",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/system-tests/actions.part-1.ts",
+"missingColumnFromError",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/system-tests/actions.part-1.ts",
+"pickPayload",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/system-tests/actions.part-1.ts",
+"fallbackActorName",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/system-tests/actions.part-1.ts",
+"resolveEffectiveSystemTestCertificateId",
+"bara prov",
+"används i egen fil"
+],
+[
+"app/admin/ediel/system-tests/actions.part-1.ts",
+"updateWithFallback",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/system-tests/actions.part-1.ts",
+"insertWithFallback",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/system-tests/actions.part-1.ts",
+"upsertSystemTestMailbox",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/system-tests/actions.part-1.ts",
+"upsertSimpleActorSetting",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/system-tests/actions.part-1.ts",
+"upsertSimpleSystemTestRoute",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/system-tests/actions.part-2.ts",
+"findBestActiveRunForMessage",
+"bara prov",
+"används i egen fil"
+],
+[
+"app/admin/ediel/system-tests/actions.part-2.ts",
+"firstErrorTransactionReference",
+"bara prov",
+"används i egen fil"
+],
+[
+"app/admin/ediel/system-tests/actions.part-2.ts",
+"messageHasGenericErc40",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/system-tests/actions.part-2.ts",
+"FINAL_SYSTEM_TEST_ACK_STATUSES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/system-tests/actions.part-2.ts",
+"isFinalSystemTestAck",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/system-tests/actions.part-2.ts",
+"ackOutcomeOf",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/system-tests/actions.part-2.ts",
+"prodatPermissionLooksApplicationValid",
+"bara prov",
+"används i egen fil"
+],
+[
+"app/admin/ediel/system-tests/actions.part-2.ts",
+"buildApplicationErrorSummary",
+"bara prov",
+"används i egen fil"
+],
+[
+"app/admin/ediel/system-tests/actions.part-2.ts",
+"expectedSystemTestAckOutcome",
+"bara prov",
+"används i egen fil"
+],
+[
+"app/admin/ediel/system-tests/actions.part-2.ts",
+"resolveSystemTestAckDecision",
+"bara prov",
+"används i egen fil"
+],
+[
+"app/admin/ediel/system-tests/actions.part-2.ts",
+"canReuseSystemTestAck",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/ediel/system-tests/actions.part-2.ts",
+"redirectToSystemTestAckResult",
+"bara prov",
+"används i egen fil"
+],
+[
+"app/admin/network-owners/actions.ts",
+"importActorRegistryXmlAction",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"app/admin/operations/lagkrav/feedback.ts",
+"NOTICE_WRONG_RECIPIENT",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/operations/lagkrav/feedback.ts",
+"NOTICE_RECIPIENT_UNKNOWN",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/operations/lagkrav/feedback.ts",
+"NOTICE_INTERNAL_QUEUE",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/operations/lagkrav/feedback.ts",
+"NOTICE_BEFORE_TERMINATION",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/operations/lagkrav/feedback.ts",
+"NOTICE_CHANNEL_NOT_APPROVED",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/operations/lagkrav/feedback.ts",
+"NOTICE_NEEDS_Z08H",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/operations/lagkrav/feedback.ts",
+"NOTICE_KIND_MISSING",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/operations/lagkrav/feedback.ts",
+"NOTICE_WITHOUT_TERMINATION",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/outbound/unresolved/helpers.ts",
+"requestScopeLabel",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/platform/actor-testing/actions.ts",
+"approveActorTestAttestationAction",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/platform/analytics/actions.ts",
+"runPlatformForecastAction",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"app/admin/platform/api-clients/actions.ts",
+"rotateIntegrationApiClientTokenAction",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"app/admin/users/[id]/actions.ts",
+"updateUserRoleAction",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/users/[id]/actions.ts",
+"updateUserPermissionOverridesAction",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"app/admin/users/[id]/actions.ts",
+"clearUserPermissionOverridesAction",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/users/[id]/actions.ts",
+"disableUserInternalAccessAction",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/users/[id]/actions.ts",
+"addSecondaryRoleAction",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/users/[id]/actions.ts",
+"removeSecondaryRoleAction",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"app/admin/users/actions.ts",
+"inviteAdminUserAction",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/users/actions.ts",
+"createDirectAdminUserAction",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"app/admin/users/actions.ts",
+"setUserRoleAction",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"app/admin/users/actions.ts",
+"setUserPermissionOverridesAction",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"app/admin/users/actions.ts",
+"deactivateUserAccessAction",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"app/admin/website-applications/actions.ts",
+"repairWebsiteApplicationPowerOfAttorneyAction",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"components/admin/analytics/CustomerPortfolioViews.tsx",
+"PortfolioKpis",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"components/admin/analytics/CustomerPortfolioViews.tsx",
+"ForecastHorizonCards",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"components/admin/analytics/CustomerPortfolioViews.tsx",
+"ForecastCurve",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"components/admin/analytics/CustomerPortfolioViews.tsx",
+"PortfolioMonthTable",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"components/admin/contracts/InvoiceFeeNotice.tsx",
+"hasInvoiceFee",
+"bara prov",
+"används i egen fil"
+],
+[
+"components/admin/customers/CustomerDataRequestsCard.tsx",
+"simpleStatus",
+"bara prov",
+"används i egen fil"
+],
+[
+"components/admin/customers/CustomerProfileSummary.tsx",
+"projectCustomerProfile",
+"bara prov",
+"används i egen fil"
+],
+[
+"components/admin/customers/CustomerSwitchCreatePanel.tsx",
+"SwitchStartPreview",
+"bara prov",
+"används i egen fil"
+],
+[
+"components/admin/customers/DynamicPriceConsentField.tsx",
+"STAFF_DYNAMIC_PRICE_CONSENT_LABEL",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"components/admin/customers/SupplierSwitchBusinessView.tsx",
+"supplierSwitchBusinessProgress",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"components/admin/customers/SupplierSwitchBusinessView.tsx",
+"getSupplierSwitchBusinessProgress",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"components/admin/customers/contracts/SupplierTerminationKindFields.tsx",
+"supplierTerminationRequirements",
+"bara prov",
+"används i egen fil"
+],
+[
+"components/admin/customers/contracts/SupplierTerminationKindFields.tsx",
+"terminationReviewDayText",
+"bara prov",
+"används i egen fil"
+],
+[
+"components/admin/customers/contracts/actions.ts",
+"logContractEventAction",
+"bara prov",
+"används i egen fil"
+],
+[
+"components/admin/customers/document-card/helpers.ts",
+"getStringArray",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"components/admin/customers/document-card/helpers.ts",
+"sortOutboundByLatestActivity",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"components/admin/customers/switch-operations/helpers.ts",
+"nextActionLabel",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"components/admin/customers/switch-operations/helpers.ts",
+"getLatestEventForRequest",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"components/admin/ediel/EdielInboundCasesPanel.tsx",
+"directionNotice",
+"bara prov",
+"används i egen fil"
+],
+[
+"components/admin/production/company/SettlementForm.tsx",
+"InvoiceExample",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/actor-registry/gridOwnerReconciliation.ts",
+"gridOwnerNameKey",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/actor-registry/gridOwnerReconciliation.ts",
+"formatSwedishOrgNumber",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/actor-registry/importActorRegistry.ts",
+"importActorRegistryXml",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/actor-registry/importRoleScope.ts",
+"ACTOR_IMPORT_ROLE_SCOPE",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/actor-registry/importRoleScope.ts",
+"ACTOR_IMPORT_NO_SOURCE_ROLE",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/actor-registry/registryReviewArchive.ts",
+"reviewAge",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/actor-registry/registrySnapshotDiff.ts",
+"registryDiffFingerprint",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/admin/accessModel.ts",
+"ADMIN_PAGE_ACCESS",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/admin/accessModel.ts",
+"STAFF_UI_EXCLUDED_ROLE_KEYS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/admin/adminPathAccess.ts",
+"createAdminPathMatcher",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/admin/crlSourceProposalsRunNow.ts",
+"companyScopedCrlSourceProposalPort",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/admin/navigation.ts",
+"canAccessAdminNavigationItem",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/analytics/activityReport.ts",
+"edielAverageWeights",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/analytics/activityReport.ts",
+"readEdielMetrics",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/analytics/activityReport.ts",
+"filterMandates",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/analytics/activityReport.ts",
+"aggregateActivity",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/analytics/customerPortfolio.ts",
+"summarizeForecastHorizons",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/analytics/customerPortfolio.ts",
+"mapPortfolioMonthRow",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/analytics/customerPortfolio.ts",
+"mapForecastRow",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/analytics/customerPortfolio.ts",
+"CHURN_REASON_LABELS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/analytics/dataQuality.ts",
+"resolveDataQualityIssue",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/analytics/dataQuality.ts",
+"scanMeteringPointDataQuality",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/analytics/dataQualityRules.ts",
+"DATA_QUALITY_SOURCE",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/analytics/dataQualityRules.ts",
+"DATA_QUALITY_ACTIVE_STATUSES",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/analytics/dataQualityRules.ts",
+"DATA_QUALITY_RULES",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/analytics/db.ts",
+"countMissingMeteringPoints",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/analytics/db.ts",
+"getBiddingZoneMetrics",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/analytics/db.ts",
+"getPlatformAnalyticsIssueSummary",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/api/apiError.ts",
+"isRetryableApiErrorCode",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/api/publicRouteRegistry.ts",
+"publicRouteContract",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/api/requestId.ts",
+"CLIENT_REQUEST_ID_PATTERN",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/auth/authEmailFlow.ts",
+"buildAuthCallbackRedirect",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/auth/companyInvitationFlow.ts",
+"hashCompanyInvitationToken",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/auth/companyUserAccess.ts",
+"verifyCompanyUserAccess",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/auth/companyUserAccess.ts",
+"grantCompanyUserAccess",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/auth/companyUserAccess.ts",
+"deactivateCompanyUserAccess",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/auth/externalStaffEnrollmentAdmin.ts",
+"assertOpsEnrollmentSdkTargets",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/auth/loginError.ts",
+"LOGIN_INVALID_CREDENTIALS_MESSAGE",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/auth/loginError.ts",
+"LOGIN_ACCOUNT_DISABLED_MESSAGE",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/auth/loginError.ts",
+"FORGOT_PASSWORD_EMAIL_REQUIRED_MESSAGE",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/auth/loginError.ts",
+"FORGOT_PASSWORD_SEND_FAILED_MESSAGE",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/auth/requirePermissionServer.ts",
+"getCurrentUserPermissionContext",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/auth/requirePermissionServer.ts",
+"requireAllPermissionsServer",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/auth/smtpTransactionalEmail.ts",
+"getTransactionalEmailFromAddress",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/auth/smtpTransactionalEmail.ts",
+"getAuthSmtpConfig",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/auth/smtpTransactionalEmail.ts",
+"assertTransactionalEmailReady",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/auth/systemAccountGuard.ts",
+"USER_NOT_FOUND_MESSAGE",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/auth/systemAccountGuard.ts",
+"EMAIL_NOT_FOUND_MESSAGE",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/auth/systemAccounts.ts",
+"SYSTEM_ACCOUNT_USER_IDS",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/auth/systemAccounts.ts",
+"withoutSystemAccountRecipients",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/auth/tenantStaffDelivery.ts",
+"staffProviderSnapshot",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/auth/tenantStaffDelivery.ts",
+"staffClientSnapshot",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/auth/tenantStaffDelivery.ts",
+"registeredStaffDelivery",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/auth/urls.ts",
+"getPublicSigningBaseUrl",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/auth/urls.ts",
+"buildAuthCallbackUrl",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/auth/urls.ts",
+"buildAuthConfirmUrl",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/billing/billingReadiness.ts",
+"BILLABLE_CONTRACT_STATUSES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/billing/billingReadiness.ts",
+"BILLABLE_SUPPLY_PERIOD_STATUSES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/billing/billingReadiness.ts",
+"evaluateContractBillingAccountReadiness",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/billing/consumptionEstimate.ts",
+"MONTHLY_CONSUMPTION_SHARE",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/billing/consumptionEstimate.ts",
+"slotGrid",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/billing/consumptionEstimate.ts",
+"estimateFromHistory",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/billing/effectiveInvoiceDelivery.ts",
+"resolveEffectiveInvoiceDelivery",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/billing/exportCenter.ts",
+"listBillingExportRuns",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/billing/exportCenter.ts",
+"getBillingExportCenterData",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/billing/exportCenter.ts",
+"createBillingExportRun",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/billing/exportCenter.ts",
+"queueReadyBillingExportRunItems",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/billing/exportCenter.ts",
+"BILLING_EXPORT_AMOUNTS",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/billing/exportCenter.ts",
+"retryFailedBillingExportRunItems",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/billing/invoiceApprovalSelection.ts",
+"invoiceApprovalSelectionSha256",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/billing/invoiceApprovalSnapshot.ts",
+"INVOICE_APPROVAL_SNAPSHOT_SCHEMA",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/billing/invoiceApprovalSnapshot.ts",
+"INVOICE_SNAPSHOT_COLUMNS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/billing/invoiceApprovalSnapshot.ts",
+"InvoiceApprovalSnapshotChangedError",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/billing/invoiceApprovalSnapshot.ts",
+"stableSnapshotJson",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/billing/invoiceApprovedDispatch.ts",
+"updateLegacyProjection",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/billing/invoiceDueDateRecord.ts",
+"INVOICE_DUE_DATE_CONSUMER_MISMATCH",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/billing/invoiceFileExport.ts",
+"INVOICE_FILE_FORMAT_VERSION",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/billing/invoiceFileExport.ts",
+"invoiceFileProduction",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/billing/invoiceFileExport.ts",
+"INVOICE_FILE_PAYMENT_DAYS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/billing/invoiceFileExport.ts",
+"invoiceDates",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/billing/invoiceFileExport.ts",
+"monthsRemaining",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/billing/invoiceFileRestriction.ts",
+"rebuildIntentId",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/billing/invoicePaymentPeriod.ts",
+"INVOICE_MINIMUM_PAYMENT_DAYS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/billing/invoicePaymentPeriod.ts",
+"CONSUMER_EARLIEST_DUE_DAY_OF_MONTH",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/billing/invoiceReadiness.ts",
+"resolveCanonicalBillingPriceArea",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/billing/invoiceReadiness.ts",
+"lockBillingPeriodForInvoiceExport",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/billing/invoiceReadiness.ts",
+"freezeUnderlayBillingConfiguration",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/billing/invoiceReferenceModel.ts",
+"isPublicHttpsUrl",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/billing/invoiceReviewData.ts",
+"isOpenUnsentInvoiceDraft",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/billing/invoiceReviewData.ts",
+"invoiceExportStatus",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/billing/invoiceReviewPrepare.ts",
+"BILLING_SETTINGS_PATH",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/billing/invoiceReviewPrepare.ts",
+"InvoiceBillingSettingsNotFrozenError",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/billing/monthLease.ts",
+"billingLeaseFetch",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/billing/nordfinInvoiceXml.ts",
+"NORDFIN_VAT_PERCENT",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/billing/providerEventProcessor.ts",
+"PROVIDER_STATE_TRANSITIONS",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/billing/providerEventProcessor.ts",
+"isAllowedProviderTransition",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/billing/providerEventProcessor.ts",
+"parseProviderTimestamp",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/billing/providerEventProcessor.ts",
+"resolveProviderInvoiceState",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/billing/providerEventProcessor.ts",
+"PROVIDER_EVENT_MAX_ATTEMPTS",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/billing/providers/registry.ts",
+"DISPATCH_IMPLEMENTED_PROVIDERS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/billing/providers/registry.ts",
+"FILE_PROVIDERS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/billing/settledInvoiceDelivery.ts",
+"deliverSettledInvoice",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/billing/underlayEngine.ts",
+"resolveBillingUnderlayPriceArea",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/billing/underlayEngine.ts",
+"estimatedItems",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/billing/underlayEngine.ts",
+"estimatePayload",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/billing/underlayPeriodOverlap.ts",
+"UNDERLAY_PERIOD_OVERLAP",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/billing/underlayPeriodOverlap.ts",
+"isUnderlayPeriodOverlap",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/billing/underlayPeriodOverlap.ts",
+"overlappingUnderlayScope",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/cis/billingReadiness.ts",
+"findMeterValuesForUnderlay",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/cis/bulkMeteringCoverage.ts",
+"bulkMeteringPeriod",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/cis/db-data.ts",
+"listPartnerExportsByCustomerId",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/cis/db-data.ts",
+"updateBillingUnderlayReadiness",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/cis/db-data.ts",
+"bulkQueueMissingMeterValues",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/cis/db-outbound.ts",
+"createOutboundDispatchEvent",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/cis/db-shared.ts",
+"getGridOwnerDataRequestByAutomationKey",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/contracts/adminContractSchema.ts",
+"CONTRACT_LIFECYCLE_STATUSES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/contracts/adminContractSchema.ts",
+"POWER_OF_ATTORNEY_MODES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/contracts/adminContractSchema.ts",
+"OPTIONAL_FEE_UNITS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/contracts/adminDto.ts",
+"CONTRACT_ADMIN_VIEW_STATUSES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/contracts/adminRepository.ts",
+"getTenantContractProduct",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/contracts/adminRepository.ts",
+"getContractReadiness",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/contracts/channelPublication.ts",
+"validateContractChannelReadiness",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/contracts/lifecycle.ts",
+"CONTRACT_LIFECYCLE_TRANSITIONS",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/contracts/lifecycle.ts",
+"CONTRACT_LIFECYCLE_LABELS",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/contracts/lifecycle.ts",
+"CONTRACT_IMMUTABLE_VERSION_TRANSITIONS",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/contracts/lifecycle.ts",
+"CONTRACT_CHANNEL_TRANSITIONS",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/contracts/lifecycle.ts",
+"CONTRACT_PUBLICATION_VERSION_TRANSITIONS",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/contracts/lifecycle.ts",
+"CONTRACT_TERMINAL_LIFECYCLE_STATUSES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/contracts/lifecycle.ts",
+"isContractLifecycleTerminal",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/contracts/lifecycle.ts",
+"isContractSellable",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/contracts/lifecycleErrors.ts",
+"normalizeContractLifecycleBlocker",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/contracts/lifecycleErrors.ts",
+"normalizeContractLifecycleResult",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/contracts/lifecycleErrors.ts",
+"contractLifecycleBlockers",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/contracts/lifecycleErrors.ts",
+"contractLifecycleCodes",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/contracts/lifecycleErrors.ts",
+"contractLifecycleMessage",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/contracts/lifecycleErrors.ts",
+"ContractLifecycleActionError",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/contracts/permissions.ts",
+"isContractSuperAdmin",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-cases/db.ts",
+"customerCaseStatusLabel",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/customer-cases/db.ts",
+"createCustomerCaseEvent",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-cases/engine.ts",
+"planCustomerCaseOperationalStops",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-cases/engine.ts",
+"previewCustomerCaseOperationalStops",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/customer-cases/support.ts",
+"listTenantSupportCases",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/customer-contracts/agreementPdf.ts",
+"buildAgreementPdfBuffer",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-contracts/autoSendSigningLink.ts",
+"SIGNING_LINK_NO_EMAIL_MESSAGE",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-contracts/autoSendSigningLink.ts",
+"SIGNING_LINK_FAILED_MESSAGE",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-contracts/autoSendSigningLink.ts",
+"SIGNING_LINK_NOT_PERMITTED_MESSAGE",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-contracts/autoSendSigningLink.ts",
+"SIGNING_LINK_DRAFT_MESSAGE",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-contracts/autoSendSigningLink.ts",
+"signingLinkSentMessage",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-contracts/autoSendSigningLink.ts",
+"normalizeSigningEmail",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-contracts/confirmationDelivery.ts",
+"CONFIRMATION_MAX_ATTEMPTS",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/customer-contracts/confirmationDelivery.ts",
+"confirmationRetryDelayMs",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/customer-contracts/confirmedSwitchEnding.ts",
+"CONFIRMED_SWITCH_AHEAD_CODE",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-contracts/confirmedSwitchEnding.ts",
+"confirmedSwitchMessage",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-contracts/db.ts",
+"ContractReadModelError",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-contracts/db.ts",
+"mapCanonicalContractOfferRow",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-contracts/internalPublicationRpcError.ts",
+"INTERNAL_PUBLICATION_REPUBLISH_REQUIRED_MESSAGE",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-contracts/invoiceFeeReview.ts",
+"INVOICE_FEE_CONTRACT_LIMIT",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-contracts/onlineSigning.ts",
+"ONLINE_POA_SCOPES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-contracts/onlineSigning.ts",
+"hashOnlineSignatureToken",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-contracts/onlineSigning.ts",
+"archiveOnlineSignaturePoa",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-contracts/onlineSigning.ts",
+"recoverPendingOnlineSignaturePoas",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-contracts/onlineSigning.ts",
+"deliverSignedContractReceipt",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-contracts/signingMethod.ts",
+"SIGNING_METHOD_REQUIRED_MESSAGE",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-contracts/signingMethod.ts",
+"SIGNED_AGREEMENT_FILE_REQUIRED_MESSAGE",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-contracts/signingMethod.ts",
+"SIGNED_AGREEMENT_FILE_TYPE_MESSAGE",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-contracts/signingMethod.ts",
+"SIGNED_AGREEMENT_FILE_SIZE_MESSAGE",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-contracts/signingMethod.ts",
+"SIGNED_AGREEMENT_FILE_UNEXPECTED_MESSAGE",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-contracts/signingMethod.ts",
+"SIGNED_DATE_INVALID_MESSAGE",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-contracts/signingMethod.ts",
+"SIGNED_DATE_FUTURE_MESSAGE",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-contracts/terminationGridNotice.ts",
+"GRID_TERMINATION_NOTICE_RULE",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-contracts/terminationGridNotice.ts",
+"SUPPLIER_TERMINATION_KINDS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-contracts/terminationGridNotice.ts",
+"GRID_TERMINATION_NOTICE_EVENTS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-contracts/terminationGridNotice.ts",
+"isGridTerminationNoticeEvent",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/customer-contracts/terminationGridNotice.ts",
+"planGridTerminationNotice",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-contracts/terminationGridNotice.ts",
+"evaluateGridTerminationNotice",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-contracts/waitingNewBusiness.ts",
+"TERMINATION_WAITING_MESSAGE",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-legal/complaintBlock.ts",
+"COMPLAINT_BLOCK_SOURCES",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/customer-legal/disconnectionReview.ts",
+"disconnectionReviewGaps",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-legal/disconnectionReview.ts",
+"DEBT_CHANGING_PROVIDER_STATES",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-legal/disconnectionReview.ts",
+"DEBT_CHANGING_EXPORT_STATES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-legal/disconnectionReview.ts",
+"DEBT_CHANGING_INVOICE_STATES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-legal/disconnectionReview.ts",
+"documentedDisconnectionCause",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-legal/dynamicPriceConsent.ts",
+"DynamicPriceConsentRequiredError",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-legal/obligations.ts",
+"withdrawalCompensationOre",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/customer-legal/obligations.ts",
+"dynamicPriceConsentGap",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/customer-legal/obligations.ts",
+"invoiceInformation",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/customer-legal/obligations.ts",
+"preliminarySettlementReview",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/customer-legal/obligations.ts",
+"finalInvoiceDueDate",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-legal/obligations.ts",
+"finalInvoiceStatus",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-legal/obligations.ts",
+"earliestTermsChangeDate",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-legal/obligations.ts",
+"gridAgreementGap",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-legal/obligations.ts",
+"rescissionMayProceed",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/customer-legal/obligations.ts",
+"reviewFinalInvoiceReceipt",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/customer-legal/preliminaryBilling.ts",
+"PRELIMINARY_BILLING_LIMIT_WARNING",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-legal/records.ts",
+"CUSTOMER_LEGAL_BASIS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-legal/records.ts",
+"closeCustomerLegalRecord",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/customer-notifications/assignedSupplyInformation.ts",
+"ASSIGNED_SUPPLY_INFO_RULE",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-notifications/assignedSupplyInformation.ts",
+"planAssignedSupplyInformation",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-notifications/notificationOrchestrator.ts",
+"SWITCH_NO_LONGER_ACTIVE",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-notifications/notificationOrchestrator.ts",
+"SWITCH_NOTICE_DEFERRED",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-numbers/customerNumbers.ts",
+"reserveCustomerNumber",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-numbers/customerNumbers.ts",
+"ensureCustomerNumber",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-numbers/customerNumbers.ts",
+"ensureCustomerNumberIfSupported",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/customer-numbers/customerNumbers.ts",
+"reserveContractNumber",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/customer-operations/automation.part-1.ts",
+"captureSiteOperationSnapshot",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-operations/automation.part-1.ts",
+"persistOperationSnapshot",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-operations/automation.part-2.ts",
+"requestForSite",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-operations/automation.part-2.ts",
+"z02Line",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-operations/automation.part-2.ts",
+"upsertMeteringPoint",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-operations/automation.part-2.ts",
+"completeLinkedGridOwnerInformationRequest",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-operations/automation.part-2.ts",
+"ROUTE_BLOCKER_ISSUE_TYPES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-operations/automation.part-3.ts",
+"processSupplierSwitch",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-operations/automation.part-3.ts",
+"processJob",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-operations/automationConfig.ts",
+"AUTOMATION_USER_ENV_KEY",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-operations/automationConfig.ts",
+"AUTOMATION_USER_NEXT_REQUIRED_ACTION",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-operations/blockers.ts",
+"normalizeBlockerCode",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-operations/customerProcessEvents.ts",
+"emitInboundFacilityUnmatchedEvent",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/customer-operations/customerProcessRouteReadiness.ts",
+"routeReadinessSummary",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/customer-operations/infoRequestProcessQueue.ts",
+"STATIC_INFO_REQUEST_WAITING_STATUSES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-operations/manualGridOwnerFollowUps.ts",
+"REMINDER_AFTER_BUSINESS_DAYS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-operations/manualGridOwnerFollowUps.ts",
+"ESCALATION_AFTER_BUSINESS_DAYS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-operations/manualGridOwnerFollowUps.ts",
+"stockholmMorning",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-operations/manualRequestSummary.ts",
+"MANUAL_REQUEST_DELIVERY_FAILED_LABEL",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-operations/manualRequestSummary.ts",
+"manualRequestStatusLabel",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-operations/manualRequestSummary.ts",
+"manualRequestChannelLabel",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-operations/manualSupplierReadiness.ts",
+"STICKY_GRIDEX_REVIEW_REASONS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-operations/manualSupplierReadiness.ts",
+"currentSupplierReviewReason",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-operations/manualSupplierReadiness.ts",
+"isGridexOwnReview",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-operations/manualSupplierReadiness.ts",
+"NOTICE_OPEN_SWITCH_STATUSES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-operations/manualSupplierReadiness.ts",
+"NOTICE_TERMINAL_SWITCH_STATUSES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-operations/optionalCronStep.ts",
+"runOptionalStep",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/customer-operations/supplierSwitchOrchestration.ts",
+"ensureSupplierSwitchForReadyCustomer",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/customer-operations/z01Prerequisites.ts",
+"ensureFacilityLookupForZ01Blocker",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-portal/admin.ts",
+"listRecentCustomerPortalClaims",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/customer-portal/apiData.ts",
+"shouldLogPortalAccess",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-portal/apiData.ts",
+"clampSectionLimit",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-portal/apiData.ts",
+"getPortalInvoice",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/customer-portal/apiData.ts",
+"listPortalDocumentsPage",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-portal/consumptionAccess.ts",
+"needsVerifiedSupplyEnd",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-portal/consumptionAccess.ts",
+"consumptionWindows",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-portal/consumptionAccess.ts",
+"consumptionWindowsWithExclusions",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-portal/customerAssertion.ts",
+"resetJwksCacheForTests",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/customer-portal/customerAssertion.ts",
+"loadActiveCustomerIdentityProvider",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-portal/customerAssertion.ts",
+"consumeAssertionJti",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-portal/db.ts",
+"assertPortalAccessToCustomer",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/customer-portal/db.ts",
+"PORTAL_CONSUMPTION_MONTHS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-portal/db.ts",
+"listPortalMonthlyConsumption",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-portal/db.ts",
+"summarizeConsumptionByMonth",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/customer-portal/db.ts",
+"getPortalDashboardData",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/customer-portal/externalApi.ts",
+"customerPortalBindingAllowsRequest",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-portal/format.ts",
+"isCancelledOrCreditedInvoice",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-portal/format.ts",
+"invoiceStatusLabel",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-portal/identityProviderSetup.ts",
+"assertPublicHttpsUrl",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-portal/portalInvoicePdf.ts",
+"portalInvoicePdfSource",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-portal/publicDto.ts",
+"CONTRACT_START_DATES_PREFERENCE",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-portal/publicDto.ts",
+"publicPortalApplication",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-portal/publicDto.ts",
+"pagePublicItems",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/customer-portal/tenantSync.ts",
+"meteringPointOwnerConflictTaskId",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-service/contactChange.ts",
+"PROFILE_EDITABLE_CUSTOMER_STATUSES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-service/identityChange.ts",
+"IDENTITY_APPROVAL_TTL_HOURS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-service/identityChange.ts",
+"hashIdentityApprovalToken",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-service/identityChange.ts",
+"normalizeIdentityNumber",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-service/identityChange.ts",
+"buildIdentityChangePdf",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-service/identityChange.ts",
+"maskEmail",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-service/supportApiHandlers.ts",
+"SUPPORT_NEXT_CURSOR_HEADER",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-service/supportAttachments.ts",
+"SUPPORT_ATTACHMENT_BUCKET",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-service/supportAttachments.ts",
+"SUPPORT_ATTACHMENT_MAX_BYTES",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-service/supportAttachments.ts",
+"SUPPORT_ATTACHMENT_QUOTA_PER_DAY",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-service/supportAttachments.ts",
+"detectAttachmentMime",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-service/supportAttachments.ts",
+"inspectAttachment",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-service/supportAttachments.ts",
+"SUPPORT_ATTACHMENT_INTERRUPTED_AFTER_MS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-service/supportAttachments.ts",
+"listSupportAttachments",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/customer-service/supportConversation.ts",
+"supportCaseReference",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-service/supportConversation.ts",
+"SUPPORT_MESSAGE_PAGE_SIZE",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customer-service/supportConversation.ts",
+"listCustomerSupportMessages",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/customer-service/supportConversation.ts",
+"SUPPORT_CUSTOMER_QUOTAS",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/customer-service/supportConversation.ts",
+"phoneVerificationAllowsCustomerAccess",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customer-sites/addressIntake.ts",
+"computeCustomerSiteAddressHash",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/customers/canonicalOnboarding.ts",
+"CanonicalOnboardingError",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customers/canonicalOnboarding.ts",
+"resolveCustomerMatchReviewCase",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/customers/consolidatedInvoiceDelivery.ts",
+"requireConsolidatedInvoiceDelivery",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customers/customerCardSnapshot.ts",
+"hasValidPowerOfAttorney",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/customers/customerCardSnapshot.ts",
+"selectCustomerCardSite",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customers/documentAiExtraction.ts",
+"extractContractOrAuthorizationFields",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customers/getCustomerForCompany.ts",
+"STAFF_CUSTOMER_SELECT",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customers/importParser.ts",
+"parseDelimitedCustomerRows",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customers/importParser.ts",
+"parseXlsxCustomerRows",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customers/importParser.ts",
+"parsePdfCustomerRows",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customers/matchingService.ts",
+"normalizeMatchPhone",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customers/poaDocuments.ts",
+"assertPoaDocumentPath",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customers/poaDocuments.ts",
+"savePoaPdfArchive",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customers/poaReadiness.ts",
+"hasPoaSnapshot",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customers/poaReadiness.ts",
+"poaCustomerIdentity",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customers/poaReadiness.ts",
+"stockholmDayStart",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customers/poaReadiness.ts",
+"inclusiveValidityEnd",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customers/poaReadiness.ts",
+"powerOfAttorneyValidityEnd",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customers/poaVerificationReview.ts",
+"POA_VERIFICATION_OVERRIDE_REASONS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/customers/sitePoaReadiness.server.ts",
+"buildSitePoaReadiness",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/customers/statusLabels.ts",
+"gridOwnerVerificationLabel",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/customers/statusLabels.ts",
+"humanizeTechnicalValue",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/ack.ts",
+"isEdielPortalUtiltsE66TgtMessage",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/ack.ts",
+"buildUtiltsErrDraft",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/ack/inboundAckOutcome.ts",
+"isCanonicalPositiveAck",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/ack/inboundAckOutcome.ts",
+"isCanonicalNegativeAck",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/ack/inboundAckOutcome.ts",
+"isCanonicalInvalidAck",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/ack/prodatCommonHeaderRejectionAuthority.ts",
+"prepareProdatCommonHeaderNegativeAckWitness",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/ack/routeAckModeProjection.ts",
+"isValidAckMode",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/ack/technicalSyntaxRoute.ts",
+"technicalSyntaxAckRouteQualification",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/ack/wrongRecipientAck.ts",
+"queueWrongRecipientAck",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/actionAccess.ts",
+"requireEdielReadActionAccess",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/actorRole.ts",
+"isEscoEdielActorRole",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/actorTesting.ts",
+"mapTestStatusToRunStatus",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/actorTestingEngine.ts",
+"syncActorTestResultFromExistingMessages",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/aiBiImportParser.ts",
+"projectAiBiStoredRawColumns",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/aiBiImportParser.ts",
+"discrepancyReasonsForAiBiRow",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/aiList.ts",
+"AI_LIST_VERSION",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/aiList.ts",
+"buildAiListCsv",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/aiList.ts",
+"buildAiListDetailFromSite",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/aiListCustomerEpochs.ts",
+"aiListCustomerPatchRelevant",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/aiListFormat.ts",
+"AI_LIST_SOURCE_SHA256",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/aiListFormat.ts",
+"isAiListCsvMediaType",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/brpLoss.ts",
+"brpLossRestoreDeadline",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/businessExpectations.ts",
+"registerEdielBusinessExpectations",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/calendar/marketCalendar.ts",
+"getMarketCalendarDay",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/capabilityBuildIdentity.ts",
+"computeEdielBuildIdentity",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/capabilityFingerprint.ts",
+"EDIEL_CAPABILITY_UNAVAILABLE",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/capabilityFingerprint.ts",
+"assertEdielCapabilityComponents",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/capabilityGates.ts",
+"runEdielCapabilitySelfTest",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/capabilityGates.ts",
+"refreshEdielCompanyGateReadiness",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/certificates/proactiveRecipientRefresh.ts",
+"selectExpiringRecipients",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/certificates/proactiveRecipientRefresh.ts",
+"supabaseProactiveRefreshPorts",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/certificates/scheduledRefreshRecovery.ts",
+"reclaimStaleCertificateRefreshJobs",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/certificationEvidence.ts",
+"REQUIRED_PRODUCTION_EVIDENCE",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/certificationEvidence.ts",
+"CANONICAL_ENGINE_SCHEMA_VERSION",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/certificationEvidence.ts",
+"isEdielCertificationEvidenceApproved",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/certificationEvidence.ts",
+"recordEdielCertificationEvidence",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/classify.ts",
+"isActivelySupportedPayload",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/companyActorConfiguration.ts",
+"detectDuplicateActiveActorSettings",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/config.ts",
+"hasActiveUnencryptedProductionOverride",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/config.ts",
+"getActiveEdielMessageRule",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/config.ts",
+"resolveInboundAcceptedMessageRules",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/config.ts",
+"resolveMessageVersion",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/config.ts",
+"resolveEffectiveReceiverEdielId",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/config.ts",
+"buildEdielRouteRuntimeIssues",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/core/dedupe.ts",
+"hasCanonicalAckDuplicate",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/core/edifactHeaderConstraints.ts",
+"prodatUnusedHeaderProfiles",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/core/edifactSegments.ts",
+"getEdifactSegments",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/core/edifactSegments.ts",
+"findSegment",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/core/edifactSegments.ts",
+"findSegments",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/core/edifactTokenizer.ts",
+"edifactTokenizerStats",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/core/edifactTokenizer.ts",
+"resetEdifactTokenizerStats",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/core/executionContext.ts",
+"EdielExecutionContextError",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/core/executionContext.ts",
+"validateEdielExecutionContext",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/core/interruptedAnswers.ts",
+"InboundAnswerInterruptedError",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/core/interruptedAnswers.ts",
+"takeTurn",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/core/messageBuilder/payloadPreflight.ts",
+"edielPayloadSizeRecommendation",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/core/messageIdentity.ts",
+"CANONICAL_LOGICAL_MESSAGE_CODES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/core/messagePolicy.ts",
+"canonicalBusinessDate",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/core/productionGuards.ts",
+"isTgtApplicationReference",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/core/productionGuards.ts",
+"assertEdielProductionSendLock",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/core/productionGuards.ts",
+"productionRuntimeSummary",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/core/receivedSourceValidationLedger.ts",
+"RECEIVED_SOURCE_VALIDATION_RPC_DEADLINE_MS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/core/referenceGenerator.ts",
+"generateEdielMessageReference",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/core/referenceRegistry.ts",
+"normalizeInboundMailboxIdentity",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/core/referenceRegistry.ts",
+"normalizeInboundEmail",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/core/runtimeDecision.ts",
+"resolveCanonicalRuntimeDecision",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/core/tenantResolver.ts",
+"resolveInboundTenantByMessageId",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/core/testSystem.ts",
+"TEST_SYSTEM_EMAIL",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/db.ts",
+"mapCanonicalIssueEvent",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/db.ts",
+"findSequencedAckForSource",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/db.ts",
+"listAckMessagesForSources",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/db.ts",
+"getEdielMessageAckStateById",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/db.ts",
+"findEdielMessageByMailboxIdentity",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/db.ts",
+"listOverdueAckMessages",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/db.ts",
+"listDuplicateAckCandidates",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/db.ts",
+"listRuleAmbiguities",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/db.ts",
+"createCanonicalAckConflictEvent",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/db.ts",
+"listCanonicalAckEnqueueBlockedEvents",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/db.ts",
+"listRecentVersionMismatchMessages",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/db.ts",
+"listRecentInvalidCodeUsageMessages",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/db.ts",
+"updateEdielTestRunNotes",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/energySharing/companyActivation.ts",
+"companyEnergySharingActivationFromRows",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/energySharing/endReview.ts",
+"ENERGY_SHARING_END_REVIEW_TEXT",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/energySharing/manualCases.ts",
+"ENERGY_SHARING_STATUSES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/energySharing/profileReview.ts",
+"validSharingIdentifier",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/energySharing/sMode.ts",
+"S_MODE_WIRE_EFFECTIVE_FROM",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/energySharing/sMode.ts",
+"S_MODE_EFFECTIVE_FROM",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/energySharing/sMode.ts",
+"selectSharingProfile",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/energySharing/sMode.ts",
+"sModeCapabilityActivation",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/energySharing/sMode.ts",
+"recordSModeResponse",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/energySharing/sModeEndWatch.ts",
+"runSModeEndWatch",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/energySharing/sModeEndWatch.ts",
+"runSharingWatchTasks",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/energySharing/sModeEndWatch.ts",
+"defaultSModeEndWatchDeps",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/energySharing/sModeInbound.ts",
+"sModeLineFields",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/energySharing/sModeInbound.ts",
+"sModeInboundTransactions",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/energySharing/serviceRequest.ts",
+"runEnergySharingStartDay",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/flows/prodatCustomerMasterdata.ts",
+"buildProdatZ01Draft",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/flows/prodatServicePermission.ts",
+"unapprovedZ13RepeatEarliestDate",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/flows/shared.ts",
+"assertActiveFamily",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/flows/supplyMarketTransition.ts",
+"supplyStartAlreadyCancelled",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/flows/utiltsDataRequest.part-1.ts",
+"normalizedIso",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/flows/utiltsDataRequest.part-1.ts",
+"monthAndYearFromPeriod",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/flows/utiltsDataRequest.part-1.ts",
+"arrayFromCandidate",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/flows/utiltsDataRequest.part-1.ts",
+"extractSeriesCandidates",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/flows/utiltsDataRequest.part-1.ts",
+"readSeriesQuantity",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/flows/utiltsDataRequest.part-1.ts",
+"readSeriesTimestamp",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/flows/utiltsDataRequest.part-1.ts",
+"itemToUtiltsSeriesItem",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/flows/utiltsDataRequest.part-1.ts",
+"dateAddMinutes",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/flows/utiltsDataRequest.part-1.ts",
+"transactionReferenceFromObject",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/flows/utiltsDataRequest.part-1.ts",
+"externalMeteringPointFromObject",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/flows/utiltsDataRequest.part-1.ts",
+"externalGridAreaFromObject",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/flows/utiltsDataRequest.part-1.ts",
+"readTransactionMatches",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/flows/utiltsDataRequest.part-1.ts",
+"extractUtiltsMeteringSeries",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/flows/utiltsDataRequest.part-1.ts",
+"totalQuantityFromMeteringSeries",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/flows/utiltsDataRequest.part-1.ts",
+"shouldIngestMeteringValue",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/flows/utiltsDataRequest.part-1.ts",
+"shouldCreateBillingUnderlay",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/flows/utiltsDataRequest.part-1.ts",
+"normalizeTgtCaseCode",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/flows/utiltsDataRequest.part-1.ts",
+"readTgtCaseCodeFromObject",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/flows/utiltsDataRequest.part-1.ts",
+"readTgtCaseCodeFromMessageContext",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/flows/utiltsDataRequest.part-1.ts",
+"resolveActiveUtiltsTgtCaseCodeFromRuns",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/flows/utiltsDataRequest.part-1.ts",
+"isUtiltsBTestCaseMessage",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/flows/utiltsDataRequest.part-1.ts",
+"shouldCreatePositiveAperakPerTransaction",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/flows/utiltsDataRequest.part-1.ts",
+"readInboundUtiltsCanonicalLinks",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/gridOwnerBusinessApproval.ts",
+"classifyGridOwnerActorScope",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/gridOwnerBusinessApproval.ts",
+"messageConfigForGridOwnerProcess",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/inbound/duplicateResponses.ts",
+"duplicate103ObjectReferences",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/inbound/duplicateResponses.ts",
+"duplicate103ErcGroups",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/inbound/environmentGate.ts",
+"INBOUND_ENVIRONMENT_GATE_KEY",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/inboundCases.ts",
+"parseInboundProdatBusinessData",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/inboundCases.ts",
+"listEdielInboundCases",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/inboundCases.ts",
+"getGridOwnerIdByGridArea",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/inboundRequestAutomation.ts",
+"resolveInboundIdentityRequirements",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/inboundRequestAutomation.ts",
+"findActiveAuthorization",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/incidents/freshBusinessIncident.ts",
+"freshEdielBusinessIncidentCommand",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/intent/applicationReferencePolicy.ts",
+"resolvePolicyApplicationReference",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/intent/intentEngine.ts",
+"validateIntentBeforeRender",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/intent/noPlaceholderGuard.ts",
+"isPlaceholderIdentifier",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/intent/noPlaceholderGuard.ts",
+"assertNoPlaceholderIdentifiers",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/intent/renderers/facilityLookupZ01.ts",
+"Z01_FACILITY_LOOKUP_ALLOWS_MISSING_IDENTIFIER",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/intent/renderers/lifeEvent.ts",
+"requestedChangeRenderInput",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/intent/tenantStatusTranslator.ts",
+"translateIntentStatusForTenant",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/intent/types.ts",
+"REQUIRED_INTENT_OUTBOX_FIELDS",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/lastResort/caseModel.ts",
+"LAST_RESORT_RULE_EDITION",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/lastResort/caseModel.ts",
+"marketedPeriod",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/lastResort/caseModel.ts",
+"customerInformationDraft",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/lastResort/receivedArea.ts",
+"receivedAreaIssues",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/mailReadiness.ts",
+"STRATO_EDIEL_DNS_RECORDS",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/mailReadiness.ts",
+"RESEND_EVENTS_DNS_GUIDANCE",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/mailReadiness.ts",
+"resendEventsConfig",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/mailReadiness.ts",
+"relayTransportStatus",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/measurement/loggMatning.ts",
+"EDIEL_RULE_LOG_TABLE",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/measurement/loggMatning.ts",
+"edielRuleLogRows",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/measurement/loggMatning.ts",
+"aggregateEdielRuleLog",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/messageSemantics.ts",
+"fallbackMessageSemantics",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/messageSemantics.ts",
+"resolveEdielMessageSemantics",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/messageSemantics.ts",
+"listFallbackMessageSemantics",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/messageSemantics.ts",
+"assertMessageMatchesRequestType",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/meteringMethodExpectations.ts",
+"registerEdielMeteringMethodExpectation",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/meteringMethodExpectations.ts",
+"observeEdielMeteringMethodExpectations",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/operationalBridge.ts",
+"getEdielOperationalBridgeSummary",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/operationalVerification.ts",
+"getEdielOperationalVerificationSummary",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/operations/alarmMail.ts",
+"ALARM_EMAIL_TYPE",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/operations/alarmMail.ts",
+"renderAlarmMail",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/operations/messages166.ts",
+"protectedCustomerNad",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/operations/meteringDeadlines.ts",
+"meteringDay",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/operations/processNextAction.ts",
+"deriveEdielProcessNextAction",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/operations/processNextAction.ts",
+"deriveEdielMeteringMethodProcessNextAction",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/operations/producerMandates.ts",
+"producerMandateSchema",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/operations/regulationSourceReview.ts",
+"selectRegulationSource",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/operations/sharingStartReviews.ts",
+"SHARING_START_SUBJECT",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/operations/sharingStartReviews.ts",
+"receiptFactSchema",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/operations/switchDeadlines.ts",
+"observeSupplyNotice",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/operations/switchT24Evidence.ts",
+"T24_WORKING_DAY_SOURCE",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/operations/switchT24Evidence.ts",
+"recordSwitchT24Process",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/operations/switchT24Evidence.ts",
+"observeSwitchT24",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/operations/switchT24Text.ts",
+"SWITCH_T24_RESULTS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/operations/switchT24Watch.ts",
+"T24_WARNING_MINUTES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/operations/switchT24Watch.ts",
+"T24_CUSTOMER_MINUTES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/operations/switchT24Watch.ts",
+"T24_SAME_TIME_MINUTES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/operations/switchT24Watch.ts",
+"assessSwitchT24",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/operations/systemCertificateReviews.ts",
+"systemCertificateLifetime",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/operations/transitions166.ts",
+"reviewMoveIn",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/operations/z03lDeadlineWatch.ts",
+"reviewZ03lDeadlines",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/ops/driftAlarms.ts",
+"EDIEL_DRIFT_ALARM_KINDS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/ops/driftAlarms.ts",
+"EDIEL_DRIFT_ALARM_THRESHOLDS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/ops/driftAlarms.ts",
+"defaultEdielDriftThresholds",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/ops/driftAlarms.ts",
+"evaluateEdielDriftAlarms",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/ops/driftAlarms.ts",
+"readEdielDriftSnapshot",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/outbox/claimOutboxItems.ts",
+"claimEdielOutboxItems",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/outbox/contrlAfterResend.ts",
+"CONTRL_AFTER_RESEND",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/outbox/drainEdielOutbox.ts",
+"EDIEL_OUTBOX_DRAIN_BUDGET_MS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/outbox/drainEdielOutbox.ts",
+"EDIEL_OUTBOX_DRAIN_MAX_BATCHES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/outbox/interchangeReissue.ts",
+"REQUEUEABLE_OUTBOUND_STATUSES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/outbox/interchangeReissue.ts",
+"reissueEdifactInterchangeReference",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/outbox/legacyOutboundBridge.ts",
+"isLegacyOutboundWaitingForCounterparty",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/outbox/ownSendStop.ts",
+"OWN_SEND_CHECK_UNAVAILABLE",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/outbox/projectSentSources.ts",
+"customerInfoPostSendStatus",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/outbox/readDeliveryUncertain.ts",
+"readDeliveryUncertainOutboxCount",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/outbox/readinessGuard.ts",
+"REPLACED_RESCISSION_BLOCKER",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/outbox/sendOutboxItem.ts",
+"describeOutboxError",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/partyRegistry.ts",
+"EDIEL_ACK_PLAINTEXT_TLS_FAMILIES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/platformGoLive.ts",
+"goLiveReadErrorBlocker",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/portalTestCustomer.ts",
+"buildPortalTestData",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/portalTestCustomer.ts",
+"ensureMeteringPoint",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/prodat/compatAdapter.ts",
+"validateProdatSwitchContext",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/prodat/compatAdapter.ts",
+"buildProdatOutboundDraft",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/prodat/customerMasterdataAuthority.ts",
+"isQualifiedCustomerMasterdataRenderingSource",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/prodat/customerMasterdataAuthority.ts",
+"assertCustomerMasterdataContextMatches",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/prodat/mottagning/registerregler.ts",
+"tolkaPlats",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/prodat/mottagning/registerregler.ts",
+"vardenPa",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/prodat/mottagning/registerregler.ts",
+"faltregler",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/prodat/priorPermissionRegelMatning.ts",
+"priorPermissionRegelMatningFor",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/prodat/priorPermissionRegelMatning.ts",
+"priorPermissionRegelBedomning",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/prodat/prodatAckMessageFunction.ts",
+"prodatAckObjectReferences",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/prodat/prodatDateEventAuthority.ts",
+"ProdatDateEventAuthorityError",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/prodat/prodatDependentConditionEngine.ts",
+"PRODAT_26A_DEPENDENT_SOURCE_DOCUMENT",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/prodat/prodatDependentConditionEngine.ts",
+"PRODAT_26A_DEPENDENT_EVIDENCE_PROJECTION",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/prodat/prodatDependentConditionEngine.ts",
+"PRODAT_26A_DEPENDENT_CONDITION_REGISTRY",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/prodat/prodatDependentConditionEngine.ts",
+"assertCanonicalProdatDependentConditionCoverage",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/prodat/prodatDependentConditionEngine.ts",
+"resolveProdatDependentCondition",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/prodat/prodatFaltPlacering.ts",
+"assertCanonicalProdat26AMatrixComplete",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/prodat/prodatFieldDiagnostic.ts",
+"validProdatErrorOccurrence",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/prodat/prodatFreeText.ts",
+"readProdatFreeText",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/prodat/prodatFreeText.ts",
+"prodatFreeTextSendIssues",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/prodat/prodatGreyFields.ts",
+"isGreyProdatFinding",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/prodat/prodatInterchangeBatch.ts",
+"PRODAT_BATCH_SOURCE",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/prodat/prodatInvoicee.ts",
+"copyInvoiceeAddress",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/prodat/prodatInvoicee.ts",
+"invoiceeAddressComponents",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/prodat/prodatMessageSupportRegistry.ts",
+"PRODAT_MESSAGE_SUPPORT",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/prodat/prodatMessageSupportRegistry.ts",
+"isProdatCodeReceivable",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/prodat/prodatMessageSupportRegistry.ts",
+"verifyProdatRegistryConsistency",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/prodat/prodatParentApplicability.ts",
+"PRODAT_END_USER_CHILD_FIELDS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/prodat/prodatRegisterInput.ts",
+"normalizeProdatRegister",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/prodat/prodatReportingPermissionContext.ts",
+"copyReportingSource",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/prodat/prodatSubtypeRequirement.ts",
+"PRODAT_SOURCE_SUBTYPE_REQUIREMENTS",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/prodat/receivedZ04DReferenceLookup.ts",
+"checkZ04DReferences",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/prodat/receivedZ04HRegisterRejection.ts",
+"receivedZ04HRegisterRejectionAckFirstLine",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/prodat/registerCodes.ts",
+"registerCodeStatus",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/prodat/registry.ts",
+"isProdatEngineCode",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/prodat/registry.ts",
+"deriveProdatAckExpectation",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/prodat/render/dates.ts",
+"normalizeProdatDate",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/prodat/render/dates.ts",
+"prodatDate203AtStartOfDay",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/prodatPortalReadiness.ts",
+"formatEdifactForDisplay",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/production/bilateralAgreements.ts",
+"BILATERAL_START",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/production/bilateralProdatClosureOperation.ts",
+"isQualifiedBilateralClosureBasis",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/production/bilateralProdatClosureOperation.ts",
+"prepareBilateralClosureOperation",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/production/bilateralProdatSwitchPreparation.ts",
+"bilateralSourceVersionApplies",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/production/bilateralProdatSwitchPreparation.ts",
+"Z03H_AGREEMENT_REQUIRED",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/production/contractInvoicee.ts",
+"isCustomersOwnId",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/production/contractOriginalSourceIntake.ts",
+"CONTRACT_ORIGINAL_TOTAL_MAX_BYTES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/production/lifeEventCertificationSource.ts",
+"prepareCustomerLifeEventCertificationContext",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/production/registeredContractSource.ts",
+"REGISTERED_CONTRACT_KINDS",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/production/registeredContractSource.ts",
+"replacedDeclaration",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/production/supplyRescissionOperation.ts",
+"isQualifiedSupplyRescissionBasis",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/production/z03InvoiceeChoice.ts",
+"Z03_INVOICEE_ID_TYPES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/productionAttestation.ts",
+"finishProductionApproval",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/productionReadiness.part-1.ts",
+"KNOWN_TEST_EDIEL_IDS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/profiles/prodatZ01Guard.ts",
+"PRODAT_Z01_FACILITY_BLOCKER_CODE",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/recommendations.ts",
+"getNewestSwitchId",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/recommendations.ts",
+"getRecommendedRoutes",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/recommendations.ts",
+"getPreferredRouteId",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/recommendations.ts",
+"getSelectedRoute",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/recommendations.ts",
+"getRecommendedSendableMessages",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/recommendations.ts",
+"getRecommendedInboundUtiltsMessages",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/recommendations.ts",
+"getRecommendedAckableMessages",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/recommendations.ts",
+"getRecommendedRouteSummary",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/replyRoutes.ts",
+"replyRouteText",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/retention/customerRecordClasses.ts",
+"readCustomerRecordTombstones",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/retention/decisionEvidenceRetention.ts",
+"completedParentPurposeStatusSchema",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/retention/financeCopyRetention.ts",
+"financeRetentionBasis",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/retention/financeCopyRetention.ts",
+"requireFinanceCopyAvailable",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/retention/invoiceFileRetention.ts",
+"boundedPdfBytes",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/retention/operationalLogRetention.ts",
+"EDIEL_OPERATIONAL_RETENTION_BOUNDS",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/retention/operationalLogRetention.ts",
+"edielRetentionDays",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/retention/processJournalRetention.ts",
+"processRetentionBasis",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/retention/processJournalRetention.ts",
+"requireProcessJournalAvailable",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/reviews/ruleReviewText.ts",
+"RULE_REVIEW_ERRORS",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/routeMaterializer.ts",
+"tenantRoleMatches",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/routeMaterializer.ts",
+"companyIdsFromTenantRoles",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/routeMaterializer.ts",
+"candidateCompanyIdsForTest",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/routeMatrix.ts",
+"EDIEL_PARTNER_ROUTE_TYPE",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/routeMatrix.ts",
+"shouldMaterializePerGridOwner",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/routeMatrix.ts",
+"isSupplierSwitchCode",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/routeMatrix.ts",
+"isMeteringAccessCode",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/routeMatrix.ts",
+"isCustomerMasterdataCode",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/routeMatrix.ts",
+"isValidCommunicationRouteScope",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/ruleEditionReadiness.ts",
+"compareEdielRuleEdition",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/rulebook/ackGuidePolicy.ts",
+"CANONICAL_UTILTS_ERR_GUIDE_CONSTRAINTS",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/rulebook/ackGuidePolicy.ts",
+"CANONICAL_UTILTS_ERR_REASON_GUIDE_SCOPES",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/rulebook/ackGuidePolicy.ts",
+"canonicalUtiltsErrReasonsForPolicy",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/rulebook/ackRuleRow.ts",
+"RULEBOOK_ACK_DEADLINE_MINUTES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/rulebook/ackRuleRow.ts",
+"rulebookAckApplicationResponse",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/rulebook/brpMonthStart.ts",
+"BRP_MONTH_START_MATRIS_ID",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/businessSemantics.ts",
+"CANONICAL_EDIEL_BUSINESS_SEMANTICS",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/rulebook/businessSemantics.ts",
+"assertCanonicalEdielBusinessSemanticCoverage",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/businessSemantics.ts",
+"canonicalProdatBusinessMeaning",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/canonicalEdielFacade.ts",
+"canonicalUtiltsResolutionClass",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/canonicalEdielFacade.ts",
+"canonicalDeadlineForMessage",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/canonicalEdielFacade.ts",
+"canonicalDeadlineCatalogProjection",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/canonicalEdielFacade.ts",
+"canonicalZ01BusinessResponseDeadlineMinutesProjection",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/canonicalRulePackRegistry.ts",
+"assertLegacyRuleSnapshotMatchesCanonical",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/canonicalRules.ts",
+"evaluateCanonicalAckLifecycle",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/codeRules.ts",
+"allowedValuesForCodeList",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/deadlinePolicy.ts",
+"canonicalRuleReference",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/rulebook/eifs20251.ts",
+"EIFS_2025_1_PROVISIONS",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/rulebook/faltkrav.ts",
+"faltkravMatrisLogg",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/rulebook/fieldRuleRegistry.ts",
+"normalizeRegistryRequirement",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/fieldRuleRegistry.ts",
+"loadRegistryFieldRules",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/guideRegistry.ts",
+"prodatFaltdataSaknas",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/rulebook/guideRegistry.ts",
+"resolveAcceptedInboundEdielGuides",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/guideRegistry.ts",
+"getCurrentUtiltsGuide",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/mapEdielError.ts",
+"canonicalShortFtxText",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/prodatDeathStatusPolicy.ts",
+"deathStatusAperakErrors",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/prodatEndUserPolicy.ts",
+"prodatEndUserObjectScopes",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/rulebook/prodatRulebook.ts",
+"validateProdatSubtype",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/prodatRulebook.ts",
+"canonicalProdatError",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/prodatSubtypeRegistry.ts",
+"assertProdatSubtypeRegistryConsistency",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/r443.ts",
+"contentRule",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/rulebook/r443.ts",
+"fieldDecision",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/r443.ts",
+"previousEditionWindow",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/r443.ts",
+"compareEnvelope",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/r443.ts",
+"intervalAccess",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/ruleProfileSelector.ts",
+"classifyProdatPermissionMessage",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/rulebook/ruleProfileSelector.ts",
+"classifyUtiltsMessage",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/rulebook/ruleProfileSelector.ts",
+"classifyEdielMessage",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/rulebook/ruleProfileSelector.ts",
+"parseRuleProfileFacts",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/rulebook.ts",
+"PRODAT_CUSTOMER_MASTERDATA_CODES",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/rulebook.ts",
+"PRODAT_SUPPLIER_SWITCH_CODES",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/rulebook.ts",
+"PRODAT_DELIVERY_CONTRACT_CODES",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/rulebook.ts",
+"PRODAT_MASTERDATA_CODES",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/rulebook.ts",
+"PRODAT_METERING_CODES",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/rulebook.ts",
+"PRODAT_METERING_ACCESS_CODES",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/rulebook.ts",
+"isProdatMeteringAccessCode",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/rulebook.ts",
+"isProdatSupplierSwitchCode",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/rulebook.ts",
+"isProdatCustomerMasterdataCode",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/rulebook.ts",
+"isProdatDeliveryContractCode",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/rulebook.ts",
+"isProdatMasterdataCode",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/rulebook.ts",
+"isProdatMeteringCode",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/rulebook.ts",
+"messageVersionForFamily",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/testCaseRuleRegistry.ts",
+"certificationCasesByProfile",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/utilts25A4.ts",
+"assertUtiltsOutboundMessageAllowed",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/utilts25A4.ts",
+"assertUtiltsTransactionReasonAllowed",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/utilts25A4.ts",
+"assertUtiltsRejectionReasonAllowed",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/utiltsApplicationReference.ts",
+"UTILTS_25_A_3_REQUEST_TARGETS",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/rulebook/utiltsApplicationReference.ts",
+"isUtiltsRequestMessageCode",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/rulebook/utiltsApplicationReference.ts",
+"isUtiltsApplicationReferenceMessageCode",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/rulebook/utiltsApplicationReference.ts",
+"getUtiltsApplicationReferenceTarget",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/rulebook/utiltsApplicationReference.ts",
+"assertUtiltsApplicationReferenceRegistryConsistency",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/utiltsMarketEngine.ts",
+"UTILTS_MARKET_PROFILES",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/utiltsRulebook.ts",
+"decideUtiltsAckFamily",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rulebook/validator.ts",
+"validateLegacyRulebookMessage",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/rules/defineRule.ts",
+"SAKERHETER",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/rules/defineRule.ts",
+"RIKTNINGAR",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/rules/defineRule.ts",
+"LAGEN",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/rules/defineRule.ts",
+"HELGFLYTTAR",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/rules/defineRule.ts",
+"KATEGORIER",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/rules/defineRule.ts",
+"isDefinedRule",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/rules/generatedFormat.ts",
+"STANDARD_VIDFEL",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/rules/generatedFormat.ts",
+"standardNamn",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/rules/generatedFormat.ts",
+"KATALOG_LUCKOR_FIL",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/rules/generatedFormat.ts",
+"genereradKalla",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/rules/generatedFormat.ts",
+"kompaktera",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rules/registry.ts",
+"editionFullDataHash",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rules/registry.ts",
+"allRuleIds",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rules/registry.ts",
+"allGeneratedRuleIds",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/rules/registry.ts",
+"ruleOrigin",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rules/registry.ts",
+"ruleIdCollisions",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rules/registry.ts",
+"resolveRuleAlias",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rules/registry.ts",
+"explainRule",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/rules/utvarderare/datumfonster.ts",
+"fonster",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/rules/utvarderare/frist.ts",
+"beraknaFrist",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/rules/utvarderare/frist.ts",
+"beraknaFristMedTak",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/rules/utvarderare/frist.ts",
+"fristUtfall",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/safeApplyReview.ts",
+"listSafeApplyReviewItems",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/safeApplyReview.ts",
+"listUtiltsBillingReviewItems",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/scopedCapabilityReadiness.ts",
+"getScopedEdielProductionReadiness",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/scopedCapabilityReadiness.ts",
+"recordScopedEdielProductionEvidence",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/security/certificateCdp.ts",
+"crlDistributionPointUris",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/security/certificateCdp.ts",
+"keyUsageNames",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/security/certificateCdp.ts",
+"EXPIRES_SOON_DAYS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/security/certificateInventory.ts",
+"PLATFORM_ACTOR_COLUMNS",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/security/certificateInventory.ts",
+"DIRECTORY_CACHE_COLUMNS",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/security/certificateInventory.ts",
+"OWN_CERTIFICATE_COLUMNS",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/security/certificatePolicy.ts",
+"SVK_EDIEL_POLICY_OID",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/security/certificatePolicy.ts",
+"certificateHasPolicy",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/security/certificateRenewal.ts",
+"certificateAddresses",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/security/crl/crlFetch.ts",
+"CRL_DEFAULT_TIMEOUT_MS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/security/crl/crlFetch.ts",
+"crlIsCurrent",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/security/crl/crlFetch.ts",
+"CRL_LDAP_ATTRIBUTE",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/security/crl/crlFetch.ts",
+"parseAllowedCrlUrl",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/security/crl/crlRefresh.ts",
+"CRL_FETCH_LEAD_MS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/security/crl/crlRefresh.ts",
+"crlFetchDue",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/security/crl/crlSendGate.ts",
+"EDIEL_CRL_ENCRYPTED_SEND_STOPPED",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/security/crl/crlSendGate.ts",
+"effectiveCrlTimeLimit",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/security/crl/crlSendGate.ts",
+"raiseCrlSendStoppedAlarm",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/security/crl/derCrl.ts",
+"pemOrDerToCrlDer",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/security/crlSourceProposals.ts",
+"CRL_SOURCE_SYSTEM_ACTOR_ID",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/security/crlSourceProposals.ts",
+"certificateStatusUsable",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/security/crlSourceProposals.ts",
+"planCrlSourceProposals",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/security/crlSourceProposals.ts",
+"assertPlanBackedByCertificates",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/security/expisoftCertificateDirectory.ts",
+"expisoftLdapUrlForMail",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/security/outboundRecipientCertificate.ts",
+"normalizeEdielSubaddress",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/security/outboundRecipientCertificate.ts",
+"recipientCertificatePemValidityBlocker",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/security/outboundRecipientCertificate.ts",
+"recipientCertificateTrustBlocker",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/security/outboundRecipientCertificate.ts",
+"selectRecipientCertificateSet",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/security/outboundRecipientCertificate.ts",
+"verifyRequiredRecipientCertificateSet",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/security/privateCertificateStore.ts",
+"clearInboundPrivateKeyCache",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/security/recipientCertificatePlaintext.ts",
+"recipientCertificateState",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/services/administration.ts",
+"edielServiceCommandSchema",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/services/administration.ts",
+"revocationDelaySeconds",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/services/heldDgiE66Reprocess.ts",
+"heldDgiE66ClaimKey",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/services/heldDgiE66Sweep.ts",
+"HELD_DGI_E66_SWEEP_MESSAGE_LIMIT",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/services/heldDgiE66Sweep.ts",
+"HELD_DGI_E66_SWEEP_REPROCESS_LIMIT",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/services/heldDgiE66Sweep.ts",
+"HELD_DGI_E66_SWEEP_PROCESS_LIMIT",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/services/heldSharingE66Sweep.ts",
+"HELD_SHARING_E66_MESSAGE_LIMIT",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/services/z18Trigger.ts",
+"Z18_TERMINATION_TASK_TYPE",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/sla/ackFollowUp.ts",
+"exceptionalContact",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/sla/bevakning.ts",
+"e73InternSvarsfrist",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/sla/bevakning.ts",
+"e73SvarUtfall",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/sla/createAckTimers.ts",
+"CONTRL_NORMAL_DEADLINE_RULE_ID",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/sla/createAckTimers.ts",
+"contrlNormalDeadlineMinutesAt",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/sla/withdrawalWatch.ts",
+"WITHDRAWAL_WATCH_ISSUE",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/sla/withdrawalWatch.ts",
+"RESEND_CONTACT_ISSUE",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/sla/withdrawalWatch.ts",
+"readWithdrawalWatch",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/sources/structuralReviewReads.ts",
+"STRUCTURAL_REVIEW_COLUMNS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/specRegistry.ts",
+"listRuntimeInstructionSpecs",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/specRegistry.ts",
+"deriveSpecDrivenAckDefaults",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/stateMachines/prodatLifecycle.ts",
+"extractProdatSubtype",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/stateMachines/prodatLifecycle.ts",
+"decideProdatLifecycleFromPolicy",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/systemTestPackages.ts",
+"edielComposite",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/tenant/supplierOnboarding.ts",
+"onboardEdielSupplier",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/tenant/supplierOnboarding.ts",
+"onboardingChecklist",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/tenant/supplierOnboarding.ts",
+"onboardingNextStep",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/tenant/transportAgentAgreement.ts",
+"setTransportAgentAgreement",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/testing/agtEngine.ts",
+"getEdielAgtReadiness",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/agtEngine.ts",
+"autoAttachImportedMessageToActiveAgtRun",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/testing/agtEngine.ts",
+"createEdielSupplierAgtOutboundDraft",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/testing/agtRegistry.ts",
+"EDIEL_AGT_APPROVAL_VERSION_LABEL_2026A",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/agtRunMetadata.ts",
+"blankAgtRunMetadata",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/agtRunMetadata.ts",
+"parseEdielAgtRunMetadata",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/agtRunMetadata.ts",
+"buildEdielAgtRunNotes",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/agtRunMetadata.ts",
+"mergeEdielAgtRunMetadata",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/testing/agtRunMetadata.ts",
+"parseEdielAgtPortalValidationReport",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/testing/agtRunMetadata.ts",
+"isL7DynamicTestDataRequired",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/testing/agtRunMetadata.ts",
+"getL7AgtExpectedValues",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/testing/aperakErrorRuleRegistry.ts",
+"deriveProdatAperakValidationIssues",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/invoiceTestCenterWorkspace.ts",
+"isInvoiceTestCustomerRow",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/invoiceTestCenterWorkspace.ts",
+"archiveInvoiceTestCustomer",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/testing/invoiceTestEdifactMaterialization.ts",
+"deriveInvoiceTestEdifactIdentity",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/prodatExpectedContext.ts",
+"resolveProductionExpectedProdatContext",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/testing/prodatPermissionEngine.ts",
+"resolveProdatPermissionAperakValidationIssues",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/testing/selftest.ts",
+"buildProdatInboundRaw",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/selftest.ts",
+"buildUtiltsInboundRaw",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/testCaseRegistry.ts",
+"listEdielEngineCases",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/testCaseRegistry.ts",
+"getEdielEngineCase",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/testCenterRawEdifactImport.ts",
+"assertRawTestEdifactPreflight",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/testCenterSafety.ts",
+"EDIEL_TEST_CENTER_ALLOWED_ENVIRONMENT_TYPES",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtAutoMatcher.ts",
+"textForTgtAutoMatch",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtAutoMatcher.ts",
+"messageCodePrefixesForTgtAutoMatch",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtAutoMatcher.ts",
+"facilityIdsFromTgtTestData",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtAutoMatcher.ts",
+"tgtRawTextLooksLikeZ10MeterChangeButMissingConstant",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtAutoMatcher.ts",
+"tgtRawTextHasSameNewAndOldMeterNumber",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtAutoMatcher.ts",
+"sourceMessageMarker",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/testing/tgtAutoMatcher.ts",
+"rawTextHasSourceMessageMarker",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-1.ts",
+"requireSystemTestToken",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-1.ts",
+"tgtInterchangeRefSequence",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-1.ts",
+"base36Token",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-1.ts",
+"shortCaseToken",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-1.ts",
+"buildTgtInterchangeReference",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-1.ts",
+"stripDecorations",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-1.ts",
+"sourceOrderForColumn",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-1.ts",
+"selectedRegisterColumns",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-1.ts",
+"senderControlledText",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-1.ts",
+"firstDayNextMonthDateTime",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-1.ts",
+"formatUtcDateTime",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-1.ts",
+"firstDayPreviousMonthDateTime",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-1.ts",
+"fifteenthDayPreviousMonthDateTime",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-1.ts",
+"firstDaySameMonthPreviousYearDateTime",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-1.ts",
+"currentDayDateTime",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-1.ts",
+"currentUtcMinuteDateTime",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-1.ts",
+"TGT_REQUIRED_FIELD_RULES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-1.ts",
+"resolveTgtRequiredFieldRule",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-1.ts",
+"resolveTgtRequiredFieldValue",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-2.ts",
+"getColumnStepScore",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-2.ts",
+"findFirstTgtFieldValueAcrossColumns",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-2.ts",
+"resolveEscoZ13MeteringPointId",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-2.ts",
+"getPortalDataColumnNames",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-2.ts",
+"date102FromPortalDate",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-2.ts",
+"buildZ09FOrZ09GLineDateSegment",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-2.ts",
+"buildZ09DLineDateSegments",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-2.ts",
+"serializeEdifactSegments",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-3.ts",
+"buildProdatPermissionLineSegments",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-3.ts",
+"buildProdatLineSegments",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-3.ts",
+"buildProdatDraft",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-3.ts",
+"parseTgtNumber",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-3.ts",
+"buildUtiltsE31SchDraftBody",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-3.ts",
+"prodatStepRequiresRegisterCoverage",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-3.ts",
+"prodatStepRequiresCustomerData",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-3.ts",
+"prodatStepRequiresMeteringMethod",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-3.ts",
+"prodatMeteringMethodCoverageValue",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtEdifact.part-3.ts",
+"prodatStepRequiresObjectCoverage",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtInvoiceeSource.ts",
+"tgtPartySourceLines",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtRegistry.part-4.ts",
+"messageOutcome",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtRegistry.part-4.ts",
+"isSentGridexOutboundStep",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtRegistry.part-4.ts",
+"stepStatusRank",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtRegistry.part-4.ts",
+"pickBestStepCandidate",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtRegistry.part-4.ts",
+"stepIssues",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtReportingPermissionContext.ts",
+"reportingServerClock",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtReportingPermissionContext.ts",
+"resolveTgtReportingRoute",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtTestData.part-3.ts",
+"IMPORTANT_FIELD_CODES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtTestData.part-3.ts",
+"blockByEntity",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtTestData.part-3.ts",
+"pickColumns",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtTestData.part-3.ts",
+"pickFields",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtTestData.part-3.ts",
+"groupFor",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtTestData.part-3.ts",
+"groupsFor",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtTestData.part-3.ts",
+"prodatS14SupplierSwitchData",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtTestData.part-3.ts",
+"prodatEscoPermissionData",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtTestDataStore.ts",
+"parseEdielPortalTestDataText",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/testing/tgtTestDataStore.ts",
+"extractEdielPortalTestDataUploadText",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/testing/tgtTestDataStore.ts",
+"getEdielTgtDynamicTestDataById",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/transport/controlledLiveReadiness.ts",
+"CONTROLLED_LIVE_SCHEMA",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/transport/controlledLiveReadiness.ts",
+"CONTROLLED_LIVE_MAX_REFERENCES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/transport/controlledLiveSendGuard.ts",
+"CONTROLLED_LIVE_FLOW_KEY",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/transport/controlledLiveSendGuard.ts",
+"CONTROLLED_FLOW_PROBE_RPC",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/transport/controlledLiveSendGuard.ts",
+"CONTROLLED_LIVE_EVIDENCE_RPC",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/transport/controlledLiveSendGuard.ts",
+"CONTROLLED_LIVE_CONSUME_RPC",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/transport/controlledLiveSendGuard.ts",
+"isControlledLiveFlow",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/transport/inboundSignature.ts",
+"verifyInboundSignature",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/transport/index.part-1.ts",
+"sanitizeMimeHeader",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/transport/index.part-1.ts",
+"quoteMimeParam",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/transport/index.part-1.ts",
+"splitEdifactPayload",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/transport/index.part-1.ts",
+"normalizeEdifactSegments",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/transport/index.part-1.ts",
+"normalizeEdifactForSmtp",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/transport/index.part-1.ts",
+"buildAsciiMessageId",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/transport/index.part-1.ts",
+"normalizeCmsSerial",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/transport/index.part-1.ts",
+"serialMatchesExpected",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/transport/index.part-1.ts",
+"inspectCmsRecipientInfoWithForge",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/transport/index.part-1.ts",
+"parseOpenSslCmsSerial",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/transport/index.part-1.ts",
+"normalizeRouteEncryptionMode",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/transport/index.part-1.ts",
+"unfoldMimeHeaders",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/transport/index.part-1.ts",
+"extractHeaderValue",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/transport/index.part-1.ts",
+"decodeBase64Body",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/transport/index.part-1.ts",
+"extractInboundEdifactPayload",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/transport/index.part-1.ts",
+"normalizeInboundSubject",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/transport/index.part-1.ts",
+"isEdielPortalValidationReport",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/transport/index.part-1.ts",
+"looksLikeCompleteEdifactInterchange",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/transport/index.part-1.ts",
+"splitEdifactSegmentsLoose",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/transport/index.part-2.ts",
+"buildInboundProdatMessageInput",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/transport/index.part-2.ts",
+"buildInboundAiListMessageInput",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/transport/index.part-2.ts",
+"resolveSmtpRouteProfile",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/transport/index.part-2.ts",
+"resolveTransportSmtpFrom",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/transport/index.part-2.ts",
+"attachmentNameForAttempt",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/transport/outboundAttempt.ts",
+"isPermanentSmtpRefusal",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/transport/outboundAttempt.ts",
+"SMTP_TRANSIENT_REFUSAL_RETRY_WAIT",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/transport/relayTrace.ts",
+"RELAY_TRACE_SCHEMA",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/transport/relayTrace.ts",
+"RELAY_TRACE_MAX_FIELDS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/transport/relayTrace.ts",
+"RELAY_TRACE_MAX_FIELD_CHARS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/transport/relayTrace.ts",
+"RELAY_TRACE_MAX_HOPS",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/transport/relayTrace.ts",
+"RELAY_TRACE_CLOCK_SKEW_MS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/transport/relayTrace.ts",
+"stripComments",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/transport/smime.ts",
+"assertSmimeProfileUsable",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/transport/smime.ts",
+"recipientMatchesProfile",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/transport/smimeTransportArchive.ts",
+"extractSmimeDer",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/transport/smimeTransportArchive.ts",
+"smimeArchiveStoragePathFromReference",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/transport/smtpThrottle.ts",
+"EDIEL_SMTP_THROTTLE_PLATFORM_DEFAULT",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/transport/smtpThrottle.ts",
+"EDIEL_SMTP_THROTTLE_CEILING",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/transport/smtpThrottle.ts",
+"EDIEL_SMTP_THROTTLED",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/types.ts",
+"FUTURE_EDIEL_MESSAGE_FAMILIES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/types.ts",
+"FUTURE_EDIEL_TEST_SUITES",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/types.ts",
+"isFutureEdielMessageFamily",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/types.ts",
+"isActiveEdielTestSuite",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/utilts/dokumentIdHistorik.ts",
+"utiltsDokumentIdentitet",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/utilts/durableSourceDiscovery.ts",
+"RECEIVED_DISCOVERY_ENGINE",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/utilts/e66SupplyPeriod.ts",
+"requestOwners",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/utilts/e73LocationReview.ts",
+"reviewE73AgreementTerms",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/utilts/e73Z14Structure.ts",
+"decodeE73Z14",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/utilts/errSourceCopy.ts",
+"UTILTS_ERR_SOURCE_COPY_FIELDS",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/utilts/inboundBusinessOutcome.ts",
+"assertUtiltsInboundBusinessOutcomeCoverage",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/utilts/profiles.ts",
+"isSingletonE30Reading",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/utilts/receivedProductReview.ts",
+"listedS05Product",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/utilts/receivedSourceLedger.ts",
+"readAndRecordReceivedSourceDecisionTimeline",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/utilts/registerKontroll.ts",
+"matchesS05Product",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/utilts/utiltsFaltPlacering.ts",
+"assertUtiltsFieldMatrixConsistency",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/utilts/utiltsMessageSupportRegistry.ts",
+"UTILTS_MESSAGE_SUPPORT",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/utilts/utiltsMessageSupportRegistry.ts",
+"getUtiltsMessageSupport",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/utilts/utiltsMessageSupportRegistry.ts",
+"isUtiltsCodeSendable",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/utilts/utiltsMessageSupportRegistry.ts",
+"isUtiltsCodeReceivable",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/utilts/utiltsMessageSupportRegistry.ts",
+"verifyUtiltsRegistryConsistency",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/utilts/utiltsReplyAfterStore.ts",
+"describeUtiltsReplyError",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/utilts/utiltsReplyAfterStore.ts",
+"readUtiltsReplyFailedAfterStore",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/utiltsEngine.part-1.ts",
+"UTILTS_RUNTIME_ENGINE_VERSION",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/utiltsEngine.part-1.ts",
+"utiltsSupplyPeriodReview",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/utiltsEngine.ts",
+"applyCanonicalE66QuantityPolicyToRuntimeResult",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/utiltsEngine.ts",
+"applyUtiltsResolutionFormatPolicyToRuntimeResult",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/ediel/utiltsEngine.ts",
+"applyUtiltsEffectiveDatePolicyToRuntimeResult",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ediel/utiltsEngine.ts",
+"utiltsRuntimeInvocationCount",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/utiltsEngine.ts",
+"utiltsGuideCandidateInvocationCount",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/utiltsEngine.ts",
+"resetUtiltsRuntimeInvocationCounts",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/utiltsRouteQuarantine.ts",
+"utiltsQuarantineReasons",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/ediel/utiltsSubordinateRole.ts",
+"resolveUtiltsSubordinateNadSegment",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/email/communicationLogs.ts",
+"COMMUNICATION_TERMINAL_STATUSES",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/email/companyEmailSettings.ts",
+"disableCompanyEmailSettings",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/email/contractStartDate.ts",
+"CONTRACT_START_DATE_PENDING_TEXT",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/email/emailDomainEvents.ts",
+"sentDomainEventTypesForCommunicationLog",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/email/emailEvents.ts",
+"normalizeEmailEventKey",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/email/emailEvents.ts",
+"isEmailEventRuleActive",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/email/emailOutbox.ts",
+"sendTenantEmailOutboxRow",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/email/eventVariableContracts.ts",
+"EMAIL_EVENT_VARIABLE_CONTRACTS",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/email/eventVariableContracts.ts",
+"EMAIL_TEMPLATE_SAMPLE_VARIABLES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/email/fullmaktPdf.ts",
+"buildFullmaktPdfLines",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/email/fullmaktPdf.ts",
+"renderFullmaktPdfBase64",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/email/manualEmailOutbox.ts",
+"PermanentManualSendError",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/email/manualEmailOutbox.ts",
+"purgeAttachmentContent",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/email/manualEmailOutbox.ts",
+"manualOutboxRfcMessageId",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/email/manualEmailOutbox.ts",
+"normalizeRfcMessageId",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/email/manualGridOwnerTemplates.ts",
+"MANUAL_EMAIL_TEMPLATES",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/email/manualOperationsMailbox.ts",
+"isAllowedManualMailboxSecretName",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/email/providers/resendProvider.ts",
+"EmailProviderSafeError",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/email/providers/resendProvider.ts",
+"toResendIdempotencyKey",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/email/templateRenderer.ts",
+"extractEmailTemplateVariables",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/energy/lantmaterietExactAddress.ts",
+"exactCandidate",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/energy/resolutionBinding.ts",
+"loadFacilityLookupEnergyResolution",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/energy/resolutionBinding.ts",
+"loadSwitchEnergyResolution",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/energy/resolver.ts",
+"publicPriceAreaByPostalCode",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/energy/svkGeometryImport.ts",
+"SVK_IMPORT_PAGE_SIZE",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/energy/svkGeometryImport.ts",
+"serializeSvkImportError",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/energy/svkGeometryImport.ts",
+"validateSvkFeatureProperties",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/energy/svkGeometryImport.ts",
+"safeSvkServiceUrl",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/energy/svkGeometryImport.ts",
+"SVK_RECONCILIATION_MAX_ATTEMPTS",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/energy/svkImportRunStatus.ts",
+"SVK_IMPORT_RUN_ACTION_STATUSES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/energy/svkImportRunStatus.ts",
+"mapSvkImportRun",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/energy/websiteResolutionCache.ts",
+"websiteEnergyResolutionCacheKey",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/errors/safeActionErrors.ts",
+"isDeploymentMigrationDrift",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/external-contracts/publicIntakeFlash.ts",
+"EXTERNAL_CONTRACT_GENERIC_ERROR_MESSAGE",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/facility/facilityLookupWorkflow.ts",
+"FACILITY_LOOKUP_REQUEST_TYPES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/forecasting/consumptionProfiles.ts",
+"getMonthlyWeightBasis",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/gdpr/customerDataFileDeletionJob.ts",
+"isTransientStorageError",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/gdpr/customerDataFileDeletionJob.ts",
+"CUSTOMER_ATTACHMENT_ARCHIVE_BUCKET",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/gdpr/customerDataFileDeletionJob.ts",
+"verifyCaseAttachmentArchiveCopy",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/gdpr/customerDataPurgeCron.ts",
+"CUSTOMER_DATA_PURGE_CATEGORIES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/gdpr/erasure.ts",
+"ERASURE_CATEGORY_KEYS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/gdpr/portalRetentionCron.ts",
+"PORTAL_ACCESS_GRACE_DAYS",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/gdpr/portalRetentionCron.ts",
+"PORTAL_ACCESS_NOTICE_DAYS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/gdpr/restriction.ts",
+"RestrictionCheckError",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/http/payloadLimit.ts",
+"DEFAULT_JSON_PAYLOAD_LIMIT_BYTES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/http/userMessage.ts",
+"isSafeUserMessage",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/identity/swedish.ts",
+"SWEDISH_FACILITY_GSRN_PREFIX",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/identity/swedish.ts",
+"normalizeGsrn",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/identity/swedish.ts",
+"isValidGsrn",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/canonicalInboundAckStatusUpdater.ts",
+"OUTBOUND_BUSINESS_RESPONSE_STATUSES",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/inbound-mail/canonicalInboundAckStatusUpdater.ts",
+"OUTBOUND_REJECTED_ACK_STATUSES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/canonicalInboundAckStatusUpdater.ts",
+"OUTBOUND_POSITIVE_ACK_PROTECTED_STATUSES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/edielInboundProcessor.ts",
+"splitReceivedInterchange",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/edielInboundProcessor.ts",
+"planInterchangeTenantSplit",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/edielMailboxPoller.part-1.ts",
+"edielMailboxHeartbeatMs",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/edielMailboxPoller.part-1.ts",
+"isMailboxLeaseLive",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/edielMailboxPoller.part-1.ts",
+"mailboxSkipReason",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/edielMailboxPoller.part-1.ts",
+"decodeQuotedPrintable",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/inbound-mail/edielMailboxPoller.part-1.ts",
+"decodeMimePart",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/inbound-mail/edielMailboxPoller.part-1.ts",
+"parseHeaderBlock",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/inbound-mail/edielMailboxPoller.part-1.ts",
+"headerParam",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/edielMailboxPoller.part-1.ts",
+"heartbeatMailboxLease",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/edielMailboxPoller.part-2.ts",
+"repairMissingInboundProcessingJob",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/edielMailboxPoller.part-2.ts",
+"storeMailboxFetchMessage",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/edielMailboxPoller.part-2.ts",
+"EDIEL_INBOUND_STALE_JOB_MINUTES",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/edielMailboxPoller.part-2.ts",
+"claimQueuedInboundProcessingJobs",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/edielMailboxPoller.part-2.ts",
+"markInboundProcessingJobStarted",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/edielMailboxPoller.part-2.ts",
+"markInboundProcessingJobFinished",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/edielMailboxPoller.part-3.ts",
+"describeAutoProcessError",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/imapArchive.ts",
+"DEFAULT_EDIEL_IMAP_ARCHIVE_FOLDER",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/imapTls.ts",
+"IMAP_PLAINTEXT_LOOPBACK_ENV",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/imapTls.ts",
+"isLoopbackImapHost",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/inboundAckTransportGuard.ts",
+"evaluateInboundAckTransportMirror",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/inboundOverdueMonitor.ts",
+"Z14_REMINDER_AFTER_MINUTES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/inboundOverdueMonitor.ts",
+"Z04L_MAX_PAGES_PER_RUN",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/inboundStatusUpdater.ts",
+"observeUtiltsMissingBgmSyntaxNegative",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/inboundStatusUpdater.ts",
+"createUtiltsMissingBgmSyntaxNegativeSource",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/mailAttachmentDecisions.ts",
+"listAssignedMailDocuments",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/inbound-mail/manualInboundCorrelation.ts",
+"classifyManualInboundIntent",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/manualInboundCorrelation.ts",
+"findMeteringPoints",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/manualInboundIngestion.ts",
+"buildNormalizedManualInboundText",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/manualInboundIngestion.ts",
+"extractCaseReference",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/manualMailDocumentReading.ts",
+"readManualMailDocumentsWithAi",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/manualMailReviewQueue.ts",
+"normalizeManualMailReviewFilters",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/manualMailboxPoller.ts",
+"parseMimeSource",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/manualMailboxPoller.ts",
+"manualMessageDedupKey",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/mimeCharset.ts",
+"normalizeCharset",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/mimeCharset.ts",
+"edifactSyntaxCharset",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/reprocessFeedback.ts",
+"INBOUND_JOB_SYNC_RESULTS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/reprocessFeedback.ts",
+"isInboundJobSyncResult",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/smimePayloadReattribution.ts",
+"SMIME_REATTRIBUTION_REASONS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/smokeTests.ts",
+"sampleParseTests",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/inbound-mail/unreadableMailCase.ts",
+"UnreadableMailCaseError",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/intakes/customerApplicationIntakes.ts",
+"CUSTOMER_APPLICATION_STAGES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/intakes/customerApplicationIntakes.ts",
+"computePayloadHash",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/integrations/apiAuth.ts",
+"expandIntegrationApiScopes",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/integrations/apiAuth.ts",
+"tenantApiAccessError",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/integrations/apiClientProfiles.ts",
+"getApiClientProfile",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/integrations/apiClientScopes.ts",
+"STAFF_API_SCOPES",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/integrations/apiClientScopes.ts",
+"STAFF_API_PERMISSION_GROUPS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/integrations/apiClientScopes.ts",
+"CUSTOMER_PORTAL_SCOPES",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/integrations/apiClientScopes.ts",
+"INTEGRATION_API_SCOPE_OPTIONS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/integrations/apiClientScopes.ts",
+"ALLOWED_INTEGRATION_API_PERMISSION_GROUPS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/integrations/apiContractCompatibility.ts",
+"API_CONTRACT_REVISION_PATTERN",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/integrations/apiContractCompatibility.ts",
+"STAFF_FIRST_RELEASE_REVISION",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/integrations/apiContractProjection.ts",
+"API_PROFILE_ALLOWLISTS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/integrations/apiContractProjection.ts",
+"projectForProfile",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/integrations/billing/capway/auth.ts",
+"clearCapwayTokenCache",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/integrations/ipPolicy.ts",
+"normalizeIpAddress",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/integrations/ipPolicy.ts",
+"ipMatchesRule",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/integrations/ipPolicy.ts",
+"trustIntegrationProxyHeaders",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/integrations/legacyCompatibilityStatus.ts",
+"LEGACY_API_KEY_SUNSET_AT",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/integrations/openApiReleaseManifest.ts",
+"OPENAPI_RELEASED_AT",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/integrations/openApiResponse.ts",
+"normalizeOpenApiDocument",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/integrations/publicWebhookTransport.ts",
+"isDisallowedWebhookAddress",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/integrations/publicWebhookTransport.ts",
+"parsePublicWebhookUrl",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/integrations/publicWebhookTransport.ts",
+"pinnedLookup",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/integrations/tenantWebsiteProvisioning.ts",
+"normalizeTenantWebsiteOrigins",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/integrations/tenantWebsiteProvisioning.ts",
+"runTenantIntegrationSmokeTest",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/integrations/webhookCredentialPolicy.ts",
+"CREDENTIAL_REVOKE_KINDS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/integrations/webhookCredentialPolicy.ts",
+"parseRevokeKind",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/integrations/webhookCredentialPolicy.ts",
+"revokeKindStopsWebhooks",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/integrations/webhookCredentialPolicy.ts",
+"hasIndependentOwnership",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/integrations/webhookEventClassification.ts",
+"WEBHOOK_EVENT_TYPE_UNCLASSIFIED",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/integrations/webhookEventClassification.ts",
+"WEBHOOK_EVENT_RECIPIENT_UNCLASSIFIED",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/integrations/webhookEventClassification.ts",
+"WEBHOOK_EVENT_CLASSIFICATIONS",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/integrations/webhooks.ts",
+"enqueueWebhookDeliveriesForEvent",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/integrations/websiteIntegrationContract.ts",
+"OPENAPI_RELEASE_MANIFEST_PATH",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/integrations/websiteIntegrationContract.ts",
+"WEBSITE_INTEGRATION_VERSIONED_OPENAPI_PATH",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/integrations/websiteIntegrationContract.ts",
+"CUSTOMER_PORTAL_VERSIONED_OPENAPI_PATH",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/integrations/websiteIntegrationContract.ts",
+"OPENAPI_RELEASE_MANIFEST_URL",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/integrations/websiteIntegrationContract.ts",
+"STAFF_OPENAPI_PATH",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/integrations/websiteIntegrationContract.ts",
+"STAFF_VERSIONED_OPENAPI_PATH",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/integrations/writeIdempotency.ts",
+"integrationWriteRequestHash",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/launch/readiness.ts",
+"severityFromEdielBusinessError",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/launch/readiness.ts",
+"classifyRouteReadiness",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/launch/readiness.ts",
+"startOfTodayIso",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/launch/readiness.ts",
+"startOfMonthIso",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/launch/readiness.ts",
+"sevenDaysAgoIso",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/legal/authorizationChain.ts",
+"ensureCustomerAuthorizationDocument",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/legal/authorizationChain.ts",
+"ensureAuthorizationScopes",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/legal/canonicalModules.ts",
+"CANONICAL_LEGAL_MODULE_LABELS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/legal/customerDocumentPackage.ts",
+"CUSTOMER_LEGAL_DOCUMENT_KINDS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/legal/customerDocumentPackage.ts",
+"customerLegalDocumentKindForModule",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/legal/platformLegalTemplates.ts",
+"listPublishedPlatformLegalTemplates",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/legal/platformLegalTemplates.ts",
+"loadLegalTemplateCompany",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/legal/publicLegalDocumentCache.ts",
+"PUBLIC_LEGAL_DOCUMENT_CACHE_KEY",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/legal/publicLegalDocumentCache.ts",
+"PUBLIC_LEGAL_DOCUMENT_CACHE_TAG",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/legal/publicLegalDocumentCache.ts",
+"PUBLIC_LEGAL_DOCUMENT_REVALIDATE_SECONDS",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/legal/publicLegalDocumentCache.ts",
+"toPublicLegalDocumentView",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/legal/publicLegalDocumentCache.ts",
+"lookupPublicLegalDocumentView",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/legal/publicLegalDocuments.ts",
+"legalTypeToUrlSegment",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/legal/publicLegalDocuments.ts",
+"loadCompanyBySlug",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/legal/tenantLegalProfile.ts",
+"legalRecord",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/legal/tenantLegalProfile.ts",
+"legalObjectText",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/legal/tenantLegalProfile.ts",
+"databaseAddressToCanonical",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/legal/tenantLegalProfile.ts",
+"canonicalAddressToDatabase",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/legal/tenantLegalProfile.ts",
+"databaseContactToLegalContact",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/legal/tenantLegalProfile.ts",
+"buildStructuredAddress",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/legal/tenantLegalProfile.ts",
+"buildStructuredContact",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/legal/tenantLegalProfile.ts",
+"buildBillingInformation",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/legal/tenantLegalProfile.ts",
+"buildDisputeResolutionInformation",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/legal/tenantLegalProfile.ts",
+"addressField",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/legal/tenantLegalProfile.ts",
+"contactField",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/logging/redaction.ts",
+"sanitizeLogValue",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/masterdata/db.ts",
+"listCustomerInternalNotes",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/masterdata/db.ts",
+"addCustomerInternalNote",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/masterdata/db.ts",
+"listAuditLogsForCustomer",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/masterdata/validators.ts",
+"customerInternalNoteInputSchema",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/metering/contractMeteringResolution.ts",
+"isCoarserThan",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/metering/contractMeteringResolution.ts",
+"meterDeliverableResolution",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/metering/contractMeteringResolution.ts",
+"utiltsResolutionCode",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/metering/dailyMeteringControl.ts",
+"MeteringControlUnavailableError",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/metering/dailyMeteringControl.ts",
+"dailyMeteringControlDays",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/metering/e73Timing.ts",
+"earliestE73Date",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/metering/meteringDeadlineReviews.ts",
+"dayFactSchema",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/metering/meteringDeadlineReviews.ts",
+"finalDayFactSchema",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/metering/meteringDeadlineReviews.ts",
+"monthFactSchema",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/metering/meteringDeadlineReviews.ts",
+"shareFactSchema",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/metering/meteringDeadlineReviews.ts",
+"errorFactSchema",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/metering/normalizeMeteringValues.ts",
+"projectMeteringValueToNormalized",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/onboarding/companyReadiness.ts",
+"getCompanyOnboardingReadiness",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/onboarding/infoRequestClosure.ts",
+"INFO_REQUEST_CLOSE_STATUSES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/onboarding/infoRequestClosure.ts",
+"INFO_REQUEST_TERMINAL_STATUSES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/onboarding/infoRequestClosure.ts",
+"INFO_REQUEST_IN_FLIGHT_STATUSES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/onboarding/infoRequestClosure.ts",
+"isInfoRequestCloseStatus",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/onboarding/infoRequestPortalReplies.ts",
+"matchPortalRepliesToRequests",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/onboarding/infoRequests.ts",
+"listAuthorizationScopesByCustomerId",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/onboarding/infoRequests.ts",
+"listMeteringPermissionsByCustomerId",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/onboarding/z02EnqueueFailureClassification.ts",
+"z02EnqueueSdkCodes",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/onboarding/z02EnqueueFailureClassification.ts",
+"z02EnqueueSdkSupplementCodes",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/onboarding/z02EnqueueFailureClassification.ts",
+"z02EnqueueDiagnosticPorts",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/operations/actionableStatus.ts",
+"OPERATION_ACTION_STATUSES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/operations/actionableStatus.ts",
+"OPERATION_TERMINAL_STATUSES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/operations/adminPagination.ts",
+"AdminCursorError",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/operations/adminPagination.ts",
+"decodeAdminCursor",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/operations/automationPermissions.ts",
+"CONTROL_TOWER_QUEUE_TYPE_ACCESS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/operations/controlTower.ts",
+"isCancelledSupplierSwitchStatus",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/operations/db.part-1.ts",
+"resolveCustomerCompanyId",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/operations/db.part-1.ts",
+"appendNote",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/operations/db.part-1.ts",
+"EMPTY_UUID",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/operations/db.part-1.ts",
+"powerOfAttorneyIsTerminal",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/operations/db.part-1.ts",
+"getSupplierSwitchRequestByAutomationKey",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/operations/db.part-2.ts",
+"findExistingOpenTask",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/operations/edielAutomation.ts",
+"ensureSwitchAutomationReadiness",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/operations/fullmaktAutomation.ts",
+"describeFullmaktAutomationTrigger",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/operations/readiness.ts",
+"evaluateCustomerSwitchReadiness",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/operations/readyBulkCandidates.ts",
+"BulkReadySelectionError",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/operations/supplierSwitchScheduler.ts",
+"ACTIVE_SUPPLIER_SWITCH_STATUSES",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/operations/supplierSwitchScheduler.ts",
+"evaluateSupplierSwitchSendWindow",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/operations/switchLifecycleBlocks.ts",
+"isSwitchBlockingCaseType",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/operations/switchLifecycleBlocks.ts",
+"lifecycleDecisionTypeForCase",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/ops/health.ts",
+"getGeodataHealth",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/partner-api/simple.ts",
+"PARTNER_NEXT_CURSOR_HEADER",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/performance/companySummaries.ts",
+"listCompanyCustomerIntakeQueue",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/performance/companySummaries.ts",
+"listCompanyCustomerListSummary",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/performance/timing.ts",
+"logRouteTiming",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/performance/timing.ts",
+"timeOperation",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/platform/schemaReadiness.ts",
+"REQUIRED_PLATFORM_SCHEMA_VERSION",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/platform/schemaReadiness.ts",
+"PLATFORM_RUNTIME_CAPABILITY_VIEW",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/platform/schemaReadiness.ts",
+"PLATFORM_RUNTIME_FINGERPRINT_POLICY",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/platform/schemaReadiness.ts",
+"isVerifiedSchemaFingerprint",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/platform/schemaReadiness.ts",
+"evaluatePlatformSchemaReadiness",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/platform/schemaReadiness.ts",
+"invalidatePlatformSchemaReadinessCache",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/pricing/canonicalInvoiceFee.ts",
+"invoiceFeeComponents",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/pricing/canonicalInvoiceFee.ts",
+"canonicalInvoiceFeeFromSnapshot",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/pricing/canonicalInvoiceFee.ts",
+"upsertCanonicalInvoiceFeeComponent",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/pricing/commercialModel.ts",
+"RESERVED_STANDARD_COMPONENT_CODES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/pricing/commercialModel.ts",
+"priceOptionAreaPriceSchema",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/pricing/contractPricingVersioning.ts",
+"WEBSITE_PRICING_VISIBILITY_KEYS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/pricing/fixedAreaPricing.ts",
+"isSwedishPriceArea",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/pricing/fixedAreaPricing.ts",
+"fixedAreaPricesAsAdminText",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/pricing/intervalPricing.ts",
+"spotPriceResolutionMatches",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/pricing/intervalPricing.ts",
+"hourlyPriceFromQuarters",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/pricing/offerQuote.ts",
+"internalPriceOptionForQuote",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/pricing/offerQuote.ts",
+"fixedBaseComponentsForQuote",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/pricing/priceSourceResolver.ts",
+"filterBaseComponentsForUnderlay",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/pricing/publicWebsiteQuote.ts",
+"projectPublicWebsiteQuoteData",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/pricing/quoteIntegrity.ts",
+"canonicalQuoteValidUntil",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/pricing/spot/currentMarketPrice.ts",
+"resetCurrentMarketPriceCache",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/pricing/spot/elprisetJustNuClient.ts",
+"buildElprisetJustNuUrl",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/pricing/spot/marketPreviewBuilder.ts",
+"rebuildMarketPreview",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/pricing/spot/marketPreviewBuilder.ts",
+"rebuildRollingMarketPreview",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/pricing/spot/spotImportScheduler.ts",
+"previousBillingMonth",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/pricing/spot/spotImportScheduler.ts",
+"listMissingSpotPriceAreas",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/pricing/unitOptions.ts",
+"findPricingUnitOption",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/pricing/unitOptions.ts",
+"defaultPricingUnitForComponent",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/pricing/websiteQuotes.ts",
+"assertWebsiteQuotePersistenceInvariant",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/pricing/websiteQuotes.ts",
+"NON_EXPIRING_WEBSITE_QUOTE_VALID_UNTIL",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/production/compensation.ts",
+"amountToPaySek",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/production/compensationMonth.ts",
+"calculateStatement",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/production/invoiceSection.ts",
+"productionInvoiceSection",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/production/supplyStartRequirements.ts",
+"readProductionSupplyStartGaps",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/production/vatStatus.ts",
+"EXEMPTION_LIMIT_SEK",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/production/vatStatus.ts",
+"exemptionLimitAlert",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/rbac/catalog.ts",
+"ROLE_CATALOG",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/rbac/catalog.ts",
+"getBehörighetMeta",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/rbac/catalog.ts",
+"sortBehörigheter",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/rbac/getAdminUserById.ts",
+"overrideValidity",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/rbac/resolveRoleId.ts",
+"resolveRoleIdByKeyOrName",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/rbac/roleKeys.ts",
+"normalizePlatformRole",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/routes/gridOwnerAgreements.ts",
+"listGridOwnerAccessAgreements",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/routes/gridOwnerAgreements.ts",
+"getGridOwnerAccessAgreementById",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/routes/routeDecisionEngine.ts",
+"logRouteDecision",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/routes/routeDecisionEngine.ts",
+"createRouteAdminTasks",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/security/securityHeaders.ts",
+"FRAME_ANCESTORS_NONE",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/security/securityHeaders.ts",
+"NON_API_SOURCE",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/security/securityHeaders.ts",
+"STATIC_ASSET_SOURCE",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/security/securityHeaders.ts",
+"NEXT_BUILTIN_INLINE_STYLE_HASHES",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/security/securityHeaders.ts",
+"PERMISSIONS_POLICY",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/security/securityHeaders.ts",
+"API_SOURCE",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/security/securityHeaders.ts",
+"API_CONTENT_SECURITY_POLICY",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/security/securityHeaders.ts",
+"PUBLIC_OPENAPI_DOCUMENT_SOURCE",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/security/securityHeaders.ts",
+"PUBLIC_OPENAPI_DOCUMENT_CSP",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/security/securityHeaders.ts",
+"API_FRAME_DENIED_SOURCE",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/security/securityHeaders.ts",
+"apiSecurityHeaders",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/security/securityHeaders.ts",
+"API_ROUTE_HEADER_OVERRIDES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/security/securityHeaders.ts",
+"ROUTE_HEADER_OVERRIDES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/security/securityHeaders.ts",
+"securityHeaderRules",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/staff-api/context.ts",
+"STAFF_ASSERTION_HEADER",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/staff-api/context.ts",
+"staffPermissions",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/staff-api/context.ts",
+"loadStaffIdentityProvider",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/staff-api/context.ts",
+"createStaffApiContextResolver",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/staff-api/http.ts",
+"assertStaffResponsePayload",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/staff-api/http.ts",
+"staffApiError",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/staff-api/identityResolution.ts",
+"createStaffIdentityResolutionHandler",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/staff-api/onboarding.ts",
+"STAFF_ONBOARDING_ACCEPT_PATH",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/staff-api/onboarding.ts",
+"createStaffInvitationAcceptanceHandler",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/staff-api/onboardingContract.ts",
+"STAFF_ONBOARDING_RESOLVE_PATH",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/staff-api/queryPolicy.ts",
+"STAFF_QUERY_PARSING_HEADER",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/staff-api/queryPolicy.ts",
+"staffQueryParsingProfile",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/staff-api/queryPolicy.ts",
+"assertStrictStaffQuery",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/supabase/adminHealth.ts",
+"getSupabaseProjectRefFromUrl",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/supabase/adminHealth.ts",
+"getSupabaseUrlHost",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/supabase/requestDeadline.ts",
+"supabaseDeadlineMs",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/tenant/activeCompanies.ts",
+"activeCompaniesQuery",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/tenant/adminScope.ts",
+"applyTenantFilter",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/tenant/companyLegalProfile.ts",
+"LEGAL_PROFILE_FIELD_COPY",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/tenant/companyLegalProfile.ts",
+"legalProfileEditPath",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/tenant/companyLegalProfile.ts",
+"normalizeCompanyLegalProfileSyncResult",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/tenant/companyLegalProfile.ts",
+"rebuildCompanyLegalProfile",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/tenant/companyUserRoles.ts",
+"COMPANY_MEMBERSHIP_ROLE_OPTIONS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/tenant/companyUserRoles.ts",
+"COMPANY_ASSIGNABLE_MEMBERSHIP_ROLES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/tenant/companyUserRoles.ts",
+"COMPANY_PRIMARY_USER_ROLE_KEYS",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/tenant/companyUserRoles.ts",
+"parseCompanyAssignableMembershipRole",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/tenant/companyUserRoles.ts",
+"parseCompanyAssignableRoleKey",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/tenant/emailBranding.ts",
+"queueTenantEmail",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/tenant/emailTemplates.ts",
+"listTenantEmailTemplates",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/tenant/governance.ts",
+"BLOCKED_TENANT_WRITE_STATUSES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/tenant/integrity.ts",
+"sortTenantIntegrityFindings",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/tenant/legalDefaults.ts",
+"GRIDEX_DEFAULT_LEGAL_VERSION",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/tenant/legalDefaults.ts",
+"legalTypeLabel",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/tenant/legalDefaults.ts",
+"summarizeTenantEffectiveLegalSources",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/tenant/liveAccess.ts",
+"assertTenantCanUseLiveEdiel",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/tenant/newBusinessGate.ts",
+"CompanyNewBusinessBlockedError",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/tenant/newBusinessGate.ts",
+"getCompanyNewBusinessDecision",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/tenant/newBusinessGate.ts",
+"assertCompanyNewBusinessAllowed",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/tenant/newBusinessGate.ts",
+"getEdielMessageNewBusinessDecision",
+"bara prov",
+"inte heller i egen fil"
+],
+[
+"lib/tenant/passwordResetEmail.ts",
+"findAuthUserForTenantPasswordReset",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/tenant/roleChangeGuard.ts",
+"isCompanyAdminMembershipRole",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/tenant/roleChangeGuard.ts",
+"evaluateCompanyRoleChange",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/time/withdrawalDeadline.ts",
+"swedishPublicHolidaysAndEves",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/validation/customerFields.ts",
+"validateCustomerCoreFields",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/website/applicationNumber.ts",
+"APPLICATION_NUMBER_PATTERN",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/website/applicationReview.ts",
+"readRequestedStartDate",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/website/applicationReview.ts",
+"readRequestedStartMode",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/website/applicationState.ts",
+"isPendingWebsiteApplication",
+"ingen annan fil",
+"inte heller i egen fil"
+],
+[
+"lib/website/customerApplicationCommit.ts",
+"WAITING_COMPANY_APPROVAL_STEP",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/website/customerApplicationCommit.ts",
+"WAITING_COMPANY_APPROVAL_MESSAGE",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/website/customerApplicationRepair.ts",
+"websitePoaContinuationGate",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/website/provisioningSaga.ts",
+"recordProvisioningStep",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/website/publicCheckoutResult.ts",
+"confirmationEmailStatus",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/website/publicContractOfferCache.ts",
+"PUBLIC_CONTRACT_OFFER_CACHE_TTL_MS",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/website/publicContractOfferCache.ts",
+"PUBLIC_CONTRACT_OFFER_CACHE_MAX_ENTRIES",
+"ingen annan fil",
+"används i egen fil"
+],
+[
+"lib/website/publicContractOfferCache.ts",
+"createPublicContractOfferCache",
+"bara prov",
+"används i egen fil"
+],
+[
+"lib/website/publicContracts.part-3.ts",
+"loadCanonicalDeliveryReadiness",
+"bara prov",
+"används i egen fil"
+],
+[
+"proxy.ts",
+"isAuthProxyPath",
+"bara prov",
+"används i egen fil"
+],
+[
+"supabase/database.types.ts",
+"Constants",
+"ingen annan fil",
+"inte heller i egen fil"
+]
+]
+}

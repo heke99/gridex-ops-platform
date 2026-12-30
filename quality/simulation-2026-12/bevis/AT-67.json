@@ -1,0 +1,78 @@
+{
+ "fall": "AT-67",
+ "kord": "2026-12-30T22:18:22.990Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "E17 och E18 för samma anläggnings-id",
+   "facit": "positivt APERAK, två serier",
+   "utfall": [
+    "CONTRL 1",
+    "APERAK 312+APEEF33AB71A71745AEBCAB098F6A0A3B0C+9 100 /OK",
+    "APERAK 312+APEF98F7F89A4AD45659D2813519B60A631+9 100 /OK"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "förbrukningen blandas inte med produktionen",
+   "facit": 24,
+   "utfall": 33.6,
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40016:ZZ+60016:ZZ+261230:2318+41830FA92555B1++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N7F038AAFFBD44+60016:ZZ+40016:ZZ+1'UNT+3+1'UNZ+1+41830FA92555B1'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40016:ZZ+60016:ZZ+261230:2318+30D34800EB27BB++23-DDQ-E66-T++1++1'UNH+1+APERAK:D:04A:UN:E5SE5A'BGM+312+APEEF33AB71A71745AEBCAB098F6A0A3B0C+9'DTM+137:202612302318:203'DTM+735:?+0100:406'DOC+E66::260+NE666E68DE9A3C654B'NAD+MS+40016:SVK:260'NAD+MR+60016:SVK:260'NAD+DDQ'ERC+100::260'FTX+AAO+++OK'RFF+DM:APE952CE37624BF4D60A694FB1D3AD8F357'RFF+ACW:NTXC63887D3BE99462'UNT+13+1'UNZ+1+30D34800EB27BB'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40016:ZZ+60016:ZZ+261230:2318+298FA9B051E81D++23-DDQ-E66-T++1++1'UNH+1+APERAK:D:04A:UN:E5SE5A'BGM+312+APEF98F7F89A4AD45659D2813519B60A631+9'DTM+137:202612302318:203'DTM+735:?+0100:406'DOC+E66::260+NE666E68DE9A3C654B'NAD+MS+40016:SVK:260'NAD+MR+60016:SVK:260'NAD+DDQ'ERC+100::260'FTX+AAO+++OK'RFF+DM:APECA0AC71983544DBE967815A8CFE1AA1F'RFF+ACW:NTX8FFA207260D9417'UNT+13+1'UNZ+1+298FA9B051E81D'"
+   }
+  ],
+  "handelser": [
+   {
+    "m": "UTILTS E66 mottagen.",
+    "r": null,
+    "event_type": "inbound_mail_processed"
+   },
+   {
+    "m": "SLA-timers prepared for inbound Ediel automation.",
+    "r": null,
+    "event_type": "manual_note"
+   },
+   {
+    "m": "APERAK-kvittens skapad via canonical kernel; inte skickad.",
+    "r": null,
+    "event_type": "created"
+   },
+   {
+    "m": "APERAK-kvittens skapad via canonical kernel; inte skickad.",
+    "r": null,
+    "event_type": "created"
+   }
+  ],
+  "varden": [
+   {
+    "n": 96,
+    "s": 24,
+    "aktuella": 96,
+    "direction": "consumption"
+   },
+   {
+    "n": 96,
+    "s": 9.6,
+    "aktuella": 96,
+    "direction": "production"
+   }
+  ]
+ }
+}

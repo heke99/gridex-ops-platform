@@ -2,6 +2,7 @@ import { it } from 'vitest'
 import { seedAdditionalSiteNormalSwitchNativeFixture } from '@/scripts/helpers/billing-normal-switch-native-fixture'
 import { sandZ03 } from './a2-grund'
 import { z04, flerUnh } from './motpart'
+import { leverans, dygn } from './leverans'
 import { nyttBolag, gemensamBrevlada, hamtaGemensam, tom, posta, motpartensBrev, kortUt, kontrollsvar, fall, dagar, uppgifter, rader, lit, perioder, olosta, type Bolag } from './miljo'
 const z4 = (b: Bolag, li: string, start: string, extra: object = {}) => z04({ p: { fran: b.receiver, till: b.sender, app: '23-DDQ-PRODAT' }, anl: b.external, li, omrade: 'TES', kund: { id: b.customerIdentity.id }, start, brp: b.brpEdielId, ...extra })
 const kod = (s: Awaited<ReturnType<typeof motpartensBrev>>) => kontrollsvar(s).map(x => x.join(' ')), POS = 'APERAK ++34 100 /OK'
@@ -14,3 +15,5 @@ it('AT-05b', async () => { const t = fall('AT-05b'), start = dagar(20), b = awai
 it('AT-17b', async () => { const t = fall('AT-17b'), start = dagar(20), b = await nyttBolag({ requestedStartDate: start }), { li } = await sandZ03(b), inbox = gemensamBrevlada(b); await t.kor(async () => { const a = z4(b, li, start); let x = await svar(b, inbox, a.ra, 2); t.lika('första', x.k, ['CONTRL 1', POS]); const f = lage(b.companyId)
   const igen = z4(b, li, start, { bgm: a.bgm }); x = await svar(b, inbox, igen.ra, 2); t.bevis.igen = kortUt(x.s); t.sant('AT-17 samma BGM-id i ny överföring: ERC 40 och 103', x.k.length === 2 && /APERAK .* 40 .*103/.test(x.k[1]), '40/103', x.k); t.lika('ingen ny effekt', lage(b.companyId), f)
   const andrat = z4(b, li, dagar(25)); x = await svar(b, inbox, andrat.ra.replaceAll(andrat.ref, igen.ref), 1); t.bevis.andrat = { svar: kortUt(x.s), olosta: olosta(`company_id=${lit(b.companyId)}`) }; t.lika('EDIEL02.02 samma referens, annat innehåll: CONTRL 4 och ingen effekt', [x.k, lage(b.companyId) === f], [['CONTRL 4'], true]); t.bevis.uppgifter = uppgifter(b.companyId) }) }, 120_000)
+it('AT-06b', async () => { const t = fall('AT-06b'), b = await leverans('2026-11-01') as unknown as Bolag, inbox = gemensamBrevlada(b); await t.kor(async () => { const x = await svar(b, inbox, flerUnh([dygn(b, '2026-12-17').ra, dygn(b, '2026-12-18').ra]), 3); t.bevis.svar = kortUt(x.s); t.bevis.fel = x.r?.motor.debug.autoProcessErrors; t.bevis.koder = x.k; t.lika('CONTRL 1 för filen', x.k[0], 'CONTRL 1'); t.bevis.uppgifter = uppgifter(b.companyId); t.bevis.olosta = olosta(`company_id=${lit(b.companyId)} OR company_id IS NULL`).slice(-3)
+  t.bevis.lagrat = rader(`SELECT (period_start+interval '1 hour')::date d,count(*) n FROM public.metering_values WHERE company_id=${lit(b.companyId)} GROUP BY 1`) }) }, 150_000)

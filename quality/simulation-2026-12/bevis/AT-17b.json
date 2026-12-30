@@ -1,0 +1,77 @@
+{
+ "fall": "AT-17b",
+ "kord": "2026-12-30T22:21:00.953Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "första",
+   "facit": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "utfall": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "AT-17 samma BGM-id i ny överföring: ERC 40 och 103",
+   "facit": "40/103",
+   "utfall": [
+    "CONTRL 1"
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "ingen ny effekt",
+   "facit": "[[{\"status\":\"accepted\"}],[{\"id\":\"b6f8d1aa-ccd0-47a4-bcca-addbbcf9bfae\",\"status\":\"confirmed_by_grid_owner\",\"end_date\":null,\"start_date\":\"2027-01-19\",\"market_end_at\":null,\"market_start_at\":\"2027-01-18T23:00:00+00:00\"}]]",
+   "utfall": "[[{\"status\":\"accepted\"}],[{\"id\":\"b6f8d1aa-ccd0-47a4-bcca-addbbcf9bfae\",\"status\":\"confirmed_by_grid_owner\",\"end_date\":null,\"start_date\":\"2027-01-19\",\"market_end_at\":null,\"market_start_at\":\"2027-01-18T23:00:00+00:00\"}]]",
+   "ok": true
+  },
+  {
+   "kontroll": "EDIEL02.02 samma referens, annat innehåll: CONTRL 4 och ingen effekt",
+   "facit": [
+    [
+     "CONTRL 4"
+    ],
+    true
+   ],
+   "utfall": [
+    [
+     "CONTRL 4"
+    ],
+    true
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "igen": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40019:ZZ+60019:ZZ+261230:2320+F387EF4D0D76E5++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N3FA1AA9F87454+60019:ZZ+40019:ZZ+1'UNT+3+1'UNZ+1+F387EF4D0D76E5'"
+   }
+  ],
+  "andrat": {
+   "svar": [
+    {
+     "typ": "CONTRL",
+     "app": "23-DDQ-PRODAT",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40019:ZZ+60019:ZZ+261230:2320+GXC190D263BD0F++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N3FA1AA9F87454+60019:ZZ+40019:ZZ+4'UNT+3+1'UNZ+1+GXC190D263BD0F'"
+    }
+   ],
+   "olosta": []
+  },
+  "uppgifter": [
+   {
+    "title": "Svara på PRODAT Z04 (test)",
+    "status": "open",
+    "priority": "high",
+    "task_type": "ediel_answer_review",
+    "description": "PRODAT Z04 med referens Z045AAA84FBE15241D. 1 anläggning har inget svar. Rad 1. Avgör svaret för varje rad. Svaret ska vara sänt senast 2026-12-30 23:50 svensk tid. Uppgiften stängs när alla rader har ett svar."
+   }
+  ]
+ }
+}

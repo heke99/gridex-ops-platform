@@ -1,0 +1,223 @@
+{
+ "fall": "AT-33",
+ "kord": "2026-12-30T22:20:03.271Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "AT-33 95 kvartar",
+   "facit": "CONTRL 1 och UTILTS-ERR E87",
+   "utfall": [
+    "CONTRL 1"
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "AT-33 95 kvartar: inget lagras",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "AT-33 fyra decimaler",
+   "facit": "CONTRL 1 och UTILTS-ERR E51",
+   "utfall": [
+    "CONTRL 1"
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "AT-33 fyra decimaler: inget lagras",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "AT-34 framtida period",
+   "facit": "CONTRL 1 och negativt APERAK 42/245",
+   "utfall": [
+    "CONTRL 1",
+    "ERR E01::260+41+E50::260"
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "AT-34 framtida period: inget lagras",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "AT-34 slut före start",
+   "facit": "CONTRL 1 och UTILTS-ERR E50",
+   "utfall": [
+    "CONTRL 1"
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "AT-34 slut före start: inget lagras",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "AT-34 två dygn kvart",
+   "facit": "CONTRL 1 och UTILTS-ERR E50",
+   "utfall": [
+    "CONTRL 1",
+    "APERAK 312+APE2CB94C8095794A3B908437E955B77CFA+9 100 /OK"
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "AT-34 två dygn kvart: inget lagras",
+   "facit": 0,
+   "utfall": 96,
+   "ok": false
+  },
+  {
+   "kontroll": "AT-40 tidzon +0200",
+   "facit": "CONTRL 1 och APERAK 313",
+   "utfall": [
+    "CONTRL 1",
+    "APERAK 312+APED213A2C211E74246B7BD561246F9C93D+9 100 /OK"
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "AT-40 tidzon +0200: inget lagras",
+   "facit": 0,
+   "utfall": 92,
+   "ok": false
+  },
+  {
+   "kontroll": "AT-40 tidzon saknas",
+   "facit": "CONTRL 1 och APERAK 313",
+   "utfall": [
+    "CONTRL 1"
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "AT-40 tidzon saknas: inget lagras",
+   "facit": 0,
+   "utfall": 92,
+   "ok": false
+  },
+  {
+   "kontroll": "AT-40 ogiltigt skede",
+   "facit": "CONTRL 1 och APERAK 313",
+   "utfall": [
+    "CONTRL 1"
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "AT-40 ogiltigt skede: inget lagras",
+   "facit": 0,
+   "utfall": 92,
+   "ok": false
+  },
+  {
+   "kontroll": "AT-11 NAD+DGI i 23-DDQ-E66-T",
+   "facit": "CONTRL 1 och negativt APERAK 42, fält 311 eller 509",
+   "utfall": [
+    "CONTRL 1",
+    "APERAK 312+APE5826AE3F87E5486FACB6E1B66B3AAE33+9 100 /OK"
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "AT-11 NAD+DGI i 23-DDQ-E66-T: inget lagras",
+   "facit": 0,
+   "utfall": 96,
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "AT-33 95 kvartar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40017:ZZ+60017:ZZ+261230:2318+41064EE5F15529++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N8A8FF9FB4D5A4+60017:ZZ+40017:ZZ+1'UNT+3+1'UNZ+1+41064EE5F15529'"
+   }
+  ],
+  "AT-33 fyra decimaler": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40017:ZZ+60017:ZZ+261230:2318+115BC623387896++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NDB781B4796314+60017:ZZ+40017:ZZ+1'UNT+3+1'UNZ+1+115BC623387896'"
+   }
+  ],
+  "AT-34 framtida period": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40017:ZZ+60017:ZZ+261230:2318+1F0FC67DFE45DE++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N7CB2604976DF4+60017:ZZ+40017:ZZ+1'UNT+3+1'UNZ+1+1F0FC67DFE45DE'"
+   },
+   {
+    "typ": "UTILTS",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40017:ZZ+60017:ZZ+261230:2318+8A7D07E6C5698C++23-DDQ-E66-T++1++1'UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+ERR::260+UTID1F66C8B76564BEAB7D14C93C0E84B44+9+AB'DTM+137:202612302318:203'DTM+735:?+0100:406'MKS+23+E02::260'NAD+MS+40017:SVK:260'NAD+MR+60017:SVK:260'NAD+DDQ'IDE+24+ERR2B5FFCA621E4490786483D5E1E2C003F'LOC+172+735123456789596004::9'LOC+239+TES:SVK:260'DTM+324:202701020000202701030000:719'STS+7++E23::260'STS+E01::260+41+E50::260'RFF+TN:NTX291190F6A4A1445'RFF+E66:NE66AB3493120E514D'UNT+17+1'UNZ+1+8A7D07E6C5698C'"
+   }
+  ],
+  "AT-34 slut före start": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40017:ZZ+60017:ZZ+261230:2318+BC4342ECD2489C++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N5F578BAEF94C4+60017:ZZ+40017:ZZ+1'UNT+3+1'UNZ+1+BC4342ECD2489C'"
+   }
+  ],
+  "AT-34 två dygn kvart": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40017:ZZ+60017:ZZ+261230:2319+67D783C3BA2BF8++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NC0D9E31289A14+60017:ZZ+40017:ZZ+1'UNT+3+1'UNZ+1+67D783C3BA2BF8'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40017:ZZ+60017:ZZ+261230:2319+3EF1876B72761B++23-DDQ-E66-T++1++1'UNH+1+APERAK:D:04A:UN:E5SE5A'BGM+312+APE2CB94C8095794A3B908437E955B77CFA+9'DTM+137:202612302319:203'DTM+735:?+0100:406'DOC+E66::260+NE66F637A23C602E4B'NAD+MS+40017:SVK:260'NAD+MR+60017:SVK:260'NAD+DDQ'ERC+100::260'FTX+AAO+++OK'RFF+DM:APE7FB817CA0C0249EF9A4B60D37E1E8947'RFF+ACW:NTXDB2F20A1B036497'UNT+13+1'UNZ+1+3EF1876B72761B'"
+   }
+  ],
+  "AT-40 tidzon +0200": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40017:ZZ+60017:ZZ+261230:2319+5FEF5969913056++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N2DE9953AA1724+60017:ZZ+40017:ZZ+1'UNT+3+1'UNZ+1+5FEF5969913056'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40017:ZZ+60017:ZZ+261230:2319+90DF84F88C468D++23-DDQ-E66-T++1++1'UNH+1+APERAK:D:04A:UN:E5SE5A'BGM+312+APED213A2C211E74246B7BD561246F9C93D+9'DTM+137:202612302319:203'DTM+735:?+0100:406'DOC+E66::260+NE6684712B2B38F44C'NAD+MS+40017:SVK:260'NAD+MR+60017:SVK:260'NAD+DDQ'ERC+100::260'FTX+AAO+++OK'RFF+DM:APE6AC68597E55D4DEA8159B435BE4DCF4E'RFF+ACW:NTXBE5D6624F531480'UNT+13+1'UNZ+1+90DF84F88C468D'"
+   }
+  ],
+  "AT-40 tidzon saknas": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40017:ZZ+60017:ZZ+261230:2319+25F0A903E0D8A5++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NDDFBAD3D4AB64+60017:ZZ+40017:ZZ+1'UNT+3+1'UNZ+1+25F0A903E0D8A5'"
+   }
+  ],
+  "AT-40 ogiltigt skede": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40017:ZZ+60017:ZZ+261230:2319+21BCA2803EE1DD++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N70EF893C04F64+60017:ZZ+40017:ZZ+1'UNT+3+1'UNZ+1+21BCA2803EE1DD'"
+   }
+  ],
+  "AT-11 NAD+DGI i 23-DDQ-E66-T": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40017:ZZ+60017:ZZ+261230:2319+6B4DA3DB6B994D++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N5CEE061078A54+60017:ZZ+40017:ZZ+1'UNT+3+1'UNZ+1+6B4DA3DB6B994D'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40017:ZZ+60017:ZZ+261230:2320+28DCFD738B62A9++23-DDQ-E66-T++1++1'UNH+1+APERAK:D:04A:UN:E5SE5A'BGM+312+APE5826AE3F87E5486FACB6E1B66B3AAE33+9'DTM+137:202612302320:203'DTM+735:?+0100:406'DOC+E66::260+NE66A67C3B6B333E4B'NAD+MS+40017:SVK:260'NAD+MR+60017:SVK:260'NAD+DGI'ERC+100::260'FTX+AAO+++OK'RFF+DM:APE40C463BE52934C64BA9E873D69DD9D6D'RFF+ACW:NTXF33812A0AC754C3'UNT+13+1'UNZ+1+28DCFD738B62A9'"
+   }
+  ],
+  "uppgifter": []
+ }
+}
