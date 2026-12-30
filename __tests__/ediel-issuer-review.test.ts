@@ -1,10 +1,15 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import IssuerReview, { issuerApproval, type IssuerReviewData } from '@/app/admin/ediel/certificate-trust/platform/IssuerReview'
 
 const fingerprint = 'ef21'.repeat(16)
-const source = 'Utfärdarens separata kontrollblad, utgåva 4'
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-06-15T12:00:00Z'))
+})
+afterEach(() => { vi.useRealTimers() })
+const source = 'Expisoft separat kontrollblad, utgåva 4'
 const root = {
   subject: 'Provrot', issuer: 'Provrot', sha256: fingerprint,
   validFrom: '2021-08-15T00:00:00Z', validTo: '2031-06-05T00:00:00Z',
@@ -26,8 +31,8 @@ describe('Jämförelse av rotcertifikat', () => {
   it('binder ett fullständigt fingeravtryck och källan till exakt granskat underlag', () => {
     const bytes = fingerprint.toUpperCase().match(/../g)!.join(':')
     expect(issuerApproval(issuer, { ...comparison, fingerprint: bytes, source: ' ' + source + ' ' }))
-      .toEqual({ reviewId: issuer.reviewId, fingerprint, source })
-    expect(issuerApproval(issuer, comparison)).toEqual({ reviewId: issuer.reviewId, fingerprint, source })
+      .toEqual({ reviewId: issuer.reviewId, fingerprint, source, confirmed: true })
+    expect(issuerApproval(issuer, comparison)).toEqual({ reviewId: issuer.reviewId, fingerprint, source, confirmed: true })
   })
 
   it.each(['', fingerprint.slice(1), fingerprint + 'a', 'd' + fingerprint.slice(1),
@@ -42,6 +47,38 @@ describe('Jämförelse av rotcertifikat', () => {
       expect(issuerApproval(issuer, { ...comparison, source: value })).toBeNull()
     }
     expect(issuerApproval(issuer, { ...comparison, confirmed: false })).toBeNull()
+  })
+
+  it('godtar oberoende dokumenterade hänvisningar men ingen katalog, spärrlista eller känslig uppgift', () => {
+    const data = {
+      ...issuer, root: { ...root, source:'ldap://directory.example.invalid/cn=Expisoft Prov' },
+      crlSources:['https://crl.example.invalid/Expisoft Prov'],
+    }
+    for (const bad of [fingerprint, 'Expisoft', 'Steria AB', 'Utfärdarens kontrollblad', 'Expisoft ' + fingerprint,
+      'Expisoft LDAP://directory.example.invalid/cn=Expisoft%20Prov',
+      'https://crl.example.invalid/Expisoft%20Prov', 'Expisoft https://crl.example.invalid/Expisoft%20Prov',
+      'Expisoft lösenord för leverans', 'Steria privat nyckel', 'Expisoft prov.p12']) {
+      expect(issuerApproval(data, { ...comparison, source: bad })).toBeNull()
+    }
+    for (const good of ['Expisoft originalleverans 2026-06-15', 'Steria support, ärende 700']) {
+      expect(issuerApproval(data, { ...comparison, source: good })).toMatchObject({ source: good, confirmed: true })
+    }
+  })
+
+  it('stoppar tom, omvänd, framtida eller utgången giltighet i hela kedjan men behåller återkallelse', () => {
+    for (const dates of [{ validFrom: '' }, { validTo: '' }, { validFrom: 'okänt' },
+      { validFrom: '2032-04-04T00:00:00Z' }, { validFrom: '2027-01-01T00:00:00Z' },
+      { validTo: '2026-06-15T12:00:00Z' }, { validTo: '2025-01-01T00:00:00Z' }]) {
+      for (const data of [{ ...issuer, root: { ...root, ...dates } },
+        { ...issuer, intermediates: [{ ...issuer.intermediates[0], ...dates }] }]) {
+        expect(issuerApproval(data, comparison)).toBeNull()
+        const html = renderToStaticMarkup(createElement(IssuerReview, {
+          issuer: { ...data, decision }, approveAction: vi.fn(), revokeAction: vi.fn(),
+        }))
+        expect(html).toContain('Återkalla')
+        expect(html).not.toContain('Invalid Date')
+      }
+    }
   })
 
   it('kan inte godkänna ett spärrat, inaktuellt eller redan godkänt underlag', () => {

@@ -29,7 +29,7 @@ export type IssuerReviewData = {
   } | null
 }
 
-type Approval = { reviewId: string, fingerprint: string, source: string }
+type Approval = { reviewId: string, fingerprint: string, source: string, confirmed: true }
 type Comparison = { fingerprint: string, source: string, confirmed: boolean }
 type Result = { ok: boolean }
 type Props = {
@@ -50,14 +50,28 @@ function block(issuer: IssuerReviewData) {
     [issuer.root, ...issuer.intermediates].some(cert => !digest(cert.sha256) || !cert.source.trim())) {
     return 'Underlaget är ofullständigt. Kontrollera certifikatkedjan och spärrlistorna.'
   }
+  const now = Date.now()
+  if ([issuer.root, ...issuer.intermediates].some(cert =>
+    !(Date.parse(cert.validFrom) <= now && now < Date.parse(cert.validTo)))) {
+    return 'Certifikatkedjans giltighet kan inte bekräftas för aktuell tid.'
+  }
   return null
 }
 
 function independentSource(source: string, issuer: IssuerReviewData) {
   const text = source.trim()
-  if (!text || text.length > 500 || /-----BEGIN/i.test(text)) return false
-  const key = (s: string) => s.split(/[?#]/)[0].trim().replace(/\/+$/, '').toLowerCase()
-  return !!key(text) && ![issuer.root, ...issuer.intermediates].some(cert => key(cert.source) === key(text))
+  if (!text || text.length > 500 || /\p{Cc}/u.test(source)) return false
+  const normalize = (s: string) => decodeURIComponent(s).normalize('NFKC').toLowerCase().replace(/\s+/g, ' ')
+  try {
+    const value = normalize(text)
+    if (!/\b(?:expisoft|steria)\b/.test(text.toLowerCase()) ||
+        !/[\p{L}\p{N}]/u.test(value.replace(/\b(?:expisoft|steria|ab)\b/g, ''))) return false
+    if (/\p{Cc}|\p{Cf}|ldap|sodir01\.expisoft\.se|-----begin|\.p(?:12|fx)|privat(?:e)?[ _-]?(?:nyckel|key)|lösenord|password|secret|token|[a-z0-9+/]{64}|(?:[0-9a-f]{2}:){31}/u.test(value)) return false
+    const sources = [issuer.root.source, ...issuer.intermediates.map(cert => cert.source), ...issuer.crlSources]
+    return !sources.some(url => value.includes(normalize(url).split(/[?#]/)[0].trim().replace(/\/+$/, '')))
+  } catch {
+    return false
+  }
 }
 
 // UX checks only. Server actions must authorize, revalidate the evidence, and record actor and time.
@@ -65,12 +79,12 @@ export function issuerApproval(issuer: IssuerReviewData, input: Comparison): App
   const fingerprint = digest(input.fingerprint)
   if (issuer.decision || block(issuer) || !input.confirmed || !fingerprint ||
     fingerprint !== digest(issuer.root.sha256) || !independentSource(input.source, issuer)) return null
-  return { reviewId: issuer.reviewId, fingerprint, source: input.source.trim() }
+  return { reviewId: issuer.reviewId, fingerprint, source: input.source.trim(), confirmed: true }
 }
 
-const stamp = (value: string) => new Date(value).toLocaleString('sv-SE', {
+const stamp = (value: string) => Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString('sv-SE', {
   timeZone: 'Europe/Stockholm', timeZoneName: 'short',
-})
+}) : 'okänd tid'
 
 function CertificateInfo({ title, cert }: { title: string, cert: Certificate }) {
   return <section className="space-y-1 break-words rounded border p-3 text-sm">
@@ -141,6 +155,8 @@ function Review({ issuer, approveAction, revokeAction }: Props) {
       </label>
       {fingerprint && <p role="status">{matches
         ? 'Hela fingeravtrycket stämmer.' : 'Fingeravtrycket är ofullständigt eller avviker.'}</p>}
+      <p>Ange Expisoft eller Steria och en spårbar hänvisning, till exempel datum för originalleveransen
+        eller supportens ärendenummer. Lämna aldrig lösenord, nycklar eller LDAP-adresser.</p>
       <label>Hänvisning till utfärdarens oberoende källa
         <input className={field} autoComplete="off" required maxLength={500}
           value={source} onChange={event => {
@@ -153,7 +169,11 @@ function Review({ issuer, approveAction, revokeAction }: Props) {
         checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />
         {' '}Jag har kontrollerat hela rotens SHA-256 mot den oberoende källan.</label>
       <button type="button" className={button + ' bg-slate-900'} disabled={pending || !approval}
-        onClick={() => approval && decide(() => approveAction(approval))}>Godkänn utfärdaren för alla bolag</button>
+        onClick={() => {
+          const current = issuerApproval(issuer, { fingerprint, source, confirmed })
+          if (current) decide(() => approveAction(current))
+          else setConfirmed(false)
+        }}>Godkänn utfärdaren för alla bolag</button>
     </fieldset>}
     {pending && <p role="status">Sparar beslutet …</p>}
     {result?.ok && <p role="status">Beslutet har sparats. Uppdatera sidan för att se aktuell status.</p>}
