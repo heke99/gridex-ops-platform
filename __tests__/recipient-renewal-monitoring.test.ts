@@ -1,6 +1,8 @@
 import { expect, it, vi } from 'vitest'
-import { refreshExpiringRecipientCertificates, type RecipientCertificateRow } from '@/lib/ediel/certificates/proactiveRecipientRefresh'
+import { refreshExpiringRecipientCertificates, supabaseProactiveRefreshPorts, type RecipientCertificateRow } from '@/lib/ediel/certificates/proactiveRecipientRefresh'
 
+const refresh = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/ediel/certificates/actorCertificateRefresh', () => ({ refreshCertificatesForGridOwner: refresh }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
 vi.mock('@/lib/supabase/tenantDb', () => ({ tenantDb: vi.fn() }))
 vi.mock('@/lib/ediel/security/outboundRecipientCertificate', () => ({ RECIPIENT_CERTIFICATE_READ_STATUSES: [] }))
@@ -85,4 +87,53 @@ it('distinguishes an unobserved shared inventory from a checked inventory with z
   const io = { ...ports([], []), listSharedRecipientCertificates: undefined }
   const result = await refreshExpiringRecipientCertificates({ ports: io, now })
   expect(result.renewalWatch.shared).toBeNull()
+})
+
+const route = { actor_id: 'actor', grid_owner_id: 'owner', company_id: 'tenant', ediel_id: 'recipient', environment: 'production' }
+const completed = {
+  ok: true, found: 1, valid: 1, updated: 1, inserted: 0, expired: 0,
+  errors: [], routes: [route], metadata: { stage: 'completed' },
+}
+async function runProductionAdapter(answer: unknown) {
+  refresh.mockReset().mockResolvedValue(answer)
+  const io = { ...ports([short], []), refreshGridOwner: supabaseProactiveRefreshPorts().refreshGridOwner }
+  const result = await refreshExpiringRecipientCertificates({ ports: io, now })
+  expect(refresh).toHaveBeenCalledExactlyOnceWith({ gridOwnerId: 'owner', triggeredBy: 'scheduled_30_day' })
+  return result
+}
+
+it('counts only a confirmed inventory update for this receiver and scope', async () => {
+  expect(await runProductionAdapter(completed)).toMatchObject({
+    due: 1, refreshed: 1, inventoryConfirmed: 1, skipped: 0, errors: [],
+  })
+  const legacy = await refreshExpiringRecipientCertificates({ ports: ports([short], []), now })
+  expect(legacy).toMatchObject({ refreshed: 1, inventoryConfirmed: 0 })
+})
+
+it('counts a missing lookup address as skipped, with no successful refresh', async () => {
+  const result = await runProductionAdapter({ ok: false, skipped: true, reason: 'missing_lookup_address' })
+  expect(result).toMatchObject({ due: 1, refreshed: 0, inventoryConfirmed: 0, skipped: 1 })
+})
+
+it.each([
+  [{ ok: false }, 'refresh_failed'],
+  [{ errors: [{ message: 'do not expose' }] }, 'refresh_failed'],
+  [{ found: 0, valid: 0, metadata: { stage: 'not_found' } }, 'refresh_not_found'],
+  [{ valid: 0, expired: 1 }, 'refresh_no_valid_certificate'],
+  [{ metadata: { stage: 'completed', lookupOnly: true } }, 'refresh_inventory_unconfirmed'],
+  [{ updated: 0 }, 'refresh_inventory_unconfirmed'],
+  [{ routes: [] }, 'refresh_inventory_unconfirmed'],
+  [{ routes: [{ ...route, company_id: 'other' }] }, 'refresh_inventory_unconfirmed'],
+  [{ routes: [{ ...route, ediel_id: 'other' }] }, 'refresh_inventory_unconfirmed'],
+  [{ routes: [{ ...route, grid_owner_id: 'other' }] }, 'refresh_inventory_unconfirmed'],
+  [{ routes: [route, { ...route, environment: 'test' }] }, 'refresh_inventory_unconfirmed'],
+] as const)('does not count an unconfirmed response %j', async (changes, error) => {
+  const result = await runProductionAdapter({ ...completed, ...changes })
+  expect(result).toMatchObject({ due: 1, refreshed: 0, inventoryConfirmed: 0, skipped: 0 })
+  expect(result.errors).toEqual([{ edielId: 'recipient', error }])
+})
+
+it('fails closed on a missing production result even though void legacy ports are supported', async () => {
+  const result = await runProductionAdapter(undefined)
+  expect(result).toMatchObject({ refreshed: 0, inventoryConfirmed: 0, errors: [{ error: 'refresh_failed' }] })
 })

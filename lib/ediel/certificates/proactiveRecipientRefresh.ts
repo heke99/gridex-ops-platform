@@ -51,6 +51,9 @@ function renewalWatch(rows: readonly RecipientCertificateRow[], now: Date, leadD
   return { expiringRecipients: recipients.size, earliestExpiry: recipients.size ? new Date(earliest).toISOString() : null }
 }
 
+type InventoryRefreshOutcome = 'confirmed' | 'skipped' | 'refresh_failed' | 'refresh_not_found' |
+  'refresh_no_valid_certificate' | 'refresh_inventory_unconfirmed'
+
 export type ProactiveRefreshPorts = {
   listRecipientCertificates(): Promise<RecipientCertificateRow[]>
   /** Every certificate that could be used for this receiver is revoked in the current CRL. */
@@ -58,7 +61,8 @@ export type ProactiveRefreshPorts = {
   /** Certificates shared by the platform, once per company with a route to the receiver. Only judged against the CRL. */
   listSharedRecipientCertificates?(): Promise<RecipientCertificateRow[]>
   findGridOwnerId(companyId: string, edielId: string, environment: string | null): Promise<string | null>
-  refreshGridOwner(gridOwnerId: string): Promise<void>
+  /** Legacy jobs acknowledge completion with void. Only the inventory adapter can confirm a registration. */
+  refreshGridOwner(gridOwnerId: string, recipient?: ExpiringRecipient): Promise<void | InventoryRefreshOutcome>
 }
 
 export async function refreshExpiringRecipientCertificates(input: { ports?: ProactiveRefreshPorts; now?: Date; windowDays?: number; limit?: number } = {}) {
@@ -76,13 +80,17 @@ export async function refreshExpiringRecipientCertificates(input: { ports?: Proa
   }
   const due = [...revoked, ...expiring].slice(0, Math.max(1, Math.min(input.limit ?? 25, 50)))
   const seen = new Set<string>()
+  let inventoryConfirmed = 0
   for (const recipient of due) {
     try {
       const gridOwnerId = await ports.findGridOwnerId(recipient.companyId, recipient.edielId, recipient.environment)
       if (!gridOwnerId) { skipped.push(recipient); continue }
       if (seen.has(gridOwnerId)) continue
       seen.add(gridOwnerId)
-      await ports.refreshGridOwner(gridOwnerId)
+      const outcome = await ports.refreshGridOwner(gridOwnerId, recipient)
+      if (outcome === 'skipped') { skipped.push(recipient); continue }
+      if (outcome === 'confirmed') inventoryConfirmed++
+      else if (outcome !== undefined) { errors.push({ edielId: recipient.edielId, error: outcome }); continue }
       refreshed.push(gridOwnerId)
     } catch (error) { errors.push({ edielId: recipient.edielId, error: error instanceof Error ? error.message : 'refresh_failed' }) }
   }
@@ -100,7 +108,7 @@ export async function refreshExpiringRecipientCertificates(input: { ports?: Proa
     }))
   }
   return {
-    due: due.length, refreshed: refreshed.length, skipped: skipped.length, errors,
+    due: due.length, refreshed: refreshed.length, inventoryConfirmed, skipped: skipped.length, errors,
     renewalWatch: { leadDays, tenant: renewalWatch(rows, now, leadDays), shared: sharedWatch },
   }
 }
@@ -147,9 +155,22 @@ export function supabaseProactiveRefreshPorts(): ProactiveRefreshPorts {
       if (data && data.length > 1) throw Error('recipient_grid_owner_ambiguous')
       return data?.[0]?.id ?? null
     },
-    async refreshGridOwner(gridOwnerId) {
+    async refreshGridOwner(gridOwnerId, recipient): Promise<InventoryRefreshOutcome> {
       const { refreshCertificatesForGridOwner } = await import('@/lib/ediel/certificates/actorCertificateRefresh')
-      await refreshCertificatesForGridOwner({ gridOwnerId, triggeredBy: 'scheduled_30_day' })
+      const result = await refreshCertificatesForGridOwner({ gridOwnerId, triggeredBy: 'scheduled_30_day' })
+      if (result?.skipped) return 'skipped'
+      if (result?.ok !== true || result.errors?.length) return 'refresh_failed'
+      if (result.found === 0 || result.metadata?.stage === 'not_found') return 'refresh_not_found'
+      if (result.valid === 0) return 'refresh_no_valid_certificate'
+      // The actor service aggregates across routes. A result from another scope
+      // cannot prove this inventory was updated. No claim about renewal or trust.
+      if (!recipient || result.metadata?.stage !== 'completed' || result.metadata.lookupOnly ||
+          ![result.found, result.valid, result.inserted, result.updated].every(n => Number.isSafeInteger(n) && n >= 0) ||
+          result.valid > result.found || result.inserted + result.updated < result.valid ||
+          !result.routes?.length || !result.routes.every(route => route.actor_id && route.grid_owner_id === gridOwnerId &&
+            route.company_id === recipient.companyId && route.ediel_id === recipient.edielId &&
+            route.environment === recipient.environment)) return 'refresh_inventory_unconfirmed'
+      return 'confirmed'
     },
   }
 }
