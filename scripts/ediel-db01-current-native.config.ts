@@ -322,7 +322,10 @@ const s01DependencyExtensions = [
   }
 ]
 const currentSchemaSha = fileHash(resolve(root, currentDatabase.schema_path))
-const isDeclarationGuardCapture = [
+// Supplier package A (79198–79213) keeps all collection 15 guards and overloads.
+// Ten more readers and their ACLs plus gridex_protected_customers and its ACL.
+const isSupplierACapture = currentSchemaSha === '92465a10206da8e96cbac840bad2147c34be515a3ec1b5bf021e68e9fceeafbd'
+const isDeclarationGuardCapture = isSupplierACapture || [
   '406ea36e9c8b3c0ef403925ebf050f1aa3d7e6483d7a6cb7a225b69ecef883ac',
   '66c01e5981ed81eef35e3e7e408cec0b16a991ba9298bd53314ee435069edbae',
   '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
@@ -359,8 +362,10 @@ const isCollection13Capture = ['256f9fae66b7decdfe99bd392770494630334a45a45123da
 // 46c086d9 (20270120632001 to 20270120640001) brings two guard functions into the scope, one of them a reader.
 const isCollection14Capture = ['46c086d94180b53b83ad46d920c503869b7e1de05738d584d5df853b27b4ca84','2e273fc7401c7296eaad023466a3c4edd7f28b0916510704bdf8b859213f9106','183b555c69483d8da747449655af5e23978edb0baddef8f265345eed44f157f6','4582242cb72fd0f1edb7c71fc236ba315b2a5c62b840f57a31f46348bdfdba22','4bc4d653201774b6cd684f9a2f51d6cc04de232b194b6b8b56094c64f6795ae0','4961cff26a28008132981c78bf756b3a5b3f2d701ad54363c3194ad4bf38c40a','34058b31f9a842d297dcf45bff1213ea9058a2906cd15116f35b10ce3d0a4efb','64de33ef8671eac8c1a240ef704a6808378ecafc7ef64857dd8dfb82b0b262da'].includes(currentSchemaSha)
 // 2e273fc7 (20270120641001 to 20270120679071) brings 35 guard functions into the scope, 11 of them readers.
-const isCollection15Capture = ['2e273fc7401c7296eaad023466a3c4edd7f28b0916510704bdf8b859213f9106','183b555c69483d8da747449655af5e23978edb0baddef8f265345eed44f157f6','4582242cb72fd0f1edb7c71fc236ba315b2a5c62b840f57a31f46348bdfdba22','4bc4d653201774b6cd684f9a2f51d6cc04de232b194b6b8b56094c64f6795ae0','4961cff26a28008132981c78bf756b3a5b3f2d701ad54363c3194ad4bf38c40a','34058b31f9a842d297dcf45bff1213ea9058a2906cd15116f35b10ce3d0a4efb','64de33ef8671eac8c1a240ef704a6808378ecafc7ef64857dd8dfb82b0b262da'].includes(currentSchemaSha)
-const expectedGuardCounts = isCollection15Capture
+const isCollection15Capture = isSupplierACapture || ['2e273fc7401c7296eaad023466a3c4edd7f28b0916510704bdf8b859213f9106','183b555c69483d8da747449655af5e23978edb0baddef8f265345eed44f157f6','4582242cb72fd0f1edb7c71fc236ba315b2a5c62b840f57a31f46348bdfdba22','4bc4d653201774b6cd684f9a2f51d6cc04de232b194b6b8b56094c64f6795ae0','4961cff26a28008132981c78bf756b3a5b3f2d701ad54363c3194ad4bf38c40a','34058b31f9a842d297dcf45bff1213ea9058a2906cd15116f35b10ce3d0a4efb','64de33ef8671eac8c1a240ef704a6808378ecafc7ef64857dd8dfb82b0b262da'].includes(currentSchemaSha)
+const expectedGuardCounts = isSupplierACapture
+  ? {functions: 559, relations: 22, objects: 1245, readers: 322}
+  : isCollection15Capture
   ? {functions: 549, relations: 22, objects: 1223, readers: 312}
   : isCollection14Capture
   ? {functions: 517, relations: 22, objects: 1151, readers: 301}
