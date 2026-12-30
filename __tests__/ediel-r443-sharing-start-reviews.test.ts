@@ -4,6 +4,8 @@
 // adminåtgärden och av det schemalagda jobbet, får ansvarig, låst datum och verifikation,
 // KQ7 från styrkt mottagning och spärr mot ändring och sändning. Registrets tabell och
 // funktioner kommer ur schema.sql. Ersatta portar: transport, inloggning och aktörsregister.
+import { currentEdielCapabilityFingerprint } from '@/lib/ediel/capabilityFingerprint'
+import { projectCanonicalAckMode } from '@/lib/ediel/ack/routeAckModeProjection'
 import type { PGlite } from '@electric-sql/pglite'
 import { readFileSync } from 'node:fs'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
@@ -16,7 +18,7 @@ const forbidden = vi.hoisted(() => vi.fn(() => { throw Error('ingen sändning f�
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('next/navigation', () => ({ redirect: (url: string) => { throw new Error(`redirect:${url}`) } }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
-  rpc: (name: string, args: Row) => name.startsWith('ediel_') ? serviceRpc(name) : callRpc(port.db!, name, args, ['gridex_sharing_start_candidates_v1', 'gridex_ediel_rule_review_open_v1']),
+  rpc: (name: string, args: Row) => name.startsWith('ediel_') ? serviceRpc(name, args) : callRpc(port.db!, name, args, ['gridex_sharing_start_candidates_v1', 'gridex_ediel_rule_review_open_v1']),
   // Bara den bolagsbundna läsningen av en prövning.
   from: (table: string) => {
     const where: [string, unknown][] = []
@@ -50,7 +52,16 @@ import { sweepSharingStarts } from '@/lib/ediel/operations/sharingStartReviews'
 
 const customer = uid(21), point = '735999000000000001'
 let origin: Row = {}
-async function serviceRpc(name: string) {
+async function serviceRpc(name: string, args: Row) {
+  if (name === 'ediel_verified_permission_route_v1') {
+    expect(args).toEqual({ p_company_id: companyA, p_actor_user_id: operatorA, p_assignment_id: uid(51),
+      p_code: origin.code, p_expected_version: 1, p_permission_id: uid(50) })
+    return { data: { companyId: companyA, assignmentId: uid(51), permissionId: uid(50), messageCode: origin.code,
+      dsoActorId: uid(71), gridOwnerId: uid(72), routeProfileId: uid(73), senderSettingId: uid(74), registryRouteId: uid(75),
+      communicationRouteId: uid(76), sourceSha256: 'a'.repeat(64), capabilityFingerprint: currentEdielCapabilityFingerprint(),
+      receiver: '91100', applicationReference: '23-DGI-PRODAT',
+      ackMode: projectCanonicalAckMode({ messageFamily: 'PRODAT', messageCode: origin.code as string }) }, error: null }
+  }
   if (name === 'ediel_resolve_service_permission_command_v1') return { data: { status: 'permission_required', permissionId: uid(50) }, error: null }
   if (name === 'ediel_service_permission_origin_v1') return { data: origin, error: null }
   throw Error('oväntad RPC ' + name)
@@ -85,7 +96,7 @@ beforeAll(async () => {
 }, 60_000)
 afterAll(async () => { await db.close() })
 beforeEach(async () => { port.user = operatorA; port.company = companyA; port.roles = ['energy_service_company']; forbidden.mockClear(); await db.exec('BEGIN') })
-afterEach(async () => { await db.exec('ROLLBACK') })
+afterEach(async () => { vi.unstubAllEnvs(); await db.exec('ROLLBACK') })
 
 const form = (values: Record<string, string>) => { const data = new FormData(); for (const [key, value] of Object.entries(values)) data.set(key, value); return data }
 const outcomeOf = async (run: Promise<unknown>) => { try { await run } catch (error) { return (error as Error).message } throw Error('åtgärden ska avslutas med redirect') }
@@ -166,8 +177,10 @@ it('det begärda datumet är låst medan frågan är öppen, även för service_
 
 it('en Z13 för samma kund och datum hålls tills frågan är avgjord', async () => {
   await register('2026-12-15')
+  vi.stubEnv('EDIEL_CAPABILITY_MIGRATION_HEAD', '20270120679197')
+  vi.stubEnv('EDIEL_CAPABILITY_BUNDLE_HASH', 'b'.repeat(64))
   origin = { status: 'authorized', companyId: companyA, customerId: customer, permissionId: uid(50), assignmentId: uid(51), providerActorId: uid(70), legalSenderId: '21660',
-    legalReceiverId: '91100', environment: 'production', mode: 'V', code: 'Z13', scopeBasisVersion: 1,
+    legalReceiverId: '91100', assignmentVersion: 1, dsoActorId: uid(71), environment: 'production', mode: 'V', code: 'Z13', scopeBasisVersion: 1,
     requestTiming: { version: 1, evidenceId: uid(52), sourceHash: 'a'.repeat(64), sourceReference: 'x', sourceVersion: 'x', networkStart: '2026-01-01', networkEnd: null,
       reviewId: uid(53), reviewerUserId: uid(54), reviewSequence: 1, scopeBasisVersion: 1, requestDay: '2027-04-04' },
     objects: [{ reportStart: '2026-12-15T00:00:00+01:00', reportEnd: null }] }
@@ -179,6 +192,10 @@ it('en Z13 för samma kund och datum hålls tills frågan är avgjord', async ()
   expect(forbidden).not.toHaveBeenCalled()
   // Ett annat datum berörs inte av frågan och går vidare till ordinarie kontroller.
   origin = { ...origin, objects: [{ reportStart: '2027-03-30T00:00:00+01:00', reportEnd: null }] }
+  origin.assignmentVersion = 2
+  expect(await prepareAndQueueServicePermissionZ13(command)).toEqual({ status: 'held', missing: ['verified_service_permission_route_required'] })
+  expect(forbidden).not.toHaveBeenCalled()
+  origin.assignmentVersion = 1
   await expect(prepareAndQueueServicePermissionZ13(command)).rejects.toThrow('ingen sändning får förberedas')
   from.mockRestore()
 })

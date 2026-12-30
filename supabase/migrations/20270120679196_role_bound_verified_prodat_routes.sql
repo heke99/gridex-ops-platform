@@ -7,6 +7,23 @@ SET LOCAL check_function_bodies=on;
 -- Utan kod på DDQ-vägen kan en omappad kod redan finnas. Den reserverar
 -- också båda platserna. Befintliga rader och deras tillstånd ändras inte.
 LOCK TABLE public.ediel_route_profiles IN ACCESS EXCLUSIVE MODE;
+-- Läs elreferenserna för fält 311 ur den publicerade utgåvan i 79144.
+-- Roll och process prövas fortfarande separat. Ingen ny sändrätt ges.
+-- Kompilera en gång så att indexet och vyerna inte beror på dagsdatum.
+DO $bind_references$
+DECLARE
+  periods CONSTANT jsonb := gridex_ediel_rules.current_edition()
+    #> '{regler,PRODAT-MOTT-311-KOD,perioder}';
+  supplier_ref CONSTANT text := periods #>> '{0,params,tillatna,0}';
+  service_ref CONSTANT text := periods #>> '{0,params,tillatna,1}';
+BEGIN
+  -- Båda publicerade perioderna måste ha samma, granskade ordning.
+  IF jsonb_array_length(periods) IS DISTINCT FROM 2
+     OR (periods #> '{0,params,tillatna}') IS DISTINCT FROM (periods #> '{1,params,tillatna}')
+     OR encode(sha256(convert_to(supplier_ref || '|' || service_ref, 'UTF8')), 'hex')
+        IS DISTINCT FROM 'dc922d332e11b124ad8e9aaadea2be70170cf46c6d286fa0cf2ee80018bb1cb9'
+  THEN RAISE EXCEPTION 'prodat_role_references_changed'; END IF;
+  EXECUTE replace(replace($route_ddl$
 ALTER TABLE public.ediel_route_profiles ADD CONSTRAINT ediel_route_profiles_platform_actor_role_excl
  EXCLUDE USING gist (
    company_id WITH =, (metadata->>'platform_actor_route_id') WITH =,
@@ -15,8 +32,8 @@ ALTER TABLE public.ediel_route_profiles ADD CONSTRAINT ediel_route_profiles_plat
        AND actor_setting_id::text=metadata->>'sender_settings_id'
        AND metadata->>'platform_market_actor_id' IS NOT NULL AND metadata->>'sourceSha256' ~ '^[0-9a-f]{64}$'
      THEN CASE
-       WHEN application_reference='23-DDQ-PRODAT' AND message_code IN ('Z01','Z03') THEN int4range(0,1)
-       WHEN application_reference='23-DGI-PRODAT' AND (message_code IS NULL OR message_code IN ('Z13','Z18')) THEN int4range(1,2)
+       WHEN application_reference=@supplier_ref@ AND message_code IN ('Z01','Z03') THEN int4range(0,1)
+       WHEN application_reference=@service_ref@ AND (message_code IS NULL OR message_code IN ('Z13','Z18')) THEN int4range(1,2)
        ELSE int4range(0,2) END
      ELSE int4range(0,2) END) WITH &&
  ) WHERE (metadata ? 'platform_actor_route_id');
@@ -25,6 +42,8 @@ DROP INDEX public.ediel_route_profiles_platform_actor_route_uidx;
 -- Ett godkänt intyg gäller fortfarande endast den egna rollen. Vid
 -- kontrollen av konkurrerande poster får bara en fullständigt verifierad
 -- koppling för den andra rollen räknas bort, aldrig en lös adress.
+$route_ddl$, '@supplier_ref@', quote_literal(supplier_ref)), '@service_ref@', quote_literal(service_ref));
+  EXECUTE replace(replace($route_ddl$
 DO $guard$
 DECLARE
  body text := pg_get_functiondef('gridex_ediel_readiness.verified_grid_owner_targets_v1(uuid,uuid,text,uuid,uuid)'::regprocedure);
@@ -92,11 +111,11 @@ BEGIN
          AND al.metadata->'preparation'=coalesce(p.metadata->'verifiedGridOwnerProof',p.metadata-'preparedForApproval')
          AND al.metadata->>'relatedEvidence'=encode(sha256(convert_to(jsonb_build_array(cr.auth_config,m.metadata)::text,'UTF8')),'hex')))
       AND ((role_key='esco' AND gridex_ediel_readiness.new_business_role_v1(st.actor_role)='supplier'
-        AND p.application_reference='23-DDQ-PRODAT' AND (
+        AND p.application_reference=@supplier_ref@ AND (
          (p.message_code='Z03' AND cr.route_scope='supplier_switch' AND p.ack_mode='contrl_and_aperak') OR
          (p.message_code='Z01' AND cr.route_scope='customer_masterdata' AND p.ack_mode='contrl_only')))
        OR (role_key='supplier' AND gridex_ediel_readiness.new_business_role_v1(st.actor_role)='esco'
-        AND p.application_reference='23-DGI-PRODAT' AND cr.route_scope='metering_access'
+        AND p.application_reference=@service_ref@ AND cr.route_scope='metering_access'
         AND (p.message_code IS NULL OR p.message_code IN ('Z13','Z18')) AND p.ack_mode='contrl_and_aperak'))
     ) peer ON true
 $peer$||anchor||' AND own.id IS DISTINCT FROM peer.profile_id');
@@ -104,26 +123,26 @@ $peer$||anchor||' AND own.id IS DISTINCT FROM peer.profile_id');
  IF cardinality(string_to_array(body,anchor))<>2 THEN RAISE EXCEPTION 'prodat_role_target_changed'; END IF;
  body:=replace(body,anchor,anchor||$proof$
      AND (family<>'PRODAT' OR (
-       coalesce(nullif(setting.application_reference,''),CASE role_key WHEN 'supplier' THEN '23-DDQ-PRODAT' WHEN 'esco' THEN '23-DGI-PRODAT' END)
-        =CASE role_key WHEN 'supplier' THEN '23-DDQ-PRODAT' WHEN 'esco' THEN '23-DGI-PRODAT' END
-       AND coalesce(nullif(setting.default_application_reference,''),CASE role_key WHEN 'supplier' THEN '23-DDQ-PRODAT' WHEN 'esco' THEN '23-DGI-PRODAT' END)
-        =CASE role_key WHEN 'supplier' THEN '23-DDQ-PRODAT' WHEN 'esco' THEN '23-DGI-PRODAT' END
+       coalesce(nullif(setting.application_reference,''),CASE role_key WHEN 'supplier' THEN @supplier_ref@ WHEN 'esco' THEN @service_ref@ END)
+        =CASE role_key WHEN 'supplier' THEN @supplier_ref@ WHEN 'esco' THEN @service_ref@ END
+       AND coalesce(nullif(setting.default_application_reference,''),CASE role_key WHEN 'supplier' THEN @supplier_ref@ WHEN 'esco' THEN @service_ref@ END)
+        =CASE role_key WHEN 'supplier' THEN @supplier_ref@ WHEN 'esco' THEN @service_ref@ END
        AND (NOT EXISTS(SELECT FROM public.ediel_actor_settings st WHERE st.company_id=company.id AND st.environment='production'
            AND st.id<>setting.id AND st.is_active AND gridex_ediel_readiness.new_business_role_v1(st.actor_role) IN ('supplier','esco')
            AND (st.valid_from IS NULL OR st.valid_from<=current_date) AND (st.valid_to IS NULL OR st.valid_to>=current_date))
-         OR (setting.application_reference=CASE role_key WHEN 'supplier' THEN '23-DDQ-PRODAT' WHEN 'esco' THEN '23-DGI-PRODAT' END
+         OR (setting.application_reference=CASE role_key WHEN 'supplier' THEN @supplier_ref@ WHEN 'esco' THEN @service_ref@ END
            AND setting.default_application_reference=setting.application_reference))
        AND (own.id IS NULL OR (
          (role_key<>'esco' OR own.production_mode='disabled' OR
            coalesce(own.metadata->'verifiedGridOwnerProof',own.metadata)->>'sourceSha256'=src.source_sha256)
-         AND own.application_reference=CASE role_key WHEN 'supplier' THEN '23-DDQ-PRODAT' WHEN 'esco' THEN '23-DGI-PRODAT' END
+         AND own.application_reference=CASE role_key WHEN 'supplier' THEN @supplier_ref@ WHEN 'esco' THEN @service_ref@ END
          AND coalesce(own.metadata->>'actor_setting_id',setting.id::text)=setting.id::text
          AND own.metadata->>'sender_settings_id'=setting.id::text))
        AND (role_key<>'esco' OR (
         CASE WHEN coalesce(nullif(r.metadata->>'message_code',''),own.message_code) IS NOT NULL
          THEN coalesce(nullif(r.metadata->>'message_code',''),own.message_code) IN ('Z13','Z18')
          ELSE cap->'codes' <@ '["Z13","Z18"]'::jsonb AND NOT EXISTS(
-          SELECT FROM jsonb_array_elements_text(cap->'codes') z(code) WHERE (applications->z.code ? '23-DGI-PRODAT') IS NOT TRUE)
+          SELECT FROM jsonb_array_elements_text(cap->'codes') z(code) WHERE (applications->z.code ? @service_ref@) IS NOT TRUE)
         END))
        AND (peer.profile_id IS NULL OR role_key='esco' OR own.message_code IN ('Z01','Z03')
         OR (own.id IS NULL AND cap->'codes' ? 'Z03'))))
@@ -146,9 +165,9 @@ $proof$);
  IF cardinality(string_to_array(body,anchor))<>2 THEN RAISE EXCEPTION 'prodat_role_write_source_changed'; END IF;
  body:=replace(body,anchor,$projection$
  IF v_family='PRODAT' AND (CASE p_candidate->>'role'
-   WHEN 'esco' THEN v_scope='metering_access' AND v_app='23-DGI-PRODAT' AND v_ack='contrl_and_aperak'
+   WHEN 'esco' THEN v_scope='metering_access' AND v_app=@service_ref@ AND v_ack='contrl_and_aperak'
      AND (v_code IS NULL OR v_code IN ('Z13','Z18'))
-   WHEN 'supplier' THEN v_scope IN ('supplier_switch','customer_masterdata') AND v_app='23-DDQ-PRODAT'
+   WHEN 'supplier' THEN v_scope IN ('supplier_switch','customer_masterdata') AND v_app=@supplier_ref@
    END) IS NOT TRUE THEN RETURN held; END IF;
 $projection$||anchor);
  anchor:=' IF NOT EXISTS(SELECT FROM gridex_ediel_readiness.verified_grid_owner_targets_v1(p_company_id,p_actor_user_id,p_capability_fingerprint,v_registry) x';
@@ -167,7 +186,8 @@ $projection$||anchor);
 $lock$||anchor);
 END
 $guard$;
-
+$route_ddl$, '@supplier_ref@', quote_literal(supplier_ref)), '@service_ref@', quote_literal(service_ref));
+  EXECUTE replace(replace($route_ddl$
 -- Vyerna i 79195 behåller standardprocessen Z01. Bara entydiga
 -- träffar på aktuell avsändare och den egna länken får räknas med.
 create or replace view public.gridex_company_route_readiness_v
@@ -176,8 +196,8 @@ with current_profiles as (
   select a.id, a.company_id, a.environment, a.is_active, a.production_send_lock_enabled,
     a.first_production_send_approved, a.actor_ediel_id, a.ediel_id, a.role,
     a.application_reference, a.default_application_reference,
-    case when a.actor_role in ('supplier','electricity_supplier') then '23-DDQ-PRODAT'
-         when a.actor_role='energy_service_company' then '23-DGI-PRODAT' end as own_reference,
+    case when a.actor_role in ('supplier','electricity_supplier') then @supplier_ref@
+         when a.actor_role='energy_service_company' then @service_ref@ end as own_reference,
     a.is_active and (a.valid_from is null or a.valid_from <= current_date)
       and (a.valid_to is null or a.valid_to >= current_date) as current_profile
   from public.ediel_actor_settings a
@@ -255,10 +275,10 @@ with current_profiles as (
        and cs.default_application_reference=cs.own_reference))
      and cs.actor_ediel_id ~ '^[0-9]{5}$'
      and (cs.ediel_id is null or cs.ediel_id=cs.actor_ediel_id)
-     and (cs.role is null or (cs.own_reference='23-DDQ-PRODAT' and cs.role in ('supplier','electricity_supplier'))
-       or (cs.own_reference='23-DGI-PRODAT' and cs.role='energy_service_company'))
+     and (cs.role is null or (cs.own_reference=@supplier_ref@ and cs.role in ('supplier','electricity_supplier'))
+       or (cs.own_reference=@service_ref@ and cs.role='energy_service_company'))
      and cs.own_reference=case when pr.message_code in ('Z13','Z14','Z15','Z18')
-       then '23-DGI-PRODAT' else '23-DDQ-PRODAT' end
+       then @service_ref@ else @supplier_ref@ end
      and coalesce(nullif(cs.application_reference,''),cs.own_reference)=cs.own_reference
      and coalesce(nullif(cs.default_application_reference,''),cs.own_reference)=cs.own_reference
      and coalesce(nullif(pr.application_reference,''),cs.own_reference)=cs.own_reference
@@ -352,8 +372,8 @@ with current_profiles as (
   select a.id, a.company_id, a.environment, a.is_active, a.production_send_lock_enabled,
     a.first_production_send_approved, a.actor_ediel_id, a.ediel_id, a.role,
     a.application_reference, a.default_application_reference,
-    case when a.actor_role in ('supplier','electricity_supplier') then '23-DDQ-PRODAT'
-         when a.actor_role='energy_service_company' then '23-DGI-PRODAT' end as own_reference,
+    case when a.actor_role in ('supplier','electricity_supplier') then @supplier_ref@
+         when a.actor_role='energy_service_company' then @service_ref@ end as own_reference,
     a.is_active and (a.valid_from is null or a.valid_from <= current_date)
       and (a.valid_to is null or a.valid_to >= current_date) as current_profile
   from public.ediel_actor_settings a
@@ -463,10 +483,10 @@ left join company_sender eas
        and eas.default_application_reference=eas.own_reference))
      and eas.actor_ediel_id ~ '^[0-9]{5}$'
      and (eas.ediel_id is null or eas.ediel_id=eas.actor_ediel_id)
-     and (eas.role is null or (eas.own_reference='23-DDQ-PRODAT' and eas.role in ('supplier','electricity_supplier'))
-       or (eas.own_reference='23-DGI-PRODAT' and eas.role='energy_service_company'))
+     and (eas.role is null or (eas.own_reference=@supplier_ref@ and eas.role in ('supplier','electricity_supplier'))
+       or (eas.own_reference=@service_ref@ and eas.role='energy_service_company'))
      and eas.own_reference=case when (r.metadata->>'message_code') in ('Z13','Z14','Z15','Z18')
-       then '23-DGI-PRODAT' else '23-DDQ-PRODAT' end
+       then @service_ref@ else @supplier_ref@ end
      and coalesce(nullif(eas.application_reference,''),eas.own_reference)=eas.own_reference
      and coalesce(nullif(eas.default_application_reference,''),eas.own_reference)=eas.own_reference
      and coalesce(nullif(r.application_reference,''),eas.own_reference)=eas.own_reference
@@ -479,5 +499,8 @@ left join company_sender eas
    and coalesce(rp.metadata->>'actor_setting_id',eas.id::text)=eas.id::text
  ))
 where g.platform_market_actor_id is not null;
+$route_ddl$, '@supplier_ref@', quote_literal(supplier_ref)), '@service_ref@', quote_literal(service_ref));
+END
+$bind_references$;
 
 COMMIT;

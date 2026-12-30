@@ -3,14 +3,31 @@
 -- meddelandekod och är sedan tidigare Z01. Den blir aldrig också Z13.
 -- Ingen ny kod, referens, attest, delegation eller sändrätt tilldelas.
 -- Behåll befintliga vyers rättigheter, kolumnordning och anroparens RLS.
+-- Läs elreferenserna för fält 311 ur den publicerade utgåvan i 79144.
+-- Roll och process prövas fortfarande separat. Ingen ny sändrätt ges.
+-- Kompilera en gång så att indexet och vyerna inte beror på dagsdatum.
+DO $bind_references$
+DECLARE
+  periods CONSTANT jsonb := gridex_ediel_rules.current_edition()
+    #> '{regler,PRODAT-MOTT-311-KOD,perioder}';
+  supplier_ref CONSTANT text := periods #>> '{0,params,tillatna,0}';
+  service_ref CONSTANT text := periods #>> '{0,params,tillatna,1}';
+BEGIN
+  -- Båda publicerade perioderna måste ha samma, granskade ordning.
+  IF jsonb_array_length(periods) IS DISTINCT FROM 2
+     OR (periods #> '{0,params,tillatna}') IS DISTINCT FROM (periods #> '{1,params,tillatna}')
+     OR encode(sha256(convert_to(supplier_ref || '|' || service_ref, 'UTF8')), 'hex')
+        IS DISTINCT FROM 'dc922d332e11b124ad8e9aaadea2be70170cf46c6d286fa0cf2ee80018bb1cb9'
+  THEN RAISE EXCEPTION 'prodat_role_references_changed'; END IF;
+  EXECUTE replace(replace($route_ddl$
 create or replace view public.gridex_company_route_readiness_v
 with (security_invoker = true) as
 with current_profiles as (
   select a.id, a.company_id, a.environment, a.is_active, a.production_send_lock_enabled,
     a.first_production_send_approved, a.actor_ediel_id, a.ediel_id, a.role,
     a.application_reference, a.default_application_reference,
-    case when a.actor_role in ('supplier','electricity_supplier') then '23-DDQ-PRODAT'
-         when a.actor_role='energy_service_company' then '23-DGI-PRODAT' end as own_reference,
+    case when a.actor_role in ('supplier','electricity_supplier') then @supplier_ref@
+         when a.actor_role='energy_service_company' then @service_ref@ end as own_reference,
     a.is_active and (a.valid_from is null or a.valid_from <= current_date)
       and (a.valid_to is null or a.valid_to >= current_date) as current_profile
   from public.ediel_actor_settings a
@@ -83,10 +100,10 @@ with current_profiles as (
     and (pr.message_family is distinct from 'PRODAT' or pr.environment is distinct from 'production' or (
      cs.current_profile and cs.role_count=1 and cs.actor_ediel_id ~ '^[0-9]{5}$'
      and (cs.ediel_id is null or cs.ediel_id=cs.actor_ediel_id)
-     and (cs.role is null or (cs.own_reference='23-DDQ-PRODAT' and cs.role in ('supplier','electricity_supplier'))
-       or (cs.own_reference='23-DGI-PRODAT' and cs.role='energy_service_company'))
+     and (cs.role is null or (cs.own_reference=@supplier_ref@ and cs.role in ('supplier','electricity_supplier'))
+       or (cs.own_reference=@service_ref@ and cs.role='energy_service_company'))
      and cs.own_reference=case when pr.message_code in ('Z13','Z14','Z15','Z18')
-       then '23-DGI-PRODAT' else '23-DDQ-PRODAT' end
+       then @service_ref@ else @supplier_ref@ end
      and coalesce(nullif(cs.application_reference,''),cs.own_reference)=cs.own_reference
      and coalesce(nullif(cs.default_application_reference,''),cs.own_reference)=cs.own_reference
      and coalesce(nullif(pr.application_reference,''),cs.own_reference)=cs.own_reference
@@ -178,8 +195,8 @@ with current_profiles as (
   select a.id, a.company_id, a.environment, a.is_active, a.production_send_lock_enabled,
     a.first_production_send_approved, a.actor_ediel_id, a.ediel_id, a.role,
     a.application_reference, a.default_application_reference,
-    case when a.actor_role in ('supplier','electricity_supplier') then '23-DDQ-PRODAT'
-         when a.actor_role='energy_service_company' then '23-DGI-PRODAT' end as own_reference,
+    case when a.actor_role in ('supplier','electricity_supplier') then @supplier_ref@
+         when a.actor_role='energy_service_company' then @service_ref@ end as own_reference,
     a.is_active and (a.valid_from is null or a.valid_from <= current_date)
       and (a.valid_to is null or a.valid_to >= current_date) as current_profile
   from public.ediel_actor_settings a
@@ -280,10 +297,10 @@ left join company_sender eas
  and (r.message_family is distinct from 'PRODAT' or r.environment is distinct from 'production' or (
      eas.current_profile and eas.role_count=1 and eas.actor_ediel_id ~ '^[0-9]{5}$'
      and (eas.ediel_id is null or eas.ediel_id=eas.actor_ediel_id)
-     and (eas.role is null or (eas.own_reference='23-DDQ-PRODAT' and eas.role in ('supplier','electricity_supplier'))
-       or (eas.own_reference='23-DGI-PRODAT' and eas.role='energy_service_company'))
+     and (eas.role is null or (eas.own_reference=@supplier_ref@ and eas.role in ('supplier','electricity_supplier'))
+       or (eas.own_reference=@service_ref@ and eas.role='energy_service_company'))
      and eas.own_reference=case when (r.metadata->>'message_code') in ('Z13','Z14','Z15','Z18')
-       then '23-DGI-PRODAT' else '23-DDQ-PRODAT' end
+       then @service_ref@ else @supplier_ref@ end
      and coalesce(nullif(eas.application_reference,''),eas.own_reference)=eas.own_reference
      and coalesce(nullif(eas.default_application_reference,''),eas.own_reference)=eas.own_reference
      and coalesce(nullif(r.application_reference,''),eas.own_reference)=eas.own_reference
@@ -296,6 +313,9 @@ left join company_sender eas
    and coalesce(rp.metadata->>'actor_setting_id',eas.id::text)=eas.id::text
  ))
 where g.platform_market_actor_id is not null;
+$route_ddl$, '@supplier_ref@', quote_literal(supplier_ref)), '@service_ref@', quote_literal(service_ref));
+END
+$bind_references$;
 
 -- Utgå från den granskade materialiseraren. Ändra bara de angivna
 -- styckena och låt PostgreSQL behålla signatur, ägare och rättigheter.
