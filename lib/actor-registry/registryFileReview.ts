@@ -13,7 +13,7 @@ const route = z.object({
 })
 const actor = z.object({
   actorId: z.string().min(1), edielId: z.string().min(1), name: z.string(),
-  orgNumber: text, svkId: text, eic: text, countryCode: text, market: text,
+  legalName: text, orgNumber: text, svkId: text, eic: text, countryCode: text, market: text,
   roles: z.array(z.string()), routes: z.array(route),
 })
 export const digest = z.string().regex(/^[a-f0-9]{64}$/)
@@ -39,7 +39,6 @@ export const registryReviewPlan = z.object({
   })),
   owners: z.array(z.object({ id: z.string(), name: z.string(), change: z.string(), before: values, after: values })),
   flags: z.array(z.object({ id: text, name: z.string(), reason: z.string() })),
-  ownerPlanSha256: digest,
 })
 export type RegistryReviewPlan = z.infer<typeof registryReviewPlan>
 type ReviewRow = RegistryReviewPlan['rows'][number]
@@ -55,10 +54,19 @@ function roleNames(item: Source) {
   }))).sort().join(', ')
 }
 
+function legalNumber(item: Source) {
+  const value = 'raw' in item && typeof item.raw.declaredOrgNumber === 'string'
+    ? item.raw.declaredOrgNumber : item.orgNumber
+  return value && /[^0-9 -]/.test(value) ? value : normalizeOrgNumber(value) ?? ''
+}
+
 function projection(item: Source) {
   const result: Record<string,string> = {
-    Namn: item.name, Organisationsnummer: normalizeOrgNumber(item.orgNumber) ?? '',
-    Land: item.countryCode ?? '', Roller: roleNames(item), 'Svk-id': item.svkId ?? '', EIC: item.eic ?? '',
+    Namn: item.name,
+    // The existing XML import uses the display name only when LegalName is absent.
+    'Juridiskt namn': item.legalName ?? ('raw' in item ? item.name : ''),
+    Organisationsnummer: legalNumber(item),
+    Marknad: item.market ?? '', Land: item.countryCode ?? '', Roller: roleNames(item), 'Svk-id': item.svkId ?? '', EIC: item.eic ?? '',
   }
   for (const family of new Set(item.routes.map(r => r.messageFamily))) {
     result['Väg ' + family] = item.routes.filter(r => r.messageFamily === family && r.environment === 'production')
@@ -98,14 +106,19 @@ export function buildRegistryFileReview(source: ParsedActorRegistryActor[], snap
     const ambiguous = old.length > 1 || next.length > 1
     const changed = before.length === 1 && after.length === 1
       ? [...new Set([...Object.keys(before[0]),...Object.keys(after[0])])]
-          .filter(key => (before[0][key] ?? '') !== (after[0][key] ?? '')) : []
+          .filter(key => !(key === 'Marknad' && !before[0].Marknad) &&
+            (before[0][key] ?? '') !== (after[0][key] ?? '')) : []
     const change = ambiguous ? 'unclear' : !next.length ? 'absent' : !old.length ? 'new' : changed.length ? 'changed' : 'same'
     const holds: string[] = []
+    if (old.some(r=>!r.market)) holds.push('Tidigare marknad saknar källbevis')
+    if (old.some(r=>r.market && r.market !== 'EL') && next.length) holds.push('Annan marknad i registret')
+    if (next.some(r=>!Array.isArray(r.raw.registryDiagnostics) || r.raw.registryDiagnostics.length))
+      holds.push('Kontrollera ofullständiga eller motstridiga källuppgifter')
     if (ambiguous) holds.push('Flera rader med samma id')
     if (old.some(r => multipleIds.has(r.actorId))) holds.push('Flera id på samma aktörskort')
-    if (isProductionTestActor(id) || [...old,...next].some(r => isProductionTestActor(id,r.name))) holds.push('Testpost')
+    if (isProductionTestActor(id) || [...old,...next].some(r => isProductionTestActor(id,r.name) || isProductionTestActor(id,r.legalName))) holds.push('Testpost')
     if (!next.length) holds.push(source.some(a => a.edielId === id && a.market === 'GAS') ? 'Finns enbart i gasdelen' : 'Saknas i eldelen')
-    if (changed.includes('Organisationsnummer')) holds.push('Kontrollera juridisk identitet')
+    if (changed.includes('Organisationsnummer') || changed.includes('Juridiskt namn')) holds.push('Kontrollera juridisk identitet')
     const owner = [...old,...next].some(r => r.roles.some(role => normalizeRole(role) === 'grid_owner'))
     if (owner) for (const family of ['PRODAT','UTILTS'] as const) {
       const result = assessProductionGridOwnerSource(source,id,family)
@@ -129,25 +142,38 @@ export function buildRegistryFileReview(source: ParsedActorRegistryActor[], snap
   })
   const fields = (patch: Record<string,string | null | undefined>) =>
     Object.fromEntries(Object.entries(patch).map(([k,v]) => [k,v ?? '']))
-  const owners: RegistryReviewPlan['owners'] = proposal.updates.map(u => ({
+  const flags: RegistryReviewPlan['flags'] = proposal.flags.map(f => ({id:f.edielId,name:f.name,reason:f.code}))
+  const unique = (id: string, name: string) => {
+    const row = rows.find(r => r.id === id)
+    if (row && row.change !== 'unclear' && row.after.length === 1 &&
+        !row.holds.includes('Testpost') && !row.holds.includes('Flera id på samma aktörskort') &&
+        !source.some(a => a.edielId === id && !a.market)) return true
+    flags.push({id,name,reason:'Posten kräver separat kontroll innan något kan föreslås'})
+    return false
+  }
+  const owners: RegistryReviewPlan['owners'] = proposal.updates.filter(u => {
+    if (u.matchedBy === 'ediel_id') return unique(u.edielId,u.name)
+    flags.push({id:null,name:u.name,reason:'Ediel-id saknas. Kontrollera identiteten manuellt.'})
+    return false
+  }).map(u => ({
     id:u.edielId,name:u.name,change:'Ändring',before:fields(u.before),after:fields(u.patch),
   }))
-  for (const {row,name,edielId} of proposal.creates) owners.push({
+  for (const {row,name,edielId} of proposal.creates) if (unique(edielId,name)) owners.push({
     id:edielId,name,change:'Ny',before:{},after:fields({org_number:row.org_number,
       communication_email:row.communication_email,default_prodat_subaddress:row.default_prodat_subaddress,
       default_utilts_subaddress:row.default_utilts_subaddress}),
   })
-  const flags: RegistryReviewPlan['flags'] = proposal.flags.map(f => ({id:f.edielId,name:f.name,reason:f.code}))
   for (const owner of owners) {
     const row = rows.find(row => row.id === owner.id)
     for (const hold of row?.holds ?? ['Aktören kan inte kopplas till registret']) {
+      if (hold === 'Tidigare marknad saknar källbevis') continue // Shown once on the actor card
       flags.push({ id:owner.id, name:owner.name, reason:hold })
     }
   }
   const gas = source.filter(a => a.market === 'GAS').length
   return registryReviewPlan.parse({
     version:1,electricity:electricity.length,gas,unknownMarket:source.length-electricity.length-gas,rows,
-    owners,ownerPlanSha256:proposal.planSha256,
+    owners,
     flags,
   })
 }

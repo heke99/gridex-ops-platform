@@ -31,7 +31,7 @@ const owner={id:'owner',name:'Älvnät',company_id:null,ediel_id:'70104',org_num
 const snapshot=registryReviewSnapshot.parse({
   snapshotHash:receipt.snapshotSha256,
   actors:['70101','70102','70103'].map((edielId,i)=>({actorId:String(i),edielId,name:'Tidigare namn',countryCode:'SE',
-    svkId:null,eic:null,market:null,orgNumber:null,roles:['grid_owner'],routes:[]})),
+     legalName:'Tidigare namn',svkId:null,eic:null,market:null,orgNumber:null,roles:['grid_owner'],routes:[]})),
   gridOwners:[owner,{ ...owner,id:'private',company_id:'tenant',name:'Hemligt bolag',ediel_id:'80209',communication_email:'privat@example.invalid' }],
   unidentified:[{actorId:'orphan',name:'Okänt kort'}],
 })
@@ -119,4 +119,59 @@ it('rejects duplicate upload fields, reads file from the request and ignores a f
   await expect(previewActorFile(form)).rejects.toThrow('preview='+previewId)
   expect(rpc).toHaveBeenCalledTimes(2)
   expect(rpc.mock.calls[1][0]).toBe('ediel_archive_registry_preview_v1')
+})
+
+it('preserves legal prefixes instead of treating different legal parties as equal',()=>{
+  const actors=parseActorRegistryXml(source(company('70101').replace('</Identifiers>','<Key Type="OrgNo">SE12345</Key></Identifiers>')))
+  const result=buildRegistryFileReview(actors,{...snapshot,actors:[{...snapshot.actors[0],orgNumber:'12345'}]})
+  expect(result.rows[0].changed).toContain('Organisationsnummer')
+  expect(result.rows[0].after[0].Organisationsnummer).toBe('SE12345')
+})
+it('never proposes the last duplicate or a name-only association with a nameless id',()=>{
+  const a=company('70104','Älvnät'),b=company('70104','Annan')
+  for(const order of [a+b,b+a]){
+    const result=buildRegistryFileReview(parseActorRegistryXml(source(order)),snapshot)
+    expect(result.owners).toEqual([])
+    expect(result.rows.find(row=>row.id==='70104')?.holds).toContain('Flera rader med samma id')
+  }
+  const orphan={...owner,ediel_id:null}
+  const result=buildRegistryFileReview(parseActorRegistryXml(source(a)),{...snapshot,gridOwners:[orphan]})
+  expect(result.owners).toEqual([])
+  expect(result.flags.some(x=>x.reason.includes('id saknas'))).toBe(true)
+})
+
+it('separates known market changes from missing historical market evidence and reports omitted supplier routes',()=>{
+  const changed=company('70101').replace('Netowner','PowerSupplier').replace('</EdielAddressing>',
+    '<EDIFACTDetails Type="PRODAT"><PartyId>70101</PartyId></EDIFACTDetails></EdielAddressing>')
+  const actors=parseActorRegistryXml(source(changed))
+  const result=buildRegistryFileReview(actors,{...snapshot,actors:[{...snapshot.actors[0],market:'GAS'}]})
+  expect(result.rows[0].changed).toContain('Marknad')
+  expect(result.rows[0].holds).toContain('Annan marknad i registret')
+  expect(result.rows[0].holds.join(' ')).toContain('ofullständiga')
+  expect(plan.rows[0].holds).toContain('Tidigare marknad saknar källbevis')
+  expect(JSON.stringify(result)).not.toContain('EDIFACTDetails')
+})
+
+it('compares legal identity separately and never proposes test parties under a normal display name',()=>{
+  const record=company('70104',owner.name)
+  const incoming=(name:string)=>parseActorRegistryXml(source(record.replace('</Name>','</Name><LegalName>'+name+'</LegalName>')))
+  const existing={...snapshot,actors:[{...snapshot.actors[0],edielId:'70104',name:owner.name,legalName:'Första AB'}]}
+  const result=buildRegistryFileReview(incoming('Andra AB'),existing)
+  expect(result.rows[0].changed).not.toContain('Namn')
+  expect(result.rows[0].changed).toContain('Juridiskt namn')
+  expect(result.rows[0].holds).toContain('Kontrollera juridisk identitet')
+  expect(result).not.toHaveProperty('ownerPlanSha256')
+  const dummy=buildRegistryFileReview(incoming('Dummy AB'),existing)
+  expect(dummy.rows[0].holds).toContain('Testpost')
+  expect(dummy.owners).toEqual([])
+  expect(buildRegistryFileReview(parseActorRegistryXml(source(record)),existing).rows[0].after[0]['Juridiskt namn']).toBe(owner.name)
+})
+
+it('isolates malformed route details on the recorded preview',async()=>{
+  const invalid=structuredClone(archive)
+  invalid.reviewPlan.rows[0].after[0]['Väg PRODAT']='invalid'
+  rpc.mockResolvedValueOnce({data:invalid}).mockResolvedValueOnce({data:snapshot})
+  const html=renderToStaticMarkup(await ReviewPage({searchParams:Promise.resolve({preview:previewId})}))
+  expect(html).toContain('Vägen kan inte läsas')
+  expect(html).toContain('70103')
 })

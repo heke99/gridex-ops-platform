@@ -1,3 +1,4 @@
+import { XMLParser } from 'fast-xml-parser'
 import type { ActorRegistryRoute, ParsedActorRegistryActor } from '@/lib/actor-registry/types'
 
 const testParties = new Set(['91100', '91109', '91999', '123456', '65999'])
@@ -33,6 +34,24 @@ function hasSourceIssue(actor: ParsedActorRegistryActor, family: string): boolea
     issue.declaredFamily.toUpperCase() === family)
 }
 
+// The shared parser defaults unrecognised values to production. Only an
+// omitted environment or an explicit production declaration is usable here.
+function consistentEnvironment(route: ActorRegistryRoute) {
+  const fragment = route.metadata?.sourceFragment
+  if (typeof fragment !== 'string') return false
+  try {
+    const parsed = new XMLParser({ignoreAttributes:false,parseTagValue:false,parseAttributeValue:false,
+      processEntities:false,htmlEntities:false,removeNSPrefix:true,maxNestedTags:32}).parse(fragment)
+    const [details] = Object.values(parsed)
+    if (!details || typeof details !== 'object' || Array.isArray(details)) return false
+    const declarations = Object.entries(details).filter(([key]) => /^(?:@_)?env(?:ironment)?$/i.test(key))
+    if (!declarations.length) return route.environment === 'production'
+    if (declarations.length !== 1 || typeof declarations[0][1] !== 'string') return false
+    const declared = declarations[0][1].trim().toLowerCase()
+    return route.environment === 'production' ? declared === 'production' : ['test','t','qa'].includes(declared)
+  } catch { return false }
+}
+
 /**
  * Assess one family against the full, unfiltered parse of ONE companies.xml.
  * A candidate still needs the approved current file, company and route
@@ -55,6 +74,7 @@ export function assessProductionGridOwnerSource(
   if (isProductionTestActor(edielId, actor.name) || isProductionTestActor(edielId, actor.legalName)) return held('test_actor')
   if (actor.countryCode !== 'SE' || !actor.name?.trim()) return held('unknown_identity')
   if (!actor.roles.includes('grid_owner')) return held('grid_owner_role_missing')
+  if (actor.routes.some(route => route.messageFamily === family && !consistentEnvironment(route))) return held('route_unverified')
   const routes = actor.routes.filter(route => route.environment === 'production' && route.messageFamily === family)
   if (!routes.length) return held('missing_route')
   if (routes.length !== 1) return held('ambiguous_route')

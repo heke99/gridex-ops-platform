@@ -34,7 +34,11 @@ const heading = 'text-lg font-bold text-slate-950'
 function fieldValue(field:string,value:string) {
   if (!field.startsWith('Väg ') || !value) return value || 'Tomt'
   return value.split('\n').map(line => {
-    const [method,address,sub,unb,qualifier,party,partyQualifier,responsible,charset,syntax,ref] = JSON.parse(line)
+    let fields: unknown
+    try { fields = JSON.parse(line) } catch { return 'Vägen kan inte läsas' }
+    if (!Array.isArray(fields) || fields.length !== 11 ||
+        fields.some(v => v !== null && typeof v !== 'string')) return 'Vägen kan inte läsas'
+    const [method,address,sub,unb,qualifier,party,partyQualifier,responsible,charset,syntax,ref] = fields
     return [
       [method,address].filter(Boolean).join(' '),
       'Underadress ' + (sub || 'saknas'),

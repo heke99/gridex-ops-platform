@@ -78,3 +78,8 @@ describe('production electricity grid-owner XML candidates', () => {
     expect(assessProductionGridOwnerSource(rows,id,'PRODAT')).toEqual(held('route_unverified'))
   })
 })
+
+it('never treats an unknown or conflicting explicit environment as production',()=>{
+  expect(check(market(route('PRODAT',id,'','staging')))).toEqual(held('route_unverified'))
+  expect(check(market(route().replace('<PartyId>','<Env>TEST</Env><PartyId>')))).toEqual(held('route_unverified'))
+})
