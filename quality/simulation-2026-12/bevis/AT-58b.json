@@ -1,0 +1,34 @@
+{
+ "fall": "AT-58b",
+ "kord": "2026-12-30T22:13:36.243Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "svar",
+   "facit": [
+    "CONTRL1",
+    "APERAK ++34 100 /OK"
+   ],
+   "utfall": [],
+   "ok": false
+  },
+  {
+   "kontroll": "parterna har bytt plats och underadressen följer med",
+   "facit": [],
+   "utfall": [],
+   "ok": true
+  },
+  {
+   "kontroll": "UCI återger originalet",
+   "facit": [
+    "60009:ZZ:PRODAT",
+    "40009:ZZ"
+   ],
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "svar": [],
+  "fel": []
+ }
+}

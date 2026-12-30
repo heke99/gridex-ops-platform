@@ -1,0 +1,58 @@
+{
+ "fall": "AT-52",
+ "kord": "2026-12-30T22:15:35.086Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "Z06 för okänd anläggning: 40/105 eller 42/209",
+   "facit": [
+    "CONTRL1",
+    "40/105 eller 42/209"
+   ],
+   "utfall": [
+    "CONTRL1"
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "AT-55 Z04D utan fält 319: 41/319",
+   "facit": [
+    "CONTRL1",
+    "41/319 Referens till anläggning saknas"
+   ],
+   "utfall": [
+    "CONTRL1",
+    "APERAK ++34 41 319/Referens till anläggning saknas"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "inget ändras",
+   "facit": "[{\"p\":\"462b054e-e676-4387-a658-8677ba7673b0\",\"status\":\"prepared\",\"perioder\":0}]",
+   "utfall": "[{\"p\":\"462b054e-e676-4387-a658-8677ba7673b0\",\"status\":\"prepared\",\"perioder\":0}]",
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40013:ZZ+60013:ZZ+261230:2315+2A6D8464C6BF6B++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N07E0AC83C00B4+60013:ZZ+40013:ZZ+1'UNT+3+1'UNZ+1+2A6D8464C6BF6B'"
+   }
+  ],
+  "fel": [],
+  "z04d": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40013:ZZ+60013:ZZ+261230:2315+3D621A1C508BE1++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N3F9A9ABAFEB84+60013:ZZ+40013:ZZ+1'UNT+3+1'UNZ+1+3D621A1C508BE1'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40013:ZZ+60013:ZZ+261230:2315+5B3502BDBAFE3B++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202612302315:203'DTM+178:202612302315:203'RFF+ACW:Z0433564FC6FAC944E'NAD+FR+40013:160:SVK+++++++SE'NAD+DO+60013:160:SVK+++++++SE'ERC+41::260'FTX+AAO++319::260+Referens till anläggning saknas'RFF+Z07:735123456789934233'RFF+LI:LI340B75DBA0A54414895B7D47B267190E'UNT+12+1'UNZ+1+5B3502BDBAFE3B'"
+   }
+  ]
+ }
+}

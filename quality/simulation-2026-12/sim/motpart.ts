@@ -79,3 +79,28 @@ export function las(ra: string): Last {
   const seg = (t: string) => segment.filter(s => s[0][0] === t)
   return { ra, segment, unb: seg('UNB')[0], seg, nad: q => seg('NAD').find(s => s[1][0] === q)?.[2]?.[0], typ: seg('UNH')[0]?.[2]?.[0] }
 }
+/** Bygger om ett meddelande: ändrar segmenten mellan UNH och UNT och räknar om UNT. */
+export function om(ra: string, fn: (s: string[]) => string[], unb: (s: string) => string = s => s) {
+  const alla = ra.replace(/[\r\n]+/g, '').split(/(?<!\?)'(?=(?:UN|[A-Z]{3}\+)|$)/).filter(Boolean), una = alla[0].startsWith('UNA') ? ["UNA:+.? '"] : [], s = alla.filter(x => !/^UNA/.test(x) && x.trim())
+  const unh = s[1].split('+')[1], kropp = fn(s.slice(2, -2))
+  return [...una, unb(s[0]) + "'", s[1] + "'", ...kropp.map(x => x + "'"), `UNT+${kropp.length + 2}+${unh}'`, s.at(-1)! + "'"].join('\r\n')
+}
+const delar = (ra: string) => { let k: string[] = []; om(ra, s => (k = s)); return k }
+/** Flera meddelanden (UNH) i samma kuvert. */
+export function flerUnh(ras: string[]) {
+  const s = ras[0].replace(/[\r\n]+/g, '').split("'").filter(x => x.trim()), unb = s.find(x => x.startsWith('UNB'))!, typ = s.find(x => x.startsWith('UNH'))!.split('+').slice(2).join('+'), ref = s.at(-1)!.split('+')[2]
+  return ["UNA:+.? '", unb + "'", ...ras.flatMap((r, i) => { const k = delar(r); return [`UNH+${i + 1}+${typ}'`, ...k.map(x => x + "'"), `UNT+${k.length + 2}+${i + 1}'`] }), `UNZ+${ras.length}+${ref}'`].join('\r\n')
+}
+/** Flera anläggningar (LIN) i samma meddelande. */
+export function flerLin(ras: string[], nummer = ras.map((_, i) => i + 1)) {
+  return om(ras[0], s => [...s.slice(0, s.findIndex(x => x.startsWith('LIN'))), ...ras.flatMap((r, i) => { const k = delar(r); return k.slice(k.findIndex(x => x.startsWith('LIN'))).map(x => x.replace(/^LIN\+\d+/, `LIN+${nummer[i]}`)) })])
+}
+/** Valfritt PRODAT med en anläggning, efter exemplen i P bilaga 5. */
+export function prodat(kod: string, p: Parter, objekt: string[][], bgm = nyRef(kod, 18)) { return { bgm, ...kuvert(p, PRODAT, [...huvud(kod, p, bgm), ...objekt.flat()]) } }
+export const falt = { dag: (q: string, d: string) => `DTM+${q}:${dag(d)}:203`, par, ud, it, nu: () => normaltid() }
+/** Flera transaktioner (IDE) i samma UTILTS. */
+export function flerTx(ras: string[]) { return om(ras[0], s => [...s.slice(0, s.findIndex(x => x.startsWith('IDE'))), ...ras.flatMap(r => { const k = delar(r); return k.slice(k.findIndex(x => x.startsWith('IDE'))) })]) }
+export function z14n(i: { p: Parter; li: string; status?: string }) { return prodat('Z14', i.p, [['LIN+1', ...par('Z13', 'Z96'), ...par('Z23', i.status ?? 'A76'), `RFF+LI:${esc(i.li)}`]]) }
+export function z15(i: Bas & { slut: string; godkand: string; tillstand: string; typ?: string; status?: string; orsak?: string }) {
+  return prodat('Z15', i.p, [[`LIN+1++${i.anl}:::9`, `DTM+693:${i.godkand}:203`, `DTM+164:${dag(i.slut)}:203`, ...par('Z13', i.typ ?? 'S17'), ...par('Z23', i.status ?? 'A75'), ...par('Z25', i.orsak ?? 'B79'), `RFF+Z05:${i.omrade}`, `RFF+LI:${esc(i.li)}`, `RFF+Z09:${esc(i.tillstand)}`, ud(i.kund, false)]])
+}
