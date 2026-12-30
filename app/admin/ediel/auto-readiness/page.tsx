@@ -682,14 +682,21 @@ export default async function EdielAutoReadinessPage({ searchParams }: PageProps
               const auto = run.run_type === 'auto_send_apply'
               const done = finished.includes(run)
               const current = run === selected
-              const status = done && !current ? 'Avslutad' :
-                done && !evidence ? 'Kontrollunderlaget kunde inte bekräftas' :
-                done && !evidence?.routes ? 'Inga kontrollerade sändningsvägar finns i historiken' : readinessLabel(run.status)
+              const issues = run.status === 'completed_with_issues'
+              let status = readinessLabel(run.status)
+              if (auto && (issues || run.status === 'completed')) {
+                status = issues ? 'Avslutad med avvikelser' : 'Avslutad'
+                if (!done) status = issues ? 'Avvikelser finns. Sluttid saknas.' : 'Sluttid saknas. Kontrollera körningen.'
+                else if (current && !evidence) status += ' · Kontrollunderlaget kunde inte bekräftas'
+                else if (current && !evidence?.routes) status += ' · Inga kontrollerade sändningsvägar finns i historiken'
+              }
               return <div key={run.id} className="rounded-xl border border-slate-200 p-3">
                 <div className="font-medium text-slate-950">{readinessLabel(run.run_type)} · {status}</div>
                 <div className="text-xs text-slate-500">Start {run.started_at} · Avslutad {field(run.finished_at)}</div>
                 {!auto && <div className="mt-1 text-xs text-slate-600">Aktörer {field(run.checked_actor_count)} · Sändningsvägar {field(run.checked_route_count)} · Certifikat {field(run.checked_certificate_count)}</div>}
-                {current && evidence && <div className="mt-1 text-xs text-slate-600">Kontrollerade aktörer {evidence.actors} · Kontrollerade sändningsvägar {evidence.routes}</div>}
+                {current && evidence && evidence.routes > 0 && <div className="mt-1 text-xs text-slate-600">
+                  <p>Enligt sparad kontrolljournal för hela plattformen, alla miljöer och meddelandetyper. Även spärrade vägar räknas.</p>
+                  Kontrollerade aktörer {evidence.actors} · Kontrollerade sändningsvägar {evidence.routes}</div>}
                 {done && !current && <Link prefetch={false} href={{ pathname: '/admin/ediel/auto-readiness', query: { ...params, autoRun: run.id }, hash: 'historik' }}
                   className="text-xs underline">Visa antal kontrollerade aktörer och vägar</Link>}
                 <div className="mt-1 text-xs text-slate-600">Ändrade vägar · Automatiska utskick på {field(run.auto_enabled_count)} · Av {field(run.auto_disabled_count)}</div>

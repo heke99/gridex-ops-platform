@@ -34,7 +34,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
     const query = {
       select: () => query, limit: () => query, order: () => query, not: () => query, is: () => query, eq: () => query,
       then: (resolve: (result: unknown) => void) => resolve(table === 'platform_actor_readiness_runs'
-        ? { data: [...history.runs.map(id => ({ id, run_type: 'auto_send_apply', status: 'completed', finished_at: '2026-12-01',
+        ? { data: [...history.runs.map(id => ({ id, run_type: 'auto_send_apply', status: id === 'issues' ? 'completed_with_issues' : 'completed', finished_at: id === 'incomplete' ? null : '2026-12-01',
           checked_actor_count: 0, checked_route_count: 0, auto_enabled_count: 1, auto_disabled_count: 0 })), { id: 'check', run_type: 'certificate_refresh', status: 'completed_with_issues' }] }
         : { error: { message: 'permission denied private_detail' } }),
     }
@@ -128,8 +128,8 @@ it.each([
 })
 
 
-async function runHistory(id?: string) {
-  history.runs = ['recent', 'earlier']
+async function runHistory(id?: string, runs = ['recent', 'earlier']) {
+  history.runs = runs
   try {
     return renderToStaticMarkup(await ReadinessPage({ searchParams: Promise.resolve({ autoRun: id }) }))
   } finally { history.runs = []; history.page.mockReset() }
@@ -147,6 +147,7 @@ it('räknar hela kontrolljournalen utan att blanda ihop ändringar och kontrolle
   const html = await runHistory('earlier')
   const expected = { fields: 'id,run_id,actor_id,route_id', options: { count: 'exact' }, run_id: 'earlier', check_type: 'auto_send', order: 'id' }
   expect(calls).toEqual([[expected, 0, 999], [expected, 1000, 1999]])
+  expect(html).toContain('sparad kontrolljournal för hela plattformen, alla miljöer och meddelandetyper')
   expect(html).toContain('Kontrollerade aktörer 528')
   expect(html).toContain('Kontrollerade sändningsvägar 1160')
   expect(html).toContain('Automatiska utskick på 1')
@@ -171,6 +172,8 @@ it('visar en tom kontrolljournal utan att ange att vägarna är klara', async ()
   history.page.mockResolvedValue({ data: [], count: 0, error: null })
   const html = await runHistory()
   expect(html).toContain('Inga kontrollerade sändningsvägar finns i historiken')
+  expect(html).not.toMatch(/Kontrollerade aktörer 0|Kontrollerade sändningsvägar 0/)
+  expect(html).toContain('Automatiska utskick på 1')
   expect(html).not.toContain('Kontroll av automatiska utskick · Klar')
 })
 
@@ -189,4 +192,20 @@ it.each(['partial', 'duplicate', 'foreign', 'count', 'missing', 'error', 'throw'
   expect(html).toContain('Kontrollunderlaget kunde inte bekräftas')
   expect(html).not.toMatch(/Kontrollerade sändningsvägar|private_detail|Kontroll av automatiska utskick · Klar/)
   expect(html).toContain('Certifikatkontroll · Klar med avvikelser')
+})
+
+it('bekräftar aldrig en körning som saknar sluttid', async () => {
+  let reads = 0
+  history.page.mockImplementation(() => { reads++; return { data: [], count: 0, error: null } })
+  const html = await runHistory('incomplete', ['incomplete'])
+  expect(reads).toBe(0)
+  expect(html).toContain('Sluttid saknas')
+  expect(html).not.toMatch(/Kontroll av automatiska utskick · Klar|Kontrollerade aktörer|Kontrollerade sändningsvägar/)
+})
+
+it.each(['issues', 'recent'])('behåller tidigare avvikelser när valet är %s', async selection => {
+  history.page.mockResolvedValue({ data: [], count: 0, error: null })
+  const html = await runHistory(selection, ['recent', 'issues'])
+  expect(html).toContain('Kontroll av automatiska utskick · Avslutad med avvikelser')
+  expect(html).not.toContain('Kontroll av automatiska utskick · Klar')
 })
