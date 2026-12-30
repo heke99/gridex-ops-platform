@@ -21,7 +21,7 @@ const fullInput = {...input,customerId:'customer',customerSiteId:'site',priceAre
 const manual = {...request,channel:'manual_email',status:'draft',dispatch_status:'not_started',
   grid_area_code:null,updated_at:'2026-01-02T00:00:00Z'}
 const io = vi.hoisted(()=>({
-  onRequestPatch:vi.fn(), original:vi.fn(), event:vi.fn(), approved:vi.fn(), rpc:vi.fn(), readiness:vi.fn(), resolve:vi.fn(), outbound:vi.fn(), intent:vi.fn(), queue:vi.fn(),
+  onRequestInsert:vi.fn(), onRequestPatch:vi.fn(), original:vi.fn(), event:vi.fn(), approved:vi.fn(), rpc:vi.fn(), readiness:vi.fn(), resolve:vi.fn(), outbound:vi.fn(), intent:vi.fn(), queue:vi.fn(),
   stored:[] as Row[], competing:[] as Row[], current:{} as Row, sites:[] as Row[],areas:[] as Row[],manual:[] as Row[],updates:[] as Row[],
   rows:[] as Row[], inserted:[] as Row[], patches:[] as string[], past:null as Row|null,
   seen:[] as URL[], count:null as number|null, previous:null as Row|null,
@@ -40,13 +40,18 @@ vi.mock('@/lib/supabase/service',async()=>{
       if (init?.method === 'PATCH') {
         io.patches.push(table)
         io.updates.push(JSON.parse(String(init.body)))
-        if (table === 'grid_owner_information_requests') io.onRequestPatch(io.updates.at(-1))
+        if (table === 'grid_owner_information_requests') {
+          const response=io.onRequestPatch(io.updates.at(-1),u.searchParams)
+          if (response) return response
+        }
         return new Response(null,{status:204})
       }
       if (table === 'grid_owner_information_requests') {
         if (init?.method === 'POST') {
           const value = JSON.parse(String(init.body))
           io.inserted.push(value)
+          const response=io.onRequestInsert(value)
+          if (response) return response
           return Response.json({id:'created',...value})
         }
         if (u.searchParams.get('id')) return Response.json([io.current])
@@ -487,4 +492,82 @@ it('only writes an ordinary failure against the exact unqueued version read earl
   expect(guarded.get('status')).toBe('eq.ready_to_send')
   expect(guarded.get('updated_at')).toBe('eq.'+updated)
   expect(guarded.get('ediel_message_id')).toBe('is.null')
+})
+
+const draft={...request,status:'draft',channel:'manual',dispatch_status:'not_started',price_area:null,
+  updated_at:'2027-01-02T03:04:05.001Z',customer_application_id:null,metadata:{preserve:'unchanged'}}
+function emulateRequestChange(row:Row,change:Row,collision=false) {
+  if(collision) io.onRequestInsert.mockImplementation(()=>{
+    io.previous=row
+    return Response.json({code:'23505',message:'already exists'},{status:409})
+  })
+  else io.previous=row
+  io.onRequestPatch.mockImplementation((patch:Row,filter:URLSearchParams)=>{
+    io.current={...row,...change}
+    for(const [key,expected] of filter) {
+      if(key==='select')continue
+      const value=io.current[key]
+      const matches=expected==='is.null' ? value==null : expected==='eq.'+value
+      if(!matches)return Response.json([])
+    }
+    io.current={...io.current,...patch}
+    return Response.json([io.current])
+  })
+}
+
+it.each([false,true])('upgrades a matching unsent request in one conditional write, collision %s',async collision=>{
+  approveLookup()
+  emulateRequestChange(draft,{},collision)
+  expect(await ensureGridOwnerInformationRequest(fullInput)).toMatchObject({
+    requestId:'request',channel:'ediel',status:'ready_to_send',dispatchStatus:'ready',
+  })
+  expect(io.inserted.length).toBe(Number(collision))
+  expect(io.current).toMatchObject({metadata:{preserve:'unchanged'},price_area:'SE2',communication_route_id:'route'})
+  expect(io.patches).toEqual(['grid_owner_information_requests'])
+  const filter=io.seen.at(-1)!.searchParams
+  for(const key of ['company_id','id','customer_id','customer_site_id','grid_owner_id','status','updated_at','channel','dispatch_status','request_type'] as const) {
+    expect(filter.get(key)).toBe('eq.'+draft[key])
+  }
+  for(const key of ['customer_application_id','sent_at','outbound_request_id','ediel_message_id','operation_id','dispatch_attempted_at']) {
+    expect(filter.get(key)).toBe('is.null')
+  }
+})
+
+it.each(['winner','winner-after-23505','owner','status','version','customer','site','operation','message','outbound',
+  'sent','attempt','dispatch','channel','manual-change','assigned-owner'])(
+  'returns no stale request when its owner or lifecycle changed between read and upgrade (%s)',async kind=>{
+    if(kind!=='manual-change') approveLookup()
+    const changes:Record<string,Row>={
+      winner:{status:'waiting_response',dispatch_status:'queued',ediel_message_id:'message',operation_id:'winner',metadata:{winner:true}},
+      owner:{grid_owner_id:other},status:{status:'sent'},version:{updated_at:'2027-01-02T03:04:06Z'},
+      customer:{customer_id:'another'},site:{customer_site_id:'another'},operation:{operation_id:'winner'},
+      message:{ediel_message_id:'message'},outbound:{outbound_request_id:'winner'},sent:{sent_at:draft.updated_at},
+      attempt:{dispatch_attempted_at:draft.updated_at},dispatch:{dispatch_status:'queued'},channel:{channel:'manual_email'},
+      'manual-change':{grid_owner_id:other},'assigned-owner':{grid_owner_id:other},
+    }
+    const row=kind==='assigned-owner'?{...draft,grid_owner_id:null}:draft
+    const change=changes[kind] ?? changes.winner
+    emulateRequestChange(row,change,kind==='winner-after-23505')
+    expect(await ensureGridOwnerInformationRequest(fullInput)).toMatchObject({
+      status:'needs_review',requestId:null,warnings:['grid_owner_request_changed'],
+    })
+    expect(io.current).toEqual({...row,...change})
+    expect(io.patches).toEqual(['grid_owner_information_requests'])
+    expect(io.queue).not.toHaveBeenCalled()
+  })
+
+it.each(['blocked','failed','queued','sent','waiting_response'])('never upgrades a request with dispatch_status %s',async state=>{
+  approveLookup()
+  io.previous={...draft,dispatch_status:state}
+  expect(await ensureGridOwnerInformationRequest(fullInput)).toMatchObject({status:'needs_review',requestId:null})
+  expect(io.patches).toEqual([])
+})
+
+it.each(['sent','waiting_response'])('preserves a previous %s request with no attempt to upgrade its route',async status=>{
+  approveLookup()
+  io.previous={...draft,status,dispatch_status:'queued',ediel_message_id:'message',operation_id:'winner'}
+  const result=await ensureGridOwnerInformationRequest(fullInput)
+  expect(result).toMatchObject({status,requestId:'request',operationId:'winner',edielMessageId:'message'})
+  expect(result.nextStep).toContain('Invänta svar')
+  expect(io.patches).toEqual([])
 })

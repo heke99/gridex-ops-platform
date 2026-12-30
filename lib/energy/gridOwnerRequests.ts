@@ -69,8 +69,11 @@ async function patchRequestCanonicalContext(input: {
   gridAreaCode?: string | null
   priceArea?: PriceArea | null
   manual?: { siteId: string; ownerId: string; updatedAt: string; status: string }
+  existing?: NonNullable<Awaited<ReturnType<typeof existingOpenRequest>>>
+  upgrade?: Record<string, unknown>
 }) {
   const patch = compactRecord({
+    ...input.upgrade,
     grid_owner_id: clean(input.gridOwnerId) ?? undefined,
     grid_area_code: normaliseGridAreaCode(input.gridAreaCode) ?? undefined,
     price_area: input.priceArea ?? undefined,
@@ -89,8 +92,29 @@ async function patchRequestCanonicalContext(input: {
       .is('sent_at', null).is('dispatch_attempted_at', null)
       .is('outbound_request_id', null).is('ediel_message_id', null)
       .in('dispatch_status', ['not_started', 'ready'])
+    await query.then(() => undefined, () => undefined)
+    return
   }
-  await query.then(() => undefined, () => undefined)
+
+  // The operational route and the canonical context must land together.
+  // Never reuse a stale draft when a dispatcher or operator won the race.
+  const row = input.existing
+  if (!row || !row.updated_at || row.channel === 'manual_email' ||
+      !['draft', 'ready_to_send', 'needs_review'].includes(row.status) ||
+      !['not_started', 'ready'].includes(row.dispatch_status)) return null
+  query = query.eq('status', row.status).eq('dispatch_status', row.dispatch_status)
+    .eq('updated_at', row.updated_at).eq('channel', row.channel).eq('request_type', row.request_type)
+    .is('sent_at', null).is('received_at', null).is('completed_at', null)
+    .is('dispatch_attempted_at', null).is('operation_id', null)
+    .is('outbound_request_id', null).is('ediel_message_id', null)
+  for (const key of ['customer_id', 'customer_site_id', 'customer_application_id', 'grid_owner_id'] as const) {
+    query = row[key] == null ? query.is(key, null) : query.eq(key, row[key])
+  }
+  const { data, error } = await query
+    .select('id,status,channel,contact_route_id,actor_route_id,communication_route_id,ediel_route_profile_id,outbound_request_id,ediel_message_id,operation_id,dispatch_status')
+    .maybeSingle()
+  if (error && !missingSchema(error)) throw error
+  return error ? null : data
 }
 
 async function findOperationalRouteReadiness(input: GridOwnerInformationRequestInput) {
@@ -328,29 +352,18 @@ export async function ensureGridOwnerInformationRequest(input: GridOwnerInformat
     if (existing.grid_area_code && !gridAreaCode && !await gridOwnerMatchesFacility({
       ...input, gridAreaCode: existing.grid_area_code,
     }, verifiedOwnerId, verifiedEdielId)) return review('grid_owner_facility_mismatch')
-    if (!['sent', 'waiting_response'].includes(existing.status)) await patchRequestCanonicalContext({
-      requestId: String(existing.id),
-      companyId: input.companyId,
-      gridOwnerId: clean(existing.grid_owner_id) ?? input.gridOwnerId,
-      gridAreaCode: normaliseGridAreaCode(existing.grid_area_code) ?? gridAreaCode,
-      priceArea: normalisePriceArea(existing.price_area) ?? priceArea,
-    })
-    if (operationalRoute?.ready && !['sent', 'waiting_response', 'received', 'completed'].includes(String(existing.status ?? ''))) {
-      const now = new Date().toISOString()
-      const metadata = metadataWithOperationalRoute({
-        base: (existing.metadata && typeof existing.metadata === 'object' && !Array.isArray(existing.metadata))
-          ? existing.metadata as Record<string, unknown>
-          : {},
-        approval: operationalRoute.approval,
-      })
-      const update = await supabaseService
-        .from('grid_owner_information_requests')
-        .update({
+    const result = ['sent', 'waiting_response'].includes(existing.status)
+      ? existing
+      : await patchRequestCanonicalContext({
+        existing,
+        requestId: String(existing.id),
+        companyId: input.companyId,
+        gridOwnerId: verifiedOwnerId,
+        gridAreaCode: normaliseGridAreaCode(existing.grid_area_code) ?? gridAreaCode,
+        priceArea: normalisePriceArea(existing.price_area) ?? priceArea,
+        upgrade: operationalRoute?.ready ? {
           status: 'ready_to_send',
           channel: 'ediel',
-          grid_owner_id: clean(existing.grid_owner_id) ?? clean(input.gridOwnerId),
-          grid_area_code: normaliseGridAreaCode(existing.grid_area_code) ?? gridAreaCode,
-          price_area: normalisePriceArea(existing.price_area) ?? priceArea,
           template_id: 'facility_lookup.prodat_z01',
           actor_route_id: operationalRoute.approval.routeReadiness?.platform_actor_route_id ?? existing.actor_route_id ?? null,
           communication_route_id: operationalRoute.approval.communicationRouteId,
@@ -358,42 +371,27 @@ export async function ensureGridOwnerInformationRequest(input: GridOwnerInformat
           dispatch_status: 'ready',
           dispatch_error_code: null,
           dispatch_error_message: null,
-          metadata,
-          updated_at: now,
-        })
-        .eq('id', existing.id)
-        .eq('company_id', input.companyId)
-        .select('id,status,channel,contact_route_id,actor_route_id,communication_route_id,ediel_route_profile_id,outbound_request_id,ediel_message_id,operation_id,dispatch_status,metadata')
-        .maybeSingle()
-      if (update.error && !missingSchema(update.error)) throw update.error
-      const upgraded = update.data ?? existing
-      return {
-        requestId: upgraded.id as string,
-        status: upgraded.status,
-        channel: upgraded.channel,
-        routeId: upgraded.communication_route_id ?? operationalRoute.approval.communicationRouteId ?? upgraded.contact_route_id ?? upgraded.actor_route_id ?? null,
-        communicationRouteId: upgraded.communication_route_id ?? operationalRoute.approval.communicationRouteId ?? null,
-        edielRouteProfileId: upgraded.ediel_route_profile_id ?? operationalRoute.approval.edielRouteProfileId ?? null,
-        outboundRequestId: upgraded.outbound_request_id ?? null,
-        edielMessageId: upgraded.ediel_message_id ?? null,
-        operationId: upgraded.operation_id ?? null,
-        dispatchStatus: upgraded.dispatch_status ?? null,
-        nextStep: 'Nätägarbegäran är kopplad till produktionsklar Ediel-route och kan skickas automatiskt.',
-        warnings,
-      }
-    }
+          metadata: metadataWithOperationalRoute({
+            base: (existing.metadata && typeof existing.metadata === 'object' && !Array.isArray(existing.metadata))
+              ? existing.metadata as Record<string, unknown>
+              : {},
+            approval: operationalRoute.approval,
+          }),
+        } : undefined,
+      })
+    if (!result || result.id !== existing.id) return review('grid_owner_request_changed')
     return {
-      requestId: existing.id as string,
-      status: existing.status,
-      channel: existing.channel,
-      routeId: existing.communication_route_id ?? operationalRoute?.approval.communicationRouteId ?? existing.contact_route_id ?? existing.actor_route_id ?? null,
-      communicationRouteId: existing.communication_route_id ?? operationalRoute?.approval.communicationRouteId ?? null,
-      edielRouteProfileId: existing.ediel_route_profile_id ?? operationalRoute?.approval.edielRouteProfileId ?? null,
-      outboundRequestId: existing.outbound_request_id ?? null,
-      edielMessageId: existing.ediel_message_id ?? null,
-      operationId: existing.operation_id ?? null,
-      dispatchStatus: existing.dispatch_status ?? null,
-      nextStep: existing.status === 'waiting_response'
+      requestId: result.id as string,
+      status: result.status,
+      channel: result.channel,
+      routeId: result.communication_route_id ?? operationalRoute?.approval.communicationRouteId ?? result.contact_route_id ?? result.actor_route_id ?? null,
+      communicationRouteId: result.communication_route_id ?? operationalRoute?.approval.communicationRouteId ?? null,
+      edielRouteProfileId: result.ediel_route_profile_id ?? operationalRoute?.approval.edielRouteProfileId ?? null,
+      outboundRequestId: result.outbound_request_id ?? null,
+      edielMessageId: result.ediel_message_id ?? null,
+      operationId: result.operation_id ?? null,
+      dispatchStatus: result.dispatch_status ?? null,
+      nextStep: ['sent', 'waiting_response'].includes(result.status)
         ? 'Invänta svar från nätägaren och markera anläggningsuppgifter mottagna när svaret kommit.'
         : operationalRoute?.ready
           ? 'Nätägarbegäran är redo att skickas automatiskt via godkänd produktionsroute.'
