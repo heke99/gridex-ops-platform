@@ -56,7 +56,7 @@ it('AT-14 AT-01 AT-04 AT-19 N02', async () => { const t = fall('AT-14'), n = fal
     a1.lika('UCI', c[0]?.seg('UCI')[0].slice(1), [[svar!.ref], [b.receiver, 'ZZ'], [b.sender, 'ZZ'], ['1']]); a1.lika('CONTRL-kuvert', c[0] && [c[0].unb[2], c[0].unb[3], c[0].unb[7]], [[b.sender, 'ZZ'], [b.receiver, 'ZZ'], ['23-DDQ-PRODAT']])
     a1.lika('UNB 0031 utelämnas', c[0]?.unb[9]?.[0] ?? '', '')
     const a = nya.filter(m => m.typ === 'APERAK'); a1.lika('ett positivt APERAK', a.map(x => x.seg('ERC')[0][1]), [['100', '', '260']]); a1.lika('APERAK pekar på Z04', a[0]?.seg('RFF').map(x => x[1]), [['ACW', svar!.bgm], ['Z07', b.external], ['LI', li]]) })
-  await a19.kor(async () => { a19.lika('ärende före APERAK är bekräftat', arende().map((x: Record<string, unknown>) => x.status), ['confirmed']); a19.bevis.fore = { arende: arende(), perioder: perioder() }
+  await a19.kor(async () => { a19.lika('ärende före APERAK är bekräftat (systemets ord: accepted, period confirmed_by_grid_owner)', [arende().map((x: Record<string, unknown>) => x.status), perioder().map((x: Record<string, unknown>) => x.status)], [['accepted'], ['confirmed_by_grid_owner']]); a19.bevis.fore = { arende: arende(), perioder: perioder() }
     a19.lika('leveransperiod', perioder().map((x: Record<string, unknown>) => [x.start_date, x.end_date]), [[start, null]])
     const f0 = { a: arende(), p: perioder() }; await posta(b, contrl(z03!).ra); await posta(b, aperakProdat(z03!).ra); a19.bevis.motor = await hamta(b); await tom(b)
     a19.lika('sen APERAK ändrar inget', { a: arende(), p: perioder() }, f0); a19.bevis.efter = { arende: arende(), perioder: perioder(), uppgifter: uppgifter(b.companyId), jobb: jobb(b.companyId), meddelanden: meddelanden(b.companyId) }

@@ -1,0 +1,149 @@
+{
+ "fall": "AT-35",
+ "kord": "2026-12-30T20:27:12.234Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "CONTRL 1 och positivt APERAK",
+   "facit": [
+    "CONTRL1",
+    "APERAK100"
+   ],
+   "utfall": [
+    "CONTRL1"
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "kvart 17: gammalt värde kvar men inte aktuellt, nytt aktuellt",
+   "facit": [
+    [
+     0.25,
+     false
+    ],
+    [
+     5.25,
+     true
+    ]
+   ],
+   "utfall": [
+    [
+     0.25,
+     true
+    ]
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "aktuell månadssumma",
+   "facit": 725,
+   "utfall": 288,
+   "ok": false
+  },
+  {
+   "kontroll": "fakturan får besked om ändrat underlag",
+   "facit": "ärende om ändrat underlag",
+   "utfall": [],
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40027:ZZ+60027:ZZ+261230:2126+D42A444B976E47++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NC96BB36AFA514+60027:ZZ+40027:ZZ+1'UNT+3+1'UNZ+1+D42A444B976E47'"
+   }
+  ],
+  "handelser": [
+   {
+    "m": "UTILTS E66 mottagen.",
+    "r": null,
+    "event_type": "inbound_mail_processed"
+   },
+   {
+    "m": "SLA-timers prepared for inbound Ediel automation.",
+    "r": null,
+    "event_type": "manual_note"
+   },
+   {
+    "m": "Ediel message länkat till processobjekt.",
+    "r": null,
+    "event_type": "linked"
+   },
+   {
+    "m": "UTILTS E66 mottagen.",
+    "r": null,
+    "event_type": "inbound_mail_processed"
+   },
+   {
+    "m": "SLA-timers prepared for inbound Ediel automation.",
+    "r": null,
+    "event_type": "manual_note"
+   },
+   {
+    "m": "Ediel message länkat till processobjekt.",
+    "r": null,
+    "event_type": "linked"
+   }
+  ],
+  "efter": {
+   "uppgifter": [],
+   "underlag": [
+    {
+     "id": "348769b9-3cdf-48c4-a357-e8508705b07f",
+     "antal": 0,
+     "sista": null,
+     "forsta": null,
+     "status": "pending",
+     "total_kwh": 0,
+     "readiness_issues": [
+      {
+       "code": "billing_underlay_blocker",
+       "message": "missing_meter_values: Mätvärden saknas i fakturasegmentet."
+      },
+      {
+       "code": "billing_underlay_blocker",
+       "message": "history_request_pending: Historik saknas. Historikbehovet behöver handläggas."
+      }
+     ],
+     "readiness_status": "blocked"
+    }
+   ]
+  },
+  "omräkning": [
+   {
+    "id": "348769b9-3cdf-48c4-a357-e8508705b07f",
+    "status": "needs_review",
+    "varningar": [
+     "missing_meter_values: Mätvärden saknas i fakturasegmentet.",
+     "history_request_pending: Historik saknas. Historikbehovet behöver handläggas."
+    ]
+   }
+  ],
+  "efterOmräkning": {
+   "uppgifter": [],
+   "underlag": [
+    {
+     "id": "348769b9-3cdf-48c4-a357-e8508705b07f",
+     "antal": 0,
+     "sista": null,
+     "forsta": null,
+     "status": "pending",
+     "total_kwh": 0,
+     "readiness_issues": [
+      {
+       "code": "billing_underlay_blocker",
+       "message": "missing_meter_values: Mätvärden saknas i fakturasegmentet."
+      },
+      {
+       "code": "billing_underlay_blocker",
+       "message": "history_request_pending: Historik saknas. Historikbehovet behöver handläggas."
+      }
+     ],
+     "readiness_status": "blocked"
+    }
+   ]
+  }
+ }
+}

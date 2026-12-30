@@ -44,13 +44,13 @@ export async function posta(b: Inkorg, ra: string) {
 }
 export async function hamta(b: Inkorg, effekter = true) {
   sandSom(b.inbox.address)
-  return runInboundEdielMailEngine({ companyId: b.companyId, environment: 'test', mailboxId: b.inbox.mailboxId, force: true, actorUserId: b.actorUserId, ...(effekter ? { allowTestEnvironmentBusinessEffects: true } : {}) })
+  return runInboundEdielMailEngine({ companyId: b.companyId, environment: 'test', mailboxId: b.inbox.mailboxId, force: true, actorUserId: b.actorUserId, ...(effekter ? { allowTestEnvironmentBusinessEffects: true, resumeDurableE66: true } : {}) })
 }
 export async function tom(b: Inkorg) { sandSom(b.inbox.address); return drainEdielOutbox({ actorUserId: b.actorUserId, environment: 'test' }) }
 export async function sandOchSvara(b: Inkorg, ra: string) { await posta(b, ra); const motor = await hamta(b); const utkorg = await tom(b); return { motor, utkorg } }
 /** Alla brev motparten har fått från ett visst Ediel-id, lästa med motpartens egen läsare. */
-export async function motpartensBrev(fran: string): Promise<Last[]> {
-  const c = new ImapFlow({ host: '127.0.0.1', port: 3993, secure: true, auth: { user: MOTPART, pass: 'x' }, logger: false })
+export async function motpartensBrev(fran: string, till = MOTPART): Promise<Last[]> {
+  const c = new ImapFlow({ host: '127.0.0.1', port: 3993, secure: true, auth: { user: till, pass: 'x' }, logger: false })
   await c.connect(); const ut: Last[] = []
   try { const l = await c.getMailboxLock('INBOX'); try { if ((c.mailbox as { exists?: number }).exists) for await (const m of c.fetch('1:*', { uid: true, source: true })) { const e = edifact(m.source!); if (e) { const x = las(e); if (x.unb?.[2]?.[0] === fran) ut.push(x) } } } finally { l.release() } } finally { await c.logout() }
   return ut
@@ -88,7 +88,7 @@ export function gemensamBrevlada(...bolag: { companyId: string }[]) {
 }
 export async function hamtaGemensam(inbox: ReturnType<typeof seedPollMailbox>, actorUserId: string) {
   sandSom(inbox.address)
-  const motor = await runInboundEdielMailEngine({ environment: 'test', mailboxId: inbox.mailboxId, sharedOnly: true, force: true, actorUserId, allowTestEnvironmentBusinessEffects: true })
+  const motor = await runInboundEdielMailEngine({ environment: 'test', mailboxId: inbox.mailboxId, sharedOnly: true, force: true, actorUserId, allowTestEnvironmentBusinessEffects: true, resumeDurableE66: true })
   return { motor, utkorg: await drainEdielOutbox({ actorUserId, environment: 'test' }) }
 }
 export const olosta = (medd: string) => rader(`SELECT issue_type,severity,status,company_id,left(reason,500) reason FROM public.ediel_unresolved_items WHERE ${medd} ORDER BY created_at`)

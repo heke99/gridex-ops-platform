@@ -1,0 +1,123 @@
+{
+ "fall": "N07",
+ "kord": "2026-12-30T20:26:55.248Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "leverans startar 1 november kl. 00.00",
+   "facit": [
+    1,
+    "active",
+    "2026-10-31T23:00:00+00:00"
+   ],
+   "utfall": [
+    1,
+    "active",
+    "2026-10-31T23:00:00+00:00"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "CONTRL 1 och positivt APERAK",
+   "facit": [
+    "CONTRL1",
+    "APERAK100"
+   ],
+   "utfall": [
+    "CONTRL1"
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "2880 värden, 720 kWh",
+   "facit": [
+    2880,
+    720
+   ],
+   "utfall": [
+    1088,
+    272
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "underlag 720 kWh",
+   "facit": [
+    720,
+    2880,
+    "ready"
+   ],
+   "utfall": [
+    0,
+    0,
+    "blocked"
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "utkast: 720×0,54 + 49 + 19 = 456,80; moms 114,20; summa 571,00",
+   "facit": [
+    720,
+    456.8,
+    114.2,
+    571
+   ],
+   "utfall": [
+    null,
+    null,
+    null,
+    null
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "fakturan är inte sänd",
+   "facit": null,
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40027:ZZ+60027:ZZ+261230:2123+7A349D7613BB79++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N7BF730FB3B5A4+60027:ZZ+40027:ZZ+1'UNT+3+1'UNZ+1+7A349D7613BB79'"
+   }
+  ],
+  "underlag": [
+   {
+    "id": "348769b9-3cdf-48c4-a357-e8508705b07f",
+    "status": "needs_review",
+    "varningar": [
+     "missing_meter_values: Mätvärden saknas i fakturasegmentet.",
+     "history_request_pending: Historik saknas. Historikbehovet behöver handläggas."
+    ]
+   }
+  ],
+  "rad": {
+   "id": "348769b9-3cdf-48c4-a357-e8508705b07f",
+   "antal": 0,
+   "sista": null,
+   "forsta": null,
+   "status": "pending",
+   "total_kwh": 0,
+   "readiness_issues": [
+    {
+     "code": "billing_underlay_blocker",
+     "message": "missing_meter_values: Mätvärden saknas i fakturasegmentet."
+    },
+    {
+     "code": "billing_underlay_blocker",
+     "message": "history_request_pending: Historik saknas. Historikbehovet behöver handläggas."
+    }
+   ],
+   "readiness_status": "blocked"
+  },
+  "faktura": {
+   "prisfel": [
+    "Intervallbaserat avtal saknar faktureringsbara mätintervall."
+   ]
+  },
+  "uppgifter": []
+ }
+}

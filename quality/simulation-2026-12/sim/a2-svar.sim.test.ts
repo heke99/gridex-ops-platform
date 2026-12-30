@@ -1,9 +1,8 @@
 import { it } from 'vitest'
 import { prepareAndQueueEdielZ03 } from '@/lib/ediel/flows/prodatSwitch'
+import { sandZ03 } from './a2-grund'
 import { z04, contrl, aperakProdat } from './motpart'
 import { nyttBolag, gemensamBrevlada, hamtaGemensam, posta, hamta, sandOchSvara, tom, motpartensBrev, meddelanden, kortUt, kontrollsvar, fall, dagar, uppgifter, jobb, olosta, byten, perioder, type Bolag } from './miljo'
-export async function sandZ03(b: Bolag) { await prepareAndQueueEdielZ03({ actorUserId: b.actorUserId, switchRequestId: b.switchId, communicationRouteId: b.routeId }); await tom(b)
-  const ut = await motpartensBrev(b.sender), z03 = ut[ut.length - 1]; return { z03, li: z03.seg('RFF').find(x => x[1][0] === 'LI')![1][1] } }
 const z4 = (b: Bolag, li: string, start: string, extra: object = {}) => z04({ p: { fran: b.receiver, till: b.sender, app: '23-DDQ-PRODAT' }, anl: b.external, li, omrade: 'TES', kund: { id: b.customerIdentity.id }, start, brp: b.brpEdielId, ...extra })
 it('N08', async () => { const t = fall('N08'); await t.kor(async () => { const b = await nyttBolag({ requestedStartDate: dagar(20) }), { z03 } = await sandZ03(b)
   await posta(b, contrl(z03).ra); await posta(b, aperakProdat(z03, { ok: false, kod: '42', falt: '227', text: 'Felaktigt Kund-id ' + b.customerIdentity.id }).ra)

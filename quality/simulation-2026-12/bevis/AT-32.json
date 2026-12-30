@@ -1,0 +1,75 @@
+{
+ "fall": "AT-32",
+ "kord": "2026-12-30T20:22:15.102Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "CONTRL 1 och positivt APERAK",
+   "facit": [
+    "CONTRL1",
+    "APERAK100"
+   ],
+   "utfall": [
+    "CONTRL1",
+    "APERAK100"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "96 värden, första kvarten 23.00Z dagen före",
+   "facit": [
+    96,
+    "2026-10-24T23:00:00+00:00",
+    "2026-10-25T23:00:00+00:00"
+   ],
+   "utfall": [
+    96,
+    "2026-10-24T23:00:00+00:00",
+    "2026-10-25T23:00:00+00:00"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "N02: UNB på svaren",
+   "facit": [
+    [
+     "40023:ZZ",
+     "60023:ZZ",
+     true
+    ],
+    [
+     "40023:ZZ",
+     "60023:ZZ",
+     true
+    ]
+   ],
+   "utfall": [
+    [
+     "40023:ZZ",
+     "60023:ZZ",
+     true
+    ],
+    [
+     "40023:ZZ",
+     "60023:ZZ",
+     true
+    ]
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40023:ZZ+60023:ZZ+261230:2122+D591B1801100CF++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NB9A33F4A6E3E4+60023:ZZ+40023:ZZ+1'UNT+3+1'UNZ+1+D591B1801100CF'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40023:ZZ+60023:ZZ+261230:2122+E473B92A90CE3F++23-DDQ-E66-T++1++1'UNH+1+APERAK:D:04A:UN:E5SE5A'BGM+312+APEEC0EF153543A4918BB62E2738B922497+9'DTM+137:202612302122:203'DTM+735:?+0100:406'DOC+E66::260+NE668C3504081FE545'NAD+MS+40023:SVK:260'NAD+MR+60023:SVK:260'NAD+DDQ'ERC+100::260'FTX+AAO+++OK'RFF+DM:APEE80AB561FAE242DBA025928ACCAB7B20'RFF+ACW:NTXB36ED78DB3914C1'UNT+13+1'UNZ+1+E473B92A90CE3F'"
+   }
+  ]
+ }
+}
