@@ -1,7 +1,8 @@
 'use client'
 
 import { useActionState } from 'react'
-import { verifyImportedGridOwnersAction, type ImportedGridOwnerReport } from './actions'
+import type { ImportedGridOwnerReport } from './actions'
+import { verifyImportedGridOwnersAction } from './reviewEntry'
 
 const reasons: Record<string, string> = {
   identity: 'Kontrollera svenskt organisationsnummer, namn, land och Ediel-id.',
@@ -20,9 +21,9 @@ const reasons: Record<string, string> = {
 export function ImportedGridOwnerSummary({ report }: { report: ImportedGridOwnerReport }) {
   return (
     <div className="mt-4">
-      <h3 className="font-bold text-slate-950">{report.applied ? 'Kvitto' : 'Förhandsgranskning'}</h3>
+      <h3 className="font-bold text-slate-950">{report.applied ? 'Kvitto' : 'Jämförelse med tidigare import'}</h3>
       <p className="mt-1 text-slate-800">
-        {report.eligible} {report.applied ? 'godkända' : 'kan godkännas'} · {report.blocked} kräver granskning · {report.items.filter(row => row.newOwner).length} nya nätägare
+        {report.eligible} {report.applied ? 'godkända' : 'klarar den äldre kontrollen'} · {report.blocked} kräver granskning · {report.items.filter(row => row.newOwner).length} nya nätägare
       </p>
       <p className="mt-1 break-all font-mono text-xs text-slate-600">Filens SHA-256 {report.sourceSha256}</p>
       {report.receiptId && <p className="mt-1 break-all text-emerald-800">Kvittonummer {report.receiptId}</p>}
@@ -39,7 +40,7 @@ export function ImportedGridOwnerSummary({ report }: { report: ImportedGridOwner
                 <td className="p-3 font-mono">{row.edielId || 'Saknas'}</td>
                 <td className="p-3">
                   {row.reason ? <span className="text-amber-900">Avvaktar. {reasons[row.reason] ?? 'Kontrollera registeruppgifterna.'}</span>
-                    : <span className="font-medium text-emerald-800">{report.applied ? 'Godkänd' : 'Kan godkännas'} för {row.families.join(' och ')}.</span>}
+                    : <span className="font-medium text-emerald-800">{report.applied ? 'Godkänd' : 'Klarar äldre kontroll'} för {row.families.join(' och ')}.</span>}
                   {row.newOwner && <p className="mt-1 break-words text-slate-700">
                     Ny gemensam nätägare med organisationsnummer {row.orgNumber} och visat namn och Ediel-id.
                     {row.prodatAddress && <> Teknisk PRODAT-adress {row.prodatAddress}{row.prodatSubaddress && <> med subadress {row.prodatSubaddress}</>}.</>}
@@ -59,17 +60,17 @@ export default function ImportedGridOwners({ uiRunId, filename, date }: { uiRunI
   const report = state.report?.uiRunId === uiRunId ? state.report : undefined
   return (
     <section className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6" aria-busy={pending}>
-      <h2 className="text-lg font-bold text-slate-950">Verifiera nätägare från senaste importen</h2>
+      <h2 className="text-lg font-bold text-slate-950">Importhistorik för nätägare</h2>
       <p className="break-all font-medium text-slate-800">{filename} · {date}</p>
       <p className="mt-1 max-w-3xl text-slate-700">
-        Granska svenska elnätsföretag för alla bolag. De befintliga kontrollerna gäller för varje nätägare.
+        Datumet visar när importen slutfördes. Uppgifterna kan inte godkännas här. Granska en ny XML-fil för ett nytt filbeslut.
         Lokala spärrar gäller fortfarande. Enbart UTILTS räcker inte för leverantörsbyte.
         Inga meddelanden skickas. Certifikat, fullmaktsadresser och bolagsinställningar ändras inte.
       </p>
       <form action={submit} className="mt-3">
         <input type="hidden" name="uiRunId" value={uiRunId} />
         <button name="mode" value="preview" disabled={pending} className="rounded-xl border border-slate-300 bg-white px-4 py-2 font-semibold text-slate-900 disabled:opacity-50">
-          Förhandsgranska utan att spara
+          Jämför med tidigare import
         </button>
       </form>
       <div aria-live="polite">
@@ -77,19 +78,6 @@ export default function ImportedGridOwners({ uiRunId, filename, date }: { uiRunI
         {state.error && <p role="alert" className="mt-2 text-red-800">{state.error}</p>}
         {report && <ImportedGridOwnerSummary report={report} />}
       </div>
-      {report && !report.applied && report.eligible > 0 && (
-        <form key={report.previewDigest} action={submit} className="mt-4">
-          <input type="hidden" name="uiRunId" value={uiRunId} />
-          <input type="hidden" name="previewDigest" value={report.previewDigest} />
-          <label className="flex items-start gap-2">
-            <input type="checkbox" required name="confirmOwners" value="GODKÄNN" className="mt-1.5" />
-            Jag har granskat filen och godkänner de {report.eligible} nätägare som klarat kontrollerna, inklusive eventuella nya registerrader.
-          </label>
-          <button name="mode" value="apply" disabled={pending} className="mt-3 rounded-xl bg-slate-950 px-4 py-2 font-semibold text-white disabled:opacity-50">
-            Godkänn {report.eligible} nätägare
-          </button>
-        </form>
-      )}
     </section>
   )
 }

@@ -80,6 +80,13 @@ export const CROSS_COMPANY: Record<string, string> = {
   gridex_ediel_platform_recipient_trust_review_v1: 'En superadmin läser ett gemensamt förslag. Id avser aldrig bolagets eget register.',
   gridex_ediel_platform_recipient_trust_decide_v1: 'Beslut av en annan superadmin avser endast plattformens förslag.',
   ediel_verify_imported_grid_owners_v1: 'Förhandsgranskning och beslut om nätägare i gemensamt register. Endast plattformsadministratör via tjänsten.',
+  // Aktörsregistret delas av plattformen. Separata anropsprov kräver nekad åtkomst för båda bolagen.
+  ediel_registry_review_snapshot_v1: 'Plattformens interna jämförelse av hela registret kräver aktiv superadmin.',
+  ediel_archive_registry_preview_v1: 'Aktiv superadmin sparar en privat filkopia inför ett gemensamt beslut.',
+  ediel_read_registry_preview_v1: 'Enbart aktiv superadmin får läsa sin egen jämförelse.',
+  ediel_registry_review_source_v1: 'Enbart aktiv superadmin får läsa sin egen originalfil.',
+  ediel_registry_file_decision_v1: 'Superadmin läser det gemensamma beslutet via sin egen filkopia.',
+  ediel_approve_registry_preview_v1: 'Superadmin måste äga den privata jämförelsen för att fatta ett gemensamt filbeslut.',
   ediel_apply_actor_registry_v1: 'Importen gäller det gemensamma aktörsregistret. Saknar bolagsargument och kräver både service_role och aktiv plattformsadministratör.',
   ediel_verify_registry_el_actor_v1: 'Verifierar ett gemensamt aktörs-id och en registerväg. Kräver service_role och aktiv plattformsadministratör.',
   ediel_verify_registry_grid_owner_v1: 'Verifierar en nätägare i det gemensamma registret. Egen och annans bolagsrad ska förbli orörda i ediel-verified-grid-owner-link.',

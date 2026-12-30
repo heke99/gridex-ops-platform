@@ -1,3 +1,4 @@
+import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
 import Link from 'next/link'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { supabaseService } from '@/lib/supabase/service'
@@ -109,7 +110,7 @@ function GridOwnerTechnicalActionPanel({ owner }: { owner: Awaited<ReturnType<ty
 export default async function NetworkOwnersPage({
  searchParams,
 }: NetworkOwnersPageProps) {
- await requirePlatformAdminAccess()
+ const access = await requirePlatformAdminAccess()
 
  const supabase = await createSupabaseServerClient()
  const params = await searchParams
@@ -247,7 +248,7 @@ export default async function NetworkOwnersPage({
  <p className="mt-2">Leverantörsbyten gäller elnät. Om en anslutning saknas behöver nätägaren granskas.</p>
  </section>
 
- <ActorRegistryImportPanel importRuns={importRuns} />
+ <ActorRegistryImportPanel importRuns={importRuns} canReview={access.roles.some(isPlatformSuperAdminRole)} />
 
  <div className="grid gap-6 xl:grid-cols-[420px_minmax(0,1fr)]">
  <div className="space-y-6">

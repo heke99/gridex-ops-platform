@@ -1004,6 +1004,8 @@
     "20270120679194_production_actor_profiles_by_role.sql": "f837d738b4b3193367f2e6dbc0fad79f912153c8dd2dbb28457f99e4826363da",
     "20270120679195_production_route_role_binding.sql": "7257f65f99e558d24facbb7d694af32530da42692b957b599131ce14cbe6ffc8",
     "20270120679196_role_bound_verified_prodat_routes.sql": "135f07e92aa0832ad474611b2a0d9f190d1648684ca70641916d13ef1f5967df",
-    "20270120679197_verified_permission_route_selection.sql": "d62ac931a90a73ce440b7fee2dd34066636436a0be146586a9e4feb2a204c692"
+    "20270120679197_verified_permission_route_selection.sql": "d62ac931a90a73ce440b7fee2dd34066636436a0be146586a9e4feb2a204c692",
+    "20270120679240_registry_review_archive.sql": "7292c11abb37d7c0068b57e62d8682c7bb091b12c1fbf1fcd4b16c355f45c7a1",
+    "20270120679241_registry_file_decision.sql": "7264c373c9690ae9d36de7fd6f1cea79393e5dfe5303f737306298b312a05ac1"
   }
 }
