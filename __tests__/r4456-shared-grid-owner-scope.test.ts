@@ -52,6 +52,7 @@ const scoped = [
   'gridex_received_sources.document_reference_facts_v1',
   'gridex_regulated_supply.receive_production_v1',
   'gridex_regulated_supply.scope_v1',
+  'gridex_service_permission.verified_route_v1',
   'gridex_utilts_binding.area_owner_ids_v1',
   'gridex_utilts_binding.dgi_e73_binding_v1',
   'gridex_utilts_binding.lock_attribution_v1',
@@ -112,6 +113,9 @@ it('lists every company-scoped grid owner reader and requires an explicit shared
   const rows = await catalog()
   expect(rows.map((r) => r.name).filter((n) => !platform.includes(n))).toEqual([...scoped, ...delegated].sort())
   expect(rows.map((r) => r.name).filter((n) => register.includes(n))).toEqual([...register].sort())
+  const verified = rows.find(row => row.name === 'gridex_service_permission.verified_route_v1')?.body.replace(/\s+/g, '')
+  expect(verified).toContain('(g.company_id=p_company_idORg.company_idISNULL)')
+  expect(verified).toContain('g.company_idISNOTNULLORNOTEXISTS(SELECTFROMpublic.grid_ownerslocal_ownerWHERElocal_owner.company_id=p_company_id')
   for (const name of delegated) {
     const body = rows.find(row => row.name === name)?.body
     expect(body, name).toMatch(/lock table public\.grid_owners\b/i)
