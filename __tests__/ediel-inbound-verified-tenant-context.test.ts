@@ -98,3 +98,121 @@ it('allows a verified receiver when the other complete identity has a different 
   }))
   expect(await resolveInboundTenantFromIdentifiers(input)).toMatchObject({ status: 'resolved', companyId: 'tenant-b' })
 })
+
+it.each([
+  ['PRODAT', 'Z04', '23-DDQ-PRODAT', 'electricity_supplier'],
+  ['PRODAT', 'Z14', '23-DGI-PRODAT', 'energy_service_company'],
+  ['UTILTS', 'E66', '23-DDQ-E66-T', 'electricity_supplier'],
+  ['UTILTS', 'E66', '23-DGI-E66-T', 'energy_service_company'],
+])('compares both subaddresses on the current incoming %s %s route for %s', async (family, code, ref, role) => {
+  const box = '00000000-0000-4000-8000-000000000022'
+  const own = '21660'
+  const sender = '99903'
+  const otherRole = role === 'electricity_supplier' ? 'energy_service_company' : 'electricity_supplier'
+  io.rows.tenant_actor_identifiers[0].identifier_value = own
+  const roles = (roleCodes: string[]) => io.identity.mockResolvedValue({
+    identity: { ...identity('tenant-b'), legalEdielId: own, transportEdielId: own, roleCodes },
+    evidence: { completeness: 'exact_count' },
+  })
+  roles([role, otherRole])
+  const base = { ...input, mailboxId: box, receiverEdielId: own, marketActorEdielId: own, senderEdielId: sender,
+    messageFamily: family, messageCode: code, applicationReference: ref }
+  const route = { id: 'current', company_id: 'tenant-b', environment: 'production', mailbox_id: box, direction: 'inbound',
+    own_ediel_id: own, counterparty_ediel_id: sender, message_family: family, message_code: code,
+    application_reference: ref, is_active: true, is_enabled: true }
+  const matched = { status: 'resolved', companyId: 'tenant-b' }
+  const held = { status: 'unresolved', companyId: null }
+  io.rows.ediel_actor_settings = [role, otherRole].map(actor_role => ({
+    id: actor_role, actor_role, company_id: 'tenant-b', environment: 'production', ediel_id: own, is_active: true,
+  }))
+  for (const empty of [null, '', '  ']) {
+    io.rows.ediel_route_profiles = [{ ...route, own_subaddress: empty, counterparty_subaddress: empty }]
+    const result = await resolveInboundTenantFromIdentifiers({ ...base, receiverSubaddress: empty })
+    expect(result).toMatchObject(matched)
+    expect(result.evidence.filter(item => item.source === 'ediel_actor_settings').map(item => item.details.actorSettingId)).toEqual([role])
+    expect(await resolveInboundTenantFromIdentifiers({ ...base, receiverSubaddress: 'OTHER' })).toMatchObject(held)
+    expect(await resolveInboundTenantFromIdentifiers({ ...base, senderSubaddress: 'OTHER' })).toMatchObject(held)
+    expect(await resolveInboundTenantFromIdentifiers({ ...base, receiverEdielId: '99902' })).toMatchObject(held)
+  }
+  for (const patch of [{ own_subaddress: 'OTHER' }, { receiver_sub_address: 'OTHER' }, { counterparty_subaddress: 'OTHER' },
+    { sender_sub_address: 'OTHER' }, { subaddress_required: true }]) {
+    io.rows.ediel_route_profiles = [{ ...route, ...patch }, { ...route, id: 'foreign', company_id: 'tenant-a' },
+      { ...route, id: 'other-role', application_reference: ref.includes('DDQ') ? ref.replace('DDQ', 'DGI') : ref.replace('DGI', 'DDQ') }]
+    expect(await resolveInboundTenantFromIdentifiers(base)).toMatchObject(held)
+    expect(await resolveInboundTenantFromIdentifiers({ ...base, mailboxId: null, mailbox: box })).toMatchObject(held)
+  }
+  io.rows.ediel_route_profiles = [route]
+  roles([otherRole])
+  expect(await resolveInboundTenantFromIdentifiers(base)).toMatchObject(held)
+})
+
+it.each(['incoming', 'outgoing'])('compares only aliases belonging to each party on a two-way route stored as %s', async orientation => {
+  const own = input.receiverEdielId
+  const grid = '99903'
+  const box = 'box'
+  const ref = '23-DDQ-PRODAT'
+  const incoming = orientation === 'incoming'
+  const route = { id: 'both', company_id: 'tenant-b', environment: 'production', mailbox_id: box, direction: 'both',
+    own_ediel_id: own, counterparty_ediel_id: grid, sender_ediel_id: incoming ? grid : own, receiver_ediel_id: incoming ? own : grid,
+    message_family: input.messageFamily, message_code: input.messageCode, application_reference: ref, is_active: true, is_enabled: true }
+  const run = (receiverSubaddress: string | null, senderSubaddress: string | null) => resolveInboundTenantFromIdentifiers({
+    ...input, mailboxId: box, senderEdielId: grid, applicationReference: ref, receiverSubaddress, senderSubaddress,
+  })
+  for (const address of ['SCH', 'PRODAT']) {
+    for (const [local, remote] of [[null, address], [address, null]]) {
+      const sender = incoming ? remote : local
+      const receiver = incoming ? local : remote
+      io.rows.ediel_route_profiles = [{ ...route, own_subaddress: local, counterparty_subaddress: remote,
+        sender_subaddress: sender, sender_sub_address: sender, receiver_subaddress: receiver,
+        receiver_sub_address: receiver, receiver_message_subaddress: receiver, subaddress_required: receiver !== null }]
+      expect(await run(local, remote)).toMatchObject({ status: 'resolved', companyId: 'tenant-b' })
+      for (const result of [await run('OTHER', remote), await run(local, 'OTHER'), await run(remote, local), await run(null, null)]) {
+        expect(result).toMatchObject({ status: 'unresolved', companyId: null })
+      }
+    }
+  }
+})
+
+it('preserves conflicts with a missing reference or family, even when a less specific route matches', async () => {
+  const route = { id: 'current', company_id: 'tenant-b', environment: 'production', mailbox_id: 'box', direction: 'inbound',
+    own_ediel_id: input.receiverEdielId, counterparty_ediel_id: '99903', own_subaddress: 'PRODAT',
+    message_family: input.messageFamily, message_code: input.messageCode, application_reference: '23-DDQ-PRODAT',
+    is_active: true, is_enabled: true }
+  const generic = { id: 'unspecified', application_reference: null, message_family: null, own_subaddress: 'OTHER' }
+  for (const applicationReference of [route.application_reference, null]) {
+    const run = (receiverSubaddress: string) => resolveInboundTenantFromIdentifiers({
+      ...input, mailboxId: route.mailbox_id, senderEdielId: route.counterparty_ediel_id, applicationReference, receiverSubaddress,
+    })
+    for (const missing of [{ application_reference: null }, { message_family: null }, { application_reference: null, message_family: null }]) {
+      io.rows.ediel_route_profiles = [{ ...route, ...missing }]
+      expect(await run('OTHER')).toMatchObject({ status: 'unresolved', companyId: null })
+      expect(await run('PRODAT')).toMatchObject({ status: 'resolved', companyId: 'tenant-b' })
+    }
+    io.rows.ediel_route_profiles = [route, { ...route, ...generic }]
+    expect(await run('OTHER')).toMatchObject({ status: 'unresolved', companyId: null })
+  }
+})
+
+it.each([
+  ['23-DDQ-E66-T', 'electricity_supplier', 'energy_service_company'],
+  ['23-DGI-E66-T', 'energy_service_company', 'electricity_supplier'],
+])('requires the exact E66 role for %s on a shared transport', async (applicationReference, role, other) => {
+  const request = { ...input, messageFamily: 'UTILTS', messageCode: 'E66', applicationReference }
+  const lookup = (matching: string[]) => io.identity.mockImplementation(async ({ companyId }) => ({
+    identity: { ...identity(companyId), roleCodes: [matching.includes(companyId) ? role : other, 'grid_owner'] },
+    evidence: { completeness: 'exact_count' },
+  }))
+  lookup([])
+  expect(await resolveInboundTenantFromIdentifiers(request)).toMatchObject({ status: 'unresolved', companyId: null })
+  io.rows.tenant_actor_identifiers.push({ ...io.rows.tenant_actor_identifiers[0], company_id: 'tenant-a' })
+  lookup(['tenant-a'])
+  expect(await resolveInboundTenantFromIdentifiers(request)).toMatchObject({ status: 'resolved', companyId: 'tenant-a' })
+  expect(await resolveInboundTenantFromIdentifiers({ ...request, existingCompanyId: 'tenant-b' })).toMatchObject({ companyId: null })
+  lookup(['tenant-a', 'tenant-b'])
+  expect(await resolveInboundTenantFromIdentifiers(request)).toMatchObject({ status: 'ambiguous', companyId: null })
+})
+
+it('preserves ordinary supplier E31 reception', async () => {
+  const request = { ...input, messageFamily: 'UTILTS', messageCode: 'E31', applicationReference: '23-DDQ-E31-S' }
+  expect(await resolveInboundTenantFromIdentifiers(request)).toMatchObject({ status: 'resolved', companyId: 'tenant-b' })
+})

@@ -289,3 +289,15 @@ describe('G2-D-TENANT-ACK-OMBUD: mail-path ACK tenant behind the ombud 21660', (
     expect(await resolve(aperak(sentG))).toMatchObject({ status: 'resolved', companyId: GRIDEX })
   })
 })
+
+it('matches a receipt to the own original on 21660 with no subaddress, never by fallback to that address', async () => {
+  const sent = { ...sentX, company_id: GRIDEX, legal: OMBUD }
+  db.tables.ediel_messages = [sentRow(sent)]
+  db.reservations = reservationsFor(sent)
+  db.tables.ediel_business_references = businessReferencesFor(sent)
+  for (const raw of [contrl(sent.interchange), aperak(sent)]) {
+    expect(await resolve(raw)).toMatchObject({ status: 'resolved', companyId: GRIDEX, receiverSubaddress: null })
+    const other = raw.replace('+' + OMBUD + ':ZZ+', '+' + OMBUD + ':ZZ:OTHER+')
+    expect(await resolve(other)).toMatchObject({ status: 'unassigned', companyId: null })
+  }
+})

@@ -305,3 +305,9 @@ it.each([
   expect(result).toMatchObject({ decisionStatus: status, applicationReference: '23-DDQ-PRODAT' })
   expect(result.payload.route_decision_evidence).toMatchObject({ sender_settings_id: profile })
 })
+
+it.each(['sender_sub_address', 'sender_subaddress', 'own_subaddress'])('rejects an invented PRODAT sender in %s', async key => {
+  Object.assign(ports.profile, { application_reference: '23-DGI-PRODAT', [key]: 'OTHER' })
+  const result = await meteringRoute('Z13')
+  expect(result.blockingReasons).toContainEqual(expect.objectContaining({ code: 'production_sender_subaddress_not_from_actor_settings' }))
+})

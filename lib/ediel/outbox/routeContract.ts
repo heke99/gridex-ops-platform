@@ -1,3 +1,4 @@
+import { activeSenderMatches } from '@/lib/ediel/outbox/outboundSenderSubaddress'
 import { gridOwnerUtiltsProtection, gridOwnerUtiltsRoute } from '@/lib/ediel/gridOwnerTransport'
 import { receiptTransportFamily } from '@/lib/ediel/transport/gridOwnerUtilts'
 import { EDIEL_SYSTEM_TEST_PACKAGES } from '@/lib/ediel/systemTestPackages'
@@ -219,6 +220,10 @@ export async function evaluateEdielRouteContract(message: EdielMessageRow): Prom
   if (!receiverEdielId) return { ok: false, blocker: 'route_receiver_ediel_id_missing', fingerprint: null, routeId, receiverEdielId, receiverSubaddress, receiverEmail: null, certificateId: null, certificateFingerprint: null, checks: [] }
   if (clean(message.receiver_ediel_id) && !same(message.receiver_ediel_id, receiverEdielId)) {
     return { ok: false, blocker: 'route_receiver_ediel_id_mismatch', fingerprint: null, routeId, receiverEdielId, receiverSubaddress, receiverEmail: null, certificateId: null, certificateFingerprint: null, checks: [] }
+  }
+  if (!boundAck && !await activeSenderMatches(message, runtime)) {
+    return { ok: false, blocker: 'route_sender_subaddress_mismatch', fingerprint: null, routeId, receiverEdielId, receiverSubaddress,
+      receiverEmail: null, certificateId: null, certificateFingerprint: null, checks: [] }
   }
   if (runtime.subaddress_required === true && !receiverSubaddress) {
     return { ok: false, blocker: 'route_receiver_subaddress_missing', fingerprint: null, routeId, receiverEdielId, receiverSubaddress, receiverEmail: null, certificateId: null, certificateFingerprint: null, checks: [] }

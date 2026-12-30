@@ -49,6 +49,8 @@ export type {
 export type EdielRouteRuntimeRow = {
   company_id?: string | null
   route_profile_id: string
+  own_subaddress?: string | null
+  actor_setting_id?: string | null
   metadata?: unknown
   communication_route_id: string
   environment: EdielEnvironment
@@ -408,6 +410,14 @@ function withGridOwnerProtection(route: EdielRouteRuntimeRow, saved: Record<stri
   if (actorSettingId != null && binding !== null && binding !== actorSettingId) {
     throw routeProfileConfigError('ediel_route_profile_inactive')
   }
+  // The runtime view omits own_subaddress. Keep it with the role binding
+  // from the very same company-scoped row, including the multi-profile path.
+  if (route.environment === 'production' && (!route.message_family || route.message_family === 'PRODAT' ||
+      (route.message_family === 'UTILTS' && route.business_code !== 'ERR'))) {
+    if (binding === false) throw routeProfileConfigError('ediel_route_profile_inactive')
+    route = { ...route, ...(binding ? { actor_setting_id: binding } : {}),
+      ...(typeof saved.own_subaddress === 'string' ? { own_subaddress: saved.own_subaddress } : {}) }
+  }
   if (!gridOwnerUtiltsRoute(route, route.message_family) || route.business_code === 'ERR') return route
   if ((saved.receiver_certificate_id ?? null) !== (route.receiver_certificate_id ?? null) ||
     (saved.certificate_id ?? null) !== (route.certificate_id ?? null)) {
@@ -427,7 +437,7 @@ async function resolveActiveRouteRuntime(
 ): Promise<EdielRouteRuntimeRow> {
   const profileQuery = supabaseService
     .from('ediel_route_profiles')
-    .select('id,company_id,communication_route_id,is_active,metadata,certificate_id,receiver_certificate_id,actor_setting_id')
+    .select('id,company_id,communication_route_id,is_active,metadata,certificate_id,receiver_certificate_id,actor_setting_id,own_subaddress')
     .eq('communication_route_id', communicationRouteId)
     .eq('company_id', scopedCompanyId)
   const { data: profiles, error: profileError } = await profileQuery
@@ -736,7 +746,7 @@ export async function getEdielRouteRuntimeByCommunicationRouteId(
     // Never route through an inactive profile, even when it is the only row.
     const activeQuery = supabaseService
       .from('ediel_route_profiles')
-      .select('id,company_id,communication_route_id,is_active,metadata,certificate_id,receiver_certificate_id,actor_setting_id')
+      .select('id,company_id,communication_route_id,is_active,metadata,certificate_id,receiver_certificate_id,actor_setting_id,own_subaddress')
       .eq('id', data.route_profile_id)
       .eq('communication_route_id', communicationRouteId)
       .eq('company_id', scopedCompanyId)

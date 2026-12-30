@@ -1,4 +1,5 @@
-import { pairedProductionProfile, routeActorBinding } from "@/lib/ediel/core/marketRole";
+import { registeredSenderMatches } from "./core/registeredSenderSubaddress";
+import { isUtiltsReference, operationalProfileRole, pairedProductionProfile, processActorRole, routeActorBinding } from "@/lib/ediel/core/marketRole";
 // Extracted from productionReadiness.ts; keep public imports on the facade module.
 import type { Tables } from "@/supabase/database.types"
 import { tenantSelect } from "@/lib/supabase/tenantQuery"
@@ -314,6 +315,8 @@ export async function getCompanyProductionReadiness(
   const senderSubAddress =
     text(productionRoute?.sender_sub_address) ??
     text(productionRoute?.sender_subaddress) ??
+    text(productionRoute?.own_subaddress) ??
+    text(productionRoute && productionRoute === productionUtiltsRoute ? productionActor?.sender_subaddress_utilts : productionActor?.sender_subaddress_prodat) ??
     text(productionActor?.sender_sub_address) ??
     text(productionActor?.sender_subaddress);
   const receiverSubAddress =
@@ -547,20 +550,27 @@ export async function getCompanyProductionReadiness(
       "Actor role saknas",
       "Ange aktörsroll/marknadsroll för bolaget.",
     );
-  if (senderSubAddress || receiverSubAddress)
-    pass(
-      "actor",
-      "subaddress_known",
-      "Subaddress är känd",
-      "Sender/receiver subaddress är ifylld där route/actor kräver den.",
-    );
-  else
-    warn(
-      "actor",
-      "subaddress_missing",
-      "Subaddress saknas",
-      "Ingen sender/receiver subaddress är konfigurerad. Verifiera om aktören behöver subaddress.",
-    );
+  // Check the sender on each selected business route. The recipient cannot supply a missing sender.
+  for (const [family, route] of [["PRODAT", productionProdatRoute], ["UTILTS", productionUtiltsRoute]] as const) {
+    if (!route) continue;
+    const actor = route === productionRoute || productionActors.length <= 1
+      ? productionActor : pairedProductionProfile(productionActors, companyId, { route });
+    const binding = routeActorBinding(route);
+    const id = text(actor?.ediel_id) ?? text(actor?.actor_ediel_id);
+    const reference = text(route.application_reference);
+    const role = processActorRole(reference);
+    if (!actor || actor.company_id !== companyId || !id || (binding !== null && binding !== actor.id) ||
+        (text(actor.actor_ediel_id) ?? id) !== id || (text(route.own_ediel_id) ?? id) !== id ||
+        (reference && reference !== family && (!role || role !== operationalProfileRole(actor) ||
+          isUtiltsReference(reference) !== (family === "UTILTS"))) ||
+        (text(route.sender_ediel_id) ?? id) !== id || !registeredSenderMatches(family, actor, route)) {
+      block("actor", "sender_subaddress_mismatch", "Kontrollera avsändaren för " + family,
+        "Vägen måste höra till rätt aktör och avsändarens underadress måste stämma med aktörskortet.");
+    } else {
+      pass("actor", "subaddress_known", "Avsändarens underadress stämmer för " + family,
+        "Vägen och aktörskortet stämmer överens. En tom underadress är giltig.");
+    }
+  }
   const { data: canonicalGoLiveReadinessData, error: canonicalGoLiveReadinessError } =
     await supabaseService.rpc('gridex_company_go_live_readiness', {
       p_company_id: companyId,
@@ -718,7 +728,7 @@ export async function getCompanyProductionReadiness(
       "route",
       "production_utilts_route_missing",
       "UTILTS production route saknas",
-      "Bolaget kan inte hantera production-mätvärdesflöden förrän UTILTS route är skapad.",
+      "Utgående begäran om mätvärden kräver en egen väg. Detta hindrar inte mottagning av mätvärden.",
     );
   if (productionRoute) {
     const routeSender = text(productionRoute.sender_ediel_id);

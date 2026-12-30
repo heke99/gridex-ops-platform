@@ -1,3 +1,4 @@
+import { createFakeSupabase } from './helpers/supabaseMock'
 // masterplan: OPS-04, AT-OPS-04
 // Declared finite UNIT session/SDK/email-I/O and AV07 decision ports; no real backend or mail.
 // Real controller, readiness, lexical sender, registry/route and journal guards.
@@ -73,7 +74,22 @@ function fixture(){
  const consumptions:Row[]=[]
  const allowed:Record<string,string[]>={ediel_messages:['id','company_id','environment'],ediel_route_profiles:['id','company_id','communication_route_id','environment','is_enabled','is_active'],ediel_route_runtime_v:['company_id','communication_route_id','route_profile_id','environment'],ediel_certificates:['id','company_id','environment','usage','owner_ediel_id','purpose','status'],ediel_transport_profiles:['id','company_id'],company_memberships:['company_id','user_id','status','is_active','accepted_at'],user_profiles:['id','user_status'],ediel_test_run_messages:['ediel_message_id'],ediel_test_runs:['id'],ediel_outbox:['ediel_message_id','status'],ediel_message_events:[],ediel_message_payloads:[],ediel_exchange_logs:[]}
  const writes:Record<string,string[]>={ediel_messages:['transport_security_mode','route_transport_security_mode','was_smime_encrypted','expected_receiver_certificate_id','cms_expected_receiver_present','updated_by','updated_at','status','sent_at','failed_at','failure_reason','validation_report'],ediel_outbox:['status','last_error','updated_at','updated_by']}
+ // The simulated production route uses the original fixture's own transport
+ // sender. These read-only tables leave the permission and OPS-04 checks intact.
+ const actorScope={company_id:COMPANY,environment:'production',valid_from:before.toISOString().slice(0,10),valid_to:null}
+ const actorTables={
+  ediel_actor_settings:[{...actorScope,id:'settings',is_active:true,actor_role:'supplier',ediel_id:'91100',actor_ediel_id:'91100'}],
+  tenant_ediel_profiles:[{...actorScope,id:'tenant',is_enabled:true,market:'electricity'}],
+  tenant_actor_identifiers:[{...actorScope,id:'identifier',actor_id:'legal',identifier_type:'EdielId',identifier_value:'91100'}],
+  tenant_actor_roles:[{...actorScope,id:'role',actor_id:'legal',role_code:'electricity_supplier'}],
+  tenant_counterparty_relations:[],
+ }
+ const actors=createFakeSupabase({tables:actorTables})
  function from(table:string){
+  if(Object.hasOwn(actorTables,table)){
+   const query=actors.client.from(table)
+   return {select:query.select.bind(query)}
+  }
   if(!Object.hasOwn(store,table))throw Error('UNDECLARED_TABLE:'+table)
   let verb='read',value:Row|Row[]|null=null,single=false,limit=Infinity,done:Promise<unknown>|null=null
   const filters:Array<(row:Row)=>boolean>=[],shape:unknown[]=[]

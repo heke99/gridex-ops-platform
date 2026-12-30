@@ -1,3 +1,4 @@
+import { registeredSenderMatches, senderProfileMatches } from '@/lib/ediel/core/registeredSenderSubaddress'
 import { operationalProfileRole, processActorRole, storedProfileRole } from "@/lib/ediel/core/marketRole";
 import { supabaseService } from "@/lib/supabase/service";
 import { isEdielPortalParty } from "@/lib/ediel/core/productionGuards";
@@ -40,6 +41,8 @@ type RouteProfileRow = {
   is_enabled: boolean;
   sender_ediel_id: string | null;
   sender_sub_address: string | null;
+  sender_subaddress?: string | null;
+  own_subaddress?: string | null;
   receiver_ediel_id: string | null;
   receiver_sub_address: string | null;
   receiver_subaddress?: string | null;
@@ -999,7 +1002,13 @@ export async function decideCommunicationRoute(
       ? "route_profile"
       : "unresolved";
 
-  if (isProduction(environment) && senderSubAddressFromProfile && !senderSubAddressFromActor) {
+  // This decision also resolves logical UTILTS routing. It must not import
+  // a profile address into 0008. The technical route checks the actor too.
+  const senderAddressConflict = profile && actorSetting && (
+    (messageFamily === "PRODAT" && !registeredSenderMatches(messageFamily, actorSetting, profile)) ||
+    (messageFamily === "UTILTS" && messageCode !== "ERR" && !senderProfileMatches(profile, null))
+  );
+  if (isProduction(environment) && (senderAddressConflict || (senderSubAddressFromProfile && !senderSubAddressFromActor))) {
     addIssue(blockingReasons, {
       code: "production_sender_subaddress_not_from_actor_settings",
       message:
@@ -1007,7 +1016,7 @@ export async function decideCommunicationRoute(
       source: "actor_setting_resolver",
       metadata: { senderSubAddressSource },
     });
-    requiredAdminActions.push("Lägg in bolagets production sender-subadress i Company → Ediel & Go-live.");
+    requiredAdminActions.push("Kontrollera avsändarens underadress på aktörskortet och sändningsvägen. Även tomma adresser ska stämma.");
   }
 
   if (isProduction(environment) && profile?.company_id === null && (profile.sender_ediel_id || profile.sender_sub_address)) {
