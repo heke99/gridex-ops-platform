@@ -1,7 +1,7 @@
 import { gridOwnerReceiptTlsAllowed, gridOwnerUtiltsRoute, gridOwnerUtiltsTlsAllowed } from '@/lib/ediel/gridOwnerTransport'
 import { instantMicros } from '@/lib/time/instantMicros'
 import { isPrescribedEdielResponse } from '@/lib/ediel/prescribedResponse'
-import type { EdielActorRole } from '@/lib/ediel/core/marketRole'
+import { type EdielActorRole, routeActorBinding } from '@/lib/ediel/core/marketRole'
 // lib/ediel/config.ts
 
 import { supabaseService } from '@/lib/supabase/service'
@@ -401,7 +401,13 @@ function routeProfileConfigError(code: 'ediel_route_profile_ambiguous' | 'ediel_
 
 // The runtime view coalesces the two certificate columns and omits the
 // bilateral agreement. Recover both from the same company-bound profile.
-function withGridOwnerProtection(route: EdielRouteRuntimeRow, saved: Record<string, unknown>) {
+function withGridOwnerProtection(route: EdielRouteRuntimeRow, saved: Record<string, unknown>, actorSettingId?: string) {
+  // The runtime view does not expose the role binding. An explicitly
+  // linked profile must belong to this process before using its transport.
+  const binding = routeActorBinding(saved)
+  if (actorSettingId != null && binding !== null && binding !== actorSettingId) {
+    throw routeProfileConfigError('ediel_route_profile_inactive')
+  }
   if (!gridOwnerUtiltsRoute(route, route.message_family) || route.business_code === 'ERR') return route
   if ((saved.receiver_certificate_id ?? null) !== (route.receiver_certificate_id ?? null) ||
     (saved.certificate_id ?? null) !== (route.certificate_id ?? null)) {
@@ -416,11 +422,12 @@ function withGridOwnerProtection(route: EdielRouteRuntimeRow, saved: Record<stri
 // ambiguity with a controlled configuration error instead of PGRST116.
 async function resolveActiveRouteRuntime(
   communicationRouteId: string,
-  scopedCompanyId: string
+  scopedCompanyId: string,
+  actorSettingId?: string
 ): Promise<EdielRouteRuntimeRow> {
   const profileQuery = supabaseService
     .from('ediel_route_profiles')
-    .select('id,company_id,communication_route_id,is_active,metadata,certificate_id,receiver_certificate_id')
+    .select('id,company_id,communication_route_id,is_active,metadata,certificate_id,receiver_certificate_id,actor_setting_id')
     .eq('communication_route_id', communicationRouteId)
     .eq('company_id', scopedCompanyId)
   const { data: profiles, error: profileError } = await profileQuery
@@ -445,7 +452,7 @@ async function resolveActiveRouteRuntime(
     || data.company_id !== scopedCompanyId) {
     throw routeProfileConfigError('ediel_route_profile_inactive')
   }
-  return withGridOwnerProtection(data as EdielRouteRuntimeRow, profile)
+  return withGridOwnerProtection(data as EdielRouteRuntimeRow, profile, actorSettingId)
 }
 
 export type EdielAckRouteProfileSelection = {
@@ -698,7 +705,7 @@ export async function resolveQueuedEdielAckRoute(message: EdielMessageRow) {
 
 export async function getEdielRouteRuntimeByCommunicationRouteId(
   communicationRouteId: string,
-  options?: { companyId?: string | null; ackProfile?: EdielAckRouteProfileSelection }
+  options?: { companyId?: string | null; ackProfile?: EdielAckRouteProfileSelection; actorSettingId?: string }
 ): Promise<EdielRouteRuntimeRow | null> {
   const scopedCompanyId = sanitize(options?.companyId)
   const selection = options?.ackProfile
@@ -722,14 +729,14 @@ export async function getEdielRouteRuntimeByCommunicationRouteId(
   // Active-profile resolution requires a company scope so the extra profile
   // reads never run cross-tenant; unscoped callers keep the legacy behaviour.
   if (error && scopedCompanyId && error.code === 'PGRST116') {
-    return resolveActiveRouteRuntime(communicationRouteId, scopedCompanyId)
+    return resolveActiveRouteRuntime(communicationRouteId, scopedCompanyId, options?.actorSettingId)
   }
   if (error) throw error
   if (scopedCompanyId && data) {
     // Never route through an inactive profile, even when it is the only row.
     const activeQuery = supabaseService
       .from('ediel_route_profiles')
-      .select('id,company_id,communication_route_id,is_active,metadata,certificate_id,receiver_certificate_id')
+      .select('id,company_id,communication_route_id,is_active,metadata,certificate_id,receiver_certificate_id,actor_setting_id')
       .eq('id', data.route_profile_id)
       .eq('communication_route_id', communicationRouteId)
       .eq('company_id', scopedCompanyId)
@@ -739,7 +746,7 @@ export async function getEdielRouteRuntimeByCommunicationRouteId(
       || owner.company_id !== data.company_id || !(owner.is_active === true || owner.is_active === null)) {
       throw routeProfileConfigError('ediel_route_profile_inactive')
     }
-    return withGridOwnerProtection(data as EdielRouteRuntimeRow, owner)
+    return withGridOwnerProtection(data as EdielRouteRuntimeRow, owner, options?.actorSettingId)
   }
   return (data as EdielRouteRuntimeRow | null) ?? null
 }

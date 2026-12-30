@@ -3,6 +3,7 @@
 // APERAK eller CONTRL. Riktig mottagning, motor, kvittensmotor och databas. Inget sänds och alla uppgifter är påhittade.
 import { NextRequest } from 'next/server'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { withLegacyActorCollision } from './helpers/legacyAmbiguousActorFixture'
 import { applyE66Series } from './helpers/e66SeriesMigrations'
 import { applyForwardMigration } from './helpers/forwardMigration'
 import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
@@ -64,15 +65,11 @@ async function again() {
 }
 /** Två bolag äger adressen under provet. */
 async function twoOwners(run: () => Promise<void>) {
-  const index = await s.rows<{ definition: string; name: string }>(`select indexdef definition, indexname name from pg_indexes where tablename = 'ediel_actor_settings' and indexdef like '%UNIQUE%' and indexname <> 'ediel_actor_settings_pkey'`)
-  for (const row of index) await stack.db().exec(`drop index ${row.name}`)
-  await s.seed(`insert into companies(id,name,status,lifecycle_status,is_active) values ('${id(4)}','Bolag Gamma','active','active',true);
+  const change = `insert into companies(id,name,status,lifecycle_status,is_active) values ('${id(4)}','Bolag Gamma','active','active',true);
     insert into tenant_actor_identifiers(company_id,environment,actor_id,identifier_type,identifier_value,valid_from) values ('${id(4)}','production','${id(43)}','EdielId','${ADDRESS}',now()-interval '1 day');
-    insert into ediel_actor_settings(company_id,actor_name,actor_ediel_id,ediel_id,environment,is_active) values ('${id(4)}','Bolag Gamma','${ADDRESS}','${ADDRESS}','production',true)`)
-  try { await run() } finally {
-    await s.seed(`delete from ediel_actor_settings where company_id = '${id(4)}'; delete from tenant_actor_identifiers where company_id = '${id(4)}'; delete from companies where id = '${id(4)}'`)
-    for (const row of index) await stack.db().exec(row.definition)
-  }
+    insert into ediel_actor_settings(company_id,actor_name,actor_ediel_id,ediel_id,environment,is_active) values ('${id(4)}','Bolag Gamma','${ADDRESS}','${ADDRESS}','production',true)`
+  const restore = `delete from ediel_actor_settings where company_id = '${id(4)}'; delete from tenant_actor_identifiers where company_id = '${id(4)}'; delete from companies where id = '${id(4)}'`
+  await withLegacyActorCollision(stack.db(), s.seed, change, restore, run)
 }
 
 beforeAll(async () => {

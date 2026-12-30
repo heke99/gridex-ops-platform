@@ -105,12 +105,12 @@
   ],
   "sections": {
     "columns": {
-      "count": 18377,
-      "sha256": "78cf6ac898eb307bd4ee2109066301c3853af6f2f7968fbf29b72984e7914783"
+      "count": 18378,
+      "sha256": "e13c2ec9ade41dcbbb1066a4075522f1522303ff087ff65536b361f5f7ee89c3"
     },
     "constraints": {
-      "count": 6728,
-      "sha256": "57baea0e645aedf8d8fd45de5230ac5544ff9f849e6f254166cf1e5a0ebb926c"
+      "count": 6731,
+      "sha256": "ae10f0724824804fe1862e0c8bb0eb592ede8ef573ce274ed81ba7672c4c7916"
     },
     "enums": {
       "count": 4,
@@ -121,16 +121,16 @@
       "sha256": "8932c4a79fcdd9faea353c042d57caa599bc42d04571424296270cdaa929338b"
     },
     "function_grants": {
-      "count": 7015,
-      "sha256": "934852b238809e123c32637ecbc2c9a682f90f49ccdfc9a8b582ca7944d18499"
+      "count": 7020,
+      "sha256": "1b594be4e7c5675972f19784b48677de01595e743974cc5e69af2e292f62ba37"
     },
     "functions": {
-      "count": 4388,
-      "sha256": "2ec70c035b8043bad5c431c33703a668c8aa026c54a76ecf90966424477502bb"
+      "count": 4392,
+      "sha256": "b08f4bd5e007c418ee10a28d7e647dd36031bd834be877b7138d6ebdf6b5aef0"
     },
     "indexes": {
-      "count": 3875,
-      "sha256": "6b3ac7e13f89d57f54b0498164a5d828745fbc567fdcd4dee33ff47063e81669"
+      "count": 3876,
+      "sha256": "5fbf384a6c0a2bfce32bc6d94120847995c2f1a4c726b9e813de94b561330701"
     },
     "policies": {
       "count": 2942,
@@ -142,7 +142,7 @@
     },
     "relations": {
       "count": 1349,
-      "sha256": "7e666bd3cc8ff5d3206745db97fc1e48fc0c0d264624bea7c43ffd5234d8193d"
+      "sha256": "3aed23476250b483bbffef0dff850edd3c7a22618f53261cead75d308d9f4681"
     },
     "schema_grants": {
       "count": 271,
@@ -153,9 +153,9 @@
       "sha256": "5b00b1f8c2c1174e9cbb20f0d1755bcb5b4d3a6a90bf0e2e779b4017d4fdfe6a"
     },
     "triggers": {
-      "count": 2208,
-      "sha256": "50cd64e3bbc4abd2e400422d8277940248541a8764f0c1b3be78256bcb6a2258"
+      "count": 2209,
+      "sha256": "f50c7496a23c3e9558f70c6ca6e96e084c3591723fc967d1823cffd411f11c26"
     }
   },
-  "sha256": "d47e62bb75d80852b2f6879f3d119d4f19b517903c15386487bd0f3414deea87"
+  "sha256": "8209ffbc15891b978c05b7844e637d36e17bd39ee017f3652727f215aef38a8e"
 }

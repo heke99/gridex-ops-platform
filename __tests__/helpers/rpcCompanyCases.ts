@@ -455,6 +455,21 @@ export const CASES: Record<string, Case | Case[]> = {
     // A changed version distinguishes the company's own quarantined route from an unknown one without releasing it.
     args: pick => ({ p_route_profile_id: pick('ediel_route_profiles'), p_route_version: 1, p_certificate_id: null, p_certificate_problem: null }),
   }),
+  ediel_verified_permission_route_v1: {
+    args: pick => ({ p_assignment_id: pick('ediel_service_assignments'), p_permission_id: pick('metering_permissions'), p_expected_version: 1, p_code: 'Z18' }),
+    prepare: () => `${assignment};
+      update public.ediel_service_assignments a set version=1, scope_basis_version=1, actor_profile_id=p.id
+        from public.tenant_ediel_profiles p where p.company_id=a.company_id;
+      update gridex_service_administration.scope_versions s set assignment_id=a.id, scope_basis_version=1, scope=gridex_service_administration.scope_v1(a)
+        from public.ediel_service_assignments a where a.company_id=s.company_id;
+      update public.tenant_ediel_profiles set environment='test', market='electricity', is_enabled=true, valid_from=now(), valid_to=null;
+      update public.tenant_actor_roles r set actor_id=a.provider_actor_id, environment='test', role_code='energy_service_company', valid_from=now(), valid_to=null
+        from public.ediel_service_assignments a where a.company_id=r.company_id;
+      update public.tenant_counterparty_relations set is_enabled=false;
+      update public.metering_permissions p set customer_id=a.customer_id from public.ediel_service_assignments a where a.company_id=p.company_id;
+      update public.ediel_assignment_permission_links l set assignment_id=a.id, permission_id=p.id
+        from public.ediel_service_assignments a join public.metering_permissions p on p.company_id=a.company_id where l.company_id=a.company_id`,
+  },
   ediel_verified_grid_owner_routes_v1: platform(),
   ediel_verify_registry_el_actor_v1: {
     args: () => ({ p_actor_id: '80000000-0000-4000-8000-000000000002', p_route_id: null }),

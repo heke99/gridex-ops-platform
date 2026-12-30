@@ -120,6 +120,10 @@ beforeAll(async () => {
   await applyForwardMigration(db, '20270120679095_utilts_release_tls')
   await applyForwardMigration(db, '20270120679096_utilts_e73_tls')
   await applyForwardMigration(db, '20270120679097_grid_owner_stage')
+  await applyForwardMigration(db, '20270120679194_production_actor_profiles_by_role')
+  await applyForwardMigration(db, '20270120679195_production_route_role_binding')
+  await applyForwardMigration(db, '20270120679196_role_bound_verified_prodat_routes')
+  await applyForwardMigration(db, '20270120679197_verified_permission_route_selection')
 }, 300_000)
 beforeEach(async () => {
   await db.exec('begin')
@@ -1546,3 +1550,201 @@ it('distinguishes two source-verified Ediel identities with different names and 
     expect(await switchProof(A.company,first.owner)).toBeNull()
   })
 }, 120_000)
+
+const escoSetting = uid(7350)
+const paired = ['supplier|PRODAT', 'esco|PRODAT']
+async function bothRoles() {
+  await seed(db, `
+    update ediel_actor_settings set application_reference='23-DDQ-PRODAT',default_application_reference='23-DDQ-PRODAT' where id='${A.setting}';
+    insert into tenant_actor_roles(company_id,environment,actor_id,role_code,valid_from)
+      values ('${A.company}','production','${A.actor}','energy_service_company','2026-01-01');
+    insert into tenant_message_capabilities(company_id,environment,message_family,message_code,direction,is_enabled,valid_from)
+      select '${A.company}','production','PRODAT',code,'outbound',true,'2026-01-01' from unnest(array['Z13','Z18']) code;
+    insert into ediel_message_profiles(id,rule_pack_id,message_code,transaction_subtype,direction,business_process,profile_key,profile,is_enabled)
+      values ('${uid(7351)}','${PACK}','Z18','V','outbound','x','end','{"reasonForTransaction":"S17"}',true);
+    update tenant_counterparty_relations set mandate_roles=array['electricity_supplier','energy_service_company'] where id='${A.relation}';
+    insert into ediel_actor_settings(id,company_id,environment,actor_name,role,actor_role,ediel_id,actor_ediel_id,is_active,application_reference,default_application_reference)
+      values ('${escoSetting}','${A.company}','production','Bolag','energy_service_company','energy_service_company','${A.ediel}','${A.ediel}',true,'23-DGI-PRODAT','23-DGI-PRODAT');
+    insert into canonical_ediel_profile_identities(company_id,environment,actor_role,profile_id,bound_by)
+      values ('${A.company}','production','energy_service_company','${escoSetting}','${APPROVER}');`)
+  await newApproval(A.company, true, paired)
+}
+
+it('keeps separate PRODAT roles, one verified EL source and unchanged acknowledgements from preparation to activation', async () => {
+  await seed(db,`update platform_actor_routes set auto_send_allowed=false where id='${network(1).route}'`)
+  const x = await verifiedOwner(45)
+  await bothRoles()
+  const targets = await candidates(A.company, APPROVER)
+  expect(targets).toHaveLength(2)
+  expect(targets).toEqual(expect.arrayContaining([
+    expect.objectContaining({role:'esco',codes:['Z13','Z18'],code:null,setting:escoSetting}),
+    expect.objectContaining({role:'supplier',codes:['Z03'],code:null,setting:A.setting}),
+  ]))
+  const result = await sync({companyId:A.company,actorUserId:APPROVER})
+  expect(result).toMatchObject({prepared:2,failed:0,held:0})
+  const finished = await finish(A.company, paired)
+  expect(finished,JSON.stringify(finished)).toMatchObject({status:'live'})
+  expect(await rows(`select p.actor_setting_id,p.application_reference,p.message_code,p.ack_mode,cr.route_scope,p.receiver_certificate_id
+    from ediel_route_profiles p join communication_routes cr on cr.id=p.communication_route_id and cr.company_id=p.company_id
+    where p.company_id=$1 and p.environment='production' and p.production_mode='live' and p.is_production_ready
+      and p.message_family='PRODAT' and p.metadata->>'platform_actor_route_id'=$2 and p.tls_required and p.encryption_mode='smime'
+    order by p.application_reference`, [A.company,x.route])).toEqual([
+      {actor_setting_id:A.setting,application_reference:'23-DDQ-PRODAT',message_code:'Z03',ack_mode:'contrl_and_aperak',route_scope:'supplier_switch',receiver_certificate_id:x.certificate},
+      {actor_setting_id:escoSetting,application_reference:'23-DGI-PRODAT',message_code:null,ack_mode:'contrl_and_aperak',route_scope:'metering_access',receiver_certificate_id:x.certificate},
+    ])
+  expect(await switchProof(A.company, x.owner)).toMatchObject({
+    companyId: A.company, gridOwnerId: x.owner, registryRouteId: x.route, applicationReference: '23-DDQ-PRODAT',
+    routeReadiness: { message_code: 'Z03', sender_settings_id: A.setting },
+  })
+  expect(await switchProof(B.company, x.owner)).toBeNull()
+  // Endast intern verifiering efter att uppdragskontrollen har returnerat sitt bevis.
+  const readBound = async (basis: Record<string,unknown>) => (await rows<{proof:Record<string,unknown>|null}>(
+    "select gridex_service_permission.verified_route_v1($1::jsonb) as proof",[JSON.stringify(basis)],
+  ))[0].proof
+  for (const code of ['Z13','Z18']) {
+    const basis = {companyId:A.company, assignmentId:uid(7352),permissionId:uid(7353),status:'authorized',
+      environment:'production',code,legalSenderId:A.ediel,providerActorId:A.actor,legalReceiverId:x.id,dsoActorId:x.actor}
+    const proof = await readBound(basis)
+    expect(proof).toMatchObject({
+      companyId:A.company, assignmentId:basis.assignmentId, permissionId:basis.permissionId, registryRouteId:x.route,
+      gridOwnerId:x.owner, dsoActorId:x.actor, applicationReference:'23-DGI-PRODAT', messageCode:code, ackMode:'contrl_and_aperak',
+      senderSettingId:escoSetting, receiver:x.id,
+    })
+    if (!proof) throw new Error('proof missing')
+    // Här prövas bara den privata vägbindningen med ett syntetiskt
+    // ursprung. De vanliga uppdragskontrollerna körs i egna prov.
+    await underChange(async () => {
+      await seed(db,`insert into public.ediel_message_intents(id,company_id,environment,message_family,message_code,business_process,
+          sender_ediel_id,receiver_ediel_id,application_reference,interchange_reference,message_reference,idempotency_key,
+          route_profile_id,communication_route_id)
+        values ('${uid(7391)}','${A.company}','production','PRODAT','${code}','metering_permission',
+          '${A.ediel}','${x.id}','23-DGI-PRODAT','1133','1','isolated-service-route','${proof.routeProfileId}','${proof.communicationRouteId}');
+        insert into public.ediel_messages(id,company_id,direction,environment,message_family,message_code,receiver_ediel_id,
+           application_reference,route_profile_id,communication_route_id,test_flag)
+        values ('${uid(7392)}','${A.company}','outbound','production','PRODAT','${code}','${x.id}',
+           '23-DGI-PRODAT','${proof.routeProfileId}','${proof.communicationRouteId}',0)`)
+      await db.exec(`create temp table isolated_binding (like gridex_service_permission.origins);
+        create trigger bind_route before insert on isolated_binding
+        for each row execute function gridex_service_permission.bind_verified_route_v1()`)
+      await db.query(`insert into isolated_binding(intent_id,company_id,assignment_id,permission_id,actor_user_id,
+         message_code,command_key,basis,message_id,created_at)
+         values ($1,$2,$3,$4,$5,$6,'isolated-service',$7,$8,now())`,
+      [uid(7391),A.company,basis.assignmentId,basis.permissionId,APPROVER,code,JSON.stringify(basis),uid(7392)])
+      await seed(db,`insert into gridex_service_permission.origins select * from isolated_binding`)
+    },async () => {
+      const current = () => db.query('select gridex_service_permission.require_route_current_v1($1,$2,$2)',[A.company,uid(7392)])
+      await current()
+      for (const change of [
+        `update company_market_party_routes set metadata=jsonb_set(metadata,'{applicationReference}','"23-DDQ-PRODAT"')
+            where route_profile_id='${proof.routeProfileId}'`,
+        `update communication_routes set auth_config=jsonb_set(auth_config,'{application_reference}','"23-DDQ-PRODAT"')
+            where id='${proof.communicationRouteId}'`,
+        `insert into gridex_registry_import.route_market_sources(route_id,actor_id,market,source_sha256,record_sha256,wire_tuple)
+           select route_id,actor_id,market,repeat('a',64),record_sha256,wire_tuple from gridex_registry_import.route_market_sources
+           where route_id='${x.route}' and source_sha256='${proof.sourceSha256}';
+          update company_market_party_routes set metadata=jsonb_set(metadata,'{sourceSha256}',to_jsonb(repeat('a',64)))
+            where route_profile_id='${proof.routeProfileId}'`,
+        `update ediel_message_intents set payload=jsonb_build_object('sourcePermissionBasis','{}'::jsonb) where id='${uid(7391)}';
+          update ediel_messages set intent_id='${uid(7391)}' where id='${uid(7392)}';
+          delete from gridex_service_permission.origins where message_id='${uid(7392)}'`,
+        `update ediel_messages set communication_route_id='${uid(7393)}' where id='${uid(7392)}'`,
+        `update ediel_messages set route_profile_id=null where id='${uid(7392)}'`,
+        `update ediel_messages set receiver_ediel_id='${network(2).id}' where id='${uid(7392)}'`,
+        `update ediel_route_profiles set route_version=route_version+1 where id='${proof.routeProfileId}'`,
+        `update ediel_route_profiles set tls_required=false where id='${proof.routeProfileId}'`,
+        `update ediel_actor_settings set is_active=false where id='${escoSetting}'`,
+        `update tenant_counterparty_relations set mandate_roles=array['electricity_supplier'] where id='${A.relation}'`,
+        `update ediel_certificates set valid_to=now()-interval '1 hour' where id='${x.certificate}'`,
+      ]) await underChange(() => seed(db,change), async () => {
+        await expect(current(),change).rejects.toThrow('ediel_permission_route_stale')
+      })
+      await current()
+    })
+    for (const change of [{companyId:B.company},{code:'Z03'},{status:'held'},{environment:'test'}, {providerActorId:B.actor},
+      {legalSenderId:B.ediel},{legalReceiverId:network(2).id},{dsoActorId:network(2).actor}]) {
+      expect(await readBound({...basis,...change}),JSON.stringify(change)).toBeNull()
+    }
+    for (const change of [
+      `update ediel_actor_settings set application_reference='23-DDQ-PRODAT',default_application_reference='23-DDQ-PRODAT' where id='${escoSetting}'`,
+      `update platform_actor_routes set registry_market=null where id='${x.route}'`,
+      `update ediel_route_profiles set metadata=jsonb_set(metadata,'{sourceSha256}',to_jsonb(repeat('0',64))) where id='${proof?.routeProfileId}'`,
+      `update ediel_certificates set valid_to=now()-interval '1 hour' where id='${x.certificate}'`,
+    ]) await underChange(() => seed(db,change), async () => { expect(await readBound(basis),change).toBeNull() })
+  }
+  expect(await candidates(A.company,null)).toHaveLength(0)
+  expect(await business()).toHaveLength(2)
+}, 60_000)
+
+it.each(['supplier', 'esco'])('never adopts, duplicates or redirects the other role when %s is prepared first', async first => {
+  await bothRoles()
+  const x = network(1)
+  const initial = await candidates(A.company, APPROVER)
+  const target = initial.find(v => v.role === first)!
+  const other = initial.find(v => v.role !== first)!
+  const projection = (role: unknown) => ({
+    application: role === 'esco' ? '23-DGI-PRODAT' : '23-DDQ-PRODAT',
+    scope: role === 'esco' ? 'metering_access' : 'supplier_switch',
+    ack: 'contrl_and_aperak',
+  })
+  const open = async (item: typeof target, overrides = {}) => (await rows<{outcome: {status:string}}>(
+    'select public.ediel_open_verified_grid_owner_route_v1($1,$2,$3,$4,$5,$6,$7) as outcome',
+    [A.company, APPROVER, FINGERPRINT, JSON.stringify(item), x.certificate, x.fingerprint, JSON.stringify({...projection(item.role),...overrides})],
+  ))[0].outcome.status
+  expect(await open(target, {scope:projection(other.role).scope})).toBe('held')
+  expect(await open(target, {ack:'contrl_only'})).toBe('held')
+  expect(await open({...target,company:B.company})).toBe('held')
+  expect(await open({...target,setting:other.setting})).toBe('held')
+  await underChange(() => seed(db,`update ediel_actor_settings set application_reference=null,default_application_reference=null where id='${target.setting}'`),
+    async () => { expect(await open(target)).toBe('held') })
+  expect(await open(target)).toBe('prepared')
+  expect(await open(target)).toBe('held')
+  const locked = await business()
+  expect(locked).toHaveLength(1)
+  for (const change of [
+    `update platform_actor_routes set registry_market=null where id='${x.route}'`,
+    `update platform_actor_routes set communication_address='ny@example.test' where id='${x.route}'`,
+    `update platform_actor_routes set auto_send_allowed=false where id='${x.route}'`,
+    `update ediel_certificates set valid_to=now()-interval '1 hour' where id='${x.certificate}'`,
+    `update ediel_route_profiles set metadata=jsonb_set(metadata,'{sourceSha256}',to_jsonb(repeat('0',64))) where id='${locked[0].id}'`,
+    `update ediel_route_profiles set metadata=jsonb_set(metadata,'{actor_setting_id}',to_jsonb('${other.setting}'::text)) where id='${locked[0].id}'`,
+    `update ediel_route_profiles set is_enabled=false where id='${locked[0].id}'`,
+    `update ediel_actor_settings set application_reference='${projection(first).application}',default_application_reference='${projection(first).application}' where id='${other.setting}'`,
+    `update communication_routes set target_email='annat@example.test' where grid_owner_id='${x.owner}'`,
+    `update company_market_party_routes set active=false where route_profile_id='${locked[0].id}'`,
+  ]) {
+    await underChange(() => seed(db,change), async () => {
+      expect(await open(other),change).toBe('held')
+      expect(await business(),change).toHaveLength(1)
+    })
+  }
+  expect(await business()).toEqual(locked)
+  await underChange(() => seed(db,`update ediel_actor_settings set application_reference=null,default_application_reference=null where id='${target.setting}'`),
+    async () => { expect(await open(other)).toBe('held') })
+  expect(await open(other)).toBe('prepared')
+  expect(await open(other)).toBe('held')
+  await db.exec('savepoint duplicate')
+  try {
+    await expect(seed(db, `insert into public.ediel_route_profiles
+      select (jsonb_populate_record(p,jsonb_build_object('id',gen_random_uuid()))).*
+       from public.ediel_route_profiles p where p.id='${locked[0].id}'`))
+      .rejects.toMatchObject({code:'23P01',constraint:'ediel_route_profiles_platform_actor_role_excl'})
+  } finally { await db.exec('rollback to savepoint duplicate; release savepoint duplicate') }
+  expect(await business()).toHaveLength(2)
+}, 60_000)
+
+it('keeps an explicit DGI registry declaration exclusive to the metering role and rejects stale source proof', async () => {
+  await bothRoles()
+  const x = network(1)
+  await seed(db,`
+    update platform_actor_routes set application_reference='23-DGI-PRODAT' where id='${x.route}';
+    update gridex_registry_import.route_market_sources src set wire_tuple=gridex_registry_import.route_tuple_v1(r)
+      from platform_actor_routes r where r.id='${x.route}' and src.route_id=r.id;`)
+  expect(await candidates(A.company,APPROVER)).toMatchObject([{role:'esco',application:'23-DGI-PRODAT',code:null}])
+  expect(await sync({companyId:A.company,actorUserId:APPROVER})).toMatchObject({prepared:1,held:0})
+  expect(await rows("select actor_setting_id,application_reference from ediel_route_profiles where company_id=$1 and environment='production'", [A.company]))
+    .toEqual([{actor_setting_id:escoSetting,application_reference:'23-DGI-PRODAT'}])
+  await seed(db,`update platform_actor_routes set application_reference=null where id='${x.route}'`)
+  expect(await candidates(A.company,APPROVER)).toEqual([])
+  expect(await finish(A.company,paired)).toMatchObject({status:'waiting'})
+  expect(await business()).toMatchObject([{is_production_ready:false}])
+}, 60_000)

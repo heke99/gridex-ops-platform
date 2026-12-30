@@ -5,7 +5,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { AGENT_CLIENTS, BUILD, createProductionActivationDatabase, installHistoricalAttestationReader, prepareAgentClients } from './helpers/productionActivationDatabase'
 import { APPROVER, GRIDEX, PLATFORM_ADMIN, SHARED_ADDRESS, approve, refusal, register, seed } from './helpers/newBusinessGateDatabase'
-import { isCaptured } from './helpers/forwardMigration'
+import { isCaptured, topLevelStatements } from './helpers/forwardMigration'
 import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 
 const io = vi.hoisted(() => ({ db: null as unknown as PGlite, user: '' }))
@@ -102,13 +102,30 @@ it.each(['anon', 'authenticated', 'service_role'])('nekar %s att anropa den äld
     .rejects.toMatchObject({ code: '42501', message: expect.stringContaining('permission denied for function gridex_approve_first_production_send') })
 })
 
+it('en motstridig andra identitet stoppar driftbeslut även med utpekad primärprofil', async () => {
+  await db.query('update companies set ediel_primary_actor_setting_id=$2 where id=$1', [B.company, B.setting])
+  await db.query(`insert into ediel_actor_settings(company_id,environment,actor_name,actor_role,actor_ediel_id,is_active)
+    values ($1,'production','Inaktiv','supplier',$2,false),($1,'production','Annan roll','esco','11988',true)`, [B.company, B.ediel])
+  expect(await press(B)).toMatchObject({ status: 'blocked' })
+  expect(await opened()).toEqual([])
+  expect(await decisions(B)).toEqual([])
+})
+
 it('öppnar inget vid migrering och binder bara den aktiva produktionsprofilen till superadminbeslutet', async () => {
   expect(await profiles()).toEqual(beforeMigration)
   expect(await opened()).toEqual([])
   expect(await decisions(B)).toHaveLength(0)
   await db.query('update companies set ediel_primary_actor_setting_id=$2 where id=$1', [B.company, B.setting])
-  await db.query(`insert into ediel_actor_settings(company_id,environment,actor_name,actor_role,actor_ediel_id,is_active)
-    values ($1,'production','Inaktiv','supplier',$2,false),($1,'production','Annan roll','esco','11988',true)`, [B.company, B.ediel])
+  // Den äldre bilden skyddar ett id med ett unikt index. Använd 79194:s
+  // exakta ersättande tabellskydd i provtransaktionen, där två roller
+  // uttryckligen får binda samma bolag och id. Ingen RPC ändras i bilden.
+  const statements = topLevelStatements(readFileSync('supabase/migrations/20270120679194_production_actor_profiles_by_role.sql', 'utf8'))
+  const pair = statements.filter(sql => /^(LOCK TABLE|ALTER TABLE|CREATE UNIQUE INDEX|DROP INDEX)/.test(sql))
+  expect(pair).toHaveLength(4)
+  for (const sql of pair) await db.exec(sql)
+  await db.query(`insert into ediel_actor_settings(company_id,environment,actor_name,actor_role,role,ediel_id,actor_ediel_id,is_active)
+    values ($1,'production','Inaktiv','supplier','supplier',$2,$2,false),
+      ($1,'production','Annan roll','energy_service_company','energy_service_company',$2,$2,true)`, [B.company, B.ediel])
   await live(B)
   expect(await opened()).toEqual([{ id: B.setting }])
   expect(await decisions(B)).toHaveLength(1)

@@ -1,3 +1,4 @@
+import { operationalProfileRole, routeActorBinding } from "@/lib/ediel/core/marketRole";
 import { makeCustomerOperationBlocker, type CustomerOperationBlocker } from "@/lib/customer-operations/blockers";
 import { supabaseService } from "@/lib/supabase/service";
 
@@ -70,6 +71,9 @@ function metadata(value: unknown): JsonRecord {
 }
 
 function roleMatchesSupplier(row: ActorSettingRow): boolean {
+  // A company-wide list of capabilities cannot turn an ESCO profile into
+  // the supplier's profile or bypass a conflicting role mirror.
+  if (row.actor_role != null) return operationalProfileRole(row) === "supplier";
   const roles = new Set<string>();
   const add = (value: unknown) => {
     const role = lower(value);
@@ -171,13 +175,16 @@ export async function resolveCustomerInfoOperationEnvironment(params: {
   const environments = ["production", "test"] as const;
   const candidates = environments.map((environment) => {
     const envSettings = settings.filter((row) => lower(row.environment) === environment);
-    const envProfiles = profiles.filter((row) => lower(row.environment) === environment);
+    const envProfiles = profiles.filter((row) => {
+      const binding = routeActorBinding(row);
+      return lower(row.environment) === environment && (binding === null || envSettings.some(setting => setting.id === binding));
+    });
     const explicitlyLinkedSettingIds = new Set(
       envProfiles
-        .map((profile) => clean(profile.actor_setting_id))
+        .map(routeActorBinding)
         .filter((id): id is string => Boolean(id) && envSettings.some((setting) => setting.id === id)),
     );
-    const hasUnlinkedProfiles = envProfiles.some((profile) => !clean(profile.actor_setting_id));
+    const hasUnlinkedProfiles = envProfiles.some((profile) => routeActorBinding(profile) === null);
 
     // Environment selection and counterparty route selection are separate concerns.
     // Several Z01 profiles in the same environment normally represent several

@@ -317,6 +317,15 @@ READER_SCOPE_BY_SCHEMA = {
     # Capture 52658344549 through 20270120679213. The RAW3 reader scope is unchanged.
     '92465a10206da8e96cbac840bad2147c34be515a3ec1b5bf021e68e9fceeafbd':
         'bda7f7af16051c679f9a46678d0f83f58ba3fdcacc8d3e0f7447c3fdcb258c1e',
+    # Capture 52636457940 through 20270120679195. No reader scope changes.
+    'e884dd747ee22ee4d1fefa6b38ddfaa035350a9438bb4edff56c026d92661824':
+        'bd8386d9365111612e1fa233c4f9fb368690971ee546de273fcb99276fa8326b',
+    # Capture 52643390486 through 20270120679197. No reader scope changes.
+    'bc0f926db97bb62a140ace7080d0d4ab517957406f35d4b8c2a5df3591426716':
+        'bd8386d9365111612e1fa233c4f9fb368690971ee546de273fcb99276fa8326b',
+    # Capture 52731257037 combines the reviewed actor and supplier migrations.
+    '483deb67a66844685d03335a2b7177dbf2fbeacf264a4d220c087283558ffd4c':
+        'bda7f7af16051c679f9a46678d0f83f58ba3fdcacc8d3e0f7447c3fdcb258c1e',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'

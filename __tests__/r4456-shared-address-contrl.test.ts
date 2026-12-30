@@ -3,6 +3,7 @@
 // meddelande hör bara till sitt eget bolag. Riktig mottagning, motor, kvittensmotor och databas. Inget sänds.
 import { NextRequest } from 'next/server'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { withLegacyActorCollision } from './helpers/legacyAmbiguousActorFixture'
 import { applyE66Series } from './helpers/e66SeriesMigrations'
 import { createNativeRestStack } from './helpers/nativeRestStack'
 import { A, ACTOR, ADDRESS, ADDRESS as OWN, AGENT, B, file, ID_A, ID_B, id, MEMBER_A, MEMBER_AGENT, MEMBER_B, prepareSharedAddress, prodat, SENDER, sharedAddress, SMTP_ENV, UNKNOWN } from './helpers/sharedAddressStack'
@@ -182,11 +183,7 @@ describe('ett bolag som själv har id:t saknas eller är inte ensamt', () => {
     ['två bolag', `insert into companies(id,name,status,lifecycle_status,is_active) values ('${id(4)}','Bolag Gamma','active','active',true); insert into tenant_actor_identifiers(company_id,environment,actor_id,identifier_type,identifier_value,valid_from) values ('${id(4)}','production','${id(43)}','EdielId','${ADDRESS}',now()-interval '1 day'); insert into ediel_actor_settings(company_id,actor_name,actor_ediel_id,ediel_id,environment,is_active) values ('${id(4)}','Bolag Gamma','${ADDRESS}','${ADDRESS}','production',true)`,
       `delete from ediel_actor_settings where company_id = '${id(4)}'; delete from tenant_actor_identifiers where company_id = '${id(4)}'; delete from companies where id = '${id(4)}'`],
   ])('håller filens CONTRL med ett ärende och skapar den när felet är rättat: %s', async (_name, change, restore) => {
-    // Ett aktivt id per miljö vaktas av ett index. Här prövas att databasen ändå aldrig väljer ett av två.
-    const index = (await s.rows<{ definition: string; name: string }>(`select indexdef definition, indexname name from pg_indexes where tablename = 'ediel_actor_settings' and indexdef like '%UNIQUE%' and indexname <> 'ediel_actor_settings_pkey'`))
-    for (const row of index) await stack.db().exec(`drop index ${row.name}`)
-    await s.seed(change)
-    try {
+    const checkHeld = async () => {
       s.deliver(file2())
       await s.runJob()
       expect(await s.contrl()).toEqual([])
@@ -202,9 +199,12 @@ describe('ett bolag som själv har id:t saknas eller är inte ensamt', () => {
       expect(await s.rows(`select t.id from customer_operation_tasks t join ediel_messages m
         on m.company_id=t.company_id and t.metadata->>'edielMessageId'=m.id::text
         where t.task_type='ediel_answer_review' and t.metadata->'contrlMissing'='true'::jsonb`)).toEqual([])
-    } finally {
-      await s.seed(restore)
-      for (const row of index) await stack.db().exec(row.definition)
+    }
+    if (_name === 'två bolag') {
+      await withLegacyActorCollision(stack.db(), s.seed, change, restore, checkHeld)
+    } else {
+      await s.seed(change)
+      try { await checkHeld() } finally { await s.seed(restore) }
     }
     const [mail] = (await s.mails()).filter(row => !row.split_parent_id)
     await processInboundEmailMessage({ inboundEmailMessageId: mail.id, actorUserId: ACTOR })

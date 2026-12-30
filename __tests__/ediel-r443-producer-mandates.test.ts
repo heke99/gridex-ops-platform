@@ -2,13 +2,15 @@
 // Ombud för elproducenter: registrerat mandat, ansökan via reviewApplication, sparad
 // bevakning med ansvarig, manuell handläggning, stopp vid utgånget/återkallat mandat och
 // fel part, bolagsisolering samt fortsatt spärr för Z13 och Z18 utan DGI-roll.
+import { currentEdielCapabilityFingerprint } from '@/lib/ediel/capabilityFingerprint'
+import { projectCanonicalAckMode } from '@/lib/ediel/ack/routeAckModeProjection'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { asUser, callRpc, colleagueA, companyA, companyB, createRuleReviewDb, migration, operatorA, operatorB, outsider, tableFromSchema, uid, type Row } from './helpers/ruleReviewDb'
 
 const port = vi.hoisted(() => ({ db: null as PGlite | null, roles: [] as string[], prepared: vi.fn(), route: vi.fn(), basis: {} as Record<string, unknown> }))
 const forbidden = vi.hoisted(() => vi.fn(() => { throw Error('ingen sändning får förberedas') }))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: (name: string, args: Row) => name.startsWith('ediel_') || name === 'gridex_sharing_start_question_open_v1' ? serviceRpc(name)
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: (name: string, args: Row) => name.startsWith('ediel_') || name === 'gridex_sharing_start_question_open_v1' ? serviceRpc(name, args)
   : callRpc(port.db!, name, args, ['gridex_ediel_rule_review_open_v1']), from: () => { throw Error('oväntad tabelläsning') } } }))
 vi.mock('@/lib/ediel/tenant/tenantEdielIdentity', async original => ({ ...await original<object>(),
   resolveCanonicalTenantEdielIdentity: async () => ({ legalEdielId: '21660', legalActorId: uid(70), roleCodes: port.roles }) }))
@@ -25,7 +27,16 @@ import { prepareAndQueueServicePermissionZ13, prepareAndQueueServicePermissionZ1
 const producer = uid(21), otherCustomer = uid(22), foreignCustomer = uid(23)
 const point = uid(31), consumption = uid(32), otherPoint = uid(33), foreignPoint = uid(34)
 const now = new Date('2027-02-10T09:00:00Z')
-async function serviceRpc(name: string) {
+async function serviceRpc(name: string, args: Row) {
+  if (name === 'ediel_verified_permission_route_v1') {
+    expect(args).toEqual({ p_company_id: companyA, p_actor_user_id: operatorA, p_assignment_id: uid(51),
+      p_code: port.basis.code, p_expected_version: 1, p_permission_id: uid(50) })
+    return { data: { companyId: companyA, assignmentId: uid(51), permissionId: uid(50), messageCode: port.basis.code,
+      dsoActorId: uid(71), gridOwnerId: uid(72), routeProfileId: uid(73), senderSettingId: uid(74), registryRouteId: uid(75),
+      communicationRouteId: uid(76), sourceSha256: 'a'.repeat(64), capabilityFingerprint: currentEdielCapabilityFingerprint(),
+      receiver: '91100', applicationReference: '23-DGI-PRODAT',
+      ackMode: projectCanonicalAckMode({ messageFamily: 'PRODAT', messageCode: port.basis.code as string }) }, error: null }
+  }
   if (name === 'ediel_resolve_service_permission_command_v1') return { data: { status: 'permission_required', permissionId: uid(50) }, error: null }
   if (name === 'ediel_service_permission_origin_v1') return { data: port.basis, error: null }
   if (name === 'gridex_sharing_start_question_open_v1') return { data: false, error: null }
@@ -58,7 +69,7 @@ beforeAll(async () => {
 }, 60_000)
 afterAll(async () => { await db.close() })
 beforeEach(async () => { port.roles = []; forbidden.mockClear(); port.route.mockReset(); await db.exec('BEGIN') })
-afterEach(async () => { await db.exec('ROLLBACK') })
+afterEach(async () => { vi.unstubAllEnvs(); await db.exec('ROLLBACK') })
 
 const mandate = (patch: Row = {}) => ({ environment: 'production', producerCustomerId: producer, meteringPointId: point, operations: ['start', 'end'],
   scopeDescription: 'Ansökan om start och avslut för inmatningspunkten', documentReference: 'uppdragsavtal-1', documentId: null,
@@ -96,11 +107,22 @@ it('en styrkt DGI-roll ändrar prövningens utfall men ärendet går fortfarande
 it('mandatet släpper varken Z13 eller Z18 utan DGI-roll', async () => {
   const id = await register()
   await apply(id)
+  vi.stubEnv('EDIEL_CAPABILITY_MIGRATION_HEAD', '20270120679197')
+  vi.stubEnv('EDIEL_CAPABILITY_BUNDLE_HASH', 'b'.repeat(64))
   const legal = uid(70)
   port.basis = { status: 'authorized', companyId: companyA, customerId: producer, permissionId: uid(50), assignmentId: uid(51), providerActorId: legal,
-    legalSenderId: '21660', legalReceiverId: '91100', environment: 'production', mode: 'V', code: 'Z18', scopeBasisVersion: 1, objects: [] }
-  port.route.mockResolvedValue({ actor: { tenantIdentity: { legalActorId: legal }, legalActorEdielId: '21660', marketRoles: ['electricity_supplier'] } })
+    legalSenderId: '21660', legalReceiverId: '91100', assignmentVersion: 1, dsoActorId: uid(71), environment: 'production', mode: 'V', code: 'Z18', scopeBasisVersion: 1, objects: [] }
+  port.route.mockImplementation(async ({ preferredRouteId }) => ({
+    companyId: companyA, environment: 'production', routeSelectionSource: 'explicit_route',
+    route: { id: preferredRouteId, company_id: companyA, grid_owner_id: uid(72), route_scope: 'metering_access' },
+    routeRuntime: { route_profile_id: uid(73) }, receiverEdielId: '91100', applicationReference: '23-DGI-PRODAT',
+    ackMode: projectCanonicalAckMode({ messageFamily: 'PRODAT', messageCode: port.basis.code as string }),
+    actor: { actor: { id: uid(74) }, tenantIdentity: { legalActorId: legal }, legalActorEdielId: '21660', marketRoles: ['electricity_supplier'] } }))
   const command = { providerCompanyId: companyA, assignmentId: uid(51), actorUserId: operatorA, expectedVersion: 1, permissionId: uid(50) }
+  port.basis.assignmentVersion = 2
+  expect(await prepareAndQueueServicePermissionZ18(command)).toEqual({ status: 'held', missing: ['verified_service_permission_route_required'] })
+  expect(port.route).not.toHaveBeenCalled()
+  port.basis.assignmentVersion = 1
   await expect(prepareAndQueueServicePermissionZ18(command)).rejects.toThrow('ediel_permission_canonical_legal_esco_required')
   // Z13 läser först tidigare begäranden; utan träff stoppar samma rollkrav.
   const { supabaseService } = await import('@/lib/supabase/service')
