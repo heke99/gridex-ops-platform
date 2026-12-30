@@ -1,3 +1,4 @@
+import type { Tables } from '@/supabase/database.types'
 import { stockholmDateForInstant, stockholmMonthBounds } from '@/lib/time/stockholm'
 import { evaluateMeteringResolutionRequirement, type MeteringResolutionRequirement } from '@/lib/metering/contractMeteringResolution'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
@@ -5,6 +6,12 @@ import { contractCoversSegment, lastIncludedBillingDate } from './underlayContra
 import { loadBillingCivilMonthAuthority } from './civilMonthAuthority'
 import { loadSupplyPeriods } from './underlayEngine'
 import { addDays, edielNormalTimeMonth, instantMicros, ongoingReceivedSupplyStart, segmentBounds, text, object, type JsonRecord } from './underlayIntervals'
+
+type Contract = Pick<Tables<'customer_contracts'>,
+  'id' | 'customer_id' | 'metering_point_id' | 'contract_type' | 'price_snapshot' | 'contract_price_snapshot_id' |
+  'status' | 'energy_direction' | 'actual_start_date' | 'actual_start_at' | 'confirmed_start_date' | 'confirmed_start_at' |
+  'grid_owner_confirmed_start_at' | 'ediel_confirmed_start_at' | 'ends_at'>
+type Price = Pick<Tables<'contract_price_snapshots'>, 'id' | 'customer_id' | 'contract_id' | 'snapshot_json' | 'valid_from' | 'valid_to'>
 
 type Point = {
   id: string
@@ -24,7 +31,7 @@ async function bindContracts(companyId: string, batch: Candidate[], result: Map<
     .in('status', ['active', 'signed'])
     .in('id', batch.map(item => String(item.period.contract_id)))
   if (contracts.error) throw contracts.error
-  const rows = contracts.data ?? []
+  const rows = contracts.data as Contract[] | null ?? []
   const ids = rows.flatMap(row => row.contract_price_snapshot_id ? [row.contract_price_snapshot_id] : [])
   if (!ids.length) return
   const snapshots = await tenantSelect(companyId, 'contract_price_snapshots',
@@ -35,7 +42,7 @@ async function bindContracts(companyId: string, batch: Candidate[], result: Map<
     const contract = rows.find(row => row.id === period.contract_id)
     if (!contract || contract.customer_id !== point.customer_id || contract.metering_point_id !== point.id) continue
     if (contract.energy_direction !== 'consumption' || !contractCoversSegment(contract, window.start, window.end)) continue
-    const snapshot = snapshots.data?.find(row => row.id === contract.contract_price_snapshot_id)
+    const snapshot = (snapshots.data as Price[] | null)?.find(row => row.id === contract.contract_price_snapshot_id)
     const start = stockholmDateForInstant(window.start)
     if (!snapshot || snapshot.contract_id !== contract.id || snapshot.customer_id !== point.customer_id ||
         !snapshot.valid_from || snapshot.valid_from > start || (snapshot.valid_to && snapshot.valid_to < lastIncludedBillingDate(window.end))) continue
