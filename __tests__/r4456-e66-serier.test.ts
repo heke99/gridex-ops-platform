@@ -1,5 +1,7 @@
 // r4456: 25.12
 import { applyForwardMigration } from './helpers/forwardMigration'
+import { areaMessage, listedArea } from './helpers/omradesserieMeddelande'
+import { s02PlanningFixture } from './helpers/utiltsS02PlanningFixture'
 import { randomUUID } from 'node:crypto'
 import { recountEdifactUnt } from './helpers/recountEdifactUnt'
 import { hourlyDayWire } from './helpers/agentMeterDay'
@@ -1040,3 +1042,38 @@ it('koderna i ett negativt APERAK läses ur den installerade anvisningen', async
   // Ett positivt svar, och en kod som anvisningen inte har för UTILTS.
   for (const [code, text] of [['100', 'INCORRECT DATA - 209'], ['100', 'OK'], ['42', 'OK'], ['40', 'INCORRECT DATA - 209'], ['', 'INCORRECT DATA - 209']]) expect(await check(code, text)).toBe('e66_point_rejection_required')
 }, 60_000)
+
+it('DDQ från brevlådan: E31, S03 och S02 svarar på den validerade raden med ursprungligt beslutsunderlag', async () => {
+  const apps = ['23-DDQ-E31-S', '23-DDQ-E31-T', '23-DDQ-S03-S', '23-DDQ-S02-S']
+  for (const app of apps) {
+    await rows(`insert into ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_standard,payload_format,sender_ediel_id,receiver_ediel_id,application_reference,is_enabled,is_active,transport_security_mode,mailbox,smtp_host,smtp_port,smtp_to,receiver_email)
+      select gen_random_uuid(),company_id,communication_route_id,'Synthetic DDQ',environment,message_standard,payload_format,sender_ediel_id,receiver_ediel_id,$1,is_enabled,is_active,transport_security_mode,mailbox,smtp_host,smtp_port,smtp_to,receiver_email
+      from ediel_route_profiles where route_name in ('Synthetic E66','Svar från ombudet') and application_reference='23-DDQ-E66-T'`, [app])
+  }
+  const sources = [...apps, apps[3]].map((app, i) => {
+    const tx = 'UT428' + i
+    const code = app.slice(7, 10)
+    const product = i === 0 ? 'L917' : i === 1 ? 'L633Q' : 'L915'
+    const orig = code === 'S02'
+      ? s02PlanningFixture({ company: c.id, receiver: c.ediel, transactions: [
+        { reference: tx, point: account.point, quantity: 55, defect: i === 4 ? 'missing-quantity' : 'clean' },
+      ] }).raw_payload!.replaceAll('91100', NETWORK).replaceAll('S02NATIVE001', 'S02NEW' + i).replace('S02-DOCUMENT-001', 'S02NEW-DOC' + i)
+      : areaMessage(code, 'TE428' + i, [listedArea(code, tx, product, {
+        latest: '202611010000', quantity: i === 1 ? '3' : '-3', supplier: c.ediel, balance: c.brp,
+      })], { app, sender: NETWORK, receiver: c.ediel })
+    return orig.replace('+' + c.ediel + ':ZZ+', '+' + gridex.ediel + ':ZZ+')
+      .replace(app + (code === 'S02' ? '++1' : '++++1'), app + '++1++1')
+  })
+  for (const w of sources) send(w)
+  expect(await run(3)).toBe('[]')
+  for (const [i, w] of sources.entries()) {
+    const rejected = i === 4
+    const saved = await rows(`select t.source_transaction_id, t.disposition, t.persistence_status
+      from ediel_messages m join ediel_ack_transaction_results t on t.source_message_id=m.id and t.company_id=m.company_id
+      where m.company_id=$1 and m.raw_payload=$2`, [c.id, w])
+    expect(saved).toEqual([{ source_transaction_id: ide(w), disposition: rejected ? 'guide_rejected' : 'accepted',
+      persistence_status: rejected ? 'not_applicable' : 'persisted' }])
+    await expectAnswers(w, rejected ? { ...guide(w), codes: ['41'] } : positive(w))
+    expect(await rows('select id from metering_values where source_ediel_message_id in (select id from ediel_messages where raw_payload=$1)', [w])).toEqual([])
+  }
+}, 240000)
