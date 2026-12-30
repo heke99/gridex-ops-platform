@@ -87,8 +87,8 @@ beforeAll(async()=>{
   vi.stubEnv('SIGNATURE_EVIDENCE_SECRET','local-only')
   io.db=await createNewBusinessDatabase()
   await applyForwardMigration(io.db, '20270101100000_new_business_waits_for_actor_test')
-  await applyForwardMigration(io.db, '20270120679189_signed_contract_source_check.sql')
-  await applyForwardMigration(io.db, '20270120679192_production_receipt_terms_evidence.sql')
+  await applyForwardMigration(io.db, '20270120679208_signed_contract_source_check.sql')
+  await applyForwardMigration(io.db, '20270120679211_production_receipt_terms_evidence.sql')
   await prepareSigning(io.db)
   await io.db.exec(`set request.jwt.claims='{"role":"service_role"}'`)
   for(const [index,c] of companies.entries()){

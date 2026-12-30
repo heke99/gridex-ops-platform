@@ -56,8 +56,8 @@ beforeAll(async () => {
   vi.stubGlobal('React', React)
   io.db = await createNewBusinessDatabase()
   await applyForwardMigration(io.db, '20270101100000_new_business_waits_for_actor_test')
-  await applyForwardMigration(io.db, '20270120679189_signed_contract_source_check.sql')
-  await applyForwardMigration(io.db, '20270120679192_production_receipt_terms_evidence.sql')
+  await applyForwardMigration(io.db, '20270120679208_signed_contract_source_check.sql')
+  await applyForwardMigration(io.db, '20270120679211_production_receipt_terms_evidence.sql')
   // Produktionens egna nycklar och villkor saknas i schemafilen. Här gäller de för allt som skrivs.
   await io.db.exec(addProductionConstraints(false))
   await seed(io.db, `insert into companies(id,name,status,is_active) values ('${TEST_COMPANY}','Testmiljö','active',true); ${testMark(TEST_COMPANY)}`)

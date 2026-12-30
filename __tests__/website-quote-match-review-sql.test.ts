@@ -12,7 +12,7 @@ const a = randomUUID(),
   customer = randomUUID(),
   other = randomUUID()
 const db = new PGlite()
-const migration = 'supabase/migrations/20270120679167_website_quote_match_review.sql'
+const migration = 'supabase/migrations/20270120679202_website_quote_match_review.sql'
 const read = (file: string) => readFileSync(file, 'utf8')
 const query = async (sql: string, args: unknown[] = []) => (await db.query<Row>(sql, args)).rows
 

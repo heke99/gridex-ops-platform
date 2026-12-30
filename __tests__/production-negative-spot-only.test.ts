@@ -87,8 +87,8 @@ it('binder betalning till samma bolag, kund, uttagsperiod, fält 319 och signera
   const key = (n: number) => `43100000-0000-4000-8000-${String(n).padStart(12, '0')}`
   const [company, customer, site, point, demand, supply, retail, contract, version] = Array.from({ length: 9 }, (_, i) => key(i + 1))
   try {
-    for (const migration of ['20270120679189_signed_contract_source_check',
-      '20270120679192_production_receipt_terms_evidence', '20270120679193_production_negative_spot_proof']) {
+    for (const migration of ['20270120679208_signed_contract_source_check',
+      '20270120679211_production_receipt_terms_evidence', '20270120679212_production_negative_spot_proof']) {
       await applyForwardMigration(db, migration)
     }
     await db.exec(`

@@ -77,7 +77,7 @@ export function poaEndedStateFixture(withHistory = false, storage: 'date' | 'tim
     ${writer[0]}
     ${rename[0]}
     ${archive[0]}
-    ${readFileSync('supabase/migrations/20270120679166_poa_validity_and_signature_dates.sql', 'utf8')}
+    ${readFileSync('supabase/migrations/20270120679201_poa_validity_and_signature_dates.sql', 'utf8')}
     ${functionSql('gridex_authorization_scope_awaits_poa_verification_v1')}
     ${triggerSql('authorization_scopes_await_poa_verification_tg')}
     ${revoke[0]}
@@ -99,5 +99,5 @@ export function poaEndedStateFixture(withHistory = false, storage: 'date' | 'tim
               (97,90,9,97,'active','{"power_of_attorney_id":"90"}'),
               (98,90,9,98,'active','{"power_of_attorney_id":"91"}');
     ` : ''}
-    ${readFileSync('supabase/migrations/20270120679169_poa_ended_state.sql', 'utf8')}`
+    ${readFileSync('supabase/migrations/20270120679204_poa_ended_state.sql', 'utf8')}`
 }

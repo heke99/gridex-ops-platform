@@ -76,7 +76,7 @@ beforeAll(async () => {
     await query('INSERT INTO customer_contracts VALUES ($1,$2,$3,$4,$4,$5)', [id, a, owner, site, meter])
   await submit(old)
   await submit(closed, a, owner, true)
-  const migration = readFileSync('supabase/migrations/20270120679168_portal_withdrawal_hold.sql', 'utf8')
+  const migration = readFileSync('supabase/migrations/20270120679203_portal_withdrawal_hold.sql', 'utf8')
   const stopped = async (reason: string) => {
     await expect(db.exec(migration)).rejects.toThrow(reason)
     await db.exec('ROLLBACK')

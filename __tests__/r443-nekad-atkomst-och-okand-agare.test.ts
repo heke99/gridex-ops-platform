@@ -30,7 +30,7 @@ beforeAll(async () => {
   await stack.start(async db => {
     // Svaren maskeras för skyddade kunder (R19), så registret måste finnas.
     await applyProtectedCustomerRegister(db)
-    await applyForwardMigration(db, '20270120679163_manual_mail_controlled_open.sql')
+    await applyForwardMigration(db, '20270120679198_manual_mail_controlled_open.sql')
     await db.exec(`set session_replication_role = replica;
 insert into public.companies(id, name, status) values ('${companyA}', 'Bolag A', 'active'), ('${companyB}', 'Bolag B', 'active');
 insert into auth.users(id, email, email_confirmed_at) select u::uuid, 'person-' || right(u, 2) || '@example.invalid', now() from unnest(array['${adminA}','${adminB}','${clerkB}','${reviewer}']) u;

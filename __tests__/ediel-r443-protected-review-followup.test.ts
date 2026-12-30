@@ -58,7 +58,7 @@ beforeAll(async () => {
     await applyProtectedCustomerRegister(db)
     // The new ones can be run again.
     for (const version of REPEATED) await db.exec(file(version))
-    await applyForwardMigration(db, '20270120679163_manual_mail_controlled_open.sql')
+    await applyForwardMigration(db, '20270120679198_manual_mail_controlled_open.sql')
     // Journal triggers that also run in replica mode need seed rows outside the schema export.
     for (const table of ['customer_sites', 'metering_points', 'customer_contracts', ...GUARDED.map(([name]) => name)]) await db.exec(`alter table public.${table} disable trigger user`)
     await db.exec(`alter role service_role with bypassrls; set session_replication_role = replica`)

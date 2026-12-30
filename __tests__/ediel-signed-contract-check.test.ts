@@ -7,14 +7,14 @@ import { A, B, approvedBrp, archiveContractSource, base64, call, createRegistere
   masterdataClaims, methodClaims, must, type Archived } from './helpers/registeredSupplyBasisFixture'
 import { applyForwardMigration, isCaptured } from './helpers/forwardMigration'
 
-const capturedOrder = isCaptured('20270120679192_production_receipt_terms_evidence.sql')
+const capturedOrder = isCaptured('20270120679211_production_receipt_terms_evidence.sql')
 const confirmation = { payment_obligation: { version: 'payment_obligation_v1', accepted: true } }
 let db: PGlite
 const person = '199001011239'
 const request = '12340000-0000-4000-8000-000000000001'
 beforeAll(async () => {
   db = await createRegisteredSupplyDatabase()
-  await applyForwardMigration(db,'20270120679189_signed_contract_source_check.sql')
+  await applyForwardMigration(db,'20270120679208_signed_contract_source_check.sql')
 }, 180000)
 afterAll(async () => { await db?.close() })
 beforeEach(async () => {
