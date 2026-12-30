@@ -12,6 +12,7 @@ const digest = (value: string | Buffer) => createHash('sha256').update(value).di
 export async function registerNativeRequestedMethod(
   companyId: string, contractId: string, agreement: Buffer, uploader: Operator, reviewer: Operator,
   sql: (statement: string) => string | Promise<string>, literal: (value: unknown) => string,
+  previousDeclarationId: string | null = null,
 ) {
   expect(uploader.id).not.toBe(reviewer.id)
   const kind = 'contract_requested_method'
@@ -39,8 +40,8 @@ export async function registerNativeRequestedMethod(
     issuerCode: 'SYNTHETIC', legalAuthorityReference: legal, representationReference: rep,
     receiptId: randomUUID(), issuedAt, expiresAt: new Date(Date.parse(issuedAt) + 3600000).toISOString(),
     nativeScope, agreementHash: digest(agreement),
-    claims: { sourceReference: 'SYNTHETIC-native-method-' + contractId, sourceVersion: '1',
-      previousDeclarationId: null, requestedMethod: 'Z04' },
+    claims: { sourceReference: 'SYNTHETIC-native-method-' + contractId, sourceVersion: previousDeclarationId ? '2' : '1',
+      previousDeclarationId, requestedMethod: 'Z04' },
   }))
   const archived = await uploader.client.rpc('ediel_archive_contract_original_source_v1', {
     ...scope, p_submission: { agreementBase64: agreement.toString('base64'), sourceBase64: bytes.toString('base64'),

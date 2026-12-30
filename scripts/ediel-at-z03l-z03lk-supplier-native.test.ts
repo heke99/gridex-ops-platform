@@ -10,6 +10,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 const smtp = vi.hoisted(() => vi.fn())
 vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: smtp }) } }))
 import { seedNormalSwitchNativeFixture, normalSwitchNetworkRegistry, nativeSql as sql, literal, type NormalSwitchStageNativeFixture, type NormalSwitchNativeRequestInput } from './helpers/ediel-normal-switch-native-fixture'
+import { registerNativeRequestedMethod } from './helpers/nativeRequestedMethod'
+import { createBilateralSourceOperator } from './helpers/ediel-bilateral-customer-native-fixture'
 import { attachNetworkRegistrySourceFixture } from './helpers/ediel-network-registry-native-fixture'
 import { seedOriginalMailboxNative } from './helpers/originalMailboxNative'
 import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInventory'
@@ -628,6 +630,7 @@ async function stage(variant: Variant, date=days(today(),14), invoicee=false,pub
   gridOwnerFixture?:'test-distributor') {
   configureSmtp()
   const f=await seedNormalSwitchNativeFixture({ deferOriginal:true,requestedStartDate:date,requestedStartMode,gridOwnerFixture,
+    ...(gridOwnerFixture==='test-distributor'?{unqualifiedIntake:true as const}:{}),
     ...(publicCase?{createSwitchRequest:(input:NormalSwitchNativeRequestInput)=>createPublicCase(input,variant)}:{}),
   })
   if (variant==='LK'&&!publicCase) sql(`UPDATE public.supplier_switch_requests SET request_type='move_in',prodat_variant='LK',prodat_reason='Z23' WHERE id=${literal(f.switchId)} AND company_id=${literal(f.companyId)};`)
@@ -763,6 +766,27 @@ async function materializeWindowRoute(f: NormalSwitchStageNativeFixture) {
   expect(originalNetwork()).toEqual(oldNetwork)
   expect(signedSource()).toEqual(agreement)
   expect(await readContractRequestedMethodSource(methodScope)).toEqual(method)
+  // The original declaration predates the issuer intake. Keep the historical
+  // checks above, then qualify a successor against the renewed network scope.
+  if(method.status!=='authorized') throw Error('native_window_prior_method_missing')
+  const priorSql=`SELECT to_jsonb(d) FROM gridex_metering_method_changes.contract_request_declarations d
+    WHERE company_id=${literal(f.companyId)} AND contract_id=${literal(f.contractId)} AND id=${literal(method.declarationId)} AND environment='test'`
+  const priorMethod=sql<{agreement_original:string}>(priorSql)
+  const pdf=Buffer.from(priorMethod.agreement_original.slice(2),'hex')
+  expect(createHash('sha256').update(pdf).digest('hex')).toBe(f.documentSha256)
+  expect(method).toMatchObject({requestedMethod:'Z04',sourceVersion:'1',agreementSha256:f.documentSha256})
+  const keys=['metering.read','metering.write','communication.read','communication.write','customers.read','customers.write','contracts.read','contracts.write']
+  const uploader=await createBilateralSourceOperator(f.companyId,keys)
+  const reviewer=await createBilateralSourceOperator(f.companyId,[...keys,'ediel.source.review'])
+  await registerNativeRequestedMethod(f.companyId,f.contractId,pdf,uploader,reviewer,sql,literal,method.declarationId)
+  const renewed=await readContractRequestedMethodSource(methodScope)
+  expect(renewed).toEqual({...method,sourceVersion:'2',declarationId:expect.any(String),sourceDigest:expect.any(String)})
+  if(renewed.status!=='authorized') throw Error('native_window_new_method_missing')
+  expect(renewed.declarationId).not.toBe(method.declarationId)
+  expect(renewed.sourceDigest).not.toBe(method.sourceDigest)
+  expect(sql(priorSql)).toEqual(priorMethod)
+  expect(sql(`SELECT to_jsonb(previous_declaration_id) FROM gridex_metering_method_changes.contract_request_declarations
+    WHERE company_id=${literal(f.companyId)} AND contract_id=${literal(f.contractId)} AND id=${literal(renewed.declarationId)}`)).toBe(method.declarationId)
   expect(sql(`SELECT to_jsonb(auto_send_allowed) FROM public.platform_actor_routes WHERE id=${literal(platformRouteId)} AND actor_id=${literal(source.actorId)};`)).toBe(false)
   const readiness=await getCompanyGridOwnerRouteReadiness({companyId:f.companyId,gridOwnerId:f.gridId,
     environment:'test',messageFamily:'PRODAT',messageCode:'Z03'})

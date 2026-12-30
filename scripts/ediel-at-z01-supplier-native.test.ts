@@ -1242,7 +1242,7 @@ describe.each(['L', 'LK'] as const)('actual outbound Z01%s R/D refusal', variant
 })
 
 it('checks shared production intake and two separate XML routes without granting any test dispatch', async () => {
-  const f = await seedNormalSwitchNativeFixture({deferOriginal: true, gridOwnerFixture: 'shared-intake', requestedStartDate: futureNativeSupplyDate(), provider})
+  const f = await seedNormalSwitchNativeFixture({deferOriginal: true, unqualifiedIntake: true, gridOwnerFixture: 'shared-intake', requestedStartDate: futureNativeSupplyDate(), provider})
   const before = activation(f)
   const {registry} = await withZ01SupplierCurrentNetworkPrefix(f, () => importZ01RegistryFixture(f, 'shared-intake'))
   expect(registry.verification).toEqual({actorId: f.marketActorId, routeIds: [registry.source.routeId], market: 'EL', autoSendAllowed: false})
