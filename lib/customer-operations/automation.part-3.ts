@@ -38,6 +38,10 @@ function contractOriginalUrl(contractId: string) {
   return `/admin/ediel/contract-originals?contractId=${encodeURIComponent(contractId)}`
 }
 
+function companyBrpUrl(companyId: string) {
+  return `/admin/ediel/signed-brp-declarations?companyId=${encodeURIComponent(companyId)}#balansansvariga`
+}
+
 function switchCorrectionUrl(customerId: string, requestId: string | null, codes: string[]) {
   if (codes.some(code => code === 'switch_contract_missing' || code.startsWith('contract_'))) {
     return `/admin/customers/${customerId}?tab=contracts#contracts`
@@ -76,17 +80,19 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
   const contractId = clean(jobPayload.contract_id)
   let existing = await findOpenSupplierSwitchRequestForSite(supabaseService, { companyId: job.company_id, customerId: job.customer_id, siteId })
 
-  async function review(code: string, message: string, requestId: string | null, originalContractId?: string): Promise<JobOutcome> {
+  async function review(code: string, message: string, requestId: string | null, originalContractId?: string, sourceReasonCode?: string): Promise<JobOutcome> {
     const result = {
       supplier_switch_request_id: requestId, reason_code: code, blocker_reason: message, blockers: [{ code, message }],
       ...(originalContractId ? { contract_id: originalContractId } : {}),
+      ...(sourceReasonCode ? { source_reason_code: sourceReasonCode } : {}),
     }
     await emitCustomerOperationEvent({
       companyId: job.company_id, customerId: job.customer_id, actorUserId,
       eventType: 'supplier_switch.blocked', title: 'Leverantörsbytet behöver kontrolleras', message,
       customerSiteId: siteId, meteringPointId: job.metering_point_id, customerOperationJobId: job.id, operationId,
       status: 'needs_review', severity: 'warning', actionRequired: true,
-      actionUrl: originalContractId ? contractOriginalUrl(originalContractId)
+      actionUrl: code === 'prodat_new_agreement_brp_held' ? companyBrpUrl(job.company_id)
+        : originalContractId ? contractOriginalUrl(originalContractId)
         : requestId ? `/admin/operations/switches/${requestId}` : `/admin/customers/${job.customer_id}?tab=supplier-switch`,
       payload: result, idempotencyKey: `supplier-switch-review:${job.id}:${code}`,
     })
@@ -284,7 +290,7 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
     ? await prepareQueuedSwitch(request, actorUserId, dispatch)
     : { kind: 'prepared' as const, value: await dispatch() }
   if (preparation.kind === 'review') {
-    return review(preparation.code, preparation.message, request.id, preparation.originalContractId)
+    return review(preparation.code, preparation.message, request.id, preparation.originalContractId, preparation.sourceReasonCode)
   }
   if (preparation.kind === 'busy') {
     if (job.attempts >= job.max_attempts) return review(preparation.code, preparation.message, request.id)
@@ -788,18 +794,23 @@ async function runOperationJobs(input: { workerId: string; limit?: number; claim
         const heldContract = job.job_type === 'start_supplier_switch' && outcome.status === 'needs_review'
           && ['customer_masterdata_source_held', 'prodat_new_agreement_requested_method_held'].includes(String(outcome.result?.reason_code))
           ? clean(outcome.result?.contract_id) : null
+        const heldBrp = job.job_type === 'start_supplier_switch' && outcome.status === 'needs_review'
+          && outcome.result?.reason_code === 'prodat_new_agreement_brp_held'
         await emitCustomerOperationEvent({
           companyId: job.company_id,
           customerId: job.customer_id,
           eventType: `operation.${outcome.status}`,
           title: operationTitle(job.job_type),
-          message: ((heldContract || outcome.result?.reason_code === 'z03_automation_paused') && clean(outcome.result?.blocker_reason)) || operationOutcomeMessage(outcome.status, outcome.result),
+          message: ((heldContract || heldBrp || outcome.result?.reason_code === 'z03_automation_paused') && clean(outcome.result?.blocker_reason)) || operationOutcomeMessage(outcome.status, outcome.result),
           customerSiteId: job.customer_site_id,
           meteringPointId: job.metering_point_id,
           customerOperationJobId: job.id,
           operationId: job.operation_id ?? job.id,
           status: operationEventStatus(outcome.status),
-          actionUrl: heldContract ? contractOriginalUrl(heldContract) : `/admin/customers/${job.customer_id}`,
+          // The switch event already requests action. Keep this status entry informational.
+          ...(heldBrp ? { actionRequired: false } : {}),
+          actionUrl: heldBrp ? companyBrpUrl(job.company_id)
+            : heldContract ? contractOriginalUrl(heldContract) : `/admin/customers/${job.customer_id}`,
           payload: { job_type: job.job_type, result: outcome.result ?? {} },
           idempotencyKey: `operation-status:${job.id}:${outcome.status}`,
         })

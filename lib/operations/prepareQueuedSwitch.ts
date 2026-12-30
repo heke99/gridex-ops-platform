@@ -13,8 +13,8 @@ export function isQueuedNormalSwitch(request: SupplierSwitchRequestRow) {
   return isNormalSwitchRequest(request) && (request.status === 'queued' || request.status === 'prepared')
 }
 
-function review(code: string, message: string, originalContractId?: string) {
-  return { kind: 'review' as const, code, message, originalContractId }
+function review(code: string, message: string, originalContractId?: string, sourceReasonCode?: string) {
+  return { kind: 'review' as const, code, message, originalContractId, sourceReasonCode }
 }
 
 /**
@@ -99,6 +99,17 @@ export async function prepareQueuedSwitch<T>(
       if (invoicee && error.message === heldBasisMessage('prodat_invoicee_held', [invoicee[1]])) {
         const reason = heldBasisText(error.message)
         if (reason) return review('prodat_invoicee_held', reason)
+      }
+      // Only a single, exact company-register diagnostic belongs in this review.
+      // Contract scope, point identity and unknown source failures must still throw.
+      if (error.message.startsWith('prodat_new_agreement_brp_held:')) {
+        const source = [
+          'registered_brp_missing', 'registered_brp_conflict', 'registered_brp_not_approved',
+          'registered_brp_revoked', 'registered_brp_outside_period', 'registered_brp_wrong_grid_area',
+          'registered_brp_wrong_direction', 'registered_brp_wrong_grid_owner', 'registered_brp_market_registry_changed',
+        ].find(code => error.message === heldBasisMessage('prodat_new_agreement_brp_held', [code]))
+        const reason = source && heldBasisText(error.message)
+        if (reason) return review('prodat_new_agreement_brp_held', reason, undefined, source)
       }
       const match = /^(customer_masterdata_source_held|prodat_new_agreement_requested_method_held):/.exec(error.message)
       const message = match && heldBasisText(error.message)

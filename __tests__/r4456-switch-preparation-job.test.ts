@@ -49,7 +49,7 @@ vi.mock('@/lib/ediel/orchestrator', () => ({
   prepareAndQueueEdielZ03: io.produce, prepareAndQueueEdielZ05: vi.fn(), prepareAndQueueEdielZ09: vi.fn(),
 }))
 
-import { heldBasisMessage } from '@/lib/ediel/production/registeredBasisText'
+import { heldBasisMessage, registeredBasisText } from '@/lib/ediel/production/registeredBasisText'
 import { prepareInitialSwitchEdielFromCustomerAction } from '@/app/admin/customers/[id]/switch-actions'
 import { dispatchSignedSwitch } from '@/lib/customer-operations/signedSwitchDispatch'
 import { processCustomerOperationJobs, processSupplierSwitch } from '@/lib/customer-operations/automation.part-3'
@@ -484,6 +484,71 @@ it('okända fel och databasfel om fakturamottagare behåller ordinarie felhanter
     await expect(processSupplierSwitch(job)).rejects.toBe(error)
     expect(io.locks.size).toBe(0)
   }
+  expect(io.produce).not.toHaveBeenCalled()
+})
+
+it.each([
+  'registered_brp_missing', 'registered_brp_conflict', 'registered_brp_not_approved',
+  'registered_brp_revoked', 'registered_brp_outside_period', 'registered_brp_wrong_grid_area',
+  'registered_brp_wrong_direction', 'registered_brp_wrong_grid_owner', 'registered_brp_market_registry_changed',
+])('bolagets balansansvar, %s, stoppar signeringsjobbet direkt och visar registret även efter omklick', async missing => {
+  const receipt = { company_id: companyId, customer_id: customerId, contract_id: contractId, request_id: id(23) }
+  io.db.tables.customer_sites[0].address_hash = 'local-address'
+  io.db.tables.customer_operation_jobs = [{
+    ...job, status: 'queued', attempts: 0, request_snapshot: { address_hash: 'local-address' },
+    idempotency_key: `contract-signed:${contractId}`,
+    payload: { trigger: 'contract_signed', contract_id: contractId, signature_request_id: receipt.request_id },
+  }]
+  const code = 'prodat_new_agreement_brp_held'
+  const message = registeredBasisText([missing])
+  expect(message).not.toBe('')
+  io.basis.mockRejectedValueOnce(new Error(heldBasisMessage(code, [missing])))
+  await Promise.all([dispatchSignedSwitch(receipt), dispatchSignedSwitch(receipt)])
+  expect(io.db.tables.customer_operation_jobs[0].status).toBe('needs_review')
+  await dispatchSignedSwitch(receipt)
+  expect(io.basis).toHaveBeenCalledExactlyOnceWith({ companyId, contractId, actorUserId, customerId, siteId,
+    meteringPointId: pointId, environment: 'test', requestedStartDate: '2026-10-20' })
+  expect(io.db.tables.customer_operation_jobs[0]).toMatchObject({
+    status: 'needs_review', attempts: 1, locked_by: null, lock_token: null, last_error: null,
+    result: { reason_code: code, source_reason_code: missing, supplier_switch_request_id: switchRequestId, blocker_reason: message },
+  })
+  const event = { companyId, customerId, status: 'needs_review', message,
+    actionUrl: `/admin/ediel/signed-brp-declarations?companyId=${companyId}#balansansvariga` }
+  expect(io.event).toHaveBeenCalledWith(expect.objectContaining({
+    ...event, eventType: 'supplier_switch.blocked', actionRequired: true, idempotencyKey: `supplier-switch-review:${job.id}:${code}`,
+  }))
+  expect(io.event).toHaveBeenCalledWith(expect.objectContaining({ ...event, eventType: 'operation.needs_review', actionRequired: false }))
+  expect(io.event.mock.calls.filter(([e]) => e.status === 'needs_review' && e.actionRequired !== false)).toHaveLength(1)
+  expect(io.db.tables.ediel_dedupe_keys ?? []).toHaveLength(0)
+  expect(io.produce).not.toHaveBeenCalled()
+  expect(io.claim).not.toHaveBeenCalled()
+  expect(io.send).not.toHaveBeenCalled()
+  expect(io.locks.size).toBe(0)
+})
+
+it('andra fel om balansansvar och kodade databasfel behåller ordinarie felhantering', async () => {
+  const code = 'prodat_new_agreement_brp_held'
+  const reason = heldBasisMessage(code, ['registered_brp_missing'])
+  for (const error of [new Error(code + ':unknown'), new Error(code + ':registered_brp_missing'),
+    new Error(reason + ' extra'), new Error(heldBasisMessage(code, ['registered_brp_missing', 'unknown'])),
+    new Error(heldBasisMessage(code, ['registered_brp_point_direction_unknown'])),
+    new Error(heldBasisMessage(code, ['registered_brp_signed_contract_scope'])),
+    new Error(heldBasisMessage(code, ['contract_check_signature'])), Object.assign(new Error(reason), { code: '40001' })]) {
+    io.basis.mockRejectedValueOnce(error)
+    await expect(processSupplierSwitch(job)).rejects.toBe(error)
+    expect(io.locks.size).toBe(0)
+  }
+  expect(io.produce).not.toHaveBeenCalled()
+  expect(io.event).not.toHaveBeenCalledWith(expect.objectContaining({ status: 'needs_review' }))
+})
+
+it.each(['company_id', 'customer_id'])('annan tillhörighet för %s leder aldrig till bolagets balansregister', async key => {
+  io.basis.mockRejectedValueOnce(new Error(heldBasisMessage('prodat_new_agreement_brp_held', ['registered_brp_missing'])))
+  expect(await processSupplierSwitch({ ...job, [key]: id(25) })).toMatchObject({
+    status: 'failed', result: { reason: 'site_not_found_or_wrong_tenant' },
+  })
+  expect(io.basis).not.toHaveBeenCalled()
+  expect(io.event).not.toHaveBeenCalled()
   expect(io.produce).not.toHaveBeenCalled()
 })
 
