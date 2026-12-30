@@ -45,7 +45,7 @@ De 18 enhetsprovsfilerna gav 475 godkända prov och inget fel.
 | Fall | Skäl |
 |---|---|
 | N04, N06 (E73) | Mitt upplägg saknar mätarens strukturperiod. Utan avtal nekas E73 rätt |
-| AT-26 | Provdata kräver ett datum som passerat. Gick inte att köra på kvällen den 30 december |
+| AT-26 | Provdatan slutar 2026-12-31 och perioden måste ha passerat. Kan köras tidigast 2027-01-01 |
 | AT-70 | Gäller efter 2027-04-14. Klockan i databasen har inte ändrats |
 | N03 med mandat | Kräver ett registrerat ombudsmandat. Utan mandat täcks av AT-12 |
 | N13 automatisk signering | Signeringen byggs om i #1647, som inte är på main |

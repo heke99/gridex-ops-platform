@@ -1,6 +1,6 @@
 {
  "fall": "N22-12",
- "kord": "2026-12-30T23:14:29.347Z",
+ "kord": "2026-12-30T23:39:26.212Z",
  "resultat": "AVVIKELSE",
  "kontroller": [
   {
@@ -34,15 +34,15 @@
     true
    ],
    "utfall": [
-    1,
-    false
+    4,
+    true
    ],
-   "ok": false
+   "ok": true
   },
   {
    "kontroll": "leveranser: alla utom den med fel anläggning",
    "facit": 12,
-   "utfall": 3,
+   "utfall": 6,
    "ok": false
   },
   {
@@ -59,6 +59,39 @@
   }
  ],
  "bevis": {
+  "utko": [
+   [
+    {
+     "n": 4,
+     "fel": "42501: ediel_accepted_projection_actor_forbidden",
+     "status": "failed"
+    },
+    {
+     "n": 1,
+     "fel": null,
+     "status": "sent"
+    }
+   ],
+   [
+    {
+     "n": 3,
+     "fel": "42501: ediel_accepted_projection_actor_forbidden",
+     "status": "failed"
+    },
+    {
+     "n": 1,
+     "fel": null,
+     "status": "sent"
+    }
+   ],
+   [
+    {
+     "n": 4,
+     "fel": null,
+     "status": "sent"
+    }
+   ]
+  ],
   "z4": [
    {
     "perioder": 1
@@ -67,7 +100,7 @@
     "perioder": 1
    },
    {
-    "perioder": 1
+    "perioder": 4
    }
   ],
   "resultat": [
@@ -140,50 +173,37 @@
    {
     "anlaggningar": 4,
     "svar": {
-     "PRODAT Z03": 1,
+     "PRODAT Z03": 4,
      "CONTRL 1": 8,
-     "APERAK ++34 100 /OK": 1,
+     "APERAK ++34 100 /OK": 4,
      "APERAK 312+APE+9 100 /OK": 4
     },
-    "perioder": 1,
+    "perioder": 4,
     "varden": 96,
-    "inkomna": 10,
+    "inkomna": 16,
     "utgaende": [
      {
-      "n": 3,
-      "status": "failed"
-     },
-     {
-      "n": 14,
+      "n": 20,
       "status": "sent"
      }
     ],
-    "uppgifter": [
-     [
-      "Ediel: meddelandet har inte sänts",
-      3
-     ],
-     [
-      "Svara på PRODAT Z04 (test)",
-      3
-     ]
-    ],
+    "uppgifter": [],
     "felBolag": 0
    }
   ],
   "tid": {
-   "kunder 1": 20,
-   "kunder 2": 37,
-   "kunder 3": 53,
-   "Z03 sända": 54,
-   "Z04 postade": 57,
-   "Z04 klara 1": 120,
-   "Z04 klara 2": 185,
-   "Z04 klara 3": 247,
-   "E66 postade": 250,
-   "E66 klara 1": 274,
-   "E66 klara 2": 292,
-   "E66 klara 3": 308
+   "kunder 1": 15,
+   "kunder 2": 26,
+   "kunder 3": 38,
+   "Z03 sända": 40,
+   "Z04 postade": 44,
+   "Z04 klara 1": 122,
+   "Z04 klara 2": 196,
+   "Z04 klara 3": 208,
+   "E66 postade": 212,
+   "E66 klara 1": 233,
+   "E66 klara 2": 249,
+   "E66 klara 3": 263
   },
   "varden": 312
  }

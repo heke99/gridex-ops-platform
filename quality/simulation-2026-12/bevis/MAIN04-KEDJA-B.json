@@ -1,0 +1,629 @@
+{
+ "fall": "MAIN04-KEDJA-B",
+ "kord": "2026-12-30T23:31:55.899Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "72 timmar, 72 + 3×3,5 + 9 = 91,5 kWh",
+   "facit": [
+    72,
+    91.5
+   ],
+   "utfall": [
+    72,
+    91.5
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "varje värde har exakt ett källmeddelande",
+   "facit": {
+    "k": 1,
+    "utan": 0,
+    "tider": 72
+   },
+   "utfall": {
+    "k": 1,
+    "utan": 0,
+    "tider": 72
+   },
+   "ok": true
+  },
+  {
+   "kontroll": "underlag 91,5 kWh, 72 rader",
+   "facit": [
+    91.5,
+    72,
+    "ready"
+   ],
+   "utfall": [
+    91.5,
+    72,
+    "ready"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "MAIN03.05 ny körning: ett underlag, 720 rader",
+   "facit": [
+    1,
+    72,
+    "992a675e-6371-4962-99b1-50f0ab8fe1ee"
+   ],
+   "utfall": [
+    1,
+    72,
+    "992a675e-6371-4962-99b1-50f0ab8fe1ee"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "elraden = summan av varje timmes kWh × timmens spotpris (inte medelpris)",
+   "facit": 45.75,
+   "utfall": 45.75,
+   "ok": true
+  },
+  {
+   "kontroll": "påslag 91,5 × 0,04 = 3,66",
+   "facit": 3.66,
+   "utfall": 3.66,
+   "ok": true
+  },
+  {
+   "kontroll": "summa, moms 25 % på summan, totalt",
+   "facit": [
+    98.41,
+    24.6,
+    123.01
+   ],
+   "utfall": [
+    98.41,
+    24.6,
+    123.01
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "MAIN04.03 upprepad förberedelse: ett utkast",
+   "facit": 1,
+   "utfall": 1,
+   "ok": true
+  },
+  {
+   "kontroll": "utan behörighet: inget godkänt",
+   "facit": {
+    "n": 0
+   },
+   "utfall": {
+    "n": 0
+   },
+   "ok": true
+  },
+  {
+   "kontroll": "ändrat urval: inget godkänt",
+   "facit": {
+    "n": 0
+   },
+   "utfall": {
+    "n": 0
+   },
+   "ok": true
+  },
+  {
+   "kontroll": "MAIN04.04 en behörig räcker: en händelse",
+   "facit": {
+    "n": 1
+   },
+   "utfall": {
+    "n": 1
+   },
+   "ok": true
+  },
+  {
+   "kontroll": "MAIN04.05 igen: fortfarande en händelse",
+   "facit": {
+    "n": 1
+   },
+   "utfall": {
+    "n": 1
+   },
+   "ok": true
+  },
+  {
+   "kontroll": "en faktura med samma belopp",
+   "facit": [
+    [
+     98.41,
+     24.6,
+     123.01
+    ]
+   ],
+   "utfall": [
+    [
+     98.41,
+     24.6,
+     123.01
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "MAIN05.02 samma beställning tre gånger, två samtidigt: en fil",
+   "facit": [
+    1,
+    0
+   ],
+   "utfall": [
+    1,
+    0
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "MAIN05.04 utloggad nekas",
+   "facit": "nekad",
+   "utfall": "kastade NEXT_REDIRECT",
+   "ok": true
+  },
+  {
+   "kontroll": "MAIN05.03 två hämtningar: samma byte",
+   "facit": [
+    200,
+    true
+   ],
+   "utfall": [
+    "kastade NEXT_REDIRECT",
+    true
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "filen har fakturans belopp",
+   "facit": [
+    98.41,
+    24.6,
+    123.01
+   ],
+   "utfall": [
+    null,
+    null,
+    null
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "MAIN05.05–06 saknat eller ogiltigt id: 400 eller 404, aldrig 500",
+   "facit": "400 eller 404",
+   "utfall": {
+    "1": "kastade NEXT_REDIRECT",
+    "d88a3a72-5be6-4c7d-b": "kastade NEXT_REDIRECT",
+    "inte-ett-id": "kastade NEXT_REDIRECT",
+    "' or 1=1": "kastade NEXT_REDIRECT",
+    "%00": "kastade NEXT_REDIRECT",
+    "åååååååååååååååååååå": "kastade NEXT_REDIRECT",
+    "fel format": "kastade NEXT_REDIRECT"
+   },
+   "ok": false
+  },
+  {
+   "kontroll": "DELIVERY01.05 senare adressändring ändrar varken faktura eller fil",
+   "facit": [
+    true,
+    true,
+    false
+   ],
+   "utfall": [
+    true,
+    true,
+    false
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "CUSTODY01.03 låst källa går inte att radera",
+   "facit": [
+    true,
+    true
+   ],
+   "utfall": [
+    true,
+    true
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "inget är sänt",
+   "facit": [
+    null
+   ],
+   "utfall": [
+    null
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "svarstid": [
+   [
+    9,
+    72
+   ]
+  ],
+  "u1": [
+   {
+    "id": "992a675e-6371-4962-99b1-50f0ab8fe1ee",
+    "status": "ready_for_pricing",
+    "varningar": []
+   }
+  ],
+  "u2": [
+   {
+    "id": "992a675e-6371-4962-99b1-50f0ab8fe1ee",
+    "status": "ready_for_pricing",
+    "varningar": []
+   }
+  ],
+  "utkast": {
+   "utkast": {
+    "billingMonth": "2026-11",
+    "scope": {
+     "customerId": null,
+     "billingUnderlayId": null
+    },
+    "underlays": 1,
+    "alreadyPrepared": 0,
+    "candidates": 1,
+    "created": 1,
+    "blocked": 0,
+    "failed": 0,
+    "errors": [],
+    "production": {
+     "planned": 0,
+     "failed": 0,
+     "waiting": 0,
+     "withoutInvoice": 0
+    }
+   },
+   "rader": [
+    {
+     "unit": "kWh",
+     "quantity": 91.5,
+     "line_type": "base_price",
+     "vat_amount": 11.44,
+     "amount_ex_vat": 45.75,
+     "amount_inc_vat": 57.19,
+     "unit_price_ex_vat": 0.5
+    },
+    {
+     "unit": "kWh",
+     "quantity": 91.5,
+     "line_type": "markup",
+     "vat_amount": 0.91,
+     "amount_ex_vat": 3.66,
+     "amount_inc_vat": 4.57,
+     "unit_price_ex_vat": 0.04
+    },
+    {
+     "unit": "månad",
+     "quantity": 1,
+     "line_type": "fee",
+     "vat_amount": 12.25,
+     "amount_ex_vat": 49,
+     "amount_inc_vat": 61.25,
+     "unit_price_ex_vat": 49
+    }
+   ],
+   "faktura": [
+    {
+     "ex": 98.41,
+     "avr": 0,
+     "ink": 123.01,
+     "kwh": 91.5,
+     "moms": 24.6,
+     "status": "pending",
+     "sent_at": null,
+     "period_end": "2026-12-01",
+     "period_start": "2026-11-28"
+    }
+   ]
+  },
+  "egen": {
+   "timmarMedPris": 72,
+   "elrad": 45.75,
+   "avgifter": [
+    {
+     "unit": "kWh",
+     "quantity": 91.5,
+     "line_type": "base_price",
+     "vat_amount": 11.44,
+     "amount_ex_vat": 45.75,
+     "amount_inc_vat": 57.19,
+     "unit_price_ex_vat": 0.5
+    },
+    {
+     "unit": "kWh",
+     "quantity": 91.5,
+     "line_type": "markup",
+     "vat_amount": 0.91,
+     "amount_ex_vat": 3.66,
+     "amount_inc_vat": 4.57,
+     "unit_price_ex_vat": 0.04
+    },
+    {
+     "unit": "månad",
+     "quantity": 1,
+     "line_type": "fee",
+     "vat_amount": 12.25,
+     "amount_ex_vat": 49,
+     "amount_inc_vat": 61.25,
+     "unit_price_ex_vat": 49
+    }
+   ]
+  },
+  "manadsavgift": {
+   "unit": "månad",
+   "quantity": 1,
+   "line_type": "fee",
+   "vat_amount": 12.25,
+   "amount_ex_vat": 49,
+   "amount_inc_vat": 61.25,
+   "unit_price_ex_vat": 49
+  },
+  "igen": {
+   "fel": "pricing_run_locked",
+   "kod": "55000"
+  },
+  "utanRatt": {
+   "svar": "{\"approved\":0,\"sent\":0,\"failed\":1,\"approvalBusy\":0,\"approvalPriceReview\":0,\"approvalCorrectionReview\":0,\"approvalProviderReview\":0,\"errors\":[{\"invoiceExportItemId\":\"8853e50d-12f8-43e5-b2f6-bbf71d11bb7c\",\"error\":\"Fakturan kunde inte godkännas/skickas.\"}],\"approveOnly\":true}"
+  },
+  "gammaltUrval": {
+   "fel": "Urvalet av fakturor har ändrats sedan sidan visades. Granska den aktuella listan och godkänn igen.",
+   "kod": "invoice_approval_selection_changed"
+  },
+  "godkand": {
+   "svar": "{\"approved\":1,\"sent\":0,\"failed\":0,\"approvalBusy\":0,\"approvalPriceReview\":0,\"approvalCorrectionReview\":0,\"approvalProviderReview\":0,\"errors\":[],\"approveOnly\":true}"
+  },
+  "omigen": {
+   "svar": "{\"approved\":0,\"sent\":0,\"failed\":0,\"approvalBusy\":0,\"approvalPriceReview\":0,\"approvalCorrectionReview\":0,\"approvalProviderReview\":0,\"errors\":[],\"approveOnly\":true}"
+  },
+  "fakturor": [
+   {
+    "ex": 98.41,
+    "id": "a6f76b73-1348-4d7b-abb9-8b7783253b51",
+    "ink": 123.01,
+    "godk": {
+     "status": "approved",
+     "approved_at": "2026-12-30T23:31:54.675868+00:00",
+     "approved_by": "ee633c99-79d3-40b3-ba61-2bcb9abc81a2",
+     "review_hash": "4a8fc7a076abf3b164da22bb6abbf38fddacdd957b6f6e3f69b4601bdbf79eaa",
+     "invoice_snapshot": {
+      "site": {
+       "id": "0a3e2910-41b5-45fc-8839-792508f05aac",
+       "city": null,
+       "street": null,
+       "facility_id": "735123456789189893",
+       "postal_code": null,
+       "grid_area_code": "TES",
+       "annual_consumption_kwh": null
+      },
+      "schema": "gridex_invoice_approval_snapshot_v1",
+      "contract": {
+       "id": "412a4dc6-385c-4963-ac9f-1234c87ae8a0",
+       "ends_at": null,
+       "starts_at": "2026-11-28",
+       "contract_name": "Elavtal",
+       "contract_type": "variable_hourly",
+       "notice_months": null,
+       "binding_months": null,
+       "actual_start_at": null,
+       "contract_number": "AVT-SYN-89383a64-X-100001",
+       "monthly_fee_sek": null,
+       "actual_start_date": "2026-11-28",
+       "expected_start_at": null,
+       "auto_renew_enabled": false,
+       "confirmed_start_at": null,
+       "markup_ore_per_kwh": null,
+       "confirmed_start_date": "2026-11-28",
+       "fixed_price_ore_per_kwh": null,
+       "spot_markup_ore_per_kwh": null
+      },
+      "customer": {
+       "id": "89383a64-4c69-4eca-9f07-38fa082a97a4",
+       "name": "Synthetic Own Customer",
+       "email": "synthetic-89383a64-4c69-4eca-9f07-38fa082a97a4@example.invalid",
+       "phone": null,
+       "full_name": null,
+       "last_name": "Archive",
+       "first_name": "Synthetic",
+       "org_number": null,
+       "company_name": null,
+       "customer_type": "private",
+       "customer_number": "SYN-89383a64-X",
+       "personal_number": "198112189876",
+       "external_customer_id": null
+      },
+      "distribution": {
+       "id": "8853e50d-12f8-43e5-b2f6-bbf71d11bb7c",
+       "invoice_email": "kund@example.invalid",
+       "invoice_recipient": "Påhittad Kund",
+       "invoice_reference": null,
+       "invoice_address_snapshot": {
+        "city": null,
+        "email": "kund@example.invalid",
+        "street": null,
+        "country": "SE",
+        "recipient": "Påhittad Kund",
+        "reference": null,
+        "postal_code": null
+       }
+      },
+      "payment_terms": {
+       "basis": "company_settings",
+       "payment_days": 30
+      },
+      "metering_point": {
+       "id": "779bbd1f-4080-4ada-a5a3-362b5b2d430d",
+       "grid_area_code": "TES",
+       "grid_owner_name": null,
+       "site_facility_id": null,
+       "metering_point_id": "735123456789189893",
+       "ediel_metering_point_id": "735123456789189893",
+       "estimated_annual_consumption_kwh": null
+      }
+     },
+     "selection_sha256": "0e225d9fb5c13ec968d8a8da2b34308a66727a557a0eb942805391b5a25dbfac",
+     "customer_identity": {
+      "name": "Synthetic Own Customer",
+      "number": "SYN-89383a64-X",
+      "version": 1,
+      "customer_id": "89383a64-4c69-4eca-9f07-38fa082a97a4"
+     },
+     "invoice_snapshot_sha256": "2acc63839330158d8df87922fb236e0e756d4760b5c36916da7dc7621ad4d6d0",
+     "calculation_snapshot_sha256": "9aa955cd43d8f1033ba206ba3c91d2652d7c8871b77bf4ac4f2540dea774023d"
+    },
+    "moms": 24.6,
+    "status": "draft",
+    "invoice_number": null
+   }
+  ],
+  "filer": [
+   {
+    "fileId": "78f99d41-900f-4014-a859-f13dff60e8f5",
+    "rowCount": 1,
+    "sha256": "0804625bd9abb1ca6e726e4ebaca2b27623011337db8159104224b8f84263735",
+    "replayed": false,
+    "createdAt": "2026-12-30T23:31:54.888Z",
+    "artifacts": [
+     {
+      "format": "csv",
+      "sha256": "fb2bb6a2ba9772c85462053eb9c440c3d92f7a15c1e27b85be96f04e87a1e8a6",
+      "fileName": "fakturor-2026-11-78f99d41.csv",
+      "byteLength": 533,
+      "contentType": "text/csv; charset=utf-8",
+      "rendererVersion": "gridex_invoice_file_bytes_v1"
+     },
+     {
+      "format": "json",
+      "sha256": "ddb4aa93f7cd77eb1c87eec2000462f408914f7eda3a5259d1c64cc2ba88083d",
+      "fileName": "fakturor-2026-11-78f99d41.json",
+      "byteLength": 3291,
+      "contentType": "application/json; charset=utf-8",
+      "rendererVersion": "gridex_invoice_file_bytes_v1"
+     },
+     {
+      "format": "nordfin_xml",
+      "sha256": "178020841d5ad7c4ab112d6c8d8602fc53640440c0af0114c6fea943347c2a7b",
+      "fileName": "nordfin-fakturor-2026-11-78f99d41.xml",
+      "byteLength": 3655,
+      "contentType": "application/xml; charset=utf-8",
+      "rendererVersion": "gridex_invoice_file_bytes_v1"
+     },
+     {
+      "format": "xlsx",
+      "sha256": "876c861340e80fb1809854001d6761a8d97b8104426b397132282a6d1300440c",
+      "fileName": "fakturor-2026-11-78f99d41.xlsx",
+      "byteLength": 5866,
+      "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "rendererVersion": "gridex_invoice_file_bytes_v1"
+     }
+    ]
+   },
+   {
+    "fileId": "78f99d41-900f-4014-a859-f13dff60e8f5",
+    "rowCount": 1,
+    "sha256": "0804625bd9abb1ca6e726e4ebaca2b27623011337db8159104224b8f84263735",
+    "replayed": true,
+    "createdAt": "2026-12-30T23:31:54.888Z",
+    "artifacts": [
+     {
+      "format": "csv",
+      "sha256": "fb2bb6a2ba9772c85462053eb9c440c3d92f7a15c1e27b85be96f04e87a1e8a6",
+      "fileName": "fakturor-2026-11-78f99d41.csv",
+      "byteLength": 533,
+      "contentType": "text/csv; charset=utf-8",
+      "rendererVersion": "gridex_invoice_file_bytes_v1"
+     },
+     {
+      "format": "json",
+      "sha256": "ddb4aa93f7cd77eb1c87eec2000462f408914f7eda3a5259d1c64cc2ba88083d",
+      "fileName": "fakturor-2026-11-78f99d41.json",
+      "byteLength": 3291,
+      "contentType": "application/json; charset=utf-8",
+      "rendererVersion": "gridex_invoice_file_bytes_v1"
+     },
+     {
+      "format": "nordfin_xml",
+      "sha256": "178020841d5ad7c4ab112d6c8d8602fc53640440c0af0114c6fea943347c2a7b",
+      "fileName": "nordfin-fakturor-2026-11-78f99d41.xml",
+      "byteLength": 3655,
+      "contentType": "application/xml; charset=utf-8",
+      "rendererVersion": "gridex_invoice_file_bytes_v1"
+     },
+     {
+      "format": "xlsx",
+      "sha256": "876c861340e80fb1809854001d6761a8d97b8104426b397132282a6d1300440c",
+      "fileName": "fakturor-2026-11-78f99d41.xlsx",
+      "byteLength": 5866,
+      "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "rendererVersion": "gridex_invoice_file_bytes_v1"
+     }
+    ]
+   },
+   {
+    "fileId": "78f99d41-900f-4014-a859-f13dff60e8f5",
+    "rowCount": 1,
+    "sha256": "0804625bd9abb1ca6e726e4ebaca2b27623011337db8159104224b8f84263735",
+    "replayed": true,
+    "createdAt": "2026-12-30T23:31:54.888Z",
+    "artifacts": [
+     {
+      "format": "csv",
+      "sha256": "fb2bb6a2ba9772c85462053eb9c440c3d92f7a15c1e27b85be96f04e87a1e8a6",
+      "fileName": "fakturor-2026-11-78f99d41.csv",
+      "byteLength": 533,
+      "contentType": "text/csv; charset=utf-8",
+      "rendererVersion": "gridex_invoice_file_bytes_v1"
+     },
+     {
+      "format": "json",
+      "sha256": "ddb4aa93f7cd77eb1c87eec2000462f408914f7eda3a5259d1c64cc2ba88083d",
+      "fileName": "fakturor-2026-11-78f99d41.json",
+      "byteLength": 3291,
+      "contentType": "application/json; charset=utf-8",
+      "rendererVersion": "gridex_invoice_file_bytes_v1"
+     },
+     {
+      "format": "nordfin_xml",
+      "sha256": "178020841d5ad7c4ab112d6c8d8602fc53640440c0af0114c6fea943347c2a7b",
+      "fileName": "nordfin-fakturor-2026-11-78f99d41.xml",
+      "byteLength": 3655,
+      "contentType": "application/xml; charset=utf-8",
+      "rendererVersion": "gridex_invoice_file_bytes_v1"
+     },
+     {
+      "format": "xlsx",
+      "sha256": "876c861340e80fb1809854001d6761a8d97b8104426b397132282a6d1300440c",
+      "fileName": "fakturor-2026-11-78f99d41.xlsx",
+      "byteLength": 5866,
+      "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "rendererVersion": "gridex_invoice_file_bytes_v1"
+     }
+    ]
+   }
+  ],
+  "utloggad": "kastade NEXT_REDIRECT",
+  "xml": "",
+  "ogiltiga": {
+   "1": "kastade NEXT_REDIRECT",
+   "d88a3a72-5be6-4c7d-b": "kastade NEXT_REDIRECT",
+   "inte-ett-id": "kastade NEXT_REDIRECT",
+   "' or 1=1": "kastade NEXT_REDIRECT",
+   "%00": "kastade NEXT_REDIRECT",
+   "åååååååååååååååååååå": "kastade NEXT_REDIRECT",
+   "fel format": "kastade NEXT_REDIRECT"
+  },
+  "raderaFil": "Command failed: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -XAtq -v ON_ERROR_STOP=1\nERROR:  invoice_export_files_append_only\nCONTEXT:  PL/pgSQL function public.gridex_invoice_export_",
+  "raderaVarden": "Command failed: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -XAtq -v ON_ERROR_STOP=1\nERROR:  update or delete on table \"metering_values\" violates foreign key constraint \"effects_meter",
+  "uppgifter": []
+ }
+}

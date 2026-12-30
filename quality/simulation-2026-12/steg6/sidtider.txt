@@ -112,3 +112,9 @@
 1 | /admin/roles | 200 | 275 | 3519kB | 8 anrop | 13 dbms
 1 | /admin/platform/work-queue | 200 | 1922 | 884kB | 2078 anrop | 136 dbms
 1 | /admin/platform/analytics | 200 | 785 | 249kB | 972 anrop | 64 dbms
+1 | /admin/platform/usage | 200 | 12316 | 53kB | 2883 anrop | 142 dbms
+1 | /admin/platform/ediel/messages | 200 | 162 | 779kB | 7 anrop | 12 dbms
+1 | /admin/platform/security | 200 | 114 | 61kB | 5 anrop | 9 dbms
+1 | /admin/platform/go-live | 200 | 1003 | 1029kB | 979 anrop | 82 dbms
+1 | /admin/system-health | 200 | 248 | 229kB | 55 anrop | 262 dbms
+1 | /admin/system/tenant-integrity | 200 | 134 | 407kB | 8 anrop | 11 dbms

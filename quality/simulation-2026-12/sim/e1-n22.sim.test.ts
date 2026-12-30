@@ -3,14 +3,16 @@ import { it } from 'vitest'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { seedAdditionalSiteNormalSwitchNativeFixture } from '@/scripts/helpers/billing-normal-switch-native-fixture'
 import { advanceSupplyMarketDeadlines } from '@/lib/ediel/flows/supplyMarketTransition'
-import { prepareAndQueueEdielZ03 } from '@/lib/ediel/flows/prodatSwitch'
+import { drainEdielOutbox } from '@/lib/ediel/outbox/drainEdielOutbox'
 import { sandZ03 } from './a2-grund'
 import { register, pr, midnatt } from './leverans'
 import { z04, contrl, aperakProdat, e66 } from './motpart'
-import { nyttBolag, posta, hamta, tom, motpartensBrev, kontrollsvar, fall, rader, lit, uppgifter, perioder, type Bolag } from './miljo'
+import { nyttBolag, posta, hamta, sandSom, motpartensBrev, kontrollsvar, fall, rader, lit, uppgifter, perioder, type Bolag } from './miljo'
+const tom = (b: Bolag) => { sandSom(b.inbox.address); return drainEdielOutbox({ actorUserId: b.actorUserId, environment: 'test', companyId: b.companyId } as never) }
 const N = (() => { try { return Number(readFileSync('/tmp/sim-home/n', 'utf8')) || 50 } catch { return 50 } })(), START = '2026-11-01'
 it('N22', async () => { const t = fall('N22-' + N); await t.kor(async () => { const t0 = Date.now(), tid: Record<string, number> = {}, mark = (k: string) => { tid[k] = Math.round((Date.now() - t0) / 1000); writeFileSync('/tmp/sim-home/n22.txt', JSON.stringify(tid)) }
-  const ben: { b: Bolag; anl: string[]; li: Map<string, string> }[] = []; for (const andel of [.4, .3, .3]) { const b = await nyttBolag({ requestedStartDate: START, contractType: 'variable_hourly' }), anl = [b.external], li = new Map<string, string>(); const f = await sandZ03(b); li.set(b.external, f.li); for (let i = 1; i < Math.round(N * andel); i++) { const x = await seedAdditionalSiteNormalSwitchNativeFixture(b as never, { requestedStartDate: START, contractType: 'variable_hourly', deferOriginal: true } as never) as unknown as Bolag; anl.push(x.external); await prepareAndQueueEdielZ03({ actorUserId: b.actorUserId, switchRequestId: x.switchId, communicationRouteId: b.routeId }) }; ben.push({ b, anl, li }); mark('kunder ' + ben.length) }
+  const ben: { b: Bolag; anl: string[]; li: Map<string, string> }[] = []; for (const andel of [.4, .3, .3]) { const b = await nyttBolag({ requestedStartDate: START, contractType: 'variable_hourly' }), anl = [b.external], li = new Map<string, string>(); const f = await sandZ03(b); // extra anläggningar köar sitt eget Z03 i uppsättningen
+    li.set(b.external, f.li); for (let i = 1; i < Math.round(N * andel); i++) { const x = await seedAdditionalSiteNormalSwitchNativeFixture(b as never, { requestedStartDate: START, contractType: 'variable_hourly' } as never) as unknown as Bolag; anl.push(x.external) }; await tom(b); await tom(b); ben.push({ b, anl, li }); mark('kunder ' + ben.length) }
   for (const { b } of ben) { await tom(b); await tom(b) } mark('Z03 sända')
   t.bevis.utko = ben.map(({ b }) => rader(`SELECT status,left(last_error,160) fel,count(*)::int n FROM public.ediel_outbox WHERE company_id=${lit(b.companyId)} GROUP BY 1,2`)); let nr = 0; const plan: string[] = []; for (const { b, anl, li } of ben) { const ut = (await motpartensBrev(b.sender)).filter(m => m.typ === 'PRODAT'); for (const m of ut) { const a = m.seg('LIN')[0][3]?.[0]; li.set(a, m.seg('RFF').find(x => x[1][0] === 'LI')![1][1]); await posta(b, contrl(m).ra); await posta(b, aperakProdat(m).ra) } t.lika('en Z03 per anläggning', [ut.length, anl.every(a => li.has(a))], [anl.length, true])
     for (const a of anl) { nr++; const m = z04({ p: pr(b), anl: nr === 7 ? '735999000000000017' : a, li: li.get(a)!, omrade: 'TES', kund: { id: b.customerIdentity.id }, start: START, brp: b.brpEdielId }); await posta(b, m.ra); if (nr === 5) await posta(b, m.ra); plan.push(nr === 7 ? 'fel anläggning' : nr === 5 ? 'dubbelt' : 'rätt') } } mark('Z04 postade')

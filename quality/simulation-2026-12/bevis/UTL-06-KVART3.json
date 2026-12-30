@@ -1,0 +1,46 @@
+{
+ "fall": "UTL-06-KVART3",
+ "kord": "2026-12-30T23:33:34.454Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "tre decimaler godtas",
+   "facit": "APERAK",
+   "utfall": [
+    [
+     "CONTRL",
+     "1"
+    ],
+    [
+     "APERAK",
+     "312+APE6C569C39532D492F88161F47CC2DAF26+9",
+     "100",
+     "/OK"
+    ]
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "svar": [
+   [
+    "CONTRL",
+    "1"
+   ],
+   [
+    "APERAK",
+    "312+APE6C569C39532D492F88161F47CC2DAF26+9",
+    "100",
+    "/OK"
+   ]
+  ],
+  "varden": {
+   "antal": 96,
+   "sista": "2026-11-01T23:00:00+00:00",
+   "summa": 95.123,
+   "forsta": "2026-10-31T23:00:00+00:00",
+   "aktuella": 96
+  },
+  "uppgifter": []
+ }
+}

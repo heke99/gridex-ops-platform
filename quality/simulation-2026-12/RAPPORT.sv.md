@@ -45,7 +45,7 @@ De 18 enhetsprovsfilerna gav 475 godkända prov och inget fel.
 | Fall | Skäl |
 |---|---|
 | N04, N06 (E73) | Mitt upplägg saknar mätarens strukturperiod. Utan avtal nekas E73 rätt |
-| AT-26 | Provdata kräver ett datum som passerat. Gick inte att köra på kvällen den 30 december |
+| AT-26 | Provdatan slutar 2026-12-31 och perioden måste ha passerat. Kan köras tidigast 2027-01-01 |
 | AT-70 | Gäller efter 2027-04-14. Klockan i databasen har inte ändrats |
 | N03 med mandat | Kräver ett registrerat ombudsmandat. Utan mandat täcks av AT-12 |
 | N13 automatisk signering | Signeringen byggs om i #1647, som inte är på main |
@@ -71,13 +71,13 @@ De 18 enhetsprovsfilerna gav 475 godkända prov och inget fel.
 | SIM-12 | hög | risk | Åtta vanliga svarsfall kräver att en människa hinner svara inom 30 minuter | bekräftat | stort | nej |
 | SIM-13 | hög | risk | Ny inläsning av aktörsregistret gör nätägarens godkända registerkälla ogiltig. Då stannar alla återtag (Z04C, Z05C) | bekräftat | medel | nej |
 | SIM-22 | hög | fel | Arbetskön blir ofullständig när bolaget har cirka 200 kunder eller fler | bekräftat | litet | nej |
+| SIM-27 | hög | fel | Fakturans period visas en dag för långt för kunden och i fakturafilen | bekräftat | litet | nej |
 | SIM-28 | hög | risk | Mottagning av PRODAT och sparande av mätvärden låser hela tabeller och kan låsa varandra | bekräftat | litet för steg 1, stort för steg 2 | nej |
 | SIM-60 | hög | fel | Handläggarens sidor visar klockslag i UTC, inte svensk tid | bekräftat | litet | delvis #1647 |
 | SIM-61 | hög | långsamt | Samma enhetsprov körs två till tre gånger för varje PR | bekräftat | medel | nej |
 | SIM-62 | hög | långsamt | Databasproven är ojämnt delade | bekräftat | litet | nej |
 | SIM-65 | hög | långsamt | Ett dygn E66 tar för lång tid att spara | bekräftat | stort | nej |
 | SIM-72 | hög | långsamt | Superadmins sidor gör hundratals till över tusen frågor per sidvisning | bekräftat | medel | nej |
-| SIM-27 | hög | fel | Fakturans period visas en dag för långt för kunden och i fakturafilen | säkert i koden, inte kört | litet | nej |
 | SIM-14 | medel | fel | Fel mottagare får inget negativt APERAK i testmiljön | bekräftat | litet | nej |
 | SIM-15 | medel | fel | Z18V går inte att sända i testmiljön | bekräftat | litet | ja |
 | SIM-16 | medel | fel | Orsaken i ett negativt APERAK visas inte för handläggaren | bekräftat | litet | ja |
@@ -85,9 +85,12 @@ De 18 enhetsprovsfilerna gav 475 godkända prov och inget fel.
 | SIM-21 | medel | fel | Solel med 0 öre i ersättning ger fel i stället för 0 kr | bekräftat | litet | kontrollera mot #1647 |
 | SIM-23 | medel | fel | Superadmins användarlista går inte att öppna när det finns cirka 200 användare | bekräftat | litet | nej |
 | SIM-26 | medel | krångligt | Ett nekat Z03 rättas genom att handläggaren skriver om EDIFACT-texten för hand | bekräftat | medel | nej |
+| SIM-29 | medel | fel | Nekat Z03 går inte att rätta om nätägaren skriver "Kund-id" med stort K i sin kvittens | bekräftat | litet | nej |
+| SIM-30 | medel | krångligt | Fel orsak visas när kundens e-post och adress saknas på fakturan | bekräftat | litet | nej |
 | SIM-63 | medel | långsamt | Databasen byggs från noll minst 20 gånger per PR | bekräftat | medel | nej |
 | SIM-64 | medel | långsamt | Jobbet clean-migration-replay kör allt i rad i 54 minuter och skriver inget i loggen under tiden | bekräftat | medel | nej |
 | SIM-66 | medel | risk | 704 främmande nycklar saknar ett index som hjälper | bekräftat | medel | nej |
+| SIM-31 | medel | risk | Timvärde med fyra decimaler godtas och sparas | misstänkt | litet | nej |
 | SIM-68 | medel | onödigt | 83 produktfiler används bara av prov och skript | säkert i koden, inte kört | medel | nej |
 | SIM-73 | medel | krångligt | Handläggaren måste skriva in interna id för hand | säkert i koden, inte kört | medel | nej |
 | SIM-75 | medel | krångligt | Superadmins meny har omkring 90 länkar och flera sidor för samma sak | säkert i koden, inte kört | medel | nej |
@@ -98,6 +101,7 @@ De 18 enhetsprovsfilerna gav 475 godkända prov och inget fel.
 | SIM-67 | låg | onödigt | 24 filer används inte någonstans | bekräftat | litet | nej |
 | SIM-71 | låg | onödigt | 91 index täcks redan av ett annat index | bekräftat | litet | nej |
 | SIM-74 | låg | krångligt | Engelska och tekniska ord i text som handläggare och superadmin ser | bekräftat | liten | nej |
+| SIM-76 | låg | långsamt | Nattjobben går igenom alla bolag med flera frågor per bolag | bekräftat | medel | nej |
 | SIM-69 | låg | onödigt | 50 tabeller, 211 databasfunktioner och 24 utlösarfunktioner nämns inte i appen eller i någon annan databasfunktion | säkert i koden, inte kört | medel | nej |
 | SIM-70 | låg | dubblett | Samma hjälpfunktion finns i många olika versioner | säkert i koden, inte kört | medel | nej |
 
@@ -223,6 +227,14 @@ De 18 enhetsprovsfilerna gav 475 godkända prov och inget fel.
 - **Minsta rättning:** Fråga på bolagets id och låt databasen koppla kunden, i stället för att skicka alla id. Arbete: litet.
 - **Öppen PR:** nej
 
+### SIM-27 Fakturans period visas en dag för långt för kunden och i fakturafilen
+- **Allvar och typ:** hög, fel, bekräftat
+- **Plats:** lib/customer-portal/format.ts:60-63; lib/billing/invoiceFileExport.ts:290,407,1095; lib/billing/settledInvoiceDocument.ts:17
+- **Så syns det:** Databasens slutdatum är dagen efter sista dagen. November sparas som 2026-11-01 till 2026-12-01 (TERM02.03), avslut 15 november som 2026-11-16 (TERM03.02). Visning och fil skriver ut datumet utan att dra av en dag. Den riktiga filen hämtad i webbappen har <Period>2026-11-28-2026-12-01</Period> för leverans 28 till 30 november (MAIN05-FIL). Repots egna filprov räknar med 2026-09-30 som slut, alltså en annan regel än databasens.
+- **Rätt:** November visas som 1 till 30 november på Mina sidor, i dokumentet och i filen.
+- **Minsta rättning:** Dra av en dag på ett gemensamt ställe där perioden visas eller exporteras. Låt filproven använda databasens regel. Arbete: litet.
+- **Öppen PR:** nej
+
 ### SIM-28 Mottagning av PRODAT och sparande av mätvärden låser hela tabeller och kan låsa varandra
 - **Allvar och typ:** hög, risk, bekräftat
 - **Plats:** databasen: gridex_received_sources.append_prodat_validation_v6 mot gridex_utilts_binding.lock_storage_graph_v1 (gridex_consume_utilts_metering_v1, gridex_persist_utilts_consumption_v1). Tabellåsen: gridex_ediel_ack_replay.lock_current_graph_v2
@@ -269,14 +281,6 @@ De 18 enhetsprovsfilerna gav 475 godkända prov och inget fel.
 - **Så syns det:** Ren mätning med 138 bolag i databasen: /admin/platform/usage 2 851 anrop och 12,6 s, /admin/companies 2 590 anrop, 1,9 s och 2,7 MB, /admin/platform/work-queue 2 048 anrop och 1,7 s, /admin/platform/go-live 972, /admin/platform/analytics 965. Med cirka 70 bolag var det hälften. Cirka 20 anrop per bolag. usageStats.ts skickar alla bolag på en gång utan gräns (Promise.all). Då bröts anslutningar till databasens API lokalt, även för andra körningar.
 - **Rätt:** Ett fåtal frågor oavsett antal bolag.
 - **Minsta rättning:** En samlad databasfråga som räknar per bolag. Som första steg: högst fyra bolag i taget, som redan görs i listTenantOperationalUsageStats. Arbete: medel.
-- **Öppen PR:** nej
-
-### SIM-27 Fakturans period visas en dag för långt för kunden och i fakturafilen
-- **Allvar och typ:** hög, fel, säkert i koden, inte kört
-- **Plats:** lib/customer-portal/format.ts:60-63; lib/billing/invoiceFileExport.ts:290,407,1095; lib/billing/settledInvoiceDocument.ts:17
-- **Så syns det:** Databasens slutdatum är dagen efter sista dagen. November sparas som 2026-11-01 till 2026-12-01 (TERM02.03), avslut 15 november som 2026-11-16 (TERM03.02). Visning och fil skriver ut datumet utan att dra av en dag. Repots egna filprov räknar med 2026-09-30 som slut, alltså en annan regel än databasens.
-- **Rätt:** November visas som 1 till 30 november på Mina sidor, i dokumentet och i filen.
-- **Minsta rättning:** Dra av en dag på ett gemensamt ställe där perioden visas eller exporteras. Låt filproven använda databasens regel. Arbete: litet.
 - **Öppen PR:** nej
 
 ### SIM-14 Fel mottagare får inget negativt APERAK i testmiljön
@@ -330,9 +334,25 @@ De 18 enhetsprovsfilerna gav 475 godkända prov och inget fel.
 ### SIM-26 Ett nekat Z03 rättas genom att handläggaren skriver om EDIFACT-texten för hand
 - **Allvar och typ:** medel, krångligt, bekräftat
 - **Plats:** app/admin/ediel/prodat-recovery/workspace.tsx:29; vanliga vägen stoppas i lib/ediel/intent/switchRenderGateway.ts:105
-- **Så syns det:** AT-18: negativt APERAK 42/227. Uppgiften säger "Korrigera PRODAT-felet". Nytt försök från bytet ger switch_original_intent_binding_conflict. Enda vägen är sidan för PRODAT-återhämtning, där hela meddelandet ska klistras in rättat.
+- **Så syns det:** AT-18: negativt APERAK 42/227. Uppgiften säger "Korrigera PRODAT-felet". Nytt försök från bytet ger switch_original_intent_binding_conflict. Enda vägen är sidan för PRODAT-återhämtning, där hela meddelandet ska klistras in rättat. Den vägen fungerar (AT-18b).
 - **Rätt:** Handläggaren rättar kunduppgiften och trycker på sänd igen. Systemet skapar nytt meddelande med nytt BGM-id (KS ACK-11).
 - **Minsta rättning:** Bygg rättelsen från de sparade uppgifterna i stället för fri text. Arbete: medel.
+- **Öppen PR:** nej
+
+### SIM-29 Nekat Z03 går inte att rätta om nätägaren skriver "Kund-id" med stort K i sin kvittens
+- **Allvar och typ:** medel, fel, bekräftat
+- **Plats:** lib/ediel/rulebook/ackGuidePolicy.ts:280-281; lib/ediel/prodat/prodatAperakText.ts:35-37; databasens gridex_received_sources.assess_recovery_source_v1
+- **Så syns det:** AT-18b: APERAK 42/227 med texten "Felaktigt Kund-id 5560000009" ger ACK_PRODAT_INVALID_TEXT_INVALID. Z03 blir ändå nekat, men rättelsen stoppas med canonical_negative_ack_source_required. Med litet k går rättelsen att sända.
+- **Rätt:** Felkod 42 och fält 227 räcker för att förstå kvittensen. Kravspecen använder själv stort K (rad 1025).
+- **Minsta rättning:** Jämför utan skillnad på stora och små bokstäver. Låt avvikande text bli en varning, inte ett stopp. Arbete: litet.
+- **Öppen PR:** nej
+
+### SIM-30 Fel orsak visas när kundens e-post och adress saknas på fakturan
+- **Allvar och typ:** medel, krångligt, bekräftat
+- **Plats:** lib/billing/invoiceReviewPrepare.ts:362-368
+- **Så syns det:** DELIVERY01.04: samma underlag, men mottagare, e-post och adress borttagna. Utkastet stoppas, vilket är rätt. Texten säger "Bolagets betalvillkor kunde inte frysas". Med mottagare och e-post skapas utkastet utan andra ändringar.
+- **Rätt:** "Kunden saknar e-post eller fakturaadress", med länk till kunden.
+- **Minsta rättning:** Visa den spärr som faktiskt stoppade fakturaberedskapen. Arbete: litet.
 - **Öppen PR:** nej
 
 ### SIM-63 Databasen byggs från noll minst 20 gånger per PR
@@ -357,6 +377,14 @@ De 18 enhetsprovsfilerna gav 475 godkända prov och inget fel.
 - **Så syns det:** Läst ur databasens katalog. Varje borttagning eller kontroll av en kund läser då hela tabellen. Påverkar gallring (GDPR) mest.
 - **Rätt:** Index där tabellen växer eller där raden tas bort.
 - **Minsta rättning:** Börja med tabellerna som växer: metering_value_sources och metering_value_report_times (metering_value_id), customer_invoice_lines, billing_underlay_items, inbound_ediel_parse_results. Arbete: medel.
+- **Öppen PR:** nej
+
+### SIM-31 Timvärde med fyra decimaler godtas och sparas
+- **Allvar och typ:** medel, risk, misstänkt
+- **Plats:** lib/ediel/utilts/consumptionPreparation.ts
+- **Så syns det:** UTL-06-TIM4: E66 med 1.2345 för en timme fick positivt APERAK. Kvartsvärde med fyra decimaler får bara CONTRL (samma orsak som SIM-04). Kravspecen UTL-06 nämner kvartsvärde, MV-H02 säger högst tre decimaler för enskilda värden.
+- **Rätt:** UTILTS-ERR E51, om regeln gäller även timvärde. Behöver ett svar från ägaren.
+- **Minsta rättning:** Lägg timvärden i samma kontroll. Arbete: litet.
 - **Öppen PR:** nej
 
 ### SIM-68 83 produktfiler används bara av prov och skript
@@ -437,6 +465,14 @@ De 18 enhetsprovsfilerna gav 475 godkända prov och inget fel.
 - **Så syns det:** N21 gav texten "via canonical provisioning". Sökning i sidornas text hittar tenant 18, readiness 13 och payload 8 gånger.
 - **Rätt:** Enkel svensk text.
 - **Minsta rättning:** Byt orden, till exempel tenant till bolag och grid owner till nätägare. Arbete: liten.
+- **Öppen PR:** nej
+
+### SIM-76 Nattjobben går igenom alla bolag med flera frågor per bolag
+- **Allvar och typ:** låg, långsamt, bekräftat
+- **Plats:** steg6/nattjobb.json: data-quality/scan, customer-operations, drift-alarms, analytics, gdpr
+- **Så syns det:** Alla 36 jobb kördes lokalt med 441 provbolag. Tio jobb gör 900 till 3 600 databasfrågor var, cirka 2 till 8 per bolag. Längst tid tog reconciliation/daily 4,5 s, customer-operations 4,1 s, data-quality 3,1 s och actor-readiness 2,8 s. Spotprisjobben gick inte att mäta utan nät.
+- **Rätt:** Inget problem med dagens antal bolag. Tiden växer med antalet.
+- **Minsta rättning:** Vänta. Samla frågorna först om antalet bolag blir stort. Arbete: medel.
 - **Öppen PR:** nej
 
 ### SIM-69 50 tabeller, 211 databasfunktioner och 24 utlösarfunktioner nämns inte i appen eller i någon annan databasfunktion

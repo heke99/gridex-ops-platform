@@ -1,0 +1,34 @@
+{
+ "fall": "UTL-06-KVART4",
+ "kord": "2026-12-30T23:32:37.406Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "fyra decimaler: UTILTS-ERR E51",
+   "facit": "E51",
+   "utfall": [
+    [
+     "CONTRL",
+     "1"
+    ]
+   ],
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "svar": [
+   [
+    "CONTRL",
+    "1"
+   ]
+  ],
+  "varden": {
+   "antal": 0,
+   "sista": null,
+   "summa": null,
+   "forsta": null,
+   "aktuella": 0
+  },
+  "uppgifter": []
+ }
+}

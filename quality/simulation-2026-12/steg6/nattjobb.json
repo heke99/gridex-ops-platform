@@ -1,0 +1,326 @@
+[
+ {
+  "jobb": "/api/internal/inbound-mail/cron?environment=production",
+  "tider": "0-58/2 * * * *",
+  "svar": 503,
+  "ms": 10,
+  "fragor": 0,
+  "db_ms": 0,
+  "text": "{\"ok\":false,\"error\":\"Ediel-automation saknar giltig systemaktör.\",\"code\":\"ediel_automation_actor_missing\"}"
+ },
+ {
+  "jobb": "/api/internal/inbound-mail/cron?environment=test",
+  "tider": "3-58/5 * * * *",
+  "svar": 503,
+  "ms": 4,
+  "fragor": 0,
+  "db_ms": 0,
+  "text": "{\"ok\":false,\"error\":\"Ediel-automation saknar giltig systemaktör.\",\"code\":\"ediel_automation_actor_missing\"}"
+ },
+ {
+  "jobb": "/api/cron/ediel/drift-alarms?environment=production",
+  "tider": "6-56/10 * * * *",
+  "svar": 200,
+  "ms": 1473,
+  "fragor": 1282,
+  "db_ms": 42,
+  "text": "{\"ok\":true,\"internalJobs\":{\"alarms\":0,\"completed\":0,\"failed\":0},\"purged\":{\"ediel_inbound_poll_runs\":0,\"ediel_drift_alarms_resolved\":0,\"ediel_rule_log_measurements\":0},\"purgeError\":null,\"heldDgiE66\":[{\"environment\":\"production\",\"status\":\"nothing_held\",\"heldFoun"
+ },
+ {
+  "jobb": "/api/ediel/outbox/process",
+  "tider": "1-59/2 * * * *",
+  "svar": 503,
+  "ms": 4,
+  "fragor": 0,
+  "db_ms": 0,
+  "text": "{\"ok\":false,\"error\":\"Ediel-automation saknar giltig systemaktör.\",\"code\":\"ediel_automation_actor_missing\"}"
+ },
+ {
+  "jobb": "/api/internal/email/outbox/process",
+  "tider": "2-57/5 * * * *",
+  "svar": 200,
+  "ms": 35,
+  "fragor": 16,
+  "db_ms": 7,
+  "text": "{\"ok\":true,\"source\":\"tenant_email_outbox_cron\",\"companyId\":null,\"result\":{\"scanned\":2,\"claimed\":0,\"sent\":0,\"retried\":0,\"failed\":0,\"skipped\":2,\"errors\":[]}}"
+ },
+ {
+  "jobb": "/api/internal/manual-email/outbox/process",
+  "tider": "* * * * *",
+  "svar": 200,
+  "ms": 15,
+  "fragor": 6,
+  "db_ms": 0,
+  "text": "{\"ok\":true,\"source\":\"manual_email_outbox_cron\",\"companyId\":null,\"result\":{\"scanned\":0,\"claimed\":0,\"sent\":0,\"failed\":0,\"skipped\":0}}"
+ },
+ {
+  "jobb": "/api/internal/manual-inbound/cron?environment=production",
+  "tider": "* * * * *",
+  "svar": 200,
+  "ms": 32,
+  "fragor": 2,
+  "db_ms": 0,
+  "text": "{\"ok\":true,\"source\":\"manual_inbound_cron\",\"outcome\":\"completed\",\"result\":{\"mailboxes\":0,\"polled\":0,\"fetched\":0,\"ingested\":0,\"matched\":0,\"skipped\":0,\"error_count\":0}}"
+ },
+ {
+  "jobb": "/api/cron/pricing/spot-prices",
+  "tider": "15 * * * *",
+  "svar": 200,
+  "ms": 7116,
+  "fragor": 85,
+  "db_ms": 14,
+  "text": "{\"ok\":true,\"mode\":\"preview\",\"calendar_dates\":[\"2026-12-30\",\"2026-12-31\"],\"result\":[{\"calendarDate\":\"2026-12-30\",\"status\":\"completed_with_warnings\",\"result\":{\"SE1\":{\"imported\":0,\"status\":\"retry_wait\",\"error\":\"fetch failed\"},\"SE2\":{\"imported\":0,\"status\":\"retry_w"
+ },
+ {
+  "jobb": "/api/cron/pricing/spot-settlement",
+  "tider": "35 3 * * *",
+  "svar": "timed out",
+  "ms": 60060,
+  "fragor": 876,
+  "db_ms": 66,
+  "text": ""
+ },
+ {
+  "jobb": "/api/cron/ediel/actor-readiness?mode=full",
+  "tider": "25 2 * * *",
+  "svar": 200,
+  "ms": 2805,
+  "fragor": 1219,
+  "db_ms": 1364,
+  "text": "{\"ok\":true,\"mode\":\"full\",\"result\":{\"certificate_refresh_recovery\":{\"ok\":true,\"reclaimed\":0,\"candidates\":0,\"processed\":0,\"succeeded\":0,\"failed\":0,\"skippedActiveLease\":0,\"leaseMinutes\":30,\"results\":[]},\"actor_readiness\":{\"ok\":true,\"blankSubaddresses\":{\"ok\":true,"
+ },
+ {
+  "jobb": "/api/cron/ediel/actor-readiness?mode=gates",
+  "tider": "17 * * * *",
+  "svar": 200,
+  "ms": 362,
+  "fragor": 324,
+  "db_ms": 59,
+  "text": "{\"ok\":true,\"mode\":\"gates\",\"result\":{\"capability_gates\":{\"selfTest\":{\"result\":\"failed\",\"capabilityFingerprint\":\"1a9ce6b0d2fa383c432129dd39886d9ddc1ed138e748f3c6bdad6d3e371888f5\",\"checks\":[{\"id\":\"build_identity\",\"ok\":true},{\"id\":\"rule_edition\",\"ok\":true,\"detail\""
+ },
+ {
+  "jobb": "/api/cron/ediel/ack-deadlines",
+  "tider": "* * * * *",
+  "svar": 503,
+  "ms": 11,
+  "fragor": 14,
+  "db_ms": 4,
+  "text": "{\"ok\":false,\"code\":\"ediel_ack_deadlines_not_monitored\",\"issue\":\"missing\"}"
+ },
+ {
+  "jobb": "/api/cron/ediel/alarm-mail",
+  "tider": "* * * * *",
+  "svar": 503,
+  "ms": 36,
+  "fragor": 6,
+  "db_ms": 21,
+  "text": "{\"ok\":false,\"result\":{\"queued\":0,\"gathering\":0,\"changed\":0,\"withoutRecipient\":110,\"senderMissing\":true,\"failed\":0,\"outbox\":{\"scanned\":0,\"claimed\":0,\"sent\":0,\"retried\":0,\"failed\":0,\"skipped\":0,\"errors\":[]}}}"
+ },
+ {
+  "jobb": "/api/cron/ediel/crl-refresh",
+  "tider": "* * * * *",
+  "svar": 200,
+  "ms": 20,
+  "fragor": -229,
+  "db_ms": -261,
+  "text": "{\"ok\":true,\"result\":{\"refreshed\":0,\"failed\":0},\"openssl\":{\"available\":true,\"version\":\"OpenSSL 3.0.13 30 Jan 2024 (Library: OpenSSL 3.0.13 30 Jan 2024)\"}}"
+ },
+ {
+  "jobb": "/api/cron/ediel/crl-source-proposals",
+  "tider": "37 4 * * *",
+  "svar": 200,
+  "ms": 60,
+  "fragor": 30,
+  "db_ms": 2,
+  "text": "{\"ok\":true,\"result\":{\"planned\":0,\"submitted\":0,\"failed\":0}}"
+ },
+ {
+  "jobb": "/api/cron/ediel/recipient-certificate-refresh",
+  "tider": "49 3 * * *",
+  "svar": 200,
+  "ms": 191,
+  "fragor": 116,
+  "db_ms": 19,
+  "text": "{\"ok\":true,\"result\":{\"due\":17,\"refreshed\":0,\"skipped\":17,\"errors\":[]}}"
+ },
+ {
+  "jobb": "/api/internal/webhooks/dispatch",
+  "tider": "0-55/5 * * * *",
+  "svar": 200,
+  "ms": 172,
+  "fragor": 145,
+  "db_ms": 18,
+  "text": "{\"data\":{\"fanout\":{\"processed\":7,\"completed\":7,\"failed\":0},\"deliveries\":{\"processed\":8,\"sent\":0,\"failed\":8,\"deliveryUncertain\":0,\"released\":0}},\"request_id\":\"63d33547-426e-4cd1-8ea2-f0d1c73a0719\",\"contract_schema_version\":\"2026-10-09.1\"}"
+ },
+ {
+  "jobb": "/api/internal/customer-operations/cron",
+  "tider": "1-56/5 * * * *",
+  "svar": 200,
+  "ms": 4085,
+  "fragor": 3244,
+  "db_ms": 1528,
+  "text": "{\"ok\":true,\"result\":{\"completedParentDisposition\":{\"scanned\":0,\"disposed\":0,\"clearedApprovals\":0,\"held\":0,\"configurationBlocked\":true},\"completedWitnessDisposition\":{\"scanned\":0,\"disposed\":0,\"expired\":0,\"clearedApprovals\":0,\"held\":0,\"configurationBlocked\":true"
+ },
+ {
+  "jobb": "/api/internal/system/health",
+  "tider": "35 2 * * *",
+  "svar": 503,
+  "ms": 76,
+  "fragor": 14,
+  "db_ms": 70,
+  "text": "{\"ok\":false,\"status\":\"blocking\",\"schema_ready\":true,\"check_version\":\"v5\",\"fallback\":false,\"blocking_count\":5,\"warning_count\":1,\"checks\":[{\"check_key\":\"queue:customer_operation_active_idempotency_duplicate\",\"status\":\"ok\",\"issue_count\":0,\"details\":{}},{\"check_ke"
+ },
+ {
+  "jobb": "/api/internal/platform/grid-areas/import/cron",
+  "tider": "2-52/10 * * * *",
+  "svar": 500,
+  "ms": 44,
+  "fragor": 24,
+  "db_ms": 4,
+  "text": "{\"ok\":false,\"error\":\"Importen kunde inte återupptas.\",\"code\":\"svk_import_resume_failed\",\"trace_id\":\"9b971cd1-2618-47ff-9390-61ea15a0be8e\"}"
+ },
+ {
+  "jobb": "/api/cron/billing/monthly",
+  "tider": "20 */6 * * *",
+  "svar": 200,
+  "ms": 11,
+  "fragor": 6,
+  "db_ms": 0,
+  "text": "{\"billingMonth\":\"2026-11\",\"processed\":0,\"postponed\":0,\"completed\":0,\"completedWithBlockers\":0,\"busy\":0,\"failed\":0,\"results\":[],\"mode\":\"prepare_only\",\"approval_required\":true}"
+ },
+ {
+  "jobb": "/api/cron/billing/invoice-export-retry",
+  "tider": "8-53/15 * * * *",
+  "svar": 200,
+  "ms": 24,
+  "fragor": 10,
+  "db_ms": 3,
+  "text": "{\"ok\":true,\"outcome\":\"completed\",\"failed_entries\":0,\"failed_steps\":[],\"retries\":{\"processed\":0,\"sent\":0,\"failed\":0,\"needsApproval\":0},\"providerEvents\":{\"processed\":0,\"needsReview\":0,\"failed\":0,\"results\":[]},\"reviewRetries\":{\"processed\":0,\"stillNeedsReview\":0,\""
+ },
+ {
+  "jobb": "/api/cron/billing/invoice-file-reconciliation",
+  "tider": "4-54/10 * * * *",
+  "svar": 200,
+  "ms": 12,
+  "fragor": 16,
+  "db_ms": 3,
+  "text": "{\"ok\":true,\"outcome\":\"completed\",\"period\":{\"scanned\":0,\"locked\":0,\"alreadyLocked\":0,\"incomplete\":0,\"superseded\":0,\"retryPending\":0,\"failed\":0,\"listFailed\":false,\"deferred\":0},\"legacy\":{\"scanned\":0,\"applied\":0,\"held\":0,\"retryPending\":0,\"failed\":0,\"listFailed\":f"
+ },
+ {
+  "jobb": "/api/cron/billing/invoice-dispatch-period",
+  "tider": "7-57/10 * * * *",
+  "svar": 200,
+  "ms": 10,
+  "fragor": 2,
+  "db_ms": 1,
+  "text": "{\"ok\":true,\"scanned\":0,\"locked\":0,\"alreadyLocked\":0,\"superseded\":0,\"waiting\":0,\"deferred\":0,\"failed\":0}"
+ },
+ {
+  "jobb": "/api/cron/analytics/daily",
+  "tider": "45 3 * * *",
+  "svar": 200,
+  "ms": 1356,
+  "fragor": 908,
+  "db_ms": 498,
+  "text": "{\"month\":\"2026-12-01\",\"companies\":441,\"results\":[{\"companyId\":\"008ab76a-8797-4324-b827-9c8cda60b3ce\",\"skipped\":\"no_available_period\"},{\"companyId\":\"00c978d3-cf90-4de8-a84e-9a4571279125\",\"skipped\":\"no_available_period\"},{\"companyId\":\"01f1d991-2bd3-4ed1-8a71-03a"
+ },
+ {
+  "jobb": "/api/cron/analytics/monthly",
+  "tider": "50 4 1 * *",
+  "svar": 200,
+  "ms": 1363,
+  "fragor": 904,
+  "db_ms": 464,
+  "text": "{\"month\":\"2026-11-01\",\"companies\":441,\"failed\":[],\"ok\":true}"
+ },
+ {
+  "jobb": "/api/cron/forecast/run",
+  "tider": "5 4 * * 1",
+  "svar": 200,
+  "ms": 1357,
+  "fragor": 898,
+  "db_ms": 494,
+  "text": "{\"month\":\"2026-12-01\",\"results\":[{\"companyId\":\"008ab76a-8797-4324-b827-9c8cda60b3ce\",\"skipped\":\"no_available_period\"},{\"companyId\":\"00c978d3-cf90-4de8-a84e-9a4571279125\",\"skipped\":\"no_available_period\"},{\"companyId\":\"01f1d991-2bd3-4ed1-8a71-03a6a20f1390\",\"skip"
+ },
+ {
+  "jobb": "/api/cron/metering/deadline",
+  "tider": "0 7,8 * * *",
+  "svar": 200,
+  "ms": 4,
+  "fragor": 12,
+  "db_ms": 1,
+  "text": "{\"ok\":true,\"skipped\":true}"
+ },
+ {
+  "jobb": "/api/cron/data-quality/scan",
+  "tider": "25 3 * * *",
+  "svar": 200,
+  "ms": 3077,
+  "fragor": 3560,
+  "db_ms": 2742,
+  "text": "{\"month\":\"2026-12-01\",\"results\":[{\"companyId\":\"008ab76a-8797-4324-b827-9c8cda60b3ce\",\"skipped\":\"no_available_period\",\"meteringControl\":{\"companyId\":\"008ab76a-8797-4324-b827-9c8cda60b3ce\",\"measurementDay\":\"2026-12-30\",\"created\":0,\"received\":0,\"preliminary\":0,\"r"
+ },
+ {
+  "jobb": "/api/cron/reconciliation/daily",
+  "tider": "10 5 * * *",
+  "svar": 200,
+  "ms": 4507,
+  "fragor": 970,
+  "db_ms": 16090,
+  "text": "{\"ok\":true,\"result\":{\"applicationChecks\":{\"checks\":[{\"key\":\"contracts_missing_links\",\"label\":\"Aktiva avtal utan kund eller anläggning\",\"description\":\"Aktiva/signerade avtal måste vara kopplade till både kund och anläggning för att kunna faktureras och bytas.\","
+ },
+ {
+  "jobb": "/api/cron/reconciliation/end-to-end",
+  "tider": "30 5 * * *",
+  "svar": 200,
+  "ms": 466,
+  "fragor": 894,
+  "db_ms": 642,
+  "text": "{\"ok\":true,\"result\":[{\"findings_opened\":11328,\"findings_resolved\":650,\"total_open\":11328,\"run_at\":\"2026-12-30T23:42:22.881915+00:00\"}]}"
+ },
+ {
+  "jobb": "/api/cron/gdpr/customer-data-purge",
+  "tider": "40 1 * * *",
+  "svar": 200,
+  "ms": 3,
+  "fragor": 0,
+  "db_ms": 0,
+  "text": "{\"ok\":true,\"skipped\":\"disabled\"}"
+ },
+ {
+  "jobb": "/api/cron/gdpr/ai-retention",
+  "tider": "45 1 * * *",
+  "svar": 200,
+  "ms": 742,
+  "fragor": 890,
+  "db_ms": 51,
+  "text": "{\"ok\":true,\"dryRun\":true,\"failed\":0,\"eligible\":0,\"purged\":0,\"held\":0}"
+ },
+ {
+  "jobb": "/api/cron/gdpr/portal-retention",
+  "tider": "50 1 * * *",
+  "svar": 200,
+  "ms": 5,
+  "fragor": 0,
+  "db_ms": 0,
+  "text": "{\"ok\":true,\"skipped\":\"disabled\"}"
+ },
+ {
+  "jobb": "/api/cron/maintenance/test-customer-wipe-storage",
+  "tider": "20 3 * * *",
+  "svar": 200,
+  "ms": 14,
+  "fragor": 6,
+  "db_ms": 1,
+  "text": "{\"ok\":true,\"result\":{\"claimed\":0,\"confirmed\":null}}"
+ },
+ {
+  "jobb": "/api/internal/tenant-provisioning/cron",
+  "tider": "7-57/10 * * * *",
+  "svar": 200,
+  "ms": 967,
+  "fragor": 911,
+  "db_ms": 4053,
+  "text": "{\"ok\":true,\"result\":{\"claimed\":20,\"completed\":20,\"failed\":0},\"productionApprovals\":{\"activated\":0,\"waiting\":0,\"failed\":0,\"remaining\":0},\"verifiedGridOwnerRoutes\":{\"prepared\":0,\"opened\":0,\"held\":0,\"failed\":0,\"remaining\":0}}"
+ }
+]

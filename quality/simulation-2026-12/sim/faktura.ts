@@ -17,11 +17,11 @@ export async function spot(manad: string, actorUserId: string) {
 }
 export const underlag = async (b: B, manad: string) => { const g = await generateBillingUnderlaysForMonth({ companyId: b.companyId, billingMonth: manad, createdBy: b.actorUserId }); return g.results.map(r => ({ id: r.underlayId, status: r.status, varningar: r.warnings, fel: (r as unknown as { errors?: unknown }).errors })) }
 export const underlagsrader = (b: B) => rader<Record<string, unknown>[]>(`SELECT u.id,u.status,u.readiness_status,u.total_kwh,u.readiness_issues,(SELECT count(*) FROM public.billing_underlay_items i WHERE i.billing_underlay_id=u.id) antal,(SELECT min(i.period_start) FROM public.billing_underlay_items i WHERE i.billing_underlay_id=u.id) forsta,(SELECT max(i.period_end) FROM public.billing_underlay_items i WHERE i.billing_underlay_id=u.id) sista FROM public.billing_underlays u WHERE u.company_id=${lit(b.companyId)} ORDER BY u.created_at`)
-export async function fakturautkast(b: B, manad: string, underlagId: string) {
+export async function fakturautkast(b: B, manad: string, underlagId: string, o: { utanMottagare?: boolean } = {}) {
   const p = await calculatePricingPreviewForUnderlay({ companyId: b.companyId, billingUnderlayId: underlagId, persist: true })
   if (!p.pricingRunId || p.errors.length) return { prisfel: p.errors }
   await lockPricingPreview({ companyId: b.companyId, pricingRunId: p.pricingRunId, actorUserId: b.actorUserId })
-  sql(`UPDATE public.customer_contracts SET invoice_recipient='Påhittad Kund',invoice_email='kund@example.invalid' WHERE company_id=${lit(b.companyId)} AND id=${lit(b.contractId)}`)
+  if (!o.utanMottagare) sql(`UPDATE public.customer_contracts SET invoice_recipient='Påhittad Kund',invoice_email='kund@example.invalid' WHERE company_id=${lit(b.companyId)} AND id=${lit(b.contractId)}`)
   await selectTenantInvoiceProvider({ companyId: b.companyId, provider: 'nordfin', environment: 'test', actorUserId: b.actorUserId })
   await saveNordfinClientId({ companyId: b.companyId, environment: 'test', clientId: '48', actorUserId: b.actorUserId })
   await seedCompanyBillingSettingsNative(b.companyId)

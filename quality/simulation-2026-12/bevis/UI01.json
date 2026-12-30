@@ -1,8 +1,214 @@
 {
  "fall": "UI01",
- "kord": "2026-12-30T23:29:35.886Z",
- "resultat": "AVBRUTET",
- "hinder": "TypeError: Cannot read properties of undefined (reading 'company_id')\n    at /tmp/claude-0/s/256070355818/scratchpad/wt/quality/simulation-2026-12/sim/d4-vyer.sim.test.ts:6:472\n    at Object.kor (/tmp/claude-0/s/256070355818/scratchpad/wt/quality/simulation-2026-12/sim/miljo.ts:78:54)\n    at /tmp/claude-0/s/256070355818/scratchpad/wt/quality/simulation-2026-12/sim/d4-vyer.sim.test.ts:6:58\n    at file:///tmp/claude-0/s/256070355818/scratchpad/wt/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11\n    at file:///tmp/claude-0/s/256070355818/scratchpad/wt/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26\n    at file:///tmp/claude-0/s/256070355818/scratchpad/wt/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file:///tmp/claude-0/s/256070355818/scratchpad/wt/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)\n    at file:///tmp/claude-0/s/256070355818/scratchpad/wt/node_modules/@vitest/runner/dist/chunk-artifact.js:2305:20\n    at new Promise (<anonymous>)",
- "kontroller": [],
- "bevis": {}
+ "kord": "2026-12-30T23:40:00.533Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "UI01.01 kundkortet visar namn och anläggning",
+   "facit": [
+    200,
+    true,
+    true
+   ],
+   "utfall": [
+    200,
+    false,
+    true
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "UI01.03 fakturans belopp visas som i databasen",
+   "facit": "123,01",
+   "utfall": {
+    "/admin/billing": [
+     200,
+     true,
+     false,
+     2499
+    ],
+    "/admin/billing/export-center": [
+     200,
+     false,
+     false,
+     1254
+    ],
+    "/admin/billing/underlays": [
+     200,
+     true,
+     true,
+     1810
+    ],
+    "/admin/metering": [
+     200,
+     false,
+     true,
+     17923
+    ],
+    "/admin/ediel/messages": [
+     200,
+     false,
+     false,
+     1254
+    ]
+   },
+   "ok": true
+  },
+  {
+   "kontroll": "UI01.02 anläggningen finns i mätvärden eller meddelanden",
+   "facit": "735123456789189893",
+   "utfall": {
+    "/admin/billing": [
+     200,
+     true,
+     false,
+     2499
+    ],
+    "/admin/billing/export-center": [
+     200,
+     false,
+     false,
+     1254
+    ],
+    "/admin/billing/underlays": [
+     200,
+     true,
+     true,
+     1810
+    ],
+    "/admin/metering": [
+     200,
+     false,
+     true,
+     17923
+    ],
+    "/admin/ediel/messages": [
+     200,
+     false,
+     false,
+     1254
+    ]
+   },
+   "ok": true
+  },
+  {
+   "kontroll": "UI01.05 byte av bolag visar rätt kunder",
+   "facit": [
+    false,
+    true,
+    false
+   ],
+   "utfall": [
+    false,
+    true,
+    false
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "Mina sidor: fakturans belopp som i databasen",
+   "facit": "123,01",
+   "utfall": {
+    "s": 200,
+    "till": null,
+    "belopp": false,
+    "anl": false,
+    "text": " Gridex Operations Synthetic normal switch native kundportal Mina sidor Översikt Fakturor Avtal Status Ärenden Komplettera Förbrukning Anläggningar sim-54b96a2a-f54d-42b1-8e62-ca4533a11b2a@example.invalid Logga ut Mina fakturor Här visas fakturor som har skapats och bekräftats hos Synthetic normal switch native. Fakturor 0 fakturor på sidan. Du har inga fakturor ännu. Din första faktura avser 28 november 2026 – 30 november 2026. Den visas här när den är klar. "
+   },
+   "ok": false
+  },
+  {
+   "kontroll": "AUTH01.02 kund når inte handläggarens sidor",
+   "facit": "nekad",
+   "utfall": [
+    307,
+    "/portal"
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "faktura": {
+   "id": "a6f76b73-1348-4d7b-abb9-8b7783253b51",
+   "ink": 123.01,
+   "company_id": "40ba8939-1312-43d7-8c46-c366f2f80534",
+   "customer_id": "89383a64-4c69-4eca-9f07-38fa082a97a4",
+   "invoice_number": "SIM-002612001"
+  },
+  "p": {
+   "name": "Synthetic Own Customer",
+   "contract_number": "AVT-SYN-89383a64-X-100001",
+   "metering_point_id": "735123456789189893"
+  },
+  "kundkort": " Gridex Operations Hoppa till innehållet Synthetic normal switch native • Bolagsyta sim-c508a34f-f506-4d2d-b330-8e2631ba1dd5@example.invalid Logga ut S Bolagsyta Synthetic normal switch native Anslutningen till elmarknaden är ännu inte aktiverad. Ni kan förbereda kunder och avtal. Gå till sida Välj sida Översikt Arbetskö Lagkrav mot kund och nät Händelser Supportärenden Kunder Fullmakter Nya webbansökningar Uppgiftsbegäran Anläggningsuppgifter Meddelanden Byten och flyttar Mätvärden Maxeffekt att granska Mätvärdesarkiv Lagringstid för mätvärden Utskick Datakvalitet Sistahandsleverans Fakturor Fakturainställningar Produktion Portföljöversikt Analys Fakturapartner Bolagsinställningar Kundinloggning Revisionslogg Avtal Översikt &amp; arbetskö Översikt Arbetskö Lagkrav mot kund och nät Händelser Supportärenden Kunder Kunder Sök kunder och öppna kundkort Fullmakter Nya webbansökningar Leveranser Uppgiftsbegäran Anläggningsuppgifter Meddelanden Byten och flyttar Mätvärden Maxeffekt att granska Mätvärdesarkiv Lagringstid för mätvärden Utskick Datakvalitet Sistahandsleverans Fakturering Fakturor Fakturainställningar Produktion Portfölj &amp; analys Portföljöversikt Analys Inställningar Fakturapartner Bolagsinställningar Kundinloggning Revisionslogg Avtal &amp; pris Avtal Kundkort Synthetic Archive Utkast Kundnummer: SYN-89383a64-X synthetic-89383a64-4c69-4eca-9f07-38fa082a97a4@example.invalid Ingen telefon Elavtal Gå till Översikt Avtal &amp; fullmakt Kunduppgifter Avtal Anläggning &amp; nätägare Fakturering Kommunikation Anteckningar Ånger / avvisning Översikt Uppgifter Avtal &amp; anläggningar Fakturor Ärenden &amp; historik Översikt Avtal &amp; fullmakt Översikt Kundens status och nästa steg. Kunduppgifter Kontakt och aktiv adress för kunden. Visa alla kunduppgifter E-post synthetic-89383a64-4c69-4eca-9f07-38fa082a97a4@example.invalid Telefon Saknas Adress Adress saknas Identitet och kundnummer Namn Synthetic Archive Privatkund Kundnummer SYN-89383a64-X Personnummer ********9876 Lägenhetsnummer — Processöversikt Kund mottagen Klart · detaljer Ansökan är mottagen och kunden är skapad. Avtal och fullmakt Klart · detaljer Avtal och fullmakt är klara. Uppgifter från nätägare Anläggningsuppgifter finns. Visa kundens supportärenden Kundens leveransärenden Leverantörsbyte · Archive site · 735123456789189893 Önskad leveransstart 28 nov. 2026 Leverantörsbyte Klart · detaljer Leverantörsbytet är bekräftat. Leverans Klart · detaljer Elleveransen är aktiv. Fakturering Klar",
+  "sidor": {
+   "/admin/billing": [
+    200,
+    true,
+    false,
+    2499
+   ],
+   "/admin/billing/export-center": [
+    200,
+    false,
+    false,
+    1254
+   ],
+   "/admin/billing/underlays": [
+    200,
+    true,
+    true,
+    1810
+   ],
+   "/admin/metering": [
+    200,
+    false,
+    true,
+    17923
+   ],
+   "/admin/ediel/messages": [
+    200,
+    false,
+    false,
+    1254
+   ]
+  },
+  "portal": {
+   "/portal": {
+    "s": 200,
+    "till": null,
+    "belopp": false,
+    "anl": false,
+    "text": " Gridex Operations Synthetic normal switch native kundportal Mina sidor Översikt Fakturor Avtal Status Ärenden Komplettera Förbrukning Anläggningar sim-54b96a2a-f54d-42b1-8e62-ca4533a11b2a@example.invalid Logga ut Kundportal Välkommen, Synthetic Archive Här ser du dina fakturor, din förbrukning och dina anläggningar. Fakturorna visas först när din faktura har skapats och bekräftats. Din elhandel har startat · Archive site Leveransen till Archive site startade 28 november 2026. Kundnummer SYN-89383a64-X Senaste faktura — Ingen faktura ännu Senaste förbrukning Summan kan inte visas ännu 2026-12 Mätvärden saknas för delar av månaden. Anläggningar 1 Kopplade till ditt kundkonto. Elmätare 1 Under"
+   },
+   "/portal/fakturor": {
+    "s": 200,
+    "till": null,
+    "belopp": false,
+    "anl": false,
+    "text": " Gridex Operations Synthetic normal switch native kundportal Mina sidor Översikt Fakturor Avtal Status Ärenden Komplettera Förbrukning Anläggningar sim-54b96a2a-f54d-42b1-8e62-ca4533a11b2a@example.invalid Logga ut Mina fakturor Här visas fakturor som har skapats och bekräftats hos Synthetic normal switch native. Fakturor 0 fakturor på sidan. Du har inga fakturor ännu. Din första faktura avser 28 november 2026 – 30 november 2026. Den visas här när den är klar. "
+   },
+   "/portal/avtal": {
+    "s": 200,
+    "till": null,
+    "belopp": false,
+    "anl": false,
+    "text": " Gridex Operations Synthetic normal switch native kundportal Mina sidor Översikt Fakturor Avtal Status Ärenden Komplettera Förbrukning Anläggningar sim-54b96a2a-f54d-42b1-8e62-ca4533a11b2a@example.invalid Logga ut Mina avtal Här ser du elavtal som är kopplade till ditt kundkonto. Statusen uppdateras löpande och kan användas som underlag vid frågor till kundtjänst. Vill du säga upp ett avtal? Kontakta din elhandlare och ange vilket avtal det gäller. Elavtal Rörligt timpris · Tillsvidare · Start 2026-11-28 Archive site Aktivt Ångerrätt till och med 2027-01-14. Ångra avtalet Månadsavgift: — Fakturaavgift: — Påslag: — öre/kWh Fast pris: — öre/kWh Startavgift: — Administrationsavgift: — Brytavgif"
+   },
+   "/portal/forbrukning": {
+    "s": 200,
+    "till": null,
+    "belopp": false,
+    "anl": true,
+    "text": " Gridex Operations Synthetic normal switch native kundportal Mina sidor Översikt Fakturor Avtal Status Ärenden Komplettera Förbrukning Anläggningar sim-54b96a2a-f54d-42b1-8e62-ca4533a11b2a@example.invalid Logga ut Min förbrukning Förbrukningen baseras på mätvärden som Synthetic normal switch native har tagit emot från ditt nätbolag. Saknas en period har vi inte fått värdena eller inte kopplat dem till ditt konto ännu. 2026-12 Summan kan inte visas ännu 0 mätvärden · månaden är inte komplett ännu Mätvärden saknas för delar av månaden. 2026-11 91,5 kWh 72 mätvärden Förbrukning per anläggning Archive site 2026-12 · Summan kan inte visas ännu · månaden är inte komplett ännu 2026-11 · 91,5 kWh Mä"
+   },
+   "/portal/anlaggningar": {
+    "s": 200,
+    "till": null,
+    "belopp": false,
+    "anl": true,
+    "text": " Gridex Operations Synthetic normal switch native kundportal Mina sidor Översikt Fakturor Avtal Status Ärenden Komplettera Förbrukning Anläggningar sim-54b96a2a-f54d-42b1-8e62-ca4533a11b2a@example.invalid Logga ut Mina anläggningar Här ser du anläggningarna som är kopplade till ditt kundkonto. Archive site Ingen adress angiven Aktiv Elområde: SE3 Anläggnings-ID: 735123456789189893 Nätbolag: Synthetic normal grid Årsförbrukning: — kWh Visa anläggningens avtal Anmäl utflytt Utflyttningsdatum Meddelande (valfritt) Anmälan går till en handläggare hos din elhandlare. Du får ett ärende med kvitto. Skicka utflyttsanmälan Elmätare 735123456789189893 Status Aktiv · Elområde SE3 "
+   }
+  }
+ }
 }

@@ -1,78 +1,133 @@
 {
  "fall": "DELIVERY01.04",
- "kord": "2026-12-30T23:05:17.241Z",
- "resultat": "AVBRUTET",
- "hinder": "Error: Command failed: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -XAtq -v ON_ERROR_STOP=1\nERROR:  update or delete on table \"invoice_export_items\" violates foreign key constraint \"customer_invoices_company_invoice_export_item_fkey\" on table \"customer_invoices\"\nDETAIL:  Key (company_id, id)=(cf282dca-1686-411e-b5d2-fa51ee0f3929, 1ec985f5-6ee8-4a8f-85d8-0fa486b8c874) is still referenced from table \"customer_invoices\".\n\n    at genericNodeError (node:internal/errors:983:15)\n    at wrappedFn (node:internal/errors:537:14)\n    at checkExecSyncError (node:child_process:916:11)\n    at execFileSync (node:child_process:952:15)\n    at nativeSql (/tmp/claude-0/s/256070355818/scratchpad/wt/scripts/helpers/billing-normal-switch-native-fixture.ts:41:12)\n    at /tmp/claude-0/s/256070355818/scratchpad/wt/quality/simulation-2026-12/sim/c3-varianter.sim.test.ts:20:3\n    at processTicksAndRejections (node:internal/process/task_queues:103:5)\n    at Object.kor (/tmp/claude-0/s/256070355818/scratchpad/wt/quality/simulation-2026-12/sim/miljo.ts:78:48)\n    at /tmp/claude-0/s/256070355818/scratchpad/wt/quality/simulation-2026-12/sim/c3-varianter.sim.test.ts:19:61\n    at file:///tmp/claude-0/s/256070355818/scratchpad/wt/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:20",
+ "kord": "2026-12-30T23:40:26.451Z",
+ "resultat": "AVVIKELSE",
  "kontroller": [
   {
-   "kontroll": "utkast finns",
-   "facit": "ett",
-   "utfall": {
-    "utkast": {
-     "billingMonth": "2026-11",
-     "scope": {
-      "customerId": null,
-      "billingUnderlayId": null
+   "kontroll": "utan adress och e-post: stopp med orsak",
+   "facit": "orsak om adress",
+   "utfall": [
+    {
+     "utkast": {
+      "billingMonth": "2026-11",
+      "scope": {
+       "customerId": null,
+       "billingUnderlayId": null
+      },
+      "underlays": 1,
+      "alreadyPrepared": 0,
+      "candidates": 1,
+      "created": 0,
+      "blocked": 0,
+      "failed": 1,
+      "errors": [
+       {
+        "billingUnderlayId": "4a65b536-6bb2-46bc-9827-4b02a950d66b",
+        "error": "Bolagets betalvillkor kunde inte frysas för underlaget. Kontrollera fakturaberedskapen och bered fakturan igen."
+       }
+      ],
+      "production": {
+       "planned": 0,
+       "failed": 0,
+       "waiting": 0,
+       "withoutInvoice": 0
+      }
      },
-     "underlays": 1,
-     "alreadyPrepared": 0,
-     "candidates": 1,
-     "created": 1,
-     "blocked": 0,
-     "failed": 0,
-     "errors": [],
-     "production": {
-      "planned": 0,
-      "failed": 0,
-      "waiting": 0,
-      "withoutInvoice": 0
-     }
+     "rader": [
+      {
+       "unit": "kWh",
+       "quantity": 24,
+       "line_type": "base_price",
+       "vat_amount": 3,
+       "amount_ex_vat": 12,
+       "amount_inc_vat": 15,
+       "unit_price_ex_vat": 0.5
+      },
+      {
+       "unit": "kWh",
+       "quantity": 24,
+       "line_type": "markup",
+       "vat_amount": 0.24,
+       "amount_ex_vat": 0.96,
+       "amount_inc_vat": 1.2,
+       "unit_price_ex_vat": 0.04
+      },
+      {
+       "unit": "månad",
+       "quantity": 1,
+       "line_type": "fee",
+       "vat_amount": 12.25,
+       "amount_ex_vat": 49,
+       "amount_inc_vat": 61.25,
+       "unit_price_ex_vat": 49
+      }
+     ],
+     "faktura": []
     },
-    "rader": [
-     {
-      "unit": "kWh",
-      "quantity": 720,
-      "line_type": "base_price",
-      "vat_amount": 89.9,
-      "amount_ex_vat": 359.6,
-      "amount_inc_vat": 449.5,
-      "unit_price_ex_vat": 0.499444
-     },
-     {
-      "unit": "kWh",
-      "quantity": 720,
-      "line_type": "markup",
-      "vat_amount": 7.2,
-      "amount_ex_vat": 28.8,
-      "amount_inc_vat": 36,
-      "unit_price_ex_vat": 0.04
-     },
-     {
-      "unit": "månad",
-      "quantity": 1,
-      "line_type": "fee",
-      "vat_amount": 12.25,
-      "amount_ex_vat": 49,
-      "amount_inc_vat": 61.25,
-      "unit_price_ex_vat": 49
-     }
-    ],
-    "faktura": [
-     {
-      "ex": 437.4,
-      "avr": 0,
-      "ink": 546.75,
-      "kwh": 720,
-      "moms": 109.35,
-      "status": "pending",
-      "sent_at": null,
-      "period_end": "2026-12-01",
-      "period_start": "2026-11-01"
-     }
-    ]
-   },
-   "ok": true
+    []
+   ],
+   "ok": false
   }
  ],
- "bevis": {}
+ "bevis": {
+  "utan": {
+   "utkast": {
+    "billingMonth": "2026-11",
+    "scope": {
+     "customerId": null,
+     "billingUnderlayId": null
+    },
+    "underlays": 1,
+    "alreadyPrepared": 0,
+    "candidates": 1,
+    "created": 0,
+    "blocked": 0,
+    "failed": 1,
+    "errors": [
+     {
+      "billingUnderlayId": "4a65b536-6bb2-46bc-9827-4b02a950d66b",
+      "error": "Bolagets betalvillkor kunde inte frysas för underlaget. Kontrollera fakturaberedskapen och bered fakturan igen."
+     }
+    ],
+    "production": {
+     "planned": 0,
+     "failed": 0,
+     "waiting": 0,
+     "withoutInvoice": 0
+    }
+   },
+   "rader": [
+    {
+     "unit": "kWh",
+     "quantity": 24,
+     "line_type": "base_price",
+     "vat_amount": 3,
+     "amount_ex_vat": 12,
+     "amount_inc_vat": 15,
+     "unit_price_ex_vat": 0.5
+    },
+    {
+     "unit": "kWh",
+     "quantity": 24,
+     "line_type": "markup",
+     "vat_amount": 0.24,
+     "amount_ex_vat": 0.96,
+     "amount_inc_vat": 1.2,
+     "unit_price_ex_vat": 0.04
+    },
+    {
+     "unit": "månad",
+     "quantity": 1,
+     "line_type": "fee",
+     "vat_amount": 12.25,
+     "amount_ex_vat": 49,
+     "amount_inc_vat": 61.25,
+     "unit_price_ex_vat": 49
+    }
+   ],
+   "faktura": []
+  },
+  "poster": [],
+  "adresser": []
+ }
 }
