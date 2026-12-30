@@ -19,6 +19,8 @@ const register = [
   'public.gridex_confirm_safe_blank_route_subaddresses',
 ]
 const platform = [
+  // Reads shared and company-specific owners to detect collisions before a global import.
+  'gridex_registry_import.review_snapshot_core_v1',
   ...register,
   'public.gridex_audit_critical_row_change',
   'public.gridex_ops_health_checks',
@@ -109,6 +111,19 @@ beforeAll(async () => {
 afterAll(async () => {
   await db?.close()
 })
+it('limits the collision check to an internal read for a current superadmin', async () => {
+  const name = 'gridex_registry_import.review_snapshot_core_v1'
+  const readers = (await catalog()).filter(row => row.name === name)
+  expect(readers).toHaveLength(1)
+  const body = readers[0].body
+  expect(body).toMatch(/BEGIN\s+PERFORM gridex_registry_import\.require_preview_admin_v1\(p_actor_user_id\);/i)
+  expect(body).toMatch(/FROM public\.grid_owners\b/i)
+  expect(body).not.toMatch(/\b(?:insert|update|delete|merge|truncate|execute|copy)\b/i)
+  const grants = await db.query(`select rolname, has_function_privilege(oid, $1::regprocedure, 'execute') as allowed
+    from pg_roles where rolname in ('anon','authenticated','service_role') order by rolname`, [name + '(uuid)'])
+  expect(grants.rows).toEqual(['anon', 'authenticated', 'service_role'].map(rolname => ({ rolname, allowed: false })))
+})
+
 it('lists every company-scoped grid owner reader and requires an explicit shared branch', async () => {
   const rows = await catalog()
   expect(rows.map((r) => r.name).filter((n) => !platform.includes(n))).toEqual([...scoped, ...delegated].sort())

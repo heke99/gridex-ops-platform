@@ -314,6 +314,9 @@ READER_SCOPE_BY_SCHEMA = {
     # Capture 52643390486 through 20270120679197. No reader scope changes.
     'bc0f926db97bb62a140ace7080d0d4ab517957406f35d4b8c2a5df3591426716':
         'bd8386d9365111612e1fa233c4f9fb368690971ee546de273fcb99276fa8326b',
+    # Capture 52795150073 through 20270120679241. Unchanged reader scope.
+    '8c8dd147022a954d01f7a859fb26c367917c2d4e29b40f662b76d1f130ab9734':
+        'bd8386d9365111612e1fa233c4f9fb368690971ee546de273fcb99276fa8326b',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'

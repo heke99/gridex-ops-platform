@@ -112159,6 +112159,17 @@ export type Database = {
         }
         Returns: Json
       }
+      ediel_approve_registry_preview_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_plan_sha256: string
+          p_preview_id: string
+          p_recomputed_plan: Json
+          p_snapshot_sha256: string
+          p_source_sha256: string
+        }
+        Returns: Json
+      }
       ediel_archive_ai_purpose_source_v1: {
         Args: {
           p_actor_user_id: string
@@ -112207,6 +112218,16 @@ export type Database = {
           p_actor_user_id: string
           p_company_id: string
           p_submission: Json
+        }
+        Returns: Json
+      }
+      ediel_archive_registry_preview_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_review_plan: Json
+          p_snapshot_sha256: string
+          p_source_base64: string
+          p_source_sha256: string
         }
         Returns: Json
       }
@@ -114100,6 +114121,10 @@ export type Database = {
         Args: { p_actor_user_id: string; p_ediel_ids: string[] }
         Returns: Json
       }
+      ediel_read_registry_preview_v1: {
+        Args: { p_actor_user_id: string; p_preview_id: string }
+        Returns: Json
+      }
       ediel_read_regulated_supply_ground_v1: {
         Args: {
           p_actor_user_id: string
@@ -114518,6 +114543,18 @@ export type Database = {
           p_message_family: string
           p_route_profile_id: string
         }
+        Returns: Json
+      }
+      ediel_registry_file_decision_v1: {
+        Args: { p_actor_user_id: string; p_preview_id: string }
+        Returns: Json
+      }
+      ediel_registry_review_snapshot_v1: {
+        Args: { p_actor_user_id: string }
+        Returns: Json
+      }
+      ediel_registry_review_source_v1: {
+        Args: { p_actor_user_id: string; p_preview_id: string }
         Returns: Json
       }
       ediel_registry_route_source_v1: {
