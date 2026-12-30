@@ -1,6 +1,6 @@
 {
  "fall": "N07",
- "kord": "2026-12-30T20:26:55.248Z",
+ "kord": "2026-12-30T20:56:32.119Z",
  "resultat": "AVVIKELSE",
  "kontroller": [
   {
@@ -18,41 +18,36 @@
    "ok": true
   },
   {
-   "kontroll": "CONTRL 1 och positivt APERAK",
-   "facit": [
-    "CONTRL1",
-    "APERAK100"
-   ],
-   "utfall": [
-    "CONTRL1"
-   ],
-   "ok": false
+   "kontroll": "fyra E66: vart och ett får CONTRL 1 och positivt APERAK",
+   "facit": "CONTRL1,APERAK100,CONTRL1,APERAK100,CONTRL1,APERAK100,CONTRL1,APERAK100",
+   "utfall": "CONTRL1,APERAK100,CONTRL1,APERAK100,CONTRL1,APERAK100,CONTRL1,APERAK100",
+   "ok": true
   },
   {
-   "kontroll": "2880 värden, 720 kWh",
+   "kontroll": "792 värden (timmar, och kvartar 10 november), 720 kWh",
    "facit": [
-    2880,
+    792,
     720
    ],
    "utfall": [
-    1088,
-    272
+    792,
+    720
    ],
-   "ok": false
+   "ok": true
   },
   {
    "kontroll": "underlag 720 kWh",
    "facit": [
     720,
-    2880,
+    792,
     "ready"
    ],
    "utfall": [
-    0,
-    0,
-    "blocked"
+    720,
+    792,
+    "ready"
    ],
-   "ok": false
+   "ok": true
   },
   {
    "kontroll": "utkast: 720×0,54 + 49 + 19 = 456,80; moms 114,20; summa 571,00",
@@ -63,59 +58,182 @@
     571
    ],
    "utfall": [
-    null,
-    null,
-    null,
-    null
+    720,
+    437.4,
+    109.35,
+    546.75
    ],
    "ok": false
   },
   {
+   "kontroll": "kontrollräkning: medelspot×720 + påslag 28,80 + månadsavgift 49, ingen fakturaavgift",
+   "facit": [
+    437.4,
+    109.35,
+    546.75
+   ],
+   "utfall": [
+    437.4,
+    109.35,
+    546.75
+   ],
+   "ok": true
+  },
+  {
    "kontroll": "fakturan är inte sänd",
    "facit": null,
-   "ok": false
+   "utfall": null,
+   "ok": true
   }
  ],
  "bevis": {
+  "tider": [
+   [
+    [
+     33,
+     216
+    ]
+   ],
+   [
+    [
+     11,
+     312
+    ]
+   ],
+   [
+    [
+     64,
+     552
+    ]
+   ],
+   [
+    [
+     85,
+     792
+    ]
+   ]
+  ],
   "svar": [
    {
     "typ": "CONTRL",
     "app": "23-DDQ-E66-T",
-    "ra": "UNA:+.? 'UNB+UNOC:3+40027:ZZ+60027:ZZ+261230:2123+7A349D7613BB79++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N7BF730FB3B5A4+60027:ZZ+40027:ZZ+1'UNT+3+1'UNZ+1+7A349D7613BB79'"
+    "ra": "UNA:+.? 'UNB+UNOC:3+40031:ZZ+60031:ZZ+261230:2153+5752CC091F81F4++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N24475D8C17C74+60031:ZZ+40031:ZZ+1'UNT+3+1'UNZ+1+5752CC091F81F4'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40031:ZZ+60031:ZZ+261230:2153+5E8FCF9D6235FC++23-DDQ-E66-T++1++1'UNH+1+APERAK:D:04A:UN:E5SE5A'BGM+312+APEEA8BC284C49F4596AFD43744570B89F1+9'DTM+137:202612302153:203'DTM+735:?+0100:406'DOC+E66::260+NE661E2346164A5042'NAD+MS+40031:SVK:260'NAD+MR+60031:SVK:260'NAD+DDQ'ERC+100::260'FTX+AAO+++OK'RFF+DM:APE8C22D6CD7B7F413CAD3AD9E5C993B737'RFF+ACW:NTX63D3096C732B4D0'UNT+13+1'UNZ+1+5E8FCF9D6235FC'"
+   },
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40031:ZZ+60031:ZZ+261230:2153+59EFA54EDC20C7++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N26E4B87F3DF34+60031:ZZ+40031:ZZ+1'UNT+3+1'UNZ+1+59EFA54EDC20C7'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40031:ZZ+60031:ZZ+261230:2153+502284E1B3A7C8++23-DDQ-E66-T++1++1'UNH+1+APERAK:D:04A:UN:E5SE5A'BGM+312+APE71FE5C3F934B4019BD783EBB33B598A5+9'DTM+137:202612302153:203'DTM+735:?+0100:406'DOC+E66::260+NE66E4681EDB681144'NAD+MS+40031:SVK:260'NAD+MR+60031:SVK:260'NAD+DDQ'ERC+100::260'FTX+AAO+++OK'RFF+DM:APEC6F3C89F3C104288A253153A1DC0DC76'RFF+ACW:NTX8EB62DEEB29F4D1'UNT+13+1'UNZ+1+502284E1B3A7C8'"
+   },
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40031:ZZ+60031:ZZ+261230:2153+D9C876CCC1BCCF++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N352789E648A64+60031:ZZ+40031:ZZ+1'UNT+3+1'UNZ+1+D9C876CCC1BCCF'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40031:ZZ+60031:ZZ+261230:2154+B7689A42ABEC3D++23-DDQ-E66-T++1++1'UNH+1+APERAK:D:04A:UN:E5SE5A'BGM+312+APE8B2133E1653647879F922EDC0D350298+9'DTM+137:202612302154:203'DTM+735:?+0100:406'DOC+E66::260+NE669F840C32B5A94B'NAD+MS+40031:SVK:260'NAD+MR+60031:SVK:260'NAD+DDQ'ERC+100::260'FTX+AAO+++OK'RFF+DM:APE4CB0813DC9884AC397534C782F165DC1'RFF+ACW:NTXEA786004459744E'UNT+13+1'UNZ+1+B7689A42ABEC3D'"
+   },
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40031:ZZ+60031:ZZ+261230:2155+6C558C73E583F1++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N5D226D10FF014+60031:ZZ+40031:ZZ+1'UNT+3+1'UNZ+1+6C558C73E583F1'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40031:ZZ+60031:ZZ+261230:2156+555AF7AEDA5C07++23-DDQ-E66-T++1++1'UNH+1+APERAK:D:04A:UN:E5SE5A'BGM+312+APE0D8334EC91C54483B27814764083C8F6+9'DTM+137:202612302156:203'DTM+735:?+0100:406'DOC+E66::260+NE667AEF9556F24B49'NAD+MS+40031:SVK:260'NAD+MR+60031:SVK:260'NAD+DDQ'ERC+100::260'FTX+AAO+++OK'RFF+DM:APEC87E9C4CC0EF4EBBBC737FA2BD03E64C'RFF+ACW:NTXD933A997E29040E'UNT+13+1'UNZ+1+555AF7AEDA5C07'"
    }
   ],
   "underlag": [
    {
-    "id": "348769b9-3cdf-48c4-a357-e8508705b07f",
-    "status": "needs_review",
-    "varningar": [
-     "missing_meter_values: Mätvärden saknas i fakturasegmentet.",
-     "history_request_pending: Historik saknas. Historikbehovet behöver handläggas."
-    ]
+    "id": "442e3b93-f704-4876-b11b-b04e0f6d0746",
+    "status": "ready_for_pricing",
+    "varningar": []
    }
   ],
   "rad": {
-   "id": "348769b9-3cdf-48c4-a357-e8508705b07f",
-   "antal": 0,
-   "sista": null,
-   "forsta": null,
-   "status": "pending",
-   "total_kwh": 0,
-   "readiness_issues": [
-    {
-     "code": "billing_underlay_blocker",
-     "message": "missing_meter_values: Mätvärden saknas i fakturasegmentet."
-    },
-    {
-     "code": "billing_underlay_blocker",
-     "message": "history_request_pending: Historik saknas. Historikbehovet behöver handläggas."
-    }
-   ],
-   "readiness_status": "blocked"
+   "id": "442e3b93-f704-4876-b11b-b04e0f6d0746",
+   "antal": 792,
+   "sista": "2026-11-30T23:00:00+00:00",
+   "forsta": "2026-10-31T23:00:00+00:00",
+   "status": "validated",
+   "total_kwh": 720,
+   "readiness_issues": [],
+   "readiness_status": "ready"
   },
   "faktura": {
-   "prisfel": [
-    "Intervallbaserat avtal saknar faktureringsbara mätintervall."
+   "utkast": {
+    "billingMonth": "2026-11",
+    "scope": {
+     "customerId": null,
+     "billingUnderlayId": null
+    },
+    "underlays": 1,
+    "alreadyPrepared": 0,
+    "candidates": 1,
+    "created": 1,
+    "blocked": 0,
+    "failed": 0,
+    "errors": [],
+    "production": {
+     "planned": 0,
+     "failed": 0,
+     "waiting": 0,
+     "withoutInvoice": 0
+    }
+   },
+   "rader": [
+    {
+     "unit": "kWh",
+     "quantity": 720,
+     "line_type": "base_price",
+     "vat_amount": 89.9,
+     "amount_ex_vat": 359.6,
+     "amount_inc_vat": 449.5,
+     "unit_price_ex_vat": 0.499444
+    },
+    {
+     "unit": "kWh",
+     "quantity": 720,
+     "line_type": "markup",
+     "vat_amount": 7.2,
+     "amount_ex_vat": 28.8,
+     "amount_inc_vat": 36,
+     "unit_price_ex_vat": 0.04
+    },
+    {
+     "unit": "månad",
+     "quantity": 1,
+     "line_type": "fee",
+     "vat_amount": 12.25,
+     "amount_ex_vat": 49,
+     "amount_inc_vat": 61.25,
+     "unit_price_ex_vat": 49
+    }
+   ],
+   "faktura": [
+    {
+     "ex": 437.4,
+     "avr": 0,
+     "ink": 546.75,
+     "kwh": 720,
+     "moms": 109.35,
+     "status": "pending",
+     "sent_at": null,
+     "period_end": "2026-12-01",
+     "period_start": "2026-11-01"
+    }
    ]
   },
   "uppgifter": []

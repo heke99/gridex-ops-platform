@@ -1,0 +1,161 @@
+{
+ "fall": "AT-21",
+ "kord": "2026-12-30T20:59:28.589Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "CONTRL 1 och positivt APERAK",
+   "facit": [
+    "CONTRL1",
+    "APERAK100"
+   ],
+   "utfall": [
+    "CONTRL1",
+    "APERAK100"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "leveransen slutar 16 november 00.00",
+   "facit": [
+    "ended",
+    "2026-11-15T23:00:00+00:00"
+   ],
+   "utfall": [
+    "ended",
+    "2026-11-15T23:00:00+00:00"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "underlaget slutar vid bytet: 15 dygn, 360 kWh",
+   "facit": [
+    360,
+    360,
+    "2026-11-15T23:00:00+00:00"
+   ],
+   "utfall": [
+    360,
+    360,
+    "2026-11-15T23:00:00+00:00"
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "tider": [
+   [
+    141,
+    384
+   ]
+  ],
+  "z05": "UNA:+.? '\r\nUNB+UNOC:3+60032:ZZ+40032:ZZ+261230:2159+N0371E5995F334++23-DDQ-PRODAT++1++1'\r\nUNH+1+PRODAT:D:97A:UN:E2SE6A'\r\nBGM+Z05+Z05B2AC3329ADEC4D2+9+AB'\r\nDTM+137:202612302159:203'\r\nDTM+ZZZ:1:805'\r\nNAD+FR+60032:160:SVK+++++++SE'\r\nNAD+DO+40032:160:SVK+++++++SE'\r\nLIN+1++735123456789013341:::9'\r\nDTM+93:202611160000:203'\r\nCCI++Z13'\r\nCAV+Z22'\r\nRFF+LI:NAT1798664363242'\r\nRFF+Z05:TES'\r\nNAD+UD+198112189876:SE2:260++Synthetic Own Customer+Testgatan 1+Teststad++12345+SE'\r\nNAD+IT+735123456789013341::9+++Testgatan 1+Teststad++12345+SE'\r\nNAD+Z02+99876:160:SVK'\r\nUNT+16+1'\r\nUNZ+1+N0371E5995F334'",
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40032:ZZ+60032:ZZ+261230:2159+E87C01BA912B51++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N0371E5995F334+60032:ZZ+40032:ZZ+1'UNT+3+1'UNZ+1+E87C01BA912B51'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40032:ZZ+60032:ZZ+261230:2159+B47CDE9FE19267++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202612302159:203'DTM+178:202612302159:203'RFF+ACW:Z05B2AC3329ADEC4D2'NAD+FR+40032:160:SVK+++++++SE'NAD+DO+60032:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789013341'RFF+LI:NAT1798664363242'UNT+12+1'UNZ+1+B47CDE9FE19267'"
+   }
+  ],
+  "period": [
+   {
+    "id": "bc0b4212-d0a9-47ef-b60f-37c86b8e65ee",
+    "status": "ended",
+    "end_date": "2026-11-16",
+    "start_date": "2026-11-01",
+    "market_end_at": "2026-11-15T23:00:00+00:00",
+    "market_start_at": "2026-10-31T23:00:00+00:00"
+   }
+  ],
+  "underlag": [
+   {
+    "id": "90ab9364-0ecd-4de7-ba27-468b468b22c6",
+    "status": "ready_for_pricing",
+    "varningar": []
+   },
+   {
+    "id": null,
+    "status": "needs_review",
+    "varningar": [
+     "24 faktureringsgodkända mätvärden saknar en entydig leveransperiod för 2026-11."
+    ]
+   }
+  ],
+  "uppgifter": [
+   {
+    "title": "Slutfaktura",
+    "status": "open",
+    "priority": "high",
+    "task_type": "final_invoice_pending",
+    "description": "Leveransen upphör 2026-11-16. Invänta slutavläsningen och fakturera perioden till och med slutdatumet."
+   }
+  ],
+  "handelser": [
+   {
+    "m": "PRODAT Z05 mottagen.",
+    "r": null,
+    "event_type": "inbound_mail_processed"
+   },
+   {
+    "m": "Inbound Ediel tenant resolved before runtime/business matching.",
+    "r": null,
+    "event_type": "linked"
+   },
+   {
+    "m": "Status uppdaterad till validated.",
+    "r": null,
+    "event_type": "validated"
+   },
+   {
+    "m": "Canonical Ediel Runtime Engine kördes för inbound-meddelandet.",
+    "r": null,
+    "event_type": "validated"
+   },
+   {
+    "m": "SLA-timers prepared for inbound Ediel automation.",
+    "r": null,
+    "event_type": "manual_note"
+   },
+   {
+    "m": "Backend automation pipeline recorded the run, SLA timers and business match.",
+    "r": null,
+    "event_type": "validated"
+   },
+   {
+    "m": "Ediel message länkat till processobjekt.",
+    "r": null,
+    "event_type": "linked"
+   },
+   {
+    "m": "Status uppdaterad till parsed.",
+    "r": null,
+    "event_type": "parsed"
+   },
+   {
+    "m": "Inbound PRODAT-case skapat för admin-godkännande innan masterdata ändras.",
+    "r": null,
+    "event_type": "manual_note"
+   },
+   {
+    "m": "Leveransen upphör enligt nätägarens besked.",
+    "r": null,
+    "event_type": "manual_note"
+   },
+   {
+    "m": "Inbound PRODAT kvitterades automatiskt och lades i admin-godkännande eftersom stark switch-koppling saknas.",
+    "r": null,
+    "event_type": "validated"
+   },
+   {
+    "m": "Egna objekt och deras slutliga svar följer beständiga skrivkvitton.",
+    "r": null,
+    "event_type": "validated"
+   }
+  ]
+ }
+}

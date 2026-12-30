@@ -1,0 +1,99 @@
+{
+ "fall": "N09",
+ "kord": "2026-12-30T21:00:24.299Z",
+ "resultat": "AVBRUTET",
+ "hinder": "TypeError: t.close is not a function\n    at posta (/tmp/claude-0/s/256070355818/scratchpad/wt/quality/simulation-2026-12/sim/miljo.ts:43:5)\n    at processTicksAndRejections (node:internal/process/task_queues:103:5)\n    at sandOchSvara (/tmp/claude-0/s/256070355818/scratchpad/wt/quality/simulation-2026-12/sim/miljo.ts:50:61)\n    at tillsSvar (/tmp/claude-0/s/256070355818/scratchpad/wt/quality/simulation-2026-12/sim/leverans.ts:47:104)\n    at /tmp/claude-0/s/256070355818/scratchpad/wt/quality/simulation-2026-12/sim/a6-tillstand.sim.test.ts:35:62\n    at Object.kor (/tmp/claude-0/s/256070355818/scratchpad/wt/quality/simulation-2026-12/sim/miljo.ts:78:48)\n    at /tmp/claude-0/s/256070355818/scratchpad/wt/quality/simulation-2026-12/sim/a6-tillstand.sim.test.ts:32:3\n    at file:///tmp/claude-0/s/256070355818/scratchpad/wt/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:20",
+ "kontroller": [
+  {
+   "kontroll": "Z13V sänt",
+   "facit": [
+    "PRODAT",
+    "Z13",
+    true
+   ],
+   "utfall": [
+    "PRODAT",
+    "Z13",
+    true
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "Z18V sänt",
+   "facit": [
+    "Z18"
+   ],
+   "utfall": [],
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "z13": "UNA:+.? 'UNB+UNOC:3+40034:ZZ+60033:ZZ+261230:2200+7D17E2C0C2F2BD++23-DGI-PRODAT++1++1'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z13+7D17E2C0C2F2BD+9+AB'DTM+137:202612302200:203'DTM+ZZZ:1:805'NAD+FR+40034:160:SVK+++++++SE'NAD+DO+60033:160:SVK+++++++SE'LIN+1'DTM+90:202606010000:203'CCI++Z04'CAV+Z04'CCI++Z12'CAV+:::D'CCI++Z13'CAV+S17'CCI++Z14'CAV+::::8716867000030'CCI++Z22'CAV+E19'CCI++Z24'CAV+B72'RFF+LI:Z13A8B5B1A2BDDA442B9CE1C38027C746CF'RFF+ANJ:SYN-e39ebea9-e73a-480b-b'NAD+UD+199001011234:SE2:260++Synthetic Customer+++++SE'UNT+24+1'UNZ+1+7D17E2C0C2F2BD'",
+  "avslut": {
+   "status": "market_termination_required",
+   "permissionId": "2fb0253d-f3a3-4a29-9a7f-670fa866556e",
+   "heldDgiE66Reprocess": {
+    "status": "not_queued"
+   }
+  },
+  "z18": {
+   "status": "held",
+   "missing": [
+    "current_source_approved_permission"
+   ]
+  },
+  "z18ra": [],
+  "tillstandEfter": {
+   "id": "2fb0253d-f3a3-4a29-9a7f-670fa866556e",
+   "status": "z13_ready",
+   "site_id": null,
+   "metadata": {
+    "scope": "service_assignment",
+    "environment": "test",
+    "dso_actor_id": "8a278894-8032-4bfc-9e57-fe0bf29b1a32",
+    "provider_actor_id": "406cc9c0-e061-4fa9-afb4-34766cf6c0b0",
+    "service_assignment_id": "f288b3dc-3912-4023-9342-4abd19301e84"
+   },
+   "company_id": "9ce7985d-658b-41f9-a447-b23ac2310d0f",
+   "created_at": "2026-12-30T21:00:20.256812+00:00",
+   "created_by": null,
+   "updated_at": "2026-12-30T21:00:20.7717+00:00",
+   "updated_by": "a7b29d36-4d6e-4178-bdeb-348da6ce3572",
+   "customer_id": "e39ebea9-e73a-480b-bfa7-97873e13463c",
+   "last_blocker": null,
+   "product_code": null,
+   "purpose_code": "Synthetic scoped analysis",
+   "data_erase_at": null,
+   "grid_owner_id": null,
+   "permission_id": null,
+   "case_reference": null,
+   "data_erased_at": null,
+   "direction_code": null,
+   "approved_end_at": null,
+   "data_legal_hold": false,
+   "resolution_code": null,
+   "customer_site_id": null,
+   "permission_scope": "V",
+   "report_frequency": null,
+   "rff_li_reference": "Z13A8B5B1A2BDDA442B9CE1C38027C746CF",
+   "approved_end_date": null,
+   "approved_start_at": null,
+   "metering_point_id": null,
+   "requested_to_date": null,
+   "requested_end_date": null,
+   "approved_start_date": null,
+   "grid_owner_ediel_id": "60033",
+   "requested_from_date": null,
+   "market_state_version": 0,
+   "permission_reference": null,
+   "requested_start_date": "2026-06-01",
+   "source_z13_message_id": "5dc35634-1a4b-4961-a44b-2708c2f3aebf",
+   "source_z14_message_id": null,
+   "inbound_z14_message_id": null,
+   "inbound_z15_message_id": null,
+   "outbound_z13_message_id": "5dc35634-1a4b-4961-a44b-2708c2f3aebf",
+   "outbound_z18_message_id": null,
+   "authorization_document_id": null
+  }
+ }
+}

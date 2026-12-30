@@ -1,0 +1,104 @@
+{
+ "fall": "N11",
+ "kord": "2026-12-30T21:00:10.594Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "B: bara 16–30 november, 720 kWh",
+   "facit": [
+    720,
+    360,
+    "2026-11-15T23:00:00+00:00",
+    "2026-11-30T23:00:00+00:00"
+   ],
+   "utfall": [
+    0,
+    0,
+    null,
+    null
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "ingen timme i båda underlagen",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "tider": [
+   [
+    31,
+    384
+   ]
+  ],
+  "b": [
+   {
+    "id": "fa389627-8655-48d8-b86d-b82236692e42",
+    "status": "needs_review",
+    "varningar": [
+     "missing_meter_values: Mätvärden saknas i fakturasegmentet.",
+     "history_request_pending: Historik saknas. Historikbehovet behöver handläggas."
+    ]
+   }
+  ],
+  "aB": [
+   {
+    "id": "90ab9364-0ecd-4de7-ba27-468b468b22c6",
+    "antal": 360,
+    "sista": "2026-11-15T23:00:00+00:00",
+    "forsta": "2026-10-31T23:00:00+00:00",
+    "status": "validated",
+    "total_kwh": 360,
+    "readiness_issues": [],
+    "readiness_status": "ready"
+   },
+   {
+    "id": "fa389627-8655-48d8-b86d-b82236692e42",
+    "antal": 0,
+    "sista": null,
+    "forsta": null,
+    "status": "pending",
+    "total_kwh": 0,
+    "readiness_issues": [
+     {
+      "code": "billing_underlay_blocker",
+      "message": "missing_meter_values: Mätvärden saknas i fakturasegmentet."
+     },
+     {
+      "code": "billing_underlay_blocker",
+      "message": "history_request_pending: Historik saknas. Historikbehovet behöver handläggas."
+     }
+    ],
+    "readiness_status": "blocked"
+   }
+  ],
+  "perioder": [
+   [
+    {
+     "id": "bc0b4212-d0a9-47ef-b60f-37c86b8e65ee",
+     "status": "ended",
+     "end_date": "2026-11-16",
+     "start_date": "2026-11-01",
+     "market_end_at": "2026-11-15T23:00:00+00:00",
+     "market_start_at": "2026-10-31T23:00:00+00:00"
+    }
+   ],
+   [
+    {
+     "id": "1f75034e-aa94-4b5d-8185-ad55742fe7d6",
+     "status": "active",
+     "end_date": null,
+     "start_date": "2026-11-16",
+     "market_end_at": null,
+     "market_start_at": "2026-11-15T23:00:00+00:00"
+    }
+   ]
+  ],
+  "ids": {
+   "a": "dde540ee-c239-4ba8-a286-5dbbe72bb00d",
+   "b": "87d8cf2e-bddd-4a7c-9baf-f21771bac03b"
+  }
+ }
+}
