@@ -1,0 +1,1 @@
+export default function Link({ href, children, prefetch, ...rest }: any) { return <a href={typeof href === 'string' ? href : '#'} {...rest}>{children}</a> }

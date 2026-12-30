@@ -1,0 +1,81 @@
+import CustomerIntakeForm from '@/components/admin/customers/CustomerIntakeForm';
+import AdminHeader from '@/components/admin/AdminHeader';
+import MeteringPointsTable from '@/components/admin/masterdata/MeteringPointsTable';
+import LandingPage from '@/app/page';
+import PortalLayout from '@/app/portal/layout';
+import PortalPage from '@/app/portal/page';
+import ClaimCustomerForm from '@/app/portal/koppla-kund/ClaimCustomerForm';
+
+// Mirrors app/admin/layout.tsx:74-94 (shell + main.admin-saas-content).
+function AdminShell({ children }: any) {
+  return <div className="admin-saas-shell min-h-screen bg-[#f7fbf8] text-slate-900">
+    <div className="flex min-h-screen min-w-0 flex-col bg-[radial-gradient(circle_at_top_right,rgba(16,185,129,0.08),transparent_28%),linear-gradient(180deg,#f7fbf8_0%,#ffffff_42%,#f7fbf8_100%)]">
+      <main id="admin-main" tabIndex={-1} className="admin-saas-content min-w-0 flex-1">{children}</main>
+    </div></div>;
+}
+const offers = [
+  { id: 'offer-fast', name: 'Fast pris 12 mån', contract_type: 'fixed', fixed_price_ore_per_kwh: 89.5, spot_markup_ore_per_kwh: null, variable_fee_ore_per_kwh: null, monthly_fee_sek: 39, invoice_fee_sek: 0, start_fee_sek: null, admin_fee_sek: null, break_fee_sek: 500, green_fee_mode: 'none', green_fee_value: null, default_binding_months: 12, default_notice_months: 1, optional_fee_lines: null },
+];
+const access = { canReadCustomer: true, canReadContracts: true, canReadInfoRequests: true, canRequestData: true };
+const points = [
+  { id: 'mp1', site_id: 's1', grid_owner_id: 'g1', meter_point_id: '735999100000012345', ediel_reference: '12345', measurement_type: 'hourly', reading_frequency: 'monthly', price_area_code: 'SE3', status: 'active' },
+  { id: 'mp2', site_id: 's1', grid_owner_id: 'g1', meter_point_id: '735999100000067890', ediel_reference: null, measurement_type: 'monthly', reading_frequency: 'monthly', price_area_code: 'SE3', status: 'draft' },
+  { id: 'mp3', site_id: 's2', grid_owner_id: null, meter_point_id: '735999100000011111', ediel_reference: null, measurement_type: 'hourly', reading_frequency: 'monthly', price_area_code: 'SE4', status: 'closed' },
+];
+const sites = [{ id: 's1', site_name: 'Villa Storgatan 1' }, { id: 's2', site_name: 'Fritidshus' }];
+
+export const pages: Record<string, () => Promise<{ body: any; bodyClass?: string }>> = {
+  async intake() {
+    return { body: <AdminShell><AdminHeader title="Registrera kund" subtitle="Registrera en kund eller importera flera kunder." userEmail="handlaggare@example.se" />
+      <div className="mx-auto max-w-5xl space-y-4 p-4 sm:p-6">
+        <a href="/admin/customers" className="text-sm font-semibold text-slate-700 hover:text-emerald-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">← Kundregister</a>
+        <CustomerIntakeForm nextStepAccess={access} gridOwners={[{ id: 'g1', name: 'Ellevio AB' }]} electricitySuppliers={[{ id: 's1', name: 'Fortum Markets AB', org_number: '556000-0000', ediel_id: null, email: null }]} priceAreas={[{ code: 'SE3', name: 'Stockholm' }]} contractOffers={offers as any} />
+      </div></AdminShell> };
+  },
+  async list() {
+    return { body: <AdminShell><AdminHeader title="Kundkort" subtitle="Mätpunkter och avvikelser" userEmail="handlaggare@example.se" />
+      <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
+        {/* U01: error and warning boxes (classes as in admin pages) */}
+        <div data-u="u01-error" role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">Det gick inte att spara mätpunkten. Kontrollera mätpunkts-ID.</div>
+        <div data-u="u01-warn" className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">Mätpunkten saknar nätägare.</div>
+        <div className="flex flex-wrap items-center gap-3">
+          {/* U04: pill vs small button */}
+          <button data-u="u04-pill" className="rounded-full bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800">Ny mätpunkt</button>
+          <button data-u="u04-lg" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">Exportera</button>
+          {/* U05: checkbox */}
+          <label className="flex items-center gap-2 text-sm text-slate-700"><input data-u="u05-check" type="checkbox" defaultChecked className="h-4 w-4" /> Visa stängda</label>
+          <input aria-label="Sök" placeholder="Sök mätpunkt" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+        </div>
+        <MeteringPointsTable customerId="cu1" meteringPoints={points as any} sites={sites as any} gridOwners={[{ id: 'g1', name: 'Ellevio AB' }] as any} selectedMeteringPointId="mp1" />
+        {/* U02: raw payload, classes from app/admin/inbound-mail/[id]/page.tsx:380 */}
+        <div className="rounded-3xl border border-emerald-100 bg-white p-5 shadow-sm shadow-emerald-950/5">
+          <h2 className="text-lg font-semibold text-slate-950">Raw EDIFACT payload</h2>
+          <pre data-u="u02-pre" className="mt-4 max-h-[200px] overflow-auto rounded-2xl bg-slate-950 p-4 text-xs leading-5 text-slate-100">{"UNB+UNOC:3+7359992890000:14+7365560000000:14+261216:1015+1'\nUNH+1+UTILMD:D:02B:UN:E5SE1A'"}</pre>
+        </div>
+        {/* U03: hierarchy, classes as in admin pages */}
+        <div className="rounded-3xl border border-slate-200 bg-white p-5"><p data-u="u03-600" className="text-sm text-slate-600">Stödtext (slate-600)</p><p data-u="u03-500" className="text-sm text-slate-500">Hjälptext (slate-500)</p><p data-u="u03-400" className="text-xs text-slate-400">Uppdaterad 2026-12-15 (slate-400, app/admin/manual-requests/page.tsx:220)</p><p data-u="u03-em900" className="text-sm font-semibold text-emerald-900">Rubrikgrönt (emerald-900)</p><p data-u="u03-em700" className="text-sm text-emerald-700">Märkesgrönt (emerald-700)</p></div>
+        {/* Review follow-up: primary buttons rescued by the old emerald-700 rule (app/admin/operations/ready-to-execute/page.tsx:229, integrity/page.tsx:146) */}
+        <div className="flex flex-wrap gap-3">
+          <button data-u="btn-em600" className="rounded-2xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700">Verifiera manuellt</button>
+          <button data-u="btn-am600" className="rounded-2xl bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-amber-700">Åtgärda avvikelse</button>
+          <button data-u="btn-em600-disabled" disabled className="rounded-2xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white disabled:bg-slate-400">Inaktiv</button>
+        </div>
+        <div className="rounded-2xl bg-slate-100 p-4"><p data-u="tint-400" className="text-xs text-slate-400">slate-400 på slate-100</p><div><p data-u="tint-500-deep" className="text-xs text-slate-500">slate-500, barnbarn till slate-100</p></div></div>
+        <p data-u="resp-400" className="text-xs text-slate-400 sm:text-slate-600">slate-400 med sm:text-slate-600</p>
+        <div className="rounded-2xl bg-indigo-950 p-4"><p data-u="dark-400" className="text-xs text-slate-400">slate-400 på indigo-950</p></div>
+        {/* Tinted table head, classes from app/admin/ediel/auto-readiness/page.tsx:582 */}
+        <table className="min-w-full text-xs"><thead data-u="tint-thead" className="bg-slate-100 text-left uppercase tracking-wide text-slate-500"><tr><th className="px-3 py-2">Kontroll</th><th className="px-3 py-2">Status</th></tr></thead><tbody><tr><td className="px-3 py-2">Certifikat</td><td className="px-3 py-2"><span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-700">Väntar</span></td></tr></tbody></table>
+      </div></AdminShell> };
+  },
+  async retention() {
+    // Mirrors app/retention/layout.tsx wrapper + a md:grid-cols-2 form grid (U06).
+    return { body: <div className="retention-workspace mx-auto max-w-5xl space-y-4 p-4 sm:p-6"><header className="flex flex-wrap items-center justify-between gap-4"><h1 className="text-xl font-semibold">Behörig gallring</h1><button className="rounded border px-3 py-2">Logga ut</button></header>
+      <form data-u="u06-grid" className="grid gap-4 md:grid-cols-2"><label className="grid gap-1 text-sm">Bolag<select className="rounded border px-2 py-2"><option>Exempel Energi AB</option></select></label><label className="grid gap-1 text-sm">Underlag<input className="rounded border px-2 py-2" defaultValue="finance-copies" /></label></form></div> };
+  },
+  async portal() {
+    const page = await PortalPage({ searchParams: Promise.resolve({ kopplad: '1' }) } as any);
+    const body = await PortalLayout({ children: <>{page}<div className="mt-8 rounded-3xl border border-slate-200 bg-white p-6"><ClaimCustomerForm {...({} as any)} /></div></> } as any);
+    return { body };
+  },
+  async landing() { return { body: <LandingPage /> }; },
+};

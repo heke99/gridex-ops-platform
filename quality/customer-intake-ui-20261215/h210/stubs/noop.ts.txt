@@ -1,0 +1,7 @@
+export async function createCustomerAction(prev: any) { return prev }
+export async function createCustomerDataRequestPackageAction() {}
+export async function logoutAction() {}
+export async function switchPortalAccountAction() {}
+export async function claimPortalCustomerAction(prev: any) { return prev }
+export const supabaseService: any = {}
+export default {}
