@@ -1,10 +1,12 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import IssuerPanel from '@/app/admin/ediel/certificate-trust/platform/IssuerPanel'
 import { afterEach,beforeEach,describe,expect,it,vi } from 'vitest'
 import { platformIssuerOverview } from '@/lib/ediel/security/issuerReview'
 import { approveIssuerAction,revokeIssuerAction } from '@/app/admin/ediel/certificate-trust/platform/issuer-actions'
 
 const {access,rpc,all,one,reload}=vi.hoisted(()=>({access:vi.fn(),rpc:vi.fn(),all:vi.fn(),one:vi.fn(),reload:vi.fn()}))
 vi.mock('server-only',()=>({}))
-vi.mock('@/lib/admin/guards',()=>({requirePlatformAdminActionAccess:access}))
+vi.mock('@/lib/admin/guards',()=>({requirePlatformAdminActionAccess:access,requirePlatformAdminAccess:access}))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc}}))
 vi.mock('next/cache',()=>({revalidatePath:reload}))
 vi.mock('@/lib/ediel/security/issuerCandidates',()=>({readEdielIssuerCandidate:one,readEdielIssuerCandidates:all}))
@@ -103,5 +105,27 @@ describe('server-side Ediel issuer review',()=>{
     expect(changes()).toEqual([[revoke,{p_actor_user_id:actor,p_decision_id:decisionId,p_environment:'production',
       p_version:'v3',p_root_sha256:ca.sha256,p_reason:expect.any(String)}]])
     expect(one).not.toHaveBeenCalled()
+  })
+})
+
+describe('platform issuer panel',()=>{
+  it('only offers the confirmed root review to a superadmin',async()=>{
+    access.mockResolvedValueOnce({userId:actor,roles:['platform_admin']})
+    expect(await IssuerPanel()).toBeNull()
+    expect(rpc).not.toHaveBeenCalled()
+    const html=renderToStaticMarkup(await IssuerPanel())
+    expect(html).toContain('Godkänn utfärdaren för alla bolag')
+    expect(html).toContain('Roten eller spärrlistan kunde inte kontrolleras')
+    expect(html).not.toMatch(/public fixture|Y2E=|checked=""/)
+    expect(changes()).toHaveLength(0)
+  })
+  it('keeps revocation visible during directory failure and holds new approvals',async()=>{
+    rpc.mockResolvedValueOnce({data:[decision]})
+    all.mockResolvedValueOnce([{ok:false,version:'v3'}])
+    const html=renderToStaticMarkup(await IssuerPanel())
+    expect(html).toContain('Återkalla tilliten direkt')
+    expect(html).toContain(decision.sourceReference)
+    expect(html).not.toContain('Godkänn utfärdaren')
+    expect(changes()).toHaveLength(0)
   })
 })

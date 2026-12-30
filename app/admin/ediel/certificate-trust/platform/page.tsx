@@ -1,4 +1,6 @@
 import { X509Certificate } from 'node:crypto'
+import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
+import IssuerPanel from './IssuerPanel'
 import Link from 'next/link'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { platformTrustOverview, platformTrustReview, sha256, type PlatformReview } from '@/lib/ediel/security/platformTrustAdmin'
@@ -98,7 +100,7 @@ function NewProposal({ editions }: { editions: Awaited<ReturnType<typeof platfor
 }
 
 export default async function PlatformTrustPage({ searchParams }: { searchParams: Promise<{ proposal?: string }> }) {
-  const { userId } = await requirePlatformAdminAccess()
+  const { userId, roles } = await requirePlatformAdminAccess()
   const { proposal } = await searchParams
   const overview = await platformTrustOverview(userId).catch(() => null)
   const review = proposal && overview?.proposals.some(p => p.id === proposal)
@@ -106,7 +108,10 @@ export default async function PlatformTrustPage({ searchParams }: { searchParams
   return <main className="mx-auto max-w-4xl space-y-6 p-4 sm:p-6">
     <Link className="underline" href="/admin/ediel/certificate-trust">Förtroende och CRL</Link>
     <h1 className="text-2xl font-semibold">Nätägarnas gemensamma mottagarcertifikat</h1>
-    <p>Två olika personer med rollen superadmin granskar underlaget för produktion. Beslutet gäller nuvarande och nya bolag. Bolagets egna kontroller och spärrar gäller fortfarande.</p>
+    {roles?.some(isPlatformSuperAdminRole) && <IssuerPanel />}
+    <details className="space-y-4">
+      <summary className="cursor-pointer font-semibold">Avancerat · Separata mottagarbeslut och tidigare underlag</summary>
+      <p>Den äldre manuella processen nedan kräver två olika superadministratörer. Varje bolags egna kontroller och spärrar gäller fortfarande.</p>
     <p className="rounded-lg bg-amber-50 p-4">Endast offentligt underlag. Ladda aldrig upp eget certifikat, privat nyckel, p12-fil eller lösenord här.</p>
     {!overview ? <p role="alert">Uppgifterna kunde inte läsas. Kontrollera din behörighet som superadmin.</p> : <>
       {overview.crlAlarms.length > 0 && <section className={panel}>
@@ -132,5 +137,6 @@ export default async function PlatformTrustPage({ searchParams }: { searchParams
         </details>)}
       </section>
     </>}
+    </details>
   </main>
 }

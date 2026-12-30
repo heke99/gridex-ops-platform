@@ -1,5 +1,6 @@
 'use client'
 
+import { isIndependentIssuerSource } from '@/lib/ediel/security/issuerSourceReference'
 import { useState, useTransition } from 'react'
 
 type Certificate = {
@@ -59,19 +60,7 @@ function block(issuer: IssuerReviewData) {
 }
 
 function independentSource(source: string, issuer: IssuerReviewData) {
-  const text = source.trim()
-  if (!text || text.length > 500 || /\p{Cc}/u.test(source)) return false
-  const normalize = (s: string) => decodeURIComponent(s).normalize('NFKC').toLowerCase().replace(/\s+/g, ' ')
-  try {
-    const value = normalize(text)
-    if (!/\b(?:expisoft|steria)\b/.test(text.toLowerCase()) ||
-        !/[\p{L}\p{N}]/u.test(value.replace(/\b(?:expisoft|steria|ab)\b/g, ''))) return false
-    if (/\p{Cc}|\p{Cf}|ldap|sodir01\.expisoft\.se|-----begin|\.p(?:12|fx)|privat(?:e)?[ _-]?(?:nyckel|key)|lösenord|password|secret|token|[a-z0-9+/]{64}|(?:[0-9a-f]{2}:){31}/u.test(value)) return false
-    const sources = [issuer.root.source, ...issuer.intermediates.map(cert => cert.source), ...issuer.crlSources]
-    return !sources.some(url => value.includes(normalize(url).split(/[?#]/)[0].trim().replace(/\/+$/, '')))
-  } catch {
-    return false
-  }
+  return isIndependentIssuerSource(source, [issuer.root.source, ...issuer.intermediates.map(cert => cert.source), ...issuer.crlSources])
 }
 
 // UX checks only. Server actions must authorize, revalidate the evidence, and record actor and time.

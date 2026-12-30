@@ -1,5 +1,6 @@
 import 'server-only'
 import { createHash } from 'node:crypto'
+import { isIndependentIssuerSource } from './issuerSourceReference'
 import { z } from 'zod'
 import { supabaseService } from '@/lib/supabase/service'
 import { readEdielIssuerCandidate, readEdielIssuerCandidates, type EdielIssuerCandidate } from './issuerCandidates'
@@ -21,10 +22,7 @@ const approval=z.strictObject({
   reviewId:z.string().regex(/^v[23]:[0-9a-f]{64}$/), confirmed:z.literal(true),
   fingerprint:z.string().trim().regex(/^(?:[a-f0-9]{64}|(?:[a-f0-9]{2}:){31}[a-f0-9]{2})$/i)
     .transform(s=>s.replaceAll(':','').toLowerCase()),
-  source:z.string().trim().min(10).max(500).refine(s=>
-    /\b(?:Expisoft|Steria)\b/i.test(s) &&
-    /[\p{L}\p{N}]{3}/u.test(s.replace(/\b(?:Expisoft|Steria|AB)\b/gi,'')) &&
-    !/(?:ldaps?:|sodir01|-----BEGIN|[\p{Cc}\p{Cf}]|%[a-f\d]{2}|(?:[a-f\d]{2}[: ]?){32}|lösenord|password|private key)/iu.test(s)),
+  source:z.string().max(500).refine(s=>isIndependentIssuerSource(s,[])).transform(s=>s.trim()),
 })
 const revoke=z.strictObject({decisionId:z.uuid()})
 const environment='production'
@@ -82,7 +80,7 @@ export async function approveIssuer(actor:string,request:unknown) {
   const prior=await history(actor)
   const c=await readEdielIssuerCandidate(v)
   const now=Date.now()
-  if(c.version!==v || input.reviewId!==reviewId(c) || input.fingerprint!==c.sha256 ||
+  if(!isIndependentIssuerSource(input.source,[c.source,c.crlUrl]) || c.version!==v || input.reviewId!==reviewId(c) || input.fingerprint!==c.sha256 ||
     !(Date.parse(c.validFrom)<=now && now<Date.parse(c.validTo) &&
       Date.parse(c.crlThisUpdate)<=now && now<Date.parse(c.crlNextUpdate)) ||
     prior.some(d=>d.version===v && (d.rootSha256===c.sha256 || (!d.revokedAt && Date.parse(d.validTo)>now)))) throw failure()
