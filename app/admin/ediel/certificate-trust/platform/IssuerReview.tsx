@@ -110,8 +110,8 @@ function Review({ issuer, approveAction, revokeAction }: Props) {
 
   return <section className="space-y-4 rounded-lg border p-5">
     <h2 className="text-xl font-semibold">{issuer.name}</h2>
-    <p>Beslutet gäller alla bolag och nätägare, även nya. Varje mottagarcertifikat kontrolleras
-      vid användning, även efter förnyelse. Kedja, signatur, giltighet, användning, spärrlista,
+    <p>Beslutet gäller alla bolag och nätägare, även nya. Beslutet öppnar ingen sändväg och skickar inga meddelanden.</p>
+    <p>Varje mottagarcertifikat måste prövas separat, även efter förnyelse. Kedja, signatur, giltighet, användning, spärrlista,
       Ediel-id och adress måste stämma.</p>
     <CertificateInfo title="Rotcertifikat" cert={root} />
     {issuer.intermediates.map(cert => <CertificateInfo key={cert.sha256} title="Mellanliggande certifikat" cert={cert} />)}

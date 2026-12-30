@@ -98,6 +98,8 @@ describe('Utfärdarens granskningskort', () => {
       expect(html).toContain(value)
     }
     expect(html).toMatch(/<button[^>]* disabled=""/)
+    expect(html).toContain('Beslutet öppnar ingen sändväg och skickar inga meddelanden.')
+    expect(html).toContain('Varje mottagarcertifikat måste prövas separat, även efter förnyelse.')
     expect(html).toContain('Godkänn utfärdaren')
     expect(html).not.toMatch(/<input[^>]*(?:checked|value="[^"]+"|type="file")|<textarea|<form|Återkalla/)
     expect(approveAction).not.toHaveBeenCalled()
