@@ -3,7 +3,7 @@ import { Client } from 'ldapts'
 import { crlDerToPem, parseCrl, verifyCrlSignature } from '@/lib/ediel/security/crl/derCrl'
 
 export type CrlFetchPort = (url: string, init: { signal: AbortSignal; redirect: 'manual'; headers: Record<string, string> }) => Promise<Response>
-/** Anonymous bind plus base-scope search on exactly `dn`; returns the raw values of `attribute`. */
+/** Anonymous base-scope search on exactly `dn` for the public binary CRL. */
 export type CrlLdapPort = (input: { host: string; port: number; dn: string; attribute: typeof CRL_LDAP_ATTRIBUTE; timeoutMs: number; signal: AbortSignal }) => Promise<Buffer[]>
 export type CrlSnapshot = { pem: string; sha256: string; thisUpdate: string; nextUpdate: string; fetchedAt: string; sourceUrl: string }
 export type CrlFetchFailureCode = 'crl_host_not_allowed' | 'crl_ca_not_bound' | 'crl_fetch_failed' | 'crl_http_status' | 'crl_too_large' | 'crl_parse_failed' | 'crl_signature_invalid' | 'crl_not_current'
@@ -68,11 +68,26 @@ export const ldaptsCrlPort: CrlLdapPort = async ({ host, port, dn, attribute, ti
   const abort = () => { void client.unbind().catch(() => undefined) }
   signal.addEventListener('abort', abort, { once: true })
   try {
-    await client.bind('', '')
-    const { searchEntries } = await client.search(dn, { scope: 'base', filter: '(objectClass=*)', attributes: [attribute], explicitBufferAttributes: [attribute], sizeLimit: 1 })
+    // Public read on a new anonymous connection, as for the certificate directory.
+    // The approved CDP still requires ;binary. The directory can omit it on the response.
+    const attributes = [attribute, 'certificateRevocationList']
+    const names = attributes.map(name => name.toLowerCase())
+    const { searchEntries } = await client.search(dn, {
+      scope: 'base', filter: '(objectClass=*)', sizeLimit: 1, attributes,
+      // ldapts compares explicitBufferAttributes case-sensitively.
+      explicitBufferAttributes: [...attributes, ...names],
+    })
     if (searchEntries.length !== 1) return []
-    const value = (searchEntries[0] as Record<string, unknown>)[attribute]
-    return (Array.isArray(value) ? value : [value]).filter((v): v is Buffer => Buffer.isBuffer(v))
+    let crl: Buffer | undefined
+    for (const [key, value] of Object.entries(searchEntries[0])) {
+      if (!names.includes(key.toLowerCase())) continue
+      // ldapts supplies [] for a requested attribute that was absent.
+      for (const item of Array.isArray(value) ? value : [value]) {
+        if (crl || !Buffer.isBuffer(item) || !item.length) return []
+        crl = item
+      }
+    }
+    return crl ? [crl] : []
   } finally {
     signal.removeEventListener('abort', abort)
     await client.unbind().catch(() => undefined)
