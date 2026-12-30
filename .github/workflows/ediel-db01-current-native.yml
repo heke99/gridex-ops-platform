@@ -1671,6 +1671,10 @@ jobs:
             '20270120654101_e66_reply_before_use.sql':[('CREATE TABLE gridex_e66_intake.received_deliveries (', '\n\n-- A person has decided that the values'), ('CREATE INDEX delivery_decisions_rejected_series_idx', '\n\n-- A late older series is born')]}
           if collection15_schema:
               current_guard_donors['20270120676401_e66_product_not_assigned.sql']='adfdcee16114311443c81415d89f261f62f6975aff7ffe36a09133b718ef980b'
+          if supplier_a_schema:
+              # Only the two registration table alterations. No function or data is taken from this donor.
+              current_guard_donors['20270120679207_company_brp_national.sql']='61e751a0cf588afce87dc8f3a16c2ec4344cb96a765b8b380124276378640d7f'
+              current_guard_tables['20270120679207_company_brp_national.sql']=[('ALTER TABLE gridex_brp_changes.registry_registrations\n', '\n\n-- Den godkända raden förblir oförändrad.')]
           mixed_context_tables={
             'gridex_e66_intake':{'mixed_accepted_transactions','mixed_qualification_receipts','mixed_e73_request_basis',
                 'mixed_e73_draft_preconditions','mixed_e73_ide_completions','mixed_positive_create_context'},

@@ -814,6 +814,19 @@ for name in ['supply_reception','supplier_termination_anchor','registered_supply
   sql='BEGIN;\n'+'\n'.join(parts)+'\nCOMMIT;'
   assert hashlib.sha256(sql.encode()).hexdigest()==item['installed_sql_sha256']
   tables.append(sql)
+national=[]
+previous_guards=[]
+if e['supplier_a_schema']:
+  # PostgreSQL checks the original SQL implementation during creation. Check that preceding plan on its own.
+  import subprocess
+  previous=subprocess.check_output(['git','show','93d1a11eba187a5fab38c1ff0f6c621478d4d9f6:supabase/schema.sql'])
+  assert hashlib.sha256(previous).hexdigest()=='64de33ef8671eac8c1a240ef704a6808378ecafc7ef64857dd8dfb82b0b262da'
+  with tempfile.TemporaryDirectory() as d:
+    (pathlib.Path(d)/'supabase').mkdir();(pathlib.Path(d)/'supabase/schema.sql').write_bytes(previous)
+    r=pathlib.Path(d)/'receipt.json';r.write_text(json.dumps({'root_source':{'blobs':{'supabase/schema.sql':{'sha256':hashlib.sha256(previous).hexdigest()}}}}))
+    os.environ['CURRENT_ROOT']=d;os.environ['GRIDEX_DB01_NATIVE_RECEIPT']=str(r);prior={};exec(s,prior)
+    assert not prior['supplier_a_schema'] and len(prior['current_guard_replacements']())==471
+    previous_guards=prior['current_guard_replacements']()+[prior['expected'][prior['declaration_guard_function']].replace('CREATE FUNCTION ','CREATE OR REPLACE FUNCTION ',1)]
 if e['collection15_schema']:
   # The tables which the workflow installs in the guard transaction itself, after the mixed tables that they refer to.
   for name,bounds in e['current_guard_tables'].items():
@@ -821,13 +834,19 @@ if e['collection15_schema']:
     assert hashlib.sha256(text.encode()).hexdigest()==e['current_guard_donors'][name]
     for a,b in bounds:
       assert text.count(a)==1
-      i=text.index(a);tables.append(text[i:text.index(b,i)])
+      i=text.index(a);part=text[i:text.index(b,i)]
+      if name=='20270120679207_company_brp_national.sql':
+        assert hashlib.sha256(part.encode()).hexdigest()=='154402817427a2c23d4b6157db1c7e4197d154678db95e112ecc6c0cc462a1e9'
+        national.append(part)
+      else:
+        tables.append(part)
+assert len(national)==int(e['supplier_a_schema'])
 # The ROOT body of the declaration guard is a step of its own, after the forward that creates the function (ediel-db01-forward-order.test.ts).
 root_body=[e['expected'][e['declaration_guard_function']].replace('CREATE FUNCTION ','CREATE OR REPLACE FUNCTION ',1)] if e['corrected_sources_schema'] else []
 assert not any('.reject_overlapping_declaration_v1(' in g for g in e['current_guard_replacements']())
 print(json.dumps({'reception':e['supply_reception_schema'],'basis':e['registered_basis_schema'],'recipient':e['wrong_recipient_schema'],'corrected':e['corrected_sources_schema'],'replies':e['reply_routes_schema'],'collection11':e['collection11_schema'],'collection12':e['collection12_schema'],'collection13':e['collection13_schema'],'collection14':e['collection14_schema'],'collection15':e['collection15_schema'],
   # The rule register exists in this capture. Its last edition is complete in itself.
-  'edition':pathlib.Path('supabase/migrations/20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient.sql').read_text(),'tables':tables,'guards':e['current_guard_replacements']()+root_body}))`], { encoding: 'utf8', maxBuffer: 32 << 20 })) as { reception: boolean; basis: boolean; recipient: boolean; corrected: boolean; replies: boolean; collection11: boolean; collection12: boolean; collection13: boolean; collection14: boolean; collection15: boolean; edition: string; tables: string[]; guards: string[] }
+  'edition':pathlib.Path('supabase/migrations/20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient.sql').read_text(),'tables':tables,'national':national,'previousGuards':previous_guards,'guards':e['current_guard_replacements']()+root_body}))`], { encoding: 'utf8', maxBuffer: 32 << 20 })) as { reception: boolean; basis: boolean; recipient: boolean; corrected: boolean; replies: boolean; collection11: boolean; collection12: boolean; collection13: boolean; collection14: boolean; collection15: boolean; edition: string; tables: string[]; national: string[]; previousGuards: string[]; guards: string[] }
     if (!plan.reception) return
     const tables = ['gridex_received_sources.supply_reception_receipts', ...(plan.basis ? ['public.customer_contract_events',
       'gridex_brp_changes.registry_grounds', 'gridex_brp_changes.registry_registrations', 'gridex_brp_changes.registry_registration_reviews',
@@ -1091,9 +1110,21 @@ print(json.dumps({'reception':e['supply_reception_schema'],'basis':e['registered
       await before.exec(reception)
       if (plan.basis) {
         // The guards of the registered basis need their columns too.
-        await expect(before.exec(['BEGIN;', ...plan.guards, 'COMMIT;'].join('\n'))).rejects.toThrow(/registration_id|direction/)
+        const creationChecks = plan.national.length ? plan.previousGuards : plan.guards
+        await expect(before.exec(['BEGIN;', ...creationChecks, 'COMMIT;'].join('\n'))).rejects.toThrow(/registration_id|direction/)
         await before.exec('ROLLBACK')
-        for (const sql of basis) await before.exec(sql)
+        if (plan.national.length) {
+          // 79207 changes this guard to PL/pgSQL. Its statements bind columns at first use, not at CREATE.
+          const declarations = plan.guards.filter(sql => sql.includes('CREATE OR REPLACE FUNCTION gridex_brp_changes.registered_ground_v1('))
+          expect(declarations).toHaveLength(1)
+          expect(declarations[0]).toContain('LANGUAGE plpgsql STABLE SECURITY DEFINER')
+          await before.exec(['BEGIN;', ...declarations].join('\n'))
+          await expect(before.query(`SELECT gridex_brp_changes.registered_ground_v1(
+            '00000000-0000-4000-8000-000000000001', 'test', 'GRID', 'consumption', '2026-01-01 00:00:00+00')`))
+            .rejects.toMatchObject({ code: '42703', message: expect.stringMatching(/registration_id|direction/) })
+          await before.exec('ROLLBACK')
+        }
+        for (const sql of [...basis, ...plan.national]) await before.exec(sql)
       }
       if (plan.recipient) {
         await expect(before.exec(['BEGIN;', ...plan.guards, 'COMMIT;'].join('\n'))).rejects.toThrow('wrong_recipient_erasures')
