@@ -1,0 +1,102 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import ActorRegistryImportPanel from '@/components/admin/masterdata/ActorRegistryImportPanel'
+import { importActorRegistryXmlAction } from '@/app/admin/network-owners/actions'
+import { importSupplementaryActorFile } from '@/app/admin/ediel/actors/reviewEntry'
+
+const isolated = vi.hoisted(() => ({
+  roles: ['super_admin'],
+  archive: vi.fn(),
+  supplement: vi.fn(),
+}))
+vi.mock('@/lib/admin/guards', () => ({
+  requirePlatformAdminActionAccess: async () => ({ userId: 'synthetic-admin', roles: isolated.roles }),
+}))
+vi.mock('next/navigation', () => ({
+  redirect: (url: string) => { throw new Error('redirect ' + url) },
+  unstable_rethrow: vi.fn(),
+}))
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+vi.mock('@/lib/actor-registry/registryReviewArchive', () => ({
+  archiveReview: isolated.archive, maxReviewBytes: 512, approveReviewedFile: vi.fn(),
+}))
+vi.mock('@/app/admin/ediel/actors/actions', () => ({ importPlatformActorsAction: isolated.supplement }))
+vi.mock('@/lib/supabase/server', () => ({}))
+vi.mock('@/lib/masterdata/db', () => ({}))
+vi.mock('@/lib/grid-owners/verification', () => ({}))
+vi.mock('@/lib/ediel/certificates/actorCertificateRefresh', () => ({}))
+vi.mock('@/lib/masterdata/validators', () => ({}))
+const source = '<Companies/>'
+function upload(name: string, value: string, key = 'actorImportFile') {
+  const form = new FormData()
+  form.set(key, new File([value], name))
+  form.set('format', 'auto')
+  form.set('confirmApply', 'IMPORTERA')
+  form.set('importMode', 'apply')
+  return form
+}
+afterEach(() => {
+  isolated.roles = ['super_admin']
+  vi.resetAllMocks()
+})
+describe('XML entry points', () => {
+  it.each([true, false])('keeps history and links only authorized readers to private review (%s)', canReview => {
+    const run = { id: 'old', source_filename: 'history.xml', status: 'completed', total_records: 1,
+      created_count: 1, updated_count: 0, unchanged_count: 0, conflict_count: 0, error_count: 0,
+      started_at: null, finished_at: null }
+    const html = renderToStaticMarkup(createElement(ActorRegistryImportPanel, { canReview, importRuns: [run] }))
+    expect(html).toContain('history.xml')
+    expect(html.includes('href="/admin/ediel/actors/review"')).toBe(canReview)
+    expect(html).not.toContain('<form')
+    expect(html).not.toContain('force_reprocess')
+  })
+  it('treats a replay of the former network owner form as a private preview only', async () => {
+    const form = upload('companies.xml', source, 'actor_registry_xml')
+    form.set('force_reprocess', 'on')
+    form.set('actorUserId', 'other')
+    isolated.archive.mockResolvedValueOnce('private-copy')
+    await expect(importActorRegistryXmlAction(form)).rejects.toThrow('redirect /admin/ediel/actors/review?preview=private-copy')
+    expect(isolated.archive).toHaveBeenCalledExactlyOnceWith('synthetic-admin', Buffer.from(source))
+    expect(isolated.supplement).not.toHaveBeenCalled()
+  })
+  it('refuses two files submitted from an old page', async () => {
+    const form = upload('one.xml', source, 'actor_registry_xml')
+    form.append('actor_registry_xml', new File([source], 'two.xml'))
+    await expect(importActorRegistryXmlAction(form)).rejects.toThrow('review?error=file')
+    expect(isolated.archive).not.toHaveBeenCalled()
+  })
+  it('does not fall back to applying when archiving fails', async () => {
+    isolated.archive.mockRejectedValueOnce(new Error('private'))
+    await expect(importActorRegistryXmlAction(upload('file.xml', source, 'actor_registry_xml'))).rejects.toThrow('review?error=archive')
+    expect(isolated.supplement).not.toHaveBeenCalled()
+  })
+  it.each(['company_admin', 'platform_admin'])('checks the actual role on both paths for %s', async role => {
+    isolated.roles = [role]
+    await expect(importActorRegistryXmlAction(upload('file.xml', source, 'actor_registry_xml'))).rejects.toThrow('redirect /admin/ediel/actors')
+    await expect(importSupplementaryActorFile(upload('file.txt', 'data'))).rejects.toThrow('superadmin')
+    expect(isolated.archive).not.toHaveBeenCalled()
+    expect(isolated.supplement).not.toHaveBeenCalled()
+  })
+  it.each(['companies.xml', 'companies.txt', 'companies.csv'])('blocks XML disguised as %s', async name => {
+    await expect(importSupplementaryActorFile(upload(name, '\uFEFF  \n' + source))).rejects.toThrow('XML')
+    expect(isolated.supplement).not.toHaveBeenCalled()
+  })
+  it('rejects duplicate parameters and conflicting file types', async () => {
+    for (const key of ['format', 'actorImportFile']) {
+      const form = upload('supplement.txt', 'data')
+      form.append(key, 'csv')
+      await expect(importSupplementaryActorFile(form)).rejects.toThrow()
+    }
+    const form = upload('supplement.csv', 'data')
+    form.set('format', 'xml')
+    await expect(importSupplementaryActorFile(form)).rejects.toThrow('XML')
+    expect(isolated.supplement).not.toHaveBeenCalled()
+  })
+  it.each(['txt', 'csv'])('keeps the existing %s parser and confirmation flow', async type => {
+    const form = upload('file.' + type, 'synthetic')
+    await importSupplementaryActorFile(form)
+    expect(isolated.supplement).toHaveBeenCalledExactlyOnceWith(form)
+    expect(isolated.archive).not.toHaveBeenCalled()
+  })
+})
