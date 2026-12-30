@@ -1,0 +1,379 @@
+{
+ "fall": "AT-30",
+ "kord": "2026-12-30T22:28:02.560Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "Z14V: positivt APERAK",
+   "facit": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "utfall": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "aktivt",
+   "facit": [
+    "active"
+   ],
+   "utfall": [
+    "active"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "AT-54 ogiltig status: 42/322",
+   "facit": "42/322",
+   "utfall": [
+    "CONTRL 1",
+    "APERAK ++34 42 322/Felaktigt Tillståndets status A99"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "AT-54 ogiltig orsak: 42/324",
+   "facit": "42/324",
+   "utfall": [
+    "CONTRL 1",
+    "APERAK ++34 42 324/Felaktigt Orsak till tillståndets upphörande B99"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "AT-54 tillståndet orört",
+   "facit": [
+    "active"
+   ],
+   "utfall": [
+    "active"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "AT-30 Z15 B79: positivt APERAK",
+   "facit": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "utfall": [
+    "CONTRL 1"
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "AT-30 E66 för 12-04 lagras",
+   "facit": [
+    true,
+    96
+   ],
+   "utfall": [
+    null,
+    0
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "AT-30 E66 för 12-06: UTILTS-ERR E50",
+   "facit": "E50",
+   "utfall": [
+    "CONTRL 1"
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "inget lagras efter slutet",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "AT-31 Z15C: positivt APERAK",
+   "facit": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "utfall": [
+    "CONTRL 1"
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "AT-31 aktivt igen",
+   "facit": [
+    "active"
+   ],
+   "utfall": [
+    "active"
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "status": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DGI-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40035:ZZ+60035:ZZ+261230:2327+E190F517B7E93B++23-DGI-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NAB22C2F672AE4+60035:ZZ+40035:ZZ+1'UNT+3+1'UNZ+1+E190F517B7E93B'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DGI-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40035:ZZ+60035:ZZ+261230:2327+4EBCF2306ECFBF++23-DGI-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202612302327:203'DTM+178:202612302327:203'RFF+ACW:Z15E85FEADFFC73439'NAD+FR+40035:160:SVK+++++++SE'NAD+DO+60035:160:SVK+++++++SE'ERC+42::260'FTX+AAO++322::260+Felaktigt Tillståndets status A99'RFF+Z07:735999260731000007'RFF+LI:NAT1D402FF366D'UNT+12+1'UNZ+1+4EBCF2306ECFBF'"
+   }
+  ],
+  "orsak": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DGI-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40035:ZZ+60035:ZZ+261230:2327+424209E732851C++23-DGI-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N634FEC092D1D4+60035:ZZ+40035:ZZ+1'UNT+3+1'UNZ+1+424209E732851C'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DGI-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40035:ZZ+60035:ZZ+261230:2327+9912A23E87DE10++23-DGI-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202612302327:203'DTM+178:202612302327:203'RFF+ACW:Z15F0B3030829E5498'NAD+FR+40035:160:SVK+++++++SE'NAD+DO+60035:160:SVK+++++++SE'ERC+42::260'FTX+AAO++324::260+Felaktigt Orsak till tillståndets upphörande B99'RFF+Z07:735999260731000007'RFF+LI:NATA466ABB9FD0'UNT+12+1'UNZ+1+9912A23E87DE10'"
+   }
+  ],
+  "z15": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DGI-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40035:ZZ+60035:ZZ+261230:2327+4F9884076B08AA++23-DGI-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N026EC8DF1B224+60035:ZZ+40035:ZZ+1'UNT+3+1'UNZ+1+4F9884076B08AA'"
+   }
+  ],
+  "felZ15": [],
+  "efter": [
+   {
+    "id": "508a4cb3-62ab-474c-b4e8-3de36d7f46b6",
+    "status": "active",
+    "site_id": null,
+    "metadata": {
+     "scope": "service_assignment",
+     "environment": "test",
+     "dso_actor_id": "8a8e41ac-9b13-48ec-96cd-b48b07a31154",
+     "marketPermission": {
+      "mode": "S17",
+      "objects": [
+       {
+        "li": "Z1318106CAF6EF842CE845CD87DDB8683B7",
+        "line": "1",
+        "point": "735999260731000007",
+        "reason": "S17",
+        "status": "A74",
+        "product": "8716867000030",
+        "purpose": "B72",
+        "gridArea": "TES",
+        "frequency": "D",
+        "lineIndexes": [
+         7
+        ],
+        "reportStart": "202606010000",
+        "permissionId": "Tadc0ce64",
+        "firstLineIndex": 7,
+        "identityAgency": "9",
+        "permissionTime": "202612302327",
+        "customerIdentity": "199001011234"
+       }
+      ],
+      "dsoActor": "60035",
+      "sourceZ14": "27a7accd-a99f-412f-ac19-4935369143e3",
+      "legalActor": "40035"
+     },
+     "provider_actor_id": "8e56667b-df18-41f0-a2e5-5dcc4c7afb9c",
+     "service_assignment_id": "afcdd82c-0a29-4962-9864-5c0cabb33e65"
+    },
+    "company_id": "adc0ce64-e1a6-4951-9880-48231720ff12",
+    "created_at": "2026-12-30T22:27:23.506341+00:00",
+    "created_by": null,
+    "updated_at": "2026-12-30T22:27:30.189753+00:00",
+    "updated_by": "1583aabc-598a-4ebb-88ce-280c57b408af",
+    "customer_id": "5e5deb13-9fff-4fc5-a36f-ae59b1bc8011",
+    "last_blocker": null,
+    "product_code": "8716867000030",
+    "purpose_code": "Synthetic scoped analysis",
+    "data_erase_at": null,
+    "grid_owner_id": null,
+    "permission_id": "Tadc0ce64",
+    "case_reference": null,
+    "data_erased_at": null,
+    "direction_code": null,
+    "approved_end_at": null,
+    "data_legal_hold": false,
+    "resolution_code": null,
+    "customer_site_id": null,
+    "permission_scope": "V",
+    "report_frequency": "D",
+    "rff_li_reference": "Z1318106CAF6EF842CE845CD87DDB8683B7",
+    "approved_end_date": null,
+    "approved_start_at": "2026-05-31T23:00:00+00:00",
+    "metering_point_id": null,
+    "requested_to_date": null,
+    "requested_end_date": null,
+    "approved_start_date": "2026-06-01",
+    "grid_owner_ediel_id": "60035",
+    "requested_from_date": null,
+    "market_state_version": 1,
+    "permission_reference": "Tadc0ce64",
+    "requested_start_date": "2026-06-01",
+    "source_z13_message_id": "f30ed99b-03c7-4bb6-af36-7d993a6edb22",
+    "source_z14_message_id": "27a7accd-a99f-412f-ac19-4935369143e3",
+    "inbound_z14_message_id": "27a7accd-a99f-412f-ac19-4935369143e3",
+    "inbound_z15_message_id": null,
+    "outbound_z13_message_id": "f30ed99b-03c7-4bb6-af36-7d993a6edb22",
+    "outbound_z18_message_id": null,
+    "authorization_document_id": null
+   }
+  ],
+  "fore": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DGI-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40035:ZZ+60035:ZZ+261230:2327+029B3D36EFF0E9++23-DGI-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N95718FD906384+60035:ZZ+40035:ZZ+1'UNT+3+1'UNZ+1+029B3D36EFF0E9'"
+   }
+  ],
+  "efterSlut": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DGI-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40035:ZZ+60035:ZZ+261230:2327+80924ED277A5B7++23-DGI-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N12984B6317B24+60035:ZZ+40035:ZZ+1'UNT+3+1'UNZ+1+80924ED277A5B7'"
+   }
+  ],
+  "z15c": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DGI-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40035:ZZ+60035:ZZ+261230:2327+A50B5F5FC3D35D++23-DGI-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N1DA14F34CBEA4+60035:ZZ+40035:ZZ+1'UNT+3+1'UNZ+1+A50B5F5FC3D35D'"
+   }
+  ],
+  "felC": [],
+  "slutlage": [
+   {
+    "id": "508a4cb3-62ab-474c-b4e8-3de36d7f46b6",
+    "status": "active",
+    "site_id": null,
+    "metadata": {
+     "scope": "service_assignment",
+     "environment": "test",
+     "dso_actor_id": "8a8e41ac-9b13-48ec-96cd-b48b07a31154",
+     "marketPermission": {
+      "mode": "S17",
+      "objects": [
+       {
+        "li": "Z1318106CAF6EF842CE845CD87DDB8683B7",
+        "line": "1",
+        "point": "735999260731000007",
+        "reason": "S17",
+        "status": "A74",
+        "product": "8716867000030",
+        "purpose": "B72",
+        "gridArea": "TES",
+        "frequency": "D",
+        "lineIndexes": [
+         7
+        ],
+        "reportStart": "202606010000",
+        "permissionId": "Tadc0ce64",
+        "firstLineIndex": 7,
+        "identityAgency": "9",
+        "permissionTime": "202612302327",
+        "customerIdentity": "199001011234"
+       }
+      ],
+      "dsoActor": "60035",
+      "sourceZ14": "27a7accd-a99f-412f-ac19-4935369143e3",
+      "legalActor": "40035"
+     },
+     "provider_actor_id": "8e56667b-df18-41f0-a2e5-5dcc4c7afb9c",
+     "service_assignment_id": "afcdd82c-0a29-4962-9864-5c0cabb33e65"
+    },
+    "company_id": "adc0ce64-e1a6-4951-9880-48231720ff12",
+    "created_at": "2026-12-30T22:27:23.506341+00:00",
+    "created_by": null,
+    "updated_at": "2026-12-30T22:27:30.189753+00:00",
+    "updated_by": "1583aabc-598a-4ebb-88ce-280c57b408af",
+    "customer_id": "5e5deb13-9fff-4fc5-a36f-ae59b1bc8011",
+    "last_blocker": null,
+    "product_code": "8716867000030",
+    "purpose_code": "Synthetic scoped analysis",
+    "data_erase_at": null,
+    "grid_owner_id": null,
+    "permission_id": "Tadc0ce64",
+    "case_reference": null,
+    "data_erased_at": null,
+    "direction_code": null,
+    "approved_end_at": null,
+    "data_legal_hold": false,
+    "resolution_code": null,
+    "customer_site_id": null,
+    "permission_scope": "V",
+    "report_frequency": "D",
+    "rff_li_reference": "Z1318106CAF6EF842CE845CD87DDB8683B7",
+    "approved_end_date": null,
+    "approved_start_at": "2026-05-31T23:00:00+00:00",
+    "metering_point_id": null,
+    "requested_to_date": null,
+    "requested_end_date": null,
+    "approved_start_date": "2026-06-01",
+    "grid_owner_ediel_id": "60035",
+    "requested_from_date": null,
+    "market_state_version": 1,
+    "permission_reference": "Tadc0ce64",
+    "requested_start_date": "2026-06-01",
+    "source_z13_message_id": "f30ed99b-03c7-4bb6-af36-7d993a6edb22",
+    "source_z14_message_id": "27a7accd-a99f-412f-ac19-4935369143e3",
+    "inbound_z14_message_id": "27a7accd-a99f-412f-ac19-4935369143e3",
+    "inbound_z15_message_id": null,
+    "outbound_z13_message_id": "f30ed99b-03c7-4bb6-af36-7d993a6edb22",
+    "outbound_z18_message_id": null,
+    "authorization_document_id": null
+   }
+  ],
+  "uppgifter": [
+   {
+    "title": "Z13 kräver agreement_reference/kundfullmaktsreferens.",
+    "status": "open",
+    "priority": "high",
+    "task_type": "route_missing_agreement_reference",
+    "description": "Z13 kräver agreement_reference/kundfullmaktsreferens."
+   },
+   {
+    "title": "company_id och grid_owner_id krävs för att hitta aktivt nätägaravtal.",
+    "status": "open",
+    "priority": "high",
+    "task_type": "route_missing_grid_owner_agreement",
+    "description": "company_id och grid_owner_id krävs för att hitta aktivt nätägaravtal."
+   },
+   {
+    "title": "grid_owner_id saknas. Systemet kan inte välja mottagande nätägare.",
+    "status": "open",
+    "priority": "high",
+    "task_type": "route_missing_grid_owner_id",
+    "description": "grid_owner_id saknas. Systemet kan inte välja mottagande nätägare."
+   },
+   {
+    "title": "Nätägare är inte vald. Välj nätägare på kund/anläggning/mätpunkt innan Ediel skickas.",
+    "status": "open",
+    "priority": "high",
+    "task_type": "route_missing_selected_grid_owner",
+    "description": "Nätägare är inte vald. Välj nätägare på kund/anläggning/mätpunkt innan Ediel skickas."
+   },
+   {
+    "title": "Svara på PRODAT Z15 (test)",
+    "status": "open",
+    "priority": "high",
+    "task_type": "ediel_answer_review",
+    "description": "PRODAT Z15 med referens Z156C7D80499617473. 1 anläggning har inget svar. Rad 1. Avgör svaret för varje rad. Svaret ska vara sänt senast 2026-12-30 23:57 svensk tid. Uppgiften stängs när alla rader har ett svar."
+   },
+   {
+    "title": "Svara på PRODAT Z15 (test)",
+    "status": "open",
+    "priority": "high",
+    "task_type": "ediel_answer_review",
+    "description": "PRODAT Z15 med referens Z15C80BE53DE7FA445. 1 anläggning har inget svar. Rad 1. Avgör svaret för varje rad. Svaret ska vara sänt senast 2026-12-30 23:57 svensk tid. Uppgiften stängs när alla rader har ett svar."
+   }
+  ]
+ }
+}

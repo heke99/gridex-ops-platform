@@ -29,9 +29,9 @@ export async function nyttBolag(o: Record<string, unknown> & { requestedStartDat
   return { ...f, inbox }
 }
 /** En väg till nätägaren för kvittenser, med en profil per Application Reference. */
-export function kvittensvag(companyId: string, gridId: string, sender: string, receiver: string, appar: string[], mailbox: string) {
+export function kvittensvag(companyId: string, gridId: string, sender: string, receiver: string, appar: string[], mailbox: string, omfang = 'ediel_ack') {
   const r = randomUUID()
-  sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,grid_owner_id,environment_type,target_system,is_active,target_email) VALUES(${lit(r)},${lit(companyId)},'Kvittenser','ediel_ack',${lit(gridId)},'bilateral_test','ediel',true,${lit(MOTPART)});` + appar.map(app => `
+  sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,grid_owner_id,environment_type,target_system,is_active,target_email) VALUES(${lit(r)},${lit(companyId)},'Kvittenser',${lit(omfang)},${lit(gridId)},'bilateral_test','ediel',true,${lit(MOTPART)});` + appar.map(app => `
    INSERT INTO public.ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_standard,payload_format,sender_ediel_id,receiver_ediel_id,application_reference,is_enabled,is_active,transport_security_mode,mailbox,smtp_host,smtp_port,smtp_to,receiver_email)
    VALUES(${lit(randomUUID())},${lit(companyId)},${lit(r)},${lit('Kvittens ' + app)},'test','edifact','edifact',${lit(sender)},${lit(receiver)},${lit(app)},true,true,'unencrypted',${lit(mailbox)},'127.0.0.1',3465,${lit(MOTPART)},${lit(MOTPART)});`).join(''))
 }

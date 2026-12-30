@@ -1,7 +1,7 @@
 {
  "fall": "AT-20",
- "kord": "2026-12-30T22:21:28.368Z",
- "resultat": "AVVIKELSE",
+ "kord": "2026-12-30T22:26:21.328Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
  "kontroller": [
   {
    "kontroll": "Z03C sänt med samma referens och typ Z24",
@@ -12,8 +12,14 @@
      true
     ]
    ],
-   "utfall": [],
-   "ok": false
+   "utfall": [
+    [
+     "Z03",
+     true,
+     true
+    ]
+   ],
+   "ok": true
   },
   {
    "kontroll": "Z04C: CONTRL 1 och positivt APERAK",
@@ -58,18 +64,24 @@
     ]
    ]
   },
-  "aterta": "{\"fel\":\"Ingen aktiv communication_route hittades för supplier_switch.\"}",
-  "z03c": [],
+  "aterta": "{\"status\":\"queued\",\"message\":{\"id\":\"9868091e-8898-4642-9785-da8e9beb9c4a\",\"company_id\":\"e6458724-f4cf-4117-b6aa-05523c4a8f95\",\"direction\":\"outbound\",\"message_standard\":\"edifact\",\"message_family\":\"PRODAT\",\"message_code\":\"Z03\",\"message_version\":\"26A\",\"process_type\":\"supplier_switch\",\"environment\":\"test\",\"test_flag\":1,\"status\":\"draft\",\"transport_type\":\"smtp\",\"mailbox\":null,\"mailbox_message_id\":null,\"sender_ediel_id\":\"40032\",\"sender_name\":\"Synthetic normal supplier\",\"sender_sub_address\":null,\"receiver_ediel_id\":\"60032\",\"receiver_name\":null,\"receiver_sub_address\":null,\"sender_email\":null,\"receiver_",
+  "z03c": [
+   {
+    "typ": "PRODAT",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40032:ZZ+60032:ZZ+261230:2326+75E7BE9A40F5E8++23-DDQ-PRODAT++1++1'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z03+75E7BE9A40F5E8+9+AB'DTM+137:202612302326:203'DTM+ZZZ:1:805'NAD+FR+40032:160:SVK+++++++SE'NAD+DO+60032:160:SVK+++++++SE'LIN+1++735123456789830672:::9'DTM+92:202701190000:203'CCI++Z04'CAV+Z04'CCI++Z13'CAV+Z24'RFF+LI:LI2045885945EB4548BC9E4900B224560A'RFF+Z05:TES'RFF+ANJ:POAFC1478EDA64A'NAD+UD+198112189876:SE2:260++Synthetic Own Customer+Testgatan 1+Teststad++123 45+SE'NAD+Z02+99876:160:SVK'UNT+18+1'UNZ+1+75E7BE9A40F5E8'"
+   }
+  ],
   "svar": [
    {
     "typ": "CONTRL",
     "app": "23-DDQ-PRODAT",
-    "ra": "UNA:+.? 'UNB+UNOC:3+40020:ZZ+60020:ZZ+261230:2321+4AA814D9623071++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N01FD76EDA57A4+60020:ZZ+40020:ZZ+1'UNT+3+1'UNZ+1+4AA814D9623071'"
+    "ra": "UNA:+.? 'UNB+UNOC:3+40032:ZZ+60032:ZZ+261230:2326+EA876AAB26F0A6++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N4978981375B14+60032:ZZ+40032:ZZ+1'UNT+3+1'UNZ+1+EA876AAB26F0A6'"
    },
    {
     "typ": "APERAK",
     "app": "23-DDQ-PRODAT",
-    "ra": "UNA:+.? 'UNB+UNOC:3+40020:ZZ+60020:ZZ+261230:2321+30542B6939DAA0++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202612302321:203'DTM+178:202612302321:203'RFF+ACW:Z04BA20952A229543C'NAD+FR+40020:160:SVK+++++++SE'NAD+DO+60020:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789385226'RFF+LI:LI0B95DE7FA16147179CD4E9A12F174739'UNT+12+1'UNZ+1+30542B6939DAA0'"
+    "ra": "UNA:+.? 'UNB+UNOC:3+40032:ZZ+60032:ZZ+261230:2326+6C2F3B50E213CA++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202612302326:203'DTM+178:202612302326:203'RFF+ACW:Z04E8B51E2DFE5045D'NAD+FR+40032:160:SVK+++++++SE'NAD+DO+60032:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789830672'RFF+LI:LI2045885945EB4548BC9E4900B224560A'UNT+12+1'UNZ+1+6C2F3B50E213CA'"
    }
   ],
   "fel": [],

@@ -1,0 +1,256 @@
+{
+ "fall": "AT-27",
+ "kord": "2026-12-30T22:27:11.741Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "AT-63 LIN+1 utan anläggning",
+   "facit": [
+    2,
+    "1"
+   ],
+   "utfall": [
+    2,
+    "1"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "AT-63 inget nätområde",
+   "facit": false,
+   "utfall": false,
+   "ok": true
+  },
+  {
+   "kontroll": "AT-63 kund med id, namn och land men utan adress",
+   "facit": [
+    true,
+    true,
+    [
+     "SE"
+    ],
+    true
+   ],
+   "utfall": [
+    true,
+    true,
+    [
+     "SE"
+    ],
+    true
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "AT-63 energiprodukt på andra platsen",
+   "facit": [
+    "",
+    "",
+    "",
+    "",
+    "8716867000030"
+   ],
+   "utfall": [
+    "",
+    "",
+    "",
+    "",
+    "8716867000030"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "AT-63 syfte och avtalsreferens finns",
+   "facit": [
+    true,
+    true
+   ],
+   "utfall": [
+    true,
+    true
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "AT-53 okänd ärendereferens: negativt APERAK 40 eller 42",
+   "facit": "40 eller 42",
+   "utfall": [
+    "CONTRL 1"
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "AT-53 inget tillstånd",
+   "facit": "inte aktivt",
+   "utfall": [
+    "z13_ready"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "AT-27 Z14N A76: positivt APERAK",
+   "facit": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "utfall": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "AT-27 begäran är nekad",
+   "facit": "nekad",
+   "utfall": [
+    "rejected_passive_timeout"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "AT-27 ny Z13 samma dag stoppas (21 dagar)",
+   "facit": "stopp med orsak",
+   "utfall": "{\"status\":\"held\",\"missing\":[\"current_permission_request_state\"]}",
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "z13": "UNA:+.? 'UNB+UNOC:3+40034:ZZ+60034:ZZ+261230:2326+9EE9B4A3DFDB08++23-DGI-PRODAT++1++1'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z13+9EE9B4A3DFDB08+9+AB'DTM+137:202612302326:203'DTM+ZZZ:1:805'NAD+FR+40034:160:SVK+++++++SE'NAD+DO+60034:160:SVK+++++++SE'LIN+1'DTM+90:202606010000:203'CCI++Z04'CAV+Z04'CCI++Z12'CAV+:::D'CCI++Z13'CAV+S17'CCI++Z14'CAV+::::8716867000030'CCI++Z22'CAV+E19'CCI++Z24'CAV+B72'RFF+LI:Z1336A6587711D1445198583EF2C8FFEE04'RFF+ANJ:SYN-a968d3f8-9f52-4f77-9'NAD+UD+199001011234:SE2:260++Synthetic Customer+++++SE'UNT+24+1'UNZ+1+9EE9B4A3DFDB08'",
+  "okandLi": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DGI-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40034:ZZ+60034:ZZ+261230:2327+A9E1F8428FEF86++23-DGI-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N9F058F4FAEF94+60034:ZZ+40034:ZZ+1'UNT+3+1'UNZ+1+A9E1F8428FEF86'"
+   }
+  ],
+  "z14n": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DGI-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40034:ZZ+60034:ZZ+261230:2327+524E5D76279BD3++23-DGI-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N92E793D01AAF4+60034:ZZ+40034:ZZ+1'UNT+3+1'UNZ+1+524E5D76279BD3'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DGI-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40034:ZZ+60034:ZZ+261230:2327+A6BF1268CE34A1++23-DGI-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202612302327:203'DTM+178:202612302327:203'RFF+ACW:Z14CA42B5AC41CD419'NAD+FR+40034:160:SVK+++++++SE'NAD+DO+60034:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+LI:Z1336A6587711D1445198583EF2C8FFEE04'UNT+11+1'UNZ+1+A6BF1268CE34A1'"
+   }
+  ],
+  "lage": [
+   {
+    "id": "2b10eab7-336d-4dcd-8c75-c96d2d7751b4",
+    "status": "rejected_passive_timeout",
+    "site_id": null,
+    "metadata": {
+     "scope": "service_assignment",
+     "environment": "test",
+     "dso_actor_id": "465b8dd0-f1d8-4708-9354-688270fe2831",
+     "marketPermission": {
+      "mode": "S17",
+      "objects": [
+       {
+        "li": "Z1336A6587711D1445198583EF2C8FFEE04",
+        "line": "1",
+        "point": null,
+        "reason": "Z96",
+        "status": "A76",
+        "lineIndexes": [
+         7
+        ],
+        "firstLineIndex": 7,
+        "identityAgency": null
+       }
+      ],
+      "dsoActor": "60034",
+      "sourceZ14": "1ca49470-2e29-429f-a9f4-ed1376183160",
+      "legalActor": "40034"
+     },
+     "provider_actor_id": "c67787c1-fd07-4966-8404-9afaea710943",
+     "service_assignment_id": "e1fe8acd-0adf-4ce7-bb88-5c244fa82366"
+    },
+    "company_id": "7483b634-ad91-4708-a6c9-177fbdf76076",
+    "created_at": "2026-12-30T22:26:57.277527+00:00",
+    "created_by": null,
+    "updated_at": "2026-12-30T22:27:08.878568+00:00",
+    "updated_by": "1c9f5071-f480-422f-a911-33a3727667f8",
+    "customer_id": "a968d3f8-9f52-4f77-9e7f-5547bf6fb19e",
+    "last_blocker": "source_z14_denied_A76",
+    "product_code": null,
+    "purpose_code": "Synthetic scoped analysis",
+    "data_erase_at": null,
+    "grid_owner_id": null,
+    "permission_id": null,
+    "case_reference": null,
+    "data_erased_at": null,
+    "direction_code": null,
+    "approved_end_at": null,
+    "data_legal_hold": false,
+    "resolution_code": null,
+    "customer_site_id": null,
+    "permission_scope": "V",
+    "report_frequency": null,
+    "rff_li_reference": "Z1336A6587711D1445198583EF2C8FFEE04",
+    "approved_end_date": null,
+    "approved_start_at": null,
+    "metering_point_id": null,
+    "requested_to_date": null,
+    "requested_end_date": null,
+    "approved_start_date": null,
+    "grid_owner_ediel_id": "60034",
+    "requested_from_date": null,
+    "market_state_version": 1,
+    "permission_reference": null,
+    "requested_start_date": "2026-06-01",
+    "source_z13_message_id": "ae93f0c2-115c-4166-a3fb-30ad283c60da",
+    "source_z14_message_id": "1ca49470-2e29-429f-a9f4-ed1376183160",
+    "inbound_z14_message_id": "1ca49470-2e29-429f-a9f4-ed1376183160",
+    "inbound_z15_message_id": null,
+    "outbound_z13_message_id": "ae93f0c2-115c-4166-a3fb-30ad283c60da",
+    "outbound_z18_message_id": null,
+    "authorization_document_id": null
+   }
+  ],
+  "nyttForsok": {
+   "status": "held",
+   "missing": [
+    "current_permission_request_state"
+   ]
+  },
+  "uppgifter": [
+   {
+    "title": "Z13 kräver agreement_reference/kundfullmaktsreferens.",
+    "status": "open",
+    "priority": "high",
+    "task_type": "route_missing_agreement_reference",
+    "description": "Z13 kräver agreement_reference/kundfullmaktsreferens."
+   },
+   {
+    "title": "company_id och grid_owner_id krävs för att hitta aktivt nätägaravtal.",
+    "status": "open",
+    "priority": "high",
+    "task_type": "route_missing_grid_owner_agreement",
+    "description": "company_id och grid_owner_id krävs för att hitta aktivt nätägaravtal."
+   },
+   {
+    "title": "grid_owner_id saknas. Systemet kan inte välja mottagande nätägare.",
+    "status": "open",
+    "priority": "high",
+    "task_type": "route_missing_grid_owner_id",
+    "description": "grid_owner_id saknas. Systemet kan inte välja mottagande nätägare."
+   },
+   {
+    "title": "Nätägare är inte vald. Välj nätägare på kund/anläggning/mätpunkt innan Ediel skickas.",
+    "status": "open",
+    "priority": "high",
+    "task_type": "route_missing_selected_grid_owner",
+    "description": "Nätägare är inte vald. Välj nätägare på kund/anläggning/mätpunkt innan Ediel skickas."
+   },
+   {
+    "title": "Svara på PRODAT Z14 (test)",
+    "status": "open",
+    "priority": "high",
+    "task_type": "ediel_answer_review",
+    "description": "PRODAT Z14 med referens Z1424946A6D50354FE. 1 anläggning har inget svar. Rad 1. Avgör svaret för varje rad. Svaret ska vara sänt senast 2026-12-30 23:57 svensk tid. Uppgiften stängs när alla rader har ett svar."
+   }
+  ]
+ }
+}

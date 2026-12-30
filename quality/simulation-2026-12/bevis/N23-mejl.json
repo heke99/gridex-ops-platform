@@ -1,0 +1,48 @@
+{
+ "fall": "N23-mejl",
+ "kord": "2026-12-30T22:24:47.756Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "ett brev efter avbrottet",
+   "facit": [
+    "PRODAT"
+   ],
+   "utfall": [],
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "nere": [
+   {
+    "id": "b6f930b5-6a19-4bad-af4f-3085bdc0df39",
+    "status": "blocked",
+    "messageId": null,
+    "error": "ediel_smtp_unsent: connect ECONNREFUSED 127.0.0.1:3006",
+    "serverUnavailable": true
+   }
+  ],
+  "ko1": [
+   {
+    "fel": "ediel_smtp_connection_retry_wait: ediel_smtp_unsent: connect ECONNREFUSED 127.0.0.1:3006",
+    "medd": "queued",
+    "hinder": null,
+    "status": "queued",
+    "attempts": 1,
+    "message_code": "Z03",
+    "send_attempt_count": 1
+   }
+  ],
+  "ko2": [
+   {
+    "fel": "ediel_smtp_connection_retry_wait: ediel_smtp_unsent: connect ECONNREFUSED 127.0.0.1:3006",
+    "medd": "queued",
+    "hinder": null,
+    "status": "queued",
+    "attempts": 1,
+    "message_code": "Z03",
+    "send_attempt_count": 1
+   }
+  ]
+ }
+}

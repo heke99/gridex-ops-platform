@@ -1,0 +1,43 @@
+{
+ "fall": "N04",
+ "kord": "2026-12-30T22:30:00.103Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "N05 utan överenskommelse: ingen E73",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "N05 annan UTILTS fungerar",
+   "facit": "positivt APERAK",
+   "utfall": [
+    "CONTRL 1",
+    "APERAK 312+APE9AAD0947AFDD46EC8534366359126E1E+9 100 /OK"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "N04 med överenskommelse: en E73",
+   "facit": [
+    "UTILTS"
+   ],
+   "utfall": [],
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "utan": {
+   "fel": "utilts_e73_bilateral_capability_missing:test"
+  },
+  "uppgifterUtan": [],
+  "med": {
+   "fel": "Ediel-routing blockerades av backend route engine. missing_route: Ingen aktiv communication_route hittades för meter_values."
+  },
+  "igen": {
+   "fel": "Ediel-routing blockerades av backend route engine. missing_route: Ingen aktiv communication_route hittades för meter_values."
+  },
+  "e73": []
+ }
+}

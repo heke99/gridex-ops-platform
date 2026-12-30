@@ -1,145 +1,328 @@
-# Simulering 2026-12: rapport
+# Simulering 2026-12: samlad rapport
 
-Allt är påhittade uppgifter i en avskild lokal miljö. Ingen produktkod, migrering, prov eller CI-fil är ändrad.
+Allt är påhittade uppgifter i en avskild lokal miljö. Ingen produktkod, migrering, prov eller CI-fil är ändrad. Inget riktigt meddelande är sänt.
 
-## Steg 0: uppsättning (klart)
+- **Provad version:** steg 1 på main `206e96ea`, steg 2 och framåt på main `f2a8b02f` (med #1649).
+- **Källor för rätt svar:** `FACIT-steg1.sv.md`, `FACIT-steg2.sv.md`, `FACIT-steg3-5.sv.md`. Facit skrevs före körningen.
+- **Bevis:** en fil per fall i `bevis/`. Proven finns i `sim/`. Uppsättning och steg 1 i detalj: `RAPPORT-steg0-1.sv.md`.
+- **Lokala tider är inte produktionstider.**
+- Rapporten skapas av `fynd.py`. "Rör öppen PR" gäller filerna i #1647, #1648 och #1649.
 
-| Kontroll | Resultat |
+## Läget
+
+| Steg | Läge |
 |---|---|
-| Main som provas | `206e96ead0d924cf971ac67209b93c79149343f1` (sammanslagningen av #1650) |
-| `npm ci` | klart utan fel |
-| Databas från tomt läge | klart: `scripts/gridex-aud-003-clean-replay.sh` gav PASS, schemats kontrollsumma stämmer |
-| Migreringar | 2 168 tidsstämplade filer plus återskapad grund. Skriptet ersätter 17 och utesluter 3 äldre filer enligt repots egen lista. |
-| Appen når inte internet | bevisat före första fallet, se nedan |
-| Riktiga nycklar i miljön | inga; kommandona startar med tom miljö |
+| 0 Uppsättning | klart |
+| 1 Tjugo fall | klart: 12 godkända, 8 fel |
+| 2 Ediel, alla fall | pågår: de flesta körda, se nedan |
+| 3 Avtal, mätvärden, faktura | pågår |
+| 4 Inloggning, API, sidor | bygget av appen pågår |
+| 5 Femtio kunder | inte börjat |
+| 6 Effektivitet | läsning klar, mätning av sidor återstår |
 
-**Så är spärren bevisad.** Alla körningar går genom `miljo/sim-exec.sh`. `miljo/sparr.sh` släpper bara fram lokala portar för databas, app och provbrevlåda. `miljo/bevis-sparr.mjs` gjorde riktiga försök: webb, SMTP 25/465/587, IMAP, Postgres, DNS och den lokala utgående proxyn nekades alla. Lokala tjänster svarade. Databasens container nekades också utåt. Utfall: `bevis/steg0-sparr.txt` och `bevis/steg0-databas.txt`.
+## Godkända fall i steg 2
+AT-02 (styrtecken, fel antal, saknat slut), AT-03, AT-05 och AT-06 (gemensam brevlåda), AT-15, AT-16, AT-20, AT-22, AT-27, AT-29, AT-36, AT-37, AT-38/N18, AT-39, AT-43, AT-54, AT-55 (Z04D utan 319), AT-56, AT-58, AT-60, AT-63, AT-67, AT-68, AT-69, EDIEL02.02 (gemensam brevlåda), EDIEL03.01, 03.02, 03.03, 03.05, N05, N24.
 
-**Ersatt lokalt:** e-post går till GreenMail i samma dator. Lås och certifikat är egna provcertifikat.
+## Alla fynd, viktigast först
 
-Facit för alla 20 fall skrevs före körningen: `FACIT-steg1.sv.md`.
+| Id | Allvar | Typ | Fynd | Säkerhet | Arbete | Rör öppen PR |
+|---|---|---|---|---|---|---|
+| SIM-01 | kritisk | fel | E66 från fel nätägare tas emot och sparas | bekräftat | litet | nej |
+| SIM-02 | kritisk | fel | Z04 från ett okänt ombud utan mandat startar en leverans | bekräftat | medel | nej |
+| SIM-03 | hög | fel | E66 utanför leveranstiden sparas | bekräftat | medel | nej |
+| SIM-04 | hög | fel | E66 med EN serie och ett fel får bara CONTRL, och arbetet fastnar för alltid | bekräftat | medel | nej |
+| SIM-05 | hög | fel | Nätägarens stopp av ett tillstånd (Z15) genomförs inte när Z15 har egen ärendereferens | bekräftat | litet | nej |
+| SIM-06 | hög | fel | Knappen "sänd" saknar gränserna för startdag | bekräftat | litet | ja |
+| SIM-07 | hög | fel | Rättat mätvärde efter fakturautkast stoppar utkastet men ingen får veta det | bekräftat | litet | nej |
+| SIM-08 | hög | fel | Bolagets egen brevlåda: filer med flera meddelanden får inget eller bara halva svaret, och fel i kuvertet får inget CONTRL 4 | bekräftat | medel | nej |
+| SIM-09 | hög | fel | Z04 som saknar fält 214, 218 eller 259 får inget APERAK | bekräftat | litet | nej |
+| SIM-10 | hög | fel | PRODAT med trasigt segment eller utan BGM får inget svar alls | bekräftat | medel | nej |
+| SIM-11 | hög | fel | E66 som ska avvisas godkänns: två dygn i en serie, tidszon +0200, fel ansvarig (DGI i en DDQ-fil) | bekräftat | litet | nej |
+| SIM-12 | hög | risk | Sju vanliga svarsfall kräver att en människa hinner svara inom 30 minuter | bekräftat | stort | nej |
+| SIM-13 | hög | risk | Ny inläsning av aktörsregistret gör nätägarens godkända registerkälla ogiltig. Då stannar alla återtag (Z04C, Z05C) | bekräftat | medel | nej |
+| SIM-61 | hög | långsamt | Samma enhetsprov körs två till tre gånger för varje PR | bekräftat | medel | nej |
+| SIM-62 | hög | långsamt | Databasproven är ojämnt delade | bekräftat | litet | nej |
+| SIM-65 | hög | långsamt | Ett dygn E66 tar för lång tid att spara | bekräftat | stort | nej |
+| SIM-14 | medel | fel | Fel mottagare får inget negativt APERAK i testmiljön | bekräftat | litet | nej |
+| SIM-15 | medel | fel | Z18V går inte att sända i testmiljön | bekräftat | litet | ja |
+| SIM-16 | medel | fel | Orsaken i ett negativt APERAK visas inte för handläggaren | bekräftat | litet | ja |
+| SIM-17 | medel | fel | Motpart med underadress som inte är registrerad får inget svar | bekräftat | litet | nära #1648 |
+| SIM-21 | medel | fel | Solel med 0 öre i ersättning ger fel i stället för 0 kr | bekräftat | litet | kontrollera mot #1647 |
+| SIM-63 | medel | långsamt | Databasen byggs från noll minst 20 gånger per PR | bekräftat | medel | nej |
+| SIM-64 | medel | långsamt | Jobbet clean-migration-replay kör allt i rad i 54 minuter och skriver inget i loggen under tiden | bekräftat | medel | nej |
+| SIM-66 | medel | risk | 704 främmande nycklar saknar ett index som hjälper | bekräftat | medel | nej |
+| SIM-60 | medel | fel | Handläggarens sidor visar klockslag i UTC, inte svensk tid | säkert i koden, inte kört | litet | delvis #1647 |
+| SIM-68 | medel | onödigt | 83 produktfiler används bara av prov och skript | säkert i koden, inte kört | medel | nej |
+| SIM-18 | låg | fel | Period i framtiden får E50 i stället för APERAK 42/245 | bekräftat | litet | nej |
+| SIM-19 | låg | risk | Mellanslag sist i ett fält godtas och loggas bara | bekräftat | litet | nej |
+| SIM-20 | låg | fel | Kvartalsbrevet för anvisade avtal räknas tre dagar för tidigt | bekräftat | litet | nej |
+| SIM-67 | låg | onödigt | 24 filer används inte någonstans | bekräftat | litet | nej |
+| SIM-71 | låg | onödigt | 91 index täcks redan av ett annat index | bekräftat | litet | nej |
+| SIM-69 | låg | onödigt | 50 tabeller, 211 databasfunktioner och 24 utlösarfunktioner nämns inte i appen eller i någon annan databasfunktion | säkert i koden, inte kört | medel | nej |
+| SIM-70 | låg | dubblett | Samma hjälpfunktion finns i många olika versioner | säkert i koden, inte kört | medel | nej |
 
-## Steg 1: 20 fall (klart 2026-12-30)
+## Fynden i detalj
 
-**Resultat: 12 godkända, 8 fel, 0 blockerade.** Steg 2 är inte påbörjat.
+### SIM-01 E66 från fel nätägare tas emot och sparas
+- **Allvar och typ:** kritisk, fel, bekräftat
+- **Plats:** lib/ediel/utilts/consumptionPreparation.ts:169; databasens gridex_e66_intake.unstorable_code_v1
+- **Så syns det:** N10: E66 för egen anläggning sänds av en annan registrerad nätägare. Svar: positivt APERAK, 96 värden sparas.
+- **Rätt:** Avvisas med fel avsändare (KS ID-03, N10). Bara anläggningens nätägare får lämna värden.
+- **Minsta rättning:** Jämför avsändarens id med anläggningens nätägare innan värden sparas. Arbete: litet.
+- **Öppen PR:** nej
 
-| Fall | Dom | Vad som hände | Underlag |
-|---|---|---|---|
-| N01 Rätt roll i mätvärden | **FEL** | Ett bolag utan elleverans fick mätvärden i rollen elhandlare. 96 värden lagrades. | `N01.json` |
-| N02 Avsändarens id | GODKÄND | `id:ZZ` utan tredje del i PRODAT, CONTRL och APERAK. | `N02.json`, `AT-32.json` |
-| N07 Från byte till fakturautkast | GODKÄND med anmärkning | Hela kedjan gick. 720 kWh, 437,40 + moms 109,35 = 546,75 kr, vilket stämmer med egen räkning. Facit sade 571,00, se nedan. | `N07.json` |
-| N08 Bytet avvisas | **FEL** | Bytet blev avvisat och en brådskande uppgift skapades, men orsaken syns inte. | `N08.json`, `N08b.json` |
-| N09 Energitjänst, start till slut | **FEL** | Start och mätvärden fungerar. Avslutet Z18V köas men lämnar aldrig systemet. | `N09.json`, `AT-28-fortsatt.json` |
-| N10 Mätvärden från fel nätägare | **FEL** | Fick positivt svar. 96 värden lagrades och godkändes för faktura. | `N10.json` |
-| N11 Byte mellan två av våra bolag | GODKÄND | A har 1–15 november, B 16–30 november. Ingen timme finns i båda underlagen. | `N11.json` |
-| AT-01 Kvittens på Z04 | GODKÄND | Rätt CONTRL och APERAK. Se felet i AT-01b. | `AT-01.json` |
-| AT-04 Samma fil två gånger | **FEL** | Bolagets egen brevlåda: inget svar andra gången. Delad brevlåda: rätt svar. | `AT-04.json`, `AT-04b.json` |
-| AT-07 Fel mottagare | **FEL** | CONTRL gick ut men inte det negativa APERAK. | `AT-07.json` |
-| AT-09 Samma referens i två bolag | GODKÄND | Två svar, två ärenden, ingen sammanblandning. | `AT-09.json` |
-| AT-13 Tid före start | **FEL** | Sändknappen släpper igenom 13 dagar och över 14 månader. 14 dagar sänds rätt. | `AT-13.json`, `AT-13b.json` |
-| AT-14 Innehåll i Z03 | GODKÄND | Alla uppgifter finns. | `AT-14.json` |
-| AT-19 Z04 före APERAK | GODKÄND | Sent APERAK ändrar inget. | `AT-19.json` |
-| AT-21 Leveransen avslutas | GODKÄND | Slut 16 november kl. 00.00. Underlaget slutar där. | `AT-21.json` |
-| AT-28 Mätvärden med tillstånd | GODKÄND med anmärkning | Med tillstånd: positivt svar, 96 värden, syns för rätt mottagare. Tid före tillståndet: E50. | `AT-28-fortsatt.json`, `N09.json` |
-| AT-32 Sommar- och vintertid | GODKÄND | 96 värden båda dagarna, första kvarten rätt. | `AT-32.json`, `AT-32b.json` |
-| AT-35 Rättade mätvärden | **FEL** | Rätt värde gäller och gammalt utkast spärras, men ingen uppgift skapas. | `AT-35.json` |
-| AT-41 Stopp före sändning | GODKÄND | Efter omstart gick exakt ett CONTRL och ett APERAK ut, oförändrade. | `AT-41.json` |
-| AT-45 Andra bolagets uppgifter | GODKÄND | B:s id ger 403, 404 eller omledning utan innehåll. Tabellerna ger 0 rader. | `AT-45.json` |
+### SIM-02 Z04 från ett okänt ombud utan mandat startar en leverans
+- **Allvar och typ:** kritisk, fel, bekräftat
+- **Plats:** lib/ediel/flows/inboundProcessing.ts; gridex_received_sources.normal_switch_scope_effect_v1
+- **Så syns det:** AT-12: UNB-avsändare 88001 (okänd), NAD bär nätägaren. Bytet blir accepted och perioden confirmed_by_grid_owner. Inget svar sänds.
+- **Rätt:** Negativt APERAK och ingen effekt när relationen mellan ombud och aktör saknas (KS ID-03, AT-12).
+- **Minsta rättning:** Kräv registrerat mandat mellan UNB-id och NAD-id före effekten. Arbete: medel.
+- **Öppen PR:** nej
 
-Underlagen ligger i `bevis/`. Tre extra fall visade fel utanför listan: AT-01b, N11b och E66 utan register.
+### SIM-03 E66 utanför leveranstiden sparas
+- **Allvar och typ:** hög, fel, bekräftat
+- **Plats:** lib/ediel/utilts/consumptionPreparation.ts
+- **Så syns det:** N01, N11b: E66 före start, efter slut eller delvis utanför. Svar: positivt APERAK, värden sparas.
+- **Rätt:** UTILTS-ERR E50, inget sparas (KS UTL-08, bilaga U).
+- **Minsta rättning:** Pröva hela seriens period mot leveransperioden före lagring. Arbete: medel.
+- **Öppen PR:** nej
 
-### Felen, viktigast först
+### SIM-04 E66 med EN serie och ett fel får bara CONTRL, och arbetet fastnar för alltid
+- **Allvar och typ:** hög, fel, bekräftat
+- **Plats:** lib/ediel/flows/utiltsDataRequest.part-2.ts:723-731 (e66_durable_qualification_scope_unsupported)
+- **Så syns det:** AT-23, 24, 34, 66: 95 kvartar, 4 decimaler, slut före start, saknad tidszon, ogiltigt steg, ett saknat värde (QTY+46 NULL). Jobbet får ready_at=infinity. Samma fel i en fil med två serier får rätt svar.
+- **Rätt:** UTILTS-ERR E87/E51/E50 eller negativt APERAK 42/313 inom 30 minuter (KS UTL-04–UTL-10).
+- **Minsta rättning:** Låt den varaktiga vägen lämna över enstaka serier med fel till samma svarssteg som filer med flera serier. Arbete: medel.
+- **Öppen PR:** nej
 
-**1. Mätvärden från fel nätägare godkänns (N10). Stoppar start.**
-- Hände: en annan registrerad nätägare än anläggningens sände E66. Svaret blev CONTRL 1 och positivt APERAK. 96 värden lagrades, blev klara för faktura och kopplades till den rätta nätägaren. Ingen uppgift skapades.
-- Rätt: UTILTS-ERR `E01::260+41+E55::260` och inget lagrat. Källa: KS UTL-U27, U 25-A-5 bilaga 2 s. 130.
-- Trolig plats: `lib/ediel/utilts/consumptionPreparation.ts:169`. Nätägaren hämtas från vår egen anläggning. Kontrollen E55 i `gridex_e66_intake.unstorable_code_v1` jämför därför anläggningen med sig själv. Avsändaren jämförs aldrig.
-- Återskapa: `sim/a4-leverans.sim.test.ts`, test `N10`.
+### SIM-05 Nätägarens stopp av ett tillstånd (Z15) genomförs inte när Z15 har egen ärendereferens
+- **Allvar och typ:** hög, fel, bekräftat
+- **Plats:** ediel_apply_permission_source_v1 (rad 62–67: söker bara på metering_permissions.rff_li_reference)
+- **Så syns det:** AT-30, AT-31: Z14V godkänns, sedan Z15 B79 med rätt tillstånds-id i RFF+Z09. Svar: bara CONTRL. Tillståndet står kvar som active. Orsak i händelsen: permission_independent_source_unavailable.
+- **Rätt:** Positivt APERAK och tillståndet avslutas. Z15 bär samma ärendereferens som ett EVENTUELLT Z18; tillståndets id är nyckeln (KS ES-24, ES-13).
+- **Minsta rättning:** Sök på tillståndets id (RFF+Z09), och på ärendereferensen när Z18 finns. Arbete: litet.
+- **Öppen PR:** nej
 
-**2. Mätvärden för tid utan leverans godkänns (N11b och N01). Stoppar start.**
-- Hände i N11b: B:s leverans började 16 november. E66 för 15 november, som är A:s dag, fick positivt APERAK. 24 värden lagrades på B:s kund. De blev inte klara för faktura, men ingen uppgift skapades.
-- Hände i N01: ett energitjänstbolag utan elleverans fick E66 i rollen elhandlare. 96 värden lagrades och syntes för bolagets användare. Något slutligt svar hann inte ses.
-- Rätt: UTILTS-ERR `E50` och inget lagrat. Källa: KS UTL-08 och tabellen för roll DDQ, rad 3.
-- Trolig plats: samma fil, `consumptionPreparation.ts`, skriver utan att pröva leveransperioden. E50 finns i `gridex_e66_intake.unstorable_code_v1`, men ser ut att nås först när lagringen redan har misslyckats.
-- Återskapa: `sim/a5-faktura.sim.test.ts`, test `N11`, och `sim/a6-tillstand.sim.test.ts`.
+### SIM-06 Knappen "sänd" saknar gränserna för startdag
+- **Allvar och typ:** hög, fel, bekräftat
+- **Plats:** app/admin/cis/actions.ts:789; app/admin/ediel/actions.part-4.ts:539; lib/ediel/flows/prodatSwitch.ts (prepareAndQueueEdielZ03)
+- **Så syns det:** AT-13, AT-62: Z03 med start om 440 dagar och med start i förrgår sänds båda.
+- **Rätt:** Stopp före sändning: tidigast 14 dagar fram, längst 14 månader (KS EL-03).
+- **Minsta rättning:** Lägg kontrollen i prepareAndQueueEdielZ03 så att alla vägar får den. Arbete: litet.
+- **Öppen PR:** ja, #1647 (actions-filerna)
 
-**3. Giltigt Z04 utan mätarfält får inget svar (AT-01b). Stoppar start om nätägare sänder så.**
-- Hände: Z04 utan fält 214, 218 och 259 fick bara CONTRL. Inget APERAK och ingen leveransperiod. Det blev en manuell uppgift.
-- Rätt: positivt APERAK. Fälten krävs bara när mätarställningar kommer i UTILTS. Saknas 259 kommer inga. Källa: KS EL-27.
-- Trolig plats: `lib/ediel/rulebook/prodatRegisterPolicy.ts:142`.
-- Återskapa: `sim/a2-svar.sim.test.ts`, test `AT-01b`.
+### SIM-07 Rättat mätvärde efter fakturautkast stoppar utkastet men ingen får veta det
+- **Allvar och typ:** hög, fel, bekräftat
+- **Plats:** lib/billing/underlayPeriodOverlap.ts:42 (open_correction_task_v1 anropas aldrig)
+- **Så syns det:** AT-35: rättat E66 efter utkast. billing_source_correction_required, men ingen uppgift skapas.
+- **Rätt:** Ett ärende om ändrat underlag ska synas (KS MV-06).
+- **Minsta rättning:** Anropa den färdiga funktionen när spärren sätts. Arbete: litet.
+- **Öppen PR:** nej
 
-**4. Sändknappen saknar kontroll av startdag (AT-13). Viktigt.**
-- Hände: Z03 med start om 13 dagar och med start 2028-03-15 lämnade systemet. Prövat genom den riktiga serveråtgärden. Vägen "starta byte" stoppar rätt.
-- Rätt: stopp med orsak under 14 dagar och över 14 månader.
-- Plats: `app/admin/cis/actions.ts:789` och `app/admin/ediel/actions.part-4.ts:539` anropar `prepareAndQueueEdielZ03` utan kontrollen i `lib/ediel/outbox/ownSendDeadline.ts`. Bara den första är körd. Den andra är läst.
-- Återskapa: `sim/a8-koll.sim.test.ts`, test `AT-13b`.
+### SIM-08 Bolagets egen brevlåda: filer med flera meddelanden får inget eller bara halva svaret, och fel i kuvertet får inget CONTRL 4
+- **Allvar och typ:** hög, fel, bekräftat
+- **Plats:** lib/inbound-mail/edielInboundProcessor.ts:780
+- **Så syns det:** AT-04, AT-05, AT-06, EDIEL02.02 mot bolagets egen brevlåda. Samma filer mot den gemensamma brevlådan får rätt svar (AT-05b, AT-06b, AT-17b).
+- **Rätt:** Samma svar oavsett brevlåda (KS ACK-01–04).
+- **Minsta rättning:** Använd den gemensamma brevlådans steg även för bolagsägda brevlådor. Arbete: medel.
+- **Öppen PR:** nej
 
-**5. Rättade mätvärden efter fakturautkast ger ingen uppgift (AT-35). Viktigt.**
-- Hände: rättelsen lagrades och utkastet spärrades (`billing_source_correction_required`). Ny beräkning svarar att underlaget väntar "tills någon har beslutat i uppgiften om rättad mätuppgift". Den uppgiften finns inte. Underlaget visas fortfarande som klart.
-- Rätt: en synlig uppgift så att någon kan besluta. Källa: KS MV-06.
-- Plats: rättelsen skrivs bara i `gridex_billing_source.correction_journal`. `open_correction_task_v1` anropas inte på den här vägen (`supabase/migrations/20261223820000_billing_underlay_corrections.sql:267`, `:387`, `:418`). Texten finns i `lib/billing/underlayPeriodOverlap.ts:42`.
-- Återskapa: `sim/a5-faktura.sim.test.ts`, test `N07`.
+### SIM-09 Z04 som saknar fält 214, 218 eller 259 får inget APERAK
+- **Allvar och typ:** hög, fel, bekräftat
+- **Plats:** lib/ediel/rulebook/prodatRegisterPolicy.ts:142
+- **Så syns det:** AT-01b: vart och ett av fälten tas bort. Svar: bara CONTRL.
+- **Rätt:** Negativt APERAK 42 med fältets nummer (P 26.A bilaga 4).
+- **Minsta rättning:** Ge policyn ett avvisande utfall i stället för "okänt". Arbete: litet.
+- **Öppen PR:** nej
 
-**6. Avslutet Z18V fastnar i testmiljön (N09). Viktigt för provning med motpart.**
-- Hände: Z18V köades och blockerades med `prodat_receiver_not_ready:missing_prodat_route`, fast nätägaren hade en aktiv och kontrollerad PRODAT-väg för test.
-- Rätt: ett testmeddelande ska prövas mot vägar för test.
-- Plats: vyn `public.actor_readiness_status` räknar bara vägar och certifikat för drift. `lib/ediel/outbox/readinessGuard.ts:49` frågar utan miljö. Vyn: `supabase/migrations/20260615190000_batch_o6_4_role_aware_readiness_grid_owner_cleanup.sql:131`.
-- Hör ihop med det kända om PRODAT-vägar, men orsaken i test är egen. Med en påhittad väg för drift stoppades meddelandet i stället av saknad underadress och saknat certifikat.
+### SIM-10 PRODAT med trasigt segment eller utan BGM får inget svar alls
+- **Allvar och typ:** hög, fel, bekräftat
+- **Plats:** lib/inbound-mail/edielEmailParser.ts:66 (PRODAT_UNKNOWN, ediel_message_birth_check_refused)
+- **Så syns det:** AT-02: BGM borttaget och felstavat segmentnamn. Inget svar sänds.
+- **Rätt:** CONTRL 4 (KS ACK-02).
+- **Minsta rättning:** Skicka filen till CONTRL-steget innan meddelandekoden krävs. Arbete: medel.
+- **Öppen PR:** nej
 
-**7. Negativt APERAK vid fel mottagare går inte ut i testmiljön (AT-07). Viktigt.**
-- Hände: texten säger "Vi svarar med negativt APERAK", men bara CONTRL gick ut. Felet är `ediel_prodat_ack_physical_scope_required`.
-- Rätt: APERAK 42 för fält 208.
-- Plats: `ediel_decide_prodat_wrong_recipient_v1` i `supabase/migrations/20261227200000_ediel_wrong_recipient_negative_aperak.sql:258` sparar inte testmarkeringen. `lib/ediel/ack/wrongRecipientAck.ts:110` och `:130` bygger därför svaret som drift. Drift ser rätt ut enligt koden, men är inte körd här.
-- Återskapa: `sim/a3-fel-mottagare.sim.test.ts`.
+### SIM-11 E66 som ska avvisas godkänns: två dygn i en serie, tidszon +0200, fel ansvarig (DGI i en DDQ-fil)
+- **Allvar och typ:** hög, fel, bekräftat
+- **Plats:** lib/ediel/utilts/consumptionPreparation.ts
+- **Så syns det:** AT-11, AT-24: positivt APERAK och 192 respektive 96 sparade värden.
+- **Rätt:** E50 för två dygn, 313 för tidszon, 42 med fält 311/509 för fel roll (KS UTL, AT-11).
+- **Minsta rättning:** Lägg de tre kontrollerna före lagring. Arbete: litet.
+- **Öppen PR:** nej
 
-**8. Samma fil igen i bolagets egen brevlåda får inget svar (AT-04). Viktigt.**
-- Hände: texten säger "Svaret köas nu", men CONTRL 4 sänds inte. Ingen dubbel effekt uppstod. I delad brevlåda fungerar det.
-- Plats: `lib/inbound-mail/edielInboundProcessor.ts:780`. Bara grenen utan bolag köar svaret.
+### SIM-12 Sju vanliga svarsfall kräver att en människa hinner svara inom 30 minuter
+- **Allvar och typ:** hög, risk, bekräftat
+- **Plats:** lib/ediel/ack/heldProdatReply.ts; lib/ediel/flows/inboundProcessing.ts
+- **Så syns det:** AT-17 upprepat BGM-id, AT-52 Z06 okänd anläggning, AT-53 Z14 okänd referens, AT-55 Z10 samma mätare, Z10 ny mätare, AT-59 nytt Z04 efter återtag. Alla får CONTRL och en uppgift "Svara på PRODAT …" med 30 minuters frist.
+- **Rätt:** Automatiskt svar: 40/103, 40/105 eller 42/209, 42/224 respektive 100 (KS ACK-05, ID-05). Nätter och helger finns ingen handläggare.
+- **Minsta rättning:** Koppla de säkra fallen till automatiskt svar, ett i taget. Arbete: stort.
+- **Öppen PR:** nej
 
-**9. Orsaken till avvisat byte syns inte (N08). Viktigt.**
-- Hände: nätägaren svarade fält 227 "Felaktigt Kund-id". Uppgiften och ärendet nämner inte det. Sidan visar en allmän text.
-- Samma ärende kan inte sända ett rättat Z03. Ett nytt bytesärende gick att skapa. Där stoppades Z03 med tydlig text om saknad faktureringsadress i min startdata, så ett rättat Z03 är inte visat hela vägen.
-- Plats: `components/admin/OperationFailure.tsx` och `lib/ediel/production/registeredBasisText.ts:49`.
+### SIM-13 Ny inläsning av aktörsregistret gör nätägarens godkända registerkälla ogiltig. Då stannar alla återtag (Z04C, Z05C)
+- **Allvar och typ:** hög, risk, bekräftat
+- **Plats:** gridex_network_registry_sources.current_v1 och claims_v1 (roleHash, identifierHash)
+- **Så syns det:** AT-60: utan ny inläsning fungerar Z05 → Z05C → nytt Z05 helt. Efter systemets egen registerinläsning ändras kontrollsummorna och Z05C får bara CONTRL (z05c_current_sender_network_registry_required). Leveransen slutar fast avslutet är återtaget.
+- **Rätt:** Återtaget ska gälla (KS EL-06, AT-60). Oförändrad behörig nätägare ska inte bli ogiltig.
+- **Minsta rättning:** Jämför bara den roll och det id som källan gäller, eller förnya källan vid inläsning. Visa ett larm när källan blir ogiltig. Arbete: medel.
+- **Öppen PR:** nej
 
-### Anmärkningar
+### SIM-61 Samma enhetsprov körs två till tre gånger för varje PR
+- **Allvar och typ:** hög, långsamt, bekräftat
+- **Plats:** .github/workflows/ops-hardening.yml (ordinary-unit-part) och full-e2e.yml (coverage-part), dessutom ediel-masterplan-v2.yml
+- **Så syns det:** Mätt i lyckade körningar 2026-12-30: 139 + 148 + 10 maskinminuter. Långsammaste del 41 respektive 36 minuter.
+- **Rätt:** Samma prov behöver bara köras en gång.
+- **Minsta rättning:** Låt körningen med täckningsmätning också vara den som godkänner enhetsproven. Spar cirka 140 maskinminuter per PR. Inget prov tas bort. Arbete: medel.
+- **Öppen PR:** nej
 
-- **N07, facit:** facit räknade med fakturaavgift 19 kr och spotpris exakt 0,50. Systemet tar bort avgiften med hänvisning till lag (`lib/customer-contracts/invoiceFeeRule.ts`), och provpriset avviker fem timmar. Facit är inte ändrat. Kontrollräkningen med rätt priser och utan avgift stämmer på öret. Lagregeln är inte kontrollerad av mig.
-- **N07, upplägg:** godkänd körning hade timvärden och kvartar för en dag, i fyra filer. En fil med en hel månads kvartar (2 880 värden) tog över åtta minuter att lagra och var inte klar för faktura när jag avbröt. Bara 142 av 2 880 värden var då prövade. Mätt lokalt, se `N07-hastighet.txt`. Bör mätas i en miljö som liknar driften.
-- **AT-28:** väntar uppdraget på beslut får filen bara CONTRL, enligt ägarbeslut M-06. Godkänt uppdrag men inget tillstånd från nätägaren är inte visat: filen hann inte prövas innan tillståndet kom.
-- **N09:** mätvärden för tid efter avslutet är inte provade. Den tiden låg i morgon och klockan ändrades inte.
-- **N11b:** en fil som delvis låg före leveransstarten fick bara CONTRL under provet. Ingen dom.
-- **Delad brevlåda:** systemets automatiska användare måste ha behörighet i varje bolag. Saknas den prövas brevet fem gånger och blir sedan manuellt, utan svar till motparten.
-- **Vyer:** sidor öppnades i AT-45 och N08. Övriga fall är prövade på meddelanden, databas och uppgifter.
+### SIM-62 Databasproven är ojämnt delade
+- **Allvar och typ:** hög, långsamt, bekräftat
+- **Plats:** .github/workflows/native-proofs.yml (åtta delar)
+- **Så syns det:** Delarna tar 74, 59, 32, 28, 27, 24, 19 och 10 minuter. PR väntar på den längsta.
+- **Rätt:** Jämn delning ger cirka 35 minuter.
+- **Minsta rättning:** Dela efter uppmätt tid per fil i stället för antal filer. Arbete: litet.
+- **Öppen PR:** nej
 
-### Känt sedan tidigare, bekräftat
+### SIM-65 Ett dygn E66 tar för lång tid att spara
+- **Allvar och typ:** hög, långsamt, bekräftat
+- **Plats:** databasens e66-steg: claim cirka 1 170 ms per anrop, cirka 250 ms per värde i flera anrop
+- **Så syns det:** 2 880 kvartar tog mer än 8 minuter lokalt: cirka 350 värden per minut. Lokala tider är inte produktionstider.
+- **Rätt:** Svar inom 30 minuter även när en nätägare sänder många filer samtidigt.
+- **Minsta rättning:** Spara hela serien i ett anrop i stället för ett per värde. Arbete: stort.
+- **Öppen PR:** nej
 
-- Utan nätägaren i registret får E66 bara CONTRL och inget lagras. En granskningspost öppnas (`E66-grund.json`).
+### SIM-14 Fel mottagare får inget negativt APERAK i testmiljön
+- **Allvar och typ:** medel, fel, bekräftat
+- **Plats:** supabase/migrations/20261227200000_…sql:258; lib/ediel/ack/wrongRecipientAck.ts:110,130
+- **Så syns det:** AT-07.
+- **Rätt:** Negativt APERAK (KS ID-02).
+- **Minsta rättning:** Tillåt testmiljön i samma väg. Arbete: litet.
+- **Öppen PR:** nej
 
-### Vad som var ersatt lokalt
+### SIM-15 Z18V går inte att sända i testmiljön
+- **Allvar och typ:** medel, fel, bekräftat
+- **Plats:** lib/ediel/outbox/readinessGuard.ts:49 (actor_readiness_status räknar bara produktionsvägar)
+- **Så syns det:** N09.
+- **Rätt:** Testmiljöns väg ska räknas i testmiljön.
+- **Minsta rättning:** Räkna vägar i samma miljö som meddelandet. Arbete: litet.
+- **Öppen PR:** ja, #1647
 
-- E-post: riktiga brev, men till GreenMail i samma dator och utan kryptering med S/MIME.
-- Motparten: egen byggare och läsare i `sim/motpart.ts`. Den använder inte systemets funktioner.
-- Aktörsregister, certifikat, bolag, kunder och spotpriser: påhittade.
-- Miljö: test, med tillåtna affärseffekter och driftens väg för E66 påslagen. Driftens schemalagda jobb kördes för hand.
-- För startad leverans sändes Z03 direkt som startläge. Kvittenser, Z04, Z05 och E66 gick som brev.
-- AT-09: samma referens i två bolag sattes som startläge.
-- AT-28: mätvärdena behandlades i en egen körning, eftersom repots provhjälp har attrapper som störde. Därför visar `AT-28.json` avvikelser som inte är systemfel. `AT-28-fortsatt.json` gäller.
-- Ingen faktura skickades.
+### SIM-16 Orsaken i ett negativt APERAK visas inte för handläggaren
+- **Allvar och typ:** medel, fel, bekräftat
+- **Plats:** components/admin/OperationFailure.tsx; lib/ediel/production/registeredBasisText.ts:49
+- **Så syns det:** N08, AT-57: 42/227 och 42/262 i samma svar. Uppgiften säger bara "BGM 34. Korrigera PRODAT-felet".
+- **Rätt:** Alla fel ska visas med klartext (KS ACK-06, AT-57).
+- **Minsta rättning:** Skriv ut varje felkod och fält i uppgiften. Arbete: litet.
+- **Öppen PR:** ja, #1647 (registeredBasisText)
 
-### Text till Codex
+### SIM-17 Motpart med underadress som inte är registrerad får inget svar
+- **Allvar och typ:** medel, fel, bekräftat
+- **Plats:** lib/ediel/ack/technicalSyntaxRoute.ts:33
+- **Så syns det:** AT-58b.
+- **Rätt:** CONTRL och APERAK till adressen i filen (KS ID-04).
+- **Minsta rättning:** Svara till inkommande adress när aktören är känd. Arbete: litet.
+- **Öppen PR:** nära #1648, samma ämne men inte samma fil
 
-> Simuleringen steg 1 är klar: 12 av 20 fall godkända, 8 fel. Provad main: `206e96ead0d9`. Rapport, facit, prov och bevis finns på grenen `simulering/2026-12` i `quality/simulation-2026-12/`.
->
-> Rätta i den här ordningen. En liten PR per fel, med prov som först visar felet.
-> 1. N10: E66 från fel nätägare får positivt APERAK och lagras. Jämför avsändaren med anläggningens nätägare. Svara `E01+41+E55` och lagra inget. Börja i `lib/ediel/utilts/consumptionPreparation.ts:169`.
-> 2. N11b och N01: E66 i rollen DDQ för tid utan egen leverans får lagras. Pröva leveransperioden före lagring. Svara `E50` och lagra inget.
-> 3. AT-01b: Z04 utan fält 214, 218 och 259 får inget APERAK. Fälten krävs bara när mätarställningar kommer i UTILTS (KS EL-27). Se `lib/ediel/rulebook/prodatRegisterPolicy.ts:142`.
-> 4. AT-13: vägen `prepareAndQueueEdielZ03` saknar gränserna 14 dagar och 14 månader. Lägg kontrollen där alla vägar går.
-> 5. AT-35: rättade mätvärden efter fakturautkast skapar ingen uppgift, men texten hänvisar till en.
-> 6. N09: `actor_readiness_status` räknar bara vägar för drift. Testmeddelanden, till exempel Z18V, stoppas därför.
-> 7. AT-07: spara testmarkeringen i `ediel_decide_prodat_wrong_recipient_v1`, så att negativt APERAK går ut i test.
-> 8. AT-04: sänd CONTRL 4 även när brevlådan ägs av bolaget.
-> 9. N08: visa nätägarens fält och orsak i uppgiften och på ärendet.
->
-> Kontrollera också hur lång tid ett E66 med 2 880 kvartar tar i en miljö som liknar driften. Lokalt tog det över åtta minuter. Försvaga inga spärrar. Säg till när rättningarna är på main, så körs fallen om.
+### SIM-21 Solel med 0 öre i ersättning ger fel i stället för 0 kr
+- **Allvar och typ:** medel, fel, bekräftat
+- **Plats:** lib/pricing/productionSettlement.ts:54
+- **Så syns det:** TERM02: ersättning 0 öre ger "Giltig ersättning per producerad kWh saknas". Månaden går inte att avräkna.
+- **Rätt:** 0 kr. Ägarens regel: spot minus 2 öre, lägst 0 öre.
+- **Minsta rättning:** Tillåt 0. Skilj på 0 och saknat värde. Arbete: litet.
+- **Öppen PR:** kontrollera mot #1647, som ändrar prismodellen för solel
+
+### SIM-63 Databasen byggs från noll minst 20 gånger per PR
+- **Allvar och typ:** medel, långsamt, bekräftat
+- **Plats:** native-proofs.yml (18 jobb), ops-hardening.yml (2 jobb)
+- **Så syns det:** Cirka 4 minuter per gång enligt loggen, alltså runt 80 maskinminuter.
+- **Rätt:** En färdig databasbild per ändring av migreringar räcker för databasproven. Tomkörningen i ops-hardening ska vara kvar som bevis.
+- **Minsta rättning:** Bygg bilden en gång och ge den till de 18 jobben. PR #1634 är början på det. Arbete: medel.
+- **Öppen PR:** nej
+
+### SIM-64 Jobbet clean-migration-replay kör allt i rad i 54 minuter och skriver inget i loggen under tiden
+- **Allvar och typ:** medel, långsamt, bekräftat
+- **Plats:** .github/workflows/ops-hardening.yml:198
+- **Så syns det:** 3 241 sekunder utan en enda loggrad. Själva uppbyggnaden tar cirka 4 minuter i andra jobb. Resten är SQL-prov i rad.
+- **Rätt:** Samma prov kan delas på flera jobb och visa tid per steg.
+- **Minsta rättning:** Skriv ut tid per prov och dela i tre till fyra delar. Arbete: medel.
+- **Öppen PR:** nej
+
+### SIM-66 704 främmande nycklar saknar ett index som hjälper
+- **Allvar och typ:** medel, risk, bekräftat
+- **Plats:** steg6/fk-utan-index.txt. 148 pekar på användare, 99 på companies, 63 på ediel_messages, 44 på customers
+- **Så syns det:** Läst ur databasens katalog. Varje borttagning eller kontroll av en kund läser då hela tabellen. Påverkar gallring (GDPR) mest.
+- **Rätt:** Index där tabellen växer eller där raden tas bort.
+- **Minsta rättning:** Börja med tabellerna som växer: metering_value_sources och metering_value_report_times (metering_value_id), customer_invoice_lines, billing_underlay_items, inbound_ediel_parse_results. Arbete: medel.
+- **Öppen PR:** nej
+
+### SIM-60 Handläggarens sidor visar klockslag i UTC, inte svensk tid
+- **Allvar och typ:** medel, fel, säkert i koden, inte kört
+- **Plats:** 45 ställen, se steg6/tidszon.txt. Till exempel components/admin/customers/contracts/helpers.ts:15,24; app/admin/operations/switches/[id]/page.tsx:135; app/admin/work-queue/page.tsx:109; lib/customer-portal/labels.ts:172
+- **Så syns det:** Sökt i koden: datum skrivs på servern utan tidszon. Servern går i UTC. Ett avtal som slutar 1 december 00.00 visas som 30 november. Klockslag visas 1 timme fel på vintern och 2 på sommaren.
+- **Rätt:** Svensk tid överallt, särskilt vid 30-minutersfrister.
+- **Minsta rättning:** En gemensam funktion med timeZone Europe/Stockholm, och byt på de 45 ställena. Arbete: litet.
+- **Öppen PR:** delvis #1647, kontrollera per fil
+
+### SIM-68 83 produktfiler används bara av prov och skript
+- **Allvar och typ:** medel, onödigt, säkert i koden, inte kört
+- **Plats:** steg6/dodkod.json (bara_prov). Till exempel app/admin/ediel/correction-actions.ts, app/admin/billing/invoice-files/actions.ts, lib/ediel/aiBiReconciliation.ts
+- **Så syns det:** Sökt från appens sidor, API, jobb och konfiguration. TROLIG. Flera är färdiga funktioner som aldrig fått en knapp, till exempel avstämningen AI/BI (AT-71).
+- **Rätt:** Antingen kopplas de in eller tas bort.
+- **Minsta rättning:** Gå igenom listan: "ska kopplas in" eller "ska bort". Arbete: medel.
+- **Öppen PR:** nej
+
+### SIM-18 Period i framtiden får E50 i stället för APERAK 42/245
+- **Allvar och typ:** låg, fel, bekräftat
+- **Plats:** lib/ediel/utilts/
+- **Så syns det:** AT-34. Inget sparas.
+- **Rätt:** APERAK 42/245.
+- **Minsta rättning:** Byt svarskod. Arbete: litet.
+- **Öppen PR:** nej
+
+### SIM-19 Mellanslag sist i ett fält godtas och loggas bara
+- **Allvar och typ:** låg, risk, bekräftat
+- **Plats:** lib/ediel/core/inboundServiceChecks.ts:27
+- **Så syns det:** AT-02. Medvetet loggläge.
+- **Rätt:** CONTRL 4.
+- **Minsta rättning:** Slå på läget när loggen visat att motparterna klarar det. Arbete: litet.
+- **Öppen PR:** nej
+
+### SIM-20 Kvartalsbrevet för anvisade avtal räknas tre dagar för tidigt
+- **Allvar och typ:** låg, fel, bekräftat
+- **Plats:** lib/customer-notifications/assignedSupplyInformation.ts:21 (addMonths i UTC)
+- **Så syns det:** TERM01: 1 mars 00.00 svensk tid + 3 månader blir 29 maj.
+- **Rätt:** 1 juni (svensk kalender).
+- **Minsta rättning:** Räkna i svensk kalenderdag med addMonthsIso. Arbete: litet.
+- **Öppen PR:** nej
+
+### SIM-67 24 filer används inte någonstans
+- **Allvar och typ:** låg, onödigt, bekräftat
+- **Plats:** steg6/dodkod.json: 22 i .patch-backups/, 2 i test-runs/gridex-intake-flow/
+- **Så syns det:** Sökt från alla startpunkter, prov, skript och CI. SÄKER.
+- **Rätt:** Bort.
+- **Minsta rättning:** Ta bort mapparna. Arbete: litet.
+- **Öppen PR:** nej
+
+### SIM-71 91 index täcks redan av ett annat index
+- **Allvar och typ:** låg, onödigt, bekräftat
+- **Plats:** steg6/dubbla-index.txt. 12 på customer_sites, 7 på customers
+- **Så syns det:** Läst ur katalogen, bland 3 867 index. Samma början av kolumner, samma villkor, inte unika.
+- **Rätt:** Varje extra index gör sparandet långsammare.
+- **Minsta rättning:** Ta bort dem i en migrering efter kontroll av användning i produktion. Arbete: litet.
+- **Öppen PR:** nej
+
+### SIM-69 50 tabeller, 211 databasfunktioner och 24 utlösarfunktioner nämns inte i appen eller i någon annan databasfunktion
+- **Allvar och typ:** låg, onödigt, säkert i koden, inte kört
+- **Plats:** steg6/tabeller.json
+- **Så syns det:** Sökt i kod, funktioner, vyer, regler och standardvärden. TROLIG för tabeller och funktioner. Alla 50 tabeller nämns i prov. Spärrar, revisionsspår och historik ska inte bort.
+- **Rätt:** Dokumentera eller ta bort.
+- **Minsta rättning:** Börja med tabeller som är tomma även i produktion. Arbete: medel.
+- **Öppen PR:** nej
+
+### SIM-70 Samma hjälpfunktion finns i många olika versioner
+- **Allvar och typ:** låg, dubblett, säkert i koden, inte kört
+- **Plats:** steg6/dubbletter.txt. "Saknas tabellen?" 14 kopior i 8 versioner, månadsräkning 6 i 6, e-post 18 i 12, tal 17 i 10
+- **Så syns det:** lib/operations/batch2cAutomation.ts:81 skulle räkna 31 januari + 1 månad till 3 mars, men används i dag bara på månadens första dag. assignedSupplyInformation räknar i UTC (SIM-20). Ett tal med decimalkomma blir 0 i lib/energy/resolutionBinding.ts:111 men rätt tal i andra filer. "Saknas tabellen?" gör riktiga fel till 0 i lib/tenant/usageStats.ts:50.
+- **Rätt:** En version per regel.
+- **Minsta rättning:** Flytta till en gemensam fil, månader först. Arbete: medel.
+- **Öppen PR:** nej

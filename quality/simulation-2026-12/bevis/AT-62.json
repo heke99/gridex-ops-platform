@@ -1,0 +1,33 @@
+{
+ "fall": "AT-62",
+ "kord": "2026-12-30T22:29:22.780Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "för långt fram: inget sänds",
+   "facit": 0,
+   "utfall": 1,
+   "ok": false
+  },
+  {
+   "kontroll": "i förrgår: inget sänds",
+   "facit": 0,
+   "utfall": 1,
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "för långt fram": {
+   "q": {
+    "svar": "{\"id\":\"f8be1499-d8bf-4440-822b-9e5fba801aec\",\"company_id\":\"67c30a6c-8f24-4022-bf1a-28c0a158736a\",\"direction\":\"outbound\",\"message_standard\":\"edifact\",\"message_family\":\"PRODAT\",\"message_code\":\"Z03\",\"mes"
+   },
+   "sant": 1
+  },
+  "i förrgår": {
+   "q": {
+    "svar": "{\"id\":\"3c1de54a-1286-49ab-943e-e2d3eb356768\",\"company_id\":\"45654232-e279-4a67-a74d-fd53b5fe2e59\",\"direction\":\"outbound\",\"message_standard\":\"edifact\",\"message_family\":\"PRODAT\",\"message_code\":\"Z03\",\"mes"
+   },
+   "sant": 1
+  }
+ }
+}

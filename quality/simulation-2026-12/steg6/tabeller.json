@@ -1,0 +1,2507 @@
+{
+"tabeller": 1167,
+"funktioner": 4353,
+"tabeller_utan_app_eller_dbfunktion": [
+[
+"public",
+"ediel_canonical_error_mappings",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"ediel_certification_golden_results",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"ediel_certification_test_runs",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"ediel_ai_list_imports",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"campaign_price_components",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"pricing_run_items",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"ediel_test_suites",
+"pekas på av 1",
+"nämns i prov"
+],
+[
+"public",
+"ediel_ai_list_discrepancies",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"ediel_ai_list_runs",
+"pekas på av 1",
+"nämns i prov"
+],
+[
+"public",
+"ediel_permission_events",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"pricing_automation_runs",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"ediel_version_rules",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"metering_value_batches",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"metering_value_errors",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"ediel_ack_lifecycle",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"forecast_adjustments",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"ediel_message_splits",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"company_dashboard_snapshots",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"duplicate_group_members",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"customer_communication_events",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"customer_communication_templates",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"ediel_high_risk_approvals",
+"pekas på av 1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_schema_repair_runs",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"gridex_performance_hardening_events",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"platform_go_live_route_simulations",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"platform_schema_state",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"tenant_launch_states",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"platform_outbound_state",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"ediel_code_list_values",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"ediel_product_codes",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"ediel_business_process_rules",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"tenant_application_reference_profiles",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"tenant_communication_profiles",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"tenant_mailboxes",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"ediel_rule_pack_backfill_issues",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"ediel_tenant_relation_quarantine",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"canonical_readiness_shadow_comparisons",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"canonical_data_repair_audit",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"platform_performance_budgets",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"ediel_engine_runs",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"platform_table_classification",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"ediel_match_candidates",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"ediel_it_system_profiles",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"ediel_message_correlations",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"ediel_outbound_queue",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"ediel_process_links",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"ediel_rule_compile_results",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"ediel_rule_sources",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"ediel_test_run_snapshots",
+"pekas på av 0",
+"nämns i prov"
+],
+[
+"public",
+"energy_service_permission_events",
+"pekas på av 0",
+"nämns i prov"
+]
+],
+"tabeller_bara_i_dbfunktioner_utan_app": 547,
+"funktioner_utan_anrop": [
+[
+"gridex_ai_processing",
+"require_original_rows_before_customer_v1",
+"nämns i prov"
+],
+[
+"gridex_ediel_retention",
+"decision_evidence_policies_original_guard_v1",
+"nämns i prov"
+],
+[
+"gridex_correction_process",
+"combined_document_body_v1",
+"nämns i prov"
+],
+[
+"gridex_ediel_retention",
+"finance_guard_v1_5deeea5777841dc25ff551d49db435fb",
+"nämns i prov"
+],
+[
+"gridex_ai_processing",
+"customer_row_epoch_v1",
+"nämns i prov"
+],
+[
+"gridex_ai_processing",
+"row_epoch_before_customer_v1",
+"nämns i prov"
+],
+[
+"gridex_received_sources",
+"supply_period_source_before_internal_site_v1",
+"nämns i prov"
+],
+[
+"gridex_utilts_binding",
+"record_metering_application_v1",
+"nämns i prov"
+],
+[
+"gridex_received_sources",
+"normal_switch_scope_effect_v1",
+"nämns i prov"
+],
+[
+"gridex_correction_process",
+"combined_outbound_body_v1",
+"nämns i prov"
+],
+[
+"gridex_production_settings",
+"agent_coverage_v1",
+"nämns i prov"
+],
+[
+"gridex_ediel_retention",
+"finance_guard_v1_7ddb10144d6f8333b9c1b21ecec204e6",
+"nämns i prov"
+],
+[
+"gridex_billing_source",
+"protect_underlay_v1",
+"nämns i prov"
+],
+[
+"gridex_correction_process",
+"combined_process_body_v1",
+"nämns i prov"
+],
+[
+"gridex_received_sources",
+"combined_concern_body_v1",
+"nämns i prov"
+],
+[
+"gridex_e66_request_retry",
+"require_terminal_lease",
+"nämns i prov"
+],
+[
+"gridex_service_permission",
+"context_before_requested_method_v1",
+"nämns i prov"
+],
+[
+"gridex_correction_process",
+"combined_process_body_v2",
+"nämns i prov"
+],
+[
+"gridex_correction_process",
+"combined_document_body_v2",
+"nämns i prov"
+],
+[
+"gridex_received_sources",
+"identity_omission_scope_v1",
+"nämns i prov"
+],
+[
+"gridex_correction_process",
+"combined_outbound_body_v2",
+"nämns i prov"
+],
+[
+"gridex_received_sources",
+"rejected_identity_scope_v1",
+"nämns i prov"
+],
+[
+"gridex_ai_processing",
+"network_registry_basis_v1",
+"nämns i prov"
+],
+[
+"gridex_received_sources",
+"combined_concern_body_v2",
+"nämns i prov"
+],
+[
+"gridex_received_sources",
+"selection_body_v3",
+"nämns i prov"
+],
+[
+"gridex_received_sources",
+"selection_body_v4",
+"nämns i prov"
+],
+[
+"gridex_partner_address_snapshot",
+"evict_prior_generation",
+"nämns i prov"
+],
+[
+"gridex_ediel_retention",
+"completed_review_reason_guard_v1",
+"nämns i prov"
+],
+[
+"gridex_received_sources",
+"rejected_supply_notice_identity_scope_v1",
+"nämns i prov"
+],
+[
+"gridex_outbound_dispatch",
+"readset_v1",
+"nämns i prov"
+],
+[
+"gridex_ediel_ack_replay",
+"positive_service_scope_projection_v1",
+"nämns i prov"
+],
+[
+"gridex_service_permission",
+"require_current_before_requested_method_v1",
+"nämns i prov"
+],
+[
+"gridex_received_sources",
+"selection_body_v2",
+"nämns i prov"
+],
+[
+"gridex_ediel_ack_replay",
+"require_current_service_actor_v1",
+"nämns i prov"
+],
+[
+"gridex_ediel_local_wait",
+"qualify_installation_v1",
+"nämns i prov"
+],
+[
+"gridex_ediel_local_wait",
+"bind_outbox_v1",
+"nämns i prov"
+]
+],
+"publika_funktioner_utan_anrop": [
+[
+"public",
+"gridex_test_republish_active_public_contract_v2",
+"nämns i prov"
+],
+[
+"public",
+"resolve_ediel_ack_matrix_rule",
+"nämns i prov"
+],
+[
+"public",
+"gridex_ediel_positive_fixture_publish_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_reconcile_company_onboarding_tasks_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_capture_signed_contract_evidence",
+"nämns i prov"
+],
+[
+"public",
+"gridex_read_facility_diagnostics_support_v1",
+"nämns i prov"
+],
+[
+"public",
+"ediel_publish_customer_event_certification_v1",
+"nämns i prov"
+],
+[
+"public",
+"ediel_vh_history_delivery_audit_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_end_customer_supply_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_ai_export_decision_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_complete_termination_grid_notice_v1",
+"nämns i prov"
+],
+[
+"public",
+"cleanup_energy_geodata_staging_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_find_case_attachments_by_voucher_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_accept_staff_invitation_v1",
+"nämns i prov"
+],
+[
+"public",
+"ediel_read_inbound_prodat_physical_outcomes_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_match_actor_registry_item",
+"nämns i prov"
+],
+[
+"public",
+"gridex_refresh_platform_runtime_readiness_v1",
+"nämns i prov"
+],
+[
+"public",
+"ediel_capture_technical_syntax_ack_basis_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_ediel_ops04_revoke_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_verify_contract_lifecycle_backfill",
+"nämns i prov"
+],
+[
+"public",
+"gridex_sync_internal_offer_trigger",
+"nämns i prov"
+],
+[
+"public",
+"gridex_contract_platform_integrity_report",
+"nämns i prov"
+],
+[
+"public",
+"canonical_run_hardening_preflight",
+"nämns i prov"
+],
+[
+"public",
+"ediel_read_z06f_reading_followup_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_record_prodat_source_validation_v4",
+"nämns i prov"
+],
+[
+"public",
+"gridex_read_consolidated_invoice_review_v1",
+"nämns i prov"
+],
+[
+"public",
+"normalize_phone",
+"nämns i prov"
+],
+[
+"public",
+"gridex_user_has_role_key",
+"nämns i prov"
+],
+[
+"public",
+"gridex_purge_unused_company_catalog_v1",
+"nämns i prov"
+],
+[
+"public",
+"ediel_read_production_self_billing_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_repair_customer_info_operation_jobs",
+"nämns i prov"
+],
+[
+"public",
+"gridex_make_source_hash",
+"nämns i prov"
+],
+[
+"public",
+"gridex_list_legacy_facility_domain_events_v1",
+"nämns i prov"
+],
+[
+"public",
+"canonical_record_platform_release_receipt",
+"nämns i prov"
+],
+[
+"public",
+"gridex_portal_application_retention_dry_run_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_revoke_portfolio_settlement_permission",
+"nämns i prov"
+],
+[
+"public",
+"gridex_prepare_mixed_e66_finance_replacement_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_attach_portfolio_settlement_to_invoice",
+"nämns i prov"
+],
+[
+"public",
+"gridex_normalize_swedish_postal_code",
+"nämns i prov"
+],
+[
+"public",
+"gridex_grant_portfolio_settlement_role",
+"nämns i prov"
+],
+[
+"public",
+"gridex_forecast_point_inventory_v1",
+"nämns i prov"
+],
+[
+"public",
+"agent_top_accounts_for_company",
+"nämns i prov"
+],
+[
+"public",
+"ediel_read_grouped_invoice_retention_basis_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_scan_metering_period_gaps_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_text_to_text_array",
+"nämns i prov"
+],
+[
+"public",
+"canonical_restore_pre_engine_live_ediel_approval",
+"nämns i prov"
+],
+[
+"public",
+"ediel_revoke_customer_event_certification_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_approve_first_production_send",
+"nämns i prov"
+],
+[
+"public",
+"gridex_ediel_directory_search_complete_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_contract_platform_readiness",
+"nämns i prov"
+],
+[
+"public",
+"gridex_contract_system_dependency_counts",
+"nämns i prov"
+],
+[
+"public",
+"gridex_verify_contract_schema_alignment",
+"nämns i prov"
+],
+[
+"public",
+"authenticate_provisioning_smoke_request_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_ediel_negative_fixture_publish_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_read_e66_normalization_v1",
+"nämns i prov"
+],
+[
+"public",
+"ediel_require_technical_syntax_ack_basis_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_witness_correction_process_fact_v1",
+"nämns i prov"
+],
+[
+"public",
+"anonymize_user_account",
+"nämns i prov"
+],
+[
+"public",
+"gridex_record_termination_grid_notice_task_v1",
+"nämns i prov"
+],
+[
+"public",
+"ediel_read_supply_rescission_original_v1",
+"nämns i prov"
+],
+[
+"public",
+"ediel_save_self_billing_settings_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_record_supplier_termination_withdrawal_v2",
+"nämns i prov"
+],
+[
+"public",
+"ediel_revoke_transport_exception_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_scan_ediel_canonical_repairs",
+"nämns i prov"
+],
+[
+"public",
+"gridex_reject_billing_configuration_snapshot_mutation",
+"nämns i prov"
+],
+[
+"public",
+"normalize_facility_id",
+"nämns i prov"
+],
+[
+"public",
+"gridex_customer_portfolio_cohorts",
+"nämns i prov"
+],
+[
+"public",
+"gridex_published_website_offer_integrity",
+"nämns i prov"
+],
+[
+"public",
+"gridex_validate_outbound_payload",
+"nämns i prov"
+],
+[
+"public",
+"gridex_can",
+"nämns i prov"
+],
+[
+"public",
+"gridex_validate_price_option_publication_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_sync_public_offer_trigger",
+"nämns i prov"
+],
+[
+"public",
+"gridex_optimize_rls_auth_initplans",
+"nämns i prov"
+],
+[
+"public",
+"canonical_complete_company_provisioning_job_v1_pre_history_guar",
+"nämns i prov"
+],
+[
+"public",
+"gridex_guard_portfolio_settlement_immutability",
+"nämns i prov"
+],
+[
+"public",
+"gridex_admin_save_ediel_contact_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_contract_readiness_blocker_details_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_address_is_complete",
+"nämns i prov"
+],
+[
+"public",
+"gridex_record_prodat_source_validation_v3",
+"nämns i prov"
+],
+[
+"public",
+"gridex_register_late_metering_correction",
+"nämns i prov"
+],
+[
+"public",
+"ediel_metering_method_change_message_basis_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_ediel_ops04_record_v1",
+"nämns i prov"
+],
+[
+"public",
+"resolve_ediel_timeseries_product_511",
+"nämns i prov"
+],
+[
+"public",
+"ediel_read_production_balances_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_confirm_registry_empty_subaddresses",
+"nämns i prov"
+],
+[
+"public",
+"gridex_ediel_smode_relation_current_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_lock_customer_contract_document",
+"nämns i prov"
+],
+[
+"public",
+"gridex_list_audit_business_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_text_to_jsonb",
+"nämns i prov"
+],
+[
+"public",
+"gridex_company_legal_contract_runtime_health",
+"nämns i prov"
+],
+[
+"public",
+"ediel_capture_source_rule_pack_basis_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_sync_portfolio_monthly_prices_from_version_trigger",
+"nämns i prov"
+],
+[
+"public",
+"gridex_assert_utilts_transaction_coverage",
+"nämns i prov"
+],
+[
+"public",
+"ediel_read_technical_source_endpoint_v1",
+"nämns i prov"
+],
+[
+"public",
+"ediel_process_prodat_mixed_z04_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_record_utilts_source_validation_v2",
+"nämns i prov"
+],
+[
+"public",
+"make_idempotency_key",
+"nämns i prov"
+],
+[
+"public",
+"ediel_require_technical_syntax_ack_basis_v2",
+"nämns i prov"
+],
+[
+"public",
+"gridex_protect_sent_invoice_export_items",
+"nämns i prov"
+],
+[
+"public",
+"gridex_purge_unused_company_catalog_v2",
+"nämns i prov"
+],
+[
+"public",
+"gridex_db4b_archive_customer_registry_row",
+"nämns i prov"
+],
+[
+"public",
+"gridex_refresh_staff_identity_binding_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_customer_erasure_plan_actions_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_enforce_quote_binding_v1",
+"nämns i prov"
+],
+[
+"public",
+"ediel_require_source_rule_pack_basis_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_discover_e66_terminal_handoff_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_permission_ended_at_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_get_customer_card",
+"nämns i prov"
+],
+[
+"public",
+"gridex_reject_any_mutation",
+"nämns i prov"
+],
+[
+"public",
+"gridex_record_utilts_source_validation_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_apply_public_contract_backfill_v1",
+"nämns i prov"
+],
+[
+"public",
+"ediel_link_vh_history_request_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_ediel_certificate_trust_publish_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_finalize_signature_before_record_retention_v1",
+"nämns i prov"
+],
+[
+"public",
+"ediel_customer_life_event_boundaries_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_open_correction_process_readset_v1",
+"nämns i prov"
+],
+[
+"public",
+"ediel_consume_prodat_mixed_reply_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_complete_agent_handover_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_normalize_actor_text",
+"nämns i prov"
+],
+[
+"public",
+"gridex_read_billing_source_values_v1",
+"nämns i prov"
+],
+[
+"public",
+"ediel_record_technical_syntax_facet_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_guard_portfolio_invoice_evidence",
+"nämns i prov"
+],
+[
+"public",
+"gridex_record_prodat_source_validation_v2",
+"nämns i prov"
+],
+[
+"public",
+"make_idempotency_key",
+"nämns i prov"
+],
+[
+"public",
+"gridex_list_webhook_delivery_business_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_db1_try_exec",
+"nämns i prov"
+],
+[
+"public",
+"gridex_ediel_smode_repeat_until_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_backfill_contract_lifecycle",
+"nämns i prov"
+],
+[
+"public",
+"gridex_jsonb_nonblank",
+"nämns i prov"
+],
+[
+"public",
+"gridex_record_utilts_source_validation_v3",
+"nämns i prov"
+],
+[
+"public",
+"gridex_metering_day_coverage_seconds_v1",
+"nämns i prov"
+],
+[
+"public",
+"ediel_publish_transport_exception_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_customer_legal_acceptances_immutable",
+"nämns i prov"
+],
+[
+"public",
+"normalize_personal_number",
+"nämns i prov"
+],
+[
+"public",
+"gridex_record_prodat_response_source_validation_v3",
+"nämns i prov"
+],
+[
+"public",
+"ediel_inspect_price_series_invoice_retention_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_claim_e66_terminal_handoff_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_stage_energy_geodata_feature",
+"nämns i prov"
+],
+[
+"public",
+"ediel_prepare_common_header_negative_ack_v1",
+"nämns i prov"
+],
+[
+"public",
+"ediel_gc_completed_parent_v1",
+"nämns i prov"
+],
+[
+"public",
+"backfill_poa_scopes",
+"nämns i prov"
+],
+[
+"public",
+"gridex_upsert_customer_action_task",
+"nämns i prov"
+],
+[
+"public",
+"gridex_persist_utilts_transactions_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_record_prodat_source_function_validation_v5",
+"nämns i prov"
+],
+[
+"public",
+"gridex_assert_contract_channel_permission",
+"nämns i prov"
+],
+[
+"public",
+"gridex_guard_portfolio_invoice_binding",
+"nämns i prov"
+],
+[
+"public",
+"gridex_consume_api_rate_limit",
+"nämns i prov"
+],
+[
+"public",
+"gridex_postal_address_has_street",
+"nämns i prov"
+],
+[
+"public",
+"backfill_companies",
+"nämns i prov"
+],
+[
+"public",
+"gridex_jsonb_has_text",
+"nämns i prov"
+],
+[
+"public",
+"normalize_email",
+"nämns i prov"
+],
+[
+"public",
+"gridex_last_resort_notice_task_v1",
+"nämns i prov"
+],
+[
+"public",
+"ediel_capture_technical_syntax_ack_basis_v2",
+"nämns i prov"
+],
+[
+"public",
+"gridex_ediel_directory_search_claim_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_read_committed_inbound_ack_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_contract_price_snapshots_company_guard",
+"nämns i prov"
+],
+[
+"public",
+"gridex_sync_company_legal_profile_review",
+"nämns i prov"
+],
+[
+"public",
+"ediel_read_persisted_technical_contrl_basis_v1",
+"nämns i prov"
+],
+[
+"public",
+"store_website_public_contract_snapshot",
+"nämns i prov"
+],
+[
+"public",
+"gridex_protect_onboarding_legal_snapshot",
+"nämns i prov"
+],
+[
+"public",
+"canonical_company_capability_enabled",
+"nämns i prov"
+],
+[
+"public",
+"gridex_get_signature_before_record_retention_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_current_user_context",
+"nämns i prov"
+],
+[
+"public",
+"gridex_bind_locked_portfolio_settlement_to_underlay",
+"nämns i prov"
+],
+[
+"public",
+"gridex_portfolio_audit_immutable",
+"nämns i prov"
+],
+[
+"public",
+"gridex_billing_item_lock_profile_revision",
+"nämns i prov"
+],
+[
+"public",
+"gridex_contact_has_channel",
+"nämns i prov"
+],
+[
+"public",
+"ediel_apply_reviewed_structure_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_list_webhook_subscription_business_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_cleanup_orphan_contract_pricing",
+"nämns i prov"
+],
+[
+"public",
+"gridex_record_prodat_source_validation_v5",
+"nämns i prov"
+],
+[
+"public",
+"ediel_require_requested_change_source_current_before_scope_fenc",
+"nämns i prov"
+],
+[
+"public",
+"gridex_publish_market_price_preview",
+"nämns i prov"
+],
+[
+"public",
+"gridex_ediel_directory_search_answer_v1",
+"nämns i prov"
+],
+[
+"public",
+"gridex_run_launch_retention_cleanup",
+"nämns i prov"
+]
+],
+"triggerfunktioner_utan_trigger": [
+[
+"public",
+"gridex_capture_signed_contract_evidence"
+],
+[
+"gridex_ediel_retention",
+"decision_evidence_policies_original_guard_v1"
+],
+[
+"gridex_ediel_retention",
+"finance_guard_v1_5deeea5777841dc25ff551d49db435fb"
+],
+[
+"public",
+"gridex_sync_internal_offer_trigger"
+],
+[
+"gridex_ediel_retention",
+"finance_guard_v1_7ddb10144d6f8333b9c1b21ecec204e6"
+],
+[
+"gridex_billing_source",
+"protect_underlay_v1"
+],
+[
+"public",
+"gridex_reject_billing_configuration_snapshot_mutation"
+],
+[
+"public",
+"gridex_validate_outbound_payload"
+],
+[
+"public",
+"gridex_sync_public_offer_trigger"
+],
+[
+"public",
+"gridex_guard_portfolio_settlement_immutability"
+],
+[
+"public",
+"gridex_lock_customer_contract_document"
+],
+[
+"public",
+"gridex_sync_portfolio_monthly_prices_from_version_trigger"
+],
+[
+"public",
+"gridex_protect_sent_invoice_export_items"
+],
+[
+"public",
+"gridex_enforce_quote_binding_v1"
+],
+[
+"public",
+"gridex_reject_any_mutation"
+],
+[
+"public",
+"gridex_guard_portfolio_invoice_evidence"
+],
+[
+"public",
+"gridex_customer_legal_acceptances_immutable"
+],
+[
+"gridex_ediel_retention",
+"completed_review_reason_guard_v1"
+],
+[
+"public",
+"gridex_guard_portfolio_invoice_binding"
+],
+[
+"public",
+"gridex_contract_price_snapshots_company_guard"
+],
+[
+"public",
+"gridex_sync_company_legal_profile_review"
+],
+[
+"public",
+"gridex_protect_onboarding_legal_snapshot"
+],
+[
+"public",
+"gridex_portfolio_audit_immutable"
+],
+[
+"public",
+"gridex_billing_item_lock_profile_revision"
+]
+],
+"kolumner_i_public": 10231,
+"kolumnnamn_utan_traff": [
+[
+"ediel_canonical_error_mappings",
+"erc_code"
+],
+[
+"ediel_canonical_error_mappings",
+"canonical_text"
+],
+[
+"ediel_certification_golden_results",
+"portal_test_id"
+],
+[
+"ediel_certification_golden_results",
+"expected_ack_family"
+],
+[
+"ediel_certification_golden_results",
+"expected_ack_outcome"
+],
+[
+"ediel_certification_golden_results",
+"decision_rule_keys"
+],
+[
+"ediel_certification_test_runs",
+"portal_test_id"
+],
+[
+"ediel_certification_test_runs",
+"expected_business_response_family"
+],
+[
+"ediel_certification_test_runs",
+"expected_business_outcome"
+],
+[
+"tenant_customer_assertion_replays",
+"seen_at"
+],
+[
+"roles",
+"is_system_role"
+],
+[
+"customer_cases",
+"technical_details_visible_to_tenant"
+],
+[
+"customer_portal_claims",
+"claim_type"
+],
+[
+"metering_period_gaps",
+"detected_by"
+],
+[
+"ediel_ai_list_discrepancies",
+"ai_list_run_id"
+],
+[
+"ediel_ai_list_runs",
+"file_version"
+],
+[
+"ediel_ai_list_runs",
+"parsed_rows"
+],
+[
+"ediel_permission_events",
+"permission_case_id"
+],
+[
+"tenant_email_domains",
+"bounce_status"
+],
+[
+"ediel_message_rules",
+"association_code"
+],
+[
+"ediel_message_rules",
+"prodat_version"
+],
+[
+"ediel_message_rules",
+"utilts_version"
+],
+[
+"ediel_message_rules",
+"aperak_version"
+],
+[
+"ediel_message_rules",
+"contrl_version"
+],
+[
+"ediel_message_rules",
+"accepted_inbound_versions"
+],
+[
+"ediel_message_rules",
+"default_outbound_version"
+],
+[
+"ediel_message_rules",
+"ack_deadline_minutes"
+],
+[
+"ediel_message_rules",
+"automatic_processing_enabled"
+],
+[
+"integration_provider_accounts",
+"provider_account_name"
+],
+[
+"ediel_version_rules",
+"association_code"
+],
+[
+"metering_permissions",
+"direction_code"
+],
+[
+"metering_permissions",
+"requested_from_date"
+],
+[
+"metering_permissions",
+"requested_to_date"
+],
+[
+"ediel_error_rules",
+"erc_code"
+],
+[
+"ediel_error_rules",
+"ftx_code"
+],
+[
+"ediel_error_rules",
+"default_text"
+],
+[
+"ediel_dedupe_keys",
+"unb_interchange_reference"
+],
+[
+"ediel_dedupe_keys",
+"unh_message_reference"
+],
+[
+"ediel_dedupe_keys",
+"bgm_message_id"
+],
+[
+"ediel_dedupe_keys",
+"first_seen_at"
+],
+[
+"customer_communications",
+"sender_identity"
+],
+[
+"metering_value_errors",
+"metering_value_batch_id"
+],
+[
+"pricing_component_rules",
+"unit_conversion_basis"
+],
+[
+"pricing_component_rules",
+"external_component_code"
+],
+[
+"tenant_staff_assertion_replays",
+"seen_at"
+],
+[
+"ediel_ack_lifecycle",
+"desired_outcome"
+],
+[
+"ediel_decision_traces",
+"processing_run_id"
+],
+[
+"ediel_decision_traces",
+"application_errors"
+],
+[
+"ediel_decision_traces",
+"ack_payload_intent"
+],
+[
+"grid_owner_contact_routes",
+"ediel_message_family"
+],
+[
+"grid_owner_contact_routes",
+"ediel_message_code"
+],
+[
+"forecast_adjustments",
+"adjustment_type"
+],
+[
+"forecast_adjustments",
+"adjustment_value"
+],
+[
+"invoice_purchase_events",
+"purchase_fee_amount"
+],
+[
+"invoice_purchase_events",
+"purchase_fee_percentage"
+],
+[
+"invoice_purchase_events",
+"deposit_amount"
+],
+[
+"invoice_purchase_events",
+"recourse_fee"
+],
+[
+"customer_sites",
+"annual_production_kwh"
+],
+[
+"customer_sites",
+"address_verified_by"
+],
+[
+"customers",
+"sales_agent_id"
+],
+[
+"customers",
+"partner_id"
+],
+[
+"customers",
+"ready_for_billing_at"
+],
+[
+"ediel_unresolved_items",
+"suggested_company_id"
+],
+[
+"ediel_transport_profiles",
+"is_platform_shared"
+],
+[
+"ediel_business_deadline_rules",
+"company_role"
+],
+[
+"ediel_business_deadline_rules",
+"min_lead_business_days"
+],
+[
+"ediel_business_deadline_rules",
+"max_history_years"
+],
+[
+"ediel_business_deadline_rules",
+"cutoff_time_local"
+],
+[
+"ediel_market_calendar_entries",
+"entry_type"
+],
+[
+"ediel_message_splits",
+"parent_outbound_queue_id"
+],
+[
+"ediel_message_splits",
+"child_outbound_queue_id"
+],
+[
+"ediel_message_splits",
+"split_reason"
+],
+[
+"website_customer_applications",
+"repair_owner"
+],
+[
+"company_dashboard_snapshots",
+"snapshot_date"
+],
+[
+"company_dashboard_snapshots",
+"generated_by"
+],
+[
+"customer_invoice_lines",
+"source_invoice_line_id"
+],
+[
+"duplicate_group_members",
+"is_canonical"
+],
+[
+"ediel_test_run_steps",
+"artifact_ids"
+],
+[
+"ediel_test_cases",
+"suite_id"
+],
+[
+"ediel_test_cases",
+"is_mandatory"
+],
+[
+"ediel_test_cases",
+"test_data_source"
+],
+[
+"duplicate_groups",
+"canonical_record_id"
+],
+[
+"invoice_export_file_transfers",
+"transferred_at"
+],
+[
+"customer_communication_templates",
+"sender_identity"
+],
+[
+"customer_communication_templates",
+"subject_template"
+],
+[
+"customer_communication_templates",
+"body_template"
+],
+[
+"customer_monthly_metrics",
+"estimated_revenue"
+],
+[
+"ediel_rule_versions",
+"supports_utilts_err"
+],
+[
+"ediel_rule_versions",
+"source_title"
+],
+[
+"ediel_error_code_mappings",
+"requires_customer_contact"
+],
+[
+"ediel_error_code_mappings",
+"requires_grid_owner_contact"
+],
+[
+"ediel_error_code_mappings",
+"requires_superadmin_review"
+],
+[
+"ediel_message_semantics",
+"allowed_next_status"
+],
+[
+"ediel_message_semantics",
+"forbidden_if_missing"
+],
+[
+"ediel_message_semantics",
+"timeout_policy"
+],
+[
+"contract_price_snapshots",
+"accepted_request_id"
+],
+[
+"contract_price_snapshots",
+"accepted_trace_id"
+],
+[
+"ediel_field_rules",
+"ftx_code"
+],
+[
+"billing_provider_webhook_events",
+"processing_result"
+],
+[
+"ediel_code_rules",
+"code_value"
+],
+[
+"communication_logs",
+"template_version_id"
+],
+[
+"communication_logs",
+"skipped_at"
+],
+[
+"grid_owners",
+"default_bidding_zone_code"
+],
+[
+"grid_owners",
+"source_verified_at"
+],
+[
+"grid_owners",
+"resolver_source_status"
+],
+[
+"company_actor_test_runs",
+"last_message_id"
+],
+[
+"customer_portal_identities",
+"last_login_at"
+],
+[
+"ediel_unlinked_test_messages",
+"candidate_test_run_ids"
+],
+[
+"ediel_unlinked_test_messages",
+"linked_test_run_id"
+],
+[
+"ediel_unlinked_test_messages",
+"linked_by"
+],
+[
+"ediel_unlinked_test_messages",
+"inbound_mail_item_id"
+],
+[
+"ediel_message_validation_issues",
+"segment_ref"
+],
+[
+"platform_customer_relationship_observations",
+"observation_type"
+],
+[
+"platform_customer_relationship_observations",
+"normalized_identity"
+],
+[
+"customer_import_rows",
+"duplicate_match_payload"
+],
+[
+"integration_api_permission_groups",
+"recommended_default"
+],
+[
+"integration_api_client_profiles",
+"default_scopes"
+],
+[
+"integration_api_client_profiles",
+"require_allowed_origins"
+],
+[
+"invoice_export_runs",
+"provider_confirmed_items"
+],
+[
+"platform_outbound_state",
+"globally_frozen"
+],
+[
+"platform_outbound_state",
+"freeze_reason"
+],
+[
+"platform_outbound_state",
+"unfrozen_at"
+],
+[
+"platform_outbound_state",
+"unfrozen_by"
+],
+[
+"supplier_switch_requests",
+"rejection_reason_text"
+],
+[
+"ediel_aperak_error_details",
+"detail_key"
+],
+[
+"ediel_aperak_error_details",
+"detail_value"
+],
+[
+"billing_automation_jobs",
+"send_to_partner"
+],
+[
+"ediel_messages",
+"routing_decision_id"
+],
+[
+"ediel_messages",
+"routing_snapshot"
+],
+[
+"ediel_messages",
+"resolved_sender_ediel_id"
+],
+[
+"ediel_messages",
+"resolved_receiver_ediel_id"
+],
+[
+"ediel_messages",
+"business_state"
+],
+[
+"ediel_aperak_error_rules",
+"erc_code"
+],
+[
+"ediel_aperak_error_rules",
+"ftx_code"
+],
+[
+"ediel_aperak_error_rules",
+"ftx_text"
+],
+[
+"ediel_tgt_test_data",
+"data_value"
+],
+[
+"ediel_runtime_capabilities",
+"route_required"
+],
+[
+"ediel_ack_rules",
+"send_negative_aperak_on_error"
+],
+[
+"ediel_ack_rules",
+"send_utilts_err_on_functional_error"
+],
+[
+"ediel_ack_rules",
+"ack_deadline_minutes"
+],
+[
+"ediel_ack_rules",
+"transaction_coverage_required"
+],
+[
+"ediel_timeseries_products",
+"sign_rule"
+],
+[
+"ediel_timeseries_products",
+"required_dimensions"
+],
+[
+"ediel_timeseries_products",
+"allowed_sender_roles"
+],
+[
+"ediel_timeseries_products",
+"allowed_receiver_roles"
+],
+[
+"ediel_timeseries_products",
+"resolution_number"
+],
+[
+"ediel_timeseries_products",
+"resolution_unit_code"
+],
+[
+"ediel_timeseries_products",
+"source_row_numbers"
+],
+[
+"ediel_business_process_rules",
+"deadline_policy"
+],
+[
+"ediel_business_process_rules",
+"action_policy"
+],
+[
+"tenant_certificate_profiles",
+"revocation_status"
+],
+[
+"user_profiles",
+"auth_last_sign_in_at"
+],
+[
+"user_profiles",
+"auth_last_synced_at"
+],
+[
+"user_profiles",
+"last_auth_email_action_by"
+],
+[
+"user_profiles",
+"last_auth_email_message"
+],
+[
+"ediel_inbound_quarantine",
+"resolution_evidence"
+],
+[
+"ediel_inbound_quarantine",
+"assigned_at"
+],
+[
+"ediel_inbound_quarantine",
+"delete_after"
+],
+[
+"ediel_business_correlations",
+"business_document_reference"
+],
+[
+"ediel_business_correlations",
+"original_message_reference"
+],
+[
+"ediel_business_correlations",
+"original_transaction_reference"
+],
+[
+"ediel_business_correlations",
+"business_operation_id"
+],
+[
+"ediel_business_correlations",
+"related_ediel_message_id"
+],
+[
+"ediel_business_expectations",
+"expected_case_reference"
+],
+[
+"billing_adjustment_cases",
+"difference_minor_units"
+],
+[
+"contract_product_versions",
+"start_rules"
+],
+[
+"contract_product_versions",
+"campaign_rules"
+],
+[
+"contract_product_versions",
+"withdrawal_rules"
+],
+[
+"contract_product_versions",
+"audit_metadata"
+],
+[
+"billing_export_runs",
+"billing_automation_run_id"
+],
+[
+"billing_export_runs",
+"partner_lock_reason"
+],
+[
+"billing_underlay_items",
+"snapshot_line_hash"
+],
+[
+"billing_underlay_items",
+"legal_snapshot_ref"
+],
+[
+"companies",
+"suspended_by"
+],
+[
+"companies",
+"deletion_requested_at"
+],
+[
+"companies",
+"deletion_requested_by"
+],
+[
+"companies",
+"reactivated_at"
+],
+[
+"companies",
+"reactivated_by"
+],
+[
+"companies",
+"technical_contact"
+],
+[
+"companies",
+"billing_contact"
+],
+[
+"companies",
+"test_readiness_status"
+],
+[
+"companies",
+"ediel_production_shadow_enabled_at"
+],
+[
+"companies",
+"ediel_production_shadow_enabled_by"
+],
+[
+"companies",
+"ediel_manual_receiver_locked"
+],
+[
+"companies",
+"ediel_go_live_notes"
+],
+[
+"companies",
+"invoice_export_format"
+],
+[
+"companies",
+"outbound_frozen_at"
+],
+[
+"contract_lifecycle_backfill_issues",
+"first_seen_at"
+],
+[
+"inbound_email_messages",
+"raw_email_path"
+],
+[
+"ediel_tenant_relation_quarantine",
+"related_company_ids"
+],
+[
+"canonical_migration_manifest",
+"applied_environment"
+],
+[
+"canonical_migration_manifest",
+"release_identifier"
+],
+[
+"canonical_readiness_shadow_comparisons",
+"legacy_result"
+],
+[
+"canonical_readiness_shadow_comparisons",
+"compared_at"
+],
+[
+"canonical_readiness_shadow_comparisons",
+"compared_by"
+],
+[
+"ops_publication_state",
+"event_timestamp"
+],
+[
+"ops_publication_state",
+"publication_reason"
+],
+[
+"batch4c_security_checks",
+"check_area"
+],
+[
+"batch4c_security_checks",
+"expected_result"
+],
+[
+"batch4c_security_checks",
+"actual_result"
+],
+[
+"customer_readiness_snapshots",
+"customer_score"
+],
+[
+"customer_readiness_snapshots",
+"contract_score"
+],
+[
+"customer_readiness_snapshots",
+"power_of_attorney_score"
+],
+[
+"customer_readiness_snapshots",
+"site_score"
+],
+[
+"customer_readiness_snapshots",
+"billing_score"
+],
+[
+"customer_readiness_snapshots",
+"ready_for_billing"
+],
+[
+"customer_readiness_snapshots",
+"ready_for_export"
+],
+[
+"ediel_engine_runs",
+"engine_name"
+],
+[
+"metering_requirements",
+"effective_to"
+],
+[
+"metering_requirements",
+"supplier_reason"
+],
+[
+"contract_lifecycle_operation_errors",
+"blocker_relation"
+],
+[
+"ediel_rule_profiles",
+"effective_to"
+],
+[
+"ediel_routing_decisions",
+"resolved_from"
+],
+[
+"platform_inbound_quarantine",
+"resolution_evidence"
+],
+[
+"platform_inbound_quarantine",
+"assigned_at"
+],
+[
+"ediel_mailboxes",
+"clock_skew_ms"
+],
+[
+"ediel_mailboxes",
+"last_time_sync_check_at"
+],
+[
+"customer_correction_requests",
+"public_token_hash"
+],
+[
+"ediel_dead_letter_items",
+"last_retry_at"
+],
+[
+"ediel_dead_letter_items",
+"high_risk_approval_id"
+],
+[
+"ediel_exchange_logs",
+"internal_system"
+],
+[
+"ediel_exchange_logs",
+"conversion_status"
+],
+[
+"ediel_exchange_logs",
+"smime_status"
+],
+[
+"ediel_exchange_logs",
+"evidence_retention_until"
+],
+[
+"ediel_counterparties",
+"subaddress_prodat"
+],
+[
+"ediel_counterparties",
+"subaddress_utilts"
+],
+[
+"ediel_counterparties",
+"source_verified_at"
+],
+[
+"ediel_it_system_profiles",
+"approved_message_types"
+],
+[
+"ediel_it_system_profiles",
+"supports_encrypted"
+],
+[
+"ediel_it_system_profiles",
+"supports_unencrypted"
+],
+[
+"ediel_masterdata_reconciliation_items",
+"item_type"
+],
+[
+"ediel_message_correlations",
+"related_ediel_message_id"
+],
+[
+"ediel_message_correlations",
+"correlation_type"
+],
+[
+"ediel_outbound_queue",
+"expected_acknowledgements"
+],
+[
+"ediel_outbound_queue",
+"ack_sla_status"
+],
+[
+"ediel_outbound_queue",
+"high_risk_approval_id"
+],
+[
+"ediel_outbound_queue",
+"split_index"
+],
+[
+"ediel_outbound_queue",
+"split_total"
+],
+[
+"ediel_retest_invalidations",
+"previous_approval_version"
+],
+[
+"ediel_retest_invalidations",
+"new_approval_version"
+],
+[
+"ediel_retest_invalidations",
+"affected_test_run_ids"
+],
+[
+"ediel_retest_invalidations",
+"affected_actor_test_result_ids"
+],
+[
+"ediel_rule_compile_results",
+"canonical_conflicts"
+],
+[
+"ediel_rule_compile_results",
+"compiled_payload"
+],
+[
+"ediel_test_run_snapshots",
+"snapshot_kind"
+],
+[
+"energy_service_permissions",
+"permission_state"
+],
+[
+"grid_area_mappings",
+"postal_code_from"
+],
+[
+"grid_area_mappings",
+"postal_code_to"
+],
+[
+"grid_owner_monthly_metrics",
+"average_response_time_hours"
+],
+[
+"invoice_documents",
+"provider_document_guid"
+],
+[
+"invoice_export_items",
+"provider_imp_stock_id"
+],
+[
+"invoice_export_items",
+"recourse_status"
+],
+[
+"legal_requirement_rules",
+"condition_json"
+],
+[
+"integration_api_clients",
+"consecutive_rate_limit_count"
+],
+[
+"price_components",
+"unit_conversion_basis"
+],
+[
+"price_components",
+"external_component_code"
+],
+[
+"tenant_customer_sync_requests",
+"input_payload"
+],
+[
+"webhook_subscriptions",
+"rotated_at"
+],
+[
+"webhook_subscriptions",
+"rotated_by"
+],
+[
+"grid_owner_information_requests",
+"recipient_verified_at"
+]
+]
+}

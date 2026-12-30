@@ -36,7 +36,7 @@ export async function leverans(start: string, o: object = {}) {
   const svar1 = await sandOchSvara(b, bekraftelse.ra)
   await advanceSupplyMarketDeadlines({ actorUserId: b.actorUserId, companyId: b.companyId, limit: 10 })
   if (!perioder(b.companyId).length) throw Error('leveransen startade inte: ' + JSON.stringify(svar1.utkorg.results))
-  await register(b)
+  if (!(o as { utanRegister?: boolean }).utanRegister) await register(b)
   return { ...b, z03, li, bekraftelse }
 }
 export const slut = (b: Leverans, dag: string) => z05({ p: pr(b), anl: b.external, li: 'NAT' + Date.now(), omrade: 'TES', kund: { id: b.customerIdentity.id }, slut: dag, brp: b.brpEdielId })

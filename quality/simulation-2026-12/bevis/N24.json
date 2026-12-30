@@ -1,0 +1,62 @@
+{
+ "fall": "N24",
+ "kord": "2026-12-30T22:28:58.923Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "inget nytt Z03 sänds",
+   "facit": 1,
+   "utfall": 1,
+   "ok": true
+  },
+  {
+   "kontroll": "mottagning och kvittens fortsätter",
+   "facit": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "utfall": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "sand": {
+   "fel": "switch_signed_source_brp_required"
+  },
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40038:ZZ+60038:ZZ+261230:2328+B411C32D2DBD52++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N55C87C26E73E4+60038:ZZ+40038:ZZ+1'UNT+3+1'UNZ+1+B411C32D2DBD52'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40038:ZZ+60038:ZZ+261230:2328+8553BE049EE257++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202612302328:203'DTM+178:202612302328:203'RFF+ACW:Z04C57AB800CEF44AE'NAD+FR+40038:160:SVK+++++++SE'NAD+DO+60038:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789438380'RFF+LI:LI38B9B6880D4644DAB75E33D8098E4158'UNT+12+1'UNZ+1+8553BE049EE257'"
+   }
+  ],
+  "fel": [],
+  "efter": {
+   "byten": [
+    {
+     "status": "accepted"
+    }
+   ],
+   "perioder": [
+    {
+     "id": "7422113e-da82-4ca6-b7f3-d4bc2c5a70dd",
+     "status": "confirmed_by_grid_owner",
+     "end_date": null,
+     "start_date": "2027-01-19",
+     "market_end_at": null,
+     "market_start_at": "2027-01-18T23:00:00+00:00"
+    }
+   ],
+   "uppgifter": [],
+   "olosta": []
+  }
+ }
+}

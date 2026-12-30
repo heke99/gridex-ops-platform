@@ -1,0 +1,8 @@
+{
+ "fall": "AT-26",
+ "kord": "2026-12-30T22:28:14.239Z",
+ "resultat": "AVBRUTET",
+ "hinder": "AssertionError: {\"status\":\"held\",\"missing\":[\"esco_historical_period_must_precede_request_day\"]}: expected { status: 'held', …(1) } to match object { status: 'queued', …(2) }\n(1 matching property omitted from actual)\n    at Proxy.<anonymous> (file:///tmp/claude-0/s/256070355818/scratchpad/wt/node_modules/@vitest/expect/dist/index.js:1283:10)\n    at Proxy.<anonymous> (file:///tmp/claude-0/s/256070355818/scratchpad/wt/node_modules/@vitest/expect/dist/index.js:1156:15)\n    at Proxy.methodWrapper (file:///tmp/claude-0/s/256070355818/scratchpad/wt/node_modules/chai/index.js:1700:25)\n    at sendNativeEscoPermissionRequest (/tmp/claude-0/s/256070355818/scratchpad/wt/scripts/fixtures/ediel-service-evidence-native.ts:131:44)\n    at processTicksAndRejections (node:internal/process/task_queues:103:5)\n    at prepareNativeEscoPermissionFixture (/tmp/claude-0/s/256070355818/scratchpad/wt/scripts/fixtures/ediel-service-evidence-native.ts:143:25)\n    at esco (/tmp/claude-0/s/256070355818/scratchpad/wt/quality/simulation-2026-12/sim/esco.ts:17:50)\n    at /tmp/claude-0/s/256070355818/scratchpad/wt/quality/simulation-2026-12/sim/b6-esco.sim.test.ts:19:88\n    at Object.kor (/tmp/claude-0/s/256070355818/scratchpad/wt/quality/simulation-2026-12/sim/miljo.ts:78:48)\n    at /tmp/claude-0/s/256070355818/scratchpad/wt/quality/simulation-2026-12/sim/b6-esco.sim.test.ts:19:52",
+ "kontroller": [],
+ "bevis": {}
+}

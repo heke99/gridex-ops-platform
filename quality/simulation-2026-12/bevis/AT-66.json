@@ -1,0 +1,65 @@
+{
+ "fall": "AT-66",
+ "kord": "2026-12-30T22:30:31.897Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "ett saknat värde: positivt APERAK",
+   "facit": "positivt APERAK",
+   "utfall": [
+    "CONTRL 1"
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "senare komplett dygn: 24 värden",
+   "facit": [
+    {
+     "n": 24,
+     "s": 24,
+     "saknas": 0
+    }
+   ],
+   "utfall": [
+    {
+     "n": 24,
+     "s": 24,
+     "saknas": 0
+    }
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "saknat": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40042:ZZ+60042:ZZ+261230:2330+1D95F0529880A1++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N63BDB0802A674+60042:ZZ+40042:ZZ+1'UNT+3+1'UNZ+1+1D95F0529880A1'"
+   }
+  ],
+  "felet": [
+   "qualification: e66_durable_qualification_scope_unsupported"
+  ],
+  "efterSaknat": [
+   {
+    "n": 0,
+    "s": null,
+    "saknas": 0
+   }
+  ],
+  "uppgifter": [],
+  "senare": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40042:ZZ+60042:ZZ+261230:2330+315A90DA262B2C++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N7E5111A607974+60042:ZZ+40042:ZZ+1'UNT+3+1'UNZ+1+315A90DA262B2C'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40042:ZZ+60042:ZZ+261230:2330+0E8F7423FCE025++23-DDQ-E66-T++1++1'UNH+1+APERAK:D:04A:UN:E5SE5A'BGM+312+APEBB8FE16DBC8F4E57B505093930929C6C+9'DTM+137:202612302330:203'DTM+735:?+0100:406'DOC+E66::260+NE6613D71F844B9841'NAD+MS+40042:SVK:260'NAD+MR+60042:SVK:260'NAD+DDQ'ERC+100::260'FTX+AAO+++OK'RFF+DM:APEF042671DD536401FAF6676DD53E60ABE'RFF+ACW:NTX8054C1233FFB411'UNT+13+1'UNZ+1+0E8F7423FCE025'"
+   }
+  ]
+ }
+}

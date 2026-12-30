@@ -1,0 +1,104 @@
+{
+ "fall": "EDIEL03.03",
+ "kord": "2026-12-30T22:34:38.319Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "inget brev levererat av den riktiga provservern ännu",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "sänds inte om blint efter okänt utfall",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "syns för handläggaren",
+   "facit": "larm eller ärende",
+   "utfall": {
+    "o": [],
+    "u": [],
+    "ko": [
+     {
+      "fel": "delivery_uncertain_after_smtp_send: Connection closed unexpectedly",
+      "medd": "queued",
+      "hinder": null,
+      "status": "delivery_uncertain",
+      "attempts": 1,
+      "message_code": "Z03",
+      "send_attempt_count": 1
+     }
+    ]
+   },
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "forsok1": [
+   {
+    "id": "f7646c65-5f79-42cd-9f96-2040487b25d8",
+    "status": "delivery_uncertain",
+    "messageId": null,
+    "error": "Connection closed unexpectedly"
+   }
+  ],
+  "ko1": [
+   {
+    "fel": "delivery_uncertain_after_smtp_send: Connection closed unexpectedly",
+    "medd": "queued",
+    "hinder": null,
+    "status": "delivery_uncertain",
+    "attempts": 1,
+    "message_code": "Z03",
+    "send_attempt_count": 1
+   }
+  ],
+  "mottagna": 1,
+  "uppgifter1": [],
+  "direkt": [],
+  "kodirekt": [
+   {
+    "fel": "delivery_uncertain_after_smtp_send: Connection closed unexpectedly",
+    "medd": "queued",
+    "hinder": null,
+    "status": "delivery_uncertain",
+    "attempts": 1,
+    "message_code": "Z03",
+    "send_attempt_count": 1
+   }
+  ],
+  "syns": {
+   "o": [],
+   "u": [],
+   "ko": [
+    {
+     "fel": "delivery_uncertain_after_smtp_send: Connection closed unexpectedly",
+     "medd": "queued",
+     "hinder": null,
+     "status": "delivery_uncertain",
+     "attempts": 1,
+     "message_code": "Z03",
+     "send_attempt_count": 1
+    }
+   ],
+   "vy": [
+    {
+     "id": "f7646c65-5f79-42cd-9f96-2040487b25d8",
+     "current_send_attempt_id": "bee407b3-bd71-41fd-8377-aaae7fa9cd55",
+     "ediel_message_id": "3321efe3-4c83-483c-a829-70877a90a9c2",
+     "status": "delivery_uncertain",
+     "blocked_reason": null,
+     "message_family": "PRODAT",
+     "message_code": "Z03",
+     "ack_outcome": null,
+     "environment": "test",
+     "attempts": 1,
+     "updated_at": "2026-12-30T22:34:37.236+00:00"
+    }
+   ]
+  }
+ }
+}
