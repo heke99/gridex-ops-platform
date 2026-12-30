@@ -53,7 +53,7 @@ it.each([
 
 it('searches canonical tenant names and customer numbers without assigning unmatched mail', async () => {
   const calls: unknown[][] = []
-  const results: Record<string, unknown> = { companies: { data: [{ id: 'tenant-a' }], error: null }, customers: { data: [{ id: 'customer-a' }], error: null }, manual_inbound_messages: { data: [], error: null, count: 0 } }
+  const results: Record<string, unknown> = { companies: { data: [{ id: 'tenant-a' }], error: null }, customers: { data: [{ id: 'customer-a' }], error: null }, gridex_manual_mail_review_v1: { data: [], error: null, count: 0 } }
   const db = { from: (table: string) => {
     const q: Record<string, unknown> = {}
     for (const method of ['select','or','eq','gte','lt','order','range','in','limit','ilike']) q[method] = (...args: unknown[]) => { calls.push([table,method,...args]); return q }
@@ -63,8 +63,8 @@ it('searches canonical tenant names and customer numbers without assigning unmat
   await getManualMailReviewQueue(db as never, { tenant: 'Gridex', customer: 'K00100043' })
   expect(calls).toContainEqual(['companies','ilike','name','%Gridex%'])
   expect(calls).toContainEqual(['customers','in','company_id',['tenant-a']])
-  expect(calls).toContainEqual(['manual_inbound_messages','in','customer_id',['customer-a']])
-  expect(calls).toContainEqual(['manual_inbound_messages','in','company_id',['tenant-a']])
+  expect(calls).toContainEqual(['gridex_manual_mail_review_v1','in','customer_id',['customer-a']])
+  expect(calls).toContainEqual(['gridex_manual_mail_review_v1','in','company_id',['tenant-a']])
 })
 
 it('names a failed continuation even when all facility facts were applied', () => {
@@ -115,7 +115,7 @@ it('serializes the pending predicate and tenant scope in the same SDK request as
   const result = await getManualMailReviewQueue(db as never, { page: '2', tenant: '11111111-1111-4111-8111-111111111111' })
   expect(requests).toHaveLength(1)
   const { url, headers } = requests[0]
-  expect(url.pathname).toBe('/rest/v1/manual_inbound_messages')
+  expect(url.pathname).toBe('/rest/v1/gridex_manual_mail_review_v1')
   expect(url.searchParams.get('or')).toContain('gridex_manual_mail_has_pending_partial_v1.eq.true')
   expect(url.searchParams.get('or')).toContain('resolution_status.in.(unmatched,ambiguous)')
   expect(url.searchParams.get('company_id')).toBe('eq.11111111-1111-4111-8111-111111111111')

@@ -132,7 +132,7 @@ describe('svepning med en märkt skyddad kund (R19)', { timeout: 300_000 }, () =
     expect(never.filter(name => !UNANSWERED.includes(name)), 'Ge svepningen argument som funktionen svarar på, eller för in den under unanswered med vad som är prövat').toEqual([])
     expect(UNANSWERED.filter(name => !never.includes(name)), 'Svarar nu; ta bort ur unanswered').toEqual([])
     // En nekad funktion som prövar kunden nekar just för kunden, inte av något annat skäl.
-    const gated = ['gridex_verify_power_of_attorney_v1', 'gridex_energy_sharing_register_v1', 'gridex_energy_sharing_add_point_v1', 'gridex_energy_sharing_transition_v1',
+    const gated = ['gridex_verify_power_of_attorney_v1', 'gridex_energy_sharing_register_v1', 'gridex_energy_sharing_set_start_v1', 'gridex_energy_sharing_add_point_v1', 'gridex_energy_sharing_transition_v1',
       'gridex_create_supplier_switch_v1', 'gridex_transition_supplier_switch_v1', 'gridex_finalize_supplier_switch_v1', 'ediel_contract_intake_scope_v1', 'ediel_list_contract_original_sources_v1',
       'ediel_read_contract_original_source_v1', 'ediel_read_signed_brp_declaration_v1', 'ediel_signed_brp_declaration_scope_v1', 'ediel_read_supply_rescission_artifact_v1', 'ediel_supply_rescission_scope_v1']
     const refused = (reader: string, name: string) => /skyddad: protected_customer_handler_required/.test(called.find(row => row.reader === reader && row.name.includes(`.${name}(`))?.error ?? '')
@@ -169,6 +169,34 @@ describe('svepning med en märkt skyddad kund (R19)', { timeout: 300_000 }, () =
     for (const name of functions) {
       const hit = (reader: string, key: 'protected_hit' | 'neighbour_hit') => results.some(row => row.reader === reader && row.kind === 'function' && row.name.endsWith(`.${name}`) && row[key])
       expect([name, hit('ordinary', 'neighbour_hit'), hit('ordinary', 'protected_hit'), hit('handler', 'protected_hit')]).toEqual([name, true, false, true])
+    }
+  })
+
+  it('döljer båda kundernas delade brev även för handläggaren med tillgång till skyddad kund', async () => {
+    const split = await column(`select distinct w as name from unnest(array['granne','skyddad']) w
+      join public.manual_inbound_attachment_decisions d on d.manual_inbound_message_id=sweep.id(w,'manual_inbound_messages')
+      where d.superseded_at is null order by w`)
+    expect(split).toEqual(['granne', 'skyddad'])
+    for (const reader of ['ordinary', 'handler']) {
+      await db.exec(`select sweep.sign_in('${reader}'); set role authenticated`)
+      try {
+        expect(await column(`select w as name from unnest(array['granne','skyddad']) w
+          where exists (select from public.gridex_manual_mail_review_v1 where id=sweep.id(w,'manual_inbound_messages'))
+             or public.gridex_read_manual_mail_v1(sweep.id(w,'manual_inbound_messages'),sweep.id('x','company'),null) is not null`)).toEqual([])
+      } finally { await db.exec('reset role') }
+    }
+  })
+
+  it('prövar båda kundernas brev genom referensen, granskningskön och den kontrollerade öppningen', () => {
+    for (const [kind, name] of [
+      ['table', 'public.manual_inbound_messages'],
+      ['view', 'public.gridex_manual_mail_review_v1'],
+      ['function', 'public.gridex_read_manual_mail_v1(uuid,uuid,integer)'],
+    ]) {
+      for (const reader of ['ordinary', 'handler']) {
+        const row = results.find(item => item.reader === reader && item.kind === kind && item.name.replace(/^public[.]public[.]/, 'public.') === name)
+        expect(row, name + ' ' + reader).toMatchObject({ answered: true, error: null, neighbour_hit: true, protected_hit: reader === 'handler' })
+      }
     }
   })
 

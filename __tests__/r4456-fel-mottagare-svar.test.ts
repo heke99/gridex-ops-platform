@@ -868,7 +868,11 @@ describe('SV.11 och IN.09: innehållet tas bort när svaret är sänt, men inte 
     await io.db.exec('begin')
     try {
       await io.db.exec(`select set_config('request.jwt.claims','{"sub":"${OUTSIDER}","role":"authenticated"}',true); set local role authenticated; set local row_security = on`)
-      expect(await review()).toEqual([])
+      // RLS döljer ärendet även när alla tillåtna kolumner efterfrågas.
+      expect(await rows(`select id, company_id, status, environment, issue_type, reason, message_code,
+        inbound_email_message_id, source_message_id, ediel_message_id, created_at, updated_at, extracted_identifiers
+        from ediel_unresolved_items where inbound_email_message_id='${mail}'`)).toEqual([])
+      await expect(review()).rejects.toMatchObject({ code: '42501' })
     } finally { await io.db.exec('rollback') }
     await io.db.exec(`update inbound_email_messages set processing_status=processing_status where id='${mail}'`)
     expect(await review()).toEqual(expected)

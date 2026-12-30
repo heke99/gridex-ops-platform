@@ -55,7 +55,7 @@ import type {
  SupplierSwitchRequestRow,
 } from '@/lib/operations/types'
 import type { CustomerSiteRow, MeteringPointRow, GridOwnerRow } from '@/lib/masterdata/types'
-import type { EdielMessageRow } from '@/lib/ediel/types'
+import { switchMessageColumns, type TimelineMessage } from '@/lib/ediel/sessionMessageColumns'
 import { formatStatusLabel } from '@/lib/ui/format'
 import SwitchFollowUp from '@/components/admin/operations/SwitchFollowUp'
 import { readMoveInWatch } from '@/lib/ediel/operations/moveInWatch'
@@ -66,6 +66,8 @@ import Z03InvoiceePanel, { readZ03InvoiceeForSwitch } from '@/components/admin/o
 import { readSwitchT24Timeline } from '@/lib/ediel/operations/switchT24Watch'
 
 export const dynamic = 'force-dynamic'
+
+type SwitchMessage = TimelineMessage & { switch_request_id: string | null }
 
 type PageProps = {
  params: Promise<{ id: string }>
@@ -166,11 +168,11 @@ function gridOwnerName(owner: GridOwnerRow | null): string {
  return owner?.name ?? owner?.id ?? '—'
 }
 
-function edielTitle(message: EdielMessageRow): string {
+function edielTitle(message: TimelineMessage): string {
  return `${message.message_family} ${message.message_code}`
 }
 
-function edielOccurredAt(message: EdielMessageRow): string {
+function edielOccurredAt(message: TimelineMessage): string {
  return (
  message.message_received_at ??
  message.message_sent_at ??
@@ -185,7 +187,7 @@ function buildTimeline(params: {
  switchEvents: SupplierSwitchEventListRow[]
  outboundRequest: OutboundRequestRow | null
  outboundDispatchEvents: OutboundDispatchEventRow[]
- edielMessages: EdielMessageRow[]
+ edielMessages: TimelineMessage[]
 }): TimelineEntry[] {
  const rows: TimelineEntry[] = []
 
@@ -269,16 +271,17 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  data: { user },
  } = await supabase.auth.getUser()
 
- const requestQuery = await supabase
- .from('supplier_switch_requests')
- .select('*')
- .eq('id', id)
- .maybeSingle()
+ let requestRead = supabase.from('supplier_switch_requests').select('*').eq('id', id)
+ if (!tenantScope.isPlatformAdmin) {
+  if (!tenantScope.companyId) notFound()
+  requestRead = requestRead.eq('company_id', tenantScope.companyId)
+ }
+ const requestQuery = await requestRead.maybeSingle()
 
  if (requestQuery.error) throw requestQuery.error
  const request = (requestQuery.data as SupplierSwitchRequestRow | null) ?? null
 
- if (!request) {
+ if (!request || request.id !== id.toLowerCase()) {
  notFound()
  }
 
@@ -316,9 +319,10 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  .maybeSingle() : null,
  tenantScope.isPlatformAdmin ? listSupplierSwitchEventsByRequestIds(supabase, [request.id]) : [],
  listPowersOfAttorneyByCustomerId(supabase, request.customer_id, { companyId: requestCompanyId }),
- tenantScope.isPlatformAdmin ? supabase
+ tenantScope.isPlatformAdmin && requestCompanyId ? supabase
  .from('ediel_messages')
- .select('*')
+ .select(switchMessageColumns)
+ .eq('company_id', requestCompanyId)
  .eq('switch_request_id', request.id)
  .order('created_at', { ascending: false }) : null,
  ])
@@ -352,7 +356,8 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  const readiness = result?.readiness ?? null
  const outboundRequest = (outboundQuery?.data as OutboundRequestRow | null) ?? null
  if (edielMessagesQuery?.error) throw edielMessagesQuery.error
- const edielMessages = (edielMessagesQuery?.data as EdielMessageRow[] | null) ?? []
+ const edielMessages = ((edielMessagesQuery?.data as SwitchMessage[] | null) ?? [])
+   .filter(message => message.company_id === requestCompanyId && message.switch_request_id === request.id)
  const preparation = switchPreparation(request, outboundRequest,
    edielMessages.some(message => message.direction === 'outbound' && message.message_code === 'Z03'))
  const canQueue = access.permissions.includes('switching.write') && Boolean(requestCompanyId)

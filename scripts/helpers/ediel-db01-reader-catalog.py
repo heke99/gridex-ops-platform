@@ -308,6 +308,9 @@ READER_SCOPE_BY_SCHEMA = {
     # Capture 52358759823 through 20270120679162. M08 adds no DB01 reader or grant.
     '4961cff26a28008132981c78bf756b3a5b3f2d701ad54363c3194ad4bf38c40a':
         'bd8386d9365111612e1fa233c4f9fb368690971ee546de273fcb99276fa8326b',
+    # Capture 52514226576 through 20270120679165. The ediel_messages table grant changed.
+    '34058b31f9a842d297dcf45bff1213ea9058a2906cd15116f35b10ce3d0a4efb':
+        'bda7f7af16051c679f9a46678d0f83f58ba3fdcacc8d3e0f7447c3fdcb258c1e',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'

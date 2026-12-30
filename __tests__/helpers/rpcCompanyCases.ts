@@ -516,6 +516,13 @@ export const CASES: Record<string, Case | Case[]> = {
   ediel_mark_production_specification_v1: { args: pick => ({ p_item_id: pick('customer_invoices'), p_method: 'paper', p_email_log_id: null }), prepare: () => specification },
   gridex_read_portal_production_day_v1: statement,
   ediel_stale_production_periods_v1: { args: () => ({ p_run_month: '2026-12' }), prepare: () => run() },
+  gridex_read_manual_mail_v1: {
+    args: pick => ({ p_message_id: pick('manual_inbound_messages'), p_part: null }),
+    prepare: () => [
+      both('public.manual_inbound_messages', "body_text='Provbrev '||id::text,attachments='[]'::jsonb"),
+      both('public.manual_inbound_attachment_decisions', 'superseded_at=now(),superseded_by=decided_by'),
+    ].join('; '),
+  },
   gridex_read_invoice_production_offsets_v1: { args: pick => ({ p_invoice_ids: [pick('customer_invoices')] }) },
   ediel_decide_production_credit_v1: { args: () => ({ p_decision: 'own', p_reason: 'Kontrollerat' }), prepare: () => raisedCredit },
   gridex_invoice_credit_totals_v1: { args: pick => ({ p_invoice_ids: [pick('customer_invoices')] }) },
