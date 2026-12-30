@@ -66,3 +66,51 @@ it('skyddar också ändrad ägare och aktivering, utan att ta över testmiljön'
   const active = (await register(company, service, '51695')).rows[0].id
   await expect(db.query('update ediel_actor_settings set company_id = $1 where id = $2', [other, active])).rejects.toMatchObject({ code: '23P01' })
 })
+
+it('isolerar den äldre vägdiagnosen även när två bolag har samma process och mottagare', async () => {
+  const a = '00000000-0000-4000-8000-000000000315'
+  const b = '00000000-0000-4000-8000-000000000316'
+  const unknown = '00000000-0000-4000-8000-000000000317'
+  const lookup = (id: string) => db.query<{ answer: Record<string, unknown> }>(
+    "select public.gridex_resolve_ediel_route_for_process($1,'PRODAT','supplier_switch','fixed_counterparty','51710') as answer",
+    [id],
+  ).then(result => result.rows[0].answer)
+
+  // Diagnosen körs av tjänsten. En inloggad användare får inte själv ange ett annat bolag.
+  for (const role of ['anon', 'authenticated']) {
+    await db.exec(`begin; set local role ${role}`)
+    try {
+      await expect(lookup(b)).rejects.toMatchObject({ code: '42501' })
+    } finally { await db.exec('rollback') }
+  }
+
+  await db.exec('begin')
+  try {
+    await db.query("insert into companies(id,name,status,is_active) values ($1,'Exempel A','active',true),($2,'Exempel B','active',true)", [a, b])
+    await register(a, supplier, '51701')
+    await register(b, supplier, '51702')
+    const route = async (id: string) => (await db.query<{ id: string }>(`
+      insert into ediel_route_profiles(company_id,environment,message_family,application_reference,is_active,is_enabled)
+      values ($1,'production','PRODAT','23-DDQ-PRODAT',true,true) returning id`, [id])).rows[0].id
+    const routeB = await route(b)
+    await db.exec('set local role service_role')
+    const withoutRoute = await lookup(a)
+    expect(withoutRoute).toMatchObject({ companyId: a, senderEdielId: '51701', routeProfileId: null })
+    expect(withoutRoute.blockers).toContain('missing_production_route_profile')
+    expect(await lookup(unknown)).toMatchObject({ companyId: unknown, senderEdielId: null, routeProfileId: null })
+    const answerB = await lookup(b)
+    expect(answerB).toMatchObject({ companyId: b, senderEdielId: '51702', routeProfileId: routeB })
+    await db.exec('reset role')
+    const routeA = await route(a)
+    await db.exec('set local role service_role')
+    const answerA = await lookup(a)
+    expect(answerA).toMatchObject({ companyId: a, senderEdielId: '51701', routeProfileId: routeA })
+    expect(JSON.stringify(answerA)).not.toContain(routeB)
+    expect(await lookup(b)).toEqual(answerB)
+    await db.exec('reset role')
+    await register(b, service, '51702')
+    await db.exec('set local role service_role')
+    expect(await lookup(b)).toEqual({ status: 'blocked', blockers: ['production_profile_identity_ambiguous'] })
+    expect(await lookup(a)).toEqual(answerA)
+  } finally { await db.exec('rollback') }
+})
