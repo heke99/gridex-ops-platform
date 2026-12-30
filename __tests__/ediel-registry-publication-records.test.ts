@@ -47,6 +47,14 @@ describe('private production register projection of a reviewed source', () => {
     expect(result.records[1].routes.map(r => r.messageFamily)).toEqual(['UTILTS'])
     expect(result.review.publication?.routes.find(r => r.edielId === '70102' && r.family === 'PRODAT')?.reason).toBe('mandate_required')
   })
+  it('checks one legal identity before discarding GAS for the same Ediel id', () => {
+    const row = owner('70101')
+    expect(reviewedElectricityRecords(archive(row, row), snapshot).records).toHaveLength(1)
+    for (const other of ['333333-3333', 'SE5555555555', '']) {
+      const a = archive(row, row.replace('555555-5555', other))
+      expect(() => reviewedElectricityRecords(a, snapshot)).toThrow('market_identity_conflict')
+    }
+  })
   it('rejects a partial source with no direct owner route', () => {
     expect(() => reviewedElectricityRecords(archive(owner('70101', 'PowerSupplier')), snapshot)).toThrow('no_owner_routes')
   })

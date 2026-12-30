@@ -39,6 +39,14 @@ export function reviewedElectricityRecords(
     if (matches.length !== 1 || actor.countryCode !== 'SE' || !actor.raw.sourceFragment ||
         roles.some(role => !actor.roles.includes(role))) throw Error('registry_publication_party_changed')
 
+    // Filtering GAS must not hide a second legal identity from the
+    // importer's cross-market organisation-number check.
+    for (const other of source.filter(a => a.edielId === id && a.market === 'GAS')) {
+      const otherOrg = xmlRegistryOrgNumber(other.orgNumber ?? null, other.raw.declaredOrgNumber, null)
+      if (other.countryCode !== actor.countryCode || !actor.orgNumber || otherOrg.value !== actor.orgNumber) {
+        throw Error('registry_publication_market_identity_conflict')
+      }
+    }
     const existing = current.actors.filter(a => a.edielId === id)
     const org = xmlRegistryOrgNumber(actor.orgNumber ?? null, actor.raw.declaredOrgNumber, existing[0]?.orgNumber)
     if (existing.length > 1 || org.conflict || (existing[0]?.orgNumber && !org.value)) {
