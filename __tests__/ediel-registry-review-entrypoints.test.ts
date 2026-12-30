@@ -2,15 +2,18 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ActorRegistryImportPanel from '@/components/admin/masterdata/ActorRegistryImportPanel'
+import ReviewPage from '@/app/admin/ediel/actors/review/page'
 import { importActorRegistryXmlAction } from '@/app/admin/network-owners/actions'
 import { importSupplementaryActorFile } from '@/app/admin/ediel/actors/reviewEntry'
 
 const isolated = vi.hoisted(() => ({
   roles: ['super_admin'],
+  read: vi.fn(),
   archive: vi.fn(),
   supplement: vi.fn(),
 }))
 vi.mock('@/lib/admin/guards', () => ({
+  requirePlatformAdminAccess: async () => ({ userId: 'synthetic-admin', roles: isolated.roles }),
   requirePlatformAdminActionAccess: async () => ({ userId: 'synthetic-admin', roles: isolated.roles }),
 }))
 vi.mock('next/navigation', () => ({
@@ -19,7 +22,7 @@ vi.mock('next/navigation', () => ({
 }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('@/lib/actor-registry/registryReviewArchive', () => ({
-  archiveReview: isolated.archive, maxReviewBytes: 512, approveReviewedFile: vi.fn(),
+  readReview: isolated.read, archiveReview: isolated.archive, maxReviewBytes: 512, approveReviewedFile: vi.fn(),
 }))
 vi.mock('@/app/admin/ediel/actors/actions', () => ({ importPlatformActorsAction: isolated.supplement }))
 vi.mock('@/lib/supabase/server', () => ({}))
@@ -41,6 +44,18 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 describe('XML entry points', () => {
+  it.each(['platform_admin', 'company_admin', 'operations_agent'])('blocks %s before looking up a private preview', async role => {
+    isolated.roles = [role]
+    await expect(ReviewPage({ searchParams: Promise.resolve({ preview: 'private' }) })).rejects.toThrow('redirect /admin/ediel/actors')
+    expect(isolated.read).not.toHaveBeenCalled()
+  })
+  it('lets a superadmin open the upload form without creating a copy or starting an import', async () => {
+    const html = renderToStaticMarkup(await ReviewPage({ searchParams: Promise.resolve({}) }))
+    expect(html).toContain('Spara och jämför')
+    expect(isolated.read).not.toHaveBeenCalled()
+    expect(isolated.archive).not.toHaveBeenCalled()
+    expect(isolated.supplement).not.toHaveBeenCalled()
+  })
   it.each([true, false])('keeps history and links only authorized readers to private review (%s)', canReview => {
     const run = { id: 'old', source_filename: 'history.xml', status: 'completed', total_records: 1,
       created_count: 1, updated_count: 0, unchanged_count: 0, conflict_count: 0, error_count: 0,
