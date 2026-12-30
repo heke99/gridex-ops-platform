@@ -1018,6 +1018,9 @@ export async function finalizeWebsiteContractSignature(input: {
     contractPriceSnapshotId: input.contract.contract_price_snapshot_id ?? null,
     requestAudit: input.requestAudit,
   });
+  if (input.customerType === "private" && input.publicOffer.energy_direction !== "production") {
+    Object.assign(snapshot, { order_confirmation: input.consents?.order_confirmation })
+  }
   // An explicit choice in the written acceptance, never inferred from price or meter type.
   if (submittedMethod === 'Z03' || submittedMethod === 'Z04') {
     Object.assign(snapshot, { requested_metering_method: submittedMethod })

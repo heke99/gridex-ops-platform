@@ -15,7 +15,7 @@ export type CompensationInput = {
   /** Öre per kWh excluding VAT, one price per quarter. Only used by a quarter hour model. */
   spotPrices: ReadonlyArray<{ start: string; orePerKwh: string }>
   /** sequence is the order in which the versions were saved. */
-  models: ReadonlyArray<{ id: string; sequence: number; validFrom: string; model: ProductionPriceModel }>
+  models: ReadonlyArray<{ id: string; sequence: number; validFrom: string; model: ProductionPriceModel; spotPaymentAccepted?: boolean }>
   vatStatuses: readonly CustomerVatStatus[]
   /** VAT on the company's own fees. Null until the person responsible for the accounting confirms it. */
   confirmedFeeVatPercent: string | null
@@ -101,9 +101,15 @@ export function calculateCompensation(input: CompensationInput, lockedModel?: Pr
       if (quarter === undefined) return refused({ code: 'spot_price_missing', at: interval.start })
       price = invoiceDecimal(quarter)
     }
-    price = addInvoiceDecimals(price, invoiceDecimal(model.model.adjustmentOrePerKwh))
-    // The floor is put on the price the customer gets, after the deduction.
-    if (model.model.negativePrice === 'floor_zero' && price.numerator < BigInt(0)) price = zero
+    // Consent belongs to the verified supply and term version, never to the price model.
+    // The deduction can consume a positive price but cannot create or increase a debt.
+    const rule = model.model.negativePrice
+    if (rule === 'pay_negative_spot_only' && price.numerator < BigInt(0)) {
+      if (model.spotPaymentAccepted !== true) price = zero
+    } else {
+      price = addInvoiceDecimals(price, invoiceDecimal(model.model.adjustmentOrePerKwh))
+      if (rule !== 'pay_negative' && price.numerator < BigInt(0)) price = zero
+    }
     const measured = invoiceDecimal(interval.kwh)
     const split = interval.sharing === undefined ? null : sharedQuarter(measured,interval.sharing,model.model.sharedUnusedCompensated)
     if (interval.sharing !== undefined && (!split || day < '2027-01-01' || end-start !== QUARTER || start % QUARTER !== 0))
@@ -150,7 +156,8 @@ export function calculateCompensation(input: CompensationInput, lockedModel?: Pr
     } else holds.push({ code: kind === null ? 'vat_status_missing' : 'vat_status_needs_decision', day: part.day })
     return {
       firstDay: part.day, lastDay: part.lastDay, kwh: kwhText(part.kwh), modelId: part.model.id, modelName: part.model.model.name,
-      ...(invoiceDecimal(part.model.model.adjustmentOrePerKwh).numerator === BigInt(0) ? {} : { adjustmentOrePerKwh: part.model.model.adjustmentOrePerKwh }),
+      // The variable deduction is not a flat adjustment across the invoice line.
+      ...(part.model.model.negativePrice === 'pay_negative_spot_only' || invoiceDecimal(part.model.model.adjustmentOrePerKwh).numerator === BigInt(0) ? {} : { adjustmentOrePerKwh: part.model.model.adjustmentOrePerKwh }),
       ...(part.hasSharing ? { totalKwh:kwhText(addInvoiceDecimals(part.kwh,part.shared)), sharedKwh:kwhText(part.shared), ...(part.unused && {unusedSharedKwh:kwhText(part.unused)}) } : {}),
       averageOrePerKwh: part.kwh.numerator === BigInt(0) ? null : decimalText(divideInvoiceDecimals(part.ore, part.kwh), 4),
       amountSekExVat: sek(amount), vatStatus: kind, vatPercent, vatSek: vat === null ? null : sek(vat), vatText: kind === 'exempt' ? VAT_EXEMPTION_TEXT : null,

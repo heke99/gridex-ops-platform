@@ -14,6 +14,7 @@ import { getNewBusinessWait } from '@/lib/customer-contracts/waitingNewBusiness'
 import { isRejectedSignatureLink } from '@/lib/customer-contracts/signatureReceiptReadError'
 import { loadVerifiedCompanySupportMailto } from './companyContact'
 import { signContractAction } from './actions'
+import { WebsitePaymentOrder } from '@/components/website/WebsitePaymentOrder'
 import SignSubmitButton from './SignSubmitButton'
 import { portalContractTypeLabel } from '@/lib/customer-portal/labels'
 import { canonicalLegalModuleLabel, isCanonicalLegalModule } from '@/lib/legal/canonicalModules'
@@ -342,7 +343,10 @@ export default async function ContractSigningPage({
                     Försök igen med samma länk
                   </a>
                 </div>
-              ) : <SignSubmitButton />}
+              ) : <>
+                {receipt.order_terms && <WebsitePaymentOrder terms={receipt.order_terms} />}
+                <SignSubmitButton label={receipt.order_terms?.payment_obligation.button} />
+              </>}
             </form>
           </section>
         )}

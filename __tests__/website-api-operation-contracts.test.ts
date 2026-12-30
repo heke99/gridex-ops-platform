@@ -113,6 +113,13 @@ vi.mock('@/lib/supabase/service', () => {
     auth: { admin: { getUserById: async (userId: string) => ({ data: { user: { id: userId, email_confirmed_at: '2026-01-01T00:00:00Z' } }, error: null }) } },
     rpc: async (name: string, args: Row = {}) => {
       io.rpcs.push({ name, args: structuredClone(args) })
+      if (name === 'gridex_website_order_terms_v1') {
+        if (args.p_company_id !== COMPANY || args.p_offer_id !== OFFER) throw new Error('wrong_order_scope')
+        return { data: {
+          payment_obligation: { version: 'payment_obligation_v1', text: 'Betalningsskyldighet', button: 'Beställ el med betalningsskyldighet' },
+          production_receipt_terms: io.rows.order_terms?.[0],
+        }, error: null }
+      }
       if (name === 'public_contract_feed_fingerprint_v1') return { data: [{ fingerprint: 'a'.repeat(32) }], error: null }
       if (name === 'canonical_tenant_operation_decision') return { data: { allowed: true, reason_code: 'synthetic-ready', company_status: 'active', capability_status: 'active', production_status: 'active', state_version: 1 }, error: null }
       if (name === 'gridex_customer_application_runtime_contract_v1') return { data: { ready: true, checks: {} }, error: null }
@@ -484,6 +491,7 @@ describe('Website operations: mounted routes against published contracts', () =>
     assertScope({ anyOf: ['website_legal.read','website_contracts.read'] }); assertCompanyQuery('legal_bundle_versions')
     expect(asRecord(body.data)).toMatchObject({ offer_reference: OFFER_REFERENCE, complete: true, missing_types: [] })
     const requirements = asRecord(body.data).requirements as Row[]
+    expect(asRecord(body.data).order_terms).toMatchObject({ payment_obligation: { version: 'payment_obligation_v1' } })
     expect(requirements).toHaveLength(1)
     expect(requirements[0]).toMatchObject({ requirement_code: 'agreement', legal_bundle_version_id: BUNDLE, source_document_ids: [id(30),id(31)], required: true })
     expect(requirements[0].document_hash).toMatch(/^[a-f0-9]{64}$/)
@@ -920,6 +928,7 @@ describe('Website operations: mounted routes against published contracts', () =>
       customer: { customer_type: 'private', first_name: 'Synthetic', last_name: 'Applicant', personal_number: '198112189876', email: 'synthetic@example.invalid' },
       site: { street: 'Synthetic street 1', postal_code: '58220', city: 'Linkoping', country: 'SE' },
       contract: { requested_start_date: START, requested_start_mode: 'specific_date' },
+      consents: { order_confirmation: { payment_obligation: { version: 'payment_obligation_v1', accepted: true } } },
       legal_bundle_version: legal.bundle_version, legal_acceptances: (legal.requirements as Row[]).map(row => ({ requirement_code: row.requirement_code, document_reference: row.document_reference, document_version: row.document_version, document_hash: row.document_hash, accepted: true, accepted_at: NOW })), settlement: quote.settlement,
     }
     const path = '/api/v1/website/customer-applications'; requestContract(path, payload)
@@ -941,10 +950,20 @@ describe('Website operations: mounted routes against published contracts', () =>
     expect(commands[0].args.p_command).toMatchObject({ matching_policy: 'create_only', update_existing: false })
     expect(io.queries.filter(q => ['customers','customer_portal_accounts','customer_portal_identities','customer_contracts'].includes(q.table) && q.mode !== 'select')).toEqual([])
   })
-  it('fresh application runs exact offer/quote/legal validation and attributes canonical intake and queued continuation to the credential company', async () => {
+  async function freshApplication(solar?: boolean, invalid?: 'id' | 'stale') {
+    const offer = {
+      id: id(547), sequence_number: '4', sha256: 'a'.repeat(64), valid_from: '2026-03-01', created_at: '2026-02-01T10:00:00Z',
+      terms_text: 'Avdrag 2 öre', examples: 'Vid 1 öre får du 0 öre.', optional_payment: 'Vid −10 öre betalar jag 10 öre.',
+      price_model: { kind: 'quarter_hour', adjustmentOrePerKwh: '-2', monthlyFeeSekExVat: '0', negativePrice: 'pay_negative_spot_only' },
+    }
+    if (solar !== undefined) io.rows.order_terms = [offer]
     const legalResponse = await legalGET(request('/api/v1/website/legal-bundle?offer_reference=' + OFFER_REFERENCE))
     expect(legalResponse.status).toBe(200)
-    const legal = asRecord((await legalResponse.json()).data)
+    const legal = asRecord((await bodyContract(legalResponse, '/api/v1/website/legal-bundle')).data)
+    if (solar !== undefined) {
+      expect(asRecord(legal.order_terms).production_receipt_terms).toMatchObject({ sha256: offer.sha256, terms_text: offer.terms_text })
+      expect(JSON.stringify(legal)).not.toContain(offer.id)
+    }
     const quoteResponse = await quotePOST(request('/api/v1/website/quote', 'POST', quoteRequest(), 'synthetic-fresh-quote-key'))
     expect(quoteResponse.status).toBe(201)
     const quote = asRecord((await quoteResponse.json()).data)
@@ -954,10 +973,30 @@ describe('Website operations: mounted routes against published contracts', () =>
       customer: { customer_type: 'private', first_name: 'Synthetic', last_name: 'Applicant', personal_number: '198112189876', email: 'synthetic@example.invalid' },
       site: { street: 'Synthetic street 1', postal_code: '58220', city: 'Linkoping', country: 'SE' },
       contract: { requested_start_date: START, requested_start_mode: 'specific_date' },
+      consents: { order_confirmation: { payment_obligation: { version: 'payment_obligation_v1', accepted: true },
+        ...(solar === undefined ? {} : { production_receipt_terms: {
+          ...(invalid === 'id' ? { id: offer.id } : {}), sha256: invalid === 'stale' ? 'b'.repeat(64) : offer.sha256, accepted: solar,
+        } }),
+      } },
       legal_bundle_version: legal.bundle_version, legal_acceptances: (legal.requirements as Row[]).map(row => ({ requirement_code: row.requirement_code, document_reference: row.document_reference, document_version: row.document_version, document_hash: row.document_hash, accepted: true, accepted_at: NOW })), settlement: quote.settlement,
     }
-    const path = '/api/v1/website/customer-applications'; requestContract(path, payload)
+    const path = '/api/v1/website/customer-applications'
+    if (invalid) {
+      const wrong = await applicationPOST(request(path, 'POST', payload, 'synthetic-rejected-order-key'))
+      expect(wrong.status).toBe(422)
+      expect(await wrong.text()).not.toContain(offer.id)
+      expect(io.rpcs.some(call => ['canonical_onboard_customer_graph', 'gridex_finalize_website_contract_signature'].includes(call.name))).toBe(false)
+      return
+    }
+    requestContract(path, payload)
     const body = await bodyContract(await applicationPOST(request(path, 'POST', payload, 'synthetic-fresh-application-key')), path, 'POST')
+    if (solar !== undefined) {
+      const signature = io.rpcs.find(call => call.name === 'gridex_finalize_website_contract_signature')
+      expect(signature?.args.p_signature_snapshot).toMatchObject({ order_confirmation: {
+        production_receipt_terms: { id: offer.id, sha256: offer.sha256, accepted: solar },
+      } })
+      expect(JSON.stringify(body)).not.toContain(offer.id)
+    }
     assertScope(['website_applications.write'])
     const command = asRecord(io.rpcs.find(call => call.name === 'canonical_onboard_customer_graph')?.args.p_command)
     expect(command).toMatchObject({ company_id: COMPANY, channel: 'website', quote: { quote_reference: quote.quote_reference }, customer: { personal_number: '198112189876' } })
@@ -976,7 +1015,10 @@ describe('Website operations: mounted routes against published contracts', () =>
       payload: { external_customer_id: 'synthetic-customer', website_application_id: application.id, quote_reference: quote.quote_reference },
     })
     expect(io.rpcs.find(call => call.name === 'gridex_commit_customer_application_provisioning')?.args).toMatchObject({ p_company_id: COMPANY, p_customer_id: CUSTOMER, p_contract_id: CONTRACT })
-  })
+  }
+  it('fresh application runs exact offer/quote/legal validation and attributes canonical intake and queued continuation to the credential company', () => freshApplication())
+  it.each([true, false])('binds only the server-side solar id to an explicit website choice %s', solar => freshApplication(solar))
+  it.each(['id', 'stale'] as const)('rejects a submitted solar %s before onboarding', invalid => freshApplication(true, invalid))
   it('quote idempotency replays the accepted commercial selection and rejects a different count without another quote', async () => {
     const path = '/api/v1/website/quote', payload = quoteRequest(), key = 'synthetic-idempotency-quote'
     const first = await bodyContract(await quotePOST(request(path, 'POST', payload, key)), path, 'POST', 201)

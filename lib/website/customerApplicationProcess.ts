@@ -1,4 +1,5 @@
 // Internal module extracted from customerApplications.ts to keep handwritten production files bounded.
+import { confirmWebsiteOrder, websiteOrderAnswer, websiteOrderTerms } from "@/lib/customer-contracts/productionReceiptTerms";
 import type { IntegrationApiClient } from "@/lib/integrations/apiAuth";
 import { supabaseService } from "@/lib/supabase/service";
 import { completePoaCaptureEvidence } from "@/lib/customers/poaEvidenceCompletion";
@@ -146,6 +147,11 @@ export async function processWebsiteCustomerApplication(input: {
   }
 
   let body = parsed.data;
+  if (body.consents?.order_confirmation !== undefined && !websiteOrderAnswer.safeParse(body.consents.order_confirmation).success) {
+    return failureResponse(new WebsiteApplicationError({ status: 422, stage: "validation", code: "order_confirmation_invalid",
+      field: "consents.order_confirmation", message: "Kontrollera beställningens bekräftelse och prisvillkor." }));
+  }
+  let orderConfirmation: ReturnType<typeof confirmWebsiteOrder> = null;
   if (!body.price_option_reference) {
     return failureResponse(
       new WebsiteApplicationError({
@@ -709,6 +715,18 @@ export async function processWebsiteCustomerApplication(input: {
           publicOffer: selectedPublicOffer,
         }),
       );
+      if (body.customer.customer_type === "private" && selectedPublicOffer.energy_direction !== "production") {
+        const offerTerms = await stage("legal_acceptance", () =>
+          websiteOrderTerms(input.client.company_id, selectedPublicOffer.id));
+        orderConfirmation = confirmWebsiteOrder(offerTerms, body.consents?.order_confirmation);
+        if (!orderConfirmation) {
+          throw new WebsiteApplicationError({
+            message: "Godkänn att beställningen innebär betalningsskyldighet och kontrollera att villkoren är aktuella.",
+            status: 422, code: "order_confirmation_invalid", field: "consents.order_confirmation", stage: "legal_acceptance",
+            hint: "Visa order_terms från aktuellt legal-bundle. Betalning för inmatad el vid negativt spotpris är ett separat frivilligt val.",
+          });
+        }
+      }
       // The resolved public offer is the price-plan source of truth:
       // offer_reference -> price_plan_id UUID -> price_plan_version_id UUID.
       // Merge the resolved UUIDs into the application body BEFORE readiness is
@@ -1281,7 +1299,7 @@ export async function processWebsiteCustomerApplication(input: {
           offerReference: selectedOfferReference,
           acceptedAt: agreementAcceptedAt,
           legalVersions: legalAcceptanceVersions,
-          consents: body.consents,
+          consents: orderConfirmation ? { ...body.consents, order_confirmation: orderConfirmation } : body.consents,
           rawPayload: input.rawBody,
           requestAudit: input.requestAudit,
         }),

@@ -12,7 +12,7 @@ export default function TermsFields({ kind, current, today, receiptDraft, mandat
     <>
         {draft && <p className="text-sm">Förslag för bolaget. Kontrollera avdraget, nollgolvet och hur överskott hanteras innan du sparar.</p>}
         <label className="grid gap-1"><span className={label}>Villkor</span><textarea name="terms_text" rows={5} defaultValue={current?.terms_text ?? draft?.text ?? ''} className={field} /></label>
-        <PriceModelFields current={current?.price_model ?? draft?.price ?? null} />
+        <PriceModelFields receiptTerms={kind === 'receipt_terms'} current={current?.price_model ?? draft?.price ?? null} />
         {kind === 'production_contract' ? (
           <>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="origin_guarantees" value="yes" defaultChecked={current?.origin_guarantees_included ?? false} /> Ursprungsgarantier ingår</label>

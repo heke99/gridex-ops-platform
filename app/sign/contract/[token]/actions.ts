@@ -1,5 +1,6 @@
 'use server'
 
+import { readPaymentOrder } from '@/components/website/WebsitePaymentOrder'
 import { headers } from 'next/headers'
 import { redirect, unstable_rethrow } from 'next/navigation'
 import { PRODUCTION_OFFERS_CLOSED } from '@/lib/production/offerGate'
@@ -31,6 +32,7 @@ export async function signContractAction(formData: FormData) {
   try {
     const result = await finalizeOnlineContractSignature({
       token,
+      orderConfirmation: readPaymentOrder(formData),
       ipAddress,
       userAgent,
       requestedMeteringMethod: method === 'Z03' || method === 'Z04' ? method : null,

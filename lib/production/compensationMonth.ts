@@ -16,7 +16,7 @@ export type StatementBasis = {
   confirmedFeeVatPercent: string | null; exemptionWarningDistanceSek: string | null
   mandates: Array<{ id: string; sequence: number; validFrom: string; mandate: Record<string, { included: boolean }> | null }>
   models: Array<{ id: string; sequence: number; validFrom: string; model: Row | null
-    selfBillingTerms: string | null }>
+    selfBillingTerms: string | null; spotPaymentAccepted?: boolean }>
   vatStatuses: CustomerVatStatus[]
   intervals: Array<{ id: string; start: string; end: string; kwh: string; sourceMessageId: string | null
     sharing?: CompensationInput['intervals'][number]['sharing']; qualityEstablished: boolean; qualified: boolean; qualityStatus: string | null; billingStatus: string; billingGateStatus: string }>
@@ -77,6 +77,7 @@ export function calculateStatement(b: StatementBasis): CompensationResult {
     if (!parsed.success) return stop('model_invalid')
     const model = parsed.data
     if (b.contractId !== null) {
+      if (model.negativePrice === 'pay_negative_spot_only') return stop('contract_price_unconfirmed')
       if (!b.contractSnapshotId || snapshot?.enabled !== true) return stop('contract_price_unconfirmed')
       if (signedModel == null && (invoiceDecimal(model.monthlyFeeSekExVat).numerator !== BigInt(0) ||
           (model.sharedUnusedCompensated && sharingDays.has(day)))) return stop('contract_price_unconfirmed')
@@ -89,7 +90,7 @@ export function calculateStatement(b: StatementBasis): CompensationResult {
     if (models.at(-1)?.id === current.id) continue
     if (model.kind === 'quarter_hour' && (!b.priceArea || b.spotPrices.some(p =>
       !nonempty(p.source) || !nonempty(p.id) || typeof p.orePerKwh !== 'string' || !/^-?\d+(\.\d+)?$/.test(p.orePerKwh)))) return stop('model_invalid')
-    models.push({ id: current.id, sequence: current.sequence, validFrom: current.validFrom, model })
+    models.push({ id: current.id, sequence: current.sequence, validFrom: current.validFrom, model, spotPaymentAccepted: current.spotPaymentAccepted === true })
   }
   return calculateCompensation({ ...b, models }, locked?.success ? locked.data : undefined)
 }

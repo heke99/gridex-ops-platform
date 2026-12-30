@@ -36,7 +36,8 @@ function examplePrice(settings: ProductionSettings | null, compensation: Compens
   const model = settings?.terms.receipt_terms?.price_model ?? settings?.terms.production_contract?.price_model ?? null
   const value = (key: string, fallback: string) => typeof model?.[key] === 'string' ? model[key] : fallback
   return { own: model !== null, priceOrePerKwh: value('fixedOrePerKwh', '100'), adjustmentOrePerKwh: value('adjustmentOrePerKwh', '0'), monthlyFeeSekExVat: value('monthlyFeeSekExVat', '0'),
-    feeVatPercent: compensation?.feeVatPercent ?? '25', feeVatConfirmed: Boolean(compensation?.feeVatConfirmedBy), quarterHour: model?.kind === 'quarter_hour', negativePrice: model?.negativePrice === 'pay_negative' ? 'pay_negative' : 'floor_zero' }
+    feeVatPercent: compensation?.feeVatPercent ?? '25', feeVatConfirmed: Boolean(compensation?.feeVatConfirmedBy), quarterHour: model?.kind === 'quarter_hour', negativePrice:
+      model?.negativePrice === 'pay_negative' || model?.negativePrice === 'pay_negative_spot_only' ? model.negativePrice : 'floor_zero' }
 }
 
 export default async function ProductionPage({ searchParams }: { searchParams?: Promise<{ manad?: string | string[]; rapport?: string | string[]; utbetalningar?: string | string[]; specifikationer?: string | string[] }> } = {}) {

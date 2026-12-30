@@ -1,3 +1,4 @@
+import { confirmOrder, orderTerms, type OrderTerms } from "./productionReceiptTerms";
 import { getEarlyStartOffer, hasWithdrawalInformation, recordEarlyStartRequest } from "@/lib/customer-legal/earlyStartRequest";
 import { getNewBusinessWait } from "./waitingNewBusiness";
 import { ensureDynamicPriceConsentForSigning } from "@/lib/customer-legal/dynamicPriceConsent";
@@ -40,6 +41,7 @@ export type OnlineSignatureChannel =
   | "customer_portal";
 
 export type OnlineSignatureReceipt = {
+  order_terms?: OrderTerms;
   request_id: string;
   company_id: string;
   customer_id: string;
@@ -188,9 +190,9 @@ async function ensureSignatureRequestTemplate(companyId: string) {
     name: "Online-signering av elavtal",
     subject: "Signera ditt avtal hos {{company_name}}",
     body_html:
-      "<p>Hej {{customer_name}},</p><p>Ditt avtal {{contract_name}} är redo att signeras hos {{company_name}}.</p><p>Avtalsnummer: {{contract_number}}.</p><p><a href=\"{{portal_url}}\">Öppna avtalet och signera online</a></p><p>På sidan ser du den frysta pris- och villkorsversionen. För att signera behöver du bara trycka på knappen <strong>Signera avtal</strong>.</p><p>Har du frågor når du oss på {{support_email}}.</p>",
+      "<p>Hej {{customer_name}},</p><p>Ditt avtal {{contract_name}} är redo att signeras hos {{company_name}}.</p><p>Avtalsnummer: {{contract_number}}.</p><p><a href=\"{{portal_url}}\">Öppna avtalet och signera online</a></p><p>På sidan ser du den frysta pris- och villkorsversionen. Läs villkoren, gör dina val och bekräfta beställningen på sidan.</p><p>Har du frågor når du oss på {{support_email}}.</p>",
     body_text:
-      "Hej {{customer_name}}, ditt avtal {{contract_name}} hos {{company_name}} är redo att signeras. Avtalsnummer: {{contract_number}}. Öppna {{portal_url}} och tryck Signera avtal. Frågor: {{support_email}}.",
+      "Hej {{customer_name}}, ditt avtal {{contract_name}} hos {{company_name}} är redo att signeras. Avtalsnummer: {{contract_number}}. Öppna {{portal_url}} och läs villkoren innan du bekräftar beställningen. Frågor: {{support_email}}.",
     language: "sv",
     is_active: true,
     updated_at: new Date().toISOString(),
@@ -238,6 +240,7 @@ function parseReceipt(data: unknown): OnlineSignatureReceipt {
     ? row.legal_versions.map((value) => asObject(value))
     : [];
   return {
+    ...(row.order_terms != null ? { order_terms: orderTerms.parse(row.order_terms) } : {}),
     request_id: requiredString(row.request_id, "signature_receipt_request_id_missing"),
     company_id: requiredString(row.company_id, "signature_receipt_company_id_missing"),
     customer_id: requiredString(row.customer_id, "signature_receipt_customer_id_missing"),
@@ -800,11 +803,14 @@ export async function finalizeOnlineContractSignature(input: {
   dynamicPriceConsentAccepted?: boolean;
   dynamicPriceRiskVersion?: string | null;
   earlyStartVersion?: number | null;
+  orderConfirmation?: unknown;
   requestedMeteringMethod?: 'Z03' | 'Z04' | null;
 }) {
   // G2-DYNPRIS-SAMTYCKE: avtal med dynamiskt pris signeras bara efter särskilt
   // samtycke; samtycket sparas före signaturen.
   const pending = await loadOnlineSignatureReceipt(input.token);
+  const confirmed = pending?.order_terms ? confirmOrder(pending.order_terms, input.orderConfirmation) : null;
+  if (pending?.order_terms && !confirmed) throw new Error("order_confirmation_invalid");
   if (pending && !pending.signed_at) {
     await ensureDynamicPriceConsentForSigning({
       companyId: pending.company_id, customerId: pending.customer_id, contractId: pending.contract_id,
@@ -824,7 +830,11 @@ export async function finalizeOnlineContractSignature(input: {
       p_poa_terms_version: input.powerOfAttorneyTermsVersion ?? null,
   };
   const method = input.requestedMeteringMethod;
-  const { data, error } = method === 'Z03' || method === 'Z04'
+  const { data, error } = confirmed
+    ? await supabaseService.rpc("gridex_finalize_customer_contract_signature_v4", {
+        ...args, p_requested_method: method ?? null, p_order_confirmation: confirmed,
+      })
+    : method === 'Z03' || method === 'Z04'
     ? await supabaseService.rpc("gridex_finalize_customer_contract_signature_v3", { ...args, p_requested_method: method })
     : await supabaseService.rpc("gridex_finalize_customer_contract_signature_v2", args);
   if (error) throw error;

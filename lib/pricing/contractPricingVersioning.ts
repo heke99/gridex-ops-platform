@@ -288,6 +288,13 @@ export function productionPriceText(model: ProductionPriceModel): string {
   const parts = [model.kind === "quarter_hour"
     ? "ersättning för producerad el till kvartspris"
     : `fast grundpris för producerad el ${formatNumber(Number(model.fixedOrePerKwh), 6)} öre/kWh`];
+  if (model.negativePrice === "pay_negative_spot_only") {
+    parts.push("avdrag med högst 2 öre/kWh exklusive moms vid positivt spotpris, lägst 0 öre",
+      "vid negativt spotpris betalar kunden endast efter uttryckligt godkännande, då motsvarande spotpriset under noll utan avdrag",
+      "månadsavgift 0 kr");
+    parts.push(model.sharedUnusedCompensated ? "oanvänd delad el ersätts" : "oanvänd delad el ersätts inte");
+    return parts.join(", ");
+  }
   const adjustment = Number(model.adjustmentOrePerKwh);
   if (adjustment !== 0) parts.push(
     `${adjustment < 0 ? "avdrag" : "påslag"} ${formatNumber(Math.abs(adjustment), 6)} öre/kWh`,
@@ -703,6 +710,7 @@ export function normalizeContractPricing(
       adjustmentOrePerKwh: "0", monthlyFeeSekExVat: "0", negativePrice: "floor_zero",
     });
     if (!result.success) throw new Error("Prismodellen för produktion är ofullständig eller ogiltig.");
+    if (result.data.negativePrice === "pay_negative_spot_only") throw new Error("Prismodellen gäller endast mottagningsplikten.");
     priceModel = result.data;
     if (enteredFixedProductionPrice !== null &&
         (priceModel.kind !== "fixed" || Number(priceModel.fixedOrePerKwh) !== enteredFixedProductionPrice ||

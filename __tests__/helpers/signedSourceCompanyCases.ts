@@ -28,4 +28,11 @@ export const signedSourceCompanyCases: Record<string, Case | Case[]> = {
       where c.company_id=ct.company_id`,
   })),
   gridex_finalize_customer_contract_signature_v3: signature,
+  gridex_finalize_customer_contract_signature_v4: signature,
+  gridex_website_order_terms_v1: {
+    args: pick => ({ p_offer_id: pick('public_contract_offers') }),
+    prepare: () => `update public.public_contract_offers set is_public=true, is_archived=false,
+      publication_status='published', customer_type='private', energy_direction='consumption';
+      delete from gridex_production_settings.term_versions`,
+  },
 }

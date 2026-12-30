@@ -5,8 +5,10 @@ import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import { A, B, approvedBrp, archiveContractSource, base64, call, createRegisteredSupplyDatabase,
   masterdataClaims, methodClaims, must, type Archived } from './helpers/registeredSupplyBasisFixture'
-import { applyForwardMigration } from './helpers/forwardMigration'
+import { applyForwardMigration, isCaptured } from './helpers/forwardMigration'
 
+const capturedOrder = isCaptured('20270120679192_production_receipt_terms_evidence.sql')
+const confirmation = { payment_obligation: { version: 'payment_obligation_v1', accepted: true } }
 let db: PGlite
 const person = '199001011239'
 const request = '12340000-0000-4000-8000-000000000001'
@@ -129,8 +131,10 @@ it('kräver aktuellt uppdrag, exakt godkännande och samma original även vid en
 it('samma länk med två klick och ett omförsök ger ett signeringsbevis, en fullmakt och en utskicksfortsättning', async()=>{
   const t=await signable(4000)
   const click=(method:string)=>db.query<{ reply:{ already_signed:boolean } }>(
-    "select public.gridex_finalize_customer_contract_signature_v3($1,'ip-summa','Provläsare','192.0.2.8',true,array['supplier_switch','facility_information_lookup'],'ops_online_poa_v1',$2) as reply",
-    [tokenHash(t.token),method])
+    capturedOrder
+      ? "select public.gridex_finalize_customer_contract_signature_v4($1,'ip-summa','Provläsare','192.0.2.8',true,array['supplier_switch','facility_information_lookup'],'ops_online_poa_v1',$2,$3::jsonb) as reply"
+      : "select public.gridex_finalize_customer_contract_signature_v3($1,'ip-summa','Provläsare','192.0.2.8',true,array['supplier_switch','facility_information_lookup'],'ops_online_poa_v1',$2) as reply",
+    [tokenHash(t.token),method,...(capturedOrder ? [JSON.stringify(confirmation)] : [])])
   expect((await click('Z04')).rows[0].reply.already_signed).toBe(false)
   expect((await click('Z04')).rows[0].reply.already_signed).toBe(true)
   expect((await click('Z03')).rows[0].reply.already_signed).toBe(true)
@@ -164,6 +168,7 @@ it('binder webbens uttryckliga mätmetod och aktuella avtalsversion före signat
   const legal=docs.map(d=>({id:d.id,legal_bundle_version_document_id:d.id,module_key:d.module_key,document_sha256:d.sha}))
   const accepted=(await db.query<{day:string}>('select now()::text as day')).rows[0].day
   const snap={
+    ...(capturedOrder ? {order_confirmation:confirmation} : {}),
     schema:'gridex_website_contract_signature_v2',company_id:t.company,customer_id:t.customer,contract_id:t.contract,
     application_id:t.application,public_contract_offer_id:t.offer,legal_versions:legal,
     contract_publication_version_id:t.version,contract_product_version_id:t.product,price_plan_version_id:t.plan,
