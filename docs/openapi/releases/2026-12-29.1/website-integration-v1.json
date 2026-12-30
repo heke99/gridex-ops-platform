@@ -12171,7 +12171,7 @@
           },
           "consents": {
             "type": "object",
-            "additionalProperties": true,
+            "additionalProperties": false,
             "properties": {
               "early_start_request": {
                 "type": "object",

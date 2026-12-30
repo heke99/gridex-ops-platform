@@ -90,7 +90,7 @@ function documentOrder(spec) {
   const { WebsiteLegalBundle, CustomerApplicationRequest } = spec.components.schemas
   WebsiteLegalBundle.properties.order_terms = orderTerms
   CustomerApplicationRequest.properties.consents = {
-    type: 'object', additionalProperties: true,
+    type: 'object', additionalProperties: false,
     properties: {
       early_start_request: strict({ requested: { type: 'boolean', const: true }, version: { type: 'integer', minimum: 1 } }),
       order_confirmation: confirmation,
