@@ -180,7 +180,20 @@ it('binder webbens uttryckliga mätmetod och aktuella avtalsversion före signat
   const click=()=>db.query<{reply:{status:string}}>('select public.gridex_finalize_website_contract_signature($1,$2,$3,$4,$5,$6::timestamptz,$7::jsonb,$8::jsonb,$9::jsonb,$10,$11,$12) as reply',
     [t.company,t.contract,t.application,t.offer,t.offerReference,accepted,JSON.stringify(legal),JSON.stringify(snap),JSON.stringify(evidence),'c'.repeat(64),'ip-summa','Provläsare'])
   const result=await click()
+  const acceptedRows=async()=> (await db.query(`select c.ctid::text as contract_row, c.signature_snapshot, c.signature_snapshot_sha256,
+    c.signed_version,c.legal_versions_snapshot,c.metadata,
+    (select jsonb_agg(to_jsonb(l) order by l.id) from public.customer_legal_acceptances l
+      where l.company_id=c.company_id and l.contract_id=c.id) as legal
+    from public.customer_contracts c where c.company_id=$1 and c.id=$2`,[t.company,t.contract])).rows
+  const saved=await acceptedRows()
+  expect(saved).toHaveLength(1)
   expect((await click()).rows[0].reply).toEqual(result.rows[0].reply)
+  expect(await acceptedRows()).toEqual(saved)
+  await db.exec('savepoint changed_signature')
+  snap.requested_metering_method='Z04'
+  await expect(click()).rejects.toThrow(/website_signature_already_bound|website_sealed_signature_replay_mismatch/)
+  await db.exec('rollback to savepoint changed_signature')
+  expect(await acceptedRows()).toEqual(saved)
   expect((await db.query('select id from customer_legal_acceptances where contract_id=$1',[t.contract])).rows).toHaveLength(legal.length)
   expect(result.rows[0].reply.status).toBe('signed')
   expect((await db.query(`select signed_version=contract_version as version,signature_snapshot#>>'{switch_basis,requestedMethod}' as method,
