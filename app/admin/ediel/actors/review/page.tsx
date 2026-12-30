@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { ElectricityChangesPreview } from './ElectricityChangesPreview'
 import { redirect } from 'next/navigation'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
@@ -199,6 +200,10 @@ export default async function ReviewPage({searchParams}:{searchParams:Promise<{p
         'Det gick inte att bekräfta granskningen. Kontrollera originalfilens datum och format och försök igen.'}
     </p>}
     {review && <Result review={review}/> }
+    {review && Date.parse(review.item.generatedAt)>=Date.parse('2026-12-27T15:52:55Z') &&
+      (!review.drift || !review.item.reviewPlan.publication) &&
+      <ElectricityChangesPreview key={review.item.previewId} previewId={review.item.previewId}
+        sourceSha256={review.item.sourceSha256}/>}
     {review && await fileDecisionPanel(userId,review.item,review.drift)}
   </main>
 }
