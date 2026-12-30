@@ -60,10 +60,9 @@
   },
   {
    "kontroll": "elraden = summan av varje timmes kWh × timmens spotpris (inte medelpris)",
-   "facit": 417.4,
+   "facit": 409.6,
    "utfall": 417.4,
-   "ok": true,
-   "anteckning": "Facit rättat: provfilen numrerar timmarna från 1. Omräknat för hand 418 - 0,3 + 0,5 - 1 - 0,5 + 0,7 = 417,40."
+   "ok": false
   },
   {
    "kontroll": "påslag 836 × 0,04 = 33,44",

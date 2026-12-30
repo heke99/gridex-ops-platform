@@ -69,6 +69,7 @@ De 18 filerna gav 475 godkända prov och inget fel.
 | SIM-12 | hög | risk | Sju vanliga svarsfall kräver att en människa hinner svara inom 30 minuter | bekräftat | stort | nej |
 | SIM-13 | hög | risk | Ny inläsning av aktörsregistret gör nätägarens godkända registerkälla ogiltig. Då stannar alla återtag (Z04C, Z05C) | bekräftat | medel | nej |
 | SIM-22 | hög | fel | Arbetskön blir ofullständig när bolaget har cirka 200 kunder eller fler | bekräftat | litet | nej |
+| SIM-28 | hög | risk | Mottagning av PRODAT och sparande av mätvärden låser hela tabeller och kan låsa varandra | bekräftat | litet för steg 1, stort för steg 2 | nej |
 | SIM-60 | hög | fel | Handläggarens sidor visar klockslag i UTC, inte svensk tid | bekräftat | litet | delvis #1647 |
 | SIM-61 | hög | långsamt | Samma enhetsprov körs två till tre gånger för varje PR | bekräftat | medel | nej |
 | SIM-62 | hög | långsamt | Databasproven är ojämnt delade | bekräftat | litet | nej |
@@ -220,6 +221,14 @@ De 18 filerna gav 475 godkända prov och inget fel.
 - **Minsta rättning:** Fråga på bolagets id och låt databasen koppla kunden, i stället för att skicka alla id. Arbete: litet.
 - **Öppen PR:** nej
 
+### SIM-28 Mottagning av PRODAT och sparande av mätvärden låser hela tabeller och kan låsa varandra
+- **Allvar och typ:** hög, risk, bekräftat
+- **Plats:** databasen: gridex_received_sources.append_prodat_validation_v6 mot gridex_utilts_binding.lock_storage_graph_v1 (gridex_consume_utilts_metering_v1, gridex_persist_utilts_consumption_v1). Tabellåsen: gridex_ediel_ack_replay.lock_current_graph_v2
+- **Så syns det:** Två provkörningar samtidigt gav 15 "deadlock detected" i databasens logg på 12 minuter. PRODAT-steget har redan skrivit i validation_assessments när det ber om tabellåsen. UTILTS-steget håller låsen och väntar på samma tabell. Låsen gäller dessutom hela plattformen: under tiden kan ingen i något bolag ändra bolag, användare, roller eller tillstånd. 67 databasfunktioner tar sådana lås (steg6/funktioner-med-tabellas.txt). Meddelandena blev klara vid nytt försök, inget värde försvann i proven.
+- **Rätt:** Ett bolags meddelanden ska inte stoppa ett annat bolag. Stegen ska kunna köras samtidigt.
+- **Minsta rättning:** 1. Ta tabellåsen först i append_prodat_validation_v6, i samma ordning som UTILTS. 2. Byt sedan tabellås mot lås per bolag eller meddelande. Arbete: litet för steg 1, stort för steg 2.
+- **Öppen PR:** nej
+
 ### SIM-60 Handläggarens sidor visar klockslag i UTC, inte svensk tid
 - **Allvar och typ:** hög, fel, bekräftat
 - **Plats:** 45 ställen, se steg6/tidszon.txt. Till exempel components/admin/customers/contracts/helpers.ts:15,24; app/admin/operations/switches/[id]/page.tsx:135; app/admin/work-queue/page.tsx:109; lib/customer-portal/labels.ts:172
@@ -255,9 +264,9 @@ De 18 filerna gav 475 godkända prov och inget fel.
 ### SIM-72 Superadmins sidor gör hundratals till över tusen frågor per sidvisning
 - **Allvar och typ:** hög, långsamt, bekräftat
 - **Plats:** app/admin/companies (listCompanyGovernanceSummaries), lib/platform/workQueue.ts, lib/tenant/usageStats.ts:182,213, app/admin/platform/analytics, app/admin/platform/go-live
-- **Så syns det:** MAT-50 med cirka 70 bolag: /admin/companies 1 376 anrop, /admin/platform/work-queue 1 088, /admin/platform/analytics 510, /admin/platform/go-live 522. Antalet följer antalet bolag, cirka 15–20 anrop per bolag. Under mätningen bröts andra anrop till databasens API lokalt.
+- **Så syns det:** Ren mätning med 138 bolag i databasen: /admin/platform/usage 2 851 anrop och 12,6 s, /admin/companies 2 590 anrop, 1,9 s och 2,7 MB, /admin/platform/work-queue 2 048 anrop och 1,7 s, /admin/platform/go-live 972, /admin/platform/analytics 965. Med cirka 70 bolag var det hälften. Cirka 20 anrop per bolag. usageStats.ts skickar alla bolag på en gång utan gräns (Promise.all). Då bröts anslutningar till databasens API lokalt, även för andra körningar.
 - **Rätt:** Ett fåtal frågor oavsett antal bolag.
-- **Minsta rättning:** En samlad databasfråga som räknar per bolag. Arbete: medel.
+- **Minsta rättning:** En samlad databasfråga som räknar per bolag. Som första steg: högst fyra bolag i taget, som redan görs i listTenantOperationalUsageStats. Arbete: medel.
 - **Öppen PR:** nej
 
 ### SIM-27 Fakturans period visas en dag för långt för kunden och i fakturafilen

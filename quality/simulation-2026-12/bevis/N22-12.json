@@ -1,0 +1,190 @@
+{
+ "fall": "N22-12",
+ "kord": "2026-12-30T23:14:29.347Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "en Z03 per anläggning",
+   "facit": [
+    5,
+    true
+   ],
+   "utfall": [
+    1,
+    false
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "en Z03 per anläggning",
+   "facit": [
+    4,
+    true
+   ],
+   "utfall": [
+    1,
+    false
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "en Z03 per anläggning",
+   "facit": [
+    4,
+    true
+   ],
+   "utfall": [
+    1,
+    false
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "leveranser: alla utom den med fel anläggning",
+   "facit": 12,
+   "utfall": 3,
+   "ok": false
+  },
+  {
+   "kontroll": "inget värde i fel bolag",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "värden: 24 per rätt anläggning med leverans",
+   "facit": 264,
+   "utfall": 312,
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "z4": [
+   {
+    "perioder": 1
+   },
+   {
+    "perioder": 1
+   },
+   {
+    "perioder": 1
+   }
+  ],
+  "resultat": [
+   {
+    "anlaggningar": 5,
+    "svar": {
+     "PRODAT Z03": 1,
+     "CONTRL 1": 9,
+     "APERAK ++34 100 /OK": 1,
+     "APERAK 312+APE+9 100 /OK": 5
+    },
+    "perioder": 1,
+    "varden": 120,
+    "inkomna": 11,
+    "utgaende": [
+     {
+      "n": 4,
+      "status": "failed"
+     },
+     {
+      "n": 16,
+      "status": "sent"
+     }
+    ],
+    "uppgifter": [
+     [
+      "Ediel: meddelandet har inte sänts",
+      4
+     ],
+     [
+      "Svara på PRODAT Z04 (test)",
+      3
+     ]
+    ],
+    "felBolag": 0
+   },
+   {
+    "anlaggningar": 4,
+    "svar": {
+     "PRODAT Z03": 1,
+     "CONTRL 1": 8,
+     "APERAK ++34 100 /OK": 1,
+     "APERAK 312+APE+9 100 /OK": 4
+    },
+    "perioder": 1,
+    "varden": 96,
+    "inkomna": 10,
+    "utgaende": [
+     {
+      "n": 3,
+      "status": "failed"
+     },
+     {
+      "n": 14,
+      "status": "sent"
+     }
+    ],
+    "uppgifter": [
+     [
+      "Ediel: meddelandet har inte sänts",
+      3
+     ],
+     [
+      "Svara på PRODAT Z04 (test)",
+      3
+     ]
+    ],
+    "felBolag": 0
+   },
+   {
+    "anlaggningar": 4,
+    "svar": {
+     "PRODAT Z03": 1,
+     "CONTRL 1": 8,
+     "APERAK ++34 100 /OK": 1,
+     "APERAK 312+APE+9 100 /OK": 4
+    },
+    "perioder": 1,
+    "varden": 96,
+    "inkomna": 10,
+    "utgaende": [
+     {
+      "n": 3,
+      "status": "failed"
+     },
+     {
+      "n": 14,
+      "status": "sent"
+     }
+    ],
+    "uppgifter": [
+     [
+      "Ediel: meddelandet har inte sänts",
+      3
+     ],
+     [
+      "Svara på PRODAT Z04 (test)",
+      3
+     ]
+    ],
+    "felBolag": 0
+   }
+  ],
+  "tid": {
+   "kunder 1": 20,
+   "kunder 2": 37,
+   "kunder 3": 53,
+   "Z03 sända": 54,
+   "Z04 postade": 57,
+   "Z04 klara 1": 120,
+   "Z04 klara 2": 185,
+   "Z04 klara 3": 247,
+   "E66 postade": 250,
+   "E66 klara 1": 274,
+   "E66 klara 2": 292,
+   "E66 klara 3": 308
+  },
+  "varden": 312
+ }
+}
