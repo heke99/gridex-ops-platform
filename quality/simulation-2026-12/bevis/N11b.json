@@ -1,0 +1,94 @@
+{
+ "fall": "N11b",
+ "kord": "2026-12-30T21:07:21.383Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "helt före leveransstart (15 november): UTILTS-ERR E50",
+   "facit": [
+    [
+     "CONTRL",
+     "1"
+    ],
+    [
+     "UTILTS",
+     "E50"
+    ]
+   ],
+   "utfall": [
+    [
+     "CONTRL",
+     "1"
+    ],
+    [
+     "APERAK",
+     "312+APE0C4B13A006464AA4A5C76F292FF6F410+9",
+     "100",
+     "/OK"
+    ]
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "helt före leveransstart (15 november): inget lagras",
+   "facit": 360,
+   "utfall": 384,
+   "ok": false
+  },
+  {
+   "kontroll": "delvis före leveransstart (15–17 november): UTILTS-ERR E50",
+   "facit": [
+    [
+     "CONTRL",
+     "1"
+    ],
+    [
+     "UTILTS",
+     "E50"
+    ]
+   ],
+   "utfall": [
+    [
+     "CONTRL",
+     "1"
+    ]
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "delvis före leveransstart (15–17 november): inget lagras",
+   "facit": 384,
+   "utfall": 384,
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "helt före leveransstart (15 november)": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40046:ZZ+60044:ZZ+261230:2207+53224C0D66D507++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NA6F0B59899684+60044:ZZ+40046:ZZ+1'UNT+3+1'UNZ+1+53224C0D66D507'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40046:ZZ+60044:ZZ+261230:2207+69FFE6F0B39F08++23-DDQ-E66-T++1++1'UNH+1+APERAK:D:04A:UN:E5SE5A'BGM+312+APE0C4B13A006464AA4A5C76F292FF6F410+9'DTM+137:202612302207:203'DTM+735:?+0100:406'DOC+E66::260+NE6661E39B87249449'NAD+MS+40046:SVK:260'NAD+MR+60044:SVK:260'NAD+DDQ'ERC+100::260'FTX+AAO+++OK'RFF+DM:APE89B9B645CC7E47B8B8C060AE7AC2C060'RFF+ACW:NTXAEA420A84AA2465'UNT+13+1'UNZ+1+69FFE6F0B39F08'"
+   }
+  ],
+  "delvis före leveransstart (15–17 november)": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40046:ZZ+60044:ZZ+261230:2207+66C2F4A0BDABAD++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N900AB83978804+60044:ZZ+40046:ZZ+1'UNT+3+1'UNZ+1+66C2F4A0BDABAD'"
+   }
+  ],
+  "varden": {
+   "antal": 384,
+   "sista": "2026-11-30T23:00:00+00:00",
+   "summa": 792,
+   "forsta": "2026-11-14T23:00:00+00:00",
+   "aktuella": 384
+  },
+  "uppgifter": []
+ }
+}

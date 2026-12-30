@@ -16,10 +16,11 @@ export const pr = (b: Bolag) => ({ fran: b.receiver, till: b.sender, app: '23-DD
 export async function register(b: { actorUserId: string; companyId: string; gridId: string; receiver: string }, appar = ['23-DDQ-E66-T']) {
   const [a] = rader<{ id: string; name: string }[]>(`SELECT a.id,a.name FROM public.platform_market_actors a JOIN public.platform_actor_identifiers i ON i.actor_id=a.id WHERE i.identifier_type='EdielId' AND i.identifier_value=${lit(b.receiver)}`)
   const bas = '5590' + b.receiver, l = [...bas].reduce((s, c, i) => { const n = +c * (i % 2 ? 1 : 2); return s + (n > 9 ? n - 9 : n) }, 0)
-  const xml = `<Market Code="EL" Country="SE"><Company><Name>${a.name}</Name><Key Type="EdielId">${b.receiver}</Key><Key Type="OrgNo">${bas}${(10 - l % 10) % 10}</Key><Role>DSO</Role>${appar.map(x => `<EDIFACTDetails Type="UTILTS"><Environment>test</Environment><ApplicationReference>${x}</ApplicationReference><PartyId>${b.receiver}</PartyId><InterchangePartyId>${b.receiver}</InterchangePartyId><CommunicationAddress Type="SMTP">${MOTPART}</CommunicationAddress></EDIFACTDetails>`).join('')}</Company></Market>`
+  const xml = `<Market Code="EL" Country="SE"><Company><Name>${a.name}</Name><Key Type="EdielId">${b.receiver}</Key><Key Type="OrgNo">${bas}${(10 - l % 10) % 10}</Key><Role>DSO</Role>${appar.map(x => `<EDIFACTDetails Type="${x.includes('PRODAT') ? 'PRODAT' : 'UTILTS'}"><Environment>${x.endsWith('!') ? 'production' : 'test'}</Environment><ApplicationReference>${x.replace('!', '')}</ApplicationReference><PartyId>${b.receiver}</PartyId><InterchangePartyId>${b.receiver}</InterchangePartyId><CommunicationAddress Type="SMTP">${MOTPART}</CommunicationAddress></EDIFACTDetails>`).join('')}</Company></Market>`
   sql(`INSERT INTO public.admin_users(user_id,role,is_active) SELECT ${lit(b.actorUserId)},'platform_admin',true WHERE NOT EXISTS(SELECT FROM public.admin_users WHERE user_id=${lit(b.actorUserId)})`)
   const r = await importActorRegistryXml({ xml, uploadedBy: b.actorUserId, sourceFilename: 'pahittat-register.xml' }) as unknown as { routeIds: string[] }
   for (const routeId of r.routeIds) await verifyElRegistryActor({ actorUserId: b.actorUserId, actorId: a.id, routeId })
+  if (appar.some(x => x.endsWith('!'))) return
   const d = mkdtempSync('/tmp/sim-home/cert-')
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '365', '-subj', `/CN=PAHITTAT ${b.receiver}`, '-keyout', d + '/k', '-out', d + '/c'], { stdio: 'ignore' })
   const pem = readFileSync(d + '/c', 'utf8')

@@ -40,7 +40,7 @@ type Inkorg = { companyId: string; actorUserId: string; inbox: ReturnType<typeof
 export async function posta(b: Inkorg, ra: string) {
   const t = nodemailer.createTransport({ host: '127.0.0.1', port: 3465, secure: true, auth: { user: MOTPART, pass: 'x' } })
   await t.sendMail({ from: MOTPART, to: b.inbox.address, subject: 'EDIEL', attachments: [{ filename: 'meddelande.edi', content: Buffer.from(ra, 'latin1'), contentType: 'application/edifact' }], text: '' })
-  t.close()
+  t.close?.()
 }
 export async function hamta(b: Inkorg, effekter = true) {
   sandSom(b.inbox.address)

@@ -1,8 +1,179 @@
 {
  "fall": "AT-28",
- "kord": "2026-12-30T21:00:22.507Z",
- "resultat": "AVBRUTET",
- "hinder": "TypeError: t.close is not a function\n    at posta (/tmp/claude-0/s/256070355818/scratchpad/wt/quality/simulation-2026-12/sim/miljo.ts:43:5)\n    at processTicksAndRejections (node:internal/process/task_queues:103:5)\n    at sandOchSvara (/tmp/claude-0/s/256070355818/scratchpad/wt/quality/simulation-2026-12/sim/miljo.ts:50:61)\n    at tillsSvar (/tmp/claude-0/s/256070355818/scratchpad/wt/quality/simulation-2026-12/sim/leverans.ts:47:104)\n    at /tmp/claude-0/s/256070355818/scratchpad/wt/quality/simulation-2026-12/sim/a6-tillstand.sim.test.ts:25:46\n    at Object.kor (/tmp/claude-0/s/256070355818/scratchpad/wt/quality/simulation-2026-12/sim/miljo.ts:78:48)\n    at /tmp/claude-0/s/256070355818/scratchpad/wt/quality/simulation-2026-12/sim/a6-tillstand.sim.test.ts:25:3\n    at file:///tmp/claude-0/s/256070355818/scratchpad/wt/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:20",
- "kontroller": [],
- "bevis": {}
+ "kord": "2026-12-30T21:26:43.520Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "uppdrag väntar på beslut (ägarbeslut M-06): bara CONTRL 1 tills vidare",
+   "facit": [
+    "CONTRL1"
+   ],
+   "utfall": [
+    "CONTRL1"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "uppdrag väntar: inget lagras",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "uppdrag godkänt men inget tillstånd från nätägaren: CONTRL 1 och UTILTS-ERR E50",
+   "facit": [
+    "CONTRL1",
+    "UTILTS E01::260+41+E50::260"
+   ],
+   "utfall": [
+    "CONTRL1"
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "utan tillstånd: inget lagras",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "med tillstånd: CONTRL 1 och positivt APERAK",
+   "facit": [
+    "CONTRL1",
+    "APERAK100"
+   ],
+   "utfall": [
+    "CONTRL1"
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "96 värden lagras för det dygn som sändes",
+   "facit": 96,
+   "utfall": 0,
+   "ok": false
+  },
+  {
+   "kontroll": "värdena syns för mottagaren genom läsvägen",
+   "facit": 96,
+   "utfall": "\"Cannot read properties of undefined (reading 'id')\"",
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "utan": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DGI-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40070:ZZ+60068:ZZ+261230:2226+1244A155AD07B1++23-DGI-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NCD00A6B27E244+60068:ZZ+40070:ZZ+1'UNT+3+1'UNZ+1+1244A155AD07B1'"
+   }
+  ],
+  "handelserUtan": [
+   {
+    "m": "UTILTS E66 mottagen.",
+    "r": null,
+    "event_type": "inbound_mail_processed"
+   },
+   {
+    "m": "SLA-timers prepared for inbound Ediel automation.",
+    "r": null,
+    "event_type": "manual_note"
+   },
+   {
+    "m": "Ediel message länkat till processobjekt.",
+    "r": null,
+    "event_type": "linked"
+   }
+  ],
+  "uppgifter": [],
+  "svep": {
+   "environment": "test",
+   "status": "nothing_held",
+   "heldFound": 0,
+   "runs": [],
+   "companyIssues": []
+  },
+  "svepSvar": [],
+  "lageUtan": "z13_ready",
+  "utanTillstand": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DGI-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40070:ZZ+60068:ZZ+261230:2226+80A6A2684747BE++23-DGI-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NA52374DD41464+60068:ZZ+40070:ZZ+1'UNT+3+1'UNZ+1+80A6A2684747BE'"
+   }
+  ],
+  "med": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DGI-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40070:ZZ+60068:ZZ+261230:2226+14A9D9B9584DDA++23-DGI-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N245533D2AD034+60068:ZZ+40070:ZZ+1'UNT+3+1'UNZ+1+14A9D9B9584DDA'"
+   }
+  ],
+  "handelserMed": [
+   {
+    "m": "UTILTS E66 mottagen.",
+    "r": null,
+    "event_type": "inbound_mail_processed"
+   },
+   {
+    "m": "SLA-timers prepared for inbound Ediel automation.",
+    "r": null,
+    "event_type": "manual_note"
+   },
+   {
+    "m": "Ediel message länkat till processobjekt.",
+    "r": null,
+    "event_type": "linked"
+   },
+   {
+    "m": "UTILTS E66 mottagen.",
+    "r": null,
+    "event_type": "inbound_mail_processed"
+   },
+   {
+    "m": "SLA-timers prepared for inbound Ediel automation.",
+    "r": null,
+    "event_type": "manual_note"
+   },
+   {
+    "m": "Ediel message länkat till processobjekt.",
+    "r": null,
+    "event_type": "linked"
+   },
+   {
+    "m": "Meddelandet kunde inte sparas i databasen. Inget svar på innehållet är skickat. Kontrollera meddelandet, bevaka kvittensfristen och kör det igen.",
+    "r": "UTILTS_NOT_SAVED",
+    "event_type": "validated"
+   },
+   {
+    "m": "UTILTS E66 mottagen.",
+    "r": null,
+    "event_type": "inbound_mail_processed"
+   },
+   {
+    "m": "SLA-timers prepared for inbound Ediel automation.",
+    "r": null,
+    "event_type": "manual_note"
+   },
+   {
+    "m": "Ediel message länkat till processobjekt.",
+    "r": null,
+    "event_type": "linked"
+   },
+   {
+    "m": "Meddelandet kunde inte sparas i databasen. Inget svar på innehållet är skickat. Kontrollera meddelandet, bevaka kvittensfristen och kör det igen.",
+    "r": "UTILTS_NOT_SAVED",
+    "event_type": "validated"
+   }
+  ],
+  "grant": {
+   "status": "active",
+   "grantId": "489ab15c-0cf6-4e8f-8a4c-97a31ecdc9bb",
+   "assignmentId": "4333bf0a-5538-4825-884e-88c0c4abeba8",
+   "grantVersion": 2,
+   "accessGranted": true,
+   "assignmentVersion": 2
+  },
+  "serier": []
+ }
 }

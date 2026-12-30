@@ -1,6 +1,6 @@
 {
  "fall": "AT-14",
- "kord": "2026-12-30T20:05:15.722Z",
+ "kord": "2026-12-30T21:23:28.512Z",
  "resultat": "ALLA KONTROLLER STÄMMER",
  "kontroller": [
   {
@@ -70,25 +70,25 @@
   {
    "kontroll": "eget och nätföretagets id",
    "facit": [
-    "40010",
-    "60010"
+    "40067",
+    "60065"
    ],
    "utfall": [
-    "40010",
-    "60010"
+    "40067",
+    "60065"
    ],
    "ok": true
   },
   {
    "kontroll": "anläggning",
    "facit": [
-    "735123456789272762",
+    "735123456789917052",
     "",
     "",
     "9"
    ],
    "utfall": [
-    "735123456789272762",
+    "735123456789917052",
     "",
     "",
     "9"
@@ -124,7 +124,7 @@
   {
    "kontroll": "ärendereferens",
    "facit": "RFF+LI finns",
-   "utfall": "LIF7B51804854945188B8E6BE69A28152C",
+   "utfall": "LI64C7FA50876C4186860D59FD8A6F8F5B",
    "ok": true
   },
   {
@@ -136,7 +136,7 @@
   {
    "kontroll": "avtal/fullmakt",
    "facit": "RFF+ANJ finns",
-   "utfall": "POA824091E0303C",
+   "utfall": "POAAC40692889A6",
    "ok": true
   },
   {
@@ -202,7 +202,7 @@
  ],
  "bevis": {
   "korning": {
-   "runId": "eae0f8b2-c0c1-464d-ae53-b13cf7ccf161",
+   "runId": "baebc443-83d8-454f-b4af-d8e00e54aa98",
    "remainingReady": 0,
    "claimed": 1,
    "processed": 1,
@@ -214,9 +214,9 @@
    "staleDeliveryUncertain": 0,
    "results": [
     {
-     "id": "e7f36541-9ad5-46cc-8b67-392f6b3f308d",
+     "id": "fa7307e0-79e8-44ed-8e4b-a6e77ddcd5eb",
      "status": "sent",
-     "messageId": "<6fffa5a2-1994-defc-ac32-12ed8b8edd47@example.invalid>",
+     "messageId": "<22af8f86-ca5e-49c1-39a5-c944fbd49945@example.invalid>",
      "delivery": "new_acceptance"
     }
    ],
@@ -233,7 +233,7 @@
    {
     "typ": "PRODAT",
     "app": "23-DDQ-PRODAT",
-    "ra": "UNA:+.? 'UNB+UNOC:3+40010:ZZ+60010:ZZ+261230:2105+5F0E466C736F4A++23-DDQ-PRODAT++1++1'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z03+Z03F137D0ED5D2747D897F24AEC49FAE3C0+9+AB'DTM+137:202612302105:203'DTM+ZZZ:1:805'NAD+FR+40010:160:SVK+++++++SE'NAD+DO+60010:160:SVK+++++++SE'LIN+1++735123456789272762:::9'DTM+92:202701190000:203'CCI++Z04'CAV+Z04'CCI++Z13'CAV+Z22'RFF+LI:LIF7B51804854945188B8E6BE69A28152C'RFF+Z05:TES'RFF+ANJ:POA824091E0303C'NAD+UD+198112189876:SE2:260++Synthetic Own Customer+Testgatan 1+Teststad++123 45+SE'NAD+Z02+99876:160:SVK'UNT+18+1'UNZ+1+5F0E466C736F4A'"
+    "ra": "UNA:+.? 'UNB+UNOC:3+40067:ZZ+60065:ZZ+261230:2223+F09E04ADE0C958++23-DDQ-PRODAT++1++1'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z03+Z03C13FC3B505854F8DAC0DD9F8451B0D92+9+AB'DTM+137:202612302223:203'DTM+ZZZ:1:805'NAD+FR+40067:160:SVK+++++++SE'NAD+DO+60065:160:SVK+++++++SE'LIN+1++735123456789917052:::9'DTM+92:202701190000:203'CCI++Z04'CAV+Z04'CCI++Z13'CAV+Z22'RFF+LI:LI64C7FA50876C4186860D59FD8A6F8F5B'RFF+Z05:TES'RFF+ANJ:POAAC40692889A6'NAD+UD+198112189876:SE2:260++Synthetic Own Customer+Testgatan 1+Teststad++123 45+SE'NAD+Z02+99876:160:SVK'UNT+18+1'UNZ+1+F09E04ADE0C958'"
    }
   ],
   "anm": "Postnumret 123 45 är startdatans skrivsätt.",

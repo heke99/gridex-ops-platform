@@ -1,0 +1,39 @@
+{
+ "fall": "AT-13b",
+ "kord": "2026-12-30T21:09:39.626Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "serveråtgärden bakom knappen, 13 dagar: Z03 till nätägaren",
+   "facit": 0,
+   "utfall": 1,
+   "ok": false
+  },
+  {
+   "kontroll": "serveråtgärden bakom knappen, 14 dagar: Z03 till nätägaren",
+   "facit": 1,
+   "utfall": 1,
+   "ok": true
+  },
+  {
+   "kontroll": "serveråtgärden bakom knappen, över 14 månader: Z03 till nätägaren",
+   "facit": 0,
+   "utfall": 1,
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "13 dagar": {
+   "start": "2027-01-12",
+   "fel": ""
+  },
+  "14 dagar": {
+   "start": "2027-01-13",
+   "fel": ""
+  },
+  "över 14 månader": {
+   "start": "2028-03-15",
+   "fel": ""
+  }
+ }
+}

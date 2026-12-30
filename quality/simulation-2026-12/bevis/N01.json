@@ -1,8 +1,30 @@
 {
  "fall": "N01",
- "kord": "2026-12-30T21:00:22.954Z",
- "resultat": "AVBRUTET",
- "hinder": "TypeError: t.close is not a function\n    at posta (/tmp/claude-0/s/256070355818/scratchpad/wt/quality/simulation-2026-12/sim/miljo.ts:43:5)\n    at processTicksAndRejections (node:internal/process/task_queues:103:5)\n    at sandOchSvara (/tmp/claude-0/s/256070355818/scratchpad/wt/quality/simulation-2026-12/sim/miljo.ts:50:61)\n    at tillsSvar (/tmp/claude-0/s/256070355818/scratchpad/wt/quality/simulation-2026-12/sim/leverans.ts:47:104)\n    at /tmp/claude-0/s/256070355818/scratchpad/wt/quality/simulation-2026-12/sim/a6-tillstand.sim.test.ts:31:86\n    at Object.kor (/tmp/claude-0/s/256070355818/scratchpad/wt/quality/simulation-2026-12/sim/miljo.ts:78:48)\n    at /tmp/claude-0/s/256070355818/scratchpad/wt/quality/simulation-2026-12/sim/a6-tillstand.sim.test.ts:31:3\n    at file:///tmp/claude-0/s/256070355818/scratchpad/wt/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:20",
- "kontroller": [],
- "bevis": {}
+ "kord": "2026-12-30T21:16:30.236Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "leveransmeddelande till energitjänstbolaget: nekas, tillståndet används inte",
+   "facit": "inget positivt APERAK",
+   "utfall": [
+    "CONTRL1"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "inget lagras av leveransmeddelandet",
+   "facit": 0,
+   "utfall": 96,
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "ddq": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40059:ZZ+60057:ZZ+261230:2216+E5CCFAFB8F1E39++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N37C9CA543E054+60057:ZZ+40059:ZZ+1'UNT+3+1'UNZ+1+E5CCFAFB8F1E39'"
+   }
+  ]
+ }
 }

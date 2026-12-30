@@ -1,0 +1,78 @@
+{
+ "fall": "AT-41",
+ "kord": "2026-12-30T21:09:13.062Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "stopp efter beslut: två kvittenser väntar, inget är sänt",
+   "facit": [
+    2,
+    0
+   ],
+   "utfall": [
+    2,
+    0
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "efter omstart: exakt ett CONTRL och ett APERAK",
+   "facit": [
+    "CONTRL",
+    "APERAK"
+   ],
+   "utfall": [
+    "CONTRL",
+    "APERAK"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "samma innehåll som beslutades",
+   "facit": [
+    "UNA:+.? 'UNB+UNOC:3+40050:ZZ+60048:ZZ+261230:2209+9C719FF433D41E++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NFCFADC1A2FF84+60048:ZZ+40050:ZZ+1'UNT+3+1'UNZ+1+9C719FF433D41E'",
+    "UNA:+.? 'UNB+UNOC:3+40050:ZZ+60048:ZZ+261230:2209+80205E44F1EEC8++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202612302209:203'DTM+178:202612302209:203'RFF+ACW:Z048D4555503CB8439'NAD+FR+40050:160:SVK+++++++SE'NAD+DO+60048:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789982388'RFF+LI:LI9BC16869040347B9AB92B9BB790A5C1B'UNT+12+1'UNZ+1+80205E44F1EEC8'"
+   ],
+   "utfall": [
+    "UNA:+.? 'UNB+UNOC:3+40050:ZZ+60048:ZZ+261230:2209+9C719FF433D41E++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NFCFADC1A2FF84+60048:ZZ+40050:ZZ+1'UNT+3+1'UNZ+1+9C719FF433D41E'",
+    "UNA:+.? 'UNB+UNOC:3+40050:ZZ+60048:ZZ+261230:2209+80205E44F1EEC8++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202612302209:203'DTM+178:202612302209:203'RFF+ACW:Z048D4555503CB8439'NAD+FR+40050:160:SVK+++++++SE'NAD+DO+60048:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789982388'RFF+LI:LI9BC16869040347B9AB92B9BB790A5C1B'UNT+12+1'UNZ+1+80205E44F1EEC8'"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "inget sänds igen",
+   "facit": 2,
+   "utfall": 2,
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "fore": [
+   {
+    "f": "CONTRL",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40050:ZZ+60048:ZZ+261230:2209+9C719FF433D41E++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NFCFADC1A2FF84+60048:ZZ+40050:ZZ+1'UNT+3+1'UNZ+1+9C719FF433D41E'",
+    "status": "queued",
+    "send_attempt_count": 0
+   },
+   {
+    "f": "APERAK",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40050:ZZ+60048:ZZ+261230:2209+80205E44F1EEC8++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202612302209:203'DTM+178:202612302209:203'RFF+ACW:Z048D4555503CB8439'NAD+FR+40050:160:SVK+++++++SE'NAD+DO+60048:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789982388'RFF+LI:LI9BC16869040347B9AB92B9BB790A5C1B'UNT+12+1'UNZ+1+80205E44F1EEC8'",
+    "status": "queued",
+    "send_attempt_count": 0
+   }
+  ],
+  "omstart": " \u001b[33m 1338\u001b[2mms\u001b[22m\u001b[39m\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[32m1 passed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[32m1 passed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m   Start at \u001b[22m 21:09:05\n\u001b[2m   Duration \u001b[22m 6.61s\u001b[2m (transform 3.91s, setup 55ms, import 5.12s, tests 1.34s, environment 0ms)\u001b[22m\n\n",
+  "efter": [
+   [
+    "CONTRL",
+    "sent",
+    1
+   ],
+   [
+    "APERAK",
+    "sent",
+    1
+   ]
+  ]
+ }
+}

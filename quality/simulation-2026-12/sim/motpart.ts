@@ -49,7 +49,7 @@ export function aperakProdat(orig: Last, o: { ok?: boolean; kod?: string; falt?:
   const bgm = orig.seg('BGM')[0], fr = orig.nad('FR'), doo = orig.nad('DO'), rader: string[] = []
   const lin = orig.seg('LIN')[0], li = orig.seg('RFF').find(s => s[1][0] === 'LI')
   rader.push(...(o.ok === false ? [`ERC+${o.kod ?? '42'}::260`, `FTX+AAO++${o.falt ?? '227'}::260+${esc(o.text ?? 'Felaktigt Kund-id')}`] : ['ERC+100::260', 'FTX+AAO+++OK']),
-    `RFF+Z07:${lin[3][0]}`, `RFF+LI:${esc(li![1][1])}`)
+    ...(lin?.[3]?.[0] ? [`RFF+Z07:${lin[3][0]}`] : []), `RFF+LI:${esc(li![1][1])}`)
   return kuvert({ fran: orig.unb[3][0], till: orig.unb[2][0], app: orig.unb[7][0] }, 'APERAK:D:96A:UN:E2SE6A', ['BGM+++34', `DTM+137:${normaltid()}:203`,
     `RFF+ACW:${esc(bgm[2][0])}`, `NAD+FR+${doo}:160:SVK+++++++SE`, `NAD+DO+${fr}:160:SVK+++++++SE`, ...rader])
 }
