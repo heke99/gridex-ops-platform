@@ -233,6 +233,7 @@ jobs:
           exact_ws_forge_successor_dependencies = {'package.json': {'mode': '100644', 'git_blob_oid': '0596caaa1266b9aff8b1248eabfdadcf3df17f35', 'sha256': '107c57005aef7d16ddda5b1c8af979ee60780a396ba6c2742f05166985f6c88b'}, 'package-lock.json': {'mode': '100644', 'git_blob_oid': 'd68a65447ea9c5ddf32e64914168be1fce2ca7e5', 'sha256': 'c7b66d0fe45ca734064e6aba52fae4aff08b6ccdca7f72fd444cba49893c7d81'}}
           exact_next_successor_dependencies = {'package.json': {'mode': '100644', 'git_blob_oid': '3da7c3061b210b3527f08e6131b33e9b193cd9a8', 'sha256': 'ea65ea69cdda80f0b1abe3adac32f4d641d68428ab461f12e03e76dca979b322'}, 'package-lock.json': {'mode': '100644', 'git_blob_oid': '5951605f9112d3b7155ad6fab24e746d39ffb2bc', 'sha256': 'b6893e94ab81f3b8697a8d23d26aa469814b63c73d7df5e6791fb5e1569c3234'}}
           exact_forge_successor_dependencies = {'package.json': {'mode': '100644', 'git_blob_oid': '3da7c3061b210b3527f08e6131b33e9b193cd9a8', 'sha256': 'ea65ea69cdda80f0b1abe3adac32f4d641d68428ab461f12e03e76dca979b322'}, 'package-lock.json': {'mode': '100644', 'git_blob_oid': 'fca1136c925a116923eeb723337746e8ebf4ccb9', 'sha256': '662eafe2ff93a1aeb35357f31a06526218a5018fd36a46beabe356c47205dae5'}}
+          exact_forge_170_successor_dependencies = {'package.json': {'mode': '100644', 'git_blob_oid': '3da7c3061b210b3527f08e6131b33e9b193cd9a8', 'sha256': 'ea65ea69cdda80f0b1abe3adac32f4d641d68428ab461f12e03e76dca979b322'}, 'package-lock.json': {'mode': '100644', 'git_blob_oid': '0b2d6563eca918d8d13ad4a4ba1c3f06749af2b9', 'sha256': '7ed7b83c2d6f93842936a8dc9c5a9294f4981c8b8746c1039cf3af152c894985'}}
           exact_playwright_successor_dependencies = {'package.json': {'mode': '100644', 'git_blob_oid': '0596caaa1266b9aff8b1248eabfdadcf3df17f35', 'sha256': '107c57005aef7d16ddda5b1c8af979ee60780a396ba6c2742f05166985f6c88b'}, 'package-lock.json': {'mode': '100644', 'git_blob_oid': '32e703cf93dca6904773b7c8aed4bb7b657926de', 'sha256': 'a8f30afe485b73844129489b6a7b52574b5d79eec20c9327dac02604571d48db'}}
           def qualify_mailauth_undici(root):
               # Only the reviewed scoped override and official undici tuple may compose
@@ -298,6 +299,30 @@ jobs:
               metadata=hashlib.sha256((root/'node_modules/playwright-core/browsers.json').read_bytes()).hexdigest()
               if metadata!='f306eed529599b1eaf2f8a85db9de2b23e1a3fe36c2b66434b7c9434fb627a99':raise RuntimeError('forge_successor_browser_metadata_unqualified')
               return {'locked_versions':{'node-forge':'1.5.0'},'browsers_metadata_sha256':metadata,'predecessor':'EXACT_NEXT_16_4_6_WITH_WS_8_23_1_NODE_FORGE_1_4_4_PLAYWRIGHT_1_62_1_MAIL_AND_SECURITY_FIXES'}
+          def qualify_forge_170_successor(root):
+              # Only the node-forge lock tuple changes from 70fb01f1585072795ddcfb97eb51a0f796990afc.
+              for name in ('package.json','package-lock.json'):
+                  path=root/name
+                  if path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o111:raise RuntimeError('forge_170_successor_file_mode_unqualified:'+name)
+              frozen=[]
+              for oid,expected in zip(('3da7c3061b210b3527f08e6131b33e9b193cd9a8','fca1136c925a116923eeb723337746e8ebf4ccb9'),
+                                      ('ea65ea69cdda80f0b1abe3adac32f4d641d68428ab461f12e03e76dca979b322','662eafe2ff93a1aeb35357f31a06526218a5018fd36a46beabe356c47205dae5')):
+                  data=subprocess.check_output(['git','cat-file','blob',oid],cwd=root)
+                  if hashlib.sha256(data).hexdigest()!=expected:raise RuntimeError('forge_170_successor_predecessor_unqualified')
+                  frozen.append(data)
+              if (root/'package.json').read_bytes()!=frozen[0]:raise RuntimeError('forge_170_successor_manifest_unqualified')
+              lock_bytes=(root/'package-lock.json').read_bytes()
+              locked=json.loads(lock_bytes);prior=json.loads(frozen[1])
+              exact=json.loads('{"version":"1.7.0","resolved":"https://registry.npmjs.org/node-forge/-/node-forge-1.7.0.tgz","integrity":"sha512-eE8X2Vwr9PRJiSjqY5fNwHJDOd5YWiCYv9x72Ur0NnK5NtqfMdgoKePqTZLgz59fOwdEzM/a/S9IK83AXN08XQ==","license":"(BSD-3-Clause OR GPL-2.0)","engines":{"node":">= 6.13.0"}}')
+              if locked['packages'].get('node_modules/node-forge')!=exact:raise RuntimeError('forge_170_successor_lock_tuple_unqualified')
+              locked['packages']['node_modules/node-forge']=prior['packages']['node_modules/node-forge']
+              if locked!=prior:raise RuntimeError('forge_170_successor_other_dependency_changed')
+              if hashlib.sha256(lock_bytes).hexdigest()!='7ed7b83c2d6f93842936a8dc9c5a9294f4981c8b8746c1039cf3af152c894985':raise RuntimeError('forge_170_successor_lock_bytes_unqualified')
+              for name,version in (('next','16.4.6'),('@next/env','16.4.6'),('ws','8.23.1'),('node-forge','1.7.0'),('@playwright/test','1.62.1'),('playwright','1.62.1'),('playwright-core','1.62.1'),('joi','18.3.1'),('undici','8.12.2')):
+                  if json.loads((root/'node_modules'/name/'package.json').read_text())['version']!=version:raise RuntimeError('forge_170_successor_installed_version_mismatch:'+name)
+              metadata=hashlib.sha256((root/'node_modules/playwright-core/browsers.json').read_bytes()).hexdigest()
+              if metadata!='f306eed529599b1eaf2f8a85db9de2b23e1a3fe36c2b66434b7c9434fb627a99':raise RuntimeError('forge_170_successor_browser_metadata_unqualified')
+              return {'locked_versions':{'node-forge':'1.7.0'},'browsers_metadata_sha256':metadata,'predecessor':'EXACT_NODE_FORGE_1_5_0_WITH_NEXT_16_4_6_WS_8_23_1_PLAYWRIGHT_1_62_1_MAIL_AND_SECURITY_FIXES'}
           def qualify_next_successor(root):
               # Separate exact successor of the frozen ws/node-forge pair: only the declared next pin
               # and the next/@next/* 16.4.6 lock tuples change (GHSA-mfr8-8qww-v76h, GHSA-vc7v-qv4w-wrv8,
@@ -376,6 +401,8 @@ jobs:
           if exact_next_successor:next_successor_receipt=qualify_next_successor(root)
           exact_forge_successor = {p:current['blobs'].get(p) for p in dependency_paths} == exact_forge_successor_dependencies
           if exact_forge_successor:forge_successor_receipt=qualify_forge_successor(root)
+          exact_forge_170_successor = {p:current['blobs'].get(p) for p in dependency_paths} == exact_forge_170_successor_dependencies
+          if exact_forge_170_successor:forge_170_successor_receipt=qualify_forge_170_successor(root)
           exact_ws_forge_successor = {p:current['blobs'].get(p) for p in dependency_paths} == exact_ws_forge_successor_dependencies
           if exact_ws_forge_successor:ws_forge_successor_receipt=qualify_ws_forge_successor(root)
           exact_playwright_successor = {p:current['blobs'].get(p) for p in dependency_paths} == exact_playwright_successor_dependencies
@@ -387,8 +414,8 @@ jobs:
           if exact_undici:
               qualify_mailauth_undici(root)
               if json.loads((root/'node_modules/undici/package.json').read_text())['version']!='8.12.2':raise RuntimeError('mailauth_undici_installed_version_mismatch')
-          exact_mail = {p:current['blobs'].get(p) for p in dependency_paths} in (exact_mail_dependencies, exact_next_security_dependencies, exact_zod_security_dependencies, exact_undici_security_dependencies, exact_forge_joi_security_dependencies, exact_playwright_successor_dependencies, exact_ws_forge_successor_dependencies, exact_next_successor_dependencies, exact_forge_successor_dependencies)
-          exact_zod = {p:current['blobs'].get(p) for p in dependency_paths} in (exact_zod_security_dependencies, exact_undici_security_dependencies, exact_forge_joi_security_dependencies, exact_playwright_successor_dependencies, exact_ws_forge_successor_dependencies, exact_next_successor_dependencies, exact_forge_successor_dependencies)
+          exact_mail = {p:current['blobs'].get(p) for p in dependency_paths} in (exact_mail_dependencies, exact_next_security_dependencies, exact_zod_security_dependencies, exact_undici_security_dependencies, exact_forge_joi_security_dependencies, exact_playwright_successor_dependencies, exact_ws_forge_successor_dependencies, exact_next_successor_dependencies, exact_forge_successor_dependencies, exact_forge_170_successor_dependencies)
+          exact_zod = {p:current['blobs'].get(p) for p in dependency_paths} in (exact_zod_security_dependencies, exact_undici_security_dependencies, exact_forge_joi_security_dependencies, exact_playwright_successor_dependencies, exact_ws_forge_successor_dependencies, exact_next_successor_dependencies, exact_forge_successor_dependencies, exact_forge_170_successor_dependencies)
           for path in ['package.json','package-lock.json','.nvmrc','.npmrc']:
               if current['blobs'].get(path) != baseline['blobs'].get(path) and not (exact_mail and path in dependency_paths):
                   raise RuntimeError('BASE/current dependency inputs differ: '+path)
@@ -435,6 +462,9 @@ jobs:
           if exact_forge_successor:
               dependency_compatibility['qualified_forge_successor']=forge_successor_receipt
               dependency_compatibility['compatibility']='EXACT_NODE_FORGE_1_5_0_WITH_NEXT_16_4_6_WS_8_23_1_PLAYWRIGHT_1_62_1_MAIL_AND_SECURITY_FIXES'
+          if exact_forge_170_successor:
+              dependency_compatibility['qualified_forge_170_successor']=forge_170_successor_receipt
+              dependency_compatibility['compatibility']='EXACT_NODE_FORGE_1_7_0_WITH_NEXT_16_4_6_WS_8_23_1_PLAYWRIGHT_1_62_1_MAIL_AND_SECURITY_FIXES'
           for path,expected in expected_sql_hashes.items():
               if current['blobs'][path]['sha256'] != expected:
                   raise RuntimeError('exact SQL source identity changed: '+path)
@@ -665,13 +695,7 @@ jobs:
               return result
 
           def current_write_api_schema_profile(schema):
-              # 836f2d95 keeps the 254 writer definitions (9ed25950); only the ACL of public.ediel_retention_session_actor_v1() (SELECT auth.uid()) adds EXECUTE for the NOLOGIN gridex_price_series_inspection_reader (20261203050200:109). 800b91b2 (928fc621f)
-              # keeps that closure byte-for-byte; 20261203120000 changes no writer name, body or ACL. 4a4a4050 (P9, 1bfd1119a) only narrows 18 table ACLs (20261204100000) outside the closure.
-              # a6782105 (e9800e044, P11) only adds ten fresh-install legacy tables; writer closure unchanged. 52401c3f (P11 merge bb341dfbe) is 4a4a4050 plus those tables; writer closure unchanged.
-              # Closed writer closure per reviewed schema capture. Captures through f38815 share the 253-function closure. 549c77d5 and 6ce5e818 (only gridex_staff_role_profile_v1
-              # changes, 20261202190000, outside every DB01 closure) share one profile. 549c77d5 (PR #1283): 20261202030001_ediel_syntax_negative_birth_utilts_unknown.sql:9 adds classify_utilts_missing_bgm_v1 (called by is_bound_v1, patched at :95-101) and
-              # 20261201100400_fix_ediel_envelope_header_length_precedence.sql:10 replaces envelope(text). The new function is absent from BASE, so the same-replay baseline rows stay 96e5dbbc;
-              # the qualified reader forwards install all three exact ROOT definitions before the writer.
+              # Writer closure history for these captures is in __tests__/ediel-db01-native-source-basis.test.ts.
               profile={'function_count':253,
                   'canonical_definitions_sha256':'b9a3e3ddf44f4bbf596928b5bd280ae6b483490d5933117c96e9c1017281577f',
                   'baseline_observed_rows_sha256':'96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8',
