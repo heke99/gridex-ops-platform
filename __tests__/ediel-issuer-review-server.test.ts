@@ -129,3 +129,29 @@ describe('platform issuer panel',()=>{
     expect(changes()).toHaveLength(0)
   })
 })
+
+describe('platform superadmin in admin_users with no user_roles',()=>{
+  it('uses the authoritative database check for review, approval and revocation',async()=>{
+    access.mockResolvedValue({userId:actor,roles:[],isPlatformAdmin:true})
+    expect(renderToStaticMarkup(await IssuerPanel())).toContain('Godkänn utfärdaren')
+    expect(await approveIssuerAction(await request())).toEqual({ok:true})
+    rpc.mockImplementation(async(name:string,args:Record<string,string>)=>({data:name===list?[decision]:
+      {...decision,revokedBy:actor,revokedAt:now,revocationReason:args.p_reason}}))
+    expect(await revokeIssuerAction({decisionId})).toEqual({ok:true})
+    expect(changes().map(([name])=>name)).toEqual([approve,revoke])
+  })
+  it.each([{roles:[]},{roles:['platform_admin']},{roles:['super_admin']}])('denies access after database refusal even with a platform session %#',async ({roles})=>{
+    const req=await request()
+    rpc.mockClear()
+    all.mockClear()
+    rpc.mockResolvedValue({data:null,error:{message:'ca_root_access_denied'}})
+    access.mockResolvedValue({userId:actor,roles,isPlatformAdmin:true})
+    expect(renderToStaticMarkup(await IssuerPanel())).not.toContain('Godkänn utfärdaren')
+    expect(await approveIssuerAction(req)).toEqual({ok:false})
+    expect(await revokeIssuerAction({decisionId})).toEqual({ok:false})
+    expect(changes()).toHaveLength(0)
+    expect(all).not.toHaveBeenCalled()
+    expect(one).not.toHaveBeenCalled()
+    expect(rpc.mock.calls.map(([name])=>name)).toEqual([list,list,list])
+  })
+})

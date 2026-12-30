@@ -100,7 +100,7 @@ function NewProposal({ editions }: { editions: Awaited<ReturnType<typeof platfor
 }
 
 export default async function PlatformTrustPage({ searchParams }: { searchParams: Promise<{ proposal?: string }> }) {
-  const { userId, roles } = await requirePlatformAdminAccess()
+  const { userId, roles, isPlatformAdmin } = await requirePlatformAdminAccess()
   const { proposal } = await searchParams
   const overview = await platformTrustOverview(userId).catch(() => null)
   const review = proposal && overview?.proposals.some(p => p.id === proposal)
@@ -108,7 +108,8 @@ export default async function PlatformTrustPage({ searchParams }: { searchParams
   return <main className="mx-auto max-w-4xl space-y-6 p-4 sm:p-6">
     <Link className="underline" href="/admin/ediel/certificate-trust">Förtroende och CRL</Link>
     <h1 className="text-2xl font-semibold">Nätägarnas gemensamma mottagarcertifikat</h1>
-    {roles?.some(isPlatformSuperAdminRole) && <IssuerPanel />}
+    {/* admin_users-only grants may have no user_roles. SQL must verify superadmin before any lookup. */}
+    {(isPlatformAdmin === true || roles?.some(isPlatformSuperAdminRole)) && <IssuerPanel />}
     <details className="space-y-4">
       <summary className="cursor-pointer font-semibold">Avancerat · Separata mottagarbeslut och tidigare underlag</summary>
       <p>Den äldre manuella processen nedan kräver två olika superadministratörer. Varje bolags egna kontroller och spärrar gäller fortfarande.</p>

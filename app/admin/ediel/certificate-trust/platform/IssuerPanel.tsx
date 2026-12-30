@@ -5,8 +5,8 @@ import IssuerReview from './IssuerReview'
 import { approveIssuerAction, revokeIssuerAction } from './issuer-actions'
 
 export default async function IssuerPanel() {
-  const {userId,roles}=await requirePlatformAdminAccess()
-  if(!roles.some(isPlatformSuperAdminRole)) return null
+  const {userId,roles,isPlatformAdmin}=await requirePlatformAdminAccess()
+  if(isPlatformAdmin!==true && !roles?.some(isPlatformSuperAdminRole)) return null
   const items=await platformIssuerOverview(userId).catch(()=>null)
   if(!items) return <p role="alert">Det gick inte att läsa utfärdarbesluten. Läs in sidan igen.</p>
   return <section className="space-y-4">
