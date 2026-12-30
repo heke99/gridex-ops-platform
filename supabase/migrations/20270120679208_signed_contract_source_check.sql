@@ -205,6 +205,9 @@ GRANT EXECUTE ON FUNCTION public.gridex_finalize_customer_contract_signature_v3(
 -- väntande avtal. Om webbaccept väntar sparas bindningen vid mottagandet.
 DO $bind$
 DECLARE
+ target constant regprocedure := 'public.gridex_finalize_website_before_new_business_v1(uuid,uuid,uuid,uuid,text,timestamptz,jsonb,jsonb,jsonb,text,text,text)'::regprocedure;
+ original text;
+ expected text;
  definition text;
  anchor text;
 BEGIN
@@ -234,7 +237,11 @@ BEGIN
 $change$||anchor);
  -- Samma låsta acceptans får aldrig skapa ytterligare en signering.
  -- En redan signerad länk får inte tas över av webbens uppföljning.
- definition:=pg_get_functiondef('public.gridex_finalize_website_before_new_business_v1(uuid,uuid,uuid,uuid,text,timestamptz,jsonb,jsonb,jsonb,text,text,text)'::regprocedure);
+ SELECT prosrc INTO STRICT original FROM pg_catalog.pg_proc WHERE oid=target;
+ definition:=pg_get_functiondef(target);
+ CASE encode(sha256(convert_to(original,'UTF8')),'hex')
+ WHEN '9f915bc2ee4bb2599c531185b6e43a0a7c511671a41ba203b9bcb8728219788b' THEN
+   expected:='bd97b136158c276549b805bd030184326037f91b8bfe347122869949d45851db';
  anchor:='  insert into public.customer_legal_acceptances(';
  IF cardinality(string_to_array(definition,anchor))<>2 THEN RAISE EXCEPTION 'unexpected_website_acceptance'; END IF;
  definition:=replace(definition,anchor,$change$
@@ -259,6 +266,27 @@ $change$||anchor);
  anchor:='status=''signed'',signed_at=p_accepted_at,is_distance_agreement=true,';
  IF cardinality(string_to_array(definition,anchor))<>2 THEN RAISE EXCEPTION 'unexpected_website_version'; END IF;
  EXECUTE replace(definition,anchor,anchor||'signed_version=contract_version,');
+ WHEN 'dd0cfe1900a3bac8f5a0be7af173f97a403fa4398a1e011c86a012292312ad71' THEN
+   -- Den här förlagan låser redan versionen och jämför det kanoniska kvittot.
+   -- Lägg bara till kontrollen av webbkälla och exakt rättsligt underlag.
+   expected:='29ca1dda2e4ad718e0e33e0b504c518341fa6becda76b97bea6d160abbfd5ae8';
+   anchor:=$anchor$  if not v_sealed then
+  insert into public.customer_legal_acceptances($anchor$;
+   IF cardinality(string_to_array(original,anchor))<>2 THEN RAISE EXCEPTION 'unexpected_website_acceptance'; END IF;
+   EXECUTE replace(definition,anchor,$change$  IF v_sealed AND (
+      p_signature_snapshot->>'schema' IS DISTINCT FROM 'gridex_website_contract_signature_v2'
+      OR p_signature_snapshot->>'application_id' IS DISTINCT FROM p_application_id::text
+      OR v_contract.legal_versions_snapshot IS DISTINCT FROM p_legal_versions
+      OR (SELECT count(DISTINCT l.legal_bundle_version_document_id) FROM public.customer_legal_acceptances l
+        WHERE l.company_id=p_company_id AND l.customer_id=v_contract.customer_id AND l.contract_id=p_contract_id
+          AND l.contract_application_id=p_application_id AND l.accepted_at=p_accepted_at)<>v_expected_count
+    ) THEN RAISE EXCEPTION 'website_signature_already_bound' USING ERRCODE='23514'; END IF;
+$change$||anchor);
+ ELSE
+   RAISE EXCEPTION 'unexpected_website_signature_source';
+ END CASE;
+ IF (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_catalog.pg_proc WHERE oid=target)
+     IS DISTINCT FROM expected THEN RAISE EXCEPTION 'unexpected_website_signature_result'; END IF;
 END $bind$;
 
 -- Det personliga intyget gäller registrerade avtalsuppgifter, aldrig en
