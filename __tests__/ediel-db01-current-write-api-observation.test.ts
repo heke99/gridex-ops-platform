@@ -1290,6 +1290,68 @@ print(json.dumps({'recipient':e['wrong_recipient_schema'],'tables':tables,
       expect(current.filter(omitted).map((row) => row.name).sort()).toEqual(gates)
       expect(installed).toEqual(current.filter((row) => !omitted(row)))
       expect(installed.filter((row) => row.kind === 'guard')).toHaveLength(plan.corrected ? 21 : 8)
+      const signed = JSON.parse(execFileSync('python3', ['-c', String.raw`
+import hashlib,json,os,pathlib,tempfile,textwrap
+s=pathlib.Path('.github/workflows/ediel-db01-current-native.yml').read_text()
+s=textwrap.dedent(s.split('cat > "$DB01_PRIVATE/qualify-current-guards.py" <<\'PY\'\n',1)[1].split('\n          PY',1)[0]).split('mode=sys.argv[1]',1)[0]
+source=pathlib.Path('supabase/schema.sql').read_bytes().decode()
+with tempfile.TemporaryDirectory() as d:
+  (pathlib.Path(d)/'supabase').mkdir();(pathlib.Path(d)/'supabase/schema.sql').write_text(source)
+  r=pathlib.Path(d)/'receipt.json';r.write_text(json.dumps({'root_source':{'blobs':{'supabase/schema.sql':{'sha256':hashlib.sha256(source.encode()).hexdigest()}}}}))
+  os.environ['CURRENT_ROOT']=d;os.environ['GRIDEX_DB01_NATIVE_RECEIPT']=str(r);e={};exec(s,e)
+if not e['supplier_a_schema']:
+  print('null')
+else:
+  import subprocess
+  prior=subprocess.check_output(['git','show','56e58b95518ec4d5eef210ba16ba46228afb40ac:supabase/schema.sql'])
+  assert hashlib.sha256(prior).hexdigest()=='8dc63eaab63bae12a267e3e2a45c16c6bdb8d729b26e8e454791b66fcd08f38f'
+  before=e['blocks'](prior.decode())
+  e['root']=pathlib.Path.cwd()
+  blobs=e['receipt']['root_source']['blobs']
+  plan=e['signed_plan']
+  for p in e['signed_inputs']:
+    raw=pathlib.Path(p).read_bytes()
+    blobs[p]=dict(mode='100644',git_blob_oid=hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest(),
+                  sha256=hashlib.sha256(raw).hexdigest())
+  batch=plan(before)
+  assert hashlib.sha256(batch.encode()).hexdigest()=='71183ddae06c3f20b55d1b974590f7926cd753971529ae84859a042932acdfc1'
+  def refused(catalog,reason):
+    try:plan(catalog)
+    except RuntimeError as err:assert reason in str(err)
+    else:raise AssertionError(reason)
+  for p in e['signed_inputs']:
+    saved=blobs.pop(p)
+    refused(before,'input changed')
+    blobs[p]=saved
+  for key in e['signed_objects'](before):refused({**before,key:'changed'},'predecessor or target changed')
+  refused(e['expected'],'predecessor or target changed')
+  e['supplier_a_schema']=False
+  refused(before,'unreviewed signed source profile')
+  # BASE56 here precedes the reader closure that installs this very schema in native.
+  schema='\n'.join(e['expected'][key] for key in [('-','SCHEMA','gridex_protected_customers'),('-','ACL','SCHEMA gridex_protected_customers')])
+  print(json.dumps({'sql':batch,'schema':schema,'names':e['signed_replace']+e['signed_create']}))
+`], { encoding: 'utf8', maxBuffer: 32 << 20 })) as { sql: string; schema: string; names: string[] } | null
+      if (signed) {
+        const profile = async (db: PGlite) => (await db.query(`
+          SELECT n.nspname || '.' || p.proname AS name, pg_get_functiondef(p.oid) AS body,
+            pg_get_userbyid(p.proowner) AS owner, p.prosecdef,
+            has_function_privilege('anon', p.oid, 'execute') AS anon,
+            has_function_privilege('authenticated', p.oid, 'execute') AS authenticated,
+            has_function_privilege('service_role', p.oid, 'execute') AS service_role
+          FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+          WHERE n.nspname || '.' || p.proname = ANY ($1::text[]) ORDER BY 1, 2
+        `, [signed.names])).rows
+        expect(await profile(before)).toHaveLength(6)
+        await before.exec(signed.schema)
+        await before.exec(signed.sql)
+        const actual = await profile(before)
+        expect(actual).toHaveLength(9)
+        expect(actual).toEqual(await profile(root))
+        expect(actual).toContainEqual(expect.objectContaining({
+          name: 'public.ediel_ensure_signed_contract_sources_v1', prosecdef: true,
+          anon: false, authenticated: false, service_role: true,
+        }))
+      }
     } finally { await before.close(); await root.close() }
   }, 240_000)
   it('installs the disconnection review extracts on the preceding capture with the exact ROOT table, writer and grants', async () => {

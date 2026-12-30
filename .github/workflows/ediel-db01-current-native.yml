@@ -2425,6 +2425,63 @@ jobs:
               receipt_path.write_text(json.dumps(receipt,indent=2)+'\n')
               if code:sys.exit(code)
 
+          # The new Z03 caller has its own current-only prerequisites. Install after the
+          # 349-entry writer observation. Do not mix them into either historical closure.
+          signed_inputs={'supabase/migrations/20270120679208_signed_contract_source_check.sql': '579eef51f970ab2115c5ba8e36fbdcf7271bc5964e1e513fc0229acd1f3f98a4', 'scripts/helpers/nativeRequestedMethod.ts': '256170808359ec2e5b81306f7dcdfbe56fd955a5e4cc49716efd90a4abf2e3e0', 'lib/ediel/production/signedContractCheck.ts': '1817f6793cfc5d201a9eb62fae7e1aa9768c8c442798ae5247c95b27fdcfc139', 'lib/ediel/production/switchBasisPreflight.ts': 'fe1f5263a29e1027cfd7b48ed51dcd5ae157c52b2923a85d11a7d5dc03e22710'}
+          signed_replace=['public.ediel_contract_intake_scope_v1', 'public.ediel_archive_contract_original_source_v1', 'public.ediel_review_contract_original_source_v1', 'public.ediel_read_contract_original_source_v1', 'gridex_contract_source_intake.terminal_read_body_v1', 'gridex_contract_source_intake.terminal_review_body_v1']
+          signed_create=['gridex_protected_customers.assert_caller_v1', 'gridex_contract_source_intake.persist_signed_v1', 'public.ediel_ensure_signed_contract_sources_v1']
+          signed_path='/rpc/ediel_ensure_signed_contract_sources_v1'
+          def signed_objects(catalog):
+              return {key:v for key,v in catalog.items() if key[1] in ('FUNCTION','ACL')
+                and key[0]+'.'+key[2].removeprefix('FUNCTION ').split('(')[0] in signed_replace+signed_create}
+          def signed_digest(catalog):
+              return sha(json.dumps(sorted(signed_objects(catalog).items()),separators=(',',':')))
+          def signed_plan(before):
+              if not supplier_a_schema or sha(schema_source)!='92465a10206da8e96cbac840bad2147c34be515a3ec1b5bf021e68e9fceeafbd':fail('unreviewed signed source profile')
+              if signed_digest(before)!='313b8401eab927211b48d5d6595070e298845ec7a947d075354a7775bc9a95c6' or signed_digest(expected)!='b6c722eaec59e9a987db98e998dea59dd0135b8957363d22bab32f82f31e8ac2':
+                  fail('DB01 signed-source predecessor or target changed')
+              for p,digest in signed_inputs.items():
+                  data=(root/p).read_bytes()
+                  oid=hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()
+                  if hashlib.sha256(data).hexdigest()!=digest or receipt['root_source']['blobs'].get(p)!=dict(
+                    mode='100644',git_blob_oid=oid,sha256=digest):fail('DB01 signed-source input changed: '+p)
+              source=(root/'supabase/migrations/20270120679208_signed_contract_source_check.sql').read_bytes().decode()
+              def exact(name,kind):
+                  body,=[value for key,value in signed_objects(expected).items() if key[1]==kind
+                    and key[0]+'.'+key[2].removeprefix('FUNCTION ').split('(')[0]==name]
+                  return body
+              # Keep both the protected caller gate and today's final checks on the two
+              # separate operators. Preserve the ACL and owner of all six predecessors.
+              parts=['BEGIN;',exact(signed_create[0],'FUNCTION'),exact(signed_create[0],'ACL')]
+              parts.extend(exact(name,'FUNCTION').replace('CREATE FUNCTION ','CREATE OR REPLACE FUNCTION ',1)
+                for name in signed_replace)
+              parts.append(source[source.index('CREATE FUNCTION gridex_contract_source_intake.persist_signed_v1('):
+                source.index('REVOKE ALL ON FUNCTION gridex_contract_source_intake.facts_v1(')]
+                +source[source.index('REVOKE ALL ON FUNCTION gridex_contract_source_intake.persist_signed_v1('):])
+              batch='\n'.join(parts)
+              if sha(batch)!='71183ddae06c3f20b55d1b974590f7926cd753971529ae84859a042932acdfc1':fail('DB01 signed-source SQL changed')
+              return batch
+          def install_signed_source():
+              before,db=observe()
+              batch=signed_plan(before)
+              with (private/'current-signed-source.log').open('ab') as log:
+                  subprocess.run(['psql',url,'-X','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'],
+                    input=batch.encode(),stdout=log,stderr=log,check=True)
+              after,same=observe()
+              if same!=db or after!={**before,**signed_objects(expected)} or signed_digest(after)!='b6c722eaec59e9a987db98e998dea59dd0135b8957363d22bab32f82f31e8ac2':
+                  fail('DB01 signed-source definitions, grants or surrounding catalog changed')
+              # Only the public, service-scoped entry may be called by service_role.
+              # The four authenticated endpoints still enforce their own actor checks.
+              rows=json.loads(sql("""SELECT json_agg(json_build_array(n.nspname||'.'||p.proname,pg_get_userbyid(p.proowner),
+                p.prosecdef,has_function_privilege('anon',p.oid,'execute'),has_function_privilege('authenticated',p.oid,'execute'),
+                has_function_privilege('service_role',p.oid,'execute'))) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+                WHERE n.nspname||'.'||p.proname IN ("""+','.join("'"+n+"'" for n in signed_replace+signed_create)+")"))
+              roles=[[n,'postgres',True,False,n in signed_replace and n.startswith('public.'),n==signed_create[-1]]
+                for n in signed_replace+signed_create]
+              if sorted(rows)!=sorted(roles):fail('DB01 signed-source role boundary changed')
+              receipt['current_signed_sources']={'source_sha':receipt['checkout_sha'],'inputs':signed_inputs,
+                'sql_sha256':sha(batch),'before_sha256':signed_digest(before),'after_sha256':signed_digest(after),
+                'functions':len(rows),'objects':len(signed_objects(after)),'native_or_approval_credit':False}
           provider_status_name='gridex_apply_ediel_outbound_provider_status_v1'
           provider_status_signature=provider_status_name+'(uuid, uuid, uuid, text, text, text, jsonb, uuid, uuid, uuid)'
           provider_status_objects={
@@ -3083,6 +3140,7 @@ jobs:
           elif mode=='api':
               observe_current_write_api()
               install_current_write_api_projection()
+              if supplier_a_schema:install_signed_source()
               sql("NOTIFY pgrst, 'reload schema'")
               status=json.loads(pathlib.Path(os.environ['GRIDEX_NATIVE_STATUS']).read_text())
               if status['API_URL']!='http://127.0.0.1:54321':fail('only owned local API can qualify')
@@ -3107,10 +3165,12 @@ jobs:
                   try:
                       request=urllib.request.Request(status['API_URL']+'/rest/v1/',headers=headers)
                       with urllib.request.urlopen(request,timeout=5) as response: writer_paths=json.load(response)['paths']
-                      if 'post' in writer_paths.get(writer_path,{}):break
+                      if 'post' in writer_paths.get(writer_path,{}) and (not supplier_a_schema or 'post' in writer_paths.get(signed_path,{})):break
                   except (urllib.error.URLError,KeyError,ValueError):pass
                   time.sleep(1)
-              else:fail('current writer RPC POST absent from actual owned PostgREST schema')
+              else:fail('current writer or required signed-source RPC POST absent from actual owned PostgREST schema')
+              if supplier_a_schema:
+                  receipt['current_signed_sources'].update(status='PASS',method='post',path=signed_path)
               receipt['current_write_api_schema_result']={'status':'PASS','source_sha':receipt['checkout_sha'],
                 'rpc_paths':[writer_path],'method':'post','native_or_approval_credit':False,
                 'evidence':'actual_local_service_OpenAPI_visibility_only_NOT_native_oracle_or_accepted_fact'}
@@ -3458,6 +3518,19 @@ jobs:
           elif declaration_guard_body is not None:
               raise RuntimeError('JUnit qualification refuses an unexpected declaration-guard body')
           supplier_a_schema=receipt['root_source']['blobs']['supabase/schema.sql']['sha256']=='92465a10206da8e96cbac840bad2147c34be515a3ec1b5bf021e68e9fceeafbd'
+          if supplier_a_schema:
+              signed_inputs={'supabase/migrations/20270120679208_signed_contract_source_check.sql': '579eef51f970ab2115c5ba8e36fbdcf7271bc5964e1e513fc0229acd1f3f98a4', 'scripts/helpers/nativeRequestedMethod.ts': '256170808359ec2e5b81306f7dcdfbe56fd955a5e4cc49716efd90a4abf2e3e0', 'lib/ediel/production/signedContractCheck.ts': '1817f6793cfc5d201a9eb62fae7e1aa9768c8c442798ae5247c95b27fdcfc139', 'lib/ediel/production/switchBasisPreflight.ts': 'fe1f5263a29e1027cfd7b48ed51dcd5ae157c52b2923a85d11a7d5dc03e22710'}
+              if receipt.get('current_signed_sources')!={'source_sha':receipt['checkout_sha'],'inputs':signed_inputs,
+                'sql_sha256':'71183ddae06c3f20b55d1b974590f7926cd753971529ae84859a042932acdfc1','before_sha256':'313b8401eab927211b48d5d6595070e298845ec7a947d075354a7775bc9a95c6','after_sha256':'b6c722eaec59e9a987db98e998dea59dd0135b8957363d22bab32f82f31e8ac2',
+                'functions':9,'objects':18,'native_or_approval_credit':False,
+                'status':'PASS','method':'post','path':'/rpc/ediel_ensure_signed_contract_sources_v1'}:
+                  raise RuntimeError('JUnit qualification requires current signed-contract API and exact role-bound catalog')
+              for p,digest in signed_inputs.items():
+                  blob=receipt['root_source']['blobs'].get(p,{})
+                  if blob.get('mode')!='100644' or blob.get('sha256')!=digest:
+                      raise RuntimeError('JUnit signed-contract input changed: '+p)
+          elif 'current_signed_sources' in receipt:
+              raise RuntimeError('JUnit qualification refuses an unexpected signed-contract API')
           guard_functions,guard_relations,guard_objects=(559,22,1245) if supplier_a_schema else (549,22,1223) if collection15_schema else (517,22,1151) if collection14_schema else (515,22,1145) if collection13_schema else (491,22,1097) if collection12_schema else (476,22,1065) if collection11_schema else (423,22,953) if reply_routes_schema else (420,22,947) if corrected_sources_schema else (414,22,935) if wrong_recipient_schema else (409,22,925) if registered_basis_schema else (395,22,893) if supply_reception_schema else (390,22,883) if z02_readable_schema else (389,22,881) if s1_identity_schema else (386,22,875) if utilts_missing_bgm_schema else (384,22,871) if declaration_guard_schema else (383,18,864)
           guard_readers=322 if supplier_a_schema else 312 if collection15_schema else 301 if collection14_schema else 300 if collection13_schema else 289 if collection12_schema else 282 if collection11_schema else 265 if reply_routes_schema else 262 if corrected_sources_schema else 259 if wrong_recipient_schema else 255 if registered_basis_schema else 241 if supply_reception_schema else 240 if z02_readable_schema else 239 if s1_identity_schema else 236 if utilts_missing_bgm_schema else 235
           if database.get('kind')!='BASE56_repair_two_forwards_plus_delivered_reader_guard_closure' or \
