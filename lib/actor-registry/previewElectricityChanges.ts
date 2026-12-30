@@ -1,16 +1,24 @@
 import 'server-only'
+import { createHash } from 'node:crypto'
+import { legacyAutoHoldsSchema, previousElectricityHoldsSchema } from './legacyAutoHolds'
 import { z } from 'zod'
 import { supabaseService } from '@/lib/supabase/service'
 import { digest, registryReviewSnapshot } from './registryFileReview'
 import { reviewedElectricityRecords } from './registryPublicationRecords'
 import { reviewArchivedElectricitySource } from './reviewArchivedElectricitySource'
-import { maxReviewBytes, readReview } from './registryReviewArchive'
+import { maxReviewBytes, readReview, readFileDecision } from './registryReviewArchive'
 
 type Field = { label:string; before:string[]; after:string[] }
 export type ElectricityPreview = {
   previewId:string
   sourceSha256:string
   bindingSha256:string
+  approval?:{
+    reference:string
+    legacy:z.output<typeof legacyAutoHoldsSchema>
+    previous:z.output<typeof previousElectricityHoldsSchema>['rows']
+    hasPrevious:boolean
+  }
   effects:Array<{id:string; change:'new'|'changed'; fields:Field[]}>
 }
 
@@ -62,9 +70,12 @@ const outcome=z.strictObject({
 })
 const ownerComparison=z.strictObject({version:z.literal(2),actors:actorChanges,
   ownerResults:z.strictObject({baseline:digest,owners:z.record(z.string().regex(/^[0-9]{5}$/),outcome)})})
+const completeComparison=ownerComparison.extend({
+  version:z.literal(4),legacyAutoHolds:legacyAutoHoldsSchema,previousElectricityHolds:previousElectricityHoldsSchema,
+})
 const receipt=z.strictObject({
   previewId:z.uuid(), recordsSha256:digest, bindingSha256:digest, decisionId:z.null(), published:z.literal(false),
-  effects:z.union([actorChanges,z.tuple([ownerComparison])]),
+  effects:z.union([actorChanges,z.tuple([ownerComparison]),z.tuple([completeComparison])]),
 })
 function ownerFields(id:string,value:z.infer<typeof outcome>,candidates:string[]):Field[] {
   const {before,after,reason,families,newOwner}=value
@@ -111,7 +122,7 @@ function project(value:z.infer<typeof actor>) {
 
 // Server action supplies only the authenticated identity and one preview id.
 // No submitted records, effects, administrator id or approval flags are used.
-export async function previewElectricityChanges(userId:string,previewId:string):Promise<ElectricityPreview> {
+export async function prepareElectricityChanges(userId:string,previewId:string) {
   const id=await reviewArchivedElectricitySource(userId,previewId)
   const {item,drift}=await readReview(userId,id)
   if (drift || !item.reviewPlan.publication) throw Error('registry_review_snapshot_changed')
@@ -132,9 +143,8 @@ export async function previewElectricityChanges(userId:string,previewId:string):
   const {records,review}=reviewedElectricityRecords({
     bytes,sourceSha256:item.sourceSha256,snapshotSha256:item.snapshotSha256,plan:item.reviewPlan,
   },snapshot.data)
-  const response=await supabaseService.rpc('ediel_preview_registry_changes_v1',{
-    ...args,p_recomputed_plan:review,p_records:records,
-  })
+  const input={...args,p_recomputed_plan:review,p_records:records}
+  const response=await supabaseService.rpc('ediel_preview_registry_changes_v1',input)
   const checked=receipt.safeParse(response.data)
   if (response.error || !checked.success || checked.data.previewId!==id) throw Error('registry_effects_unconfirmed')
   const {effects:responseEffects,bindingSha256}=checked.data
@@ -170,5 +180,20 @@ export async function previewElectricityChanges(userId:string,previewId:string):
       row.fields.push(...fields)
     }
   }
-  return {previewId:id,sourceSha256:item.sourceSha256,bindingSha256,effects:rows}
+  const preview:ElectricityPreview={previewId:id,sourceSha256:item.sourceSha256,bindingSha256,effects:rows}
+  if (combined?.version===4) {
+    await readFileDecision(userId,item)
+    const prior=combined.previousElectricityHolds
+    if (prior.newSha256!==item.sourceSha256) throw Error('registry_effects_unconfirmed')
+    // A reference identifies a displayed comparison. It never authorizes a write by itself.
+    const reference=createHash('sha256').update(JSON.stringify([
+      'registry-review-v4',userId,id,item.sourceSha256,bindingSha256,
+    ])).digest('hex')
+    preview.approval={reference,legacy:combined.legacyAutoHolds,previous:prior.rows,hasPrevious:prior.previousSha256!==null}
+  }
+  return {preview,input}
+}
+
+export async function previewElectricityChanges(userId:string,previewId:string):Promise<ElectricityPreview> {
+  return (await prepareElectricityChanges(userId,previewId)).preview
 }

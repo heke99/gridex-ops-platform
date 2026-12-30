@@ -150,18 +150,19 @@ function Result({review}:{review:Awaited<ReturnType<typeof readReview>>}) {
   </>
 }
 
-async function fileDecisionPanel(userId:string,item:ArchivedReview,drift:boolean) {
-  const saved=await readFileDecision(userId,item).catch(()=>undefined)
+function fileDecisionPanel(item:ArchivedReview,drift:boolean,saved:Awaited<ReturnType<typeof readFileDecision>>|undefined) {
   if (saved===undefined) return <p role="alert">Filbeslutet kan inte bekräftas. Läs in sidan igen.</p>
   if (saved) return <section className={section}>
     <h2 className={heading}>Filen godkändes som underlag {date(saved.approvedAt)}</h2>
-    <p>Registret har inte ändrats genom detta beslut. Sändlåsen ligger kvar.</p>
+    <p>Det här kvittot gäller bara filen. Genomförda registerändringar har ett separat kvitto.</p>
     <p className="break-all text-sm">Kvitto {saved.decisionId}</p>
   </section>
   if (drift) return null
   if (!item.reviewPlan.roleScope) return <p role="alert">Den här kopian saknar rollurval. Ladda upp filen igen före beslut.</p>
   if (!item.reviewPlan.publication) return <p role="alert">Kopian saknar underlag för omprövning. Kontrollera att det är den fullständiga filen och jämför den igen före beslut.</p>
-  return <form action={approveActorFile} className={section}>
+  return <details className={section}>
+    <summary className="cursor-pointer">Avancerat – godkänn bara filen utan att ändra registret</summary>
+    <form action={approveActorFile} className="mt-3 space-y-3">
     <h2 className={heading}>Ett beslut för alla bolag och roller</h2>
     <p>Du godkänner den granskade filen som gemensam källa för elmarknaden.
       Beslutet ändrar inga registeruppgifter och öppnar inga vägar. Det godkänner inga bolag eller certifikat.</p>
@@ -176,7 +177,8 @@ async function fileDecisionPanel(userId:string,item:ArchivedReview,drift:boolean
     {(['previewId','sourceSha256','snapshotSha256','planSha256'] as const).map(key=>
       <input key={key} type="hidden" name={key} value={item[key]}/>)}
     <button className="rounded-lg bg-teal-900 px-4 py-3 font-semibold text-white">Godkänn hela filen som underlag</button>
-  </form>
+    </form>
+  </details>
 }
 
 export default async function ReviewPage({searchParams}:{searchParams:Promise<{preview?:string;error?:string}>}) {
@@ -184,6 +186,7 @@ export default async function ReviewPage({searchParams}:{searchParams:Promise<{p
   if (!roles.some(isPlatformSuperAdminRole)) redirect('/admin/ediel/actors')
   const {preview,error}=await searchParams
   const review = preview ? await readReview(userId,preview).catch(()=>null) : null
+  const saved=review ? await readFileDecision(userId,review.item).catch(()=>undefined) : undefined
   return <main className="mx-auto max-w-5xl space-y-5 p-4 text-slate-800">
     <Link href="/admin/ediel/actors" className="underline">Till aktörsregistret</Link>
     <h1 className="text-2xl font-bold">Granska en ny aktörsfil</h1>
@@ -202,8 +205,9 @@ export default async function ReviewPage({searchParams}:{searchParams:Promise<{p
     {review && <Result review={review}/> }
     {review && Date.parse(review.item.generatedAt)>=Date.parse('2026-12-27T15:52:55Z') &&
       (!review.drift || !review.item.reviewPlan.publication) &&
+      saved!==undefined &&
       <ElectricityChangesPreview key={review.item.previewId} previewId={review.item.previewId}
         sourceSha256={review.item.sourceSha256}/>}
-    {review && await fileDecisionPanel(userId,review.item,review.drift)}
+    {review && fileDecisionPanel(review.item,review.drift,saved)}
   </main>
 }

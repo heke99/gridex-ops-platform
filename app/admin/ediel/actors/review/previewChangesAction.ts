@@ -8,7 +8,7 @@ import type { ElectricityPreview } from '@/lib/actor-registry/previewElectricity
 
 export type PreviewState =
   | { error:string }
-  | { requestedId:string; result:Pick<ElectricityPreview,'previewId'|'sourceSha256'|'effects'> }
+  | { requestedId:string; result:Pick<ElectricityPreview,'previewId'|'sourceSha256'|'effects'|'approval'> }
 
 // Do not return decision bindings, source records or diagnostic fields to the browser.
 const display = z.object({
@@ -31,7 +31,13 @@ export async function previewChangesAction(form:FormData):Promise<PreviewState> 
   if (!id.success) return { error:'Öppna en sparad jämförelse och försök igen.' }
   try {
     const preview = await previewElectricityChanges(access.userId,id.data)
-    return { requestedId:id.data, result:display.parse(preview) }
+    const result=display.parse(preview)
+    // Only the projection produced by the v4 parser has no private route IDs or database hashes.
+    if (preview.approval && preview.previewId===id.data) {
+      const {reference,legacy,previous,hasPrevious}=preview.approval
+      return {requestedId:id.data,result:{...result,approval:{reference,legacy,previous,hasPrevious}}}
+    }
+    return { requestedId:id.data, result }
   } catch (error) {
     if (error instanceof Error && error.message === 'registry_legacy_file_decision_requires_review') {
       return { error:'Det finns ett äldre filbeslut för den här kopian. Det måste granskas separat innan du kan gå vidare.' }

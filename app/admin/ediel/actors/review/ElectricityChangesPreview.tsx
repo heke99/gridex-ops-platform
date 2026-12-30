@@ -2,6 +2,8 @@
 
 import { useActionState } from 'react'
 import Link from 'next/link'
+import { LegacyAutoHolds, PreviousElectricityHolds } from './LegacyAutoHolds'
+import { confirmChangesAction } from './confirmChangesAction'
 import { previewChangesAction } from './previewChangesAction'
 import type { PreviewState } from './previewChangesAction'
 
@@ -11,6 +13,28 @@ function Values({ values }:{ values:string[] }) {
   if (!values.length) return <p className="text-slate-600">Ingen uppgift</p>
   return <ul>{values.map((text,index) =>
     <li key={index} className="whitespace-pre-wrap [overflow-wrap:anywhere]">{text || 'Tomt'}</li>)}</ul>
+}
+
+function ApplyChanges({previewId,sourceSha256,reference}:Props & {reference:string}) {
+  const [outcome,apply,pending]=useActionState(
+    (_previous:Awaited<ReturnType<typeof confirmChangesAction>> | null, form:FormData)=>confirmChangesAction(form),null)
+  if (outcome && 'receipt' in outcome) return <p role="status" className="break-all">
+    Registerändringarna är sparade. Kvitto {outcome.receipt}. Inga meddelanden har skickats.
+  </p>
+  if (outcome) return <p role="alert">{outcome.error}</p>
+  return <form action={apply} className="space-y-3 rounded-lg border p-4">
+    <h3 className="font-bold">Beslut för alla bolag och roller</h3>
+    <p className="break-all">Originalfilens SHA-256 {sourceSha256}</p>
+    <p>Detta sparar filbeslutet och ändrar registret enligt jämförelsen ovan.
+      Berörda vägar spärras. Inga nya sändrätter ges. Bolag och utfärdare godkänns separat.</p>
+    <input type="hidden" name="previewId" value={previewId}/>
+    <input type="hidden" name="reference" value={reference}/>
+    <label className="block"><input type="checkbox" required name="reviewed" value="yes" disabled={pending}/>{' '}
+      Jag har granskat filen, ändringarna och vägarna som spärras.</label>
+    <button type="submit" disabled={pending} className="rounded-lg bg-teal-900 px-4 py-3 font-semibold text-white disabled:opacity-70">
+      {pending?'Sparar beslutet…':'Godkänn filen och genomför registerändringarna'}
+    </button>
+  </form>
 }
 
 function Comparison({ state, previewId, sourceSha256 }:Props & { state:PreviewState }) {
@@ -41,6 +65,12 @@ function Comparison({ state, previewId, sourceSha256 }:Props & { state:PreviewSt
         </dl>
       </div>)}
     </details>)}
+    {result.approval && result.previewId===previewId && <>
+      <LegacyAutoHolds rows={result.approval.legacy}/>
+      <PreviousElectricityHolds rows={result.approval.previous} hasPrevious={result.approval.hasPrevious}/>
+      <ApplyChanges key={result.approval.reference} previewId={previewId} sourceSha256={sourceSha256}
+        reference={result.approval.reference}/>
+    </>}
   </>
 }
 
@@ -51,7 +81,7 @@ export function ElectricityChangesPreview({ previewId, sourceSha256 }:Props) {
   )
   return <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5">
     <h2 className="text-lg font-bold text-slate-950">Simulera ändringar i aktörsregistret</h2>
-    <p>Kontrollera vad som skulle ändras för varje Ediel-id. Registret förblir oförändrat.
+    <p>Kontrollera vad som skulle ändras för varje Ediel-id. Själva simuleringen ändrar inget i registret.
       Inga vägar öppnas och inga meddelanden skickas.</p>
     <form action={submit}>
       <input type="hidden" name="previewId" value={previewId}/>

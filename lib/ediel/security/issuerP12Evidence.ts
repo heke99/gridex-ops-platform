@@ -120,6 +120,7 @@ export async function readIssuerP12Evidence(actor: string, candidate: EdielIssue
     if (permission.error || !Array.isArray(permission.data)) return null
 
     const now = new Date().toISOString()
+    // service-role-undantag COMPANY_ID_NULL_UTTRYCKLIGT: Endast plattformens delade produktionscertifikat med company_id IS NULL för det egna Ediel-id:t.
     const { data, error } = await supabaseService.from('ediel_certificates')
       .select('company_id,scope,owner_ediel_id,environment,usage,purpose,source,certificate_type,status,needs_verification,is_private_material_available,encryption_status,valid_from,valid_to,certificate_valid_from,certificate_valid_to,fingerprint_sha256,certificate_fingerprint,public_certificate_pem,p12_secret_reference,p12_secret_ref,secret_reference,p12_password_secret_ref,metadata')
       .is('company_id', null).eq('scope', 'platform_shared').eq('environment', 'production')

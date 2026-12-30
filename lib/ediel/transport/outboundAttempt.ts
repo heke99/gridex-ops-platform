@@ -94,6 +94,39 @@ export function isEdielWorkerFenceLost(error: unknown): boolean {
   return code === 'P0001' && message === EDIEL_WORKER_FENCE_LOST
 }
 
+// Only these database exceptions prove that a register check rolled
+// back enter. A thrown request, gateway failure or absent result is ambiguous.
+const registryRefusals = new Set([
+  'ediel_registry_current_snapshot_required',
+  'ediel_registry_message_scope_required',
+  'ediel_registry_owned_route_profile_required',
+  'ediel_registry_route_mapping_conflict',
+  'ediel_registry_route_mapping_required',
+  'ediel_registry_current_el_route_source_required',
+  'ediel_registry_route_dispatch_source_mismatch',
+  'ediel_registry_message_dispatch_source_mismatch',
+  'ediel_registry_message_wire_source_required',
+  'ediel_registry_message_wire_source_mismatch',
+  'ediel_registry_message_legal_receiver_required',
+  'ediel_registry_message_legal_receiver_source_mismatch',
+  'ediel_registry_publication_recipient_required',
+  'ediel_registry_publication_route_required',
+  'ediel_registry_publication_held',
+  'ediel_registry_dispatch_decision_required',
+])
+
+export function registryEntryRolledBack(
+  message: EdielMessageRow, status: number, data: unknown, error: { code: string; message: string },
+): boolean {
+  if (status !== 400 || data !== null || message.direction !== 'outbound' || isTemporaryFault(error)) return false
+  if (message.environment === 'test') {
+    return error.code === '23514' && error.message === 'ediel_production_recipient_in_test'
+  }
+  return message.environment === 'production' && (message.message_family === 'PRODAT'
+    || (message.message_family === 'UTILTS' && message.message_code === 'E73'))
+    && error.code === 'P0001' && registryRefusals.has(error.message)
+}
+
 export type GenericEdielDispatchContext = {
   message: EdielMessageRow; actorUserId: string; owner?: OutboundDispatchOwner; mimeMode: string; payload: Buffer; encoding: string;
   admissionDecision?: Readonly<Record<string, unknown>> | null
@@ -133,6 +166,10 @@ export function createGenericEdielAttemptGate(input: SendEdielEmailInput, contex
       p_input: { ...identity, action, ...extra, ...localBinding },
     })
     if (error) {
+      if (action === 'enter' && registryEntryRolledBack(message, status, data, error)) {
+        requireReleaseReceipt = true
+        entered = false
+      }
       // Only a definitive database rollback on this entry permits releasing the prepared attempt.
       if (action === 'enter' && data === null && message.message_family === 'UTILTS' && message.message_code === 'E73'
         && ['23-DDQ-E66-T', '23-DDQ-E66-S', '23-DDQ-S02-S'].includes(message.application_reference ?? '')

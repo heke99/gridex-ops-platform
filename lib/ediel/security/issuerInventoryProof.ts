@@ -41,9 +41,9 @@ async function all<T>(schema: z.ZodType<T>, key: (value: T) => string, fetch: (f
   return rows
 }
 
-// service-role-undantag PLATTFORMSJOBB_ALLA_BOLAG: public platform inventory only.
 // No tenant certificates, names, mail, secrets or operator-supplied query parameters.
 async function inventory() {
+  // service-role-undantag PLATTFORMSTABELL_UTAN_COMPANY_ID: Elmarknad och nätägarroll kommer från den gemensamma aktörsvyn utan bolagskolumn.
   const owners = await all(owner, row => row.platform_market_actor_id, (from, to) =>
     supabaseService.from('actor_electricity_scope_classification_v')
       .select('platform_market_actor_id,ediel_id,is_electricity_grid_owner_scope,has_grid_owner_role,is_gas_actor,is_dummy_or_test_actor', { count: 'exact' })
@@ -56,11 +56,13 @@ async function inventory() {
     throw Error()
   // The classification view projects max(identifier_value). Cross-check the
   // underlying Ediel identifiers so that a second identity cannot be hidden.
+  // service-role-undantag PLATTFORMSTABELL_UTAN_COMPANY_ID: Kopplingen mellan aktör och Ediel-id är gemensam och saknar bolagskolumn.
   const identifiers = await all(identifier, row => row.id, (from, to) =>
     supabaseService.from('platform_actor_identifiers')
       .select('id,actor_id,identifier_type,identifier_value', { count: 'exact' })
       .or('identifier_type.ilike.edielid,identifier_type.ilike.ediel_id,identifier_type.ilike.ediel')
       .order('id').range(from, to))
+  // service-role-undantag PLATTFORMSTABELL_UTAN_COMPANY_ID: Publika mottagarcertifikat ligger i aktörskatalogen utan bolagskolumn.
   const certificates = await all(entry, row => row.id, (from, to) =>
     supabaseService.from('platform_actor_certificates')
       .select('id,actor_id,ediel_id,environment,purpose,certificate_type,status,valid_from,valid_to,fingerprint_sha256,raw_certificate_pem,issuer', { count: 'exact' })

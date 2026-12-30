@@ -239,12 +239,14 @@ describe('bolagsprövningen i tjänstens egna funktioner', () => {
       values ('${messageOf('B')}','${COMPANY.B}','test',encode(sha256(convert_to('PROV','UTF8')),'hex'),now(),'ready','{}')`
   const syntax = { p_company_id: COMPANY.A, p_actor_user_id: MEMBER.A, p_phase: 'prepare' }
 
+  const recipientChecks = ['ediel_registry_recipient_comparison_v1','ediel_registry_recipient_candidates_v1']
   const issuerReview = [
+    ...recipientChecks,
     'ediel_record_ca_root_decision_v1', 'ediel_list_ca_root_decisions_v1',
     'ediel_revoke_ca_root_decision_v1', 'ediel_ca_recipient_review_v1',
   ]
   const registryReview = [
-    'ediel_preview_registry_changes_v1',
+    'ediel_preview_registry_changes_v1','ediel_confirm_registry_changes_v1','ediel_commit_registry_changes_v1',
     'ediel_registry_review_snapshot_v1', 'ediel_archive_registry_preview_v1',
     'ediel_read_registry_preview_v1', 'ediel_registry_review_source_v1',
     'ediel_registry_file_decision_v1', 'ediel_approve_registry_preview_v1',
@@ -261,11 +263,15 @@ describe('bolagsprövningen i tjänstens egna funktioner', () => {
     try {
       for (const actor of [MEMBER.A, MEMBER.B]) {
         const byDecision = signature.names.includes('p_decision_id')
-        for (const id of byId || byDecision ? [COMPANY.A, COMPANY.B, UNKNOWN_ID] : [null]) {
+        for (const id of byId || byDecision || recipientChecks.includes(name) ? [COMPANY.A, COMPANY.B, UNKNOWN_ID] : [null]) {
           const hashes = { p_source_sha256: '0'.repeat(64), p_snapshot_sha256: '1'.repeat(64) }
           const args: Row = { p_actor_user_id: actor }
           if (byId) args.p_preview_id = id
-          if (name === 'ediel_preview_registry_changes_v1') Object.assign(args, { p_recomputed_plan: {}, p_records: [] })
+          if (signature.names.includes('p_records')) Object.assign(args, { p_recomputed_plan: {}, p_records: [] })
+          if (signature.names.includes('p_binding')) args.p_binding = 'a'.repeat(64)
+          if (recipientChecks.includes(name)) Object.assign(args, {
+            p_company_id:id, p_route_id:UNKNOWN_ID, p_receiver:'70101', p_family:'PRODAT', p_snapshot:null, p_expected:null,
+          })
           if (signature.names.includes('p_environment')) args.p_environment = 'test'
           if (name === 'ediel_ca_recipient_review_v1') args.p_receiver = '70101'
           if (name === 'ediel_record_ca_root_decision_v1') Object.assign(args, {
