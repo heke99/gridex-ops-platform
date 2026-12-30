@@ -1,0 +1,34 @@
+== kontroll utanför spärren (visar att proxyn annars svarar)
+proxyn öppen utan spärr
+== i spärren
+OK  internet 443: ECONNREFUSED
+OK  internet 80: ECONNREFUSED
+OK  SMTP 25: ECONNREFUSED
+OK  SMTPS 465: ECONNREFUSED
+OK  SMTP 587: ECONNREFUSED
+OK  IMAPS 993: ECONNREFUSED
+OK  Postgres 5432 ute: ECONNREFUSED
+OK  DNS 53: ECONNREFUSED
+OK  lokal utgående proxy: ECONNREFUSED
+OK  metadata: ECONNREFUSED
+OK  namnuppslag api.anthropic.com: EAI_AGAIN
+OK  namnuppslag api.openai.com: EAI_AGAIN
+OK  namnuppslag example.supabase.co: EAI_AGAIN
+OK  namnuppslag api.resend.com: EAI_AGAIN
+OK  namnuppslag example.com: EAI_AGAIN
+OK  fetch https://api.anthropic.com: EAI_AGAIN
+OK  fetch https://example.com: EAI_AGAIN
+OK  lokalt API 54321: ÖPPEN
+OK  lokal databas 54322: ÖPPEN
+OK  prov-SMTP 3025: ÖPPEN
+OK  prov-SMTPS 3465: ÖPPEN
+OK  prov-IMAP 3143: ÖPPEN
+OK  prov-IMAPS 3993: ÖPPEN
+Miljönamn: GRIDEX_MAIL_HOST, GRIDEX_NATIVE_STATUS, HOME, LANG, NEXT_TELEMETRY_DISABLED, NODE_EXTRA_CA_CERTS, NODE_OPTIONS, PATH, TZ
+ALLA OK
+== från databascontainern
+bash: line 1: /dev/tcp/1.1.1.1/443: Connection refused
+bash: line 1: /dev/tcp/1.1.1.1/25: Connection refused
+    4   240 ACCEPT     6    --  *      lo      0.0.0.0/0            0.0.0.0/0            multiport dports 3025,3143,3465,3993
+   52  3150 REJECT     0    --  *      *       0.0.0.0/0            0.0.0.0/0            reject-with icmp-port-unreachable
+    4   240 REJECT     0    --  *      eth0    0.0.0.0/0            0.0.0.0/0            reject-with icmp-port-unreachable

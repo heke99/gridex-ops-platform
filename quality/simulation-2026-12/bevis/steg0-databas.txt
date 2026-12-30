@@ -1,0 +1,4 @@
+[GRIDEX-REM-002 replay] preflight: 59 foundation inputs, 17 substitutions, 3 noncanonical exclusions, 23 interleaved artifacts, 5 source-position artifacts, 2168 canonical timestamped files
+[GRIDEX-REM-002 replay] Supabase CLI ledger verified: 48 official rows
+[GRIDEX-REM-002 replay] schema fingerprint verified: 1a52e159d53934109039f5b94d67ea7a9e066be13a058e2971d60cc325ed509c
+[GRIDEX-REM-002 replay] PASS: empty local Supabase -> verified reconstructed foundation -> canonical checksum-pinned history -> CLI-owned observed dev ledger
