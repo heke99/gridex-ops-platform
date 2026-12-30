@@ -40,6 +40,28 @@ afterEach(() => rollback(db))
 /** Spärren på, med alla bolag utan godkänt test bekräftade. */
 const gateOn = () => setGate(db, true, [GRIDEX, CLIENT_A, CLIENT_B])
 
+// Bara i PGlite. Ett spår av drift räcker för den första spärren. För att
+// pröva även nästa krävs ett giltigt ägaruppdrag och ett ja för just utkastet.
+async function permitWaitingDraft(t: Signable) {
+  const { company, customer, contract: draft } = t
+  const binding = uid(9810)
+  await seed(db, `
+    update auth.users set email_confirmed_at=now() where id='${APPROVER}';
+    update companies set operating_environment='production',live_ediel_enabled=true,ediel_production_enabled=true,
+      ediel_production_status='live',live_approved_at=now() where id='${company}';
+    insert into company_memberships(company_id,user_id,membership_role,accepted_at) values ('${company}','${APPROVER}','owner',now());
+    insert into ediel_production_state(company_id,state) values ('${company}','live') on conflict (company_id) do nothing;
+    update ediel_production_state set configuration_snapshot_id=gen_random_uuid(),readiness_check_id=gen_random_uuid(),
+      first_live_send_approved_at=now(),first_live_send_approved_by='${REGISTRAR}' where company_id='${company}' and state='live';
+    insert into gridex_first_z03.owner_bindings(id,company_id,membership_id,owner_user_id,membership_accepted_at,live_approved_at,snapshot_id,readiness_id)
+      select '${binding}',m.company_id,m.id,m.user_id,m.accepted_at,s.first_live_send_approved_at,s.configuration_snapshot_id,s.readiness_check_id
+      from company_memberships m join ediel_production_state s on s.company_id=m.company_id
+      where m.company_id='${company}' and m.user_id='${APPROVER}';`)
+  await db.exec(`set local request.jwt.claims='{"role":"authenticated","sub":"${APPROVER}"}'`)
+  expect(await value('select gridex_confirm_first_z03_v1($1,$2,$3,$4,true) as value', [company, binding, customer, draft])).toBe(true)
+  await db.exec(`set local request.jwt.claims='{"role":"service_role"}'`)
+}
+
 describe('spärren av', () => {
   it('länken, webben och inlagda papper tecknar avtalet som i dag', async () => {
     expect((await signOnline(db, a)).waiting).toBeUndefined()
@@ -117,8 +139,20 @@ describe('spärren på utan godkänt aktörstest', () => {
   ])('%s är inte testmiljö: avtalet väntar, som i bedömningen 1.1', async (_name, sql) => {
     await seed(db, sql)
     expect(await value(`select public.company_new_business_decision_v1($1,'supplier','contract_sign')->'proceed' as value`, [TEST_COMPANY])).toBe(false)
+    const production = await value<boolean>(`select c.operating_environment='production' or exists (
+      select from ediel_production_state s where s.company_id=c.id and s.state='live'
+    ) as value from companies c where c.id=$1`, [TEST_COMPANY])
+    if (production) {
+      expect((await refusal(db, () => signOnline(db, unproven)))?.message).toBe('first_z03_owner_consent_required')
+      expect(await waiting(unproven)).toEqual([])
+      expect(await contract(unproven)).toMatchObject({ status: 'pending_signature', signed_at: null })
+      await permitWaitingDraft(unproven)
+      expect(await value(`select public.company_new_business_decision_v1($1,'supplier','contract_sign')->'proceed' as value`, [TEST_COMPANY])).toBe(false)
+    }
     expect((await signOnline(db, unproven)).waiting).toBe(true)
     expect((await contract(unproven)).status).toBe('pending_signature')
+    expect(await waiting(unproven)).toMatchObject([{ company_id: TEST_COMPANY, status: 'waiting', action: 'contract_sign' }])
+    expect(await value('select count(*)::int as value from ediel_outbox')).toBe(0)
   })
   it('rader som finns utan att någon har börjat med produktion gör inte testbolaget skarpt', async () => {
     for (const [, sql] of DEFAULT_ROWS) await seed(db, sql(TEST_COMPANY))

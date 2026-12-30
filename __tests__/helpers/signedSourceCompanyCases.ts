@@ -27,8 +27,34 @@ export const signedSourceCompanyCases: Record<string, Case | Case[]> = {
       from public.customers c join public.metering_points m using(company_id) join public.customer_sites s using(company_id)
       where c.company_id=ct.company_id`,
   })),
+  gridex_get_customer_contract_signature_receipt_v1: signature,
+  gridex_finalize_customer_contract_signature_v2: signature,
   gridex_finalize_customer_contract_signature_v3: signature,
   gridex_finalize_customer_contract_signature_v4: signature,
+  // Keep the customer, application, contract and offer independent so the
+  // probe replaces each one in turn before trying the entire foreign chain.
+  gridex_finalize_website_contract_signature: {
+    args: pick => ({
+      p_application_id: pick('website_customer_applications'),
+      p_public_contract_offer_id: pick('public_contract_offers'),
+      p_offer_reference: 'SYNTHETIC',
+      p_legal_versions: [], p_acceptance_evidence: [],
+      p_signature_snapshot: {
+        customer_id: pick('customers'),
+        order_confirmation: { payment_obligation: { version: 'payment_obligation_v1', accepted: true } },
+      },
+    }),
+    prepare: () => `
+      delete from gridex_production_settings.term_versions;
+      update public.customers set customer_type='private';
+      update public.customer_contracts ct set customer_id=u.id,energy_direction='consumption',
+        public_contract_offer_id=o.id,offer_reference='SYNTHETIC'
+        from public.customers u join public.public_contract_offers o using(company_id)
+        where ct.company_id=u.company_id;
+      update public.website_customer_applications a set contract_id=ct.id,customer_id=ct.customer_id,
+        public_contract_offer_id=ct.public_contract_offer_id,offer_reference=ct.offer_reference
+        from public.customer_contracts ct where ct.company_id=a.company_id;`,
+  },
   gridex_website_order_terms_v1: {
     args: pick => ({ p_offer_id: pick('public_contract_offers') }),
     prepare: () => `update public.public_contract_offers set is_public=true, is_archived=false,
