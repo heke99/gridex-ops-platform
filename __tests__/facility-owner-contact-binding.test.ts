@@ -22,7 +22,7 @@ const manual = {...request,channel:'manual_email',status:'draft',dispatch_status
   grid_area_code:null,updated_at:'2026-01-02T00:00:00Z'}
 const io = vi.hoisted(()=>({
   approved:vi.fn(), rpc:vi.fn(), readiness:vi.fn(), resolve:vi.fn(), outbound:vi.fn(), intent:vi.fn(), queue:vi.fn(),
-  current:{} as Row, sites:[] as Row[],areas:[] as Row[],manual:[] as Row[],updates:[] as Row[],
+  stored:[] as Row[], competing:[] as Row[], current:{} as Row, sites:[] as Row[],areas:[] as Row[],manual:[] as Row[],updates:[] as Row[],
   rows:[] as Row[], inserted:[] as Row[], patches:[] as string[], past:null as Row|null,
   seen:[] as URL[], count:null as number|null, previous:null as Row|null,
 }))
@@ -58,7 +58,8 @@ vi.mock('@/lib/supabase/service',async()=>{
         return Response.json(io.rows,{headers:{'Content-Range':'*/'+(io.count ?? io.rows.length)}})
       }
       if (table === 'platform_actor_identifiers') return Response.json([])
-      if (table === 'outbound_requests') return Response.json(io.past ? [io.past] : [])
+      if (table === 'outbound_requests') return Response.json(io.past ? [io.past,...io.competing] : [])
+      if (table === 'ediel_message_intents') return Response.json(io.stored)
       if (table === 'platform_grid_owners') {
         if (u.searchParams.get('select')?.includes('platform_market_actor_id')) {
           return Response.json({code:'42703',message:'column does not exist'},{status:400})
@@ -90,7 +91,7 @@ vi.mock('@/lib/ediel/intent/renderers/facilityLookupZ01',async()=>{
 vi.mock('@/lib/ediel/outbox/legacyOutboundBridge',()=>({markLegacyOutboundSupersededByIntent:vi.fn()}))
 
 const context = () => ({
-  companyId:company,environment:'production',receiverEdielId:'77777',
+  companyId:company,environment:'production',senderEdielId:'sender',receiverEdielId:'77777',
   route:{id:'route',company_id:company,grid_owner_id:owner},
   routeRuntime:{company_id:company,communication_route_id:'route',route_profile_id:'profile',receiver_ediel_id:'77777'},
 })
@@ -99,14 +100,14 @@ const dispatch = (environment:'test'|'production'='production') => dispatchFacil
 })
 beforeEach(()=>{
   vi.resetAllMocks()
-  io.current=request; io.sites=[site]; io.areas=[area]; io.manual=[]; io.updates=[]
+  io.stored=[]; io.competing=[]; io.current=request; io.sites=[site]; io.areas=[area]; io.manual=[]; io.updates=[]
   io.rows=[]; io.patches=[]; io.inserted=[]; io.seen=[]; io.previous=null; io.count=null; io.past=null
   io.rpc.mockResolvedValue({data:[{id:owner,edielId:'77777',name:'Sjö Elnät'}],error:null})
   io.approved.mockResolvedValue({businessProductionApproved:false,blockers:[]})
   io.readiness.mockResolvedValue({ready:true,communicationRouteId:'route',routeProfileId:'profile',blockers:[]})
   io.resolve.mockResolvedValue(context())
-  io.outbound.mockResolvedValue({id:'outbound',status:'queued'})
-  io.intent.mockResolvedValue({id:'intent'})
+  io.outbound.mockImplementation(async ({operationId})=>({...legacy,operation_id:operationId}))
+  io.intent.mockImplementation(async value=>({...value,id:'intent',outboxStatus:'not_queued'}))
   io.queue.mockResolvedValue({status:'queued',message:{id:'message',communication_route_id:'route'}})
 })
 
@@ -324,3 +325,76 @@ it('checks the current site area when the older request has no area',async()=>{
   expect(io.intent).not.toHaveBeenCalled()
   expect(io.queue).not.toHaveBeenCalled()
 })
+
+const legacy = {
+  id:'outbound',company_id:company,customer_id:'customer',site_id:'site',customer_site_id:null,
+  grid_owner_id:owner,receiver_ediel_id:'77777',communication_route_id:'route',ediel_route_profile_id:'profile',
+  source_id:request.id,source_type:'manual',request_type:'customer_masterdata',operation_id:'operation',
+  payload:{environment:'production'},status:'queued',
+}
+function repair() {
+  io.current={...request,status:'waiting_response',outbound_request_id:'outbound',operation_id:'operation'}
+  io.past=legacy
+}
+
+it('repairs one matching request after checking the actual persisted intent, before any outbound patch',async()=>{
+  repair()
+  expect(await dispatch()).toMatchObject({status:'queued',operationId:'operation'})
+  expect(io.outbound).not.toHaveBeenCalled()
+  const original=io.intent.mock.calls[0][0]
+  io.stored=[{...original,id:'intent',outboxStatus:'not_queued'}]
+  io.patches=[]; io.queue.mockClear()
+  expect(await dispatch()).toMatchObject({status:'queued',operationId:'operation'})
+  expect(io.queue).toHaveBeenCalledOnce()
+  const filter=io.seen.find(url=>url.pathname.endsWith('/ediel_message_intents'))!.searchParams
+  expect(filter.get('company_id')).toBe('eq.'+company)
+  expect(filter.get('environment')).toBe('eq.production')
+  expect(filter.get('idempotency_key')).toBe('eq.'+original.idempotencyKey)
+})
+
+it.each(['customer_id','site_id','customer_site_id','grid_owner_id','receiver_ediel_id','receiver_sub_address',
+  'operation_id','source_id','grid_owner_information_request_id','ediel_route_profile_id','company_id',
+  'sent_at','different-outbound','no-outbound','two-candidates','environment','payload-operation','response-request'])(
+  'rejects a conflicting old outbound with the same route (%s)',async kind=>{
+    repair()
+    if (kind==='different-outbound') io.current={...io.current,outbound_request_id:'different'}
+    else if (kind==='no-outbound') io.past=null
+    else if (kind==='two-candidates') io.competing=[{...legacy,id:'duplicate'}]
+    else if (kind==='environment') io.past={...legacy,payload:{environment:'test'}}
+    else if (kind==='payload-operation') io.past={...legacy,payload:{...legacy.payload,operation_id:'other'}}
+    else if (kind==='response-request') io.past={...legacy,response_payload:{gridOwnerInformationRequestId:'other'}}
+    else io.past={...legacy,[kind]:'different'}
+    expect(await dispatch()).toMatchObject({status:'blocked'})
+    expect(io.patches).toEqual(['grid_owner_information_requests'])
+    expect(io.outbound).not.toHaveBeenCalled()
+    expect(io.intent).not.toHaveBeenCalled()
+    expect(io.queue).not.toHaveBeenCalled()
+  })
+
+it.each(['customerId','customerSiteId','gridOwnerInformationRequestId','operationId','communicationRouteId',
+  'routeProfileId','receiverEdielId','receiverSubaddress','outboundRequestId','companyId','environment',
+  'applicationReference','outboxStatus','gridOwnerId','duplicate'])(
+  'rejects the old intent before lifecycle changes with the same idempotency key (%s)',async kind=>{
+    repair()
+    expect(await dispatch()).toMatchObject({status:'queued'})
+    const saved={...io.intent.mock.calls[0][0],id:'intent',outboxStatus:'not_queued'}
+    io.stored=kind==='duplicate' ? [saved,saved] : kind==='gridOwnerId'
+      ? [{...saved,payload:{...saved.payload,gridOwnerId:'different'}}] : [{...saved,[kind]:'different'}]
+    io.patches=[]; io.queue.mockClear(); io.intent.mockClear()
+    expect(await dispatch()).toMatchObject({status:'blocked'})
+    expect(io.patches).toEqual(['grid_owner_information_requests'])
+    expect(io.intent).not.toHaveBeenCalled()
+    expect(io.queue).not.toHaveBeenCalled()
+  })
+
+it.each(['returned-outbound','returned-intent','returned-intent-repair'])(
+  'rechecks the winning row before queueing (%s)',async kind=>{
+    if (kind==='returned-intent-repair') repair()
+    if (kind==='returned-outbound') io.outbound.mockImplementation(async ({operationId})=>({
+      ...legacy,customer_id:'different',operation_id:operationId,
+    }))
+    else io.intent.mockImplementation(async value=>({...value,id:'intent',receiverEdielId:'different',outboxStatus:'not_queued'}))
+    expect(await dispatch()).toMatchObject({status:'blocked'})
+    expect(io.queue).not.toHaveBeenCalled()
+    expect(io.patches).toEqual(['grid_owner_information_requests'])
+  })
