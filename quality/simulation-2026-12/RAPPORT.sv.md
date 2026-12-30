@@ -14,14 +14,41 @@ Allt är påhittade uppgifter i en avskild lokal miljö. Ingen produktkod, migre
 |---|---|
 | 0 Uppsättning | klart |
 | 1 Tjugo fall | klart: 12 godkända, 8 fel |
-| 2 Ediel, alla fall | pågår: de flesta körda, se nedan |
+| 2 Ediel, alla fall | klart så långt det går lokalt. Fall som inte är provade står nedan |
 | 3 Avtal, mätvärden, faktura | pågår |
-| 4 Inloggning, API, sidor | bygget av appen pågår |
-| 5 Femtio kunder | inte börjat |
-| 6 Effektivitet | läsning klar, mätning av sidor återstår |
+| 4 Inloggning, API, sidor | pågår |
+| 5 Femtio kunder | pågår med 12 kunder, sedan 50 |
+| 6 Effektivitet | läsning klar, ren mätning av sidor och nattjobb återstår |
 
-## Godkända fall i steg 2
-AT-02 (styrtecken, fel antal, saknat slut), AT-03, AT-05 och AT-06 (gemensam brevlåda), AT-15, AT-16, AT-20, AT-22, AT-27, AT-29, AT-36, AT-37, AT-38/N18, AT-39, AT-43, AT-54, AT-55 (Z04D utan 319), AT-56, AT-58, AT-60, AT-63, AT-67, AT-68, AT-69, EDIEL02.02 (gemensam brevlåda), EDIEL03.01, 03.02, 03.03, 03.05, N05, N24.
+## Godkända fall
+**Steg 2:** AT-02 (styrtecken, fel antal, saknat slut), AT-03, AT-05 och AT-06 (gemensam brevlåda), AT-15, AT-16, AT-20, AT-22, AT-27, AT-29, AT-30b, AT-36, AT-37, AT-38/N18, AT-39, AT-42, AT-43, AT-46, AT-54, AT-55 (Z04D utan 319), AT-56, AT-58, AT-60, AT-63, AT-67, AT-68, AT-69, EDIEL02.02 (gemensam brevlåda), EDIEL03.01, 03.02, 03.03, 03.05, N05, N23, N24.
+
+**Steg 3:** BILLNEG01.01, 01.02, 01.04, TERM01 (utom SIM-20), TERM02 (utom SIM-21), TERM02.03 (0 kWh ger bara fast avgift), TERM02.08, PROV.A26, fakturafilen och dess nummer. En kredit kan inte överstiga fakturan.
+
+**Steg 4:** AUTH01.01, 01.03, 01.05, 01.06, API01.03, 01.04, 01.05, EVENT01.01, 01.03, 01.04, 01.05, N21. Jobbadresser kräver nyckel. Ingen tabell visar ett annat bolags rader för en handläggare. Mina sidor räknar månadsförbrukning rätt vid överlapp och sommartid.
+
+## Prövat med repots egna prov, inte som eget helt flöde
+| Fall | Underlag |
+|---|---|
+| AT-44 äldre certifikat, AT-72 klartext med larm | r4456-certificate-in-service, ediel-recipient-readiness |
+| AT-61 Z03LK | r4456-z09d-plan |
+| AT-64 Z13 utan nätavtal | ediel-grid-owner-utilts-agreement |
+| AT-65 tidsgräns 21 dagar | ediel-r443-smode-repeat, -responses, -retroactive |
+| AT-71 AI-lista | ediel-ai-list-format, ediel-ai-bi-inbound-registration, r4456-bi-list |
+| N14, N15 osäker bilaga och text som försöker styra AI | manual-mail-ai-reader, manual-mail-ai-resume, manual-mail-document-routing |
+
+De 18 filerna gav 475 godkända prov och inget fel.
+
+## Inte provat, med skäl
+| Fall | Skäl |
+|---|---|
+| N04, N06 (E73) | Mitt upplägg saknar mätarens strukturperiod. Utan avtal nekas E73 rätt |
+| AT-26 | Provdata kräver ett datum som passerat. Gick inte att köra på kvällen den 30 december |
+| AT-70 | Gäller efter 2027-04-14. Klockan i databasen har inte ändrats |
+| N03 med mandat | Kräver ett registrerat ombudsmandat. Utan mandat täcks av AT-12 |
+| N13 automatisk signering | Signeringen byggs om i #1647, som inte är på main |
+| API01.01, 01.02 | Kräver adressuppslag hos en extern tjänst |
+| MAIN06.01–03 | Fakturapartnerns filformat är inte känt |
 
 ## Alla fynd, viktigast först
 
@@ -58,12 +85,14 @@ AT-02 (styrtecken, fel antal, saknat slut), AT-03, AT-05 och AT-06 (gemensam bre
 | SIM-64 | medel | långsamt | Jobbet clean-migration-replay kör allt i rad i 54 minuter och skriver inget i loggen under tiden | bekräftat | medel | nej |
 | SIM-66 | medel | risk | 704 främmande nycklar saknar ett index som hjälper | bekräftat | medel | nej |
 | SIM-68 | medel | onödigt | 83 produktfiler används bara av prov och skript | säkert i koden, inte kört | medel | nej |
+| SIM-73 | medel | krångligt | Handläggaren måste skriva in interna id för hand | säkert i koden, inte kört | medel | nej |
 | SIM-18 | låg | fel | Period i framtiden får E50 i stället för APERAK 42/245 | bekräftat | litet | nej |
 | SIM-19 | låg | risk | Mellanslag sist i ett fält godtas och loggas bara | bekräftat | litet | nej |
 | SIM-20 | låg | fel | Kvartalsbrevet för anvisade avtal räknas tre dagar för tidigt | bekräftat | litet | nej |
 | SIM-24 | låg | risk | API-svaret "behandlas redan" säger att anropet inte får göras om | bekräftat | litet | nej |
 | SIM-67 | låg | onödigt | 24 filer används inte någonstans | bekräftat | litet | nej |
 | SIM-71 | låg | onödigt | 91 index täcks redan av ett annat index | bekräftat | litet | nej |
+| SIM-74 | låg | krångligt | Engelska och tekniska ord i text som handläggare och superadmin ser | bekräftat | liten | nej |
 | SIM-69 | låg | onödigt | 50 tabeller, 211 databasfunktioner och 24 utlösarfunktioner nämns inte i appen eller i någon annan databasfunktion | säkert i koden, inte kört | medel | nej |
 | SIM-70 | låg | dubblett | Samma hjälpfunktion finns i många olika versioner | säkert i koden, inte kört | medel | nej |
 
@@ -317,6 +346,14 @@ AT-02 (styrtecken, fel antal, saknat slut), AT-03, AT-05 och AT-06 (gemensam bre
 - **Minsta rättning:** Gå igenom listan: "ska kopplas in" eller "ska bort". Arbete: medel.
 - **Öppen PR:** nej
 
+### SIM-73 Handläggaren måste skriva in interna id för hand
+- **Allvar och typ:** medel, krångligt, säkert i koden, inte kört
+- **Plats:** app/admin/metering/_components.tsx:294-298 (kund-id, anläggnings-id, mätpunkts-id, nätägar-id); app/admin/customer-info-requests/page.tsx:558-559,704; app/admin/ediel/brp-bortfall/page.tsx:118
+- **Så syns det:** Läst i koden. Formulären har fria textfält för databasens id. Kund-id och mätpunkts-id är obligatoriska vid mätvärden.
+- **Rätt:** Sök på namn, kundnummer eller anläggnings-id och välj i en lista.
+- **Minsta rättning:** Byt fälten mot den sökning som kundsidorna redan har. Arbete: medel.
+- **Öppen PR:** nej
+
 ### SIM-18 Period i framtiden får E50 i stället för APERAK 42/245
 - **Allvar och typ:** låg, fel, bekräftat
 - **Plats:** lib/ediel/utilts/
@@ -365,10 +402,18 @@ AT-02 (styrtecken, fel antal, saknat slut), AT-03, AT-05 och AT-06 (gemensam bre
 - **Minsta rättning:** Ta bort dem i en migrering efter kontroll av användning i produktion. Arbete: litet.
 - **Öppen PR:** nej
 
+### SIM-74 Engelska och tekniska ord i text som handläggare och superadmin ser
+- **Allvar och typ:** låg, krångligt, bekräftat
+- **Plats:** app/admin/companies/[id]/page.tsx:854,860,989,1577-1634; app/admin/outbound/page.tsx:644; app/admin/inbound-mail/[id]/page.tsx:382-387; lib/admin/navigation.ts
+- **Så syns det:** N21 gav texten "via canonical provisioning". Sökning i sidornas text hittar tenant 18, readiness 13 och payload 8 gånger.
+- **Rätt:** Enkel svensk text.
+- **Minsta rättning:** Byt orden, till exempel tenant till bolag och grid owner till nätägare. Arbete: liten.
+- **Öppen PR:** nej
+
 ### SIM-69 50 tabeller, 211 databasfunktioner och 24 utlösarfunktioner nämns inte i appen eller i någon annan databasfunktion
 - **Allvar och typ:** låg, onödigt, säkert i koden, inte kört
 - **Plats:** steg6/tabeller.json
-- **Så syns det:** Sökt i kod, funktioner, vyer, regler och standardvärden. TROLIG för tabeller och funktioner. Alla 50 tabeller nämns i prov. Spärrar, revisionsspår och historik ska inte bort.
+- **Så syns det:** Sökt i kod, funktioner, vyer, regler och standardvärden. Indelade i steg6/KLASSNING.sv.md: 11 tabeller ska behållas, 19 är troligen ersatta och 20 är oklara. Funktionerna är oklara.
 - **Rätt:** Dokumentera eller ta bort.
 - **Minsta rättning:** Börja med tabeller som är tomma även i produktion. Arbete: medel.
 - **Öppen PR:** nej
