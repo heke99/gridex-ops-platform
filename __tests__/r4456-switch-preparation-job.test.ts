@@ -451,6 +451,42 @@ it.each([
     expect(io.produce).toHaveBeenCalledOnce()
   })
 
+it.each([
+  'contract_billing_address_incomplete', 'contract_billing_address_too_long',
+  'contract_invoicee_identity_missing', 'invoicee_id_is_customers', 'invoicee_name_too_long', 'invoicee_not_sendable',
+])('fakturauppgift %s ger direkt ett ärende på bytet utan tekniskt omtag', async missing => {
+  io.db.tables.customer_sites[0].address_hash = 'local-address'
+  io.db.tables.customer_operation_jobs = [{
+    ...job, request_snapshot: { address_hash: 'local-address' },
+    idempotency_key: `contract-signed:${contractId}`, payload: { trigger: 'contract_signed', contract_id: contractId },
+  }]
+  io.basis.mockRejectedValueOnce(new Error(heldBasisMessage('prodat_invoicee_held', [missing])))
+  expect(await processCustomerOperationJobs({ workerId: 'local-worker', limit: 1 }))
+    .toMatchObject({ claimed: 1, needsReview: 1, failed: 0 })
+  expect(io.event).toHaveBeenCalledWith(expect.objectContaining({
+    companyId, customerId, actionRequired: true, status: 'needs_review', message: expect.stringMatching(/faktura/i),
+    actionUrl: `/admin/operations/switches/${switchRequestId}`,
+  }))
+  expect(io.db.tables.customer_operation_jobs[0].result).toMatchObject({
+    reason_code: 'prodat_invoicee_held', supplier_switch_request_id: switchRequestId,
+  })
+  expect(io.db.tables.ediel_dedupe_keys ?? []).toHaveLength(0)
+  expect(io.produce).not.toHaveBeenCalled()
+  expect(io.locks.size).toBe(0)
+})
+
+it('okända fel och databasfel om fakturamottagare behåller ordinarie felhantering', async () => {
+  const reason = heldBasisMessage('prodat_invoicee_held', ['contract_billing_address_incomplete'])
+  for (const error of [new Error('prodat_invoicee_held:unknown'), new Error(reason + ' extra'),
+    new Error(heldBasisMessage('prodat_invoicee_held', ['contract_check_signature'])),
+    Object.assign(new Error(reason), { code: '40001' })]) {
+    io.basis.mockRejectedValueOnce(error)
+    await expect(processSupplierSwitch(job)).rejects.toBe(error)
+    expect(io.locks.size).toBe(0)
+  }
+  expect(io.produce).not.toHaveBeenCalled()
+})
+
 it.each(['contract-signed', 'customer_card'])('%s först av två samtidiga jobb ger ett enda Z03', async first => {
   const signed: JobRow = { ...job, id: id(22), operation_id: id(23), metering_point_id: null,
     idempotency_key: `contract-signed:${contractId}`, payload: { trigger: 'contract_signed', contract_id: contractId } }

@@ -1,6 +1,6 @@
 import { AutomationAlreadyRunningError, withAutomationLock } from '@/lib/automation/locks'
 import { findOpenOutboundBySource } from '@/lib/cis/db'
-import { heldBasisText } from '@/lib/ediel/production/registeredBasisText'
+import { heldBasisMessage, heldBasisText } from '@/lib/ediel/production/registeredBasisText'
 import { supabaseService } from '@/lib/supabase/service'
 import { readSupplierSwitchDispatchReceipt } from './businessActions/supplierSwitchDispatchReceipt'
 import { reviseExpiredSwitchStart } from './retrySwitchStart'
@@ -93,6 +93,13 @@ export async function prepareQueuedSwitch<T>(
       return unconfirmedPreparation()
     }
     if (error instanceof Error && !('code' in error)) {
+      // The invoicee is corrected on the switch. Leave the archived contract intact.
+      // Only accept the exact local preflight diagnostic, never a transport error.
+      const invoicee = /^prodat_invoicee_held:(contract_billing_address_incomplete|contract_billing_address_too_long|contract_invoicee_identity_missing|invoicee_id_is_customers|invoicee_name_too_long|invoicee_not_sendable) /.exec(error.message)
+      if (invoicee && error.message === heldBasisMessage('prodat_invoicee_held', [invoicee[1]])) {
+        const reason = heldBasisText(error.message)
+        if (reason) return review('prodat_invoicee_held', reason)
+      }
       const match = /^(customer_masterdata_source_held|prodat_new_agreement_requested_method_held):/.exec(error.message)
       const message = match && heldBasisText(error.message)
       if (match && message) return review(match[1], message, contractId)
