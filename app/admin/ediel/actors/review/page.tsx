@@ -2,8 +2,8 @@ import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
-import { readReview, type ArchivedReview } from '@/lib/actor-registry/registryReviewArchive'
-import { previewActorFile } from './actions'
+import { readFileDecision, readReview, type ArchivedReview } from '@/lib/actor-registry/registryReviewArchive'
+import { approveActorFile, previewActorFile } from './actions'
 
 export const dynamic = 'force-dynamic'
 
@@ -111,6 +111,33 @@ function Result({review}:{review:Awaited<ReturnType<typeof readReview>>}) {
   </>
 }
 
+async function fileDecisionPanel(userId:string,item:ArchivedReview,drift:boolean) {
+  const saved=await readFileDecision(userId,item).catch(()=>undefined)
+  if (saved===undefined) return <p role="alert">Filbeslutet kan inte bekräftas. Läs in sidan igen.</p>
+  if (saved) return <section className={section}>
+    <h2 className={heading}>Filen godkändes {date(saved.approvedAt)}</h2>
+    <p>Registret har inte ändrats genom detta beslut. Sändlåsen ligger kvar.</p>
+    <p className="break-all text-sm">Kvitto {saved.decisionId}</p>
+  </section>
+  if (drift) return null
+  return <form action={approveActorFile} className={section}>
+    <h2 className={heading}>Ett beslut för alla bolag och roller</h2>
+    <p>Du godkänner den granskade filen som gemensam källa för elmarknaden.
+      Beslutet ändrar inga registeruppgifter och öppnar inga vägar. Det godkänner inga bolag eller certifikat.</p>
+    <p>Testposter, gasposter och oklara uppgifter får inte användas för elutskick.
+      Saknade aktörer behöver granskas och deras historik ska finnas kvar.</p>
+    <details className="break-all text-xs">
+      <summary>Kontrollsummor för det här beslutet</summary>
+      <p>Original {item.sourceSha256}</p>
+      <p>Register {item.snapshotSha256}</p>
+      <p>Jämförelse {item.planSha256}</p>
+    </details>
+    {(['previewId','sourceSha256','snapshotSha256','planSha256'] as const).map(key=>
+      <input key={key} type="hidden" name={key} value={item[key]}/>)}
+    <button className="rounded-lg bg-teal-900 px-4 py-3 font-semibold text-white">Godkänn hela filen</button>
+  </form>
+}
+
 export default async function ReviewPage({searchParams}:{searchParams:Promise<{preview?:string;error?:string}>}) {
   const {roles,userId}=await requirePlatformAdminAccess()
   if (!roles.some(isPlatformSuperAdminRole)) redirect('/admin/ediel/actors')
@@ -127,9 +154,11 @@ export default async function ReviewPage({searchParams}:{searchParams:Promise<{p
       <button className="rounded-lg bg-teal-900 px-4 py-3 font-semibold text-white">Spara och jämför</button>
     </form>
     {(error || (preview && !review)) && <p role="alert" className="rounded-lg bg-amber-100 p-4">
-      {error==='file'?'Välj en XML-fil på högst 16 MiB.':preview?'Granskningen kan inte visas. Kontrollera behörigheten och länken.':
+      {error==='decision'?'Det gick inte att bekräfta beslutet. Öppna den sparade jämförelsen igen. Om registret eller filen har ändrats behöver du jämföra på nytt.':
+        error==='file'?'Välj en XML-fil på högst 16 MiB.':preview?'Granskningen kan inte visas. Kontrollera behörigheten och länken.':
         'Det gick inte att bekräfta granskningen. Kontrollera originalfilens datum och format och försök igen.'}
     </p>}
-    {review && <Result review={review}/>}
+    {review && <Result review={review}/> }
+    {review && await fileDecisionPanel(userId,review.item,review.drift)}
   </main>
 }

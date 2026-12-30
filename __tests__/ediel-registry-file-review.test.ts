@@ -4,7 +4,7 @@ import { beforeEach,expect,it,vi } from 'vitest'
 import { parseActorRegistryXml } from '@/lib/actor-registry/parseActorRegistryXml'
 import { buildRegistryFileReview, registryReviewSnapshot } from '@/lib/actor-registry/registryFileReview'
 import { archiveReview, readReview, reviewAge } from '@/lib/actor-registry/registryReviewArchive'
-import { previewActorFile } from '@/app/admin/ediel/actors/review/actions'
+import { approveActorFile, previewActorFile } from '@/app/admin/ediel/actors/review/actions'
 import ReviewPage from '@/app/admin/ediel/actors/review/page'
 
 const {rpc,access} = vi.hoisted(()=>({rpc:vi.fn(),access:vi.fn()}))
@@ -174,4 +174,73 @@ it('isolates malformed route details on the recorded preview',async()=>{
   const html=renderToStaticMarkup(await ReviewPage({searchParams:Promise.resolve({preview:previewId})}))
   expect(html).toContain('Vägen kan inte läsas')
   expect(html).toContain('70103')
+})
+
+const decision = {
+  status:'file_approved', published:false, decisionId:'00000000-0000-4000-8000-000000000033',
+  approvedAt:'2025-01-05T05:04:03Z', generatedAt:sourceDate, previewId,
+  sourceSha256:receipt.sourceSha256,snapshotSha256:receipt.snapshotSha256,planSha256:receipt.planSha256,
+}
+const approvalForm=()=>{
+  const form=new FormData()
+  for (const key of ['previewId','sourceSha256','snapshotSha256','planSha256'] as const) form.set(key,receipt[key])
+  return form
+}
+const original={sourceBase64:body.toString('base64').match(/.{1,76}/g)?.join('\n'),sourceSha256:receipt.sourceSha256}
+const renderReview=async (data:unknown)=>{
+  rpc.mockResolvedValueOnce({data:archive}).mockResolvedValueOnce({data:snapshot}).mockResolvedValueOnce({data})
+  return renderToStaticMarkup(await ReviewPage({searchParams:Promise.resolve({preview:previewId})}))
+}
+it('offers a single source decision for all companies and roles and never offers to publish or send',async()=>{
+  const html=await renderReview(null)
+  expect(html.match(/Godkänn hela filen/g)).toHaveLength(1)
+  expect(html).toContain('alla bolag och roller')
+  expect(html).toContain(receipt.planSha256)
+  expect(html).not.toContain('Godkänn och importera')
+  expect(html).not.toContain(original.sourceBase64!.slice(0,40))
+  const approved=await renderReview(decision)
+  expect(approved).toContain('Filen godkändes')
+  expect(approved).toContain('Registret har inte ändrats')
+  expect(approved).not.toContain('Godkänn hela filen')
+  expect(rpc.mock.calls.at(-1)).toEqual(['ediel_registry_file_decision_v1',{p_actor_user_id:user,p_preview_id:previewId}])
+})
+it('reloads original bytes and recomputes the plan on the server for exactly one approval, without an import',async()=>{
+  const form=approvalForm()
+  form.set('actorUserId','someone-else')
+  form.set('plan','{}')
+  form.set('mode','publish')
+  rpc.mockResolvedValueOnce({data:original}).mockResolvedValueOnce({data:snapshot}).mockResolvedValueOnce({data:decision})
+  await expect(approveActorFile(form)).rejects.toThrow('/admin/ediel/actors/review?preview='+previewId)
+  expect(rpc.mock.calls).toEqual([
+    ['ediel_registry_review_source_v1',{p_actor_user_id:user,p_preview_id:previewId}],
+    ['ediel_registry_review_snapshot_v1',{p_actor_user_id:user}],
+    ['ediel_approve_registry_preview_v1',{p_actor_user_id:user,p_preview_id:previewId,p_source_sha256:receipt.sourceSha256,
+      p_snapshot_sha256:receipt.snapshotSha256,p_plan_sha256:receipt.planSha256,p_recomputed_plan:plan}],
+  ])
+})
+it('denies a second hash, missing fields and an unauthorized attempt without reading the file',async()=>{
+  const form=approvalForm()
+  form.append('planSha256',receipt.planSha256)
+  await expect(approveActorFile(form)).rejects.toThrow('error=decision')
+  form.delete('planSha256')
+  await expect(approveActorFile(form)).rejects.toThrow('error=decision')
+  access.mockResolvedValueOnce({userId:user,roles:['platform_admin']})
+  await expect(approveActorFile(approvalForm())).rejects.toThrow('/admin/ediel/actors')
+  expect(rpc).not.toHaveBeenCalled()
+})
+it('halts before approval if the stored bytes or the current snapshot differ',async()=>{
+  rpc.mockResolvedValueOnce({data:{...original,sourceBase64:Buffer.from('other').toString('base64')}})
+  await expect(approveActorFile(approvalForm())).rejects.toThrow('error=decision')
+  rpc.mockResolvedValueOnce({data:original}).mockResolvedValueOnce({data:{...snapshot,snapshotHash:'f'.repeat(64)}})
+  await expect(approveActorFile(approvalForm())).rejects.toThrow('error=decision')
+  expect(rpc.mock.calls.map(c=>c[0])).not.toContain('ediel_approve_registry_preview_v1')
+})
+it('keeps the comparison visible but withholds approval if the decision cannot be verified',async()=>{
+  const html=await renderReview({...decision,planSha256:'7'.repeat(64)})
+  expect(html).toContain('Jämförelse per Ediel-id')
+  expect(html).toContain('Filbeslutet kan inte bekräftas')
+  expect(html).not.toMatch(/Godkänn hela filen|Filen godkändes/)
+  rpc.mockResolvedValueOnce({data:original}).mockResolvedValueOnce({data:snapshot})
+    .mockResolvedValueOnce({data:{...decision,published:true}})
+  await expect(approveActorFile(approvalForm())).rejects.toThrow('error=decision')
 })
