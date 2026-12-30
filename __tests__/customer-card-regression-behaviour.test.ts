@@ -3,6 +3,7 @@
 // (PR #1374). The scripts stay as CI-pinned source guards; these tests call
 // the guarded code paths directly.
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { logAdminActionAndUsage, logUsageEvent } from '@/lib/audit/actionLogger'
 import type { CustomerCardWorkflow } from '@/lib/customer-operations/customerCardWorkflow'
 import type { CustomerCardSnapshot } from '@/lib/customers/customerCardSnapshot'
 
@@ -85,6 +86,8 @@ beforeAll(async () => {
 }, 120_000)
 
 beforeEach(() => {
+  vi.mocked(logUsageEvent).mockClear()
+  vi.mocked(logAdminActionAndUsage).mockClear()
   io.rpc = []; io.rpcError = null; io.rpcData = null; io.calls = []; io.companyId = 'company-a'; io.redirectTo = null
   io.platformGuard = 'allow'; io.tenantGuardRejects = false
 })
@@ -163,6 +166,59 @@ describe('tenant customer card view model', () => {
 })
 
 describe('customer delete and archive actions', () => {
+  it('counts only a newly archived customer and keeps cancelled switch usage separate', async () => {
+    const data = form({ customer_id: 'cust-1', confirm_archive: 'ARKIVERA', archive_reason: 'private example' })
+    io.rpcData = { already_archived: false, failed_switch_request_ids: ['switch-1', 'switch-2'] }
+    await expect(actions.archiveCustomerAction(idle, data)).resolves.toMatchObject({ status: 'success' })
+    io.rpcData = { already_archived: true, failed_switch_request_ids: [] }
+    await expect(actions.archiveCustomerAction(idle, data)).resolves.toMatchObject({ status: 'success' })
+    expect(logUsageEvent).toHaveBeenCalledTimes(2)
+    expect(logUsageEvent).toHaveBeenCalledWith({
+      companyId: 'company-a', actorUserId: 'actor-a', entityType: 'customer',
+      eventKey: 'customer.archived', actionLabel: 'Kund arkiverad', source: 'customer_card',
+      billable: false, billingUnit: 'audit_only',
+    })
+    expect(logUsageEvent).toHaveBeenCalledWith(expect.objectContaining({
+      eventKey: 'switch.cancelled', companyId: 'company-a', customerId: 'cust-1', billableQuantity: 2,
+    }))
+    expect(logAdminActionAndUsage).not.toHaveBeenCalled()
+  })
+
+  it('counts a confirmed test deletion once without retaining customer details or retrying on a statistics failure', async () => {
+    io.rpcData = { deleted: true }
+    vi.mocked(logUsageEvent).mockResolvedValueOnce({ ok: false, errorCode: null, errorMessage: 'unavailable' })
+    await expect(actions.deleteCustomerForRecreateAction(idle, form({
+      customer_id: 'cust-1', confirm_delete: 'RADERA', company_id: 'other', actor_user_id: 'other',
+    }))).rejects.toThrow('NEXT_REDIRECT')
+    expect(io.rpc).toHaveLength(1)
+    expect(logUsageEvent).toHaveBeenCalledExactlyOnceWith({
+      companyId: 'company-a', actorUserId: 'platform-actor', entityType: 'customer',
+      eventKey: 'customer.deleted_test', actionLabel: 'Testkund raderad', source: 'customer_card',
+      billable: false, billingUnit: 'audit_only',
+    })
+    expect(logAdminActionAndUsage).not.toHaveBeenCalled()
+  })
+
+  it('does not count missing or ambiguous receipts, even when the RPC reports no error', async () => {
+    for (const receipt of [null, {}, { already_archived: 'false', deleted: 'true' }, { deleted: false }]) {
+      io.rpcData = receipt
+      await actions.archiveCustomerAction(idle, form({ customer_id: 'cust-1', confirm_archive: 'ARKIVERA' }))
+      await expect(actions.deleteCustomerForRecreateAction(idle, form({ customer_id: 'cust-1', confirm_delete: 'RADERA' }))).rejects.toThrow('NEXT_REDIRECT')
+    }
+    expect(logUsageEvent).not.toHaveBeenCalled()
+  })
+
+  it('never counts denied or unconfirmed lifecycle changes', async () => {
+    io.rpcData = { already_archived: false, deleted: true }
+    expect(await actions.archiveCustomerAction(idle, form({ customer_id: 'cust-1', confirm_archive: 'arkivera' }))).toMatchObject({ code: 'confirm_mismatch' })
+    expect(await actions.deleteCustomerForRecreateAction(idle, form({ customer_id: 'cust-1', confirm_delete: 'radera' }))).toMatchObject({ code: 'confirm_mismatch' })
+    expect(io.rpc).toEqual([])
+    io.rpcError = { message: 'customer_delete_protected_history' }
+    expect(await actions.archiveCustomerAction(idle, form({ customer_id: 'cust-1', confirm_archive: 'ARKIVERA' }))).toMatchObject({ status: 'error' })
+    expect(await actions.deleteCustomerForRecreateAction(idle, form({ customer_id: 'cust-1', confirm_delete: 'RADERA' }))).toMatchObject({ code: 'protected_history' })
+    expect(logUsageEvent).not.toHaveBeenCalled()
+  })
+
   it('requires platform admin before delegating the delete graph to gridex_delete_test_customer_v1', async () => {
     io.rpcError = { message: 'customer_delete_protected_history' }
     const state = await actions.deleteCustomerForRecreateAction(idle, form({ customer_id: 'cust-1', confirm_delete: 'RADERA' }))
