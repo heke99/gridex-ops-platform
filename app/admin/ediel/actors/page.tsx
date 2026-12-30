@@ -1,3 +1,9 @@
+import Link from 'next/link'
+import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
+import {
+  importSupplementaryActorFile, resolvePlatformActorImportIssueAction,
+  saveEdielPartyRegistryEntryAction, verifyPlatformActorForCustomerFlowAction,
+} from './reviewEntry'
 import ImportedGridOwners from './ImportedGridOwners'
 import PreviewConflicts from './PreviewConflicts'
 import ImportRoleScopeSummary from './ImportRoleScopeSummary'
@@ -5,7 +11,6 @@ import { readRegistryRouteSource } from '@/lib/actor-registry/registryMarketSour
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { supabaseService } from '@/lib/supabase/service'
-import { importPlatformActorsAction, resolvePlatformActorImportIssueAction, saveEdielPartyRegistryEntryAction, verifyPlatformActorForCustomerFlowAction } from '@/app/admin/ediel/actors/actions'
 
 export const dynamic = 'force-dynamic'
 
@@ -258,26 +263,34 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
                 Denna vy visar det globala registret som används av adressmatchning, route-resolver och kundintaget. Bolagsadmin ska bara kunna välja verifierade aktörer. Superadmin importerar och godkänner Ediel-ID, subadresser, PRODAT-/UTILTS-routes och osäkra matchningar.
               </p>
             </div>
-            <form action={importPlatformActorsAction} encType="multipart/form-data" className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs leading-5 text-slate-700">
-              <div className="font-black text-slate-950">Importera aktörsdata</div>
-              <p className="mt-1">Ladda upp companies.xml (rekommenderas), companies.txt eller kompletterande CSV. Importen lägger nya och ändrade aktörer i granskning. Automatisk sändning är alltid av tills superadmin verifierar aktör och route.</p>
-              <p className="mt-1">Importen tar bara med nätägare, elleverantörer och balansansvariga. Övriga rader visas som ”utanför importens omfattning” och ändrar inget som redan finns i registret.</p>
-              <div className="mt-3 grid gap-2">
-                <input aria-label="Fil med aktörer" type="file" name="actorImportFile" accept=".xml,.txt,.csv,text/xml,text/plain,text/csv" required className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs" />
-                <select aria-label="Filformat" name="format" defaultValue="auto" className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs">
-                  <option value="auto">Auto</option>
-                  <option value="xml">companies.xml</option>
-                  <option value="txt">companies.txt</option>
-                  <option value="csv">CSV</option>
-                </select>
-                <label className="flex items-center gap-2"><input type="checkbox" name="syncGridOwners" value="on" defaultChecked /> Uppdatera även nätägarregistret (grid_owners) från filen</label>
-                <input type="hidden" name="source" value="actor_registry_ui" />
-                <button name="importMode" value="preview" className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50">Förhandsgranska diff</button>
-                <input aria-label="Skriv IMPORTERA för att godkänna" name="confirmApply" placeholder="Skriv IMPORTERA för att godkänna" className="rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs" />
-                <button name="importMode" value="apply" className="rounded-xl bg-slate-950 px-3 py-2 text-xs font-bold text-white">Godkänn och importera</button>
-              </div>
-              <p className="mt-2 text-[11px] text-slate-600">Förhandsgranskning uppdaterar inte masterdata. Godkänd import uppdaterar bara säkra fält; verifieringsstatus, auto-sändning och certifikat skyddas och kräver separat verifiering.</p>
-            </form>
+            {context.roles.some(isPlatformSuperAdminRole) && <div className="space-y-4">
+              <section className="rounded-2xl border border-teal-200 bg-teal-50 p-4 text-sm text-teal-950">
+                <h3 className="text-base font-bold">Ny aktörsfil från Edielportalen</h3>
+                <p className="mt-2">Jämför companies.xml med registret innan du godkänner filen. Du ser nya, ändrade och saknade aktörer. Filbeslutet öppnar inga sändvägar.</p>
+                <Link className="mt-3 inline-block rounded-xl bg-teal-900 px-4 py-2 font-semibold text-white hover:bg-teal-800" href="/admin/ediel/actors/review">Ladda upp och granska XML</Link>
+              </section>
+              <details>
+                <summary className="cursor-pointer text-sm font-semibold">Komplettera med TXT eller CSV</summary>
+                <form action={importSupplementaryActorFile} encType="multipart/form-data" className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs leading-5 text-slate-700">
+                  <p>Välj en kompletterande TXT- eller CSV-fil. Förhandsgranska ändringarna före import.</p>
+                  <p className="mt-1">Importen tar bara med nätägare, elleverantörer och balansansvariga. Övriga rader visas som ”utanför importens omfattning” och ändrar inget som redan finns i registret.</p>
+                  <div className="mt-3 grid gap-2">
+                    <input aria-label="Fil med aktörer" type="file" name="actorImportFile" accept=".txt,.csv,text/plain,text/csv" required className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs" />
+                    <select aria-label="Filformat" name="format" defaultValue="auto" className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs">
+                      <option value="auto">Auto</option>
+                      <option value="txt">companies.txt</option>
+                      <option value="csv">CSV</option>
+                    </select>
+                    <label className="flex items-center gap-2"><input type="checkbox" name="syncGridOwners" value="on" defaultChecked /> Uppdatera även nätägarregistret (grid_owners) från filen</label>
+                    <input type="hidden" name="source" value="actor_registry_ui" />
+                    <button name="importMode" value="preview" className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50">Förhandsgranska diff</button>
+                    <input aria-label="Skriv IMPORTERA för att godkänna" name="confirmApply" placeholder="Skriv IMPORTERA för att godkänna" className="rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs" />
+                    <button name="importMode" value="apply" className="rounded-xl bg-slate-950 px-3 py-2 text-xs font-bold text-white">Godkänn och importera</button>
+                  </div>
+                  <p className="mt-2 text-[11px] text-slate-600">Förhandsgranskningen ändrar inget. Vid import skyddas manuella uppgifter, certifikat och sändlås.</p>
+                </form>
+              </details>
+            </div>}
           </div>
           <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-6">
             <div className="rounded-3xl border border-slate-200 bg-slate-50 p-4"><p className="text-xs font-black uppercase tracking-[0.16em] text-slate-600">Aktörer</p><div className="mt-2 text-2xl font-black text-slate-950">{filteredMarketActors.length}</div><p className="mt-1 text-[11px] text-slate-500">av {marketActors.length} totalt</p></div>
