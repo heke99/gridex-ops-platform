@@ -110,10 +110,25 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
   const queued = existing && isQueuedNormalSwitch(existing)
     ? await evaluateSwitchRequestReadiness(supabaseService, { request: existing, site, meteringPoints, powersOfAttorney: powers })
     : null
-  const readiness = queued?.readiness ?? await resolveSwitchReadinessDate(supabaseService, {
-    readiness: evaluateSiteSwitchReadiness({ site, meteringPoints, powersOfAttorney: powers }),
-    companyId: job.company_id, customerId: job.customer_id, siteId, contractId, normalSwitch: !site.move_in_date,
-  })
+  let readiness = queued?.readiness ?? evaluateSiteSwitchReadiness({ site, meteringPoints, powersOfAttorney: powers })
+  if (!queued) {
+    try {
+      readiness = await resolveSwitchReadinessDate(supabaseService, {
+        readiness, companyId: job.company_id, customerId: job.customer_id, siteId, contractId, normalSwitch: !site.move_in_date,
+      })
+    } catch (error) {
+      // A manual switch can finish while the original signed-contract job is waiting.
+      // An active contract must never serve as a signed start for another Z03.
+      if (!(error instanceof InvalidSwitchStart) || error.field !== 'contract' || existing ||
+          job.job_type !== 'start_supplier_switch' || jobPayload.trigger !== 'contract_signed' || !contractId ||
+          job.idempotency_key !== 'contract-signed:' + contractId || !readiness.candidateMeteringPointId) throw error
+      const { completedSignedSwitch } = await import('./signedSwitchCompletion')
+      const proof = await completedSignedSwitch(job, actorUserId, contractId, siteId, readiness.candidateMeteringPointId)
+      if (proof) return { status: 'completed', result: proof }
+      return review('supplier_switch_reconcile_changed',
+        'Avtalet kan inte användas för ett nytt byte. Kontrollera avtalet, nätägarens svar och den pågående leveransen.', null)
+    }
+  }
   await syncOperationTasksFromReadiness(supabaseService, readiness, job.company_id)
   let candidate = meteringPoints.find((point) => point.id === readiness.candidateMeteringPointId) ?? null
   candidate = await normalizeVerifiedMeteringPointIdentity({ companyId: job.company_id, point: candidate })
