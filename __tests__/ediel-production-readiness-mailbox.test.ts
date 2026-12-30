@@ -30,7 +30,7 @@ const profile: RouteProfileRow = {
 }
 
 async function readiness(boxes: MailboxRow[], route: Partial<RouteProfileRow> = {}, companyAddress: string | null = address, count = boxes.length,
-  extra: { actor?: Record<string, unknown>; utilts?: RouteProfileRow } = {}) {
+  extra: { actor?: Record<string, unknown>; actors?: Record<string, unknown>[]; utilts?: RouteProfileRow } = {}) {
   db.recipient.mockClear()
   db.from.mockClear()
   db.mailboxFilter.mockClear()
@@ -38,7 +38,7 @@ async function readiness(boxes: MailboxRow[], route: Partial<RouteProfileRow> = 
     // Return even unrelated rows so the local scope check must defend itself too.
     const rows = table === 'ediel_mailboxes' ? boxes : table === 'ediel_route_profiles'
       ? [{ ...profile, ...route }, ...(extra.utilts ? [extra.utilts] : [])]
-      : table === 'ediel_actor_settings' && extra.actor ? [extra.actor] : []
+      : table === 'ediel_actor_settings' ? extra.actors ?? (extra.actor ? [extra.actor] : []) : []
     return {
       data: rows, error: null, count: table === 'ediel_mailboxes' ? count : rows.length,
       select() { return this }, eq() { return this }, order() { return this }, gt() { return this },
@@ -175,5 +175,62 @@ describe('production route declarations', () => {
     const result = await readiness([box], { ...fixed, smtp_to: 'different@example.invalid' })
     expect(db.recipient).not.toHaveBeenCalled()
     expect(result.blockingIssues).toContainEqual(expect.objectContaining({ code: 'production_recipient_certificate_missing' }))
+  })
+})
+
+describe('registered sender on the primary production route', () => {
+  const actor = { id: 'sender', company_id: owner, environment: 'production', is_active: true, actor_ediel_id: '99001' }
+  const route = { sender_ediel_id: '99001', actor_setting_id: actor.id }
+  it.each(['PRODAT', 'UTILTS'])('accepts empty addresses for %s without requiring a receiver subaddress', async message_family => {
+    const result = await readiness([box], { ...route, message_family }, address, 1, { actor })
+    expect(result.passedChecks).toContainEqual(expect.objectContaining({ code: 'subaddress_known' }))
+    expect(result.warnings.map(x => x.code)).not.toContain('subaddress_missing')
+    expect(result.summary.senderSubAddress).toBeNull()
+  })
+  it.each([
+    [{ sender_subaddress: 'OTHER' }, {}],
+    [{ own_subaddress: 'OTHER' }, {}],
+    [{ sender_ediel_id: null, sender_subaddress: 'OTHER' }, {}],
+    [{}, { sender_subaddress_prodat: 'OTHER' }],
+    [{ actor_setting_id: 'different' }, {}],
+  ])('does not let a receiver address hide mismatched senders %j', async (profile, settings) => {
+    const result = await readiness([box], { ...route, receiver_subaddress: 'REMOTE', ...profile }, address, 1, { actor: { ...actor, ...settings } })
+    expect(result.blockingIssues).toContainEqual(expect.objectContaining({ code: 'sender_subaddress_mismatch' }))
+    expect(result.passedChecks.map(x => x.code)).not.toContain('subaddress_known')
+  })
+  it('checks the separately bound metering route even with a valid primary sender', async () => {
+    const utilts = { ...profile, ...route, id: 'metering', message_family: 'UTILTS', own_subaddress: 'OTHER' }
+    const result = await readiness([box], route, address, 1, { actor, utilts })
+    expect(result.blockingIssues).toContainEqual(expect.objectContaining({ code: 'sender_subaddress_mismatch', label: expect.stringContaining('UTILTS') }))
+  })
+  it('accepts a matching service profile with no sender address and a named recipient', async () => {
+    const service = { ...actor, actor_role: 'energy_service_company', role: 'energy_service_company' }
+    const result = await readiness([box], { ...route, receiver_subaddress: 'REMOTE' }, address, 1, { actor: service })
+    expect(result.passedChecks).toContainEqual(expect.objectContaining({ code: 'subaddress_known' }))
+    expect(result.summary.senderSubAddress).toBeNull()
+    expect(result.summary.receiverSubAddress).toBe('REMOTE')
+  })
+  const supplier = { ...actor, ediel_id: actor.actor_ediel_id, actor_role: 'supplier' }
+  const esco = { ...supplier, id: 'service', actor_role: 'energy_service_company' }
+  const serviceRoute = { ...route, actor_setting_id: esco.id, application_reference: '23-DGI-PRODAT' }
+  it.each([true, false])('uses the service binding regardless of order, service first %s', async first => {
+    const actors = first ? [esco, supplier] : [supplier, esco]
+    const result = await readiness([box], serviceRoute, address, 1, { actors })
+    expect(result.passedChecks).toContainEqual(expect.objectContaining({ code: 'subaddress_known' }))
+    const wrong = await readiness([box], { ...serviceRoute, actor_setting_id: supplier.id }, address, 1, { actors })
+    expect(wrong.blockingIssues).toContainEqual(expect.objectContaining({ code: 'sender_subaddress_mismatch' }))
+  })
+  it('never pairs a service process with a lone supplier sharing its Ediel ID', async () => {
+    const result = await readiness([box], { ...serviceRoute, actor_setting_id: supplier.id }, address, 1, { actor: supplier })
+    expect(result.blockingIssues).toContainEqual(expect.objectContaining({ code: 'sender_subaddress_mismatch' }))
+  })
+  it.each([
+    { own_ediel_id: '99002' },
+    { application_reference: '23-DDQ-PRODAT' },
+  ])('stops inconsistent secondary metering routes %j', async patch => {
+    const utilts = { ...profile, id: 'secondary', message_family: 'UTILTS', actor_setting_id: supplier.id, ...patch }
+    const result = await readiness([box], serviceRoute, address, 1, { actors: [supplier, esco], utilts })
+    expect(result.blockingIssues).toContainEqual(expect.objectContaining({ code: 'sender_subaddress_mismatch', label: expect.stringContaining('UTILTS') }))
+    expect(result.passedChecks.filter(x => x.code === 'subaddress_known')).toHaveLength(1)
   })
 })

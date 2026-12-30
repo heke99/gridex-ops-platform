@@ -103,3 +103,15 @@ it('does not write diagnostics after ownership changes between read and update',
   expect(io.diagnostics).toEqual([])
   expect(io.event).not.toHaveBeenCalled()
 })
+
+it('keeps absent UNB subaddresses empty when rechecking stored mail with obsolete aliases',async()=>{
+  const message={...msg(),company_id:company,environment:'test',sender_sub_address:'OLD',receiver_sub_address:'OLD',
+    unb_sender_subaddress:'OLD',unb_receiver_subaddress:'OLD'} as EdielMessageRow
+  io.stored=message
+  io.resolve.mockResolvedValue({status:'unresolved',companyId:null,evidence:[],candidateCompanyIds:[],
+    reasons:['Synthetic directory refusal'],warnings:[],confidence:0,source:null})
+  await resolveInboundTenantForMessage({actorUserId:'synthetic-actor',message})
+  expect(io.resolve).toHaveBeenCalledWith(expect.objectContaining({
+    senderEdielId:'12345',receiverEdielId:'54321',senderSubaddress:null,receiverSubaddress:null,
+  }))
+})

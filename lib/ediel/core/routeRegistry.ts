@@ -1,3 +1,4 @@
+import { registeredSenderMatches } from '@/lib/ediel/core/registeredSenderSubaddress'
 import { AmbiguousAckOwner } from './ackOwnerReview'
 // lib/ediel/core/routeRegistry.ts
 
@@ -209,6 +210,10 @@ export async function resolveCanonicalRouteContext(params: {
   const isEdielPortalTgtRoute = targetSystem.includes('ediel_portal_tgt') || targetSystem.includes('tgt')
   const senderEdielId = actor.senderEdielId
   const senderName = trimOrNull(routeRuntime?.sender_name) ?? actor.senderName
+  if (environment === 'production' && role && params.requestType !== 'ediel_ack' && routeRuntime &&
+      !registeredSenderMatches(utilts ? 'UTILTS' : 'PRODAT', actor.actor, routeRuntime)) {
+    throw new Error('route_sender_subaddress_mismatch')
+  }
   const senderSubAddress =
     trimOrNull(routeRuntime?.sender_subaddress) ??
     trimOrNull(routeRuntime?.sender_sub_address) ??

@@ -7,6 +7,7 @@
 // Registry/certification/source qualification are declared unit preconditions;
 // database reads are finite IO. No exception capability or delivery is invented.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createFakeSupabase } from './helpers/supabaseMock'
 import type { EdielMessageRow, EdielRouteProfileRow } from '@/lib/ediel/types'
 
 const io = vi.hoisted(() => ({
@@ -151,7 +152,21 @@ beforeEach(() => {
     io.effects.push(`rpc:${name}`)
     throw Error(`UNDECLARED_RPC:${name}`)
   })
+  // Let the real sender check resolve the production profile and legal identity.
+  const scope = { company_id: uid(2), environment: 'production', valid_from: '2026-01-01', valid_to: null }
+  const actorTables = {
+    ediel_actor_settings: [{ ...scope, id: uid(60), is_active: true, actor_role: 'supplier', ediel_id: '11111', actor_ediel_id: '11111' }],
+    tenant_ediel_profiles: [{ ...scope, id: uid(61), is_enabled: true, market: 'electricity' }],
+    tenant_actor_identifiers: [{ ...scope, id: uid(62), actor_id: uid(63), identifier_type: 'EdielId', identifier_value: '11111' }],
+    tenant_actor_roles: [{ ...scope, id: uid(64), actor_id: uid(63), role_code: 'electricity_supplier' }],
+    tenant_counterparty_relations: [],
+  }
+  const registry = createFakeSupabase({ tables: actorTables })
   io.from.mockImplementation((table: string) => {
+    if (Object.hasOwn(actorTables, table)) {
+      const query = registry.client.from(table)
+      return { select: query.select.bind(query) }
+    }
     const filters: Array<[string, unknown]> = []
     const rows = () => {
       if (table === 'ediel_messages') return io.message ? [io.message] : []

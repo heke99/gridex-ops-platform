@@ -87,16 +87,13 @@ function snapshotFromMessage(message: EdielMessageRow): CanonicalPartySnapshot {
 
   return {
     sender: canonical.sender ?? trimOrNull(message.unb_sender_id) ?? trimOrNull(message.sender_ediel_id),
-    senderSubAddress:
-      canonical.senderSubAddress ?? trimOrNull(message.unb_sender_subaddress) ??
-      trimOrNull(message.sender_sub_address) ??
-      null,
+    // A parsed UNB with no subaddress is authoritative on replay too.
+    senderSubAddress: canonical.sender ? canonical.senderSubAddress
+      : trimOrNull(message.unb_sender_subaddress) ?? trimOrNull(message.sender_sub_address),
     receiver:
       canonical.receiver ?? trimOrNull(message.unb_receiver_id) ?? trimOrNull(message.receiver_ediel_id),
-    receiverSubAddress:
-      canonical.receiverSubAddress ?? trimOrNull(message.unb_receiver_subaddress) ??
-      trimOrNull(message.receiver_sub_address) ??
-      null,
+    receiverSubAddress: canonical.receiver ? canonical.receiverSubAddress
+      : trimOrNull(message.unb_receiver_subaddress) ?? trimOrNull(message.receiver_sub_address),
     applicationReference:
       canonical.applicationReference ?? trimOrNull(message.application_reference),
     interchangeReference: canonical.interchangeReference ?? trimOrNull(message.interchange_reference),

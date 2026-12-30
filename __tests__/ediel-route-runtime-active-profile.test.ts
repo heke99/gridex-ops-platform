@@ -16,7 +16,11 @@ vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:(table:string)=>{
   const source=table==='ediel_route_profiles'?io.profiles:io.profiles.map(view)
   return source.filter(row=>filters.every(f=>f(row)))
  }
- const query={select:()=>query,eq:(key:string,value:unknown)=>{filters.push(row=>row[key]===value);return query},
+ const query={select:(columns:string)=>{
+   if(table==='ediel_route_profiles' && io.profiles.some(row=>row.own_subaddress==='OTHER'))
+     expect(columns.split(',')).toContain('own_subaddress')
+   return query
+ },eq:(key:string,value:unknown)=>{filters.push(row=>row[key]===value);return query},
   or:(expression:string)=>{const [absent,equal]=expression.split(',');const key=absent.split('.')[0]
    if(key==='valid_from'||key==='valid_to'){
     const prefix=key==='valid_from'?'valid_from.lte.':'valid_to.gt.'
@@ -41,7 +45,7 @@ function profile(id:string,isActive:boolean|null,extra:Row={}):Row{
   direction:null,valid_from:null,valid_to:null,application_reference:app,is_active:isActive,is_enabled:true,...extra}
 }
 // The runtime view does not expose is_active (only rp.is_enabled).
-function view(row:Row):Row{const {is_active:_omit,...rest}=row;void _omit
+function view(row:Row):Row{const {is_active:_omit,own_subaddress:_own,...rest}=row;void _omit;void _own
  return {...rest,route_profile_id:row.id,communication_route_active:true,receiver_ediel_id:'COUNTERPART',
   target_email:'synthetic@example.invalid',ack_mode:'default'}}
 beforeEach(()=>{io.reads=[];io.profiles=[]})
@@ -130,4 +134,17 @@ describe('route contract and ACK policy handle profile configuration errors',()=
   expect(io.reads[0]).toBe('ediel_route_runtime_v')
   expect(io.reads).not.toContain('ediel_route_profiles')
  })
+})
+
+it('retains the saved own_subaddress when the runtime view exposes only the two sender aliases', async () => {
+ const saved = profile('live',true,{environment:'production',message_standard:'edifact',message_family:'PRODAT',
+   sender_sub_address:null,sender_subaddress:null,own_subaddress:'OTHER'})
+ io.profiles=[saved]
+ const row = {company_id:company,environment:'production',communication_route_id:route,direction:'outbound',
+   message_family:'PRODAT',message_standard:'edifact',message_code:'Z13',application_reference:app,
+   receiver_ediel_id:'COUNTERPART',sender_sub_address:null,unb_sender_subaddress:null,
+   raw_payload:"UNB+UNOC:3+99001:ZZ+99999:ZZ+261015:1200+123'"} as EdielMessageRow
+ const runtime = await getEdielRouteRuntimeByCommunicationRouteId(route,{companyId:company})
+ expect(runtime?.own_subaddress).toBe('OTHER')
+ await expect(evaluateEdielRouteContract(row)).resolves.toMatchObject({ok:false,blocker:'route_sender_subaddress_mismatch'})
 })

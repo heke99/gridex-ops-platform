@@ -1,3 +1,4 @@
+import { isUtiltsReference, operationalProfileRole, processActorRole } from '@/lib/ediel/core/marketRole'
 import { inboundRouteMessageCodeMatches } from '@/lib/ediel/tenant/inboundRouteSemantics'
 import { supabaseService } from '@/lib/supabase/service'
 import { resolveCanonicalTenantEdielIdentityWithEvidence } from '@/lib/ediel/tenant/tenantEdielIdentity'
@@ -108,7 +109,6 @@ function subaddressMatches(params: {
   const required = params.required === true
 
   if (required && !observed) return false
-  if (!configured || !observed) return true
   return configured === observed
 }
 
@@ -160,6 +160,10 @@ function familyHasLegalReceiverQualifier(family: string | null | undefined): boo
 }
 
 function normalizeInput(input: ResolveInboundTenantInput) {
+  const mailbox = clean(input.mailbox)
+  // Stored inbound messages can carry the actual mailbox UUID in mailbox.
+  const storedMailboxId = mailbox && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(mailbox)
+    ? mailbox : null
   const receiverEdielId = clean(input.receiverEdielId)
   const marketActorEdielId = clean(input.marketActorEdielId)
     ?? (input.marketActorEdielId === null || familyHasLegalReceiverQualifier(input.messageFamily) ? null : receiverEdielId)
@@ -177,8 +181,8 @@ function normalizeInput(input: ResolveInboundTenantInput) {
     applicationReference: clean(input.applicationReference),
     messageFamily: clean(input.messageFamily),
     messageCode: clean(input.messageCode),
-    mailboxId: clean(input.mailboxId),
-    mailbox: clean(input.mailbox),
+    mailboxId: clean(input.mailboxId) ?? storedMailboxId,
+    mailbox,
     referenceCandidates: unique(input.referenceCandidates ?? []),
   }
 }
@@ -215,7 +219,7 @@ async function evidenceFromActorSettings(input: ReturnType<typeof normalizeInput
 
   const { data, error } = await supabaseService
     .from('ediel_actor_settings')
-    .select('id,company_id,ediel_id,actor_ediel_id,receiver_subaddress,receiver_sub_address,sender_subaddress,sender_sub_address,receiver_message_subaddress,subaddress_required,application_reference,default_application_reference,is_active,environment')
+    .select('id,company_id,actor_role,role,ediel_id,actor_ediel_id,receiver_subaddress,receiver_sub_address,sender_subaddress,sender_sub_address,receiver_message_subaddress,subaddress_required,application_reference,default_application_reference,is_active,environment')
     .eq('company_id', receiverCompanyId)
     .eq('environment', input.environment)
     .limit(1000)
@@ -231,6 +235,8 @@ async function evidenceFromActorSettings(input: ReturnType<typeof normalizeInput
     const companyId = clean(row.company_id)
     if (!companyId || row.is_active === false) return []
 
+    const role = processActorRole(applicationReference)
+    if (role && operationalProfileRole({ actor_role: row.actor_role, role: row.role }) !== role) return []
     const actorIds = [row.ediel_id, row.actor_ediel_id].map(upper).filter(Boolean)
     const matchedTransport = Boolean(receiver && actorIds.includes(receiver))
     const matchedMarketActor = Boolean(marketActor && actorIds.includes(marketActor))
@@ -276,11 +282,14 @@ async function evidenceFromActorSettings(input: ReturnType<typeof normalizeInput
   })
 }
 
+type SubaddressScope = { family: string; reference: string }
+type SubaddressReview = { incomplete: boolean; conflicts: SubaddressScope[]; accepted: SubaddressScope[] }
+
 async function evidenceFromRouteProfiles(
   input: ReturnType<typeof normalizeInput>,
   receiverCompanyId: string,
   now: number,
-  review: { incomplete: boolean; conflicts: Set<string>; accepted: Set<string> },
+  review: SubaddressReview,
 ): Promise<InboundTenantEvidence[]> {
   if (!input.environment || (!input.receiverEdielId && !input.marketActorEdielId)) return []
 
@@ -302,7 +311,7 @@ async function evidenceFromRouteProfiles(
   const senderSub = upper(input.senderSubaddress)
   const applicationReference = upper(input.applicationReference)
   const messageFamily = upper(input.messageFamily)
-  const checkSubaddress = messageFamily === 'PRODAT' && !!receiverSub && !!input.mailboxId
+  const checkSubaddress = (messageFamily === 'PRODAT' || messageFamily === 'UTILTS') && !!input.mailboxId
   review.incomplete = checkSubaddress && (!Array.isArray(data) || count !== data.length)
 
   return ((data ?? []) as Array<Record<string, unknown>>).flatMap((row) => {
@@ -317,15 +326,24 @@ async function evidenceFromRouteProfiles(
     const counterpartyIds = [row.counterparty_ediel_id, row.sender_ediel_id].map(upper).filter(Boolean)
     if (counterpartyIds.length > 0 && sender && !counterpartyIds.includes(sender)) return []
 
-    const configuredReceiverSub = matchedMarketActor
-      ? row.own_subaddress ?? row.receiver_message_subaddress ?? row.receiver_subaddress ?? row.receiver_sub_address
-      : row.receiver_message_subaddress ?? row.own_subaddress ?? row.receiver_subaddress ?? row.receiver_sub_address
-    const configuredSenderSub = row.counterparty_subaddress ?? row.sender_subaddress ?? row.sender_sub_address
-    if (!subaddressMatches({
-      configured: configuredSenderSub,
-      observed: input.senderSubaddress,
-      required: false,
-    })) return []
+    // Materialized two-way routes store our side as sender. Only use
+    // aliases that belong to the same party, even when its address is empty.
+    const storedSender = upper(row.sender_ediel_id)
+    const storedReceiver = upper(row.receiver_ediel_id)
+    const reversed = !!sender && !!receiver && sender !== receiver &&
+      (storedSender === receiver || storedReceiver === sender)
+    const outgoingAliases = [row.sender_subaddress, row.sender_sub_address]
+    const incomingAliases = [row.receiver_message_subaddress, row.receiver_subaddress, row.receiver_sub_address]
+    const localAliases = reversed ? outgoingAliases : incomingAliases
+    const remoteAliases = reversed ? incomingAliases : outgoingAliases
+    const configuredReceiverSub = (!reversed && !matchedMarketActor
+      ? [row.receiver_message_subaddress, row.own_subaddress, row.receiver_subaddress, row.receiver_sub_address]
+      : [row.own_subaddress, ...localAliases]
+    ).map(upper).find(Boolean)
+    const configuredSenderSub = [row.counterparty_subaddress, ...remoteAliases].map(upper).find(Boolean)
+    const senderSubMatches = subaddressMatches({
+      configured: configuredSenderSub, observed: senderSub, required: reversed && row.subaddress_required,
+    })
 
     if (!configuredMatches(row.application_reference, applicationReference)) return []
     if (!configuredMatches(row.message_family, messageFamily)) return []
@@ -341,25 +359,23 @@ async function evidenceFromRouteProfiles(
     const receiverSubMatches = subaddressMatches({
       configured: configuredReceiverSub,
       observed: input.receiverSubaddress,
-      required: row.subaddress_required,
+      required: !reversed && row.subaddress_required,
     })
     // B.Q22/R07: compare only current incoming routes on the actual mailbox.
     // Hints from other tenants, outbound aliases and partial reads are not
     // authoritative for the legal recipient's application address.
-    if (checkSubaddress && upper(configuredReceiverSub) && !review.incomplete && row.mailbox_id === input.mailboxId
+    if (checkSubaddress && !review.incomplete && companyId === receiverCompanyId && row.mailbox_id === input.mailboxId
       && row.environment === input.environment && row.is_active === true && row.is_enabled === true
       && (row.direction === 'inbound' || row.direction === 'both')
       && (!row.valid_from || Date.parse(String(row.valid_from)) <= now)
       && (!row.valid_to || Date.parse(String(row.valid_to)) > now)
       && receiver && upper(row.own_ediel_id) === receiver
       && sender && upper(row.counterparty_ediel_id) === sender) {
-      // Only a fully scoped profile can establish a conflict. An applicable
-      // alternate (including a family-wide route) may still accept the address.
-      if (receiverSubMatches) review.accepted.add(companyId)
-      else if (applicationReference && upper(row.application_reference) === applicationReference
-        && upper(row.message_family) === messageFamily && codeMatchKind === 'exact') review.conflicts.add(companyId)
+      const scope = { family: upper(row.message_family), reference: upper(row.application_reference) }
+      if (receiverSubMatches && senderSubMatches) review.accepted.push(scope)
+      else if (codeMatchKind === 'exact') review.conflicts.push(scope)
     }
-    if (!receiverSubMatches) return []
+    if (!receiverSubMatches || !senderSubMatches) return []
 
     let score = matchedMarketActor ? 140 : 100
     if (matchedTransport) score += 20
@@ -550,9 +566,16 @@ async function resolveInboundTenantAt(input: ResolveInboundTenantInput, at: stri
     held.reasons = ['Fullständig juridisk identitetsmängd saknas; lokal attribution hålls utan protokollfel.']; return held
   }
   const candidates = unique(identifiers.data.filter(row => Date.parse(row.valid_from) <= now && (!row.valid_to || Date.parse(row.valid_to) > now)).map(row => row.company_id))
-  const expectedRoles: readonly string[] = normalized.messageFamily === 'PRODAT'
+  const allowedRoles: readonly string[] = normalized.messageFamily === 'PRODAT'
     ? [canonicalProdatProfileForMessage(normalized.messageCode)?.receiverRole].filter(role => role !== undefined)
     : canonicalBusinessSemanticsProjection({ family: normalized.messageFamily ?? '', code: normalized.messageCode ?? '' })?.receiverRoles ?? []
+  // A shared UTILTS process can name either role. Never substitute one
+  // for the other. The canonical receiver list still bounds eligibility.
+  const processRole = normalized.messageFamily === 'UTILTS' && isUtiltsReference(normalized.applicationReference)
+    ? processActorRole(normalized.applicationReference) : null
+  const expectedRoles = processRole && allowedRoles.includes('supplier') && allowedRoles.includes('energy_service_company')
+    ? [processRole]
+    : allowedRoles
   const roleName = (role: string) => role === 'electricity_supplier' ? 'supplier'
     : normalized.messageFamily === 'PRODAT' && role === 'energy_service_company' ? 'esco' : role
   const verified: InboundTenantEvidence[] = []
@@ -594,7 +617,7 @@ async function resolveInboundTenantAt(input: ResolveInboundTenantInput, at: stri
   // A shared transport address cannot establish legal identity. Scope the
   // lookups before counting rows, and keep foreign hints out of diagnostics.
   const receiverCompanyId = companies[0]
-  const subaddresses = { incomplete: false, conflicts: new Set<string>(), accepted: new Set<string>() }
+  const subaddresses: SubaddressReview = { incomplete: false, conflicts: [], accepted: [] }
   const routingEvidence = [
     ...(await evidenceFromCommunicationRoute(normalized, receiverCompanyId)),
     ...(await evidenceFromActorSettings(normalized, receiverCompanyId)),
@@ -604,9 +627,15 @@ async function resolveInboundTenantAt(input: ResolveInboundTenantInput, at: stri
     return { ...held, candidateCompanyIds: companies, evidence: [...verified, ...routingEvidence],
       reasons: ['Ofullständig läsning av subadressprofiler. Pröva mottagarvägen innan fördelning.'] }
   }
-  if (subaddresses.conflicts.has(companies[0]) && !subaddresses.accepted.has(companies[0])) {
+  // A generic profile can conflict. A matching alternate must cover at
+  // least the same family and application, including on a replay without 0026.
+  if (subaddresses.conflicts.some(conflict => !subaddresses.accepted.some(match =>
+    (!conflict.family || match.family === conflict.family) &&
+    (!conflict.reference || match.reference === conflict.reference)))) {
     return { ...held, candidateCompanyIds: companies, evidence: [...verified, ...routingEvidence],
-      reasons: ['B.Q22 – Avvikande subadress för rätt juridisk part. Omdirigera inte. Pröva negativ APERAK om möjligt, annars negativ CONTRL endast om ingen applikation kan nås.'] }
+      reasons: [normalized.messageFamily === 'UTILTS'
+        ? 'Avvikande subadress på mottagningsvägen. Kontrollera avsändare och mottagare före fördelning.'
+        : 'B.Q22 – Avvikande subadress för rätt juridisk part. Omdirigera inte. Pröva negativ APERAK om möjligt, annars negativ CONTRL endast om ingen applikation kan nås.'] }
   }
   const result = resolutionFromEvidence({ input: normalized, evidence: verified })
   result.evidence = [...verified, ...routingEvidence]
