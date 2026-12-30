@@ -159,6 +159,13 @@ export async function resolveCanonicalRouteContext(params: {
     throw new Error('ediel_ack_route_profile_basis_required')
   }
 
+  // A forbidden reference must never select an actor for a technical AI list.
+  if (params.messageStandard === 'ai_list' && !validateApplicationReferencePolicy({
+    messageFamily: 'AI_LIST', applicationReference: params.applicationReference,
+  }).ok) {
+    throw new Error('ai_list_application_reference_forbidden')
+  }
+
   // TEN-02/TEN-05: the process (application reference) selects the tenant's role profile.
   const role = processActorRole(params.applicationReference)
   const utilts = isUtiltsReference(params.applicationReference)
