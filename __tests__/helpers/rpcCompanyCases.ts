@@ -319,6 +319,10 @@ export const CASES: Record<string, Case | Case[]> = {
         from public.ediel_service_assignments a join public.metering_permissions p on p.company_id=a.company_id where l.company_id=a.company_id`,
   },
   ediel_verified_grid_owner_routes_v1: platform(),
+  ediel_read_registry_preview_v1: { args: () => ({ p_preview_id: LOCK }) },
+  ediel_registry_review_source_v1: { args: () => ({ p_preview_id: LOCK }) },
+  ediel_registry_file_decision_v1: { args: () => ({ p_preview_id: LOCK }) },
+  ediel_approve_registry_preview_v1: { args: () => ({ p_preview_id: LOCK }) },
   ediel_verify_registry_el_actor_v1: {
     args: () => ({ p_actor_id: '80000000-0000-4000-8000-000000000002', p_route_id: null }),
   },

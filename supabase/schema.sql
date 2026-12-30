@@ -67365,6 +67365,61 @@ DECLARE m public.ediel_messages%rowtype;q jsonb;tokens jsonb;unb jsonb;unh jsonb
 END$$;
 
 --
+-- Name: require_preview_admin_v1(uuid); Type: FUNCTION; Schema: gridex_registry_import; Owner: -
+--
+
+CREATE FUNCTION gridex_registry_import.require_preview_admin_v1(p_actor_user_id uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+BEGIN
+ IF (current_setting('role',true) IS DISTINCT FROM 'service_role' AND session_user<>'service_role')
+    OR p_actor_user_id IS NULL
+    OR gridex_ediel_readiness.actor_is_super_admin_v1(p_actor_user_id) IS NOT TRUE THEN
+  RAISE EXCEPTION 'ediel_registry_preview_super_admin_required' USING ERRCODE='42501';
+ END IF;
+END $$;
+
+--
+-- Name: review_snapshot_core_v1(uuid); Type: FUNCTION; Schema: gridex_registry_import; Owner: -
+--
+
+CREATE FUNCTION gridex_registry_import.review_snapshot_core_v1(p_actor_user_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    SET "TimeZone" TO 'UTC'
+    AS $$
+DECLARE ids text[]; items jsonb; missing jsonb; result jsonb; owners jsonb;
+BEGIN
+ PERFORM gridex_registry_import.require_preview_admin_v1(p_actor_user_id);
+ PERFORM public.ediel_read_registry_preview_snapshot_v1(p_actor_user_id,ARRAY[]::text[]);
+ PERFORM gridex_registry_import.require_preview_admin_v1(p_actor_user_id);
+ SELECT coalesce(array_agg(DISTINCT identifier_value ORDER BY identifier_value),'{}'::text[])
+ INTO ids FROM public.platform_actor_identifiers
+ WHERE lower(identifier_type) IN('edielid','ediel_id') AND nullif(btrim(identifier_value),'') IS NOT NULL;
+ IF cardinality(ids)>4096 THEN RAISE EXCEPTION 'ediel_registry_review_snapshot_limit'; END IF;
+ items:=public.ediel_read_registry_preview_snapshot_v1(p_actor_user_id,ids)->'actors';
+ IF jsonb_typeof(items) IS DISTINCT FROM 'array' OR jsonb_array_length(items) IS DISTINCT FROM
+    (SELECT count(*) FROM public.platform_actor_identifiers i
+     WHERE lower(i.identifier_type) IN('edielid','ediel_id') AND i.identifier_value=ANY(ids))
+ THEN RAISE EXCEPTION 'ediel_registry_review_snapshot_incomplete'; END IF;
+ SELECT coalesce(jsonb_agg(jsonb_build_object('actorId',a.id,'name',a.name) ORDER BY a.id),'[]'::jsonb)
+ INTO missing FROM public.platform_market_actors a
+ WHERE NOT EXISTS(SELECT FROM public.platform_actor_identifiers i WHERE i.actor_id=a.id
+   AND lower(i.identifier_type) IN('edielid','ediel_id') AND nullif(btrim(i.identifier_value),'') IS NOT NULL);
+ -- Även en bolagsspecifik nätägare kan förhindra en dubblett. Lämna
+ -- aldrig hela denna interna serverbild till webbläsaren.
+ LOCK TABLE public.grid_owners IN SHARE MODE;
+ SELECT coalesce(jsonb_agg(to_jsonb(g) ORDER BY g.id),'[]'::jsonb) INTO owners FROM (
+  SELECT id,name,company_id,ediel_id,org_number,communication_email,default_prodat_subaddress,
+    default_utilts_subaddress,is_active,verified_for_customer_flow,environment FROM public.grid_owners
+ ) g;
+ PERFORM gridex_registry_import.require_preview_admin_v1(p_actor_user_id);
+ result:=jsonb_build_object('actors',items,'unidentified',missing,'gridOwners',owners);
+ RETURN result||jsonb_build_object('snapshotHash',encode(sha256(convert_to(result::text,'UTF8')),'hex'));
+END $$;
+
+--
 -- Name: route_source_v1(uuid); Type: FUNCTION; Schema: gridex_registry_import; Owner: -
 --
 
@@ -89185,6 +89240,59 @@ BEGIN
 END $_$;
 
 --
+-- Name: ediel_approve_registry_preview_v1(uuid, uuid, text, text, text, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.ediel_approve_registry_preview_v1(p_actor_user_id uuid, p_preview_id uuid, p_source_sha256 text, p_snapshot_sha256 text, p_plan_sha256 text, p_recomputed_plan jsonb) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    SET "TimeZone" TO 'UTC'
+    AS $$
+DECLARE
+ v gridex_registry_import.xml_previews%ROWTYPE;
+ existing_preview uuid;
+ current_sha text;
+BEGIN
+ PERFORM gridex_registry_import.require_preview_admin_v1(p_actor_user_id);
+ IF current_setting('transaction_isolation')<>'read committed' THEN
+  RAISE EXCEPTION 'ediel_registry_current_snapshot_required';
+ END IF;
+ -- Först den installerade låsordningen. Samma mutex används av import och arkiv.
+ current_sha:=public.ediel_registry_review_snapshot_v1(p_actor_user_id)->>'snapshotHash';
+ SELECT * INTO v FROM gridex_registry_import.xml_previews WHERE id=p_preview_id AND actor_user_id=p_actor_user_id;
+ IF NOT FOUND THEN RAISE EXCEPTION 'ediel_registry_preview_unavailable' USING ERRCODE='42501'; END IF;
+ IF p_source_sha256 IS DISTINCT FROM v.source_sha256 OR p_snapshot_sha256 IS DISTINCT FROM v.snapshot_sha256
+    OR p_plan_sha256 IS DISTINCT FROM v.plan_sha256 OR v.snapshot_sha256 IS DISTINCT FROM current_sha
+    OR v.source_sha256 IS DISTINCT FROM encode(sha256(v.source_bytes),'hex')
+    OR v.plan_sha256 IS DISTINCT FROM encode(sha256(convert_to(v.review_plan::text,'UTF8')),'hex')
+    OR p_recomputed_plan IS DISTINCT FROM v.review_plan OR v.review_plan->'version' IS DISTINCT FROM '1'::jsonb
+    OR jsonb_typeof(v.review_plan->'rows') IS DISTINCT FROM 'array' OR jsonb_array_length(v.review_plan->'rows')=0
+ THEN RAISE EXCEPTION 'ediel_registry_review_changed'; END IF;
+ -- Ägarens ersättningsfil är genererad 27 december kl. 16.52.55 svensk tid.
+ -- Äldre källor inklusive den återkallade junikällan är enbart historik.
+ -- Sju-dagarsvarningen i sidan är fortsatt rådgivande. Tid i registret är inte källtid.
+ IF v.generated_at < timestamptz '2026-12-27 15:52:55+00'
+    OR v.generated_at>v.received_at OR v.received_at>clock_timestamp()
+    OR EXISTS (SELECT FROM gridex_registry_import.xml_previews n
+       WHERE n.generated_at>v.generated_at OR (n.generated_at=v.generated_at AND n.source_sha256<>v.source_sha256))
+    OR EXISTS (SELECT FROM gridex_registry_import.batches b WHERE b.created_at>=v.received_at OR b.source_sha256=v.source_sha256)
+ THEN RAISE EXCEPTION 'ediel_registry_review_superseded'; END IF;
+ PERFORM gridex_registry_import.require_preview_admin_v1(p_actor_user_id);
+ -- En fil kan finnas i flera privata arkiv men beslutas bara en gång.
+ -- Samma knapptryckning får tillbaka sitt eget kvitto, ingen annans.
+ SELECT preview_id INTO existing_preview FROM gridex_registry_import.xml_file_decisions
+ WHERE source_sha256=v.source_sha256;
+ IF NOT FOUND THEN
+  INSERT INTO gridex_registry_import.xml_file_decisions
+    (preview_id,actor_user_id,source_sha256,snapshot_sha256,plan_sha256,generated_at)
+   VALUES(v.id,p_actor_user_id,v.source_sha256,v.snapshot_sha256,v.plan_sha256,v.generated_at);
+ ELSIF existing_preview<>v.id THEN
+  RAISE EXCEPTION 'ediel_registry_file_already_approved';
+ END IF;
+ RETURN public.ediel_registry_file_decision_v1(p_actor_user_id,p_preview_id);
+END $$;
+
+--
 -- Name: ediel_archive_ai_purpose_source_v1(uuid, uuid, jsonb); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -89318,6 +89426,62 @@ BEGIN
  missing:=CASE WHEN gridex_network_registry_sources.receipt_current_v1(a) IS NULL THEN '["authentic_current_network_registry_issuer_and_representation"]'::jsonb ELSE '[]'::jsonb END;
  RETURN jsonb_build_object('status','archived','artifactId',a.id,'sourceHash',a.source_hash,'claimsHash',a.claims_hash,'missing',missing);
 END$$;
+
+--
+-- Name: ediel_archive_registry_preview_v1(uuid, text, text, text, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.ediel_archive_registry_preview_v1(p_actor_user_id uuid, p_source_base64 text, p_source_sha256 text, p_snapshot_sha256 text, p_review_plan jsonb) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    SET "TimeZone" TO 'UTC'
+    AS $_$
+DECLARE raw bytea; body text; doc xml; stamp text; generated timestamptz;
+ digest text; preview uuid;
+BEGIN
+ PERFORM gridex_registry_import.require_preview_admin_v1(p_actor_user_id);
+ IF p_source_base64 IS NULL OR octet_length(p_source_base64) NOT BETWEEN 4 AND 22369624
+   OR (p_snapshot_sha256 ~ '^[0-9a-f]{64}$') IS NOT TRUE
+   OR jsonb_typeof(p_review_plan) IS DISTINCT FROM 'object' OR p_review_plan='{}'::jsonb
+ THEN RAISE EXCEPTION 'ediel_registry_review_input_required'; END IF;
+ raw:=decode(p_source_base64,'base64');
+ IF octet_length(raw) NOT BETWEEN 1 AND 16777216
+   OR p_source_sha256 IS DISTINCT FROM encode(sha256(raw),'hex')
+ THEN RAISE EXCEPTION 'ediel_registry_exact_source_hash_required'; END IF;
+
+ -- Använd alltid den uppladdade filens eget datum. Konstruera ingen
+ -- källtid från mottagningstid, aktuellt register eller webbläsarklocka.
+ BEGIN
+  body:=convert_from(raw,'UTF8');
+  IF body ~* '<![[:space:]]*(DOCTYPE|ENTITY)' THEN RAISE EXCEPTION 'unsafe_declaration'; END IF;
+  doc:=xmlparse(document body);
+  IF cardinality(xpath('/CompanyListMessage/Header',doc))<>1
+   OR cardinality(xpath('/CompanyListMessage/Market[@Code="EL"]/Company',doc))=0
+  THEN RAISE EXCEPTION 'invalid_source'; END IF;
+  stamp:=(xpath('/CompanyListMessage/Header/@GeneratedAt',doc))[1]::text;
+  IF (stamp ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]{1,6})?(Z|[+-][0-9]{2}:[0-5][0-9])$') IS NOT TRUE
+  THEN RAISE EXCEPTION 'invalid_stamp'; END IF;
+  generated:=stamp::timestamptz;
+ EXCEPTION WHEN OTHERS THEN
+  RAISE EXCEPTION 'ediel_registry_review_xml_or_generated_at_invalid';
+ END;
+ IF generated>clock_timestamp() THEN RAISE EXCEPTION 'ediel_registry_review_future_source'; END IF;
+ digest:=encode(sha256(convert_to(p_review_plan::text,'UTF8')),'hex');
+ IF p_snapshot_sha256 IS DISTINCT FROM (public.ediel_registry_review_snapshot_v1(p_actor_user_id)->>'snapshotHash')
+ THEN RAISE EXCEPTION 'ediel_registry_review_snapshot_changed'; END IF;
+ PERFORM gridex_registry_import.require_preview_admin_v1(p_actor_user_id);
+ INSERT INTO gridex_registry_import.xml_previews
+  (actor_user_id,source_bytes,source_sha256,generated_at,snapshot_sha256,review_plan,plan_sha256)
+ VALUES(p_actor_user_id,raw,p_source_sha256,generated,p_snapshot_sha256,p_review_plan,digest)
+ ON CONFLICT(actor_user_id,source_sha256,snapshot_sha256,plan_sha256) DO NOTHING
+ RETURNING id INTO preview;
+ IF preview IS NULL THEN
+  SELECT id INTO STRICT preview FROM gridex_registry_import.xml_previews
+   WHERE actor_user_id=p_actor_user_id AND source_sha256=p_source_sha256 AND snapshot_sha256=p_snapshot_sha256
+    AND plan_sha256=digest AND source_bytes=raw AND review_plan=p_review_plan AND generated_at=generated;
+ END IF;
+ RETURN public.ediel_read_registry_preview_v1(p_actor_user_id,preview)-'reviewPlan';
+END $_$;
 
 --
 -- Name: ediel_archive_regulated_supply_ground_v1(uuid, uuid, jsonb); Type: FUNCTION; Schema: public; Owner: -
@@ -95774,6 +95938,25 @@ BEGIN
 END$$;
 
 --
+-- Name: ediel_read_registry_preview_v1(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.ediel_read_registry_preview_v1(p_actor_user_id uuid, p_preview_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    SET "TimeZone" TO 'UTC'
+    AS $$
+DECLARE result jsonb;
+BEGIN
+ PERFORM gridex_registry_import.require_preview_admin_v1(p_actor_user_id);
+ SELECT jsonb_build_object('previewId',id,'sourceSha256',source_sha256,'generatedAt',generated_at,
+  'receivedAt',received_at,'snapshotSha256',snapshot_sha256,'planSha256',plan_sha256,'reviewPlan',review_plan)
+ INTO result FROM gridex_registry_import.xml_previews WHERE id=p_preview_id AND actor_user_id=p_actor_user_id;
+ IF result IS NULL THEN RAISE EXCEPTION 'ediel_registry_preview_unavailable' USING ERRCODE='42501'; END IF;
+ RETURN result;
+END $$;
+
+--
 -- Name: ediel_read_regulated_supply_ground_v1(uuid, uuid, uuid, boolean); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -96962,6 +97145,68 @@ CREATE FUNCTION public.ediel_registry_dispatch_source_v1(p_company_id uuid, p_co
  IF current_setting('role',true) IS DISTINCT FROM 'service_role' AND session_user<>'service_role' THEN RAISE EXCEPTION 'ediel_registry_service_required' USING ERRCODE='42501';END IF;
  RETURN gridex_registry_import.dispatch_source_v1(p_company_id,p_communication_route_id,p_route_profile_id,p_environment,p_message_family,p_application_reference);
 END$$;
+
+--
+-- Name: ediel_registry_file_decision_v1(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.ediel_registry_file_decision_v1(p_actor_user_id uuid, p_preview_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    SET "TimeZone" TO 'UTC'
+    AS $$
+DECLARE result jsonb;
+BEGIN
+ PERFORM gridex_registry_import.require_preview_admin_v1(p_actor_user_id);
+ IF NOT EXISTS (SELECT FROM gridex_registry_import.xml_previews
+                WHERE id=p_preview_id AND actor_user_id=p_actor_user_id) THEN
+  RAISE EXCEPTION 'ediel_registry_preview_unavailable' USING ERRCODE='42501';
+ END IF;
+ SELECT jsonb_build_object('decisionId',id,'previewId',preview_id,'sourceSha256',source_sha256,
+  'snapshotSha256',snapshot_sha256,'planSha256',plan_sha256,'generatedAt',generated_at,
+  'approvedAt',approved_at,'status','file_approved','published',false)
+ INTO result FROM gridex_registry_import.xml_file_decisions
+ WHERE preview_id=p_preview_id AND actor_user_id=p_actor_user_id;
+ RETURN result;
+END $$;
+
+--
+-- Name: ediel_registry_review_snapshot_v1(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.ediel_registry_review_snapshot_v1(p_actor_user_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    SET "TimeZone" TO 'UTC'
+    AS $$
+DECLARE result jsonb; imports jsonb;
+BEGIN
+ result:=gridex_registry_import.review_snapshot_core_v1(p_actor_user_id);
+ SELECT coalesce(jsonb_agg(jsonb_build_array(import_run_id,ui_run_id,source_sha256,normalized_sha256)
+                ORDER BY source_sha256 COLLATE "C"),'[]'::jsonb)
+ INTO imports FROM gridex_registry_import.batches;
+ PERFORM gridex_registry_import.require_preview_admin_v1(p_actor_user_id);
+ RETURN result||jsonb_build_object('snapshotHash',encode(sha256(convert_to(
+   jsonb_build_array(result->>'snapshotHash',imports)::text,'UTF8')),'hex'));
+END $$;
+
+--
+-- Name: ediel_registry_review_source_v1(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.ediel_registry_review_source_v1(p_actor_user_id uuid, p_preview_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE result jsonb;
+BEGIN
+ PERFORM gridex_registry_import.require_preview_admin_v1(p_actor_user_id);
+ SELECT jsonb_build_object('sourceBase64',replace(encode(source_bytes,'base64'),E'\n',''),'sourceSha256',source_sha256)
+ INTO result FROM gridex_registry_import.xml_previews
+ WHERE id=p_preview_id AND actor_user_id=p_actor_user_id AND source_sha256=encode(sha256(source_bytes),'hex');
+ IF result IS NULL THEN RAISE EXCEPTION 'ediel_registry_preview_unavailable' USING ERRCODE='42501'; END IF;
+ RETURN result;
+END $$;
 
 --
 -- Name: ediel_registry_route_source_v1(uuid); Type: FUNCTION; Schema: public; Owner: -
@@ -208391,6 +208636,51 @@ CREATE TABLE gridex_registry_import.route_versions (
 ALTER TABLE ONLY gridex_registry_import.route_versions FORCE ROW LEVEL SECURITY;
 
 --
+-- Name: xml_file_decisions; Type: TABLE; Schema: gridex_registry_import; Owner: -
+--
+
+CREATE TABLE gridex_registry_import.xml_file_decisions (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    preview_id uuid NOT NULL,
+    actor_user_id uuid NOT NULL,
+    source_sha256 text NOT NULL,
+    snapshot_sha256 text NOT NULL,
+    plan_sha256 text NOT NULL,
+    generated_at timestamp with time zone NOT NULL,
+    approved_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    CONSTRAINT xml_file_decisions_check CHECK ((isfinite(generated_at) AND (generated_at <= approved_at))),
+    CONSTRAINT xml_file_decisions_plan_sha256_check CHECK ((plan_sha256 ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT xml_file_decisions_snapshot_sha256_check CHECK ((snapshot_sha256 ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT xml_file_decisions_source_sha256_check CHECK ((source_sha256 ~ '^[0-9a-f]{64}$'::text))
+);
+
+ALTER TABLE ONLY gridex_registry_import.xml_file_decisions FORCE ROW LEVEL SECURITY;
+
+--
+-- Name: xml_previews; Type: TABLE; Schema: gridex_registry_import; Owner: -
+--
+
+CREATE TABLE gridex_registry_import.xml_previews (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    actor_user_id uuid NOT NULL,
+    source_bytes bytea NOT NULL,
+    source_sha256 text NOT NULL,
+    generated_at timestamp with time zone NOT NULL,
+    received_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    snapshot_sha256 text NOT NULL,
+    review_plan jsonb NOT NULL,
+    plan_sha256 text NOT NULL,
+    CONSTRAINT xml_previews_check CHECK ((source_sha256 = encode(sha256(source_bytes), 'hex'::text))),
+    CONSTRAINT xml_previews_check1 CHECK ((plan_sha256 = encode(sha256(convert_to((review_plan)::text, 'UTF8'::name)), 'hex'::text))),
+    CONSTRAINT xml_previews_check2 CHECK ((isfinite(generated_at) AND (generated_at <= received_at))),
+    CONSTRAINT xml_previews_review_plan_check CHECK (((jsonb_typeof(review_plan) = 'object'::text) AND (review_plan <> '{}'::jsonb))),
+    CONSTRAINT xml_previews_snapshot_sha256_check CHECK ((snapshot_sha256 ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT xml_previews_source_bytes_check CHECK (((octet_length(source_bytes) >= 1) AND (octet_length(source_bytes) <= 16777216)))
+);
+
+ALTER TABLE ONLY gridex_registry_import.xml_previews FORCE ROW LEVEL SECURITY;
+
+--
 -- Name: issuer_keys; Type: TABLE; Schema: gridex_regulated_supply; Owner: -
 --
 
@@ -236481,6 +236771,41 @@ ALTER TABLE ONLY gridex_registry_import.route_versions
     ADD CONSTRAINT route_versions_route_id_revision_key UNIQUE (route_id, revision);
 
 --
+-- Name: xml_file_decisions xml_file_decisions_pkey; Type: CONSTRAINT; Schema: gridex_registry_import; Owner: -
+--
+
+ALTER TABLE ONLY gridex_registry_import.xml_file_decisions
+    ADD CONSTRAINT xml_file_decisions_pkey PRIMARY KEY (id);
+
+--
+-- Name: xml_file_decisions xml_file_decisions_preview_id_key; Type: CONSTRAINT; Schema: gridex_registry_import; Owner: -
+--
+
+ALTER TABLE ONLY gridex_registry_import.xml_file_decisions
+    ADD CONSTRAINT xml_file_decisions_preview_id_key UNIQUE (preview_id);
+
+--
+-- Name: xml_file_decisions xml_file_decisions_source_sha256_key; Type: CONSTRAINT; Schema: gridex_registry_import; Owner: -
+--
+
+ALTER TABLE ONLY gridex_registry_import.xml_file_decisions
+    ADD CONSTRAINT xml_file_decisions_source_sha256_key UNIQUE (source_sha256);
+
+--
+-- Name: xml_previews xml_previews_actor_user_id_source_sha256_snapshot_sha256_pl_key; Type: CONSTRAINT; Schema: gridex_registry_import; Owner: -
+--
+
+ALTER TABLE ONLY gridex_registry_import.xml_previews
+    ADD CONSTRAINT xml_previews_actor_user_id_source_sha256_snapshot_sha256_pl_key UNIQUE (actor_user_id, source_sha256, snapshot_sha256, plan_sha256);
+
+--
+-- Name: xml_previews xml_previews_pkey; Type: CONSTRAINT; Schema: gridex_registry_import; Owner: -
+--
+
+ALTER TABLE ONLY gridex_registry_import.xml_previews
+    ADD CONSTRAINT xml_previews_pkey PRIMARY KEY (id);
+
+--
 -- Name: artifacts artifacts_company_id_environment_scope_hash_source_hash_rec_key; Type: CONSTRAINT; Schema: gridex_regulated_supply; Owner: -
 --
 
@@ -261628,6 +261953,30 @@ CREATE TRIGGER registry_route_versions_immutable BEFORE DELETE OR UPDATE ON grid
 CREATE TRIGGER registry_route_versions_no_truncate BEFORE TRUNCATE ON gridex_registry_import.route_versions FOR EACH STATEMENT EXECUTE FUNCTION gridex_received_sources.reject_mutation();
 
 --
+-- Name: xml_file_decisions xml_file_decision_immutable; Type: TRIGGER; Schema: gridex_registry_import; Owner: -
+--
+
+CREATE TRIGGER xml_file_decision_immutable BEFORE DELETE OR UPDATE ON gridex_registry_import.xml_file_decisions FOR EACH ROW EXECUTE FUNCTION gridex_registry_import.immutable_v1();
+
+--
+-- Name: xml_file_decisions xml_file_decision_no_truncate; Type: TRIGGER; Schema: gridex_registry_import; Owner: -
+--
+
+CREATE TRIGGER xml_file_decision_no_truncate BEFORE TRUNCATE ON gridex_registry_import.xml_file_decisions FOR EACH STATEMENT EXECUTE FUNCTION gridex_registry_import.immutable_v1();
+
+--
+-- Name: xml_previews xml_preview_immutable; Type: TRIGGER; Schema: gridex_registry_import; Owner: -
+--
+
+CREATE TRIGGER xml_preview_immutable BEFORE DELETE OR UPDATE ON gridex_registry_import.xml_previews FOR EACH ROW EXECUTE FUNCTION gridex_registry_import.immutable_v1();
+
+--
+-- Name: xml_previews xml_preview_no_truncate; Type: TRIGGER; Schema: gridex_registry_import; Owner: -
+--
+
+CREATE TRIGGER xml_preview_no_truncate BEFORE TRUNCATE ON gridex_registry_import.xml_previews FOR EACH STATEMENT EXECUTE FUNCTION gridex_registry_import.immutable_v1();
+
+--
 -- Name: artifacts artifacts_immutable; Type: TRIGGER; Schema: gridex_regulated_supply; Owner: -
 --
 
@@ -276016,6 +276365,13 @@ ALTER TABLE ONLY gridex_registry_import.route_market_sources
     ADD CONSTRAINT route_market_sources_route_id_fkey FOREIGN KEY (route_id) REFERENCES public.platform_actor_routes(id);
 
 --
+-- Name: xml_file_decisions xml_file_decisions_preview_id_fkey; Type: FK CONSTRAINT; Schema: gridex_registry_import; Owner: -
+--
+
+ALTER TABLE ONLY gridex_registry_import.xml_file_decisions
+    ADD CONSTRAINT xml_file_decisions_preview_id_fkey FOREIGN KEY (preview_id) REFERENCES gridex_registry_import.xml_previews(id);
+
+--
 -- Name: artifacts artifacts_company_id_fkey; Type: FK CONSTRAINT; Schema: gridex_regulated_supply; Owner: -
 --
 
@@ -289253,6 +289609,18 @@ ALTER TABLE gridex_registry_import.route_market_sources ENABLE ROW LEVEL SECURIT
 --
 
 ALTER TABLE gridex_registry_import.route_versions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: xml_file_decisions; Type: ROW SECURITY; Schema: gridex_registry_import; Owner: -
+--
+
+ALTER TABLE gridex_registry_import.xml_file_decisions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: xml_previews; Type: ROW SECURITY; Schema: gridex_registry_import; Owner: -
+--
+
+ALTER TABLE gridex_registry_import.xml_previews ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: artifacts; Type: ROW SECURITY; Schema: gridex_regulated_supply; Owner: -
@@ -323098,6 +323466,18 @@ REVOKE ALL ON FUNCTION gridex_registry_import.require_el_route_v1(rid uuid) FROM
 REVOKE ALL ON FUNCTION gridex_registry_import.require_message_market_v1(c uuid, mid uuid) FROM PUBLIC;
 
 --
+-- Name: FUNCTION require_preview_admin_v1(p_actor_user_id uuid); Type: ACL; Schema: gridex_registry_import; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_registry_import.require_preview_admin_v1(p_actor_user_id uuid) FROM PUBLIC;
+
+--
+-- Name: FUNCTION review_snapshot_core_v1(p_actor_user_id uuid); Type: ACL; Schema: gridex_registry_import; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_registry_import.review_snapshot_core_v1(p_actor_user_id uuid) FROM PUBLIC;
+
+--
 -- Name: FUNCTION route_source_v1(rid uuid); Type: ACL; Schema: gridex_registry_import; Owner: -
 --
 
@@ -325922,6 +326302,13 @@ REVOKE ALL ON FUNCTION public.ediel_approve_production_payout_v1(p_company_id uu
 GRANT ALL ON FUNCTION public.ediel_approve_production_payout_v1(p_company_id uuid, p_actor_user_id uuid, p_payout_id uuid, p_account_last_digits text) TO service_role;
 
 --
+-- Name: FUNCTION ediel_approve_registry_preview_v1(p_actor_user_id uuid, p_preview_id uuid, p_source_sha256 text, p_snapshot_sha256 text, p_plan_sha256 text, p_recomputed_plan jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.ediel_approve_registry_preview_v1(p_actor_user_id uuid, p_preview_id uuid, p_source_sha256 text, p_snapshot_sha256 text, p_plan_sha256 text, p_recomputed_plan jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.ediel_approve_registry_preview_v1(p_actor_user_id uuid, p_preview_id uuid, p_source_sha256 text, p_snapshot_sha256 text, p_plan_sha256 text, p_recomputed_plan jsonb) TO service_role;
+
+--
 -- Name: FUNCTION ediel_archive_ai_purpose_source_v1(p_company_id uuid, p_actor_user_id uuid, p_submission jsonb); Type: ACL; Schema: public; Owner: -
 --
 
@@ -325962,6 +326349,13 @@ GRANT ALL ON FUNCTION public.ediel_archive_contract_original_source_v1(p_company
 
 REVOKE ALL ON FUNCTION public.ediel_archive_network_registry_source_v1(p_company_id uuid, p_actor_user_id uuid, p_submission jsonb) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.ediel_archive_network_registry_source_v1(p_company_id uuid, p_actor_user_id uuid, p_submission jsonb) TO service_role;
+
+--
+-- Name: FUNCTION ediel_archive_registry_preview_v1(p_actor_user_id uuid, p_source_base64 text, p_source_sha256 text, p_snapshot_sha256 text, p_review_plan jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.ediel_archive_registry_preview_v1(p_actor_user_id uuid, p_source_base64 text, p_source_sha256 text, p_snapshot_sha256 text, p_review_plan jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.ediel_archive_registry_preview_v1(p_actor_user_id uuid, p_source_base64 text, p_source_sha256 text, p_snapshot_sha256 text, p_review_plan jsonb) TO service_role;
 
 --
 -- Name: FUNCTION ediel_archive_regulated_supply_ground_v1(p_company_id uuid, p_actor_user_id uuid, p_submission jsonb); Type: ACL; Schema: public; Owner: -
@@ -327588,6 +327982,13 @@ REVOKE ALL ON FUNCTION public.ediel_read_registry_preview_snapshot_v1(p_actor_us
 GRANT ALL ON FUNCTION public.ediel_read_registry_preview_snapshot_v1(p_actor_user_id uuid, p_ediel_ids text[]) TO service_role;
 
 --
+-- Name: FUNCTION ediel_read_registry_preview_v1(p_actor_user_id uuid, p_preview_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.ediel_read_registry_preview_v1(p_actor_user_id uuid, p_preview_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.ediel_read_registry_preview_v1(p_actor_user_id uuid, p_preview_id uuid) TO service_role;
+
+--
 -- Name: FUNCTION ediel_read_regulated_supply_ground_v1(p_company_id uuid, p_actor_user_id uuid, p_artifact_id uuid, p_include_bytes boolean); Type: ACL; Schema: public; Owner: -
 --
 
@@ -327891,6 +328292,27 @@ GRANT ALL ON FUNCTION public.ediel_register_portal_status_v1(p_company_id uuid, 
 
 REVOKE ALL ON FUNCTION public.ediel_registry_dispatch_source_v1(p_company_id uuid, p_communication_route_id uuid, p_route_profile_id uuid, p_environment text, p_message_family text, p_application_reference text) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.ediel_registry_dispatch_source_v1(p_company_id uuid, p_communication_route_id uuid, p_route_profile_id uuid, p_environment text, p_message_family text, p_application_reference text) TO service_role;
+
+--
+-- Name: FUNCTION ediel_registry_file_decision_v1(p_actor_user_id uuid, p_preview_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.ediel_registry_file_decision_v1(p_actor_user_id uuid, p_preview_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.ediel_registry_file_decision_v1(p_actor_user_id uuid, p_preview_id uuid) TO service_role;
+
+--
+-- Name: FUNCTION ediel_registry_review_snapshot_v1(p_actor_user_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.ediel_registry_review_snapshot_v1(p_actor_user_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.ediel_registry_review_snapshot_v1(p_actor_user_id uuid) TO service_role;
+
+--
+-- Name: FUNCTION ediel_registry_review_source_v1(p_actor_user_id uuid, p_preview_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.ediel_registry_review_source_v1(p_actor_user_id uuid, p_preview_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.ediel_registry_review_source_v1(p_actor_user_id uuid, p_preview_id uuid) TO service_role;
 
 --
 -- Name: FUNCTION ediel_registry_route_source_v1(p_route_id uuid); Type: ACL; Schema: public; Owner: -
