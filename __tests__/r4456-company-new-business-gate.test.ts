@@ -367,6 +367,9 @@ describe('hela vägen: subadressen från bolagets avsändarinställning', () => 
     expect(await send(410, 'Z03', 'L')).toBeNull()
     await io.db.query(`update ediel_actor_settings set sender_subaddress_prodat='NY' where id='${SETTING}'`)
     await expect(resolve()).rejects.toThrow('route_sender_subaddress_mismatch')
+    // Pröva kortets ändring ensam innan även vägens ändring kan återkalla beviset.
+    expect(await prepareFile(413, 'Z03', 'L', 'NY')).toMatchObject({ code: 'GX168', message: 'ediel_new_business_stopped' })
+    expect(await decide(CLIENT_A)).toMatchObject({ status: 'under_test', deadlineAt: expect.any(String) })
     await io.db.query(`update ediel_route_profiles set sender_sub_address='NY' where id='${PROFILE}'`)
     expect((await resolve()).senderSubAddress).toBe('NY')
     expect(await send(411, 'Z03', 'L')).toMatchObject({ code: 'GX168', message: 'ediel_new_business_stopped' })
