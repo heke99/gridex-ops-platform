@@ -1,0 +1,23 @@
+// Hjälp för prov mot den byggda appen på 127.0.0.1:3000. Riktig inloggning, riktiga sidor.
+import { randomUUID } from 'node:crypto'
+import { loggaIn } from './inlogg'
+import { sql, lit, rader } from './miljo'
+export const BAS = 'http://127.0.0.1:3000'
+const LAS = `SELECT key FROM public.permissions WHERE key ~ '\\.read$' OR key IN ('admin.access')`
+export function bolag(namn: string) { const id = randomUUID(); sql(`INSERT INTO public.companies(id,name,status,is_active) VALUES(${lit(id)},${lit(namn)},'active',true)`); return id }
+export async function handlaggare(company: string, extra: string[] = [], bas = LAS) {
+  const { supabaseService } = await import('@/lib/supabase/service'); const r = await supabaseService.auth.admin.createUser({ email: `sim-${randomUUID()}@example.invalid`, password: 'Sim-' + randomUUID(), email_confirm: true }); if (r.error) throw r.error
+  const u = r.data.user.id, roll = randomUUID(), nyckel = 'sim_' + roll.slice(0, 8)
+  sql(`INSERT INTO public.user_profiles(id,email,full_name,user_status) VALUES(${lit(u)},${lit(r.data.user.email!)},'Prov Handläggare','active') ON CONFLICT(id) DO UPDATE SET user_status='active'; INSERT INTO public.roles(id,key,name,scope) VALUES(${lit(roll)},${lit(nyckel)},'Provroll','company');
+    INSERT INTO public.company_memberships(company_id,user_id,membership_role,status,accepted_at) VALUES(${lit(company)},${lit(u)},'operations','active',now()); INSERT INTO public.user_roles(user_id,company_id,role_id,role,status,is_active) VALUES(${lit(u)},${lit(company)},${lit(roll)},${lit(nyckel)},'active',true);
+    INSERT INTO public.role_permissions(role_id,role_key,permission_id,permission_key) SELECT ${lit(roll)},${lit(nyckel)},id,key FROM public.permissions WHERE key IN (${bas}) OR key = ANY(${lit('{' + extra.join(',') + '}')}::text[])`); return u }
+export async function superadmin() { const { supabaseService } = await import('@/lib/supabase/service'); const r = await supabaseService.auth.admin.createUser({ email: `sim-sa-${randomUUID()}@example.invalid`, password: 'Sim-' + randomUUID(), email_confirm: true }); if (r.error) throw r.error; const u = r.data.user.id
+  sql(`INSERT INTO public.user_profiles(id,email,full_name,user_status) VALUES(${lit(u)},${lit(r.data.user.email!)},'Prov Superadmin','active') ON CONFLICT(id) DO UPDATE SET user_status='active'; INSERT INTO public.roles(key,name,scope) SELECT 'super_admin','Superadmin','platform' WHERE NOT EXISTS(SELECT 1 FROM public.roles WHERE key='super_admin'); INSERT INTO public.user_roles(user_id,role_id,role,status,is_active) SELECT ${lit(u)},id,'super_admin','active',true FROM public.roles WHERE key='super_admin'`); return u }
+export const kaka = (u: string, c: string) => loggaIn(u, c)
+export async function sida(vag: string, k: string | null, o: RequestInit = {}) { const t = performance.now(), r = await fetch(BAS + vag, { redirect: 'manual', ...o, headers: { ...(k ? { cookie: k } : {}), ...(o.headers as object ?? {}) } }), text = await r.text(); return { status: r.status, ms: Math.round(performance.now() - t), kb: Math.round(text.length / 1024), till: r.headers.get('location'), text, huvud: Object.fromEntries(r.headers) } }
+const N = `SELECT coalesce(sum(calls),0)::int n, coalesce(sum(total_exec_time),0)::int ms FROM extensions.pg_stat_statements s JOIN pg_database d ON d.oid=s.dbid WHERE d.datname='postgres' AND query ~ 'pgrst_source|pgrst_call' AND query !~ 'pg_stat_statements'`
+export const raknare = () => rader<{ n: number; ms: number }[]>(N)[0]
+export function kunder(c: string, antal: number, prefix: string) { for (let fran = 1; fran <= antal; fran += 500) { const till = Math.min(antal, fran + 499)
+  sql(`WITH k AS (INSERT INTO public.customers(id,company_id,full_name,first_name,last_name,email,status,customer_type,phone) SELECT gen_random_uuid(),${lit(c)},'${prefix} Kund '||i,'${prefix}','Kund '||i,'${prefix.toLowerCase()}'||i||'-${c.slice(0, 8)}@example.invalid','active','private','070000'||lpad(i::text,4,'0') FROM generate_series(${fran},${till}) i RETURNING id,company_id), s AS (INSERT INTO public.customer_sites(id,company_id,customer_id,site_name,site_type,status,country,price_area_code) SELECT gen_random_uuid(),company_id,id,'Hem','consumption','active','SE','SE3' FROM k RETURNING id,company_id,customer_id)
+    INSERT INTO public.metering_points(company_id,customer_id,site_id,metering_point_id,status,measurement_type) SELECT company_id,customer_id,id,'735999'||lpad((abs(hashtextextended(id::text,0))%1000000000000)::text,12,'0'),'active','consumption' FROM s`, ) }
+  return rader<{ n: number }[]>(`SELECT count(*)::int n FROM public.customers WHERE company_id=${lit(c)}`)[0].n }
