@@ -32,19 +32,17 @@ export async function gridOwnerMatchesFacility(
   let code = normaliseGridAreaCode(input.gridAreaCode)
   if (input.customerSiteId) {
     const { data: site, error } = await supabaseService.from('customer_sites')
-      .select('id,company_id,customer_id,grid_owner_id,grid_owner_ediel_id,grid_area_code,facility_data_verified_at,resolution_status')
+      .select('id,company_id,customer_id,grid_owner_id,grid_owner_ediel_id,grid_area_code')
       .eq('company_id', input.companyId)
       .eq('id', input.customerSiteId)
       .maybeSingle()
     if (error || !site || site.company_id !== input.companyId || site.id !== input.customerSiteId ||
       (input.customerId && site.customer_id !== input.customerId) ||
-      (site.grid_owner_id && site.grid_owner_id !== ownerId) ||
+      site.grid_owner_id !== ownerId ||
       (site.grid_owner_ediel_id && clean(site.grid_owner_ediel_id) !== edielId)) return false
     const siteCode = normaliseGridAreaCode(site.grid_area_code)
     if (code && siteCode && code !== siteCode) return false
     code ??= siteCode
-    if (!site.grid_owner_id && (site.facility_data_verified_at ||
-        ['manual_verified', 'facility_verified'].includes(site.resolution_status ?? ''))) return false
   }
   if (!code) return true
   const { data, error, count } = await supabaseService.from('platform_grid_areas')

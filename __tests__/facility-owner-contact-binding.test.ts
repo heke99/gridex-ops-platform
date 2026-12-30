@@ -22,7 +22,7 @@ const manual = {...request,channel:'manual_email',status:'draft',dispatch_status
   grid_area_code:null,updated_at:'2026-01-02T00:00:00Z'}
 const io = vi.hoisted(()=>({
   approved:vi.fn(), rpc:vi.fn(), readiness:vi.fn(), resolve:vi.fn(), outbound:vi.fn(), intent:vi.fn(), queue:vi.fn(),
-  sites:[] as Row[],areas:[] as Row[],manual:[] as Row[],updates:[] as Row[],
+  current:{} as Row, sites:[] as Row[],areas:[] as Row[],manual:[] as Row[],updates:[] as Row[],
   rows:[] as Row[], inserted:[] as Row[], patches:[] as string[], past:null as Row|null,
   seen:[] as URL[], count:null as number|null, previous:null as Row|null,
 }))
@@ -48,7 +48,7 @@ vi.mock('@/lib/supabase/service',async()=>{
           io.inserted.push(value)
           return Response.json({id:'created',...value})
         }
-        if (u.searchParams.get('id')) return Response.json([request])
+        if (u.searchParams.get('id')) return Response.json([io.current])
         if (u.searchParams.has('channel')) return Response.json(io.manual,{headers:{'Content-Range':'*/'+io.manual.length}})
         return Response.json(io.previous ? [io.previous] : [])
       }
@@ -99,7 +99,7 @@ const dispatch = (environment:'test'|'production'='production') => dispatchFacil
 })
 beforeEach(()=>{
   vi.resetAllMocks()
-  io.sites=[site]; io.areas=[area]; io.manual=[]; io.updates=[]
+  io.current=request; io.sites=[site]; io.areas=[area]; io.manual=[]; io.updates=[]
   io.rows=[]; io.patches=[]; io.inserted=[]; io.seen=[]; io.previous=null; io.count=null; io.past=null
   io.rpc.mockResolvedValue({data:[{id:owner,edielId:'77777',name:'Sjö Elnät'}],error:null})
   io.approved.mockResolvedValue({businessProductionApproved:false,blockers:[]})
@@ -299,4 +299,28 @@ it('selects only the supplier profile when both production roles are active',asy
   expect(io.resolve).toHaveBeenCalledWith(expect.objectContaining({applicationReference}))
   expect(io.intent).toHaveBeenCalledWith(expect.objectContaining({applicationReference}))
   expect(io.queue).toHaveBeenCalledOnce()
+})
+
+it.each(['retained-area','cleared-site','cleared-request','repair','repair-no-area'])(
+  'blocks an old production request after the site loses its owner (%s)',async kind=>{
+    approveLookup()
+    expect(await ensureGridOwnerInformationRequest(fullInput)).toMatchObject({status:'ready_to_send'})
+    io.sites=[{...site,grid_owner_id:null,grid_owner_ediel_id:null,facility_data_verified_at:null,
+      grid_area_code:kind==='retained-area' ? 'ABC' : null,resolution_status:'facility_data_requested'}]
+    if (kind==='cleared-request' || kind==='repair-no-area') io.current={...request,grid_area_code:null}
+    if (kind.startsWith('repair')) io.past={id:'legacy',communication_route_id:'route'}
+    expect(await dispatch()).toMatchObject({status:'blocked',blockerCode:'facility_lookup_owner_route_mismatch'})
+    expect(io.outbound).not.toHaveBeenCalled()
+    expect(io.intent).not.toHaveBeenCalled()
+    expect(io.queue).not.toHaveBeenCalled()
+    expect(io.patches).toEqual(['grid_owner_information_requests'])
+  })
+
+it('checks the current site area when the older request has no area',async()=>{
+  io.current={...request,grid_area_code:null}
+  io.areas=[{...area,platform_grid_owners:{...mapped,ops_grid_owner_id:other}}]
+  expect(await dispatch()).toMatchObject({status:'blocked',blockerCode:'facility_lookup_owner_route_mismatch'})
+  expect(io.outbound).not.toHaveBeenCalled()
+  expect(io.intent).not.toHaveBeenCalled()
+  expect(io.queue).not.toHaveBeenCalled()
 })
