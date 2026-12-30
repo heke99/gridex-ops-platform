@@ -18,12 +18,24 @@ const route = Object.freeze({
 vi.mock('@/lib/ediel/operations/actorAutoReadiness', () => ({
   listActorSendReadiness: async () => [route],
 }))
+const history = vi.hoisted(() => ({ runs: [] as string[], page: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   from(table: string) {
+    if (table === 'platform_actor_readiness_checks') {
+      const filters: Record<string, string> = {}
+      const checks = {
+        select: (fields: string, options: unknown) => { Object.assign(filters, { fields, options }); return checks },
+        eq: (field: string, value: string) => { filters[field] = value; return checks },
+        order: (key: string) => { filters.order = key; return checks },
+        range: (start: number, end: number) => history.page(filters, start, end),
+      }
+      return checks
+    }
     const query = {
       select: () => query, limit: () => query, order: () => query, not: () => query, is: () => query, eq: () => query,
       then: (resolve: (result: unknown) => void) => resolve(table === 'platform_actor_readiness_runs'
-        ? { data: [{ id: 'check', run_type: 'certificate_refresh', status: 'completed_with_issues' }] }
+        ? { data: [...history.runs.map(id => ({ id, run_type: 'auto_send_apply', status: 'completed', finished_at: '2026-12-01',
+          checked_actor_count: 0, checked_route_count: 0, auto_enabled_count: 1, auto_disabled_count: 0 })), { id: 'check', run_type: 'certificate_refresh', status: 'completed_with_issues' }] }
         : { error: { message: 'permission denied private_detail' } }),
     }
     return query
@@ -113,4 +125,68 @@ it.each([
   const html = renderToStaticMarkup(await TestCenter({ searchParams: Promise.resolve({ runStatus: 'error', runMessage }) }))
   expect(html).toContain(expected)
   expect(html).not.toContain('PRIVATE_DETAIL')
+})
+
+
+async function runHistory(id?: string) {
+  history.runs = ['recent', 'earlier']
+  try {
+    return renderToStaticMarkup(await ReadinessPage({ searchParams: Promise.resolve({ autoRun: id }) }))
+  } finally { history.runs = []; history.page.mockReset() }
+}
+
+it('räknar hela kontrolljournalen utan att blanda ihop ändringar och kontroller', async () => {
+  const rows = Array.from({ length: 1160 }, (_, i) => ({
+    id: 'check-' + i, run_id: 'earlier', actor_id: 'actor-' + (i % 528), route_id: 'route-' + i,
+  }))
+  const calls: unknown[] = []
+  history.page.mockImplementation((filters, start, end) => {
+    calls.push([filters, start, end])
+    return { data: rows.slice(start, end + 1), count: rows.length, error: null }
+  })
+  const html = await runHistory('earlier')
+  const expected = { fields: 'id,run_id,actor_id,route_id', options: { count: 'exact' }, run_id: 'earlier', check_type: 'auto_send', order: 'id' }
+  expect(calls).toEqual([[expected, 0, 999], [expected, 1000, 1999]])
+  expect(html).toContain('Kontrollerade aktörer 528')
+  expect(html).toContain('Kontrollerade sändningsvägar 1160')
+  expect(html).toContain('Automatiska utskick på 1')
+  expect(html).toContain('autoRun=recent')
+  expect(html).not.toContain('actor-527')
+})
+
+it('räknar unika vägar och väljer senaste avslutade körning vid främmande id', async () => {
+  const row = { actor_id: 'a', route_id: 'r', run_id: 'recent' }
+  let read = ''
+  history.page.mockImplementation(filters => {
+    read = filters.run_id
+    return { data: [{ ...row, id: '1' }, { ...row, id: '2' }], count: 2, error: null }
+  })
+  const html = await runHistory('foreign')
+  expect(read).toBe('recent')
+  expect(html).toContain('Kontrollerade sändningsvägar 1')
+  expect(html).toContain('Kontrollerade aktörer 1')
+})
+
+it('visar en tom kontrolljournal utan att ange att vägarna är klara', async () => {
+  history.page.mockResolvedValue({ data: [], count: 0, error: null })
+  const html = await runHistory()
+  expect(html).toContain('Inga kontrollerade sändningsvägar finns i historiken')
+  expect(html).not.toContain('Kontroll av automatiska utskick · Klar')
+})
+
+it.each(['partial', 'duplicate', 'foreign', 'count', 'missing', 'error', 'throw'])('visar inga missvisande kontrollantal vid %s', async fault => {
+  const row = { id: '1', run_id: 'recent', actor_id: 'a', route_id: 'r' }
+  history.page.mockResolvedValueOnce({ data: [row], count: 2, error: null })
+  history.page.mockImplementation(() => {
+    if (fault === 'throw') throw Error('private_detail')
+    return {
+      data: fault === 'partial' ? [] : [{ ...row, id: fault === 'duplicate' ? '1' : '2',
+        run_id: fault === 'foreign' ? 'other' : 'recent', route_id: fault === 'missing' ? null : 'r2' }],
+      count: fault === 'count' ? 3 : 2, error: fault === 'error' ? { message: 'private_detail' } : null,
+    }
+  })
+  const html = await runHistory()
+  expect(html).toContain('Kontrollunderlaget kunde inte bekräftas')
+  expect(html).not.toMatch(/Kontrollerade sändningsvägar|private_detail|Kontroll av automatiska utskick · Klar/)
+  expect(html).toContain('Certifikatkontroll · Klar med avvikelser')
 })

@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import { readinessLabel } from './labels'
 import { mailEnvironment } from '@/lib/ui/mailLabels'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -9,7 +10,7 @@ import { applyActorAutoSendReadinessAction, confirmSafeBlankSubaddressesAction, 
 export const dynamic = 'force-dynamic'
 
 type PageProps = {
-  searchParams?: Promise<{ role?: string; family?: string; status?: string; q?: string }>
+  searchParams?: Promise<{ role?: string; family?: string; status?: string; q?: string; autoRun?: string }>
 }
 
 type RunRow = {
@@ -299,6 +300,35 @@ function summarizeStatus(rows: ActorSummary[]) {
   return Array.from(counts.entries()).sort((a, b) => b[1] - a[1])
 }
 
+// Older auto_send_apply summaries store zero even when the journal has checks.
+// Read just one completed run, never an id taken directly from the query string.
+async function autoSendEvidence(runId: string) {
+  const actors = new Set<string>()
+  const routes = new Set<string>()
+  const checks = new Set<string>()
+  let total: number | null = null
+  do {
+    const start = checks.size
+    const { data, error, count } = await supabaseService
+      .from('platform_actor_readiness_checks')
+      .select('id,run_id,actor_id,route_id', { count: 'exact' })
+      .eq('run_id', runId)
+      .eq('check_type', 'auto_send')
+      .order('id')
+      .range(start, start + 999)
+    if (error || !data || count === null || !Number.isSafeInteger(count) || count < 0 ||
+        (total !== null && total !== count) || start + data.length > count || (!data.length && start < count)) return null
+    total = count
+    for (const row of data) {
+      if (!row.id || checks.has(row.id) || row.run_id !== runId || !row.actor_id || !row.route_id) return null
+      checks.add(row.id)
+      actors.add(row.actor_id)
+      routes.add(row.route_id)
+    }
+  } while (checks.size < total)
+  return { actors: actors.size, routes: routes.size }
+}
+
 async function loadRuns(): Promise<RunRow[]> {
   const result = await supabaseService
     .from('platform_actor_readiness_runs')
@@ -382,6 +412,10 @@ export default async function EdielAutoReadinessPage({ searchParams }: PageProps
       return [] as GridOwnerSupplierSwitchRow[]
     }),
   ])
+  const finished = runs.filter(run => run.run_type === 'auto_send_apply' && run.finished_at &&
+    (run.status === 'completed' || run.status === 'completed_with_issues'))
+  const selected = finished.find(run => run.id === params.autoRun) ?? finished[0]
+  const evidence = selected ? await autoSendEvidence(selected.id).catch(() => null) : null
   const rows = rawRows.map(normalizeReadinessRow)
   const filteredRows = rows.filter((row) => {
     const matchesFamily = routeMatchesFamilyFilter(row, familyFilter)
@@ -642,15 +676,25 @@ export default async function EdielAutoReadinessPage({ searchParams }: PageProps
 
       <section className="grid gap-4 lg:grid-cols-2">
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <h2 className="text-lg font-semibold text-slate-950">Senaste körningar</h2>
+          <h2 id="historik" className="text-lg font-semibold text-slate-950">Senaste körningar</h2>
           <div className="mt-3 space-y-2 text-sm">
-            {runs.map((run) => (
-              <div key={run.id} className="rounded-xl border border-slate-200 p-3">
-                <div className="font-medium text-slate-950">{readinessLabel(run.run_type)} · {readinessLabel(run.status)}</div>
-                <div className="text-xs text-slate-500">Start: {run.started_at} · Klar: {field(run.finished_at)}</div>
-                <div className="mt-1 text-xs text-slate-600">Aktörer {field(run.checked_actor_count)} · Sändningsvägar {field(run.checked_route_count)} · Certifikat {field(run.checked_certificate_count)} · Auto på {field(run.auto_enabled_count)} · Auto av {field(run.auto_disabled_count)}</div>
+            {runs.map((run) => {
+              const auto = run.run_type === 'auto_send_apply'
+              const done = finished.includes(run)
+              const current = run === selected
+              const status = done && !current ? 'Avslutad' :
+                done && !evidence ? 'Kontrollunderlaget kunde inte bekräftas' :
+                done && !evidence?.routes ? 'Inga kontrollerade sändningsvägar finns i historiken' : readinessLabel(run.status)
+              return <div key={run.id} className="rounded-xl border border-slate-200 p-3">
+                <div className="font-medium text-slate-950">{readinessLabel(run.run_type)} · {status}</div>
+                <div className="text-xs text-slate-500">Start {run.started_at} · Avslutad {field(run.finished_at)}</div>
+                {!auto && <div className="mt-1 text-xs text-slate-600">Aktörer {field(run.checked_actor_count)} · Sändningsvägar {field(run.checked_route_count)} · Certifikat {field(run.checked_certificate_count)}</div>}
+                {current && evidence && <div className="mt-1 text-xs text-slate-600">Kontrollerade aktörer {evidence.actors} · Kontrollerade sändningsvägar {evidence.routes}</div>}
+                {done && !current && <Link prefetch={false} href={{ pathname: '/admin/ediel/auto-readiness', query: { ...params, autoRun: run.id }, hash: 'historik' }}
+                  className="text-xs underline">Visa antal kontrollerade aktörer och vägar</Link>}
+                <div className="mt-1 text-xs text-slate-600">Ändrade vägar · Automatiska utskick på {field(run.auto_enabled_count)} · Av {field(run.auto_disabled_count)}</div>
               </div>
-            ))}
+            })}
             {runs.length === 0 ? <div className="text-sm text-slate-500">Inga beredskapskontroller visas.</div> : null}
           </div>
         </div>
