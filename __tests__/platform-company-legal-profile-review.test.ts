@@ -1,9 +1,11 @@
-import { renderToStaticMarkup } from 'react-dom/server'
+import { renderToReadableStream } from 'react-dom/server'
 import { beforeEach, expect, it, vi } from 'vitest'
 import CompanyDetailPage from '@/app/admin/companies/[id]/page'
 import { reviewCompanyLegalProfileAction } from '@/app/admin/companies/[id]/company-profile-actions'
 
 const fixture = vi.hoisted(() => ({
+  monthlyAccess: false as boolean | 'unavailable',
+  monthlyEnabled: false,
   profile: null as Record<string, unknown> | null,
   pageGuard: vi.fn(),
   actionGuard: vi.fn(),
@@ -101,13 +103,21 @@ const actorId = '2026a001-0000-4000-8000-000000000002'
 const reviewButton = 'Markera juridikprofilen som granskad'
 const company = { id: companyId, name: 'Syntetiskt bolag', status: 'active' }
 
+async function renderCompany() {
+  const stream = await renderToReadableStream(await CompanyDetailPage({ params: Promise.resolve({ id: companyId }) }))
+  await stream.allReady
+  return new Response(stream).text()
+}
+
 async function renderEditor() {
-  const html = renderToStaticMarkup(await CompanyDetailPage({ params: Promise.resolve({ id: companyId }) }))
+  const html = await renderCompany()
   const section = html.match(/<section id="company-profile".*?<\/section>/)?.[0]
   expect(section).toBeDefined()
   return section!
 }
 
+const monthlyAccessPath = '/rest/v1/rpc/gridex_portfolio_actor_is_superadmin'
+const companyPath = '/rest/v1/companies'
 const productionReads = ['/rest/v1/rpc/ediel_read_production_settings_v1', '/rest/v1/rpc/ediel_read_compensation_settings_v1']
 function reviewForm() {
   const form = new FormData()
@@ -117,6 +127,8 @@ function reviewForm() {
 
 beforeEach(() => {
   fixture.profile = null
+  fixture.monthlyAccess = false
+  fixture.monthlyEnabled = false
   fixture.pageGuard.mockReset().mockResolvedValue({ userId: actorId })
   fixture.actionGuard.mockReset().mockResolvedValue({ userId: actorId })
   fixture.companyRead.mockReset().mockResolvedValue(company)
@@ -124,6 +136,18 @@ beforeEach(() => {
   fixture.fetch.mockReset().mockImplementation(async (target, init) => {
     const url = new URL(String(target))
     expect(url.origin).toBe('http://127.0.0.1:1')
+    if (url.pathname === monthlyAccessPath) {
+      return fixture.monthlyAccess === 'unavailable'
+        ? Response.json({ message: 'unavailable' }, { status: 400 })
+        : Response.json(fixture.monthlyAccess)
+    }
+    if (url.pathname === companyPath && init?.method === 'GET') {
+      return Response.json([{ ...company, is_active: true, is_paused: false, updated_at: '2026-11-01T00:00:00Z',
+        billing_automation_enabled: fixture.monthlyEnabled, operating_environment: 'test',
+        invoice_export_enabled: false, invoice_export_target_system: null, billing_provider_environment: null,
+        billing_settings: fixture.monthlyEnabled ? { monthly_drafts: { company_id: companyId, mode: 'internal', environment: 'test' } } : {},
+      }])
+    }
     // PB.02: the page also reads the production settings, which this test does not concern.
     if (productionReads.includes(url.pathname)) return Response.json({ message: 'not available in this test' }, { status: 400 })
     if (init?.method === 'POST') {
@@ -157,7 +181,9 @@ it('allows the existing guarded review when a complete profile has no review evi
   expect(editor).toContain(reviewButton)
   await expect(reviewCompanyLegalProfileAction(reviewForm())).rejects.toThrow(`/admin/companies/${companyId}?success=`)
   expect(fixture.actionGuard).toHaveBeenCalledOnce()
-  expect(fixture.fetch.mock.calls.filter(([target, init]) => init?.method === 'POST' && !productionReads.includes(new URL(String(target)).pathname))).toHaveLength(1)
+  const posts = fixture.fetch.mock.calls.filter(([, init]) => init?.method === 'POST')
+    .map(([target]) => new URL(String(target)).pathname).filter(path => !productionReads.includes(path))
+  expect(posts).toEqual([monthlyAccessPath, '/rest/v1/rpc/gridex_review_company_legal_profile'])
   expect(fixture.revalidate).toHaveBeenCalledWith(`/admin/companies/${companyId}`)
 })
 
@@ -185,4 +211,38 @@ it('preserves the platform authorities before the read and review action', async
   fixture.actionGuard.mockRejectedValueOnce(new Error('Platform action access required'))
   await expect(reviewCompanyLegalProfileAction(reviewForm())).rejects.toThrow('Platform action access required')
   expect(fixture.fetch).not.toHaveBeenCalled()
+})
+
+it.each([
+  { role: 'platform admin', access: false, enabled: false, button: null },
+  { role: 'superadmin', access: true, enabled: false, button: 'Slå på månadsfakturering' },
+  { role: 'superadmin', access: true, enabled: true, button: 'Stäng av månadsfakturering' },
+  { role: 'unverified', access: 'unavailable', enabled: false, button: null },
+] as const)('scopes monthly draft controls for $role when enabled is $enabled', async ({ access, enabled, button }) => {
+  fixture.monthlyAccess = access
+  fixture.monthlyEnabled = enabled
+  const html = await renderCompany()
+  const requests = fixture.fetch.mock.calls.map(([target, init]) => ({ url: new URL(String(target)), init }))
+  const permission = requests.filter(({ url }) => url.pathname === monthlyAccessPath)
+  expect(permission).toHaveLength(1)
+  expect(permission[0].init?.method).toBe('POST')
+  expect(JSON.parse(String(permission[0].init?.body))).toEqual({ p_actor_user_id: actorId })
+  const posts = requests.filter(({ init }) => init?.method === 'POST').map(({ url }) => url.pathname)
+  expect(posts.filter(path => !productionReads.includes(path))).toEqual([monthlyAccessPath])
+  const reads = requests.filter(({ url }) => url.pathname === companyPath)
+  expect(reads).toHaveLength(access === true ? 1 : 0)
+  expect(requests.some(({ init }) => ['PATCH', 'DELETE', 'PUT'].includes(String(init?.method)))).toBe(false)
+  expect(html).toContain('Juridikprofil saknas')
+  const controls = html.match(/<section id="monthly-drafts"[\s\S]*?<\/section>/)?.[0]
+  if (button) {
+    expect(reads[0].init?.method).toBe('GET')
+    expect(reads[0].url.searchParams.get('id')).toBe('eq.' + companyId)
+    expect(controls).toContain('Utan fakturapartner visas interna utkast')
+    expect(controls).toContain(button)
+    expect(controls?.match(/<button /g)).toHaveLength(1)
+  } else {
+    expect(controls).toBeUndefined()
+    expect(html).not.toMatch(/(Slå på|Stäng av) månadsfakturering/)
+  }
+  expect(html.includes('Inställningen för månadsfakturering kunde inte läsas')).toBe(access === 'unavailable')
 })
