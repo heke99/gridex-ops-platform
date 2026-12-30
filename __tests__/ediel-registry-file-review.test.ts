@@ -1,0 +1,122 @@
+import { createHash } from 'node:crypto'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { beforeEach,expect,it,vi } from 'vitest'
+import { parseActorRegistryXml } from '@/lib/actor-registry/parseActorRegistryXml'
+import { buildRegistryFileReview, registryReviewSnapshot } from '@/lib/actor-registry/registryFileReview'
+import { archiveReview, readReview, reviewAge } from '@/lib/actor-registry/registryReviewArchive'
+import { previewActorFile } from '@/app/admin/ediel/actors/review/actions'
+import ReviewPage from '@/app/admin/ediel/actors/review/page'
+
+const {rpc,access} = vi.hoisted(()=>({rpc:vi.fn(),access:vi.fn()}))
+vi.mock('server-only',()=>({}))
+vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc}}))
+vi.mock('@/lib/admin/guards',()=>({requirePlatformAdminActionAccess:access,requirePlatformAdminAccess:access}))
+vi.mock('next/navigation',()=>({redirect:(url:string)=>{throw Error(url)}}))
+
+const user='admin-reviewer'
+const previewId='00000000-0000-4000-8000-000000000022'
+const sourceDate='2025-01-03T03:04:05Z'
+const company=(id:string,name='Exempelnät',target=id)=>`<Company>
+<Name>${name}</Name><Identifiers><Key Type="EdielId">${id}</Key></Identifiers>
+<Roles><Role>Netowner</Role></Roles><EdielAddressing><EDIFACTDetails Type="PRODAT">
+<CommunicationAddress Type="SMTP">inbox@example.invalid</CommunicationAddress>
+<PartyId>${id}</PartyId><InterchangePartyId>${target}</InterchangePartyId>
+</EDIFACTDetails></EdielAddressing></Company>`
+const source=(content:string)=>`<CompanyListMessage><Header GeneratedAt="${sourceDate}"/><Market Code="EL" CountryCode="SE">${content}</Market><Market Code="GAS" CountryCode="SE">${company('70101')}${company('70102')}</Market></CompanyListMessage>`
+const body=Buffer.from(source(company('70101')+company('70104','Älvnät','70105')))
+const sha=(s:Buffer)=>createHash('sha256').update(s).digest('hex')
+const receipt={previewId,sourceSha256:sha(body),generatedAt:sourceDate,receivedAt:'2025-01-04T03:04:05Z',snapshotSha256:'c'.repeat(64),planSha256:'d'.repeat(64)}
+const owner={id:'owner',name:'Älvnät',company_id:null,ediel_id:'70104',org_number:null,communication_email:null,
+  default_prodat_subaddress:null,default_utilts_subaddress:null,is_active:true,verified_for_customer_flow:false,environment:'production'}
+const snapshot=registryReviewSnapshot.parse({
+  snapshotHash:receipt.snapshotSha256,
+  actors:['70101','70102','70103'].map((edielId,i)=>({actorId:String(i),edielId,name:'Tidigare namn',countryCode:'SE',
+    svkId:null,eic:null,market:null,orgNumber:null,roles:['grid_owner'],routes:[]})),
+  gridOwners:[owner,{ ...owner,id:'private',company_id:'tenant',name:'Hemligt bolag',ediel_id:'80209',communication_email:'privat@example.invalid' }],
+  unidentified:[{actorId:'orphan',name:'Okänt kort'}],
+})
+const plan=buildRegistryFileReview(parseActorRegistryXml(body.toString()),snapshot)
+const archive={...receipt,reviewPlan:plan}
+beforeEach(()=>{
+  vi.resetAllMocks()
+  access.mockResolvedValue({userId:user,roles:['super_admin']})
+})
+
+it('compares in both directions, keeps gas separate, holds missing owners and keeps mandates visible',()=>{
+  expect(plan.gas).toBe(2)
+  expect(plan.rows.map(r=>[r.id,r.change])).toEqual([['70101','changed'],['70102','absent'],['70103','absent'],['70104','new'],['','unclear']])
+  expect(plan.rows[1].holds).toContain('Finns enbart i gasdelen')
+  expect(plan.rows[2].holds).toContain('Saknas i eldelen')
+  expect(plan.rows[3].holds).toContain('PRODAT · mandate_required')
+  expect(plan.flags).toContainEqual({id:'70104',name:'Älvnät',reason:'PRODAT · mandate_required'})
+  expect(JSON.stringify(plan)).not.toMatch(/Hemligt bolag|privat@example|tenant|sourceFragment|CompanyListMessage/)
+})
+it('includes the last omitted actor even beyond UI page sizes and holds duplicate identities',()=>{
+  const actors=Array.from({length:610},(_,n)=>({...snapshot.actors[0],actorId:String(n),edielId:String(40000+n)}))
+  const result=buildRegistryFileReview(parseActorRegistryXml(source(company('70104')+company('70104'))),{...snapshot,actors})
+  expect(result.rows.filter(x=>x.change==='absent')).toHaveLength(610)
+  expect(result.rows.find(x=>x.id==='40609')?.change).toBe('absent')
+  expect(result.rows.find(x=>x.id==='70104')?.change).toBe('unclear')
+})
+it('keeps test actors and duplicate ids visible as exceptions without any permission to send',()=>{
+  const result=buildRegistryFileReview(parseActorRegistryXml(source(company('91999')+company('123456'))),snapshot)
+  for(const id of ['91999','123456']) expect(result.rows.find(r=>r.id===id)?.holds).toContain('Testpost')
+  expect(rpc).not.toHaveBeenCalled()
+})
+it('uses the original timestamp for the advisory warning and rejects impossible dates',()=>{
+  const start=Date.parse(sourceDate)
+  expect(reviewAge(sourceDate,start+7*86400000-1)).toEqual({hours:167,warn:false})
+  expect(reviewAge(sourceDate,start+7*86400000)).toEqual({hours:168,warn:true})
+  expect(()=>reviewAge('',start)).toThrow()
+  expect(()=>reviewAge(sourceDate,start-1)).toThrow()
+})
+it('sends only the exact byte archive and server-built plan to the private RPC',async()=>{
+  rpc.mockResolvedValueOnce({data:snapshot}).mockResolvedValueOnce({data:receipt})
+  await expect(archiveReview(user,body)).resolves.toBe(previewId)
+  expect(rpc.mock.calls).toEqual([
+    ['ediel_registry_review_snapshot_v1',{p_actor_user_id:user}],
+    ['ediel_archive_registry_preview_v1',{p_actor_user_id:user,p_source_base64:body.toString('base64'),
+      p_source_sha256:sha(body),p_snapshot_sha256:snapshot.snapshotHash,p_review_plan:plan}],
+  ])
+})
+it('rejects altered receipts, a partial snapshot and a file without electricity data',async()=>{
+  rpc.mockResolvedValueOnce({data:snapshot}).mockResolvedValueOnce({data:{...receipt,sourceSha256:'e'.repeat(64)}})
+  await expect(archiveReview(user,body)).rejects.toThrow('registry_review_receipt_mismatch')
+  rpc.mockResolvedValueOnce({data:{...snapshot,unidentified:undefined}})
+  await expect(archiveReview(user,body)).rejects.toThrow()
+  rpc.mockResolvedValueOnce({data:snapshot})
+  await expect(archiveReview(user,Buffer.from(source('')))).rejects.toThrow('registry_review_electricity_required')
+  expect(rpc).toHaveBeenCalledTimes(4)
+})
+it('requires superadmin for the form, page and action without accepting an actor in the form',async()=>{
+  access.mockResolvedValue({userId:user,roles:['platform_admin']})
+  const form=new FormData()
+  form.set('source',new File([new Uint8Array(body)],'companies.xml'))
+  form.set('userId','someone-else')
+  await expect(previewActorFile(form)).rejects.toThrow('/admin/ediel/actors')
+  await expect(ReviewPage({searchParams:Promise.resolve({preview:previewId})})).rejects.toThrow('/admin/ediel/actors')
+  expect(rpc).not.toHaveBeenCalled()
+})
+it('does not trust a stale comparison or a different receipt id',async()=>{
+  rpc.mockResolvedValueOnce({data:{...archive,previewId:'00000000-0000-4000-8000-000000000033'}})
+  await expect(readReview(user,previewId)).rejects.toThrow('registry_review_invalid')
+  rpc.mockResolvedValueOnce({data:archive}).mockResolvedValueOnce({data:{...snapshot,snapshotHash:'d'.repeat(64)}})
+  const html=renderToStaticMarkup(await ReviewPage({searchParams:Promise.resolve({preview:previewId})}))
+  for(const label of ['Registret har ändrats','Kontrollera ombud','Saknas i eldelen','70103','Älvnät',receipt.sourceSha256])expect(html).toContain(label)
+  expect(html).not.toMatch(/Hemligt bolag|privat@example|Godkänn och importera|CompanyListMessage/)
+  expect(rpc.mock.calls[1]).toEqual(['ediel_read_registry_preview_v1',{p_actor_user_id:user,p_preview_id:previewId}])
+})
+it('rejects duplicate upload fields, reads file from the request and ignores a forged apply mode',async()=>{
+  const form=new FormData()
+  const file=new File([new Uint8Array(body)],'companies.xml')
+  form.append('source',file)
+  form.append('source',file)
+  await expect(previewActorFile(form)).rejects.toThrow('error=file')
+  expect(rpc).not.toHaveBeenCalled()
+  form.set('source',file)
+  form.set('importMode','apply')
+  rpc.mockResolvedValueOnce({data:snapshot}).mockResolvedValueOnce({data:receipt})
+  await expect(previewActorFile(form)).rejects.toThrow('preview='+previewId)
+  expect(rpc).toHaveBeenCalledTimes(2)
+  expect(rpc.mock.calls[1][0]).toBe('ediel_archive_registry_preview_v1')
+})
