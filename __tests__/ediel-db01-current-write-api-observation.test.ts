@@ -844,9 +844,22 @@ assert len(national)==int(e['supplier_a_schema'])
 # The ROOT body of the declaration guard is a step of its own, after the forward that creates the function (ediel-db01-forward-order.test.ts).
 root_body=[e['expected'][e['declaration_guard_function']].replace('CREATE FUNCTION ','CREATE OR REPLACE FUNCTION ',1)] if e['corrected_sources_schema'] else []
 assert not any('.reject_overlapping_declaration_v1(' in g for g in e['current_guard_replacements']())
+guards=e['current_guard_replacements']()+root_body
+if e['supplier_a_schema']:
+  # Only this later fixture already has the schema and grant that BASE56 must install.
+  stage=subprocess.check_output(['git','show','5e1589d087d1c9b7272aff842d26d8d0adfc18a7:supabase/schema.sql'])
+  assert hashlib.sha256(stage).hexdigest()=='efefef384713cd554fe9aa16d77847f8a5d5d36dba5fdc04398eb9702d645278'
+  existing=e['blocks'](stage.decode())
+  for key,definition in [
+    (('-', 'SCHEMA', 'gridex_protected_customers'), 'CREATE SCHEMA gridex_protected_customers;'),
+    (('-', 'ACL', 'SCHEMA gridex_protected_customers'), 'GRANT USAGE ON SCHEMA gridex_protected_customers TO gridex_ediel_retention_owner;'),
+  ]:
+    assert existing[key]==e['expected'][key]==definition and guards.count(definition)==1
+    guards.remove(definition)
+  assert len(guards)==494  # 495 minus the verified pair, plus the separate declaration guard.
 print(json.dumps({'reception':e['supply_reception_schema'],'basis':e['registered_basis_schema'],'recipient':e['wrong_recipient_schema'],'corrected':e['corrected_sources_schema'],'replies':e['reply_routes_schema'],'collection11':e['collection11_schema'],'collection12':e['collection12_schema'],'collection13':e['collection13_schema'],'collection14':e['collection14_schema'],'collection15':e['collection15_schema'],
   # The rule register exists in this capture. Its last edition is complete in itself.
-  'edition':pathlib.Path('supabase/migrations/20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient.sql').read_text(),'tables':tables,'national':national,'previousGuards':previous_guards,'guards':e['current_guard_replacements']()+root_body}))`], { encoding: 'utf8', maxBuffer: 32 << 20 })) as { reception: boolean; basis: boolean; recipient: boolean; corrected: boolean; replies: boolean; collection11: boolean; collection12: boolean; collection13: boolean; collection14: boolean; collection15: boolean; edition: string; tables: string[]; national: string[]; previousGuards: string[]; guards: string[] }
+  'edition':pathlib.Path('supabase/migrations/20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient.sql').read_text(),'tables':tables,'national':national,'previousGuards':previous_guards,'guards':guards}))`], { encoding: 'utf8', maxBuffer: 32 << 20 })) as { reception: boolean; basis: boolean; recipient: boolean; corrected: boolean; replies: boolean; collection11: boolean; collection12: boolean; collection13: boolean; collection14: boolean; collection15: boolean; edition: string; tables: string[]; national: string[]; previousGuards: string[]; guards: string[] }
     if (!plan.reception) return
     const tables = ['gridex_received_sources.supply_reception_receipts', ...(plan.basis ? ['public.customer_contract_events',
       'gridex_brp_changes.registry_grounds', 'gridex_brp_changes.registry_registrations', 'gridex_brp_changes.registry_registration_reviews',
@@ -1074,6 +1087,14 @@ print(json.dumps({'reception':e['supply_reception_schema'],'basis':e['registered
         'gridex_utilts_issuer.require_first_effect_v1', 'public.gridex_ediel_accepted_transport_projection_v1',
         'public.gridex_ediel_smode_case_points_v1', 'public.gridex_ediel_smode_effective_v1',
         'public.gridex_ediel_smode_minute_v1', 'public.gridex_ediel_smode_now_v1',
+      ] : []),
+      ...(plan.national.length ? [
+        'gridex_brp_changes.registered_market_actor_v1', 'gridex_brp_changes.national_ground_v1',
+        'gridex_brp_changes.supply_registry_basis_v1', 'gridex_brp_changes.match_national_source_v1',
+        'gridex_protected_customers.person_v1', 'gridex_protected_customers.is_protected_v1',
+        'gridex_contract_source_intake.facts_v1', 'gridex_contract_source_intake.bound_v1',
+        'gridex_contract_source_intake.check_v1', 'gridex_contract_source_intake.single_gap_v1',
+        'gridex_brp_sources.candidate_v1', 'gridex_brp_sources.require_source_v1',
       ] : [])]
     const [before, root] = [await createFullCanonicalDatabase('5e1589d087d1c9b7272aff842d26d8d0adfc18a7'), await createFullCanonicalDatabase()]
     // The export has no owners. The retention owner owns this function, and its public_content_v1, in every real database.
@@ -1084,6 +1105,14 @@ print(json.dumps({'reception':e['supply_reception_schema'],'basis':e['registered
       if (plan.corrected && db === root) await db.exec('ALTER FUNCTION gridex_ediel_retention.contract_copy_preparation_intact_v1(uuid, uuid) OWNER TO gridex_ediel_retention_owner')
     }
     try {
+      if (plan.national.length) {
+        const protectedSchema = async (db: PGlite) => (await db.query(`SELECT pg_get_userbyid(nspowner) AS owner,
+          nspacl::text AS acl, has_schema_privilege('gridex_ediel_retention_owner', oid, 'USAGE') AS granted
+          FROM pg_namespace WHERE nspname = 'gridex_protected_customers'`)).rows
+        const original = await protectedSchema(before)
+        expect(original).toMatchObject([{ granted: true }])
+        expect(original).toEqual(await protectedSchema(root))
+      }
       await expect(shape(before)).rejects.toThrow('does not exist')
       // The schema export switches body checks off. The workflow's own psql session has them on.
       await before.exec('SET check_function_bodies = on')
@@ -1157,7 +1186,7 @@ print(json.dumps({'reception':e['supply_reception_schema'],'basis':e['registered
       expect(current.filter(isWithdrawal)).toHaveLength(plan.collection15 ? 1 : 0)
       expect(installed).toEqual(current.filter((row) => !isGate(row) && !isIndex(row) && !isWithdrawal(row)))
       // Count every signature, including the additional overloads of names already checked.
-      expect(installed.filter((row) => row.kind === 'guard')).toHaveLength(plan.collection15 ? 292 : plan.collection14 ? 237 : plan.collection13 ? 230 : plan.collection12 ? 189 : plan.collection11 ? 146 : plan.replies ? 64 : plan.corrected ? 59 : plan.recipient ? 43 : plan.basis ? 35 : 11)
+      expect(installed.filter((row) => row.kind === 'guard')).toHaveLength(plan.national.length ? 304 : plan.collection15 ? 292 : plan.collection14 ? 237 : plan.collection13 ? 230 : plan.collection12 ? 189 : plan.collection11 ? 146 : plan.replies ? 64 : plan.corrected ? 59 : plan.recipient ? 43 : plan.basis ? 35 : 11)
     } finally { await before.close(); await root.close() }
   }, 240_000)
   it('installs the readiness table and the wrong recipient guards on BASE56 itself with the exact ROOT columns, access and bodies', async () => {
