@@ -1,6 +1,6 @@
 {
  "fall": "N04",
- "kord": "2026-12-30T22:30:00.103Z",
+ "kord": "2026-12-30T22:47:55.239Z",
  "resultat": "AVVIKELSE",
  "kontroller": [
   {
@@ -14,7 +14,7 @@
    "facit": "positivt APERAK",
    "utfall": [
     "CONTRL 1",
-    "APERAK 312+APE9AAD0947AFDD46EC8534366359126E1E+9 100 /OK"
+    "APERAK 312+APE0D05D6B652B64B84A5B948AFE77EB63B+9 100 /OK"
    ],
    "ok": true
   },
@@ -33,10 +33,10 @@
   },
   "uppgifterUtan": [],
   "med": {
-   "fel": "Ediel-routing blockerades av backend route engine. missing_route: Ingen aktiv communication_route hittades för meter_values."
+   "fel": "utilts_dated_structure_unavailable:dated_structure_owned_period_missing"
   },
   "igen": {
-   "fel": "Ediel-routing blockerades av backend route engine. missing_route: Ingen aktiv communication_route hittades för meter_values."
+   "fel": "utilts_dated_structure_unavailable:dated_structure_owned_period_missing"
   },
   "e73": []
  }

@@ -1,0 +1,115 @@
+{
+ "fall": "ARBETSKO",
+ "kord": "2026-12-30T22:46:55.229Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "arbetskön går att läsa oavsett antal kunder",
+   "facit": [],
+   "utfall": [
+    200,
+    300
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "uppgiften syns",
+   "facit": "syns i alla",
+   "utfall": [
+    [
+     100,
+     true
+    ],
+    [
+     160,
+     true
+    ],
+    [
+     200,
+     true
+    ],
+    [
+     300,
+     true
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "tid i svensk tid: 2 juli 00.30",
+   "facit": "00:30",
+   "utfall": [
+    "1 juli 2027",
+    "1 juli 2026 22:30\\",
+    "1 juli 2026 22:30"
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "superadmins användarlista går att läsa",
+   "facit": false,
+   "utfall": true,
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "ut": [
+   {
+    "kunder": 100,
+    "status": 200,
+    "uppgiftSyns": true,
+    "kundeInteLasas": false,
+    "ofullstandig": false,
+    "datum": [
+     "1 juli 2027",
+     "1 juli 2026 22:30\\",
+     "1 juli 2026 22:30"
+    ]
+   },
+   {
+    "kunder": 160,
+    "status": 200,
+    "uppgiftSyns": true,
+    "kundeInteLasas": false,
+    "ofullstandig": false,
+    "datum": [
+     "1 juli 2027",
+     "1 juli 2026 22:30\\",
+     "1 juli 2026 22:30"
+    ]
+   },
+   {
+    "kunder": 200,
+    "status": 200,
+    "uppgiftSyns": true,
+    "kundeInteLasas": false,
+    "ofullstandig": true,
+    "datum": [
+     "1 juli 2027",
+     "1 juli 2026 22:30\\",
+     "1 juli 2026 22:30"
+    ]
+   },
+   {
+    "kunder": 300,
+    "status": 200,
+    "uppgiftSyns": true,
+    "kundeInteLasas": false,
+    "ofullstandig": true,
+    "datum": [
+     "1 juli 2027",
+     "1 juli 2026 22:30\\",
+     "1 juli 2026 22:30"
+    ]
+   }
+  ],
+  "users": [
+   200,
+   [
+    {
+     "n": 372
+    }
+   ]
+  ]
+ }
+}

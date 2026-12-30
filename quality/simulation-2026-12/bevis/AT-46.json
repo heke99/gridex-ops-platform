@@ -1,0 +1,47 @@
+{
+ "fall": "AT-46",
+ "kord": "2026-12-30T22:49:03.097Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "bolag A sänt",
+   "facit": 1,
+   "utfall": 1,
+   "ok": true
+  },
+  {
+   "kontroll": "bolag B:s post orörd",
+   "facit": [
+    [
+     {
+      "status": "queued",
+      "attempts": 0,
+      "locked_by": null
+     }
+    ],
+    0
+   ],
+   "utfall": [
+    [
+     {
+      "status": "queued",
+      "attempts": 0,
+      "locked_by": null
+     }
+    ],
+    0
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "r": [
+   {
+    "id": "981b24b5-f482-4aeb-9ae6-6d66b1d61049",
+    "status": "sent",
+    "messageId": "<b6dd7adf-6886-9933-a73c-4f25b80fb5bc@example.invalid>",
+    "delivery": "new_acceptance"
+   }
+  ]
+ }
+}

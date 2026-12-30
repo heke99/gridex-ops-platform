@@ -29,6 +29,7 @@ AT-02 (styrtecken, fel antal, saknat slut), AT-03, AT-05 och AT-06 (gemensam bre
 |---|---|---|---|---|---|---|
 | SIM-01 | kritisk | fel | E66 från fel nätägare tas emot och sparas | bekräftat | litet | nej |
 | SIM-02 | kritisk | fel | Z04 från ett okänt ombud utan mandat startar en leverans | bekräftat | medel | nej |
+| SIM-25 | kritisk | fel | Kunden ångrar sig på Mina sidor och får kvitto, men bytet sänds ändå | bekräftat | medel | ja |
 | SIM-03 | hög | fel | E66 utanför leveranstiden sparas | bekräftat | medel | nej |
 | SIM-04 | hög | fel | E66 med EN serie och ett fel får bara CONTRL, och arbetet fastnar för alltid | bekräftat | medel | nej |
 | SIM-05 | hög | fel | Nätägarens stopp av ett tillstånd (Z15) genomförs inte när Z15 har egen ärendereferens | bekräftat | litet | nej |
@@ -40,22 +41,27 @@ AT-02 (styrtecken, fel antal, saknat slut), AT-03, AT-05 och AT-06 (gemensam bre
 | SIM-11 | hög | fel | E66 som ska avvisas godkänns: två dygn i en serie, tidszon +0200, fel ansvarig (DGI i en DDQ-fil) | bekräftat | litet | nej |
 | SIM-12 | hög | risk | Sju vanliga svarsfall kräver att en människa hinner svara inom 30 minuter | bekräftat | stort | nej |
 | SIM-13 | hög | risk | Ny inläsning av aktörsregistret gör nätägarens godkända registerkälla ogiltig. Då stannar alla återtag (Z04C, Z05C) | bekräftat | medel | nej |
+| SIM-22 | hög | fel | Arbetskön blir ofullständig när bolaget har cirka 200 kunder eller fler | bekräftat | litet | nej |
+| SIM-60 | hög | fel | Handläggarens sidor visar klockslag i UTC, inte svensk tid | bekräftat | litet | delvis #1647 |
 | SIM-61 | hög | långsamt | Samma enhetsprov körs två till tre gånger för varje PR | bekräftat | medel | nej |
 | SIM-62 | hög | långsamt | Databasproven är ojämnt delade | bekräftat | litet | nej |
 | SIM-65 | hög | långsamt | Ett dygn E66 tar för lång tid att spara | bekräftat | stort | nej |
+| SIM-72 | hög | långsamt | Superadmins sidor gör hundratals till över tusen frågor per sidvisning | bekräftat | medel | nej |
 | SIM-14 | medel | fel | Fel mottagare får inget negativt APERAK i testmiljön | bekräftat | litet | nej |
 | SIM-15 | medel | fel | Z18V går inte att sända i testmiljön | bekräftat | litet | ja |
 | SIM-16 | medel | fel | Orsaken i ett negativt APERAK visas inte för handläggaren | bekräftat | litet | ja |
 | SIM-17 | medel | fel | Motpart med underadress som inte är registrerad får inget svar | bekräftat | litet | nära #1648 |
 | SIM-21 | medel | fel | Solel med 0 öre i ersättning ger fel i stället för 0 kr | bekräftat | litet | kontrollera mot #1647 |
+| SIM-23 | medel | fel | Superadmins användarlista går inte att öppna när det finns cirka 200 användare | bekräftat | litet | nej |
+| SIM-26 | medel | krångligt | Ett nekat Z03 rättas genom att handläggaren skriver om EDIFACT-texten för hand | bekräftat | medel | nej |
 | SIM-63 | medel | långsamt | Databasen byggs från noll minst 20 gånger per PR | bekräftat | medel | nej |
 | SIM-64 | medel | långsamt | Jobbet clean-migration-replay kör allt i rad i 54 minuter och skriver inget i loggen under tiden | bekräftat | medel | nej |
 | SIM-66 | medel | risk | 704 främmande nycklar saknar ett index som hjälper | bekräftat | medel | nej |
-| SIM-60 | medel | fel | Handläggarens sidor visar klockslag i UTC, inte svensk tid | säkert i koden, inte kört | litet | delvis #1647 |
 | SIM-68 | medel | onödigt | 83 produktfiler används bara av prov och skript | säkert i koden, inte kört | medel | nej |
 | SIM-18 | låg | fel | Period i framtiden får E50 i stället för APERAK 42/245 | bekräftat | litet | nej |
 | SIM-19 | låg | risk | Mellanslag sist i ett fält godtas och loggas bara | bekräftat | litet | nej |
 | SIM-20 | låg | fel | Kvartalsbrevet för anvisade avtal räknas tre dagar för tidigt | bekräftat | litet | nej |
+| SIM-24 | låg | risk | API-svaret "behandlas redan" säger att anropet inte får göras om | bekräftat | litet | nej |
 | SIM-67 | låg | onödigt | 24 filer används inte någonstans | bekräftat | litet | nej |
 | SIM-71 | låg | onödigt | 91 index täcks redan av ett annat index | bekräftat | litet | nej |
 | SIM-69 | låg | onödigt | 50 tabeller, 211 databasfunktioner och 24 utlösarfunktioner nämns inte i appen eller i någon annan databasfunktion | säkert i koden, inte kört | medel | nej |
@@ -78,6 +84,14 @@ AT-02 (styrtecken, fel antal, saknat slut), AT-03, AT-05 och AT-06 (gemensam bre
 - **Rätt:** Negativt APERAK och ingen effekt när relationen mellan ombud och aktör saknas (KS ID-03, AT-12).
 - **Minsta rättning:** Kräv registrerat mandat mellan UNB-id och NAD-id före effekten. Arbete: medel.
 - **Öppen PR:** nej
+
+### SIM-25 Kunden ångrar sig på Mina sidor och får kvitto, men bytet sänds ändå
+- **Allvar och typ:** kritisk, fel, bekräftat
+- **Plats:** lib/customer-legal/portalWithdrawal.ts:42 (sparar bara posten); lib/operations/switchLifecycleBlocks.ts (läser inte den posten)
+- **Så syns det:** N12: ånger registreras före sändning. Därefter går Z03 att förbereda och sänds. Avtalet står kvar som signed. Ingen uppgift skapas.
+- **Rätt:** Inget byte för det ångrade avtalet. Handläggaren ser ärendet (KS EL-06, N12, distansavtalslagen).
+- **Minsta rättning:** Skapa spärr och uppgift i samma steg som kvittot. Arbete: medel.
+- **Öppen PR:** ja, #1647 innehåller spärren (20270120679203_portal_withdrawal_hold.sql). Prova om när den är på main.
 
 ### SIM-03 E66 utanför leveranstiden sparas
 - **Allvar och typ:** hög, fel, bekräftat
@@ -167,6 +181,22 @@ AT-02 (styrtecken, fel antal, saknat slut), AT-03, AT-05 och AT-06 (gemensam bre
 - **Minsta rättning:** Jämför bara den roll och det id som källan gäller, eller förnya källan vid inläsning. Visa ett larm när källan blir ogiltig. Arbete: medel.
 - **Öppen PR:** nej
 
+### SIM-22 Arbetskön blir ofullständig när bolaget har cirka 200 kunder eller fler
+- **Allvar och typ:** hög, fel, bekräftat
+- **Plats:** app/admin/work-queue/page.tsx:322-326 (.in('customer_id', alla kunder))
+- **Så syns det:** ARBETSKO: 100 och 160 kunder fungerar. Med 200 och 300 visas "Arbetskön är ofullständig". Alla kunders id läggs i webbadressen. Den blir längre än 8 kB och databasens API svarar 414. Gäller blockeringar, uppgifter, leverantörsbyten och nätägarfrågor. Gränsen i produktion är inte provad, men upp till 500 id (superadmin 1 000) ger 19–39 kB.
+- **Rätt:** Handläggaren ska se alla ärenden oavsett antal kunder.
+- **Minsta rättning:** Fråga på bolagets id och låt databasen koppla kunden, i stället för att skicka alla id. Arbete: litet.
+- **Öppen PR:** nej
+
+### SIM-60 Handläggarens sidor visar klockslag i UTC, inte svensk tid
+- **Allvar och typ:** hög, fel, bekräftat
+- **Plats:** 45 ställen, se steg6/tidszon.txt. Till exempel components/admin/customers/contracts/helpers.ts:15,24; app/admin/operations/switches/[id]/page.tsx:135; app/admin/work-queue/page.tsx:109; lib/customer-portal/labels.ts:172
+- **Så syns det:** Bekräftat i arbetskön: en uppgift skapad 2 juli 00.30 svensk tid visas som "1 juli 2026 22:30". Sökt i koden: datum skrivs på servern utan tidszon. Servern går i UTC. Ett avtal som slutar 1 december 00.00 visas som 30 november. Klockslag visas 1 timme fel på vintern och 2 på sommaren.
+- **Rätt:** Svensk tid överallt, särskilt vid 30-minutersfrister.
+- **Minsta rättning:** En gemensam funktion med timeZone Europe/Stockholm, och byt på de 45 ställena. Arbete: litet.
+- **Öppen PR:** delvis #1647, kontrollera per fil
+
 ### SIM-61 Samma enhetsprov körs två till tre gånger för varje PR
 - **Allvar och typ:** hög, långsamt, bekräftat
 - **Plats:** .github/workflows/ops-hardening.yml (ordinary-unit-part) och full-e2e.yml (coverage-part), dessutom ediel-masterplan-v2.yml
@@ -189,6 +219,14 @@ AT-02 (styrtecken, fel antal, saknat slut), AT-03, AT-05 och AT-06 (gemensam bre
 - **Så syns det:** 2 880 kvartar tog mer än 8 minuter lokalt: cirka 350 värden per minut. Lokala tider är inte produktionstider.
 - **Rätt:** Svar inom 30 minuter även när en nätägare sänder många filer samtidigt.
 - **Minsta rättning:** Spara hela serien i ett anrop i stället för ett per värde. Arbete: stort.
+- **Öppen PR:** nej
+
+### SIM-72 Superadmins sidor gör hundratals till över tusen frågor per sidvisning
+- **Allvar och typ:** hög, långsamt, bekräftat
+- **Plats:** app/admin/companies (listCompanyGovernanceSummaries), lib/platform/workQueue.ts, lib/tenant/usageStats.ts:182,213, app/admin/platform/analytics, app/admin/platform/go-live
+- **Så syns det:** MAT-50 med cirka 70 bolag: /admin/companies 1 376 anrop, /admin/platform/work-queue 1 088, /admin/platform/analytics 510, /admin/platform/go-live 522. Antalet följer antalet bolag, cirka 15–20 anrop per bolag. Under mätningen bröts andra anrop till databasens API lokalt.
+- **Rätt:** Ett fåtal frågor oavsett antal bolag.
+- **Minsta rättning:** En samlad databasfråga som räknar per bolag. Arbete: medel.
 - **Öppen PR:** nej
 
 ### SIM-14 Fel mottagare får inget negativt APERAK i testmiljön
@@ -231,6 +269,22 @@ AT-02 (styrtecken, fel antal, saknat slut), AT-03, AT-05 och AT-06 (gemensam bre
 - **Minsta rättning:** Tillåt 0. Skilj på 0 och saknat värde. Arbete: litet.
 - **Öppen PR:** kontrollera mot #1647, som ändrar prismodellen för solel
 
+### SIM-23 Superadmins användarlista går inte att öppna när det finns cirka 200 användare
+- **Allvar och typ:** medel, fel, bekräftat
+- **Plats:** app/admin/users (hämtar user_roles med alla användares id i adressen)
+- **Så syns det:** ARBETSKO: sidan visar fel. API-loggen: 414 på user_roles. 372 användare i provet.
+- **Rätt:** Listan ska gå att öppna.
+- **Minsta rättning:** Hämta i delar om högst 100, eller sida för sida. Arbete: litet.
+- **Öppen PR:** nej
+
+### SIM-26 Ett nekat Z03 rättas genom att handläggaren skriver om EDIFACT-texten för hand
+- **Allvar och typ:** medel, krångligt, bekräftat
+- **Plats:** app/admin/ediel/prodat-recovery/workspace.tsx:29; vanliga vägen stoppas i lib/ediel/intent/switchRenderGateway.ts:105
+- **Så syns det:** AT-18: negativt APERAK 42/227. Uppgiften säger "Korrigera PRODAT-felet". Nytt försök från bytet ger switch_original_intent_binding_conflict. Enda vägen är sidan för PRODAT-återhämtning, där hela meddelandet ska klistras in rättat.
+- **Rätt:** Handläggaren rättar kunduppgiften och trycker på sänd igen. Systemet skapar nytt meddelande med nytt BGM-id (KS ACK-11).
+- **Minsta rättning:** Bygg rättelsen från de sparade uppgifterna i stället för fri text. Arbete: medel.
+- **Öppen PR:** nej
+
 ### SIM-63 Databasen byggs från noll minst 20 gånger per PR
 - **Allvar och typ:** medel, långsamt, bekräftat
 - **Plats:** native-proofs.yml (18 jobb), ops-hardening.yml (2 jobb)
@@ -254,14 +308,6 @@ AT-02 (styrtecken, fel antal, saknat slut), AT-03, AT-05 och AT-06 (gemensam bre
 - **Rätt:** Index där tabellen växer eller där raden tas bort.
 - **Minsta rättning:** Börja med tabellerna som växer: metering_value_sources och metering_value_report_times (metering_value_id), customer_invoice_lines, billing_underlay_items, inbound_ediel_parse_results. Arbete: medel.
 - **Öppen PR:** nej
-
-### SIM-60 Handläggarens sidor visar klockslag i UTC, inte svensk tid
-- **Allvar och typ:** medel, fel, säkert i koden, inte kört
-- **Plats:** 45 ställen, se steg6/tidszon.txt. Till exempel components/admin/customers/contracts/helpers.ts:15,24; app/admin/operations/switches/[id]/page.tsx:135; app/admin/work-queue/page.tsx:109; lib/customer-portal/labels.ts:172
-- **Så syns det:** Sökt i koden: datum skrivs på servern utan tidszon. Servern går i UTC. Ett avtal som slutar 1 december 00.00 visas som 30 november. Klockslag visas 1 timme fel på vintern och 2 på sommaren.
-- **Rätt:** Svensk tid överallt, särskilt vid 30-minutersfrister.
-- **Minsta rättning:** En gemensam funktion med timeZone Europe/Stockholm, och byt på de 45 ställena. Arbete: litet.
-- **Öppen PR:** delvis #1647, kontrollera per fil
 
 ### SIM-68 83 produktfiler används bara av prov och skript
 - **Allvar och typ:** medel, onödigt, säkert i koden, inte kört
@@ -293,6 +339,14 @@ AT-02 (styrtecken, fel antal, saknat slut), AT-03, AT-05 och AT-06 (gemensam bre
 - **Så syns det:** TERM01: 1 mars 00.00 svensk tid + 3 månader blir 29 maj.
 - **Rätt:** 1 juni (svensk kalender).
 - **Minsta rättning:** Räkna i svensk kalenderdag med addMonthsIso. Arbete: litet.
+- **Öppen PR:** nej
+
+### SIM-24 API-svaret "behandlas redan" säger att anropet inte får göras om
+- **Allvar och typ:** låg, risk, bekräftat
+- **Plats:** lib/api/strictRequest.ts:194,247,259
+- **Så syns det:** API01.04: två samtidiga anrop med samma nyckel. Det andra får 409 idempotency_in_progress med retryable false.
+- **Rätt:** retryable true, eftersom ett nytt försök strax efter ger rätt svar.
+- **Minsta rättning:** Sätt retryable och en väntetid. Arbete: litet.
 - **Öppen PR:** nej
 
 ### SIM-67 24 filer används inte någonstans

@@ -1,0 +1,68 @@
+{
+ "fall": "N12",
+ "kord": "2026-12-30T22:49:18.194Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "två tryck samtidigt: samma kvitto",
+   "facit": [
+    "ANGER-9C3D0108",
+    true
+   ],
+   "utfall": [
+    "ANGER-9C3D0108",
+    true
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "annan kund kan inte ångra",
+   "facit": "portal_withdrawal_contract_not_found",
+   "utfall": "portal_withdrawal_contract_not_found",
+   "ok": true
+  },
+  {
+   "kontroll": "ångrat före sändning: inget Z03 sänds",
+   "facit": 0,
+   "utfall": 1,
+   "ok": false
+  },
+  {
+   "kontroll": "handläggaren ser ångern",
+   "facit": "öppen post och uppgift",
+   "utfall": [],
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "kvitton": [
+   {
+    "reference": "ANGER-9C3D0108",
+    "contractId": "aef2577e-9596-43a9-a2dd-3c34f0748350",
+    "receivedOn": "2026-12-30",
+    "withinDeadline": true,
+    "text": "Vi har tagit emot ditt meddelande om att du ångrar avtalet 2026-12-30 (kvitto ANGER-9C3D0108)."
+   },
+   {
+    "reference": "ANGER-9C3D0108",
+    "contractId": "aef2577e-9596-43a9-a2dd-3c34f0748350",
+    "receivedOn": "2026-12-30",
+    "withinDeadline": true,
+    "text": "Vi har tagit emot ditt meddelande om att du ångrar avtalet 2026-12-30 (kvitto ANGER-9C3D0108)."
+   }
+  ],
+  "annanKund": {
+   "fel": "portal_withdrawal_contract_not_found"
+  },
+  "sand": {
+   "svar": "{\"id\":\"cd1beaec-98a3-4ab8-a2f9-dfdebf4948db\",\"company_id\":\"cf02df76-aece-40a5-9287-74bc57dc70db\",\"direction\":\"outbound\",\"message_standard\":\"edifact\",\"message_family\":\"PRODAT\",\"message_code\":\"Z03\",\"mes"
+  },
+  "uppgifter": [],
+  "avtal": [
+   {
+    "status": "signed",
+    "signed_at": "2026-12-30T22:49:11.083149+00:00"
+   }
+  ]
+ }
+}
