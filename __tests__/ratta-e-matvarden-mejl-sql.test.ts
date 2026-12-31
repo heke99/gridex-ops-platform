@@ -1,7 +1,6 @@
 // Hela kedjan för mätvärden via mejl mot hela schemat: nej, ärende, mejl, svar, förslag, godkännande och sent Ediel-svar.
 import { normalizeAndStoreMeteringValue } from '@/lib/metering/normalizeMeteringValues'
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { addBusinessDays } from '@/lib/ediel/rules/calendar/sfs1930_173'
