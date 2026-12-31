@@ -795,6 +795,8 @@ const existingColumns=`id,company_id,scope,environment,usage,purpose,owner_ediel
   certificate_fingerprint,fingerprint_sha256,public_certificate_pem,valid_from,valid_to,certificate_valid_from,certificate_valid_to,
   status,encryption_status,secret_reference,needs_verification,metadata,created_at,updated_at`
 async function existing(lookupMail:string|null,patch:Record<string,unknown>={}) {
+  // Raderna fanns före provet. Bolagets egna ändringslogg hör till ett annat prov.
+  await db.exec('set local session_replication_role=replica')
   for(const [i,c] of [certs.v3.first,certs.v3.second].entries()) await db.query(`insert into public.ediel_certificates
     (${existingColumns}) select ${existingColumns} from jsonb_populate_record(null::public.ediel_certificates,$1::jsonb)`,[JSON.stringify({
       id:id(500+i),scope:'platform_shared',environment:'production',usage:'outbound_recipient',purpose:'encryption',
@@ -805,6 +807,7 @@ async function existing(lookupMail:string|null,patch:Record<string,unknown>={}) 
       certificate_valid_from:new Date(c.validFrom).toISOString(),certificate_valid_to:new Date(c.validTo).toISOString(),
       status:'active',encryption_status:'valid',secret_reference:'public://ediel-certificates/'+i,needs_verification:false,
       metadata:{lookupMail,crlStatus:'not_checked'},created_at:'2026-06-14T00:00:00Z',updated_at:'2026-06-14T00:00:00Z',...(i?{}:patch)})])
+  await db.exec('set local session_replication_role=origin')
 }
 const shared=async()=>(await db.query<{id:string;metadata:Record<string,unknown>}>('select id,metadata from public.ediel_certificates order by id')).rows
 async function lookupRegister() {
