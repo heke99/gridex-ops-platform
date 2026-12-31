@@ -21,7 +21,7 @@ beforeAll(async () => {
   let installed = Date.parse('2026-11-20T08:00:00Z')
   const clock = vi.spyOn(Date, 'now').mockImplementation(() => ++installed)
   try {
-    await full.start()
+    await full.start({ journey: true })
     await installJourneyMigrations(stack.db())
   } finally { clock.mockRestore() }
   vi.setSystemTime(new Date('2026-12-10T10:00:00+01:00'))

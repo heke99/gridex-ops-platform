@@ -50,7 +50,7 @@ async function checkIntake(v: IntakeActionState, chosen: boolean, point: string,
 describe.runIf(localChromium).each([false, true])('kundintag till fakturautkast, valt datum %s', chosen => {
   beforeAll(async () => {
     for (const [k, v] of Object.entries(smtpEnvironment)) vi.stubEnv(k, v)
-    await chain.start()
+    await chain.start({ journey: true })
     await installJourneyMigrations(stack.db())
     // Den exporterade databasen saknar denna privata funktion som används när priset sparas.
     const migration = readFileSync('supabase/migrations/20260819070622_pr164_review_remediation_v2.sql', 'utf8')
