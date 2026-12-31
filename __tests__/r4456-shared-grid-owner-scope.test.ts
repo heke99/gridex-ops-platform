@@ -9,8 +9,11 @@ import { id, quietly } from './helpers/supplyReceptionStack'
 // has no tenant selector and must never be treated as a tenant write path.
 // These routines may update the shared register, never a company's own row.
 const register = [
+  'gridex_registry_import.batch_ediel_verify_registry_grid_owner_v1',
+  'gridex_registry_import.batch_plan_verified_grid_owner_group_v1',
   'gridex_registry_import.link_verified_grid_owner_sources_v1',
   'gridex_registry_import.refresh_grid_owners_v1',
+  'gridex_registry_import.reviewed_owners_with_history_v1',
   'gridex_registry_import.verified_grid_owner_group_v1',
   'public.ediel_verify_registry_grid_owner_v1',
   'public.ediel_verify_imported_grid_owners_v1',
@@ -22,6 +25,8 @@ const platform = [
   // Reads shared and company-specific owners to detect collisions before a global import.
   'gridex_registry_import.review_snapshot_core_v1',
   'gridex_registry_import.owner_state_v1',
+  // Holds the register lock and leaves every owner read and write to the shared-register routines.
+  'gridex_registry_import.commit_registry_write_v1',
   ...register,
   'public.gridex_audit_critical_row_change',
   'public.gridex_ops_health_checks',
@@ -41,6 +46,11 @@ const delegated = [
 const published = [
   'gridex_registry_import.require_published_dispatch_v1',
   'gridex_certificate_trust.registry_ca_evidence_v1',
+]
+// The same binding for the two superadmin operations that only the server may call.
+const publishedRecipients = [
+  'public.ediel_registry_recipient_lookup_v1',
+  'public.ediel_registry_recipient_preview_v1',
 ]
 const scoped = [
   'gridex_certificate_trust.platform_recipient_routes_v1',
@@ -208,9 +218,94 @@ it('binds both private registry checks to the same company, owner, route and pub
   expect(binding).toContain('WHEREx.route_id=p_route_idANDx.owner_id=p_owner_id')
 })
 
+it('binds both recipient operations to a current superadmin and the selected company', async () => {
+  const readers = (await catalog()).filter(row => publishedRecipients.includes(row.name))
+  expect(readers.map(row => row.name)).toEqual([...publishedRecipients].sort())
+  for (const { name, body } of readers) {
+    const lookup = name === 'public.ediel_registry_recipient_lookup_v1'
+    expect(body, name).toMatch(/BEGIN\s+PERFORM gridex_certificate_trust\.lock_ca_root_v1\(p_actor_user_id\);/i)
+    expect(body, name).toMatch(/lock table public\.grid_owners\b/i)
+    expect(body, name).not.toMatch(/\b(?:from|join|update|into)\s+(?:only\s+)?(?:public\.)?grid_owners\b/i)
+    const sql = body.replace(/\s+/g, '')
+    const receiver = lookup ? 'p_receiver' : 'receiver'
+    // Once before the register lock and once after it.
+    expect(sql.split(`gridex_certificate_trust.platform_recipient_routes_v1(${receiver},p_company_id)`), name).toHaveLength(3)
+    expect(sql.split('platform_recipient_routes_v1('), name).toHaveLength(3)
+    expect(sql).toContain(lookup
+      ? 'gridex_registry_import.published_route_hold_v1(p_company_id,p_route_id,hit.owner_id,hit.plan_id)'
+      : 'gridex_registry_import.published_route_hold_v1(p_company_id,matches.route_id,matches.owner_id,')
+    expect(sql).toContain(lookup
+      ? 'x.owner_id=pinned_ownerANDs.plan_id=pinned_plan'
+      : 'x.route_id=matches.route_idANDx.actor_id=matches.actor_idANDx.owner_id=matches.owner_id')
+    expect(sql).toContain("c.id=p_company_idANDc.status='active'ANDc.is_activeANDNOTc.is_paused")
+    expect(sql).toContain('(c.company_idISNULLORc.company_id=p_company_id)')
+    const { rows } = await db.query(`select r.rolname as role, p.prosecdef as definer,
+      has_function_privilege(r.oid,p.oid,'execute') as allowed
+      from pg_roles r cross join pg_proc p where p.oid=$1::regprocedure
+      and r.rolname in ('anon','authenticated','service_role') order by r.rolname`,
+    [name + (lookup ? '(uuid,uuid,uuid,text,uuid)' : '(uuid,uuid,uuid,integer)')])
+    expect(rows, name).toEqual(['anon', 'authenticated', 'service_role'].map(role => ({ role, definer: true, allowed: role === 'service_role' })))
+  }
+})
+
+it('keeps the reviewed batch and its commit private and inside the shared register', async () => {
+  const rows = await catalog()
+  const compact = (name: string) => {
+    const found = rows.filter(row => row.name === name)
+    expect(found, name).toHaveLength(1)
+    return found[0].body.replace(/\s+/g, '')
+  }
+  const signatures = {
+    'gridex_registry_import.batch_ediel_verify_registry_grid_owner_v1': '(uuid,uuid,jsonb)',
+    'gridex_registry_import.batch_plan_verified_grid_owner_group_v1': '(public.grid_owners)',
+    'gridex_registry_import.commit_registry_write_v1': '(uuid,uuid,jsonb,jsonb,text)',
+    'gridex_registry_import.reviewed_owners_with_history_v1': '(uuid,uuid,boolean,text)',
+  }
+  for (const [name, args] of Object.entries(signatures)) {
+    const grants = await db.query(`select r.rolname as role, p.prosecdef as definer,
+      has_function_privilege(r.oid,p.oid,'execute') as allowed
+      from pg_roles r cross join pg_proc p where p.oid=$1::regprocedure
+      and r.rolname in ('anon','authenticated','service_role') order by r.rolname`, [name + args])
+    expect(grants.rows, name).toEqual(['anon', 'authenticated', 'service_role'].map(role => ({ role, definer: false, allowed: false })))
+  }
+
+  const verify = compact('gridex_registry_import.batch_ediel_verify_registry_grid_owner_v1')
+  expect(verify).toContain('public.canonical_actor_is_platform_admin(p_actor_user_id)ISNOTTRUE')
+  expect(verify).toContain("SELECTarray_agg(x.id)INTOownersFROMpublic.grid_ownersxWHEREx.company_idISNULLANDx.environment='production'AND")
+  expect(verify).toContain('SELECT*INTOSTRICTgFROMpublic.grid_ownersWHEREid=owners[1]FORUPDATE')
+  expect(verify).toMatch(/INSERTINTOpublic\.grid_owners\(company_id,environment,[^)]*\)VALUES\(NULL,'production',/)
+  expect(verify.match(/UPDATEpublic\.grid_owners/g)).toHaveLength(2)
+  expect(verify).toContain("WHEREid=g.idANDcompany_idISNULLANDenvironment='production'ANDediel_id=legal;")
+  expect(verify).toContain("fresh_g.platform_market_actor_id=p_actor_idANDfresh_g.company_idISNULLANDfresh_g.environment='production';")
+  expect(verify).not.toMatch(/DELETEFROMpublic\.grid_owners/i)
+
+  // Counts company rows only to prove that the group has one shared owner; returns true or false.
+  const group = compact('gridex_registry_import.batch_plan_verified_grid_owner_group_v1')
+  const original = compact('gridex_registry_import.verified_grid_owner_group_v1')
+  expect(group.replace(/^BEGINRETURN/, 'SELECT').replace(/;END$/, '')).toBe(original)
+
+  const reviewed = compact('gridex_registry_import.reviewed_owners_with_history_v1')
+  expect(reviewed).toContain('public.canonical_actor_is_platform_admin(p_actor_user_id)ISNOTTRUE')
+  const reads = reviewed.split('FROMpublic.grid_owners').slice(1)
+  expect(reads).toHaveLength(4)
+  for (const read of reads) expect(read).toMatch(/^gWHERE(?:g\.company_idISNULLANDg\.environment='production'|g\.id=\(outcome->>'gridOwnerId'\)::uuidANDg\.company_idISNULL)AND/)
+  expect(reviewed).not.toMatch(/(?:UPDATE|INTO|DELETEFROM)public\.grid_owners/i)
+
+  const commit = compact('gridex_registry_import.commit_registry_write_v1')
+  expect(commit).toContain('gridex_registry_import.require_preview_admin_v1(p_actor)')
+  expect(commit).toContain('public.canonical_actor_is_platform_admin(p_actor)ISNOTTRUE')
+  expect(commit).toContain('gridex_registry_import.owner_state_v1(p_records)')
+  // The lock is the only direct use of the table.
+  const source = rows.find(row => row.name === 'gridex_registry_import.commit_registry_write_v1')!.body
+  expect(source.match(/\bgrid_owners\b/gi)).toHaveLength(1)
+  expect(commit).toContain('LOCKTABLEpublic.grid_ownersINSHAREROWEXCLUSIVEMODE')
+  expect(commit).toMatch(/INSERTINTOpublic\.audit_logs\(company_id,actor_user_id,[^)]*\)VALUES\(NULL,p_actor,/)
+  expect(commit.match(/company_id/gi)).toHaveLength(1)
+})
+
 it('lists every company-scoped grid owner reader and requires an explicit shared branch', async () => {
   const rows = await catalog()
-  expect(rows.map((r) => r.name).filter((n) => !platform.includes(n))).toEqual([...scoped, ...delegated, ...published].sort())
+  expect(rows.map((r) => r.name).filter((n) => !platform.includes(n))).toEqual([...scoped, ...delegated, ...published, ...publishedRecipients].sort())
   expect(rows.map((r) => r.name).filter((n) => register.includes(n))).toEqual([...register].sort())
   const verified = rows.find(row => row.name === 'gridex_service_permission.verified_route_v1')?.body.replace(/\s+/g, '')
   expect(verified).toContain('(g.company_id=p_company_idORg.company_idISNULL)')

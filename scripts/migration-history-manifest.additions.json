@@ -1033,6 +1033,14 @@
     "20270120679266_registry_combined_effects.sql": "a4580f2e9d0b05dfbd1e1ddd9857b5038d49299467aab29e4e63fa2123752231",
     "20270120679267_registry_review_actions.sql": "6b04761d198088fea8c0ace4d3a89e417210bea83018f8698fc88ce0173c3283",
     "20270120679268_registry_recipient_comparison.sql": "2038449da325aad2d2d47310cb8dd681b3c5ce122ec9edec9c53b12cfbbcd9b9",
-    "20270120679269_registry_recipient_candidates.sql": "14f01e759be62ec38453907f39cd9ed1c6a2f5c22377ea5368a5e9007f10a35f"
+    "20270120679269_registry_recipient_candidates.sql": "14f01e759be62ec38453907f39cd9ed1c6a2f5c22377ea5368a5e9007f10a35f",
+    "20270120679270_registry_recipient_registration.sql": "d4657fa87d1e76745c58bd767003c1e2b72c9beb8682ad074495bf477cfb3012",
+    "20270120679271_registry_recipient_lookup.sql": "20459dec4cb3f0b79738f1ea20fb996291c1e5d7d686b029051e2ecb84f4220e",
+    "20270120679272_registry_recipient_lookup_binding.sql": "d4fa2e3c52053253db491d215014d9fedcce8d4878c83fb7a7eed761b850bf18",
+    "20270120679273_actor_certificate_date_refresh.sql": "2a1e53023a10e5826e51eb8ca35588dd25c62a9f84d0ffa5e7a1c789c515e10d",
+    "20270120679274_registry_recipient_preview.sql": "89e6c26aa096ef9d9a8299dd3601de992cc2654a291019f57ff3572a7067315f",
+    "20270120679275_registry_recipient_projection_scope.sql": "254f275fe07c4d2fdacfb32eddebe114e0ec964408b06f6dab8e64f150f014ba",
+    "20270120679276_registry_review_owner_history.sql": "f4fc2e90130c044f0f07430c15c3eff232d2c158cd4c55141f6ba52c84c77fc8",
+    "20270120679277_registry_change_timeout.sql": "788b2c58b5234985e25669bccd29afaacba25a376510d12eb657de6684443c43"
   }
 }

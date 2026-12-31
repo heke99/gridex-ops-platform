@@ -86,12 +86,127 @@ async function directoryCertificateAnswer(input: { companyId: string; receiverEd
   } catch { return 'unavailable' }
 }
 
+// A certificate observed outside the sending register is evidence against
+// absence only. It never authenticates a recipient or grants permission to send.
+type Observation = {
+  status: string
+  purpose: string | null
+  metadata: unknown
+  valid_to: string | null
+  fingerprint_sha256: string | null
+  raw_certificate_pem?: string | null
+  lookup_status?: string
+  not_after?: string | null
+  sha256_fingerprint?: string | null
+  public_certificate_pem?: string | null
+  certificate_pem?: string | null
+  raw_der_base64?: string | null
+  certificate_der?: string | null
+  certificate_id?: string | null
+}
+
+function preventsAbsence(row: Observation, now: number): boolean {
+  if (row.purpose === 'signing' || row.purpose === 'transport') return false
+  const meta = row.metadata as Record<string, unknown> | null
+  if ([row.status, meta?.crl_status, meta?.crlStatus].some(v => HOLDING_STATUSES.includes(String(v).trim().toLowerCase()))) return true
+  const pem = [row.raw_certificate_pem, row.public_certificate_pem, row.certificate_pem].filter((v): v is string => !!v)
+  const digests = [row.fingerprint_sha256, row.sha256_fingerprint].filter((v): v is string => !!v)
+  const ends = [row.valid_to, row.not_after].filter((v): v is string => !!v)
+  if (row.status === 'missing' || row.lookup_status === 'not_found') {
+    return !!(pem.length || digests.length || ends.length || row.raw_der_base64 || row.certificate_der || row.certificate_id)
+  }
+  if (!['expired', 'valid', 'expires_soon'].includes(row.status) || !ends.length ||
+      ends.some(date => !(Date.parse(date) <= now))) return true
+  // Only an ended original with matching recorded evidence may be disregarded.
+  const originals: Buffer[] = []
+  for (const text of pem) {
+    const body = /^-----BEGIN CERTIFICATE-----([a-zA-Z0-9+/=\s]+)-----END CERTIFICATE-----$/.exec(text.trim())?.[1]
+    if (!body) return true
+    const encoded = body.replace(/\s/g, '')
+    const bytes = Buffer.from(encoded, 'base64')
+    if (bytes.toString('base64') !== encoded) return true
+    originals.push(bytes)
+  }
+  if (row.raw_der_base64) {
+    const bytes = Buffer.from(row.raw_der_base64, 'base64')
+    if (bytes.toString('base64') !== row.raw_der_base64) return true
+    originals.push(bytes)
+  }
+  if (row.certificate_der) {
+    if (!/^\\x(?:[\da-f]{2})+$/i.test(row.certificate_der)) return true
+    originals.push(Buffer.from(row.certificate_der.slice(2), 'hex'))
+  }
+  if (!originals.length || !digests.length) return true
+  return originals.some(original => {
+    const cert = new X509Certificate(original)
+    const fingerprint = cert.fingerprint256.replaceAll(':', '').toLowerCase()
+    return !cert.raw.equals(original) || !(Date.parse(cert.validTo) <= now) ||
+      digests.some(d => d.replaceAll(':', '').toLowerCase() !== fingerprint)
+  })
+}
+
+const evidenceLimit = 100
+async function evidence<T>(query: PromiseLike<{ data: T[] | null; error: unknown; count: number | null }>) {
+  const { data, error, count } = await query
+  if (error || !Array.isArray(data) || count !== data.length || count >= evidenceLimit) {
+    throw Error('recipient_certificate_observation_incomplete')
+  }
+  return data
+}
+
+async function otherCertificateObserved(input: { companyId: string; receiverEdielId: string; smtpEmail: string; now?: Date }) {
+  const db = tenantDb(input.companyId).unscoped()
+  const smtp = input.smtpEmail.trim()
+  const id = input.receiverEdielId.trim()
+  if (!id || !smtp) return true
+  const exact = { count: 'exact' } as const
+  // service-role-undantag PLATTFORMSTABELL_UTAN_COMPANY_ID: Publika certifikat i aktörsregistret saknar bolagskolumn och kan bara stoppa klartext.
+  const actors = () => db.from('platform_actor_certificates')
+    .select('status,purpose,metadata,valid_to,fingerprint_sha256,raw_certificate_pem', exact).limit(evidenceLimit)
+  const cache = (company: string | null) => {
+    const query = db.from('ediel_certificate_directory_cache')
+      .select('status,purpose,metadata,valid_to,not_after,fingerprint_sha256,sha256_fingerprint,public_certificate_pem,certificate_pem,raw_der_base64,certificate_der,certificate_id,lookup_status', exact)
+      .limit(evidenceLimit)
+    return company ? query.eq('company_id', company) : query.is('company_id', null)
+  }
+  const now = input.now?.getTime() ?? Date.now()
+  try {
+    // service-role-undantag PLATTFORMSTABELL_UTAN_COMPANY_ID: Gemensamma Ediel-id saknar bolagskolumn och kopplar enbart tidigare observationer till spärren.
+    const actorIdentifiers = db.from('platform_actor_identifiers').select('actor_id,identifier_type', exact).eq('identifier_value', id).limit(evidenceLimit)
+    const [identifiers, direct, ...cached] = await Promise.all([
+      evidence(actorIdentifiers),
+      evidence(actors().eq('ediel_id', id)),
+      ...[input.companyId, null].flatMap(company => [
+        evidence(cache(company).eq('ediel_id', id)),
+        evidence(cache(company).ilike('smtp_email', smtp.replace(/[\\%_]/g, '\\$&'))),
+      ]),
+    ])
+    if ([direct, ...cached].some(rows => rows.some(row => preventsAbsence(row, now)))) return true
+    const linked = identifiers.filter(item => ['edielid','ediel_id','ediel'].includes(item.identifier_type.toLowerCase()))
+      .map(item => item.actor_id)
+    if (!linked.length) return false
+    const related = await Promise.all([
+      evidence(actors().in('actor_id', linked)),
+      ...[input.companyId, null].map(company => evidence(cache(company).in('platform_market_actor_id', linked))),
+    ])
+    return related.some(rows => rows.some(row => preventsAbsence(row, now)))
+  } catch {
+    // Includes unreadable originals and incomplete reads from any source.
+    return true
+  }
+}
+
 /** The one decision before plaintext, for the outbox and for the transport itself. */
 export async function recipientPlaintextDecision(input: RecipientCertificateScope & { receiverSubaddress: string | null; smtpEmail: string }): Promise<'plaintext' | 'held' | 'revoked' | 'directory_unavailable'> {
   const state = await recipientCertificateState(input)
-  if (state !== 'missing' || !input.receiverEdielId) return state === 'expired' ? 'plaintext' : state === 'revoked' ? 'revoked' : 'held'
-  const answer = await directoryCertificateAnswer({ companyId: input.companyId, receiverEdielId: input.receiverEdielId, receiverSubaddress: input.receiverSubaddress, smtpEmail: input.smtpEmail })
-  return answer === 'unavailable' ? 'directory_unavailable' : answer === 'none' ? 'plaintext' : 'held'
+  if (state === 'revoked') return 'revoked'
+  if (state === 'present' || !input.receiverEdielId) return 'held'
+  const receiver = { ...input, receiverEdielId: input.receiverEdielId }
+  if (state === 'missing') {
+    const answer = await directoryCertificateAnswer(receiver)
+    if (answer !== 'none') return answer === 'unavailable' ? 'directory_unavailable' : 'held'
+  }
+  return await otherCertificateObserved(receiver) ? 'held' : 'plaintext'
 }
 
 export async function recordPlaintextNoCertificateAlarm(input: { companyId: string; environment: string; messageId: string; receiverEdielId: string }): Promise<string> {
