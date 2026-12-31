@@ -17,10 +17,10 @@ import { refreshPlannedCloseEvidence } from '@/lib/billing/plannedCloseEvidence'
 import { retainedV1NumberDecimal, sumUtiltsDecimals } from '@/lib/ediel/utilts/exactDecimal';
 import {
   companyEstimatesMissingConsumption,
-  estimateMissingConsumption,
   missingWindows,
-  type ConsumptionEstimate,
 } from "@/lib/billing/consumptionEstimate";
+import { prepareConsumptionEstimate, type EstimateOutcome, type StoredEstimate } from "@/lib/billing/estimatedConsumption";
+import { saveEstimateCorrections } from "@/lib/billing/estimateCorrections";
 import { ensureHistoricalMeteringRequest } from "@/lib/billing/historyRequest";
 import { checkHistoryNeedsInParts, historyNeedResult, holdRefusedHistoryNeeds } from "@/lib/billing/underlayHistoryNeed";
 import { storeUnderlayGenerationReceipt, type UnderlayGenerationRow } from "@/lib/billing/underlayGenerationReceipt";
@@ -471,9 +471,10 @@ function snapshotPayload(snapshot: JsonRecord | null): JsonRecord {
 }
 
 export function estimatedItems(
-  estimate: ConsumptionEstimate,
+  estimate: StoredEstimate,
   base: JsonRecord,
 ): JsonRecord[] {
+  // En uppskattad timme på 0 kWh sparas i uppskattningen men blir ingen rad på underlaget.
   return estimate.intervals
     .filter((interval) => interval.quantity_kwh > 0)
     .map((interval) => ({
@@ -490,16 +491,23 @@ export function estimatedItems(
       warnings: [],
       metadata: {
         estimated: true,
+        consumption_estimate_id: estimate.id,
         estimate_method: estimate.method,
+        estimate_source: estimate.source,
         reference_start: estimate.referenceStart,
         reference_end: estimate.referenceEnd,
       },
     }));
 }
 
-export function estimatePayload(estimate: ConsumptionEstimate, actualKwh: number | string) {
+export function estimatePayload(estimate: StoredEstimate, actualKwh: number | string) {
   return {
+    id: estimate.id,
     method: estimate.method,
+    source: estimate.source,
+    annual_kwh: estimate.annualKwh,
+    season_factor: estimate.seasonFactor,
+    settings_revision: estimate.settingsRevision,
     reference_start: estimate.referenceStart,
     reference_end: estimate.referenceEnd,
     estimated_kwh: estimate.estimatedKwh,
@@ -668,6 +676,8 @@ async function reviewLockedEstimateReconciliations(input: {
         : `reconciliation_credit_issued_basis_required: Bind den utfärdade fakturan och dess frysta rader före kreditering och omdebitering av underlag ${originalId}.`] });
   };
   for (const original of candidates) {
+    // Ett underlag med en sparad uppskattning rättas på nästa faktura i saveEstimateCorrections.
+    if (text(object(object(original.payload).estimate).id)) continue;
     try {
       await reviewOriginal(original);
     } catch (error) {
@@ -1008,6 +1018,21 @@ async function generateBillingUnderlaysOnce(
       catch (error) { await reviewFailure(entry.period, error); }
     }
 
+    const estimateSegment = async (segment: {
+      customerId: string; contractId: string; contract: JsonRecord; snapshotJson: JsonRecord; period: JsonRecord;
+      entry: PriceWindow; windows: Array<{ start: number; end: number }>;
+    }) => {
+      const outcome = await prepareConsumptionEstimate({
+      companyId: input.companyId, actorUserId: input.createdBy ?? null, billingMonth: input.billingMonth,
+      customerId: segment.customerId, meteringPointId, supplyPeriodId: String(segment.period.id), contractId: segment.contractId,
+      periodStart: segment.entry.start, periodEnd: segment.entry.end, windows: segment.windows,
+      stepMs: estimateStepMs(segment.contract, segment.snapshotJson),
+      });
+      if (outcome.kind === "wait" && outcome.review && input.createdBy) {
+        await leaveBillingReview(input.companyId, { customerId: segment.customerId, meteringPointId }, outcome.message, input.createdBy);
+      }
+      return outcome;
+    };
     const prepare = async (entry: (typeof pricedPeriods)[number]) => {
       const { period, contract, snapshot, priceTimeline } = entry;
       const customerId = text(period.customer_id);
@@ -1038,6 +1063,7 @@ async function generateBillingUnderlaysOnce(
         });
         return;
       }
+      let prepared: EstimateOutcome | null = null;
       if (clippedRows.length === 0) {
         if (!canonicalContractDirection) {
           results.push({
@@ -1052,44 +1078,39 @@ async function generateBillingUnderlaysOnce(
           });
           return;
         }
-        // History can describe missing consumption, but does not supply a
-        // normalized source value that can be used for a billing item.
         const estimationWindows = [{ start: Date.parse(entry.start), end: Date.parse(entry.end) }];
-        const estimate =
+        const estimable =
           estimationEnabled &&
           canonicalContractDirection === "consumption" &&
           contract &&
           snapshot &&
+          customerId &&
+          contractId &&
           contractAreaContext.priceArea &&
-          contractCoversSegment(contract, entry.start, entry.end)
-            ? await estimateMissingConsumption({
-                companyId: input.companyId,
-                meteringPointId,
-                windows: estimationWindows,
-                stepMs: estimateStepMs(contract, snapshotJson),
-              })
-            : null;
-        if (estimate && estimate.estimatedKwh > 0) {
+          contractCoversSegment(contract, entry.start, entry.end);
+        prepared = estimable
+          ? await estimateSegment({ customerId, contractId, contract, snapshotJson, period, entry, windows: estimationWindows })
+          : null;
+        if (prepared?.kind === "wait" && !prepared.unknown) {
           results.push({
+            heldPoint: { meteringPointId, energyDirection: "consumption", reason: "not_ready", underlayId: null, message: prepared.message },
             underlayId: null,
             status: "needs_review",
             sourceTable: "normalized_metering_values",
             sourceRows: 0,
-            warnings: [
-              "estimated_source_missing: Uppskattad förbrukning saknar kvalificerade mätvärden för perioden. Fakturaunderlaget väntar på mätvärden.",
-              "missing_meter_values: Mätvärden saknas i fakturasegmentet.",
-            ],
+            warnings: [prepared.message, "missing_meter_values: Mätvärden saknas i fakturasegmentet."],
           });
           return;
         }
+        if (prepared?.kind !== "ready") {
         const blockerMessages = [
           "missing_meter_values: Mätvärden saknas i fakturasegmentet.",
+          ...(prepared ? [prepared.message] : []),
         ];
         // Nothing to estimate from (no history, no intake annual consumption):
         // ask the grid owner for the customer's history so the next run can.
         if (
           estimationEnabled &&
-          !estimate &&
           canonicalContractDirection === "consumption" &&
           contract &&
           customerId
@@ -1184,6 +1205,7 @@ async function generateBillingUnderlaysOnce(
           },
         });
         return;
+        }
       }
       clippedRows.forEach((row) => coveredValueIds.add(String(row.id)));
 
@@ -1217,6 +1239,7 @@ async function generateBillingUnderlaysOnce(
           normalizedRow,
         ]);
       }
+      if (prepared?.kind === "ready") rowsByDirection.set("consumption", []);
 
       for (const [energyDirection, segmentRows] of rowsByDirection) {
         const warnings: string[] = [];
@@ -1323,9 +1346,9 @@ async function generateBillingUnderlaysOnce(
           });
           continue;
         }
-        const totalKwh = sumUtiltsDecimals(segmentRows.map(absoluteQuantity));
+        const actualKwh = segmentRows.length === 0 ? "0" : sumUtiltsDecimals(segmentRows.map(absoluteQuantity));
         // A complete consumption period can still incur contracted fixed fees at 0 kWh.
-        if (totalKwh === '0' && energyDirection !== "consumption") {
+        if (actualKwh === '0' && energyDirection !== "consumption") {
           warnings.push("Total energimängd är ogiltig eller noll.");
         }
 
@@ -1334,24 +1357,35 @@ async function generateBillingUnderlaysOnce(
           entry.start,
           entry.end,
         );
-        // A history estimate does not establish a source for missing intervals.
-        let gapEstimate: ConsumptionEstimate | null = null;
+        // Bara det som saknas uppskattas. Riktiga mätvärden behålls rad för rad.
         const estimationWindows = coverage.missing > 0 && estimationEnabled && energyDirection === "consumption" && contract
           ? missingWindows(segmentRows, entry.start, entry.end) : [];
+        const missingOnly = segmentRows.length === 0 || (coverage.missing > 0 && coverage.warnings.length === coverage.missing);
         if (
-          coverage.missing > 0 &&
-          estimationEnabled &&
-          energyDirection === "consumption" &&
+          !prepared &&
+          missingOnly &&
+          warnings.length === 0 &&
+          estimationWindows.length > 0 &&
           contract &&
-          snapshot
+          snapshot &&
+          customerId &&
+          contractId
         ) {
-          gapEstimate = await estimateMissingConsumption({
-            companyId: input.companyId,
-            meteringPointId,
-            windows: estimationWindows,
-            stepMs: estimateStepMs(contract, snapshotJson),
-          });
+          prepared = await estimateSegment({ customerId, contractId, contract, snapshotJson, period, entry, windows: estimationWindows });
         }
+        if (energyDirection === "consumption" && prepared?.kind === "wait" && !prepared.unknown) {
+          results.push({
+            heldPoint: { meteringPointId, energyDirection: "consumption", reason: "not_ready", underlayId: null, message: prepared.message },
+            underlayId: null,
+            status: "needs_review",
+            sourceTable: "normalized_metering_values",
+            sourceRows: segmentRows.length,
+            warnings: [...coverage.warnings, prepared.message],
+          });
+          continue;
+        }
+        if (energyDirection === "consumption" && (prepared?.kind === "wait" || prepared?.kind === "annual_missing")) warnings.push(prepared.message);
+        const gapEstimate = energyDirection === "consumption" && prepared?.kind === "ready" ? prepared.estimate : null;
         if (gapEstimate) {
           // G2-PRELFAKT-8M: uppskattningen är preliminär förbrukning; bevaka 8-månadersgränsen.
           const supplyPeriodId = text(period.id);
@@ -1375,19 +1409,7 @@ async function generateBillingUnderlaysOnce(
           if (!preliminary) {
             warnings.push("preliminary_billing_watch_scope_missing: Kund, avtal och leveransperiod behöver styrkas för bevakningen.");
           }
-          results.push({
-            underlayId: null,
-            status: "needs_review",
-            sourceTable: "normalized_metering_values",
-            sourceRows: segmentRows.length,
-            warnings: [...new Set([
-              ...warnings,
-              ...coverage.warnings,
-              "estimated_source_missing: Uppskattad förbrukning saknar kvalificerade mätvärden för perioden. Fakturaunderlaget väntar på mätvärden.",
-              ...(preliminary?.warning ? [preliminary.warning] : []),
-            ])],
-          });
-          continue;
+          if (preliminary?.warning) warnings.push(preliminary.warning);
         }
         if (
           coverage.missing > 0 &&
@@ -1419,11 +1441,11 @@ async function generateBillingUnderlaysOnce(
             warnings.push("history_request_failed: Historikbegäran kunde inte skapas. Kontrollera ärendet innan du försöker igen.");
           }
         }
-        warnings.push(...coverage.warnings);
+        if (!gapEstimate) warnings.push(...coverage.warnings);
 
-        const first = segmentRows[0];
-        const siteId = text(first.site_id) ?? text(first.customer_site_id);
-        const customerSiteId = text(first.customer_site_id) ?? siteId;
+        const first: JsonRecord | undefined = segmentRows[0];
+        const siteId = text(first?.site_id) ?? text(first?.customer_site_id) ?? text(period.customer_site_id) ?? text(period.site_id);
+        const customerSiteId = text(first?.customer_site_id) ?? siteId;
         const areaContext = resolveBillingUnderlayPriceArea({
           snapshot: snapshotJson,
           contract,
@@ -1504,7 +1526,17 @@ async function generateBillingUnderlaysOnce(
           },
         }));
 
-        const billedKwh = totalKwh;
+        if (gapEstimate) {
+          items.push(...estimatedItems(gapEstimate, {
+            customer_id: customerId, customer_site_id: customerSiteId, site_id: siteId, metering_point_id: meteringPointId,
+            contract_id: contractId, price_plan_id: pricePlanId, price_plan_version_id: pricePlanVersionId,
+            price_book_id: text(snapshot?.price_book_id), campaign_id: text(snapshot?.campaign_version_id), price_area: priceArea,
+            energy_direction: energyDirection, settlement_type: settlementType, unit: "kWh",
+          }).map((item) => ready ? item : { ...item, status: "needs_review" }));
+        }
+        const sourceSystem = !gapEstimate ? "normalized_metering_values"
+          : segmentRows.length ? "normalized_metering_values+consumption_estimate" : "consumption_estimate";
+        const billedKwh = gapEstimate ? sumUtiltsDecimals([actualKwh, retainedV1NumberDecimal(gapEstimate.estimatedKwh)]) : actualKwh;
 
         const underlay = {
           customer_id: customerId,
@@ -1535,16 +1567,17 @@ async function generateBillingUnderlaysOnce(
           readiness_issues: readinessIssues(uniqueWarnings),
           total_kwh: billedKwh,
           currency: "SEK",
-          source_system: "normalized_metering_values",
+          source_system: sourceSystem,
           source_meter_value_count: segmentRows.length,
-          missing_values_count: coverage.missing,
+          missing_values_count: gapEstimate ? 0 : coverage.missing,
           payload: {
             ...(priceTimeline ? { contract_price_timeline: priceTimeline } : {}),
             billing_month: input.billingMonth,
             ...(amountReview?.maxHourKwh != null ? { consumption_review: amountReview } : {}),
             source_row_ids: segmentRows.map((row) => text(row.id)),
             supply_period_id: text(period.id),
-            generated_from: "normalized_metering_values",
+            generated_from: sourceSystem,
+            ...(gapEstimate ? { estimate: estimatePayload(gapEstimate, actualKwh) } : {}),
             energy_direction: energyDirection,
             settlement_type: settlementType,
             lineage: segmentRows.map((row) => ({
@@ -1564,7 +1597,7 @@ async function generateBillingUnderlaysOnce(
           validated_at: ready ? now : null,
         };
         const sourceIds = new Set(segmentRows.map(row => text(row.source_message_id)));
-        const usesE66 = !sourceIds.has(null) && segmentRows.every(row =>
+        const usesE66 = !gapEstimate && !sourceIds.has(null) && segmentRows.every(row =>
           object(row.billing_source_message).message_code === "E66");
         pendingStores.push({
           underlay,
@@ -1596,6 +1629,37 @@ async function generateBillingUnderlaysOnce(
     automation: input.automationRun ? { actor: input.createdBy ?? null } : undefined,
   });
   results.push(...reviews);
+  // Fakturerade uppskattningar vars riktiga mätvärden nu är kompletta får en rättelse på nästa faktura.
+  const correctionIssues = await saveEstimateCorrections({
+    companyId: input.companyId,
+    actorUserId: input.createdBy ?? null,
+    beforeMonth: input.billingMonth,
+    customerId: customerScope,
+    meteringPointId: meteringPointScope,
+    loadActual: async (original) => {
+      const observed = await loadNormalizedValues(
+        input.companyId, original.periodStart, original.periodEnd, original.meteringPointId, original.customerId,
+      );
+      const rows = observed
+        .filter((row) => text(row.supply_period_id) === original.supplyPeriodId && normalizeEnergyDirection(row) === "consumption")
+        .map((row) => clipMeteringRowToSegment(row, original.periodStart, original.periodEnd))
+        .filter((row): row is JsonRecord => Boolean(row))
+        .map(normalizedBillingRow);
+      const complete = rows.length > 0 && validateIntervalCoverage(rows, original.periodStart, original.periodEnd).warnings.length === 0 &&
+        rows.every((row) => {
+          const basis = object(row.billing_source_basis);
+          return object(row.metadata).partial_source_interval !== true && basis.qualified === true &&
+            basis.qualityEstablished === true && basis.quality === null;
+        });
+      return complete ? rows : null;
+    },
+  });
+  for (const issue of correctionIssues) {
+    if (input.createdBy) {
+      await leaveBillingReview(input.companyId, { customerId: issue.customerId, meteringPointId: issue.meteringPointId }, issue.message, input.createdBy);
+    }
+    results.push({ underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values", sourceRows: 0, warnings: [issue.message] });
+  }
 
   const orphaned = values.filter(
     (row) => !coveredValueIds.has(String(row.id)),

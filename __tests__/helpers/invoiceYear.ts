@@ -20,7 +20,9 @@ export async function setupYear() {
     '20270120170000_metering_permission_locks',
     '20270120170001_metering_locked_reads',
     '20270120578001_consumption_day_review',
+    '20270120679400_correction_task_on_finalized_underlay',
     '20270120680500_billing_month_same_clock_after_end', '20270120680501_portal_month_same_clock_after_end',
+    '20270120680510_estimated_consumption_billing',
   ]) await applyForwardMigration(db,migration)
   await applyProductionOffset(db)
   for (const file of ['20261001012305_ediel_customer_record_class_retention.sql','20261001071000_ediel_invoice_file_copy_class_retention.sql']) {
@@ -50,7 +52,7 @@ export async function setupYear() {
     insert into user_permissions(user_id,company_id,permission_id,permission_key)
       select '${ACTOR}',c,p.id,p.key from cohort cross join permissions p where p.key='billing_underlay.export';
     insert into company_memberships(company_id,user_id,membership_role,status,is_active,accepted_at)
-      select c,'${ACTOR}','owner','active',true,now() from cohort;
+      select c,'${ACTOR}','owner','active',true,now() from cohort on conflict (company_id, user_id) do update set membership_role = excluded.membership_role;
     insert into billing_provider_connections(company_id,provider,environment,status,settings) select c,'nordfin','test','active','{"client_id":"48"}' from cohort;
     insert into customers(id,company_id,customer_number,status,full_name,invoice_email)
       select u,c,(1000+i)::text,'active','Prov Kund',u::text||'@example.test' from cohort;

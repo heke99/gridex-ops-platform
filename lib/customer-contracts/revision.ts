@@ -1,3 +1,4 @@
+import { parseNoticePeriod } from './noticePeriod'
 import type {CustomerContractRow} from './types'
 
 type EditableContract = CustomerContractRow & {
@@ -34,7 +35,7 @@ export function unsignedRevisionBlocker(contract: EditableContract): string | nu
 
 const numericFields = ['fixed_price_ore_per_kwh','spot_markup_ore_per_kwh','variable_fee_ore_per_kwh',
   'monthly_fee_sek','invoice_fee_sek','green_fee_value','discount_value','start_fee_sek','admin_fee_sek','break_fee_sek','vat_rate',
-  'binding_months','notice_months','auto_renew_term_months'] as const
+  'binding_months','notice_months','notice_days','auto_renew_term_months'] as const
 const textFields = ['contract_name','contract_type','campaign_name','campaign_code','campaign_version','price_version','terms_version',
   'green_fee_mode','discount_unit','starts_at','ends_at','site_id','metering_point_id','override_reason'] as const
 const noncommercial = new Set(['site_id','metering_point_id','override_reason'])
@@ -60,11 +61,19 @@ export function prepareUnsignedContractEdit(contract: EditableContract, form: Fo
     const raw = String(form.get(field) ?? '').trim().replace(',', '.')
     if (raw && !/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw)) return {ok:false, field, message:'Ange ett giltigt belopp eller antal, exempelvis 12,50 eller 0.'}
     let next = raw ? Number(raw) : null
-    if (next !== null && (!Number.isFinite(next) || (field.endsWith('_months') && !Number.isInteger(next)))) return {ok:false, field, message:'Ange ett giltigt helt antal månader.'}
+    if (next !== null && (!Number.isFinite(next) || ((field.endsWith('_months') || field === 'notice_days') && !Number.isInteger(next)))) return {ok:false, field, message: field === 'notice_days' ? 'Ange ett giltigt helt antal dagar.' : 'Ange ett giltigt helt antal månader.'}
     if (field === 'vat_rate' && next !== null) next /= 100
     const current = contract[field as keyof EditableContract] ?? null
     patch[field] = next
     if (next !== (current === null ? null : Number(current))) commercialChange = true
+  }
+  if (form.has('notice_days')) {
+    const months = form.has('notice_months') ? form.get('notice_months') : contract.notice_months
+    const notice = parseNoticePeriod(months, form.get('notice_days'))
+    if (!notice.ok) return notice
+    // Samma formulär ger alltid samma ändring, även när svaret på en lyckad sparning har gått förlorat.
+    patch.notice_days = notice.noticeDays
+    if (form.has('notice_months') || notice.noticeDays !== null) patch.notice_months = notice.noticeMonths
   }
   for (const field of textFields) {
     if (!form.has(field)) continue

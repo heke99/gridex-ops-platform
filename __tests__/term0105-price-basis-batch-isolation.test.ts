@@ -32,6 +32,8 @@ function builder(table: string) {
   return chain
 }
 
+// Rättelsen av fakturerade uppskattningar har egna prov (ratta-u-estimate-calculation och ratta-u-estimate-sql).
+vi.mock('@/lib/billing/estimateCorrections', () => ({ saveEstimateCorrections: async () => [] }))
 vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
     from: (table: string) => builder(table),

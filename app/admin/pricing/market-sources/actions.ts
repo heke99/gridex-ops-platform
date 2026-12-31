@@ -40,7 +40,6 @@ export async function saveMarketSourcePolicyAction(formData: FormData) {
     allow_indicative_latest: formData.get('allow_indicative_latest') === 'on',
     supported_resolutions: selected(formData, 'supported_resolutions'),
     price_areas: selected(formData, 'price_areas'),
-    forecast_policy: text(formData, 'forecast_policy') || 'latest_available_indication',
     portfolio_policy: text(formData, 'portfolio_policy') || 'require_locked_period_price',
     metadata: { updated_from: 'tenant_market_sources_admin', updated_by: user.id },
     updated_at: new Date().toISOString(),

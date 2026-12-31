@@ -70,6 +70,15 @@ async function db(input: RequestInfo | URL, init?: RequestInit) {
     expect(body.p_company_id).toBe(company)
     return Response.json({})
   }
+  // Inget av originalen har en sparad uppskattning som rättas på nästa faktura.
+  if (url.pathname.endsWith('/rpc/gridex_read_correctable_estimates_v1')) {
+    expect(body.p_company_id).toBe(company)
+    return Response.json([])
+  }
+  if (url.pathname.endsWith('/rpc/gridex_open_final_estimate_corrections_v1')) {
+    expect(body.p_company_id).toBe(company)
+    return Response.json(0)
+  }
   expect(init?.method ?? 'GET').toBe('GET')
   const table = url.pathname.split('/').at(-1)
   if (table === 'companies') {

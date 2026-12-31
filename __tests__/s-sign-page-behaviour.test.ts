@@ -30,6 +30,7 @@ it('visar bindningstid och uppsägningstid före signeringen', async () => {
   expect(html).toMatch(/Uppsägningstid<\/dt><dd[^>]*>1 månad</)
   expect(await render({ pricing_snapshot: { binding_months: 0, notice_months: 0 } })).toMatch(/Ingen bindningstid.*Ingen uppsägningstid/)
   expect(await render({ pricing_snapshot: {} })).toContain('Uppgift saknas')
+  expect(await render({ pricing_snapshot: { notice_days: 14 } })).toMatch(/Uppsägningstid<\/dt><dd[^>]*>14 dagar</)
 })
 it('ger ingen signeringsknapp till ett företag när fullmakt krävs', async () => {
   const blocked = await render({}, { organization: true })

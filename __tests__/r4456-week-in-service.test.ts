@@ -127,7 +127,7 @@ beforeAll(async () => {
   let installed = Date.parse('2026-12-19T00:00:00Z')
   const clock = vi.spyOn(Date, 'now').mockImplementation(() => ++installed)
   try {
-    await chain.start()
+    await chain.start({ journey: true })
     await installJourneyMigrations(stack.db())
   } finally { clock.mockRestore() }
   time(0, 0)

@@ -139,6 +139,11 @@ vi.mock('@/lib/billing/consumptionEstimate', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/billing/consumptionEstimate')>(),
   companyEstimatesMissingConsumption: estimatesMissingConsumption, estimateMissingConsumption: async () => null,
 }))
+// Kunden saknar både historik och årsförbrukning, så underlaget väntar och historik begärs.
+vi.mock('@/lib/billing/estimatedConsumption', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/billing/estimatedConsumption')>(),
+  prepareConsumptionEstimate: async () => ({ kind: 'annual_missing', message: 'estimate_annual_missing: Årsförbrukning saknas.' }),
+}))
 vi.mock('@/lib/billing/historyRequest', () => ({ ensureHistoricalMeteringRequest: requestHistoricalMetering }))
 
 const uuid = (n: number) => `20000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`

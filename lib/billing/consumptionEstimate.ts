@@ -1,5 +1,6 @@
 import { normalizedEstimateKind } from "@/lib/metering/normalizedQuality";
 import { supabaseService } from "@/lib/supabase/service";
+import { stockholmMonthBounds } from "@/lib/time/stockholm";
 
 /**
  * Preliminary consumption for billing periods without (complete) metering
@@ -9,7 +10,8 @@ import { supabaseService } from "@/lib/supabase/service";
  *
  * Order of methods (owner decision 2026-10-03):
  *  1. same period last year, shifted 52 weeks so weekday and hour line up;
- *  2. the most recent complete four weeks, repeated week by week;
+ *  2. the most recent complete four weeks, repeated week by week and moved to the
+ *     season of the billed month with the monthly profile;
  *  3. the annual consumption given at intake, spread with a monthly profile.
  * The estimate keeps the interval shape (hour or quarter-hour) so interval
  * contracts are priced per interval like actual values.
@@ -32,6 +34,8 @@ export type ConsumptionEstimate = {
   referenceEnd: string | null;
   intervals: EstimatedInterval[];
   estimatedKwh: number;
+  /** Omräkning från referensperiodens årstid till fakturaperiodens. 1 när perioden är samma årstid. */
+  seasonFactor: number;
 };
 
 type SourceRow = { start: number; end: number; kwh: number };
@@ -42,6 +46,8 @@ const WEEK_MS = 7 * DAY_MS;
 const YEAR_SHIFT_MS = 52 * WEEK_MS;
 const RECENT_WINDOW_MS = 4 * WEEK_MS;
 const MIN_REFERENCE_COVERAGE = 0.99;
+/** Fyra veckor i taget bakåt, så att en månad som själv saknar värden inte stoppar uppskattningen. */
+const RECENT_WINDOW_COUNT = 6;
 
 /** Share of annual consumption per calendar month (sums to 1), Swedish heating-season profile. */
 export const MONTHLY_CONSUMPTION_SHARE = [
@@ -49,6 +55,28 @@ export const MONTHLY_CONSUMPTION_SHARE = [
 ] as const;
 
 export type TimeWindow = { start: number; end: number };
+
+const STOCKHOLM_MONTH = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm", year: "numeric", month: "2-digit" });
+const monthLengths = new Map<string, number>();
+
+/** Andel av årsförbrukningen per millisekund i den svenska kalendermånad som tidpunkten ligger i. */
+function shareRate(time: number): number {
+  const label = STOCKHOLM_MONTH.format(time).slice(0, 7);
+  let length = monthLengths.get(label);
+  if (length === undefined) {
+    const { start, end } = stockholmMonthBounds(label);
+    length = Date.parse(end) - Date.parse(start);
+    monthLengths.set(label, length);
+  }
+  return MONTHLY_CONSUMPTION_SHARE[Number(label.slice(5)) - 1] / length;
+}
+
+/** Profilens andel av årsförbrukningen i fönstren, timme för timme. */
+function profileShare(windows: TimeWindow[]): number {
+  return slotGrid(windows, HOUR_MS).reduce((sum, slot) => sum + shareRate(slot.start) * (slot.end - slot.start), 0);
+}
+
+const duration = (windows: TimeWindow[]) => windows.reduce((sum, window) => sum + window.end - window.start, 0);
 
 export function estimateHistoryReferenceWindows(start: number, end: number) {
   return {
@@ -161,6 +189,7 @@ function finish(
   slots: TimeWindow[],
   kwhForSlot: (slot: TimeWindow) => number,
   reference: TimeWindow | null,
+  seasonFactor = 1,
 ): ConsumptionEstimate {
   const intervals = slots.map((slot) => ({
     period_start: new Date(slot.start).toISOString(),
@@ -172,7 +201,8 @@ function finish(
     referenceStart: reference ? new Date(reference.start).toISOString() : null,
     referenceEnd: reference ? new Date(reference.end).toISOString() : null,
     intervals,
-    estimatedKwh: intervals.reduce((sum, interval) => sum + interval.quantity_kwh, 0),
+    estimatedKwh: Math.round(intervals.reduce((sum, interval) => sum + interval.quantity_kwh, 0) * 1_000_000) / 1_000_000,
+    seasonFactor,
   };
 }
 
@@ -210,9 +240,12 @@ export function estimateFromHistory(input: {
     );
   }
 
-  // 2. Most recent complete four weeks before the gap, repeated weekly.
-  const recentHistory = selectReferenceHistory(historyByDirection, [recent]);
-  if (recentHistory) {
+  // 2. Most recent complete four weeks before the gap, repeated weekly and moved to the billed season.
+  for (let step = 0; step < RECENT_WINDOW_COUNT; step += 1) {
+    const window = { start: recent.start - step * RECENT_WINDOW_MS, end: recent.end - step * RECENT_WINDOW_MS };
+    const recentHistory = selectReferenceHistory(historyByDirection, [window]);
+    if (!recentHistory) continue;
+    const seasonFactor = (profileShare(input.windows) / duration(input.windows)) / (profileShare([window]) / duration([window]));
     return finish(
       "recent_four_weeks",
       slots,
@@ -222,32 +255,27 @@ export function estimateFromHistory(input: {
         let sum = 0;
         let start = slot.start;
         while (start < slot.end) {
-          const firstWeek = Math.floor((start - recent.end) / WEEK_MS) + 1;
-          const end = Math.min(slot.end, recent.end + firstWeek * WEEK_MS);
+          const firstWeek = Math.floor((start - window.end) / WEEK_MS) + 1;
+          const end = Math.min(slot.end, window.end + firstWeek * WEEK_MS);
           for (let week = firstWeek; week < firstWeek + 4; week += 1) {
             sum += energyIn(recentHistory, start - week * WEEK_MS, end - week * WEEK_MS);
           }
           start = end;
         }
-        return sum / 4;
+        return (sum / 4) * seasonFactor;
       },
-      recent,
+      window,
+      seasonFactor,
     );
   }
 
-  // 3. Annual consumption from intake with a monthly profile.
+  // 3. Annual consumption with a monthly profile, evenly over the hours of the Swedish calendar month.
   if (input.annualKwh && input.annualKwh > 0) {
     const annual = input.annualKwh;
     return finish(
       "annual_consumption_profile",
       slots,
-      (slot) => {
-        const date = new Date(slot.start);
-        const year = date.getUTCFullYear();
-        const month = date.getUTCMonth();
-        const monthMs = Date.UTC(year, month + 1, 1) - Date.UTC(year, month, 1);
-        return annual * MONTHLY_CONSUMPTION_SHARE[month] * ((slot.end - slot.start) / monthMs);
-      },
+      (slot) => annual * shareRate(slot.start) * (slot.end - slot.start),
       null,
     );
   }
@@ -275,17 +303,19 @@ function estimateHistoryCursorTime(timestamp: string) {
   return milliseconds * 1_000 + Number(fraction?.padEnd(6, "0").slice(3) ?? 0);
 }
 
-async function loadEstimateHistoryWindow(companyId: string, pointId: string, window: TimeWindow) {
+async function loadEstimateHistoryWindow(companyId: string, pointId: string, window: TimeWindow, customerId: string) {
   const start = new Date(window.start).toISOString();
   const end = new Date(window.end).toISOString();
   const rows: EstimateHistoryRow[] = [];
   let cursor: { periodStart: string; id: string; time: number } | undefined;
   while (rows.length <= ESTIMATE_HISTORY_MAX_ROWS) {
-    const query = supabaseService
+    const all = supabaseService
       .from("normalized_metering_values_readable_v1")
       .select("id,period_start,period_end,quantity_kwh,status,source_type,quality_status,direction")
       .eq("company_id", companyId)
-      .eq("metering_point_id", pointId)
+      .eq("metering_point_id", pointId);
+    // En tidigare kunds förbrukning på samma anläggning säger inget om den här kunden.
+    const query = all.eq("customer_id", customerId)
       .eq("revision_status", "current")
       .in("direction", ["consumption", "net_consumption"])
       .gte("quantity_kwh", 0)
@@ -315,62 +345,38 @@ async function loadEstimateHistoryWindow(companyId: string, pointId: string, win
   throw new Error("billing_estimate_history_limit_exceeded");
 }
 
-/** Loads the meter's history and annual consumption, then estimates the missing windows. */
+/** Loads the customer's own history on the meter, then estimates the missing windows. */
 export async function estimateMissingConsumption(input: {
   companyId: string;
+  customerId: string;
   meteringPointId: string;
   windows: TimeWindow[];
   stepMs: number;
+  /** Årsförbrukningen som gäller när kunden saknar egen historik. */
+  annualKwh: number | null;
 }): Promise<ConsumptionEstimate | null> {
   if (input.windows.length === 0) return null;
   const first = input.windows[0].start;
   const last = input.windows[input.windows.length - 1].end;
   const { lastYear, recent } = estimateHistoryReferenceWindows(first, last);
 
-  const [lastYearHistory, recentHistory, pointResult] = await Promise.all([
-    loadEstimateHistoryWindow(input.companyId, input.meteringPointId, lastYear),
-    loadEstimateHistoryWindow(input.companyId, input.meteringPointId, recent),
-    supabaseService
-      .from("metering_points")
-      .select("estimated_annual_consumption_kwh, customer_site_id, site_id")
-      .eq("company_id", input.companyId)
-      .eq("id", input.meteringPointId)
-      .maybeSingle(),
-  ]);
-  if (pointResult.error) throw pointResult.error;
-
-  // A source interval may intersect both windows. It still contributes once.
-  const historyById = new Map([...lastYearHistory, ...recentHistory].map(row => [row.id, row]));
   // Only final values form a reference; earlier estimates must not feed new ones.
-  const history = [...historyById.values()].filter(
-    (row) => row.status !== "quarantined" && normalizedEstimateKind(row) === null &&
-      !(row.source_type === "ediel_utilts" && row.quality_status === "46"),
-  );
+  const isFinal = (row: EstimateHistoryRow) => row.status !== "quarantined" && normalizedEstimateKind(row) === null &&
+    !(row.source_type === "ediel_utilts" && row.quality_status === "46");
+  const load = (window: TimeWindow) => loadEstimateHistoryWindow(input.companyId, input.meteringPointId, window, input.customerId);
+  const estimate = (history: EstimateHistoryRow[], annualKwh: number | null) =>
+    estimateFromHistory({ windows: input.windows, stepMs: input.stepMs, history, annualKwh });
 
-  const point = (pointResult.data ?? null) as {
-    estimated_annual_consumption_kwh?: number | string | null;
-    customer_site_id?: string | null;
-    site_id?: string | null;
-  } | null;
-  let annualKwh = Number(point?.estimated_annual_consumption_kwh ?? Number.NaN);
-  const siteId = point?.customer_site_id ?? point?.site_id ?? null;
-  if (!(annualKwh > 0) && siteId) {
-    const site = await supabaseService
-      .from("customer_sites")
-      .select("annual_consumption_kwh")
-      .eq("company_id", input.companyId)
-      .eq("id", siteId)
-      .maybeSingle();
-    if (site.error) throw site.error;
-    annualKwh = Number((site.data as { annual_consumption_kwh?: number | string | null } | null)?.annual_consumption_kwh ?? Number.NaN);
+  const [lastYearHistory, recentHistory] = await Promise.all([load(lastYear), load(recent)]);
+  // A source interval may intersect both windows. It still contributes once.
+  const rows = new Map([...lastYearHistory, ...recentHistory].map((row) => [row.id, row]));
+  for (let step = 1; ; step += 1) {
+    const found = estimate([...rows.values()].filter(isFinal), null);
+    if (found) return found;
+    if (step >= RECENT_WINDOW_COUNT) return estimate([], input.annualKwh);
+    const older = await load({ start: recent.start - step * RECENT_WINDOW_MS, end: recent.end - step * RECENT_WINDOW_MS });
+    for (const row of older) rows.set(row.id, row);
   }
-
-  return estimateFromHistory({
-    windows: input.windows,
-    stepMs: input.stepMs,
-    history,
-    annualKwh: annualKwh > 0 ? annualKwh : null,
-  });
 }
 
 export async function companyEstimatesMissingConsumption(companyId: string): Promise<boolean> {

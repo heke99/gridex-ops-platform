@@ -1,3 +1,4 @@
+import { estimateCorrectionLines, readEstimateCorrections } from "@/lib/pricing/estimateCorrectionLines";
 import { underlayIntervalPeriod } from "@/lib/billing/underlayIntervals";
 import { isReplacedUnderlay } from "@/lib/billing/underlayPeriodOverlap";
 import { isCanonicalUtiltsDecimal } from "@/lib/ediel/utilts/exactDecimal";
@@ -25,7 +26,7 @@ import {
   resolvePricingConfiguration,
 } from "@/lib/pricing/priceSourceResolver";
 import { hasInvoiceFeeComponent, INVOICE_FEE_WAIVED_NOTICE, isInvoiceFeeComponent } from "@/lib/customer-contracts/invoiceFeeRule";
-import { DUPLICATE_ONCE_FEE_LOCK_MESSAGE, duplicateOnceFeeErrors, ONCE_FEE_ALREADY_CHARGED_MESSAGE, PricingLockRefusedError } from "@/lib/pricing/lockRefusal";
+import { DUPLICATE_ONCE_FEE_LOCK_MESSAGE, duplicateOnceFeeErrors, ESTIMATE_CORRECTION_ALREADY_APPLIED_MESSAGE, ONCE_FEE_ALREADY_CHARGED_MESSAGE, PricingLockRefusedError } from "@/lib/pricing/lockRefusal";
 import { ensureSpotPricesForBillingMonth } from "@/lib/pricing/spot/spotImportScheduler";
 import { assertBillingPeriodOpen } from "@/lib/billing/invoiceReadiness";
 import {
@@ -254,6 +255,7 @@ function underlayToInput(
   return {
     companyId,
     preliminary: Boolean(payload.estimate),
+    estimate: payload.estimate && typeof payload.estimate === "object" ? payload.estimate as Record<string, unknown> : null,
     reconciliationOf: stringValue(payload.reconciliation_of),
     billingUnderlayId: stringValue(underlay.id),
     customerId: stringValue(underlay.customer_id),
@@ -301,6 +303,9 @@ function underlayToInput(
     pricingSnapshot: normalizePricingSnapshot(underlay, snapshot),
   };
 }
+
+export const ESTIMATED_CONSUMPTION_NOTICE =
+  "Uppskattad förbrukning: nätägarens mätvärden saknades helt eller delvis när fakturan skapades. När mätvärdena har kommit rättas skillnaden på en senare faktura.";
 
 async function persistPricingRun(
   companyId: string,
@@ -391,11 +396,15 @@ export async function calculatePricingPreviewForUnderlay(input: {
   billingUnderlayId: string;
   persist?: boolean;
   onceCharges?: Set<string>;
+  /** Räkna perioden på riktiga mätvärden i stället för underlagets uppskattning. Sparas aldrig. */
+  actual?: { totalKwh: string; items: Record<string, unknown>[] };
 }): Promise<PricingPreviewResult & { pricingRunId?: string | null }> {
-  const underlayRow = await loadBillingUnderlay(
+  if (input.actual && input.persist !== false) throw new Error("pricing_actual_values_preview_only");
+  const storedUnderlay = await loadBillingUnderlay(
     input.companyId,
     input.billingUnderlayId,
   );
+  const underlayRow = input.actual ? { ...storedUnderlay, total_kwh: input.actual.totalKwh } : storedUnderlay;
   if (underlayRow.billing_block_reason === "mixed_e66_multisource_pricing_unqualified") {
     throw new Error("Fakturaunderlaget har flera E66-källor och inväntar verifierad prissättning.");
   }
@@ -613,7 +622,8 @@ export async function calculatePricingPreviewForUnderlay(input: {
       requiredResolution: intervalResolution,
       spotWeightPercent: spotWeight,
       expectedQuantityKwh: underlay.quantityKwh,
-      expectedUnderlay: underlayRow,
+      expectedUnderlay: storedUnderlay,
+      actualItems: input.actual?.items,
       rounding: exactMoney,
     });
     errors.push(...intervalPricing.errors);
@@ -688,26 +698,41 @@ export async function calculatePricingPreviewForUnderlay(input: {
     description: underlay.reconciliationOf
       ? `Avräkning ${periodLabel} (${underlay.energyDirection === "consumption_correction" ? "preliminär förbrukning krediteras" : "faktisk förbrukning"}) – ${line.description}`
       : underlay.preliminary
-        ? `Preliminär – uppskattad förbrukning ${periodLabel} – ${line.description}`
+        ? `Uppskattad förbrukning ${periodLabel} – ${line.description}`
         : line.description,
   }));
   // 0 kWh där den avgift som inte tas ut var den enda kostnaden är en faktura på 0 kr, inget fel. Priset behöver minst en rad.
   const calculatedLines = zeroEnergy && feeWaived && labelledLines.length === 0
     ? [{ lineType: "base_price", description: "Elförbrukning", quantity: 0, unit: "kWh", unitPriceExVat: 0, amountExVat: 0, vatRate: 0, vatAmount: 0, amountIncVat: 0, sortOrder: 0, metadata: {} }]
     : labelledLines;
-  let result = finalizePricingPreview({
+  // Raden följer med till faktura, PDF, fakturafil och Mina sidor. Metod, källa och version fryses med fakturans rader.
+  if (underlay.preliminary && calculatedLines.length) {
+    calculatedLines.push({ lineType: "estimate_notice", description: ESTIMATED_CONSUMPTION_NOTICE, quantity: 1, unit: "st", unitPriceExVat: 0, amountExVat: 0, vatRate: 0, vatAmount: 0, amountIncVat: 0, sortOrder: 9_000, metadata: { estimate_notice: true, ...(underlay.estimate ? { consumption_estimate: underlay.estimate } : {}) } });
+  }
+  const finalize = (extra: UnfinalizedPricingLine[] = []) => finalizePricingPreview({
     billingUnderlayId: input.billingUnderlayId,
-    lines:
-      underlay.energyDirection === "consumption_correction"
+    lines: [
+      ...(underlay.energyDirection === "consumption_correction"
         ? buildConsumptionCorrectionLines(calculatedLines)
-        : calculatedLines,
+        : calculatedLines),
+      ...extra,
+    ],
     warnings,
     errors,
     vatRate: config.vatRate,
     rounding,
   });
+  let result = finalize();
   if (zeroEnergy && !feeWaived && !result.lines.some((line) => line.amountExVat !== 0)) {
     result = { ...result, status: "failed", errors: [...result.errors, zeroEnergyMessage] };
+  }
+
+  // Tidigare månader som fakturerats på uppskattad förbrukning rättas som egna rader på den här fakturan.
+  if (result.status === "success" && rounding && !underlay.reconciliationOf && !input.actual) {
+    const corrections = estimateCorrectionLines(
+      await readEstimateCorrections(input.companyId, input.billingUnderlayId), result.totalIncVat,
+    );
+    if (corrections.length) result = finalize(corrections);
   }
 
   const pricingRunId = await persistPreview(result, intervalEvidence, intervalInputSnapshot);
@@ -850,6 +875,7 @@ export async function lockPricingPreview(input: {
   });
   if (error?.message?.includes("once_fee_already_charged")) throw new PricingLockRefusedError(ONCE_FEE_ALREADY_CHARGED_MESSAGE);
   if (error?.message?.includes("once_fee_duplicate_key")) throw new PricingLockRefusedError(DUPLICATE_ONCE_FEE_LOCK_MESSAGE);
+  if (error?.message?.includes("estimate_correction_already_applied")) throw new PricingLockRefusedError(ESTIMATE_CORRECTION_ALREADY_APPLIED_MESSAGE);
   if (error) throw error;
   return data;
 }

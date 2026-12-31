@@ -58,6 +58,7 @@ beforeAll(async () => {
   for (const file of fs.readdirSync('supabase/migrations').filter(name => /^(202612235[0-4]|20261226600000)/.test(name)).sort()) await applyForwardMigration(db, file)
   // The two that are not yet applied anywhere can be run again.
   for (const file of ['20261223530000_protected_customer_message_guards.sql', '20261223540000_protected_customer_billing_partner.sql']) await db.exec(fs.readFileSync(`supabase/migrations/${file}`, 'utf8'))
+  await applyForwardMigration(db, '20270120680511_contract_notice_days')
   await db.exec('alter role service_role with bypassrls; grant usage on schema extensions to service_role; grant execute on all functions in schema extensions to service_role')
   // Finance journals, retention and source locks need seed rows outside the schema export. The hold guard and the transfer log stay on.
   for (const table of ['customer_contracts', 'pricing_runs', 'invoice_export_runs', 'customer_sites', 'metering_points', 'invoice_export_items', 'customer_invoices', 'invoice_export_files', 'invoice_export_file_transfers', 'partner_exports', 'billing_underlays']) {

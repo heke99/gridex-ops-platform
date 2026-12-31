@@ -11,7 +11,7 @@ import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDataba
 import { applyPendingMigrations, createIsolationDatabase } from './helpers/companyIsolationDatabase'
 import { IsolationProbe, isEmpty, outcomeKey, SESSION, UNKNOWN_ID, type Outcome, type Role, type Signature } from './helpers/companyIsolationProbe'
 import { registryRpcs, checkRegistryRpc } from './helpers/registryRpcIsolation'
-import { argumentsFor, CASES } from './helpers/rpcCompanyCases'
+import { argumentsFor, CASES, estimatedInvoice } from './helpers/rpcCompanyCases'
 import { CHANGED_IN_PLACE, CROSS_COMPANY, WEAK_CONTROL, WITHOUT_ID } from './helpers/rpcCompanyExceptions'
 import { COMPANY, MEMBER, PLATFORM_ADMIN, fixedId, type Row, type SeedGraph } from './helpers/twoCompanySeedGraph'
 
@@ -542,6 +542,27 @@ describe('bolagsprövningen i tjänstens egna funktioner', () => {
     }
     expect(await call('gridex_admin_set_ediel_transport_agent_status_v1', { ...status, p_actor_user_id: MEMBER.A, p_enabled: true })).toContain('agent_activation_forbidden')
     expect(await call('gridex_admin_set_ediel_transport_agent_status_v1', { ...status, p_actor_user_id: PLATFORM_ADMIN, p_enabled: false }, `update public.tenant_counterparty_relations set is_enabled=false`)).toBeNull()
+  }, 120_000)
+
+  it('nekar en person utanför bolaget i alla funktioner för uppskattad förbrukning', async () => {
+    const names = ['gridex_save_estimate_settings_v1', 'gridex_save_annual_consumption_v1', 'gridex_read_estimate_basis_v1', 'gridex_request_annual_consumption_v1',
+      'gridex_save_consumption_estimate_v1', 'gridex_save_estimate_correction_v1', 'gridex_open_final_estimate_corrections_v1', 'gridex_store_billing_underlay']
+    const { rows } = await db.query<{ name: string }>(`select proname as name from pg_proc where pronamespace='public'::regnamespace and proname=any($1::text[]) and 'p_actor_user_id'=any(proargnames) order by 1`, [names])
+    expect(rows.map(row => row.name)).toEqual([...names].sort())
+    for (const name of names) {
+      const signature = surface.find(item => item.name === name)!
+      const entry = [CASES[name] ?? {}].flat()[0]
+      const args = { ...argumentsFor(signature, entry)((table, column = 'id') => graph.value(table, 'A', column), graph), p_actor_user_id: MEMBER.B }
+      expect(await call(name, args, entry.prepare?.(graph)), name).toMatch(/^42501 (billing_underlay_actor|estimate_settings|annual_consumption)_forbidden/)
+    }
+  }, 120_000)
+
+  it('visar inte om ett mätvärde finns i ett annat bolag när en uppskattning rättas', async () => {
+    const correct = (value: unknown) => call('gridex_save_estimate_correction_v1', { p_company_id: COMPANY.A, p_original_underlay_id: graph.value('billing_underlays', 'A', 'id'),
+      p_value_ids: [value], p_value_key: 'a'.repeat(64), p_actual_kwh: 1, p_amounts: [], p_basis: {}, p_actor_user_id: MEMBER.A }, estimatedInvoice)
+    const foreign = await correct(graph.value('normalized_metering_values', 'B', 'id'))
+    expect(foreign).toContain('estimate_correction_values_incomplete')
+    expect(foreign).toBe(await correct(UNKNOWN_ID))
   }, 120_000)
 
   it('låter medlemmar och plattformens konto starta månadskörningen och spara prövningar, men inte andra', async () => {

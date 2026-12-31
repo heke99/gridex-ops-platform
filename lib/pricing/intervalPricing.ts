@@ -240,6 +240,8 @@ export async function resolveIntervalSpotPricing(input: {
   expectedQuantityKwh?: number | null;
   expectedUnderlay: Row;
   rounding?: "invoice_decimal_v1";
+  /** Periodens riktiga mätvärden när en uppskattad månad räknas om. Priserna läses som vanligt. */
+  actualItems?: Row[];
 }): Promise<{
   weightedAverageSekPerKwh: number | null;
   exactWeightedAverageSekPerKwh?: ExactInvoiceDecimal;
@@ -247,7 +249,8 @@ export async function resolveIntervalSpotPricing(input: {
   errors: string[];
   inputSnapshot: IntervalInputSnapshot;
 }> {
-  const { items, prices, policies, receipt } = await readIntervalSnapshot(input);
+  const { items: storedItems, prices, policies, receipt } = await readIntervalSnapshot(input);
+  const items = input.actualItems ?? storedItems;
   if (policies.length === 0) {
     return {
       weightedAverageSekPerKwh: null,

@@ -9,6 +9,7 @@ import { loadCompanyBillingSettings } from '@/lib/billing/billingSettings'
 import { BILLING_SETTINGS_MISSING_LABELS, BILLING_SETTINGS_PERMISSION } from '@/lib/billing/billingSettingsModel'
 import { listDueDayDeviations } from '@/lib/billing/invoiceDueDayDeviations'
 import BillingSettingsForm from './BillingSettingsForm'
+import EstimateSection from './EstimateSection'
 import DueDayDeviationForms from './DueDayDeviationForms'
 import InvoiceReferenceForm from './InvoiceReferenceForm'
 import { INVOICE_REFERENCE_LABELS } from '@/lib/billing/invoiceReferenceModel'
@@ -136,6 +137,8 @@ export default async function BillingSettingsPage({ searchParams }: {
                 </nav>
               ) : null}
             </section>
+
+            <EstimateSection companyId={companyId} canWrite={canWrite} />
 
             <section aria-labelledby="billing-issuer-heading" className="rounded-2xl border border-slate-200 bg-white p-5 text-sm shadow-sm">
               <h2 id="billing-issuer-heading" className="text-base font-semibold text-slate-950">Fakturautställare</h2>
