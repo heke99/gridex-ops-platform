@@ -1,7 +1,13 @@
 import { approveFirstMailAction } from '@/app/admin/platform/go-live/first-mail-actions'
 import PendingButton from '@/components/admin/PendingButton'
-import type { FirstMailView } from '@/lib/email/firstMailApproval'
+import type { FirstMailState, FirstMailView } from '@/lib/email/firstMailApproval'
 import { formatAdminDateTime } from '@/lib/ui/format'
+
+const states: Record<FirstMailState, string> = {
+  sent: 'Skickat.', queued: 'Ligger i kö och skickas automatiskt.', stopped: 'Inte skickat. Mejlet är stoppat.',
+  failed: 'Inte skickat trots flera försök. Skapa mejlet på nytt.',
+  unclear: 'Leveransen är oklar. Mejlet kan ha skickats. Fråga mottagaren om det har kommit fram, och kontakta support om det inte har det.',
+}
 
 /** Bolagets första mejl av varje slag. Bara den utsedda ägaren får se innehållet och godkänna. */
 export function FirstMailConsent({ companyId, view }: { companyId: string; view: FirstMailView | null }) {
@@ -30,7 +36,7 @@ export function FirstMailConsent({ companyId, view }: { companyId: string; view:
       </article>)}
       {view.isOwner && view.waiting > view.items.length ? <p>{view.waiting - view.items.length} mejl till väntar. De visas när de här är klara.</p> : null}
       {view.decisions.length ? <ul className="space-y-1" aria-label="Godkända första mejl">
-        {view.decisions.map(decision => <li key={decision.kind + decision.approvedAt}>{decision.kind}: godkänt av {decision.actorName} {formatAdminDateTime(decision.approvedAt)}. {decision.sent ? 'Skickat.' : 'Inte skickat ännu.'}</li>)}
+        {view.decisions.map(decision => <li key={decision.id}>{decision.kind}: godkänt av {decision.actorName} {formatAdminDateTime(decision.approvedAt)}. {states[decision.state]}</li>)}
       </ul> : null}
     </>}
   </section>

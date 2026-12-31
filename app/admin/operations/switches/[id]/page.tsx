@@ -58,6 +58,7 @@ import type { CustomerSiteRow, MeteringPointRow, GridOwnerRow } from '@/lib/mast
 import { switchMessageColumns, type TimelineMessage } from '@/lib/ediel/sessionMessageColumns'
 import { formatStatusLabel } from '@/lib/ui/format'
 import { readFirstZ03ResendState } from '@/lib/ediel/production/firstZ03Consent'
+import { currentUserIsSuperadmin } from '@/lib/email/firstSendOwner'
 import RejectedSwitchPanel from '@/components/admin/operations/RejectedSwitchPanel'
 import { readSwitchRejection } from '@/lib/operations/rejectionReasons'
 import { switchRejectedByAck } from '@/lib/operations/types'
@@ -423,13 +424,15 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
    timeline={hasOwnZ03 ? await readSwitchT24Timeline(requestCompanyId, request.id) : null} />
  </>
 
+ const firstCustomer = Boolean(requestCompanyId) && switchRejectedByAck(request)
+   && await readFirstZ03ResendState(requestCompanyId!, request.id).catch(() => null) === 'confirm'
  const rejectedPanel = requestCompanyId && switchRejectedByAck(request) ? <RejectedSwitchPanel switchRequestId={request.id}
    reasons={await readSwitchRejection(requestCompanyId, request.id, request.outbound_z03_message_id ?? null)}
    customerHref={customerHref} startDate={request.requested_start_date}
    canResend={access.permissions.includes(MASTERDATA_PERMISSIONS.WRITE) && !request.paused_at && !request.lifecycle_blocked
      && (await readWritableSwitchCompanyIds(supabase, [requestCompanyId])).has(requestCompanyId)}
-   superadmin={tenantScope.isPlatformAdmin}
-   firstCustomer={await readFirstZ03ResendState(requestCompanyId, request.id).catch(() => null) === 'confirm'} /> : null
+   superadmin={firstCustomer && tenantScope.isPlatformAdmin && await currentUserIsSuperadmin(requestCompanyId!)}
+   firstCustomer={firstCustomer} /> : null
 
  const [warningRequest] = await withEarlyStartEvidence([request])
  const invoiceePanel = <Z03InvoiceePanel request={request} saved={await readZ03InvoiceeForSwitch(requestCompanyId, request)} canSave={access.permissions.includes('switching.write')} />

@@ -206,6 +206,10 @@ function providerError(context: string, error: unknown): EmailProviderSafeError 
 }
 
 export class ResendEmailProvider implements EmailProvider {
+  requireReady() {
+    createResendClient()
+  }
+
   async createDomain(domain: string): Promise<CreateDomainResult> {
     try {
       const resend = createResendClient()

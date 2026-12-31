@@ -1131,6 +1131,8 @@
     "20270120679365_prodat_sender_transport_reader.sql": "45ffa3ea24608549bd341e954a85dd6d9d19c62f58e176e93a2ae6d42d50606c",
     "20270120679380_ediel_prodat_lock_order.sql": "7b8fd7b80376adefecd89676fa78632c00927a5b45906406d15d15e0807e9e76",
     "20270120679901_case_read_policies_once_per_query.sql": "a6e4f27dddad55a2fa77f1cd6881d2267c39de727c9601c48c1b2a47cbbaa8c2",
-    "20270120679902_customer_metering_days.sql": "17183ffd0d23a8fc89a06c02a1dbeda4b25e8f8611e4b923617ca22be74e81a9"
+    "20270120679902_customer_metering_days.sql": "17183ffd0d23a8fc89a06c02a1dbeda4b25e8f8611e4b923617ca22be74e81a9",
+    "20270120680051_first_send_owner_assignment.sql": "378fddc30728de5fea5fee90c1cec013edf787c2a983605e2827f852aae02bfa",
+    "20270120680052_first_mail_never_stuck.sql": "c6073688fe452b520ea285773c91626580f37117af2dd824f1ce07c405c42a02"
   }
 }
