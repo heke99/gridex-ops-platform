@@ -4,6 +4,7 @@ import { prepareAndQueueEdielZ13 } from '@/lib/ediel/orchestrator'
 import {
   acquireBusinessActionIdempotencyKey,
   buildBusinessActionIdempotencyKey,
+  releaseBusinessActionIdempotencyKey,
 } from '@/lib/operations/businessActions/idempotency'
 
 export async function requestHistoricalMeteringAccess(input: {
@@ -56,6 +57,12 @@ export async function requestHistoricalMeteringAccess(input: {
   const message = await prepareAndQueueEdielZ13({
     actorUserId: input.actorUserId,
     switchRequestId: input.switchRequestId,
+  }).catch(async (error: unknown) => {
+    // Inget köades. Nyckeln får då inte göra att nästa försök svarar att begäran redan är köad.
+    await releaseBusinessActionIdempotencyKey({
+      companyId: preflight.companyId, key: idempotency.key, actorUserId: input.actorUserId,
+    })
+    throw error
   })
 
   return { ok: true, preflight, decision, message }

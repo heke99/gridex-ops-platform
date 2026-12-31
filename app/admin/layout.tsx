@@ -1,6 +1,6 @@
 import { Suspense, type ReactNode } from 'react'
 import { cookies } from 'next/headers'
-import { isPlatformAdminContext, requireAdminAccess } from '@/lib/admin/guards'
+import { isPlatformAdminContext, isWhiteLabelOnlyMember, requireAdminAccess } from '@/lib/admin/guards'
 import { logoutAction } from '@/lib/auth/logoutAction'
 import AdminSidebar from '@/components/admin/AdminSidebar'
 import { listOperationalCompaniesForUser, TENANT_COMPANY_REQUIRED_MESSAGE, TenantCompanyRequiredError } from '@/lib/tenant/scope'
@@ -18,7 +18,7 @@ export default async function AdminLayout({
 }: {
  children: ReactNode
 }) {
- const admin = await requireAdminAccess()
+ const admin = await requireAdminAccess({ allowWhiteLabelMember: true })
  const isPlatformAdmin = isPlatformAdminContext(admin)
  const cookieStore = await cookies()
  const preferredMode = isPlatformAdmin
@@ -40,6 +40,17 @@ export default async function AdminLayout({
  shell = { scope, memberships, liveAccess }
  } catch (error) {
  if (!(error instanceof TenantCompanyRequiredError)) throw error
+ // En plattformsmedlem utan eget bolag ser plattformens sidor. Bolagssidorna nekar själva.
+ if (await isWhiteLabelOnlyMember(admin)) {
+ return (
+ <div className="min-h-screen bg-[#f7fbf8] text-slate-900">
+ <form action={logoutAction} className="flex justify-end p-4">
+ <button className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Logga ut</button>
+ </form>
+ <main id="admin-main">{children}</main>
+ </div>
+ )
+ }
  // A tenant user without an active company sees no tenant data at all.
  return (
  <div className="flex min-h-screen items-center justify-center bg-[#f7fbf8] p-6 text-slate-900">

@@ -129,7 +129,7 @@ it('counts customers across points and short pages without counting a returning 
     { ...supply('6', 'outside', period.to, null), company_id: 'B' },
   ]
   expect(await readActivityMetrics('A', period)).toMatchObject({
-    'Nya kunder vid första leveransstart': 1,
+    'Nya och återkommande kunder': 1,
     Avslut: 1,
     'Aktiva kunder vid periodstart': 2,
     'Aktiva kunder vid periodslut': 2,
@@ -265,7 +265,7 @@ it.each(['cursor', 'foreign'])(
     tables.customer_supply_periods = ['1', '2', '3'].map((id) => supply(id, id, period.from, null))
     failure = mode
     corrupt = mode === 'foreign'
-    expect((await readActivityMetrics('A', period))['Nya kunder vid första leveransstart']).toBeNull()
+    expect((await readActivityMetrics('A', period))['Nya och återkommande kunder']).toBeNull()
   },
 )
 
@@ -293,11 +293,11 @@ it('counts only the first signing per linked customer and does not infer a signi
   expect(await readActivityMetrics('A', period)).toMatchObject({
     'Nya kunder vid första signering': 1,
     'Signerade avtal': 4,
-    'Nya kunder vid första leveransstart': 0,
+    'Nya och återkommande kunder': 0,
   })
 })
 
-it('counts one final exit for multiple supply points for the same customer', async () => {
+it('PROD-270: counts an exit when supply has a gap, but not when supply points adjoin', async () => {
   tables.customer_supply_periods = [
     supply('1', 'first', '2027-01-01', period.from),
     supply('2', 'first', period.from, period.to),
@@ -305,7 +305,10 @@ it('counts one final exit for multiple supply points for the same customer', asy
     supply('4', 'second', period.to, null),
   ]
   const result = await readActivityMetrics('A', period)
-  expect(result).toMatchObject({ Avslut: 1, 'Aktiva kunder vid periodstart': 2, 'Kundbortfall (%)': 50 })
+  expect(result).toMatchObject({
+    // 'second' leaves at the start of the period and returns at its end. 'first' continues without a gap until period.to.
+    'Nya och återkommande kunder': 1, Avslut: 2, 'Aktiva kunder vid periodstart': 2, 'Kundbortfall (%)': 100,
+  })
   expect(Object.keys(result).filter((k) => /utflytt|leverantörsbyte|uppsagda/i.test(k))).toEqual([])
 })
 
@@ -368,7 +371,7 @@ function contract(id: string, customer: string, fields: Row = {}): Row {
   }
 }
 
-it('counts every registered termination and withdrawal once per contract, also where the final exit metric does not', async () => {
+it('counts every registered termination and withdrawal once per contract, also where the exit metric does not', async () => {
   tables.customer_supply_periods = [
     // (a) Withdrawal before delivery start: the only delivery period was cancelled.
     supply('s1', 'regret', '2027-04-15', null, 'cancelled'),
@@ -401,8 +404,8 @@ it('counts every registered termination and withdrawal once per contract, also w
   ]
   const result = await readActivityMetrics('A', period)
   expect(result[terminations]).toBe(5)
-  // The final exit metric deliberately keeps the portfolio definition.
-  expect(result.Avslut).toBe(0)
+  // The exit metric keeps the portfolio definition. PROD-270: (c) left in the period and returns later.
+  expect(result.Avslut).toBe(1)
   expect(Object.keys(result).filter((k) => /utflytt|leverantörsbyte|uppsagda|ånger|flytt/i.test(k))).toEqual([])
   const reads = select.mock.calls.filter(([, table]) => table === 'customer_contracts')
   expect(select.mock.calls.every(([id]) => id === 'A')).toBe(true)

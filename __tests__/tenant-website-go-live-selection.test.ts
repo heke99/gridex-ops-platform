@@ -141,7 +141,7 @@ async function assertSelected(id: string, rate: number) {
   }) }])
   expect(port.rpcCalls[0].args).not.toHaveProperty('p_client_id')
   expect(port.generatedCredentials).toBe(1) // Real provisioning reached its generator and RPC.
-  expect(port.updates).toEqual([{ table: 'companies', filters: [['eq', 'id', COMPANY]] }])
+  expect(port.updates).toEqual([]) // PROD-225: a refused company keeps its portal address.
   expect(port.tables.integration_api_clients).toEqual(before)
 }
 async function assertBlocked() {

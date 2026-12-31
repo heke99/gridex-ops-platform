@@ -1,5 +1,6 @@
 'use server'
 
+import { signatureEmailBlocker, signatureEmailErrorMessage } from '@/lib/customer-contracts/signatureEmailReadiness'
 import { recordEarlyStartRequest } from '@/lib/customer-legal/earlyStartRequest'
 import { protectedCustomerAccess, RESTRICTED_CUSTOMER_MESSAGE } from '@/lib/customers/protectedIdentity'
 import { SEND_CONTRACT_SIGNATURE_REQUIREMENT, SIGNATURE_COMPANY_NOT_OPERATIONAL } from './policy'
@@ -175,6 +176,8 @@ export async function sendContractSignatureLinkAction(formData: FormData) {
     if (!await canSendSignatureForCompany(companyId)) {
       throw new Error(SIGNATURE_COMPANY_NOT_OPERATIONAL)
     }
+    const emailBlocker = await signatureEmailBlocker(companyId)
+    if (emailBlocker) throw new Error(emailBlocker)
 
     const { data: contract, error: contractError } = await supabaseService
       .from('customer_contracts')
@@ -221,7 +224,8 @@ export async function sendContractSignatureLinkAction(formData: FormData) {
     revalidatePath(`/admin/customers/${customerId}/contracts/${contractId}/signature`)
   } catch (error) {
     unstable_rethrow(error)
-    const message = error instanceof Error ? error.message : 'Signeringslänken kunde inte skickas.'
+    const message = signatureEmailErrorMessage(error)
+      ?? (error instanceof Error ? error.message : 'Signeringslänken kunde inte skickas.')
     redirect(
       `/admin/customers/${customerId}/contracts/${contractId}/signature?error=${encodeURIComponent(message)}`,
     )

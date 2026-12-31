@@ -1,3 +1,4 @@
+import { signatureEmailBlocker } from '@/lib/customer-contracts/signatureEmailReadiness'
 import { protectedCustomerAccess } from '@/lib/customers/protectedIdentity'
 import RestrictedCustomerNotice from '@/components/admin/customers/RestrictedCustomerNotice'
 import { SEND_CONTRACT_SIGNATURE_REQUIREMENT, SIGNATURE_COMPANY_NOT_OPERATIONAL } from './policy'
@@ -194,7 +195,9 @@ export default async function ContractSignatureAdminPage({
   const canAttemptSend = ['draft', 'pending_signature', 'signature_failed'].includes(contract.status) && !contract.signed_at
   const siteReady = canAttemptSend ? await contractHasValidSigningSite({ companyId, customerId, contractId }) : true
   const companyCanSend = !canWrite || !canAttemptSend || await canSendSignatureForCompany(companyId)
-  const canPrepare = canWrite && canAttemptSend && siteReady && companyCanSend
+  // Databasen nekar utskicket om bolagets avsändare inte är klar. Visa det innan någon försöker.
+  const emailBlocker = canWrite && canAttemptSend && siteReady && companyCanSend ? await signatureEmailBlocker(companyId) : null
+  const canPrepare = canWrite && canAttemptSend && siteReady && companyCanSend && !emailBlocker
   // The history is bounded. Resolve the exact replacement target separately.
   const previous = canPrepare ? await supabaseService.from('customer_contract_signature_requests')
     .select('id').eq('company_id', companyId).eq('customer_id', customerId)
@@ -294,6 +297,8 @@ export default async function ContractSignatureAdminPage({
               ? 'Avtalet är redan signerat och signeringsbeviset är låst.'
               : !companyCanSend
               ? SIGNATURE_COMPANY_NOT_OPERATIONAL
+              : emailBlocker
+              ? emailBlocker
               : !siteReady
                 ? 'Välj och spara rätt anläggning på kundkortets avtal för att kunna skicka signeringslänken.'
                 : 'Avtalet kan inte skickas för signering i nuvarande livscykelstatus.'}

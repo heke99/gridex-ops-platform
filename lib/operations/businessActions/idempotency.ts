@@ -63,3 +63,19 @@ export async function acquireBusinessActionIdempotencyKey(params: {
   if (error.code === '23505') return { acquired: false, key: params.key, reason: 'duplicate' }
   throw error
 }
+
+/** Släpper nyckeln när åtgärden nekades innan något köades, så att nästa försök prövas på riktigt. */
+export async function releaseBusinessActionIdempotencyKey(params: {
+  companyId: string
+  key: string
+  actorUserId: string
+}): Promise<void> {
+  const { error } = await supabaseService
+    .from('ediel_dedupe_keys')
+    .delete()
+    .eq('company_id', params.companyId)
+    .eq('dedupe_key', params.key)
+    .eq('metadata->>scope', 'business_action')
+    .eq('metadata->>actorUserId', params.actorUserId)
+  if (error) throw error
+}

@@ -29,7 +29,7 @@ const pages = {} as Record<Mode, (props: { searchParams: Promise<Record<string, 
 
 // Alla mått som får lämna systemet. Ett nytt mått måste läggas till här medvetet.
 const FIXED_KEYS = [
-  'Nya kunder vid första leveransstart', 'Avslut', 'Aktiva kunder vid periodstart', 'Aktiva kunder vid periodslut',
+  'Nya och återkommande kunder', 'Avslut', 'Aktiva kunder vid periodstart', 'Aktiva kunder vid periodslut',
   'Nettoförändring av aktiva kunder', 'Kundbortfall (%)', 'Nya kunder vid första signering', 'Unika mätpunkter med mätvärden',
   'Registrerade nätbegäranden för mätvärden och fakturaunderlag', 'Aktuella E66-mätserier med start i perioden',
   'Mätvärden för perioden (aktuella versioner)', 'Preliminära eller beräknade mätvärden', 'Reviderade mätvärden',
@@ -171,7 +171,7 @@ describe('NK09 och G22: statistikexport från behörighet till fil', () => {
     expect(companies(rows)).toEqual(['Eget Elbolag'])
     expect(periods).toEqual(['2026-03-01|2026-03-31|2026-02-01|2026-02-28'])
     expect([value(rows, 'Eget Elbolag', 'Signerade avtal'), value(rows, 'Eget Elbolag', MANDATE.signed), value(rows, 'Eget Elbolag', 'Ediel skickade'),
-      value(rows, 'Eget Elbolag', 'Nya kunder vid första leveransstart'), value(rows, 'Eget Elbolag', 'Svarstid till godkänd kvittens (min)')]).toEqual([1, 1, 1, 1, 30])
+      value(rows, 'Eget Elbolag', 'Nya och återkommande kunder'), value(rows, 'Eget Elbolag', 'Svarstid till godkänd kvittens (min)')]).toEqual([1, 1, 1, 1, 30])
     allowedMetrics(rows, MANDATE.signed)
     // Ingen måttfråga läser något annat bolags rader.
     const reads = stack.calls.filter(call => ['customer_contracts', 'powers_of_attorney', 'ediel_messages', 'customers', 'customer_supply_periods'].includes(call.path))

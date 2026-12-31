@@ -152,6 +152,38 @@ function normalizeWebhookUrl(value: string): string {
   return parsed.toString()
 }
 
+async function assertPublicCompanySlug(companyId: string): Promise<void> {
+  const { data: company, error } = await supabaseService
+    .from('companies')
+    .select('slug,company_slug')
+    .eq('id', companyId)
+    .maybeSingle()
+  if (error) throw error
+  if (!company || !isPublicCompanySlug(resolvePublicCompanySlug(company))) {
+    throw new TenantWebsiteProvisioningError(
+      'TENANT_PUBLIC_LEGAL_SLUG_REQUIRED',
+      'Kontrollera bolagets publika adress (slug) före webbprovisionering. Använd 1–100 tecken med små bokstäver a–z, siffror eller bindestreck.',
+    )
+  }
+}
+
+// Nyckeln visas en gång. Märkningen visar om den som skapade kopplingen verkligen fick den.
+function credentialMetadata(client: IntegrationApiClient, delivery: 'pending' | 'delivered') {
+  const current = client.metadata && typeof client.metadata === 'object' && !Array.isArray(client.metadata) ? client.metadata : {}
+  return { ...current, credential_delivery: delivery }
+}
+
+async function markCredentialPending(client: IntegrationApiClient): Promise<IntegrationApiClient> {
+  const metadata = credentialMetadata(client, 'pending')
+  const { error } = await supabaseService
+    .from('integration_api_clients')
+    .update({ metadata, updated_at: new Date().toISOString() })
+    .eq('id', client.id)
+    .eq('company_id', client.company_id)
+  if (error) throw error
+  return { ...client, metadata } as IntegrationApiClient
+}
+
 async function storeTenantPortalUrl(input: {
   companyId: string
   portalUrl: string
@@ -160,16 +192,10 @@ async function storeTenantPortalUrl(input: {
   const now = new Date().toISOString()
   const { data: company, error: loadError } = await supabaseService
     .from('companies')
-    .select('branding,slug,company_slug')
+    .select('branding')
     .eq('id', input.companyId)
     .maybeSingle()
   if (loadError) throw loadError
-  if (!company || !isPublicCompanySlug(resolvePublicCompanySlug(company))) {
-    throw new TenantWebsiteProvisioningError(
-      'TENANT_PUBLIC_LEGAL_SLUG_REQUIRED',
-      'Kontrollera bolagets publika adress (slug) före webbprovisionering. Använd 1–100 tecken med små bokstäver a–z, siffror eller bindestreck.',
-    )
-  }
   const branding = company?.branding && typeof company.branding === 'object' && !Array.isArray(company.branding)
     ? company.branding as Record<string, unknown>
     : {}
@@ -354,13 +380,9 @@ export async function provisionTenantWebsiteIntegration(
     )
   }
 
-  // Check the public legal address and portal schema before generating a
-  // one-time credential or opening a new provisioning receipt.
-  await storeTenantPortalUrl({
-    companyId: input.companyId,
-    portalUrl,
-    actorUserId: input.actorUserId,
-  })
+  // Check the public legal address before generating a one-time credential or
+  // opening a new provisioning receipt. Nothing is written before the RPC approves the company.
+  await assertPublicCompanySlug(input.companyId)
 
   const generated = generateIntegrationApiToken()
   const profile = API_CLIENT_PROFILES.tenant_website
@@ -402,10 +424,14 @@ export async function provisionTenantWebsiteIntegration(
     : null
 
   try {
-    // A normal caught failure marks the receipt failed. Retrying that exact
-    // receipt rotates the unrevealed one-time secret so the integration can be
-    // recovered without deleting or duplicating the tenant API client.
-    if (!row.client_created && row.installation_state === 'failed') {
+    let client = await loadClient(row.api_client_id)
+    // The one-time secret was never handed over when the first run failed or was
+    // cut off. Only then may a retry replace it. A key that was delivered, or that
+    // predates the marker, is in use and is never replaced here.
+    const undelivered = (client.metadata as Record<string, unknown> | null)?.credential_delivery === 'pending'
+    if (row.client_created) {
+      client = await markCredentialPending(client)
+    } else if (undelivered) {
       const rotateResult = await supabaseService
         .from('integration_api_clients')
         .update({
@@ -419,9 +445,15 @@ export async function provisionTenantWebsiteIntegration(
         .eq('company_id', input.companyId)
       if (rotateResult.error) throw rotateResult.error
       credential = { token: generated.token, keyPrefix: generated.keyPrefix }
+      client = await loadClient(row.api_client_id)
     }
 
-    const client = await loadClient(row.api_client_id)
+    await storeTenantPortalUrl({
+      companyId: input.companyId,
+      portalUrl,
+      actorUserId: input.actorUserId,
+    })
+
     const webhookSubscriptionId = await ensureTenantWebhook({
       companyId: input.companyId,
       apiClientId: row.api_client_id,
@@ -498,11 +530,13 @@ export async function provisionTenantWebsiteIntegration(
         ? null
         : readiness.blockers.map((blocker) => blocker.message).join(' ').slice(0, 500),
     })
+    const delivered = credential ? { metadata: credentialMetadata(await loadClient(row.api_client_id), 'delivered') } : {}
     const { error: clientReadyError } = await supabaseService
       .from('integration_api_clients')
       .update({
         launch_ready: launchReady,
         launch_blockers: readiness.blockers,
+        ...delivered,
         updated_at: new Date().toISOString(),
       })
       .eq('company_id', input.companyId)
