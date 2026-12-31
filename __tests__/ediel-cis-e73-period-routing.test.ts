@@ -166,6 +166,8 @@ vi.mock('@/lib/masterdata/db', () => ({
 vi.mock('@/lib/metering/validation', () => ({
   evaluateMeteringCompletenessForMonth: async () => ({ issues: [{ code: 'metering_values_missing' }] }),
 }))
+// Leveransperioderna prövas i monthly-metering-windows. Här gäller hela månaden.
+vi.mock('@/lib/billing/deliveryMeteringPeriods', () => ({ deliveryMeteringPeriods: async () => new Map() }))
 vi.mock('@/lib/metering/contractMeteringResolution', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/metering/contractMeteringResolution')>(),
   loadMeteringResolutionRequirements: async () => new Map(),
