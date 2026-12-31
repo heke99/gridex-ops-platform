@@ -19,6 +19,7 @@ type Interval = {
 type PageRead = { startAfter: string | null; order: string | null; revision: string | null; ids: string[] }
 const io = vi.hoisted(() => ({
   production: false,
+  meterCannotDeliver: false,
   rows: [] as Interval[],
   pages: [] as PageRead[],
   serverCap: 1000,
@@ -37,7 +38,7 @@ vi.mock('@/lib/customers/dataTasks', () => ({ createCustomerDataTask: io.createT
 vi.mock('@/lib/metering/contractMeteringResolution', async original => ({
   ...await original<object>(),
   loadMeteringResolutionRequirements: async () => new Map([[
-    point, { contractResolution: 'quarter_hour', requestResolution: 'quarter_hour', source: 'synthetic-contract' },
+    point, { contractResolution: 'quarter_hour', requestResolution: 'quarter_hour', source: 'synthetic-contract', meterCannotDeliver: io.meterCannotDeliver },
   ]]),
 }))
 vi.mock('@/lib/supabase/service', async () => {
@@ -123,6 +124,7 @@ async function serveLocalQuery(input: RequestInfo | URL, init?: RequestInit): Pr
 
 beforeEach(() => {
   io.production = false
+  io.meterCannotDeliver = false
   io.taskApi.mockReset()
   io.rows = []
   io.pages = []
@@ -334,4 +336,13 @@ it('lämnar källfel utanför mätuppgiften och månadskörningen', async () => 
   expect(io.createTask).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({companyId:company,taskType:'contact_grid_owner'}))
   expect(JSON.stringify([outcome,io.createTask.mock.calls])).not.toMatch(/UNB\+|19000101|Provgränd/)
   expect(io.prepareRequest).not.toHaveBeenCalled()
+})
+
+it('fel upplösning på mätaren ger ett ärende, aldrig ett klart besked', async () => {
+  io.meterCannotDeliver = true
+  io.rows = completeMonth()
+  const outcome = await decide()
+  expect(outcome.decisions).toMatchObject([{ meteringPointId: point, decision: 'REVIEW', issueCodes: ['metering_point_resolution_mismatch'] }])
+  expect(io.createTask).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ companyId: company, meteringPointId: point, taskType: 'contact_grid_owner' }))
+  expect(io.createRequest).not.toHaveBeenCalled()
 })

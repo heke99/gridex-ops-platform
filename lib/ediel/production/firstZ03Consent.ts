@@ -55,6 +55,21 @@ export async function confirmFirstZ03(companyId: string, bindingId: string, cust
   if (!successful(result) || result.data !== true) throw Error('first_z03_confirmation_unverified')
 }
 
+/** Om ett nekat byte gäller bolagets första kund krävs en superadmins uttryckliga ja före en ny anmälan. */
+export type FirstZ03ResendState = 'free' | 'confirm' | 'confirmed' | 'used'
+export async function readFirstZ03ResendState(companyId: string, switchId: string): Promise<FirstZ03ResendState> {
+  if (!isUuid(companyId) || !isUuid(switchId)) throw Error('first_z03_company_required')
+  const result = await (await sessionRpc())('gridex_first_z03_resend_state_v1', { p_company_id: companyId, p_switch_id: switchId })
+  if (!successful(result) || !['free', 'confirm', 'confirmed', 'used'].includes(result.data as string)) throw Error('first_z03_status_unavailable')
+  return result.data as FirstZ03ResendState
+}
+
+export async function confirmFirstZ03Resend(companyId: string, switchId: string): Promise<void> {
+  if (!isUuid(companyId) || !isUuid(switchId)) throw Error('first_z03_confirmation_required')
+  const result = await (await sessionRpc())('gridex_confirm_first_z03_resend_v1', { p_company_id: companyId, p_switch_id: switchId, p_confirm: true })
+  if (!successful(result) || result.data !== true) throw Error('first_z03_confirmation_unverified')
+}
+
 export async function changeZ03Automation(companyId: string, bindingId: string, version: string, enabled: boolean) {
   if (!isUuid(companyId) || !isUuid(bindingId) || !isUuid(version) || typeof enabled !== 'boolean')
     throw Error('z03_automation_change_required')

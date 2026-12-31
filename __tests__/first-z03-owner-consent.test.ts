@@ -177,6 +177,95 @@ describe('Ägarens beslut före första kundens signering', () => {
   })
 })
 
+describe('Nätägaren nekade bolagets första anmälan', () => {
+  const resend = (sw = 1, tenant = 1, yes = true) => 'select public.gridex_confirm_first_z03_resend_v1(' + [uuid(1, tenant), uuid(6, sw), yes].join(',') + ')'
+  const state = (sw = 1) => value('public.gridex_first_z03_resend_state_v1(' + uuid(1) + ',' + uuid(6, sw) + ')')
+  const as = (user: number, role = 'authenticated') => `set local request.jwt.claims='{"role":"${role}","sub":"${id(2, user)}"}'`
+  /** Första anmälan är skickad och nekad av nätägaren. */
+  async function rejected() {
+    await exec(confirm()); await exec(sign()); await exec(route()); await exec(queue()); await exec(start(1)); await exec(observed(1, 'accepted'))
+    await exec("update public.ediel_messages set aperak_status='rejected' where id=" + uuid(9))
+    await exec("update public.supplier_switch_requests set status='rejected',outbound_z03_message_id=" + uuid(9) + ' where id=' + uuid(6))
+  }
+  /** Nytt ärende nummer i för samma avtal med eget meddelande, registrerat på den vanliga vägen. */
+  async function again(i: number, manual = true) {
+    await exec(`insert into public.supplier_switch_requests(id,company_id,customer_contract_id,customer_id,incoming_supplier_name,site_id,metering_point_id,created_at)
+      select ${uuid(6, i)},company_id,customer_contract_id,customer_id,'Syntetisk',site_id,metering_point_id,clock_timestamp() from public.supplier_switch_requests where id=${uuid(6)};
+      insert into public.ediel_messages(id,company_id,customer_id,switch_request_id,site_id,metering_point_id,message_code,message_family,direction,environment,raw_payload,immutable_payload_hash,immutable_rendered_at)
+      select ${uuid(9, i + 1)},company_id,customer_id,${uuid(6, i)},site_id,metering_point_id,'Z03','PRODAT','outbound','production','ny-${i}',encode(sha256(convert_to('ny-${i}','UTF8')),'hex'),clock_timestamp()
+      from public.supplier_switch_requests where id=${uuid(6)};`)
+    await exec(route(i + 1, manual).replaceAll(uuid(6), uuid(6, i)))
+  }
+  it('utan ett uttryckligt ja går ingen ny anmälan att köa', async () => {
+    await rejected()
+    expect(await state()).toBe('confirm')
+    await again(2)
+    await expect(exec(queue(3))).rejects.toThrow('first_z03_owner_consent_required')
+  })
+  it('ett ja ger exakt en ny anmälan för samma avtal och loggas', async () => {
+    await rejected()
+    await exec(resend())
+    expect(await state()).toBe('confirmed')
+    expect(await value(`(select count(*)::int from public.audit_logs where action='first_switch_resend_confirmed' and actor_user_id=${uuid(2)} and entity_id=${uuid(6)})`)).toBe(1)
+    await again(2)
+    await exec(queue(3))
+    expect(await state()).toBe('used')
+    await exec("update public.supplier_switch_requests set status='cancelled_before_start' where id=" + uuid(6, 2))
+    await again(3)
+    await expect(exec(queue(4))).rejects.toThrow('first_z03_owner_consent_required')
+  })
+  it('samma nekade svar kan inte godkännas igen när godkännandet är använt', async () => {
+    await rejected(); await exec(resend()); await again(2); await exec(queue(3))
+    await expect(exec(resend())).rejects.toThrow('first_z03_resend_not_available')
+  })
+  it('ett nytt nej från nätägaren kräver ett nytt ja', async () => {
+    await rejected(); await exec(resend()); await again(2); await exec(queue(3))
+    await exec("update public.ediel_messages set aperak_status='rejected' where id=" + uuid(9, 3))
+    await exec("update public.supplier_switch_requests set status='rejected',outbound_z03_message_id=" + uuid(9, 3) + ' where id=' + uuid(6, 2))
+    expect(await state(2)).toBe('confirm')
+    await exec(resend(2))
+    await again(3); await exec(queue(4))
+    expect(await count('gridex_first_z03.resends')).toBe(2)
+  })
+  it('automatiken skickar aldrig en ny anmälan, inte ens efter ett ja', async () => {
+    await rejected(); await exec(resend())
+    expect(await value(automatic)).toBe(false)
+    await again(2, false)
+    await expect(exec(queue(3))).rejects.toThrow('first_z03_owner_consent_required')
+  })
+  it('bara en superadmin i egen session kan säga ja', async () => {
+    await rejected()
+    await exec('delete from public.admin_users where user_id=' + uuid(2, 2)); await exec(as(2)); await exec('savepoint nej')
+    await expect(exec(resend())).rejects.toThrow('first_z03_resend_confirmation_required')
+    await exec('rollback to savepoint nej'); await exec(as(1, 'service_role')); await exec('savepoint nej2')
+    await expect(exec(resend())).rejects.toThrow('first_z03_resend_confirmation_required')
+    await exec('rollback to savepoint nej2'); await exec(as(1)); await exec('savepoint nej3')
+    await expect(exec(resend(1, 1, false))).rejects.toThrow('first_z03_resend_confirmation_required')
+    await exec('rollback to savepoint nej3')
+    await expect(exec(resend(1, 2))).rejects.toThrow('first_z03_resend_not_available')
+  })
+  it.each([["status='submitted'"], ['lifecycle_blocked=true'], ["status='cancellation_requested'"]])('ett byte som inte är nekat eller är stoppat kan inte godkännas, %s', async change => {
+    await rejected()
+    await exec('update public.supplier_switch_requests set ' + change + ' where id=' + uuid(6))
+    await expect(exec(resend())).rejects.toThrow('first_z03_resend_not_available')
+  })
+  it('rättas kundens uppgifter efter godkännandet måste de rättade uppgifterna godkännas', async () => {
+    await rejected(); await exec(resend())
+    await exec("update public.customers set identity_number='RATTAD' where id=" + uuid(4))
+    expect(await state()).toBe('confirm')
+    await exec('savepoint gammal'); await again(2)
+    await expect(exec(queue(3))).rejects.toThrow('first_z03_owner_consent_required')
+    await exec('rollback to savepoint gammal')
+    await exec(resend()); await again(2)
+    await exec(queue(3))
+    expect(await count('gridex_first_z03.resends')).toBe(1)
+  })
+  it('ett annat avtal behöver inget extra ja', async () => {
+    await rejected(); await exec(sign(2))
+    expect(await count('gridex_first_z03.resends')).toBe(0)
+  })
+})
+
 describe('Endast nya utskick får använda bolagets automatik', () => {
   it('inget ja vid installation och inga val för annat bolag eller annan ägare', async () => {
     expect(await value(enabled)).toBe(false)

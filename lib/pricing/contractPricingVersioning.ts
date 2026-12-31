@@ -702,8 +702,8 @@ export function normalizeContractPricing(
     if (terms && (!input.companyId?.trim() || terms.companyId !== input.companyId)) {
       throw new Error("Prismodellen hör inte till avtalets bolag.");
     }
-    if (!terms && (enteredFixedProductionPrice === null || enteredFixedProductionPrice <= 0)) {
-      throw new Error("Produktionsavräkning kräver en ersättning över 0 öre per producerad kWh.");
+    if (!terms && (enteredFixedProductionPrice === null || enteredFixedProductionPrice < 0)) {
+      throw new Error("Ange ersättningen för producerad el. Den kan vara 0 öre men inte negativ.");
     }
     const result = productionPriceModelSchema.safeParse(terms ? terms.model : {
       name: "Fast ersättning", kind: "fixed", fixedOrePerKwh: String(enteredFixedProductionPrice),

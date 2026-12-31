@@ -514,6 +514,8 @@ export async function createSupplierSwitchRequest(
     meteringPoint: MeteringPointRow;
     requestType: SupplierSwitchRequestType;
     requestedStartDate: string | null;
+    /** Handläggarens egna val. Används som det är eller nekas. */
+    chosenStartDate?: string | null;
     authorizationDocumentId?: string | null;
     automationOrigin?: string | null;
     automationKey?: string | null;
@@ -669,6 +671,7 @@ export async function createSupplierSwitchRequest(
   const plan = planSwitchStart({
     requestType: params.requestType,
     requestedStartDate: params.requestedStartDate,
+    chosenStartDate: params.chosenStartDate,
     noticePeriod: confirmedEarliestStart ? null : switchSite.current_supplier_notice_period ?? null,
     contractEndDate: switchSite.current_supplier_contract_end_date ?? null,
     earliestSupplierStartDate: supplierStartFloor,
@@ -774,6 +777,7 @@ export async function createSupplierSwitchRequest(
     external_reference: params.externalReference ?? null,
     metadata: {
       ...(params.metadata ?? {}),
+      ...(params.chosenStartDate ? { chosen_start_date: plan.date } : {}),
       supplier_switch_blockers: businessBlockers,
       pending_review_reason: primaryBusinessBlocker?.code ?? null,
     },

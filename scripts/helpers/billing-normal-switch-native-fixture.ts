@@ -10,7 +10,7 @@
 import {registerNativeRequestedMethod} from './nativeRequestedMethod'
 import {execFileSync} from 'node:child_process'
 import {createHmac,createHash,randomInt,randomUUID} from 'node:crypto'
-import {expect} from 'vitest'
+import {expect,vi} from 'vitest'
 import {supabaseService} from '@/lib/supabase/service'
 import {signInvoiceTestContractCanonically} from '@/lib/ediel/testing/invoiceTestContractLifecycle'
 import {isDynamicPriceContract} from '@/lib/customer-legal/obligations'
@@ -65,6 +65,13 @@ export function futureNativeSupplyDate(days=14){
  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
  const date=new Date(`${today}T00:00:00Z`);date.setUTCDate(date.getUTCDate()+days);return date.toISOString().slice(0,10)
 }
+/** Ett historiskt byte anmäldes i tid, inte i dag. Underlag med passerad startdag köar därför sin
+ * anmälan med klockan i god tid före starten. Produktens regel om startdagen gäller som vanligt. */
+export async function atNativeNotificationTime<T>(startDate:string,queue:()=>Promise<T>):Promise<T>{
+ if(startDate>=futureNativeSupplyDate())return queue()
+ vi.useFakeTimers({toFake:['Date'],now:new Date(Date.parse(`${startDate}T12:00:00Z`)-20*86400000)})
+ try{return await queue()}finally{vi.useRealTimers()}
+}
 export type NormalSwitchStageNativeFixture={companyId:string;actorUserId:string;customerId:string;siteId:string;pointId:string;contractId:string;switchId:string;external:string;sender:string;receiver:string;gridId:string;routeId:string;routeProfileId:string;marketActorId:string;customerIdentity:{id:string;qualifier:'SE2';agency:'260'};requestedStartDate:string;brpEdielId:string;gridAreaCode:string;documentSha256:string;authorizationDocumentId:string;powerOfAttorneyId:string}
 export type NormalSwitchNativeRequestInput=Omit<NormalSwitchStageNativeFixture,'switchId'>&{invoiceeSnapshot:Record<string,unknown>}
 /** Optional, backward compatible: `contractType` is the signed customer contract's type (default: the column default
@@ -83,7 +90,7 @@ export async function seedNormalSwitchNativeFixture(input:NormalSwitchFixtureInp
  const customerName=input.customerName??'Synthetic Own Customer'
  if(input.initialSubtype!==undefined&&!['L','H'].includes(input.initialSubtype))throw Error('native_switch_initial_subtype_unsupported')
  const companyId=randomUUID(),actorUserId=randomUUID(),customerId=randomUUID(),siteId=randomUUID(),pointId=randomUUID(),contractId=randomUUID(),gridId=randomUUID(),switchId=randomUUID(),routeId=randomUUID(),routeProfileId=randomUUID(),marketActor=input.gridOwner?.marketActorId??randomUUID()
- const external=input.external??fixtureGsrn(),requestedStartDate=input.requestedStartDate??'2026-10-01'
+ const external=input.external??fixtureGsrn(),requestedStartDate=input.requestedStartDate??futureNativeSupplyDate()
  const customerIdentity='198112189876',brpEdielId='99876',marker={test_center:{kind:'invoice_test_customer'}}
  sql(`INSERT INTO public.companies(id,name,status) VALUES(${literal(companyId)},'Synthetic normal switch native','active');
  INSERT INTO auth.users(instance_id,confirmation_token,recovery_token,email_change_token_new,email_change,id,aud,role,email,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at,is_sso_user,is_anonymous) VALUES('00000000-0000-0000-0000-000000000000','','','','',${literal(actorUserId)},'authenticated','authenticated',${literal(`${actorUserId}@example.invalid`)},now(),'{}','{}',now(),now(),false,false);
@@ -227,7 +234,7 @@ export async function seedAdditionalSiteNormalSwitchNativeFixture(base:{companyI
  const company=companyContexts.get(base.companyId)
  if(!company||company.customerId!==base.customerId)throw Error('native_additional_site_requires_seeded_company')
  return seedNormalSwitchSite(company,{...input,siteId:randomUUID(),pointId:randomUUID(),contractId:randomUUID(),switchId:randomUUID(),external:input.external??fixtureGsrn(),
-  requestedStartDate:input.requestedStartDate??'2026-10-01',resolvedContractType:input.contractType??'variable_monthly'},false) as Promise<NormalSwitchStageNativeFixture&{caseReference:string;originalZ03:EdielMessageRow}>
+  requestedStartDate:input.requestedStartDate??futureNativeSupplyDate(),resolvedContractType:input.contractType??'variable_monthly'},false) as Promise<NormalSwitchStageNativeFixture&{caseReference:string;originalZ03:EdielMessageRow}>
 }
 async function seedNormalSwitchSite(company:NormalSwitchCompanyContext,input:NormalSwitchSiteInput,first:boolean){
  const {companyId,actorUserId,customerId,customerNumber,customerName,customerIdentity,marker,offerId,publicationVersionId,organizationNumber,sender,receiver,gridId,routeId,routeProfileId,marketActor,brpEdielId,componentAmount}=company
@@ -392,7 +399,7 @@ async function seedNormalSwitchSite(company:NormalSwitchCompanyContext,input:Nor
  for(const permission of ['communication.read','communication.write','communication.send','metering.read','metering.write'])expect(sql(`SELECT to_jsonb(public.gridex_actor_has_company_permission(${literal(actorUserId)},${literal(companyId)},${literal(permission)}))`)).toBe(true)
  const stage:NormalSwitchStageNativeFixture={companyId,actorUserId,customerId,siteId,pointId,contractId,switchId:createdSwitchId,external,sender,receiver,gridId,routeId,routeProfileId,marketActorId:marketActor,customerIdentity:{id:customerIdentity,qualifier:'SE2',agency:'260'},requestedStartDate,brpEdielId,gridAreaCode:'TES',documentSha256,authorizationDocumentId:authorizationDocumentId!,powerOfAttorneyId:poa.id}
  if(input.deferOriginal){if(!first)throw Error('native_additional_site_defer_unsupported');expect(sql(`SELECT jsonb_build_object('messages',(SELECT count(*) FROM public.ediel_messages WHERE company_id=${literal(companyId)}),'originals',(SELECT count(*) FROM gridex_received_sources.switch_originals WHERE company_id=${literal(companyId)}),'periods',(SELECT count(*) FROM public.customer_supply_periods WHERE company_id=${literal(companyId)}))`)).toEqual({messages:0,originals:0,periods:0});return stage}
- const queued=await prepareAndQueueEdielZ03({actorUserId,switchRequestId:createdSwitchId,communicationRouteId:routeId,environment:'test'})
+ const queued=await atNativeNotificationTime(requestedStartDate,()=>prepareAndQueueEdielZ03({actorUserId,switchRequestId:createdSwitchId,communicationRouteId:routeId,environment:'test'}))
  expect(sql(`SELECT to_jsonb(count(*)) FROM gridex_received_sources.switch_originals WHERE message_id=${literal(queued.id)}`)).toBe(1)
  if(input.provider){input.provider('recipient@example.invalid');await sendEdielMessageViaSmtp(queued,{actorUserId,smtpMimeMode:'nodemailer-attachment'})}
  const originalZ03=await getEdielMessageById(queued.id);expect(originalZ03).not.toBeNull()
