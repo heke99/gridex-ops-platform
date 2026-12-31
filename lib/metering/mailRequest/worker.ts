@@ -120,7 +120,15 @@ async function stopQueuedMail(row: CaseRow): Promise<number> {
   const { data, error } = await tenantUpdate(row.company_id, 'manual_email_outbox', { status: 'failed', last_error_code: 'metering_case_stopped', next_attempt_at: null, updated_at: new Date().toISOString() })
     .eq('request_id', row.information_request_id).in('status', ['queued', 'blocked_tenant_state']).select('id')
   if (error) throw error
-  return data?.length ?? 0
+  const stopped = ((data ?? []) as unknown as Array<{ id: string }>).map(mail => mail.id)
+  if (stopped.length) {
+    // Mejlet skickas aldrig. Då finns inget kvar för ägaren att godkänna, och uppgiften får inte ligga kvar.
+    const now = new Date().toISOString()
+    const tasks = await tenantUpdate(row.company_id, 'customer_operation_tasks', { status: 'cancelled', resolved_at: now, updated_at: now })
+      .eq('task_type', 'first_mail_approval').in('metadata->>outboxId', stopped).not('status', 'in', '(completed,done,cancelled)')
+    if (tasks.error) throw tasks.error
+  }
+  return stopped.length
 }
 
 async function closeInformationRequest(row: CaseRow, status: 'completed' | 'cancelled') {

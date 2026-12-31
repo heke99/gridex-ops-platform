@@ -38,7 +38,7 @@ const session = (user: string) => ({
     const names = Object.keys(args)
     try {
       const data = await db.transaction(async tx => {
-        await tx.query(`select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.role', 'authenticated', true), set_config('request.jwt.claim.sub', $2, true)`, [JSON.stringify({ role: 'authenticated', sub: user, session_id: id(90), aal: 'aal2' }), user])
+        await tx.query(`select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.role', 'authenticated', true), set_config('request.jwt.claim.sub', $2, true)`, [JSON.stringify({ role: 'authenticated', sub: user, session_id: user === companyOwner ? id(90) : id(91), aal: 'aal2' }), user])
         await tx.exec('set local role authenticated')
         return (await tx.query<{ v: unknown }>(`select public.${name}(${names.map((key, n) => `${key} => $${n + 1}`).join(', ')}) v`, names.map(key => args[key]))).rows[0].v
       })
@@ -77,6 +77,8 @@ beforeAll(async () => {
   io.service = pgliteServiceClient(() => db)
   await seed(`
     insert into public.companies(id, name, legal_name, status, is_active, operating_environment) values ('${A}', 'Bolag A', 'Bolag A AB', 'active', true, 'production');
+    insert into public.platform_outbound_state(id, globally_frozen, frozen_channels) values (true, false, '{}') on conflict (id) do update set globally_frozen = false, frozen_channels = '{}';
+    insert into public.company_capabilities(company_id, capability_code, enabled, readiness_status) values ('${A}', 'email_outbound', true, 'ready');
     insert into public.platform_market_actors(id, name, status, match_status, verified_at) values ('${actor}', 'Exempelnät', 'active', 'verified', now());
     insert into public.platform_actor_roles(actor_id, actor_role) values ('${actor}', 'grid_owner');
     insert into public.grid_owners(id, name, owner_code, verified_for_customer_flow, verification_status, technical_owner_only, platform_market_actor_id, is_active) values ('${gridOwner}', 'Exempelnät', 'EXN', true, 'verified', false, '${actor}', true);
@@ -84,7 +86,7 @@ beforeAll(async () => {
     insert into public.manual_communication_mailboxes(company_id, mailbox_name, mailbox_type, environment, from_email, reply_to_email, is_active, is_verified, verified_at)
       values ('${A}', 'Drift', 'general_manual_operations', 'production', 'drift@example.test', 'svar@example.test', true, true, now());
     insert into auth.users(id, email, email_confirmed_at) values ('${companyOwner}', 'agare@example.test', now()), ('${superadmin}', 'super@example.test', now());
-    insert into auth.sessions(id, user_id, aal) values ('${id(90)}', '${companyOwner}', 'aal2');
+    insert into auth.sessions(id, user_id, aal) values ('${id(90)}', '${companyOwner}', 'aal2'), ('${id(91)}', '${superadmin}', 'aal2');
     insert into public.user_profiles(id, user_status, full_name) values ('${companyOwner}', 'active', 'Prov Ägare'), ('${superadmin}', 'active', 'Prov Admin') on conflict (id) do update set user_status = 'active', full_name = excluded.full_name;
     insert into public.admin_users(user_id, role, is_active) values ('${superadmin}', 'super_admin', true);
     insert into public.permissions(id, key, name, is_active) values ('${id(30)}', 'switching.read', 'switching.read', true), ('${id(31)}', 'switching.write', 'switching.write', true), ('${id(32)}', 'metering.write', 'metering.write', true), ('${id(33)}', 'metering.read', 'metering.read', true) on conflict do nothing;
@@ -96,7 +98,7 @@ afterAll(async () => { vi.unstubAllEnvs(); await db?.close() })
 
 it('nej, mejl, stopp, ägarens ja, utskick och påminnelse', async () => {
   await refusedCustomer(100); await refusedCustomer(200)
-  await sweep(); await processManualEmailOutbox(); await sweep()
+  await sweep(); expect((await processManualEmailOutbox()).errors).toEqual([HOLD, HOLD]); await sweep()
   // Spärren stoppade båda mejlen. Inget har gått till leverantören, och båda ärendena säger vad som väntar.
   expect(io.sent).toEqual([])
   expect((await mails()).map(mail => [mail.status, mail.blocked_reason])).toEqual([['blocked_tenant_state', HOLD], ['blocked_tenant_state', HOLD]])
@@ -126,7 +128,9 @@ it('nej, mejl, stopp, ägarens ja, utskick och påminnelse', async () => {
   const sent = (await mails()).filter(mail => mail.status === 'sent')
   expect(new Set(sent.map(mail => mail.customer_id))).toEqual(new Set([id(100), id(200)]))
   expect(await cases()).toEqual([{ status: 'vantar_pa_svar', action_code: null }, { status: 'vantar_pa_svar', action_code: null }])
-  expect((await rows(`select 1 from public.customer_operation_tasks where task_type = 'first_mail_approval' and status in ('open', 'in_progress')`))).toEqual([])
+  // Mejlet som gjordes om ska inte ligga kvar som något att godkänna.
+  expect(await tasks()).toEqual(expect.arrayContaining([{ status: 'completed' }, { status: 'cancelled' }]))
+  expect(await tasks()).toHaveLength(2)
 
   // Fem arbetsdagar senare går en påminnelse per kund genom samma spärr.
   const today = stockholmDateForInstant(new Date()); let day = today
