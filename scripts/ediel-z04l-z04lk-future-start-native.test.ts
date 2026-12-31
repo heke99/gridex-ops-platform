@@ -222,6 +222,13 @@ async function prospective(name:string,subtype:Subtype,startDay:string,expireBef
     li:f.caseReference,startDay,marketStartAt:startAt,calendar_days_before_start:days,seal:f.originalSeal});persist()
   return f
 }
+// All variants of a synthetic batch share the same receipt, even across a guide change.
+const receipts = new WeakMap<Fixture, ReturnType<typeof nativeProdatReception>>()
+function batchReceipt(f: Fixture) {
+  const receipt = receipts.get(f) ?? nativeProdatReception()
+  receipts.set(f, receipt)
+  return receipt
+}
 function envelope(f:Fixture,wire:string,reason=f.subtype==='L'?'Z22':'Z23'){
   const p=tokenizeEdifact(wire),body=p.segments.filter(s=>!['UNA','UNB','UNH','UNT','UNZ'].includes(s.tag)).map((s,index,segments)=>{
     if(s.tag==='BGM')return `BGM+Z04+${randomUUID().replaceAll('-','').slice(0,20)}+9+AB`
@@ -237,9 +244,9 @@ function envelope(f:Fixture,wire:string,reason=f.subtype==='L'?'Z22':'Z23'){
   return EdifactEnvelopeCodec.encode({sender:f.receiver,receiver:f.sender,senderQualifier:'14',receiverQualifier:'14',
     applicationReference:'23-DDQ-PRODAT',acknowledgementRequest:true,environment:'test',
     interchangeReference:randomUUID().replaceAll('-','').slice(0,14),messages:[{messageReference:randomUUID().replaceAll('-','').slice(0,14),
-      messageTypeToken:nativeProdatReception().version.messageTypeToken,businessSegments:body}]})
+      messageTypeToken:batchReceipt(f).version.messageTypeToken,businessSegments:body}]})
 }
-function wire(f:Fixture,reason?:string){return envelope(f,buildCancellationProspectiveZ04(f),reason)}
+function wire(f:Fixture,reason?:string){return envelope(f,buildCancellationProspectiveZ04(f,batchReceipt(f).received),reason)}
 type BirthObservation={id:string|null;thrown:unknown;threw:boolean;warnings:unknown[][]}
 async function observePublicBirth(create:()=>Promise<string|null>):Promise<BirthObservation>{
   // Observe the real owner's diagnostic port; spyOn preserves console output.
@@ -299,7 +306,7 @@ async function receive(f:Fixture,raw:string,expectedSubtype?:Subtype|'C',negativ
   // Real local public transport privilege at original mail birth. The custody
   // trigger deliberately refuses postgres-only writes without this role.
   const transportSql=<T,>(statement:string)=>sql<T>(`BEGIN; SET LOCAL ROLE service_role; ${statement}; COMMIT;`)
-  const { receivedAt, edition } = nativeProdatReception()
+  const { receivedAt, edition } = batchReceipt(f)
   const mail=await seedOriginalMailboxNative(transportSql,literal,{companyId:f.companyId,environment:'test',raw,receivedAt,smtpFrom:assertEdielSmtpReadiness().from})
   expect(sql<number>(`SELECT to_jsonb(count(*)) FROM gridex_unattributed_intake.raw_births WHERE inbound_email_message_id=${literal(mail.inboundEmailMessageId)};`)).toBe(1)
   expect(sql<number>(`SELECT to_jsonb(count(*)) FROM gridex_unattributed_intake.parse_births WHERE inbound_email_message_id=${literal(mail.inboundEmailMessageId)};`)).toBe(1)
