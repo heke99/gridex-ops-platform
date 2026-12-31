@@ -44,6 +44,7 @@ De 18 enhetsprovsfilerna gav 475 godkända prov och inget fel.
 ## Inte provat, med skäl
 | Fall | Skäl |
 |---|---|
+| **Riktig certifikatkontroll när Z03 skickas** (tillagt 2026-12-31) | Aldrig provad. Alla Z03 i simuleringen skickades i testmiljö till en lokal brevlåda, innan aktörsregistret var inläst. Certifikatet lades direkt i databasen, och inget utfärdarbeslut fanns. Att "Z03 skickades" visar alltså inte att sändningen fungerar i drift. Hela kedjan provas i ett eget fall i följdvågen |
 | N04, N06 (E73) | Mitt upplägg saknar mätarens strukturperiod. Utan avtal nekas E73 rätt |
 | AT-26 | Provdatan slutar 2026-12-31 och perioden måste ha passerat. Kan köras tidigast 2027-01-01 |
 | AT-70 | Gäller efter 2027-04-14. Klockan i databasen har inte ändrats |
