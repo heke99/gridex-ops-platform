@@ -97,7 +97,7 @@ const e66 = `${message('UTILTS', 'E66')}; update gridex_e66_intake.work set envi
 
 const estimateMonth = { p_start: '2026-10-31T23:00:00Z', p_end: '2026-11-30T23:00:00Z' }
 /** Kunden har leverans på anläggningen, och påminnelsen om november är avslutad. */
-const estimatePoint = `${both('public.customers', "customer_type='private',apartment_number=null")};
+const estimatePoint = `delete from gridex_billing_source.estimate_settings; ${both('public.customers', "customer_type='private',apartment_number=null")};
   update public.customer_supply_periods s set status='active',start_date='2026-01-01',end_date=null,customer_id=c.id,metering_point_id=m.id,contract_id=k.id
     from public.customers c,public.metering_points m,public.customer_contracts k where c.company_id=s.company_id and m.company_id=s.company_id and k.company_id=s.company_id;
   update public.ediel_messages e set customer_id=c.id,metering_point_id=m.id from public.customers c,public.metering_points m where c.company_id=e.company_id and m.company_id=e.company_id;
@@ -820,7 +820,7 @@ export const CASES: Record<string, Case | Case[]> = {
   ediel_archive_contract_original_source_v1: { args: () => ({ p_kind: 'contract_requested_method' }), prepare: () => kinds },
   gridex_store_billing_underlay: { prepare: () => FINANCE_CATALOG, args: pick => ({ p_underlay: { customer_id: pick('customers'), metering_point_id: pick('metering_points'), billing_period_start: '2026-11-30T23:00:00Z', billing_period_end: '2026-12-31T23:00:00Z', underlay_year: 2026, underlay_month: 12, energy_direction: 'consumption', status: 'pending', readiness_status: 'blocked' }, p_items: [] }) },
   gridex_edit_unsigned_customer_contract_v1: { args: () => ({ p_edit_id: LOCK }) },
-  gridex_save_estimate_settings_v1: { args: () => ({ p_expected_revision: 0, p_settings: { privateAnnualKwh: 6000, privateApartmentAnnualKwh: 2000, businessAnnualKwh: 20000, maxConsecutiveMonths: 2, waitDays: 10 } }) },
+  gridex_save_estimate_settings_v1: { prepare: () => 'delete from gridex_billing_source.estimate_settings', args: () => ({ p_expected_revision: 0, p_settings: { privateAnnualKwh: 6000, privateApartmentAnnualKwh: 2000, businessAnnualKwh: 20000, maxConsecutiveMonths: 2, waitDays: 10 } }) },
   gridex_save_annual_consumption_v1: { prepare: () => estimatePoint, args: pick => ({ p_source: 'grid_owner', p_annual_kwh: 9600, p_source_message_id: pick('ediel_messages') }) },
   gridex_read_estimate_basis_v1: { prepare: () => estimatePoint, args: () => estimateMonth },
   gridex_request_annual_consumption_v1: { prepare: () => estimatePoint, args: () => ({ p_billing_month: '2026-11' }) },
