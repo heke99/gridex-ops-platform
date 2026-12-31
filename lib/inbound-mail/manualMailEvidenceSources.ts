@@ -58,6 +58,31 @@ function sha256(value: unknown): string {
   return createHash('sha256').update(canonicalJson(value)).digest('hex')
 }
 
+/** Samma delning som i manualMailDocumentParserWorker.cjs. Delar hellre vid radbrytning än mitt i en rad,
+ * och aldrig intill en siffra, så att ett belopp eller nummer inte skiljs från sin enhet. Null: ingen säker delning. */
+function splitPoint(text: string, limit: number): number | null {
+  const digit = (index: number) => /\d/.test(text[index] ?? '')
+  for (let index = limit - 1; index >= limit / 2; index--) if (text[index] === '\n' && !(digit(index - 1) && digit(index + 1))) return index + 1
+  for (let index = limit - 1; index > 0; index--) if (/\s/.test(text[index]) && !digit(index - 1) && !digit(index + 1)) return index + 1
+  return null
+}
+
+/** Null when a paragraph is too long and has no safe split. */
+function boundedParagraphs(paragraphs: string[]): string[] | null {
+  const result: string[] = []
+  for (const paragraph of paragraphs) {
+    let rest = paragraph
+    while (rest.length > limits.unitCharacters) {
+      const end = splitPoint(rest, limits.unitCharacters)
+      if (end === null) return null
+      if (rest.slice(0, end).trim()) result.push(rest.slice(0, end).trim())
+      rest = rest.slice(end)
+    }
+    if (rest.trim()) result.push(rest.trim())
+  }
+  return result
+}
+
 /** Binds server-extracted text to its original attachment bytes and exact source
  * locations. The caller supplies only the authored reply body; document text is
  * never passed through reply-history stripping. No customer is selected here. */
@@ -89,7 +114,10 @@ export function createManualMailSourceCorpus(
   }
   const catalog: ManualMailSourceCatalogEntry[] = []
   const append = (text: string, provenance: Omit<ManualMailSourceCatalogEntry, 'source' | 'text' | 'part'>): string | null => {
-    const paragraphs = text.split(/\n\s*\n/).map(part => part.trim()).filter(Boolean)
+    const complete = text.split(/\n\s*\n/).map(part => part.trim()).filter(Boolean)
+    // The authored reply itself is never divided; only attachment text is.
+    const paragraphs = provenance.origin === 'body' ? complete : boundedParagraphs(complete)
+    if (!paragraphs) return 'document_source_paragraph_limit'
     for (const [part, paragraph] of paragraphs.entries()) {
       if (paragraph.length > limits.unitCharacters) return 'document_source_paragraph_limit'
       if (catalog.length >= limits.units) return 'document_source_count_limit'

@@ -6,7 +6,7 @@ import {
   type ManualFacilityParseResult,
 } from '@/lib/customer-operations/manualFacilityResponseParser'
 import { assertPlatformSchemaReady } from '@/lib/platform/schemaReadiness'
-import { resolveManualInboundCorrelation } from '@/lib/inbound-mail/manualInboundCorrelation'
+import { createManualInboundLookups, resolveManualInboundCorrelation } from '@/lib/inbound-mail/manualInboundCorrelation'
 import { autoReplyReason } from '@/lib/inbound-mail/autoReply'
 import { assessManualReply, authoredManualReply, authoredManualReplyRequiresReview, stripQuotedManualReplyHtml } from '@/lib/inbound-mail/manualReplyAssessment'
 import { recordManualCounterpartyReply } from '@/lib/inbound-mail/manualCounterpartyReply'
@@ -115,6 +115,24 @@ function sourceFingerprint(email: ManualInboundEmail): string {
   })).digest('hex')
 }
 
+const bareMessageId = (value: unknown) => clean(value)?.replace(/^<|>$/g, '').trim() ?? null
+
+/** Det avsändaren skrev, oberoende av vilken kanal som levererade brevet. Null när en bilaga inte går att jämföra. */
+function deliveredContent(email: ManualInboundEmail): string | null {
+  const lines = (value: unknown) => clean(typeof value === 'string' ? value.replace(/\r\n?/g, '\n') : value)
+  const files: unknown[] = []
+  for (const value of email.attachments ?? []) {
+    const file = record(value), inline = clean(file.text ?? file.content)
+    const bytes = typeof file.contentBase64 === 'string' ? Buffer.from(file.contentBase64, 'base64')
+      : inline ? Buffer.from(String(file.text ?? file.content), file.encoding === 'base64' ? 'base64' : 'utf8') : null
+    if (!bytes?.length || file.capturedIssue) return null
+    files.push([clean(file.filename), createHash('sha256').update(bytes).digest('hex')])
+  }
+  const sender = normalizeEmail(email.fromEmail)
+  return JSON.stringify([/<([^<>\s]+@[^<>\s]+)>\s*$/.exec(sender ?? '')?.[1] ?? sender, clean(email.subject), lines(email.bodyText), lines(email.bodyHtml), files,
+    bareMessageId(email.inReplyTo ?? email.threadId), (email.references ?? []).map(bareMessageId).filter(Boolean).slice(0, 50), clean(email.mailboxCompanyId)])
+}
+
 function stripHtml(value: string | null): string {
   if (!value) return ''
   return value
@@ -194,15 +212,28 @@ async function findExistingInbound(input: {
   return data as JsonRecord | null
 }
 
+type PersistedInbound = { inboundId: string; existing: JsonRecord | null; receivedAt: string; receivedAtSource?: 'imap_internal_date'; quarantined?: boolean
+  /** Samma brev finns redan. Den här kopian får inte ändra det sparade. */
+  duplicate?: boolean }
+
 async function persistRawInbound(input: {
   email: ManualInboundEmail
   mailbox: string
   providerMessageId: string | null
+  verifiedSender: boolean
   collisionWithId?: string
-}): Promise<{ inboundId: string; existing: JsonRecord | null; receivedAt: string; receivedAtSource?: 'imap_internal_date'; quarantined?: boolean }> {
+}): Promise<PersistedInbound> {
   const fingerprint = sourceFingerprint(input.email)
   let legacyUpgradeAttempts = 0
-  const resumeExisting = async (existing: JsonRecord): Promise<{ inboundId: string; existing: JsonRecord | null; receivedAt: string; receivedAtSource?: 'imap_internal_date'; quarantined?: boolean }> => {
+  const sameContent = (existing: JsonRecord, original: ManualInboundEmail) => {
+    if (record(existing.correlation_evidence).source_collision) return false
+    // An incomplete original must never be answered by a copy that hides it.
+    if (input.email.mimeRequiresReview === true && record(existing.extracted_payload).mime_requires_review !== true) return false
+    const content = deliveredContent(input.email)
+    return content !== null && content === deliveredContent({ ...original, inReplyTo: clean(existing.in_reply_to), threadId: clean(existing.thread_id),
+      references: Array.isArray(existing.reference_message_ids) ? existing.reference_message_ids as string[] : [], mailboxCompanyId: clean(existing.mailbox_company_id) })
+  }
+  const resumeExisting = async (existing: JsonRecord): Promise<PersistedInbound> => {
     const stored = existing.extracted_payload as JsonRecord | null
     const original: ManualInboundEmail = { fromEmail: clean(existing.from_email),
       subject: clean(existing.subject), bodyText: clean(existing.body_text), bodyHtml: clean(existing.body_html), attachments: existing.attachments as unknown[] }
@@ -220,6 +251,25 @@ async function persistRawInbound(input: {
       && (!originalReply || originalReply === clean(input.email.inReplyTo ?? input.email.threadId))
       && JSON.stringify(originalReferences) === JSON.stringify((input.email.references ?? []).filter(Boolean).slice(0, 50))
       && originalMailboxCompany === clean(input.email.mailboxCompanyId)
+    const sameLetter = storedFingerprint !== fingerprint && !legacyMatch && sameContent(existing, original)
+    if (sameLetter) {
+      const receivedAt = clean(existing.received_at) ?? new Date().toISOString()
+      // Only a DKIM-verified copy of a letter that nobody has linked yet may
+      // supply the stronger source. An unverified copy never changes anything,
+      // and an already linked or handled letter is never moved.
+      const mayStrengthen = input.verifiedSender && previousProof.status !== 'verified'
+        && existing.company_id == null && ['unmatched', 'ambiguous'].includes(String(existing.resolution_status))
+      if (!mayStrengthen) return { inboundId: String(existing.id), existing, receivedAt, duplicate: true }
+      const strengthened = { processing_state: 'received', attachments: input.email.attachments ?? [],
+        extracted_payload: { ...record(stored), source_fingerprint: fingerprint, source_fingerprint_version: 2 } }
+      const changed = await supabaseService.from('manual_inbound_messages').update(strengthened)
+        .eq('id', String(existing.id)).eq('extracted_payload', JSON.stringify(record(stored)))
+        .is('company_id', null).in('resolution_status', ['unmatched', 'ambiguous']).select('id').maybeSingle()
+      if (changed.error) throw changed.error
+      // Another worker changed it meanwhile. The mailbox retries this letter.
+      if (!changed.data) throw new Error('manual_mail_source_changed')
+      return { inboundId: String(existing.id), existing: { ...existing, ...strengthened }, receivedAt }
+    }
     if (storedFingerprint !== fingerprint && !legacyMatch) {
       // An RFC Message-ID is sender-controlled. Preserve both originals, and
       // quarantine a collision without rewriting the already processed source.
@@ -247,6 +297,13 @@ async function persistRawInbound(input: {
   if (input.providerMessageId) {
     const existing = await findExistingInbound({ mailbox: input.mailbox, providerMessageId: input.providerMessageId })
     if (existing) return resumeExisting(existing)
+    // One channel may keep the angle brackets of the Message-ID and another drop them.
+    if (!input.collisionWithId && /^<?[^<>\s]+@[^<>\s]+>?$/.test(input.providerMessageId)) {
+      const bare = bareMessageId(input.providerMessageId)!
+      const other = await findExistingInbound({ mailbox: input.mailbox, providerMessageId: bare === input.providerMessageId ? `<${bare}>` : bare })
+      if (other && sameContent(other, { fromEmail: clean(other.from_email), subject: clean(other.subject), bodyText: clean(other.body_text),
+        bodyHtml: clean(other.body_html), attachments: other.attachments as unknown[] })) return resumeExisting(other)
+    }
   }
 
   const receipt = qualifyManualMailboxReceipt({ observation: input.email[MANUAL_MAILBOX_RECEIPT], mailbox: input.mailbox,
@@ -432,7 +489,7 @@ export async function ingestManualInboundEmail(email: ManualInboundEmail): Promi
 
   let raw: Awaited<ReturnType<typeof persistRawInbound>>
   try {
-    raw = await persistRawInbound({ email, mailbox, providerMessageId })
+    raw = await persistRawInbound({ email, mailbox, providerMessageId, verifiedSender: Boolean(verifiedSender) })
   } catch (error) {
     // A delete may retire this exact key after the lookup. The insert guard
     // protects that race; only its explicit signal is safe to acknowledge.
@@ -442,6 +499,8 @@ export async function ingestManualInboundEmail(email: ManualInboundEmail): Promi
 
   if (raw.quarantined) return { inboundId: raw.inboundId, resolutionStatus: 'unmatched', requestId: null,
     caseReference, companyId: null, customerId: null, customerSiteId: null, meteringPointId: null, processingState: 'needs_review', parse: null }
+
+  if (raw.duplicate && raw.existing) return resultFromExisting(raw.existing, caseReference)
 
   // A terminal correlation is idempotent. Unmatched rows are intentionally
   // re-evaluated because new tenant/customer masterdata may have arrived since
@@ -554,12 +613,13 @@ export async function ingestManualInboundEmail(email: ManualInboundEmail): Promi
   extracted = { ...extracted, ...identity.hints }
   const sourceHash = corpus?.ok ? corpus.sourceHash : createHash('sha256').update(authoredText).digest('hex')
   const confidence = scoreManualFacilityPayload(extracted)
+  const lookups = createManualInboundLookups()
   const correlationInput = {
     email: {
       mailbox, mailboxCompanyId: clean(email.mailboxCompanyId), fromEmail: clean(email.fromEmail), toEmail: clean(correlationEmail.toEmail),
       threadId: clean(correlationEmail.threadId), inReplyTo: clean(correlationEmail.inReplyTo ?? correlationEmail.threadId),
       references: correlationEmail.references ?? [],
-    }, caseReference, normalizedText, extracted,
+    }, caseReference, normalizedText, extracted, lookups,
   }
   let correlation = await resolveManualInboundCorrelation(correlationInput)
   const originalCorrelation = correlation
@@ -568,7 +628,7 @@ export async function ingestManualInboundEmail(email: ManualInboundEmail): Promi
   // assignment. Unhandled labels and bare identifiers must not bypass it by
   // failing the older field extractor and falling back to stale thread data.
   const documentRouting = verifiedSender && !documentReasons.length
-    ? await resolveManualDocumentRouting({ email: correlationInput.email, caseReference, authoredText: authoredBody,
+    ? await resolveManualDocumentRouting({ lookups, email: correlationInput.email, caseReference, authoredText: authoredBody,
       units: corpus?.ok ? corpus.catalog.filter(entry => entry.origin !== 'body').map(entry => ({
         attachmentId: entry.attachmentId!, sha256: entry.sha256!, origin: entry.origin as ManualDocumentUnit['origin'],
         locator: `${entry.locator}:paragraph:${entry.part}`, text: entry.text,

@@ -76,7 +76,7 @@ function unique<T>(values: T[]): T[] {
   return Array.from(new Set(values))
 }
 
-function messageReferenceCandidates(email: ManualInboundCorrelationEmail): string[] {
+export function messageReferenceCandidates(email: Pick<ManualInboundCorrelationEmail, 'inReplyTo' | 'threadId' | 'references'>): string[] {
   const raw = [clean(email.inReplyTo), clean(email.threadId), ...(email.references ?? []).map(clean)]
     .filter((value): value is string => Boolean(value))
     .slice(0, 20)
@@ -142,6 +142,19 @@ export function classifyManualInboundIntent(text: string, requestType?: string |
   }
   return { intent: 'unknown', businessProcess: 'unknown', confidence: 0.3 }
 }
+
+/** Ett och samma brev ska inte ställa samma fråga två gånger. Lever bara under ett brevs behandling och delas aldrig mellan brev. */
+export type ManualInboundLookups = <T>(name: string, args: unknown, read: () => Promise<T>) => Promise<T>
+export function createManualInboundLookups(): ManualInboundLookups {
+  const answers = new Map<string, Promise<unknown>>()
+  return async <T>(name: string, args: unknown, read: () => Promise<T>) => {
+    const key = JSON.stringify([name, args])
+    const answer = answers.get(key) as Promise<T> | undefined ?? read()
+    answers.set(key, answer)
+    return structuredClone(await answer)
+  }
+}
+export const readDirectly: ManualInboundLookups = (_name, _args, read) => read()
 
 export async function findRequestByCaseReference(caseReference: string): Promise<{ request: JsonRecord | null; ambiguous: boolean }> {
   const { data, error } = await supabaseService
@@ -461,15 +474,17 @@ export async function resolveManualInboundCorrelation(input: {
   caseReference: string | null
   normalizedText: string
   extracted: ManualFacilityExtractedPayload
+  lookups?: ManualInboundLookups
 }): Promise<ManualInboundCorrelationResult> {
   const evidence: JsonRecord = {}
+  const lookup = input.lookups ?? readDirectly
   const companyEvidence: CompanyEvidence[] = []
   let request: JsonRecord | null = null
   let hardAmbiguous = false
   let exactCaseRequest: JsonRecord | null = null
 
   if (input.caseReference) {
-    const caseMatch = await findRequestByCaseReference(input.caseReference)
+    const caseMatch = await lookup('case', input.caseReference, () => findRequestByCaseReference(input.caseReference!))
     request = caseMatch.request
     exactCaseRequest = caseMatch.request && !caseMatch.ambiguous ? caseMatch.request : null
     hardAmbiguous = hardAmbiguous || caseMatch.ambiguous
@@ -481,7 +496,7 @@ export async function resolveManualInboundCorrelation(input: {
   const references = messageReferenceCandidates(input.email)
   let requestBoundByReply = false
   if (references.length) {
-    const replyMatch = await findRequestByOutboundReferences(references)
+    const replyMatch = await lookup('outbound', references, () => findRequestByOutboundReferences(references))
     hardAmbiguous = hardAmbiguous || replyMatch.ambiguous
     evidence.reply_reference_candidates = references
     evidence.reply_reference_outbox_ids = replyMatch.outboxIds
@@ -515,7 +530,7 @@ export async function resolveManualInboundCorrelation(input: {
   const mailboxCompanyId = clean(input.email.mailboxCompanyId)
   if (mailboxCompanyId) addCompanyEvidence(companyEvidence, 'tenant_mailbox', mailboxCompanyId, 90, clean(input.email.mailbox))
 
-  const senderContacts = await findVerifiedSenderContacts(clean(input.email.fromEmail))
+  const senderContacts = await lookup('contacts', normalizeEmail(input.email.fromEmail), () => findVerifiedSenderContacts(clean(input.email.fromEmail)))
   const senderTenantIds = unique(senderContacts.map((row) => clean(row.company_id)).filter((value): value is string => Boolean(value)))
   const senderGridOwnerIds = unique(senderContacts.map((row) => clean(row.grid_owner_id)).filter((value): value is string => Boolean(value)))
   evidence.verified_sender_grid_owner_ids = senderGridOwnerIds
@@ -525,9 +540,9 @@ export async function resolveManualInboundCorrelation(input: {
   const meteringPointIdValue = clean(input.extracted.metering_point_id)?.replace(/\s/g, '') ?? null
   const customerNumber = extractCustomerNumber(input.normalizedText)
   const [sites, meteringPoints, customers] = await Promise.all([
-    findSitesByFacility(facilityId),
-    findMeteringPoints({ meteringPointId: meteringPointIdValue, facilityId }),
-    findCustomersByNumber(customerNumber),
+    lookup('sites', facilityId, () => findSitesByFacility(facilityId)),
+    lookup('points', [meteringPointIdValue, facilityId], () => findMeteringPoints({ meteringPointId: meteringPointIdValue, facilityId })),
+    lookup('customers', customerNumber, () => findCustomersByNumber(customerNumber)),
   ])
 
   evidence.facility_id = facilityId
