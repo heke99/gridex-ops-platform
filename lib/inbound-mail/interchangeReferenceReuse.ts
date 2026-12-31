@@ -134,6 +134,30 @@ export async function listSameMail(ids: string[], scope?: SameMailScope) {
 const reusedReference = (): InboundServiceFinding[] => [Object.freeze({ defectId: 'A-UNB-DUBBLETT', code: 'interchange_reference_reused',
   message: 'UNB/0020 har redan tagits emot från samma avsändare i samma miljö.', syntaxErrorCode: '26' })]
 
+/** Filerna kom samma sekund och det går inte att styrka vilken som var först. En person måste avgöra. */
+export class InterchangeOrderUnprovenError extends Error {
+  constructor(cause?: unknown) { super('interchange_reception_unproven', { cause }) }
+}
+
+type SavedFile = { id: string; raw_edifact_payload: string | null }
+/**
+ * Brevlådans tid har hela sekunder. Är alla filer från samma sekund lika byte för byte är de samma fil sänd flera
+ * gånger, och den först sparade är originalet. Skiljer innehållet, eller går det inte att läsa, avgörs inget här.
+ */
+async function firstSavedAtSameInstant(receipts: () => ReturnType<ReturnType<typeof receivedMail>['eq']>, ownId: string, receivedAt: string,
+  checkTime?: () => void): Promise<string> {
+  let first: SavedFile | undefined, sawOwn = false
+  for await (const page of pages(10, (start, end) => receipts().eq('received_at', receivedAt).order('created_at').order('id').range(start, end), checkTime)) {
+    for (const row of page as unknown as SavedFile[]) {
+      first ??= row
+      if (!row.raw_edifact_payload || row.raw_edifact_payload !== first.raw_edifact_payload) throw new InterchangeOrderUnprovenError()
+      sawOwn ||= row.id === ownId
+    }
+  }
+  if (!first || !sawOwn) throw new InterchangeOrderUnprovenError()
+  return first.id
+}
+
 export async function findInterchangeReferenceReuse(input: {
   checkTime?: () => void
   requireOwnReception?: boolean
@@ -160,6 +184,8 @@ export async function findInterchangeReferenceReuse(input: {
     .eq('sender_ediel_id', sender).eq('interchange_reference', reference)
   const { data: sample, error } = await receipts().limit(3)
   let data = sample, readAll = false
+  // Samma mejl sparat flera gånger räknas som en fil.
+  const ownRows = new Set([input.inboundEmailMessageId])
   const strict = input.requireSuccessfulRead || requireOwn
   if (error || !Array.isArray(data) || data.some(row => typeof row?.id !== 'string' || !row.id.trim())) {
     if (strict) throw new Error('interchange_reception_unproven')
@@ -172,6 +198,7 @@ export async function findInterchangeReferenceReuse(input: {
     if (others.length) {
       // Jämför övriga överföringar i mottagningsordning utan en obegränsad id-lista i frågans URL.
       const ignored = new Set(others)
+      others.forEach(id => ownRows.add(id))
       data = []
       for await (const page of pages(100, (start, end) => receipts()
         .order('received_at', { nullsFirst: true }).order('id').range(start, end), input.checkTime)) {
@@ -225,10 +252,20 @@ export async function findInterchangeReferenceReuse(input: {
     }
     const [a, b] = candidates
     const t1 = instant(a), t2 = instant(b), at = instant(own)
+    if (a.id === b.id) throw new Error('interchange_reception_unproven')
+    const first = t1 < t2 ? t1 : t2
+    if (t1 !== t2 && (t1 < t2 ? a : b).id === own.id) return []
+    if (at < first) throw new Error('interchange_reception_unproven')
     // Two earlier files at the same instant hide which of them was first, but not that this one is later than both.
-    if (a.id === b.id || (t1 === t2 && [a.id, b.id].includes(own.id))) throw new Error('interchange_reception_unproven')
-    if ((t1 < t2 ? a : b).id === own.id) return []
-    if (at <= (t1 < t2 ? t1 : t2)) throw new Error('interchange_reception_unproven')
+    if (at === first) {
+      const firstSaved = await firstSavedAtSameInstant(() => receivedMail(input.environment, 'id,raw_edifact_payload')
+        .eq('sender_ediel_id', sender).eq('interchange_reference', reference), own.id, String(own.received_at), input.checkTime)
+        .catch((cause: unknown) => {
+          if (cause === SAME_MAIL_DEADLINE || cause instanceof InterchangeOrderUnprovenError) throw cause
+          throw new InterchangeOrderUnprovenError(cause)
+        })
+      if (ownRows.has(firstSaved)) return []
+    }
   }
   return earlier ? reusedReference() : []
 }

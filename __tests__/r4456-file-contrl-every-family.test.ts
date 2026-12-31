@@ -807,3 +807,50 @@ describe('filer med kvittenser', () => {
       .toEqual([{ relrowsecurity: true, relforcerowsecurity: true, readable: false }])
   })
 })
+
+// SIM-08: samma fil ska få samma svar i bolagets egen brevlåda som i den gemensamma.
+describe('bolagets egen brevlåda', () => {
+  const outcome = async () => ({ contrl: (await answers()).map(row => row.slice(1)), originals: (await s.inbound()).map(row => row.company_id).sort(),
+    parts: (await s.mails()).filter(row => row.split_parent_id).length,
+    mails: (await files()).map(row => [row.company_id, row.processing_status, row.match_status]), cases: (await open()).map(row => [row.company_id, row.cause]) })
+  const runMail = async (mailboxId: string | null) => {
+    await s.seed('update ediel_mailboxes set last_polled_at = null, locked_at = null, locked_by = null')
+    const { runInboundEdielMailEngine } = await import('@/lib/inbound-mail/edielMailboxPoller')
+    await runInboundEdielMailEngine({ environment: 'production', actorUserId: ACTOR, ...(mailboxId ? { mailboxId } : { sharedOnly: true }) })
+  }
+  it.each([
+    ['två rätta meddelanden', [() => file([prodat('1', ADDRESS), prodat('2', ADDRESS)])], ['1']],
+    ['ett fel i filen', [() => file([prodat('1', ADDRESS), wrongCount(prodat('2', ADDRESS))])], ['4']],
+    ['samma fil två gånger', [() => file([prodat('1', ADDRESS), prodat('2', ADDRESS)]), () => file([prodat('1', ADDRESS), prodat('2', ADDRESS)])], ['1', '4']],
+    ['ett ensamt meddelande två gånger', [() => file([prodat('1', ADDRESS)]), () => file([prodat('1', ADDRESS)])], ['1', '4']],
+  ] as const)('%s ger samma svar som i den gemensamma', async (_name, builds, codes) => {
+    const run = async (mailboxId: string | null) => {
+      for (const build of builds) {
+        s.deliver(build())
+        await runMail(mailboxId)
+      }
+      return outcome()
+    }
+    const shared = await run(null)
+    expect(shared.contrl.map(row => String(row[0]).slice(-1))).toEqual(codes)
+    await s.clear()
+    await s.seed('delete from ediel_packaging_contrl_releases; delete from gridex_unattributed_intake.repeated_files')
+    const boxes = await s.rows<{ id: string; company_id: string | null }>('select id,company_id from ediel_mailboxes')
+    await s.seed(`update ediel_mailboxes set company_id='${AGENT}',is_shared_platform_mailbox=false,metadata='{}'`)
+    try {
+      const own = await run(boxes[0].id)
+      expect(own.contrl).toEqual(shared.contrl)
+      expect([own.parts, own.originals]).toEqual([shared.parts, shared.originals])
+      expect(own.cases).toEqual(shared.cases)
+      await again()
+      expect((await outcome()).contrl).toEqual(shared.contrl)
+      // Motprov: en brevlåda hos ett bolag som inte äger adressen får aldrig svara i ägarens namn.
+      await s.clear()
+      await s.seed(`delete from ediel_packaging_contrl_releases; delete from gridex_unattributed_intake.repeated_files; update ediel_mailboxes set company_id='${B}'`)
+      s.deliver(file([prodat('1', ADDRESS), wrongCount(prodat('2', ADDRESS))]))
+      await runMail(boxes[0].id)
+      expect(await answers()).toEqual([])
+      expect((await open()).map(row => row.cause)).toEqual(['interchange_file_rejected'])
+    } finally { for (const box of boxes) await s.seed(`update ediel_mailboxes set company_id=${box.company_id ? `'${box.company_id}'` : 'null'},is_shared_platform_mailbox=true,metadata='{"scope":"platform_shared"}' where id='${box.id}'`) }
+  }, 240_000)
+})
