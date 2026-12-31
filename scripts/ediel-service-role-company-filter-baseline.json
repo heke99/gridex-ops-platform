@@ -1017,6 +1017,20 @@
       "kommenterade": 1,
       "reason": "COMPANY_ID_NULL_UTTRYCKLIGT",
       "note": "Endast plattformens delade produktionscertifikat med company_id IS NULL för det egna Ediel-id:t."
+    },
+    {
+      "file": "lib/ediel/security/recipientCertificatePlaintext.ts",
+      "table": "platform_actor_certificates",
+      "kommenterade": 1,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID",
+      "note": "Publika certifikat i aktörsregistret saknar bolagskolumn och kan bara stoppa klartext."
+    },
+    {
+      "file": "lib/ediel/security/recipientCertificatePlaintext.ts",
+      "table": "platform_actor_identifiers",
+      "kommenterade": 1,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID",
+      "note": "Gemensamma Ediel-id saknar bolagskolumn och kopplar enbart tidigare observationer till spärren."
     }
   ]
 }

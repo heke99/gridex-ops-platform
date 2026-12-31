@@ -111,6 +111,7 @@ export const ADMIN_PATH_ACCESS: Readonly<Record<string, AdminPathAccess>> = {
   '/admin/ediel/certificate-trust': allOf('communication.write'),
   '/admin/ediel/certificate-trust/certificates': allOf('communication.write'),
   '/admin/ediel/certificate-trust/platform': platform,
+  '/admin/ediel/certificate-trust/platform/recipients': platform,
   '/admin/ediel/certificates': platform,
   '/admin/ediel/certification': platform,
   '/admin/ediel/contract-originals': allOf('communication.read', 'customers.read', 'contracts.read'),
