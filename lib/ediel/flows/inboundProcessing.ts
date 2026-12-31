@@ -1285,7 +1285,10 @@ async function processInboundMessage(params: InboundProcessing & { message: Edie
   // The transport is acknowledged. The answer waits for a person, who gets the task and the ordinary reply time.
   if(undecidedSender){
     await canonicalRuntime.sourceOwnerSession?.finish();
-    await createAckIfMissing({actorUserId,sourceMessage:runtimeMessage,ackFamily:'CONTRL',outcome:'positive'});
+    // An agent that is not registered often has no reply route. The case stays open, and a new run sends the receipt.
+    try{await createAckIfMissing({actorUserId,sourceMessage:runtimeMessage,ackFamily:'CONTRL',outcome:'positive'});}
+    catch(error){await createAckBlockedEvent({error,actorUserId,sourceMessage:runtimeMessage,ackFamily:'CONTRL',
+      reason:formatErrorMessage(error,'Teknisk kvittens kunde inte kvalificeras.')});}
     await createAckBlockedEvent({actorUserId,sourceMessage:runtimeMessage,ackFamily:'APERAK',
       reason:'Ombudet är inte godkänt i aktörsregistret. Inget svar har valts.'});
     await settleSupplyNotice(runtimeMessage,undefined,'held');
