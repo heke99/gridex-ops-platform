@@ -23,6 +23,8 @@ const port = vi.hoisted(() => ({
 // and consumers, source guards, event writer and outbox implementation are real.
 // The task for lines without an answer has its own tests against the whole database (r4456-prodat-blandat).
 vi.mock('@/lib/ediel/flows/prodatAnswerReview',()=>({recordAnswerReview:async()=>undefined}))
+// Bolagets egna uppgifter har egna prov (ediel-prodat-received-own-facts).
+vi.mock('@/lib/ediel/prodat/receivedOwnFacts', () => ({ receivedOwnFactIssues: async () => [] }))
 vi.mock('@/lib/supabase/service', () => {
   class Query {
     filters: Array<(row: Row) => boolean> = []; one = false; maximum = Infinity

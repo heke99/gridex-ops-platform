@@ -1,8 +1,8 @@
 // masterplan: ID-03, AT-12, AT-17
 // SIM-02 och SIM-12 genom hela bedömningen. Modulerna för ombud och egna fakta är de riktiga; bara databasen är påhittad.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-const state = vi.hoisted(() => ({ tables: {} as Record<string, unknown[]>, down: '' }))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: string) => {
+const state = vi.hoisted(() => ({ tables: {} as Record<string, unknown[]>, down: '', sender: {} as object }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: async () => state.down === 'registret' ? { data: null, error: { message: 'nere' } } : { data: state.sender, error: null }, from: (table: string) => {
   const query: Record<string, unknown> = { then: (done: (value: unknown) => unknown) => Promise.resolve(state.down === table ? { data: null, error: { message: 'nere' } } : { data: state.tables[table] ?? [], error: null }).then(done) }
   for (const name of ['select', 'eq', 'ilike', 'in', 'or', 'neq', 'lt', 'like', 'order', 'limit']) query[name] = () => query
   return query
@@ -18,18 +18,17 @@ const decide = async (value: string) => {
   const decision = await resolveCanonicalRuntimeDecisionWithRegistry(message(value)), answer = decision.responsePlan.find(plan => plan.family === 'APERAK')
   return { decision, answers: decision.responsePlan.map(plan => plan.family), errors: answer?.applicationErrors?.map(error => `${error.ercCode}/${error.fieldCode}`) ?? [], outcome: answer?.outcome }
 }
-const mandate = { application_reference: null, registry_market: 'EL', valid_from: null, valid_to: null, interchange_id_qualifier: null }
-beforeEach(() => { state.tables = { metering_points: [{ id: 'x' }] }; state.down = '' })
+beforeEach(() => { state.tables = { metering_points: [{ id: 'x' }] }; state.down = ''; state.sender = { relation: 'missing', known: false } })
 
 describe('ombudet', () => {
   it('okänd avsändare får 40/110', async () => { expect(await decide(agent)).toMatchObject({ outcome: 'negative', errors: ['40/110'], decision: { applicationDecision: 'rejected' } }) })
   it('känd avsändare utan godkänt ombud: bara CONTRL, en människa avgör. När ombudet är godkänt får samma meddelande sitt vanliga svar', async () => {
-    state.tables.platform_actor_identifiers = [{ id: 'a' }]
+    state.sender = { relation: 'missing', known: true }
     expect(await decide(agent)).toMatchObject({ answers: ['CONTRL'], decision: { applicationDecision: 'manual_review', functionalDecision: 'not_applicable', issues: [{ code: 'PRODAT_SENDER_TRANSPORT_UNDECIDED' }] } })
-    state.tables.platform_actor_routes = [mandate]
+    state.sender = { relation: 'registered', known: true }
     expect(await decide(agent)).toMatchObject({ answers: ['CONTRL', 'APERAK'], outcome: 'positive', errors: [], decision: { applicationDecision: 'accepted' } })
   })
-  it('registret svarar inte: behandlingen avbryts och görs om', async () => { state.down = 'platform_actor_routes'; await expect(decide(agent)).rejects.toThrow('prodat_sender_transport_unavailable') })
+  it('registret svarar inte: behandlingen avbryts och görs om', async () => { state.down = 'registret'; await expect(decide(agent)).rejects.toThrow('prodat_sender_transport_unavailable') })
 })
 describe('egna fakta', () => {
   it('okänd anläggning får 40/105, känd får positivt svar', async () => {

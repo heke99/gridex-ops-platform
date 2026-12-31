@@ -18,7 +18,7 @@ const row = async (values: Record<string, unknown> = {}) => {
 }
 beforeAll(async () => {
   db = await createFullCanonicalDatabase()
-  for (const name of ['20270120679360_prodat_sender_transport_mandate', '20270120679364_prodat_sender_kind_and_closed_permission']) await applyForwardMigration(db, name)
+  for (const name of ['20270120679360_prodat_sender_transport_mandate', '20270120679364_prodat_sender_kind_and_closed_permission', '20270120679365_prodat_sender_transport_reader']) await applyForwardMigration(db, name)
 }, 300000)
 afterAll(async () => { await db?.close() })
 
@@ -30,11 +30,15 @@ it.each<[string, Record<string, unknown>, string]>([
   ['fel miljö', { environment: 'test' }, 'missing'], ['väntar på granskning', { is_verified: false, status: 'needs_review' }, 'missing'], ['spärrat', { status: 'blocked' }, 'missing'],
   ['annan familj', { message_family: 'UTILTS' }, 'missing'], ['annan applikation', { application_reference: '23-DGI-PRODAT' }, 'missing'], ['gas', { registry_market: 'GAS' }, 'missing'], ['annan part', { party_id: '80002' }, 'missing'],
 ])('uppdraget är %s', async (_, values, expected) => { await row(values); expect(await outcome(raw('88001'))).toBe(expected) })
+it('samma id är samma aktör med 14, ZZ och tom kvalificerare. Ett GLN mot ett Ediel-id och två olika Ediel-id kräver uppdrag', async () => {
+  await row({ party_id: '80002' })
+  for (const id of ['80001', '7350000000011']) for (const kind of ['14', 'ZZ', '']) expect([id, kind, await outcome(raw(id, kind, id))]).toEqual([id, kind, 'own'])
+  for (const id of ['88001', '7350000000011']) for (const kind of ['14', 'ZZ', '']) expect([id, kind, await outcome(raw(id, kind))]).toEqual([id, kind, 'missing'])
+})
 it('GLN jämförs bara med ett GLN', async () => {
   const gln = '7350000000011'
   await row({ interchange_party_id: gln }); expect(await outcome(raw(gln, '14'))).toBe('missing')
   await row({ interchange_party_id: gln, interchange_id_qualifier: '14' }); expect([await outcome(raw(gln, '14')), await outcome(raw(gln))]).toEqual(['registered', 'missing'])
-  expect(await outcome(raw(gln, '14', gln))).toBe('missing')
 })
 // Funktionerna som ändrar leveransen (Z04 i ett byte, och övriga Z04 och Z05) prövar kravet före första ändringen.
 const [company, actor, letter] = ['1', '2', '3'].map(n => `00000000-0000-4000-8000-00000000000${n}`)
@@ -53,6 +57,20 @@ it.each(['normal_switch_scope_effect_read_v1', 'other_supply_scope_effect_read_v
   const required = 'sender_transport_mandate_required'
   for (const values of [{ party_id: '80002' }, { valid_to: '2026-12-30' }, { environment: 'test' }, { is_verified: false, status: 'needs_review' }]) { await row(values); expect([values, await effect(fn)]).toEqual([values, required]) }
   await row(); const next = await effect(fn); expect(next).not.toBe(required); expect(next).toMatch(/^[a-z0-9_:]+$/)
+})
+it('svaret läser samma kontroll, bara för bolagets eget meddelande', async () => {
+  const read = (id: string) => db.transaction(async tx => {
+    await tx.exec('set local role service_role')
+    return (await tx.query<{ value: unknown }>('select public.ediel_received_sender_transport_v1($1,$2) value', [id, letter])).rows[0].value
+  })
+  await row(); expect(await read(company)).toEqual({ relation: 'registered', known: false })
+  await row({ valid_to: '2026-12-30' }); expect(await read(company)).toEqual({ relation: 'missing', known: false })
+  await db.exec(`begin; set local session_replication_role=replica; insert into platform_actor_identifiers(actor_id,identifier_type,identifier_value) values(gen_random_uuid(),'EdielId','80001'); commit`)
+  expect(await read(company)).toEqual({ relation: 'missing', known: true })
+  await expect(read(actor)).rejects.toThrow('received_sender_transport_message_required')
+  for (const role of ['anon', 'authenticated']) await expect(db.transaction(async tx => {
+    await tx.exec(`set local role ${role}`); await tx.query('select public.ediel_received_sender_transport_v1($1,$2)', [company, letter])
+  })).rejects.toThrow(/permission denied/)
 })
 it('kontrollen kan bara läsas av databasens egna funktioner', async () => {
   for (const role of ['anon', 'authenticated', 'service_role']) await expect(db.transaction(async tx => {

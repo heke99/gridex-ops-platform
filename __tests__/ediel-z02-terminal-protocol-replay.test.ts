@@ -27,6 +27,8 @@ import { source as actualSource } from './fixtures/prodat-identity'
 
 type Row = Record<string, unknown>
 const io = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }))
+// Bolagets egna uppgifter har egna prov (ediel-prodat-received-own-facts).
+vi.mock('@/lib/ediel/prodat/receivedOwnFacts', () => ({ receivedOwnFactIssues: async () => [] }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: io }))
 vi.mock('@/lib/supabase/tenantDb', () => ({ tenantDb: () => ({ from: io.from }) }))
 vi.mock('@/lib/ediel/db', () => ({ createEdielMessageEvent: async () => undefined }))

@@ -1,5 +1,6 @@
--- ID-03 (SIM-02): UNB 0007 talar om vilket slags id som står i UNB (T 24.A §4.2.1: ZZ är Ediel-id, 14 är GLN).
--- Id av olika slag jämförs aldrig. Fem siffror är alltid ett Ediel-id, ett GLN har tretton. Kravet på registrerat ombud blir bara strängare.
+-- ID-03, ENV-16 (SIM-02): UNB 0007 talar om vilket slags id som står i UNB (T 24.A §4.2.1: ZZ är femsiffrigt Ediel-id, 14 är GLN, ZZZ är EIC).
+-- Samma id i UNB och NAD+FR är samma aktör och behöver inget ombud. Fem siffror är alltid ett Ediel-id, ett GLN har tretton.
+-- Id av olika slag jämförs aldrig med varandra: en registerpost för ett ombud gäller bara det slags id den är upplagd för.
 -- ES-24 (SIM-05): ett tillstånd som ett Z15 redan har avslutat ändras inte av ett nytt Z15. Bara ett Z15C återtar ett avslut.
 BEGIN;
 SET LOCAL lock_timeout='5s';
@@ -8,8 +9,9 @@ DECLARE own regprocedure;body text;grants aclitem[];settings text[];step record;
 BEGIN
  FOR step IN SELECT * FROM (VALUES
   ('gridex_received_sources.prodat_sender_transport_v1(text,text,timestamptz)',';own_day date:=',$a$;kind text:=coalesce(nullif(upper(btrim(wire#>>'{sender,1}')),''),'ZZ');own_day date:=$a$),
-  ('gridex_received_sources.prodat_sender_transport_v1(text,text,timestamptz)',' IF transport=legal THEN',$a$ IF transport ~ '^[0-9]{5}$' THEN kind:='ZZ';END IF;
- IF transport=legal AND kind='ZZ' THEN$a$),
+  ('gridex_received_sources.prodat_sender_transport_v1(text,text,timestamptz)',' IF transport=legal THEN RETURN ''own'';END IF;',$a$ -- ENV-16: samma id är samma aktör, vad fältet än säger. Slaget avgör bara om en registerpost får jämföras.
+ IF transport=legal THEN RETURN 'own';END IF;
+ IF transport ~ '^[0-9]{5}$' THEN kind:='ZZ';END IF;$a$),
   ('gridex_received_sources.prodat_sender_transport_v1(text,text,timestamptz)',' AND r.interchange_party_id=transport AND',$a$ AND r.interchange_party_id=transport AND (transport ~ '^[0-9]{5}$' OR coalesce(nullif(upper(btrim(r.interchange_id_qualifier)),''),'ZZ')=kind) AND$a$),
   ('gridex_received_sources.apply_permission_group_v1(uuid,uuid,uuid,uuid,jsonb,uuid,jsonb,boolean)','  ELSE
    IF p_validate_only THEN RETURN jsonb_build_object(''qualified'',true);END IF;

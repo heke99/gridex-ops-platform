@@ -122,6 +122,7 @@ class Query implements PromiseLike<Result> {
     return parts.map(part => this.condition(part))
   }
   or(expression: string) { this.filters.push(`(${this.conditions(expression).join(' or ')})`); return this }
+  like(column: string, pattern: string) { this.filters.push(`${this.left(column)} like ${this.bind(pattern)}`); return this }
   ilike(column: string, pattern: string) { this.filters.push(`${this.left(column)} ilike ${this.bind(pattern)}`); return this }
   contains(column: string, value: Record<string, unknown>) { this.filters.push(`${ident(column)} @> ${this.bind(JSON.stringify(value))}::jsonb`); return this }
   order(column: string, options?: { ascending?: boolean; nullsFirst?: boolean }) {

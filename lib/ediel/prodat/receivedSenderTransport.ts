@@ -3,7 +3,7 @@
 // Bara en avsändare som inte finns i registret får svaret ERC 40 med A903 110 (R-PRODAT-X-009-SVAR, P 26.A §3.3).
 // En känd avsändare vars ombud saknas eller väntar på granskning får inget svar: det kan vara ett riktigt ombud som
 // bara inte är godkänt än, och utan styrkt ombud finns inget stöd för ett nekande svar (REV4-P-14). Det blir ett ärende.
-// Databasen prövar samma post igen före effekten (gridex_received_sources.prodat_sender_transport_v1).
+// Databasen prövar uppdraget, både här och igen före effekten (gridex_received_sources.prodat_sender_transport_v1).
 import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { isFromTestSystem } from '@/lib/ediel/core/testSystem'
 import { inboundBusinessEffectsSuppressed } from '@/lib/ediel/inbound/environmentGate'
@@ -16,9 +16,7 @@ export const SENDER_TRANSPORT_MANDATE_MISSING = 'PRODAT_SENDER_TRANSPORT_MANDATE
 export const SENDER_TRANSPORT_UNDECIDED = 'PRODAT_SENDER_TRANSPORT_UNDECIDED'
 export type SenderTransportIssue = EdielRulebookIssue & { lineIndex: number }
 
-type Route = { application_reference: string | null; registry_market: string | null; valid_from: string | null; valid_to: string | null; interchange_id_qualifier?: string | null }
-
-// T 24.A §4.2.1: ZZ är Ediel-id, 14 är GLN och ZZZ är EIC. Olika slags id jämförs aldrig med varandra.
+// ENV-16 (T 24.A §4.2.1): ZZ är femsiffrigt Ediel-id, 14 är GLN och ZZZ är EIC. Samma id är alltid samma aktör. Olika slags id jämförs aldrig med varandra.
 // Fem siffror är alltid ett Ediel-id: ett GLN har tretton siffror och ett EIC sexton tecken.
 const idKind = (id: string | undefined, qualifier: string | null | undefined) => /^\d{5}$/.test(id?.trim() ?? '') ? 'ZZ' : qualifier?.trim().toUpperCase() || 'ZZ'
 
@@ -34,31 +32,23 @@ export async function receivedSenderTransportIssues(message: EdielMessageRow): P
   const parties = segments.slice(0, firstLine).filter(token => token.tag === 'NAD' && segmentComposite(token, 1, una)[0] === 'FR')
   const [transportId, transportKind] = segmentComposite(envelope[0], 2, una), [legalId, legalList, legalAgency] = parties.length === 1 ? segmentComposite(parties[0], 2, una) : []
   const transport = transportId?.trim(), legal = legalId?.trim(), kind = idKind(transport, transportKind)
-  if (!transport || !legal || (transport === legal && kind === 'ZZ')) return []
+  if (!transport || !legal || transport === legal) return []
 
+  // Utan bolag finns ingen mottagare att svara för och ingen effekt att spärra.
+  if (!message.company_id) return []
   const { supabaseService } = await import('@/lib/supabase/service')
-  const { data, error } = await supabaseService.from('platform_actor_routes').select('application_reference,registry_market,valid_from,valid_to,interchange_id_qualifier')
-    .ilike('message_family', 'PRODAT').eq('environment', message.environment).eq('party_id', legal).eq('interchange_party_id', transport)
-    .eq('is_verified', true).eq('status', 'active')
+  const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (name: string, args: Record<string, unknown>) => PromiseLike<{ data: { relation?: unknown; known?: unknown } | null; error: unknown }>
+  const { data, error } = await rpc('ediel_received_sender_transport_v1', { p_company_id: message.company_id, p_message_id: message.id })
   // Utan besked om relationen väljs varken svar eller effekt.
-  const received = new Date(message.message_received_at ?? message.created_at)
-  const day = Number.isFinite(received.getTime()) ? swedishCalendarDay(received) : null
-  if (error || !Array.isArray(data) || !day) throw new Error('prodat_sender_transport_unavailable')
-  const application = segmentComposite(envelope[0], 7, una)[0] ?? ''
-  if ((data as Route[]).some(route => (route.registry_market === null || route.registry_market === 'EL')
-    && idKind(transport, route.interchange_id_qualifier) === kind
-    && (!route.application_reference?.trim() || route.application_reference === application)
-    && (route.valid_from === null || route.valid_from <= day) && (route.valid_to === null || route.valid_to >= day))) return []
+  if (error || typeof data?.relation !== 'string' || typeof data.known !== 'boolean') throw new Error('prodat_sender_transport_unavailable', { cause: error })
+  if (data.relation === 'own' || data.relation === 'registered') return []
 
   const undecided: SenderTransportIssue[] = [{
     code: SENDER_TRANSPORT_UNDECIDED, severity: 'error', blocking: true, fieldPath: 'UNB/S002/0004', lineIndex: -1,
     title: 'Ombudet är inte godkänt i aktörsregistret',
     description: 'Den som sände filen är inte godkänd som ombud för den part som meddelandet gäller. Inget svar har valts och inget har ändrats.',
   }]
-  if (kind !== 'ZZ' || !/^\d{5}$/.test(legal) || legalList?.trim() !== '160' || legalAgency?.trim() !== 'SVK') return undecided
-  const known = await supabaseService.from('platform_actor_identifiers').select('id').eq('identifier_value', legal).in('identifier_type', ['EdielId', 'ediel_id']).limit(1)
-  if (known.error || !Array.isArray(known.data)) throw new Error('prodat_sender_transport_unavailable')
-  if (known.data.length) return undecided
+  if (data.relation !== 'missing' || data.known || kind !== 'ZZ' || !/^\d{5}$/.test(legal) || legalList?.trim() !== '160' || legalAgency?.trim() !== 'SVK') return undecided
 
   const input = { code: message.message_code, rawSegments: segments.map(token => token.raw), una }
   return prodatRegisterGroups(segments, una, message.message_code).groups.filter(group => group.registerPosition === 1).map(group => ({
@@ -100,8 +90,8 @@ function sentByAnother(raw: string | null): boolean {
   if (!raw) return false
   const { segments, una } = tokenizeEdifact(raw), envelope = segments.find(token => token.tag === 'UNB'), party = segments.find(token => token.tag === 'NAD' && segmentComposite(token, 1, una)[0] === 'FR')
   if (!envelope || !party) return false
-  const [transport, kind] = segmentComposite(envelope, 2, una)
-  return idKind(transport, kind) !== 'ZZ' || transport?.trim() !== segmentComposite(party, 2, una)[0]?.trim()
+  const [transport] = segmentComposite(envelope, 2, una)
+  return transport?.trim() !== segmentComposite(party, 2, una)[0]?.trim()
 }
 
 /** En anläggning som redan avvisas för ett eget fel, eller ett meddelande som avvisas helt, får inget andra fel. */
@@ -110,8 +100,4 @@ export function senderIssuesToAnswer(found: readonly EdielRulebookIssue[], sende
     item.prodatDiagnostic?.kind === 'field' || item.prodatDiagnostic?.kind === 'application' ? [item.prodatDiagnostic] : [])
   if (rejected.some(item => item.occurrence.scope === 'header' || (item.kind === 'field' && item.fieldNumber === '314'))) return []
   return sender.flatMap(({ lineIndex, ...item }) => rejected.some(own => own.occurrence.lineIndex === lineIndex) ? [] : [item])
-}
-
-function swedishCalendarDay(value: Date): string {
-  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm', year: 'numeric', month: '2-digit', day: '2-digit' }).format(value)
 }

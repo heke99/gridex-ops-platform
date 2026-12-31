@@ -65,15 +65,21 @@ const some = async (query: PromiseLike<Reply>): Promise<boolean> => {
   if (error || !Array.isArray(data)) throw new Error('prodat_own_facts_unavailable')
   return data.length > 0
 }
-const service = async () => (await import('@/lib/supabase/service')).supabaseService
+type OwnRows = { [Name in 'eq' | 'neq' | 'lt' | 'like']: (column: string, value: string) => OwnRows } & PromiseLike<Reply>
+  & { in: (column: string, values: string[]) => OwnRows; or: (filter: string) => OwnRows; order: (column: string, options: { ascending: boolean }) => OwnRows; limit: (count: number) => OwnRows }
+/** Läser bara det egna bolagets rader. */
+const ownRows = async (companyId: string) => {
+  const db = (await import('@/lib/supabase/tenantDb')).tenantDb(companyId)
+  return (table: string, columns = 'id') => db.from(table).select(columns) as OwnRows
+}
 
 /** Ett tidigare original med samma BGM-id, kod och juridiska avsändare, i en annan överföring. Ett original som
  * avvisades med CONTRL har aldrig tagits emot och räknas inte. */
 async function receivedBefore(message: EdielMessageRow, raw: string): Promise<boolean> {
   const own = documentIdentity(raw)
   if (!own) return false
-  const { data, error } = await (await service()).from('ediel_messages').select('id,raw_payload,created_at,syntax_check_status,contrl_status')
-    .eq('company_id', message.company_id!).eq('environment', message.environment).eq('direction', 'inbound').eq('message_family', 'PRODAT')
+  const { data, error } = await (await ownRows(message.company_id!))('ediel_messages', 'id,raw_payload,created_at,syntax_check_status,contrl_status')
+    .eq('environment', message.environment).eq('direction', 'inbound').eq('message_family', 'PRODAT')
     .eq('message_code', message.message_code).eq('external_reference', own.document).neq('id', message.id).lt('created_at', message.created_at)
     .order('created_at', { ascending: true }).limit(50)
   if (error || !Array.isArray(data)) throw new Error('prodat_own_facts_unavailable')
@@ -84,7 +90,7 @@ async function receivedBefore(message: EdielMessageRow, raw: string): Promise<bo
   })
   if (!candidates.length) return false
   // Bara ett original som faktiskt togs emot: vårt positiva CONTRL på det finns.
-  return some((await service()).from('ediel_messages').select('id').eq('company_id', message.company_id!).eq('environment', message.environment)
+  return some((await ownRows(message.company_id!))('ediel_messages').eq('environment', message.environment)
     .eq('direction', 'outbound').eq('message_family', 'CONTRL').eq('ack_outcome', 'positive').in('related_message_id', candidates.map(row => row.id)).limit(1))
 }
 
@@ -99,23 +105,23 @@ function documentIdentity(raw: string): { document: string; sender: string; inte
 }
 
 async function sentContains(message: EdielMessageRow, companyId: string, value: string): Promise<boolean> {
-  return some((await service()).from('ediel_messages').select('id').eq('company_id', companyId).eq('environment', message.environment)
+  return some((await ownRows(companyId))('ediel_messages').eq('environment', message.environment)
     .eq('direction', 'outbound').eq('message_family', 'PRODAT').like('raw_payload', `%${value}%`).limit(1))
 }
 
 async function ownPoint(message: EdielMessageRow, companyId: string, point: string): Promise<boolean> {
-  const db = await service()
-  return await some(db.from('metering_points').select('id').eq('company_id', companyId)
+  const rows = await ownRows(companyId)
+  return await some(rows('metering_points')
     .or(['ediel_metering_point_id', 'metering_point_id', 'meter_point_id', 'normalized_metering_point_id'].map(column => `${column}.eq."${point}"`).join(',')).limit(1))
-    || await some(db.from('customer_sites').select('id').eq('company_id', companyId).eq('facility_id', point).limit(1))
-    || await some(db.from('metering_permission_sites').select('id').eq('company_id', companyId).eq('facility_id', point).limit(1))
-    || await some(db.from('external_contract_intakes').select('id').eq('company_id', companyId).or(`facility_id.eq."${point}",meter_point_id.eq."${point}"`).limit(1))
+    || await some(rows('customer_sites').eq('facility_id', point).limit(1))
+    || await some(rows('metering_permission_sites').eq('facility_id', point).limit(1))
+    || await some(rows('external_contract_intakes').or(`facility_id.eq."${point}",meter_point_id.eq."${point}"`).limit(1))
     || sentContains(message, companyId, point)
 }
 
 async function ownCase(message: EdielMessageRow, companyId: string, li: string): Promise<boolean> {
-  const db = await service()
-  return await some(db.from('supplier_switch_requests').select('id').eq('company_id', companyId).eq('rff_li_reference', li).limit(1))
-    || await some(db.from('metering_permissions').select('id').eq('company_id', companyId).eq('rff_li_reference', li).limit(1))
+  const rows = await ownRows(companyId)
+  return await some(rows('supplier_switch_requests').eq('rff_li_reference', li).limit(1))
+    || await some(rows('metering_permissions').eq('rff_li_reference', li).limit(1))
     || sentContains(message, companyId, li)
 }
