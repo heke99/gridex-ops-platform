@@ -10,6 +10,7 @@ import {
 import { EmailProviderBeforeRequestError, getEmailProvider } from "./providers";
 import type { EmailAttachment } from "./providers/types";
 import { emitCommunicationSentDomainEvents } from "./emailDomainEvents";
+import { renderAnswerAlarm, type AnswerAlarm } from '@/lib/ediel/operations/answerAlarmText';
 import { getBaseAppUrl } from "@/lib/auth/urls";
 import { getEffectiveSender } from "./companyEmailSettings";
 import { getTenantOperationDecision } from "@/lib/tenant/operationPolicy";
@@ -490,7 +491,13 @@ async function checkAlarmClaim(
     p_expected_status: expectedStatus, p_lock_token: lockToken,
   });
   if (error) throw error;
-  return data as TenantEmailOutboxRow | null;
+  const current = data as (TenantEmailOutboxRow & { answer_alarm?: AnswerAlarm }) | null;
+  if (expectedStatus === 'processing' && current?.answer_alarm) {
+    // Använd samma låsta prövning för både mottagare, svarstid och aktuell länk.
+    const mail = renderAnswerAlarm(current.answer_alarm);
+    return { ...current, subject: mail.subject, html_body: mail.html, text_body: mail.text };
+  }
+  return current;
 }
 
 function usesCompanyEmailLog(row: DeliveryAttempt) {

@@ -87,47 +87,63 @@ language sql stable security definer set search_path=pg_catalog as $$
   gridex_answer_alarms.unmatched_confirmation_v1(f.company_id,f.message_id) from found f
 $$;
 
--- Vem som ska ha mejlet. "drift" är den mottagare som larmen redan har när bolaget saknar både ägare och vald person.
+-- Mottagaren är adressen som faktiskt ska få mejlet. Samma adress ger ett larm även om två konton delar den.
+-- Om en omatchad bekräftelse saknar aktiv ägare får en vald handläggare aldrig ersätta driften.
 create function gridex_answer_alarms.targets_v1(c uuid,p_owner_always boolean) returns table(target text,email text)
 language sql stable security definer set search_path=pg_catalog as $$
  with owner as materialized (select * from gridex_answer_alarms.owners_v1(c)), chosen as materialized (select * from gridex_answer_alarms.chosen_v1(c)),
- person as (select o.user_id,o.email from owner o where p_owner_always or not exists(select from chosen)
-  union all select x.user_id,x.email from chosen x where not p_owner_always or not exists(select from owner))
- select p.user_id::text,p.email from person p
- union all select 'drift',coalesce(public.gridex_ops_alarm_staff_email_v1(public.gridex_company_operations_contact_user_v1(c,'production'),c),
-   (select s.recipient_email from public.ops_alarm_mail_settings s where s.id)) where not exists(select from person)
+ person as (select o.email from owner o where p_owner_always or not exists(select from chosen)
+  union select x.email from chosen x where not p_owner_always),
+ targets as (select p.email from person p
+  union all select coalesce(public.gridex_ops_alarm_staff_email_v1(public.gridex_company_operations_contact_user_v1(c,'production'),c),
+   (select s.recipient_email from public.ops_alarm_mail_settings s where s.id)) where not exists(select from person))
+ select encode(sha256(convert_to(lower(btrim(t.email)),'UTF8')),'hex'),t.email from targets t
 $$;
 
--- Ett larm per meddelande, person och tillfälle. Uppgiften skapas innan svaren är klara; ett svar som går
+-- Ett larm per meddelande, mottagare och tillfälle. Uppgiften skapas innan svaren är klara; ett svar som går
 -- av sig självt stänger den inom några sekunder. Därför väntar larmet 45 sekunder.
 create function gridex_answer_alarms.alarms_v1() returns table(event_key text,kind text,company_id uuid,occurred_at timestamptz,due_at timestamptz,
  link_path text,email text,covers text[])
 language sql stable security definer set search_path=pg_catalog as $$
  with message as (
   select distinct on (o.message_id) o.*,array_agg('task:'||o.task_id) filter (where o.task_id is not null) over (partition by o.message_id) as covers
-  from gridex_answer_alarms.open_v1() o order by o.message_id,o.rank,o.task_id
+  from gridex_answer_alarms.open_v1() o order by o.message_id,o.rank,o.due_at,o.task_id
  ), ready as (
-  select m.*,t.target,t.email from message m cross join lateral gridex_answer_alarms.targets_v1(m.company_id,m.owner_always) t
-  -- Utan ägare och vald person behåller de äldre larmen sin egen väg och text.
-  where t.target<>'drift' or m.rank in (1,4)
+  select m.*,t.target,t.email,'answer:'||m.message_id||':first:'||t.target as first_key
+  from message m cross join lateral gridex_answer_alarms.targets_v1(m.company_id,m.owner_always) t
+  where m.occurred_at<=now()-interval '45 seconds' and (m.owner_always or m.received_at>now()-interval '24 hours')
+ ), checked as materialized (
+  -- En äldre händelse kan gälla en annan person eller ett misslyckat försök. Bara faktisk
+  -- leverans i samma bolag till samma adress räknas. Även tidigare uppgifter kan vara avslutade.
+  select r.*, (
+    select min(b.sent_at)
+    from public.ops_alarm_mails x join public.tenant_email_outbox b on b.id=x.outbox_id and b.company_id=x.company_id
+    where x.company_id=r.company_id and b.email_type='ops.alarm' and b.status='sent'
+      and lower(btrim(b.to_email))=lower(btrim(r.email))
+      and (x.event_key=r.first_key or x.event_key in (
+        select 'task:'||p.id from public.customer_operation_tasks p
+        where p.company_id=r.company_id and
+          ((p.task_type in ('ediel_answer_review','ediel_response_risk') and p.metadata->>'edielMessageId'=r.message_id::text)
+          or (p.task_type in ('ediel_supply_reception','last_resort_notice') and p.metadata->>'lastResortMessageId'=r.message_id::text))
+      ))
+   ) as first_sent_at
+  from ready r
  )
- select 'answer:'||r.message_id||':first:'||r.target,case when r.owner_always then 'answer_switch_first' else 'answer_first' end,
+ select r.first_key,case when r.owner_always then 'answer_switch_first' else 'answer_first' end,
   r.company_id,r.occurred_at,r.due_at,case when r.task_id is null then '/admin/messages/'||r.message_id else '/admin/operations/tasks?taskId='||r.task_id end,r.email,r.covers
- from ready r where r.occurred_at<=now()-interval '45 seconds' and r.received_at>now()-interval '24 hours'
-  and not exists(select from public.ops_alarm_mails x where x.event_key=any(r.covers))
+ from checked r where r.first_sent_at is null
  union all
  select 'answer:'||r.message_id||':reminder:'||r.target,case when r.owner_always then 'answer_switch_reminder' else 'answer_reminder' end,
   r.company_id,r.occurred_at,r.due_at,'/admin/operations/tasks?taskId='||r.task_id,r.email,r.covers
- from ready r where r.task_id is not null and now()>=r.due_at-interval '10 minutes' and now()<r.due_at
-  and exists(select from public.ops_alarm_mails x where x.event_key='answer:'||r.message_id||':first:'||r.target and x.created_at<r.due_at-interval '10 minutes')
+ from checked r where r.task_id is not null and now()>=r.due_at-interval '10 minutes' and now()<r.due_at
+  and r.first_sent_at<r.due_at-interval '10 minutes'
 $$;
 
--- De äldre larmen om samma meddelande tas bort ur kön, så att ingen får två mejl.
+-- Alla aktuella uppgifter för samma meddelande täcks av ett och samma larm, även när det går till drift.
 create function gridex_answer_alarms.covered_v1() returns text[]
 language sql stable security definer set search_path=pg_catalog as $$
  select coalesce(array_agg('task:'||o.task_id) filter (where o.task_id is not null),'{}') from gridex_answer_alarms.open_v1() o
- where exists(select from gridex_answer_alarms.open_v1() p where p.message_id=o.message_id and p.rank in (1,4))
-  or exists(select from gridex_answer_alarms.targets_v1(o.company_id,o.owner_always) t where t.target<>'drift')
+ where o.owner_always or o.received_at>now()-interval '24 hours'
 $$;
 
 do $patch$
@@ -143,6 +159,31 @@ begin
  SELECT a.event_key,a.kind,a.company_id,c.name,''production'',a.occurred_at,a.due_at,a.link_path,a.company_id,a.email,true
  FROM gridex_answer_alarms.alarms_v1() a JOIN public.companies c ON c.id=a.company_id
  WHERE NOT EXISTS(SELECT FROM public.ops_alarm_mails m WHERE m.event_key=a.event_key)');
+ execute patched;
+end $patch$;
+
+-- Behåll befintlig låsning, mottagarkontroll och regler för sena leveransbesked.
+-- När utkorgen redan prövar händelsen inför leverans hämtas också uppgiftens aktuella
+-- länk och svarstid. Uppgiften kan ha blivit klar medan en separat granskning återstår.
+do $patch$
+declare source text:=pg_get_functiondef('public.gridex_claim_ops_alarm_mail_v1(uuid,uuid,text,uuid)'::regprocedure);
+ patched text;
+begin
+ patched:=replace(source,'  matches boolean;', '  matches boolean;
+  answer_alarm jsonb;');
+ if patched=source then raise exception 'answer_alarm_claim_declaration_changed'; end if;
+ source:=patched;
+ patched:=replace(source,'INTO matches FROM unnest(events) e', $sql$,
+      (jsonb_agg(jsonb_build_object('kind',q.kind,'company_name',q.company_name,'due_at',q.due_at,'link_path',q.link_path))
+        filter (where q.event_key like 'answer:%'))->0
+    INTO matches,answer_alarm FROM unnest(events) e$sql$);
+ if patched=source then raise exception 'answer_alarm_claim_queue_changed'; end if;
+ source:=patched;
+ patched:=replace(source,'  RETURN to_jsonb(mail);',$sql$  IF transport AND answer_alarm IS NOT NULL THEN
+    RETURN to_jsonb(mail) || jsonb_build_object('answer_alarm',answer_alarm);
+  END IF;
+  RETURN to_jsonb(mail);$sql$);
+ if patched=source then raise exception 'answer_alarm_claim_result_changed'; end if;
  execute patched;
 end $patch$;
 

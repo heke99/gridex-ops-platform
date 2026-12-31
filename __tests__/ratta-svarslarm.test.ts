@@ -22,6 +22,7 @@ vi.mock('@/lib/email/providers', () => ({ EmailProviderBeforeRequestError: class
 vi.mock('@/lib/email/withdrawalConfirmation', () => ({ preparePendingWithdrawalConfirmations: async () => ({ deferred: 0 }) }))
 vi.mock('@/app/admin/platform/go-live/answer-alarm-actions', () => ({ saveAnswerAlarmRecipientAction: async () => {} }))
 
+import { renderAnswerAlarm, type AnswerAlarm } from '@/lib/ediel/operations/answerAlarmText'
 import { GET as alarmCron } from '@/app/api/cron/ediel/alarm-mail/route'
 import AnswerAlarmNote from '@/app/admin/operations/tasks/AnswerAlarmNote'
 import { AnswerAlarmRecipient } from '@/components/admin/go-live/AnswerAlarmRecipient'
@@ -42,7 +43,7 @@ const choose = (company: string, person: string) => seed(`insert into gridex_ans
 /** Flyttar allt bakåt i tiden, som om minuterna hade gått. */
 const pass = (minutes: number) => seed(`update ediel_messages set message_received_at=message_received_at-interval '${minutes} minutes';
   update customer_operation_tasks set created_at=created_at-interval '${minutes} minutes',due_at=due_at-interval '${minutes} minutes';
-  update ops_alarm_mails set created_at=created_at-interval '${minutes} minutes'; update tenant_email_outbox set created_at=created_at-interval '${minutes} minutes',next_attempt_at=next_attempt_at-interval '${minutes} minutes'`)
+  update ops_alarm_mails set created_at=created_at-interval '${minutes} minutes'; update tenant_email_outbox set sent_at=sent_at-interval '${minutes} minutes',created_at=created_at-interval '${minutes} minutes',next_attempt_at=next_attempt_at-interval '${minutes} minutes'`)
 
 type Message = { company?: string; environment?: string; code?: string; profile?: string; family?: string }
 /** Ett mottaget meddelande för en minut sedan, med kunduppgifter i originalet. */
@@ -97,6 +98,7 @@ beforeEach(async () => {
   await seed(`delete from ops_alarm_mails; delete from tenant_email_outbox; delete from customer_operation_tasks; delete from ediel_inbound_cases; delete from ediel_messages; delete from supplier_switch_requests;
     delete from gridex_answer_alarms.recipients; delete from ops_alarm_mail_settings; delete from audit_logs;
     insert into ops_alarm_mail_settings(recipient_email,sending_company_id,updated_by) values('larm@plattform.test','${PLATFORM}','${ADMIN}');
+    update companies set operations_contact='{"email":"drift-a@a.test"}' where id='${A}';
     update company_memberships set status='active',is_active=true`)
 }, 60_000)
 
@@ -133,15 +135,15 @@ describe('bekräftelse på byte eller inflyttning utan matchande byte', () => {
     expect(mails()).toHaveLength(2)
   }, 60_000)
 
-  it('utan aktiv ägare går mejlet till den valda personen och varningen syns', async () => {
+  it('utan aktiv ägare går bekräftelsen till driften även när någon är vald', async () => {
     await seed(`update company_memberships set status='disabled',is_active=false where membership_role='owner' and company_id='${A}'`)
     await choose(A, HANDLER_A); await message(100); await task(100)
     await tick()
-    expect(to()).toEqual(['svarar-a@a.test'])
+    expect(to()).toEqual(['drift-a@a.test'])
     expect(await status(100)).toEqual({ taskId: id(1100), mail: 'sent', ownerMissing: true, mayAnswer: ['Svarar A'] })
     expect(await note(100)).toContain('Bolaget har ingen aktiv ägare med inloggning')
     const panel = renderToStaticMarkup(React.createElement(AnswerAlarmRecipient, { companyId: A, view: await view(ADMIN, A) }))
-    expect(panel).toContain('Bolaget har ingen aktiv ägare med inloggning'); expect(panel).toContain('går alla mejl till den valda personen')
+    expect(panel).toContain('Bolaget har ingen aktiv ägare med inloggning'); expect(panel).toContain('går bekräftelserna till bolagets driftkontakt')
   }, 60_000)
 
   it('utan både ägare och vald person används driftkontakten som för andra larm', async () => {
@@ -191,7 +193,7 @@ describe('övriga meddelanden', () => {
     expect(to()).toEqual(['svarar-a@a.test', 'svarar-a@a.test'])
   }, 60_000)
 
-  it('motprov: längre svarstid, test och bolag utan mottagare följer den gamla vägen', async () => {
+  it('lång svarstid följer gamla vägen, kort svarstid utan vald person eller ägare går till driften', async () => {
     await choose(A, HANDLER_A)
     await message(100, { profile: 'PRODAT:Z04:A:26.A:r3' }); await task(100, { type: 'last_resort_notice', minutes: 600 })
     await tick()
@@ -200,7 +202,8 @@ describe('övriga meddelanden', () => {
     await seed(`update company_memberships set status='disabled',is_active=false where company_id='${B}'`)
     await message(101, { company: B, family: 'UTILTS', code: 'E66' }); await task(101, { company: B, type: 'ediel_response_risk' })
     await tick(); await tick()
-    expect(to()).toEqual(['larm@plattform.test']); expect(mails()[0].text).toContain('Svarstiden för en APERAK är hotad')
+    expect(to()).toEqual(['larm@plattform.test']); expect(mails()[0].text).toContain('En person måste svara senast')
+    expect(mails()[0].text).not.toContain('APERAK')
   }, 60_000)
 })
 
@@ -302,5 +305,87 @@ describe('valet på go-live-sidan', () => {
   it('uppgiftens läge läses bara med rätt bolag', async () => {
     await message(100); await task(100)
     expect(await status(100, B)).toBeUndefined(); expect(await status(100, A)).toMatchObject({ mayAnswer: expect.arrayContaining(['Svarar A', 'Ägare A', 'Ägare A två']), ownerMissing: false }); expect((await status(100, A))!.mayAnswer).toHaveLength(3)
+  }, 60_000)
+})
+
+describe('samma mottagare och aktuellt svarskrav ända fram till leverans', () => {
+  const removeOwners = () => seed(`update company_memberships set status='disabled',is_active=false where membership_role='owner' and company_id='${A}'`)
+  const queueOnly = async () => {
+    const alarms = await rows<AnswerAlarm & { event_key: string; recipient_email: string }>('select * from gridex_ops_alarm_mail_queue_v1()')
+    expect(alarms).toHaveLength(1)
+    const alarm = alarms[0]
+    const mail = renderAnswerAlarm(alarm)
+    expect(await rows('select gridex_queue_ops_alarm_mail_v1($1,$2,$3,$4,$5,$6,$7) as outcome',
+      [A, alarm.recipient_email, [alarm.event_key], 'prov@plattform.test', mail.subject, mail.html, mail.text])).toEqual([{ outcome: 'queued' }])
+    expect(mails()).toHaveLength(0)
+  }
+
+  it('skickar ett obligatoriskt driftlarm när en svarsrisk och en öppen granskning gäller samma meddelande', async () => {
+    await removeOwners(); await message(100); await task(100, { type: 'ediel_response_risk' }); await reviewCase(100)
+    await tick(); await tick()
+    expect(to()).toEqual(['drift-a@a.test'])
+    expect(mails()[0].text).toContain('bekräftelse på ett byte')
+    expect(mails()[0].text).toContain(id(1100))
+  }, 60_000)
+
+  it.each([
+    ['failed','agare-b@b.test',1], ['sent','svarar-b@b.test',1], ['sent','agare-b@b.test',0],
+  ] as const)('ett äldre uppgiftslarm med utfall %s till %s spärrar bara samma levererade mejl', async (outcome, address, count) => {
+    await message(101, { company: B }); await task(101, { company: B, type: 'ediel_response_risk' })
+    await seed(`insert into tenant_email_outbox(id,company_id,email_type,to_email,from_email,subject,html_body,status,sent_at)
+       values('${id(500)}','${B}','ops.alarm','${address}','prov@plattform.test','Prov','<p>Prov</p>','${outcome}',${outcome === 'sent' ? 'now()' : 'null'});
+       insert into ops_alarm_mails(event_key,kind,company_id,outbox_id) values('task:${id(1101)}','response_aperak','${B}','${id(500)}')`)
+    await tick(); await tick()
+    expect(to()).toEqual(Array(count).fill('agare-b@b.test'))
+  }, 60_000)
+
+  it('skickar inte en påminnelse för ett första mejl som låg i kön när påminnelsefönstret började', async () => {
+    await message(100, { code: 'Z05' }); await task(100); await choose(A, HANDLER_A)
+    await queueOnly(); await pass(21); await tick(); await tick()
+    expect(to()).toEqual(['svarar-a@a.test'])
+    expect(mails()[0].subject).toBe('Ett meddelande måste besvaras')
+  }, 60_000)
+
+  it('en ny driftadress får sitt första mejl i stället för en påminnelse till fel person', async () => {
+    await removeOwners(); await message(100); await task(100); await tick()
+    expect(to()).toEqual(['drift-a@a.test'])
+    await seed(`update companies set operations_contact='{}' where id='${A}'`)
+    await pass(21); await tick(); await tick()
+    expect(to()).toEqual(['drift-a@a.test','larm@plattform.test'])
+    expect(mails()[1].subject).toBe('Ett meddelande måste besvaras')
+  }, 60_000)
+
+  it('avbryter ett redan köat svarslarm om uppgiften är klar', async () => {
+    await message(100, { code: 'Z05' }); await task(100); await choose(A, HANDLER_A)
+    await queueOnly(); await close(100); await tick(); await tick()
+    expect(mails()).toEqual([])
+    expect(await rows('select status from tenant_email_outbox')).toEqual([{ status: 'cancelled' }])
+  }, 60_000)
+
+  it('byter till aktuell länk och tar bort svarskravet när bara granskningen återstår', async () => {
+    await removeOwners(); await message(100); await task(100); await reviewCase(100)
+    await queueOnly(); await close(100); await tick(); await tick()
+    expect(to()).toEqual(['drift-a@a.test'])
+    expect(mails()[0].text).toContain('Inget svar väntar just nu')
+    for (const body of [mails()[0].text, mails()[0].html]) {
+      expect(body).toContain('/admin/messages/' + id(100))
+      expect(body).not.toContain(id(1100))
+    }
+  }, 60_000)
+
+  it.each([true, false])('obligatoriskt larm efter två dygns stopp, köat före stoppet %s', async queued => {
+    await removeOwners(); await message(100); await task(100)
+    if (queued) await queueOnly()
+    await pass(48 * 60); await tick(); await tick()
+    expect(to()).toEqual(['drift-a@a.test'])
+    expect(mails()[0].text).toContain('Svaret skulle ha skickats senast')
+    expect(mails()[0].text).not.toContain('påminnelse')
+  }, 60_000)
+
+  it('förnyar texten även när ett kortare köstopp passerat svarstiden', async () => {
+    await removeOwners(); await message(100); await task(100)
+    await queueOnly(); await pass(40); await tick()
+    expect(to()).toEqual(['drift-a@a.test'])
+    expect(mails()[0].text).toContain('Svaret skulle ha skickats senast')
   }, 60_000)
 })
