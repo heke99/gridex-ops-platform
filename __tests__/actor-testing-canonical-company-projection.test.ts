@@ -4,7 +4,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 vi.mock('server-only', () => ({}))
 
 const port = vi.hoisted(() => ({ from: vi.fn() }))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: port.from } }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
+  from: port.from,
+  // En äldre databas saknar den samlade räkningen.
+  rpc: async () => ({ data: null, error: { code: 'PGRST202' } }),
+} }))
 vi.mock('@/lib/tenant/scope', () => ({
   isMissingRelationError: (error: { code?: string } | null) => error?.code === '42P01',
 }))
