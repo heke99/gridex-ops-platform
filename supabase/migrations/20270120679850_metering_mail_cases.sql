@@ -336,6 +336,15 @@ returns jsonb language sql stable security definer set search_path to 'pg_catalo
     where s.ack_outcome = 'negative'
       and not exists (select 1 from public.metering_request_case_events e where e.company_id = s.company_id and e.source_key = 'nej:' || a.id)
     order by at limit p_limit
+  ), rejected_file as (
+    -- Nätägaren svarade, men filen eller en del av den kunde inte godkännas. Ärendet skapas när filen besvaras.
+    select i.company_id, r.id as request_id, i.environment, i.source_message_id as answer_id, 'FIL'::text as answer_family, null::text as answer_raw,
+      i.created_at as at, coalesce(r.sent_at, r.created_at) as sent_at
+    from public.ediel_unresolved_items i join public.grid_owner_data_requests r on r.id::text = i.extracted_identifiers ->> 'dataRequestId'
+      and r.company_id = i.company_id and r.request_scope = 'meter_values' and r.metering_point_id is not null and r.status <> 'cancelled'
+    where i.extracted_identifiers ->> 'reason' = 'e66_request_series_rejected' and i.status in ('open', 'manual_review', 'in_review') and i.source_message_id is not null
+      and not exists (select 1 from public.metering_request_case_events e where e.company_id = i.company_id and e.source_key = 'nej:' || i.source_message_id)
+    order by i.created_at limit p_limit
   ), silent as (
     select distinct on (r.id) r.company_id, r.id as request_id, s.environment, null::uuid as answer_id, null::text as answer_family, null::text as answer_raw,
       null::timestamptz as at, s.sent_at
@@ -346,7 +355,7 @@ returns jsonb language sql stable security definer set search_path to 'pg_catalo
     order by r.id, s.sent_at desc limit p_limit
   )
   select coalesce(jsonb_agg(to_jsonb(x) || jsonb_build_object('request', to_jsonb(r)) order by x.at nulls last, x.sent_at), '[]'::jsonb)
-  from (select * from refused union all select * from silent) x
+  from (select * from refused union all select * from rejected_file union all select * from silent) x
   join public.grid_owner_data_requests r on r.id = x.request_id and r.company_id = x.company_id
 $$;
 
@@ -449,6 +458,19 @@ end $$;
 create trigger metering_mail_replaced_by_ediel after insert on public.metering_values for each row
   when (new.source_ediel_message_id is not null and new.is_current and new.status is distinct from 'quarantined')
   execute function public.gridex_metering_mail_replaced_by_ediel_v1();
+
+-- Ärendet om en fil som inte godkändes stängs först när hela perioden har värden, oavsett hur de kom.
+create function public.gridex_metering_mail_close_rejected_files_v1()
+returns integer language sql security definer set search_path to 'pg_catalog' as $$
+  with done as (
+    update public.ediel_unresolved_items i set status = 'resolved', resolution_status = 'values_received', resolved_at = now(), updated_at = now()
+    from public.metering_request_case_events e
+    where i.extracted_identifiers ->> 'reason' = 'e66_request_series_rejected' and i.status in ('open', 'manual_review', 'in_review')
+      and e.company_id = i.company_id and e.source_key = 'nej:' || i.source_message_id
+      and (public.gridex_metering_mail_coverage_v1(e.company_id, e.case_id) ->> 'complete')::boolean
+    returning 1)
+  select count(*)::integer from done
+$$;
 
 -- Bara nycklar över bolagsgränsen. Själva ärendena läses sedan bolag för bolag.
 create function public.gridex_metering_mail_open_cases_v1(p_limit integer)

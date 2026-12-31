@@ -91,7 +91,7 @@ beforeEach(async () => {
   await seed(`
     delete from public.metering_mail_value_differences; delete from public.metering_mail_proposals; delete from public.metering_request_case_events; delete from public.metering_request_cases; delete from public.metering_mail_settings;
     delete from public.manual_email_outbox; delete from public.manual_inbound_messages; delete from public.grid_owner_information_requests; delete from public.customer_data_tasks; delete from public.normalized_metering_values; delete from public.metering_values;
-    delete from public.ediel_messages; delete from public.grid_owner_data_requests; delete from public.grid_owner_contact_channels; delete from public.customer_cases;
+    delete from public.ediel_unresolved_items; delete from public.ediel_messages; delete from public.grid_owner_data_requests; delete from public.grid_owner_contact_channels; delete from public.customer_cases;
     update public.customer_contracts set withdrawal_requested_at = null; update public.customer_sites set protected_identity = false; update public.customer_supply_periods set end_date = null, status = 'active';
     insert into public.grid_owner_contact_channels(grid_owner_id, channel_type, email, is_enabled, is_verified, verified_at) values ('${owner}', 'facility_information_request', 'matvarden@example.test', true, true, now());
     insert into public.grid_owner_data_requests(id, company_id, customer_id, site_id, metering_point_id, grid_owner_id, request_scope, status, sent_at, request_payload, requested_period_start, requested_period_end)
@@ -123,6 +123,30 @@ describe('nej från nätägaren', () => {
   it('kopplar inte ett svar från ett annat bolag', async () => {
     await refuse(TECHNICAL); await seed(`update public.ediel_messages set company_id = '${B}' where id = '${answer}'`); await sweep()
     expect(await theCase()).toBeUndefined()
+  })
+})
+
+describe('nätägarens fil godkändes inte', () => {
+  const rejectFile = (n: number, company = A) => seed(`insert into public.ediel_unresolved_items(id, company_id, source_message_id, issue_type, severity, environment, reason, extracted_identifiers, status)
+    values ('${id(n)}', '${company}', '${id(n + 1)}', 'business_match_or_authorization', 'warning', 'production', 'Serien kunde inte godkännas.', '${JSON.stringify({ reason: 'e66_request_series_rejected', dataRequestId: request, rejectedSeries: ['1'], storedSeries: [] })}', 'open')`)
+  const items = () => rows('select status, resolution_status from public.ediel_unresolved_items order by id')
+  it('ger ett mejl en gång och ärendet stängs först när värdena har kommit', async () => {
+    await turnOn(); await rejectFile(80); await sweep(); await rejectFile(82); await sweep(); await send(); await sweep(); await send()
+    expect(await theCase()).toMatchObject({ status: 'vantar_pa_svar', reason_text: 'Nätägaren svarade, men värdena i filen kunde inte godkännas.' })
+    expect(await rows('select 1 from public.metering_request_cases')).toHaveLength(1)
+    expect(state.sent).toHaveLength(1)
+    const waiting = { status: 'open', resolution_status: null }
+    expect(await items()).toEqual([waiting, waiting])
+    await edielValue(53, START, '2026-11-15T23:00:00+00:00', 400); await sweep()
+    expect(await items()).toEqual([waiting, waiting])
+    await edielValue(53, '2026-11-15T23:00:00+00:00', END, 410); await sweep()
+    expect((await theCase()).status).toBe('lost')
+    const closed = { status: 'resolved', resolution_status: 'values_received' }
+    expect(await items()).toEqual([closed, closed])
+  })
+  it('i ett annat bolag påverkar inte begäran', async () => {
+    await turnOn(); await rejectFile(84, B); await sweep(); await send()
+    expect([await theCase(), state.sent]).toEqual([undefined, []])
   })
 })
 

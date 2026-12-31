@@ -84,19 +84,22 @@ async function registerCandidate(candidate: Candidate, now: Date): Promise<'case
     if (row.decision === 'inget_svar' && !row.action_code) await updateCase(row, { action_code: 'foresla_mejl', action_text: ACTIONS.foresla_mejl })
     return 'case'
   }
-  const rejection = classifyRejection({ family: candidate.answer_family, raw: candidate.answer_raw })
-  let row = await openCase({ ...base, decision: rejection.decision, reason: `Nätägaren nekade. ${rejection.reason}` })
+  // En fil som inte godkändes är vårt nej till svaret, inte nätägarens nej till begäran.
+  const ownFile = candidate.answer_family === 'FIL'
+  const rejection = ownFile ? { decision: 'mejla' as const, reason: '' } : classifyRejection({ family: candidate.answer_family, raw: candidate.answer_raw })
+  const reason = ownFile ? 'Nätägaren svarade, men värdena i filen kunde inte godkännas.' : `Nätägaren nekade. ${rejection.reason}`
+  let row = await openCase({ ...base, decision: rejection.decision, reason })
   if (!row) return 'no_period'
   // Statusen på begäran och ärendet sparas före händelsen. Avbryts körningen görs samma steg om.
-  await meteringMailRpc('gridex_metering_mail_mark_refused_v1', { p_company_id: row.company_id, p_case_id: row.id, p_data_request_id: candidate.request_id, p_reason: `Nätägaren nekade. ${rejection.reason}` })
+  if (!ownFile) await meteringMailRpc('gridex_metering_mail_mark_refused_v1', { p_company_id: row.company_id, p_case_id: row.id, p_data_request_id: candidate.request_id, p_reason: reason })
   const mailed = row.mail_requested_at !== null || await hasDeliveredMail(row)
   const coverage = row.status === 'lost' ? await readCoverage(row) : null
   if (!mailed && !coverage?.complete) {
     const action = rejection.decision === 'ratta_forst' ? 'ratta_uppgift' : rejection.decision === 'oklart' ? 'las_nej' : null
     row = await updateCase(row, { data_request_id: candidate.request_id, status: action ? 'behover_atgard' : 'pagar', step: 'nekat', decision: rejection.decision,
-      reason_text: `Nätägaren nekade. ${rejection.reason}`, action_code: action, action_text: action ? ACTIONS[action] : null, resolved_at: null, resolved_by: null, resolution_note: null })
+      reason_text: reason, action_code: action, action_text: action ? ACTIONS[action] : null, resolved_at: null, resolved_by: null, resolution_note: null })
   }
-  await addCaseEvent(row, `nej:${candidate.answer_id}`, 'nekat', `Nätägaren nekade. ${rejection.reason}`, candidate.at)
+  await addCaseEvent(row, `nej:${candidate.answer_id}`, 'nekat', reason, candidate.at)
   return 'case'
 }
 
@@ -359,6 +362,7 @@ export async function runMeteringMailSweep(input: { limit?: number; now?: Date }
     const checked = await tenantUpdate(company_id, 'metering_request_cases', { checked_at: new Date().toISOString() }).eq('id', id)
     if (checked.error) result.errors.push(`ärende ${id}: ${checked.error.message}`)
   }
+  try { await meteringMailRpc<number>('gridex_metering_mail_close_rejected_files_v1', {}) } catch (error) { result.errors.push(`avvisade filer: ${error instanceof Error ? error.message : 'okänt fel'}`) }
   return result
 }
 

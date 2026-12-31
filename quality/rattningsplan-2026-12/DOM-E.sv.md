@@ -9,6 +9,7 @@ Begärt → Nekat med orsak → Mejlat → Svar → Granska värden → Klart. E
 | Krav | Dom | Så fungerar det |
 |---|---|---|
 | Nej kopplas till rätt begäran | KLART | Svaret, begäran och bolaget måste höra ihop. Ett avvisande svar lämnade tidigare begäran som "skickad". Nu visar den nej |
+| Nätägarens fil godkändes inte | KLART | Utgår från ärendet `e66_request_series_rejected`. Mejlet förbereds en gång. Ärendet stängs först när hela perioden har värden. En ensam serie kräver M:s migrering 679326 |
 | Orsaken avgör | KLART | Fel anläggning, period, nätområde, nätägare eller kund rättas först. Nej till själva meddelandet eller tekniskt nej mejlas. Allt annat blir ett ärende |
 | Begär via mejl | KLART | Handläggaren kan välja det själv, även utan nej. Efter fem arbetsdagar utan svar föreslås det |
 | Mejlets innehåll | KLART | Anläggning, nätområde, period, upplösning, luckor, ärendenummer och svarsadress. Aldrig kundens namn, nummer eller adress |
