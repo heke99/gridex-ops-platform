@@ -7,6 +7,9 @@ export const TECHNICAL_WORDS = /(?<![\p{L}\p{N}_-])(?:Z\d{2}[A-Z]{0,2}|PRODAT|UT
 type Rule = readonly [RegExp, string]
 // Hela uttryck först, så att meningen blir läsbar. Därefter enstaka ord.
 const RULES: readonly Rule[] = [
+  [/\bPRODAT Z03[A-Z]? stoppades:/g, 'Anmälan stoppades:'],
+  [/\bInget Z03\b/g, 'Ingen anmälan'],
+  [/\bden valda rutten\b/gi, 'den valda kopplingen till nätägaren'],
   [/\bnegativ(?:t|a)? (?:APERAK|UTILTS[-_ ]?ERR)\b/gi, 'besked om fel från mottagaren'],
   [/\b(?:PRODAT|EDIFACT)[- ]?(?:meddelande)/gi, 'meddelande'],
   [/\bUTILTS[- ]?meddelandet\b/gi, 'meddelandet med mätvärden'],

@@ -219,8 +219,8 @@ forms('knappen Förbered Z03 när ett Z03 redan är köat', () => {
   })
 
   it.each([
-    ['inget avtal', { customer_contract_id: null }, 'Ärendet saknar ett bestämt avtal. Inget Z03 har skapats.'],
-    ['två olika avtal', { contract_id: id(7) }, 'Ärendet pekar på två olika avtal. Inget Z03 har skapats.'],
+    ['inget avtal', { customer_contract_id: null }, 'Ärendet saknar ett bestämt avtal. Ingen anmälan har gjorts. Välj avtalet på ärendet och försök igen.'],
+    ['två olika avtal', { contract_id: id(7) }, 'Ärendet pekar på två olika avtal. Ingen anmälan har gjorts. Välj rätt avtal och försök igen.'],
   ])('ett ärende med %s stoppas med skäl', async (_, change, error) => {
     io.switchRow = { ...io.switchRow, ...change }
     const before = await snapshot()

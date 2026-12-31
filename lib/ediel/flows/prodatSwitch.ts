@@ -1,3 +1,4 @@
+import { switchGateText } from '@/lib/ediel/production/switchGateText'
 import { heldBasisMessage } from '@/lib/ediel/production/registeredBasisText'
 import { assertSwitchBasisAvailable, checkUnsentZ03, discardZ03Draft } from '@/lib/ediel/production/switchBasisPreflight'
 import { assertZ03ContractStart } from '@/lib/ediel/production/z03StartAuthority'
@@ -215,7 +216,8 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
     p_contract_id: contractId,
   })
   if (switchGate.error) {
-    throw new Error('Avtalet, fullmakten eller anläggningen är inte klar för anmälan. Ingen anmälan har gjorts. Kontrollera uppgifterna i ärendet och försök igen.', { cause: switchGate.error })
+    console.warn('[switch-gate]', switchGate.error.message, switchGate.error.details)
+    throw new Error(switchGateText(switchGate.error), { cause: switchGate.error })
   }
 
   if (switchRequest.contract_id != null && switchRequest.contract_id !== contractId) {

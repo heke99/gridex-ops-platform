@@ -64,14 +64,15 @@ it('does not show unavailable readiness as ready or offer queue/finalization', a
   const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ id: 'synthetic-request' }) }))
   expect(html).toContain('Uppgifterna behöver kontrolleras')
   expect(html).not.toContain('Slutför leverantörsbyte')
-  expect(html).not.toContain('Förbered utskick')
+  expect(html).not.toContain('Anmäl leverantörsbyte')
   expect(html).not.toContain('Inga aktiva blockerare')
 })
 it.each([['masterdata.write', true, false], ['switching.write', false, true]] as const)('matches the action permission %s', async (permission, canManage, canQueue) => {
   io.permissions = [permission]; io.stage = 'queued_for_outbound'
   const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ id: 'synthetic-request' }) }))
   expect(html.includes('Kontrollera uppgifter')).toBe(canManage)
-  expect(html.includes('Förbered utskick')).toBe(canQueue)
+  expect(html.includes('Anmäl leverantörsbyte')).toBe(canQueue)
+  expect(html).not.toContain('Förbered utskick')
 })
 it('retains technical preparation for platform administrators', async () => {
   io.platform = true; io.requestType = 'move_in'; io.status = 'queued'; io.confirmation = false; io.confirmedDate = null
@@ -83,7 +84,8 @@ it('retains technical preparation for platform administrators', async () => {
   for (const code of ['Förbered Z03', 'Förbered Z05', 'Förbered Z09', 'Skicka ändrade uppgifter']) expect(html).not.toContain(code)
   io.status = 'accepted'; io.confirmation = true; io.confirmedDate = '2026-12-03'
   const confirmed = await page()
-  expect(confirmed).toContain('Skicka ändrade uppgifter')
+  // Det finns inget säkert flöde för ändringen från ärendet, så knappen visas inte.
+  expect(confirmed).not.toContain('Skicka ändrade uppgifter')
   expect(confirmed).not.toContain('Anmäl leverantörsbyte</button>')
 })
 it('denies another company even through the direct URL', async () => {
@@ -247,7 +249,7 @@ it('keeps the move-in type and hides the site of a different customer on the det
   const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ id: 'synthetic-request' }) }))
   expect(html).toMatch(/<h1[^>]*>Inflytt<\/h1>/)
   expect(html).toContain('Uppgifterna behöver kontrolleras')
-  for (const marker of ['735999111111111111', '← Kundkort', 'Förbered utskick']) expect(html).not.toContain(marker)
+  for (const marker of ['735999111111111111', '← Kundkort', 'Anmäl inflyttning']) expect(html).not.toContain(marker)
 })
 
 it.each([['failed', true], ['cancelled', true], ['failed', false], ['cancelled', false]] as const)

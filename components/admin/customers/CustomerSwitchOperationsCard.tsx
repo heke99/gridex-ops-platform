@@ -1,5 +1,6 @@
 'use client'
 
+import { StaffText } from '@/components/admin/StaffText'
 import SwitchWithdrawalWarning from '@/components/admin/customers/SwitchWithdrawalWarning'
 import type { WithdrawalBySite } from '@/lib/customer-operations/switchWithdrawalPreview'
 import Link from 'next/link'
@@ -542,10 +543,10 @@ export default function CustomerSwitchOperationsCard({
  <div className="flex flex-wrap items-start justify-between gap-3">
  <div>
  <div className="text-sm font-semibold text-slate-900 ">
- {entry.title}
+ <StaffText value={entry.title} technical={isPlatformAdmin} />
  </div>
  <div className="mt-1 text-sm text-slate-700 ">
- {entry.description}
+ <StaffText value={entry.description} technical={isPlatformAdmin} />
  </div>
  </div>
  <div className="text-sm text-slate-700 ">

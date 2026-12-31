@@ -1,4 +1,5 @@
 // app/admin/operations/page.tsx
+import { StaffText } from '@/components/admin/StaffText'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import type { ReactNode } from 'react'
 import Link from 'next/link'
@@ -317,7 +318,7 @@ async function queueReadyBillingExportsFormAction(formData: FormData): Promise<v
  await bulkQueueReadyBillingExportsAction(formData)
 }
 
-function SwitchEventItem({ event, canArchive, canOpenSwitch }: { event: SupplierSwitchEventListRow; canArchive: boolean; canOpenSwitch: boolean }) {
+function SwitchEventItem({ event, canArchive, canOpenSwitch, technical }: { technical: boolean; event: SupplierSwitchEventListRow; canArchive: boolean; canOpenSwitch: boolean }) {
  return (
  <details className="group rounded-2xl border border-slate-200 p-4 ">
  <summary className="flex cursor-pointer list-none flex-wrap items-start justify-between gap-3">
@@ -334,9 +335,9 @@ function SwitchEventItem({ event, canArchive, canOpenSwitch }: { event: Supplier
  {formatDateTime(event.created_at)}
  </span>
  </div>
- <p className="mt-2 text-sm font-medium text-slate-800 ">
- {event.message ?? 'Händelsen saknar beskrivning.'}
- </p>
+ <div className="mt-2 text-sm font-medium text-slate-800 ">
+ <StaffText value={event.message} empty="Händelsen saknar beskrivning." technical={technical} />
+ </div>
  </div>
 
  <span className="rounded-full border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-700 transition group-open:bg-slate-50 ">
@@ -1056,7 +1057,7 @@ powersOfAttorney: powersOfAttorneyByCustomerId.get(site.customer_id) ?? [],
  ) : (
  <>
  {latestEvents.map((event) => (
- <SwitchEventItem key={event.id} event={event} canArchive={canArchiveEvents} canOpenSwitch={canOpenSwitches} />
+ <SwitchEventItem key={event.id} event={event} canArchive={canArchiveEvents} canOpenSwitch={canOpenSwitches} technical={tenantScope.isPlatformAdmin} />
  ))}
 
  {archivedBehindAccordion.length > 0 ? (
@@ -1066,7 +1067,7 @@ powersOfAttorney: powersOfAttorneyByCustomerId.get(site.customer_id) ?? [],
  </summary>
  <div className="mt-4 space-y-3">
  {archivedBehindAccordion.map((event) => (
- <SwitchEventItem key={event.id} event={event} canArchive={canArchiveEvents} canOpenSwitch={canOpenSwitches} />
+ <SwitchEventItem key={event.id} event={event} canArchive={canArchiveEvents} canOpenSwitch={canOpenSwitches} technical={tenantScope.isPlatformAdmin} />
  ))}
  </div>
  </details>
