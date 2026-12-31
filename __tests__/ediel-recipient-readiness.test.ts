@@ -48,6 +48,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
       select() { if (payload && database.writeError) throw database.writeError; return query },
       eq(column: string, value: unknown) { filters.push(row => row[column] === value); return query },
       in(column: string, values: unknown[]) { filters.push(row => values.includes(row[column])); return query },
+      gt(column: string, value: string) { filters.push(row => String(row[column]) > value); return query },
       or(expression: string) {
         const owned = expression.match(/^company_id\.eq\.([^,]+),company_id\.is\.null$/)
         if (owned) { filters.push(row => (row.company_id ?? null) === null || row.company_id === owned[1]); return query }

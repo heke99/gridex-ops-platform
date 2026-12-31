@@ -2,7 +2,7 @@
 import { supabaseService } from '@/lib/supabase/service'
 import { runCompanyForecast } from '@/lib/forecasting/forecastRuns'
 import { runDailyMeteringControl } from '@/lib/metering/dailyMeteringControl'
-import { buildCompanyMonthlyMetrics, hasCustomerAnalyticsData, rebuildMeteringMonthlyConsumption } from './monthlyMetricsBuilder'
+import { buildCompanyMonthlyMetrics, hasCustomerAnalyticsData, refreshMeteringActuals } from './monthlyMetricsBuilder'
 import { refreshDashboardAlerts } from './alerts'
 import { scanCompanyDataQuality } from './dataQuality'
 import { addMonths, monthStart } from './utils'
@@ -31,7 +31,8 @@ async function work(companyId: string, job: InternalJob, month: string, at: Date
       return { issues: quality.issues }
     }
     case 'analytics/monthly':
-      await rebuildMeteringMonthlyConsumption(companyId, addMonths(month, -11), month)
+      // The month itself, including its consumption, is built once in the next step.
+      await refreshMeteringActuals(companyId, addMonths(month, -11), addMonths(month, -1))
       await buildCompanyMonthlyMetrics(companyId, month)
       return {}
     case 'forecast/run':

@@ -165,13 +165,17 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
     .eq('status', 'held')
     .order('created_at', { ascending: true })
     .limit(200)
-  const { data: requestData, error: requestError } = await supabase
+  // Klara begäranden läses för sig, så att många spärrade inte kan dölja en som går att lämna.
+  const requestsWith = (status: 'ready' | 'held') => supabase
     .from('ediel_energy_sharing_s_requests' as never)
     .select('id,environment,reference,status,hold_reason,hold_until,requested_start,counterpart,case_id,request_points')
-    .eq('company_id', guard.companyId)
-    .in('status', ['held', 'ready'])
+    .eq('company_id', guard.companyId as string)
+    .eq('status', status)
     .order('prepared_at', { ascending: true })
     .limit(200)
+  const [readyRequests, heldRequests] = await Promise.all([requestsWith('ready'), requestsWith('held')])
+  const requestData = [...(readyRequests.data ?? []), ...(heldRequests.data ?? [])]
+  const requestError = readyRequests.error ?? heldRequests.error
   const { data: endData, error: endError } = await supabase
     .from('ediel_energy_sharing_s_relations' as never)
     .select('id,environment,permission_ref,end_reason,end_time,end_queue_key,end_requested_at')
@@ -192,7 +196,7 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
   for (const point of (pointData ?? []) as PointRow[]) pointsByCase.set(point.case_id, [...(pointsByCase.get(point.case_id) ?? []), point])
   // En begäran gäller delningens egen anläggning och kundens övriga punkter i ärendet.
   const caseById = new Map(rows.map((row) => [row.id, row]))
-  const requests = ((requestData ?? []) as (SModeRequestRow & { case_id: string; request_points: string[] | null })[]).map((row) => ({
+  const requests = (requestData as (SModeRequestRow & { case_id: string; request_points: string[] | null })[]).map((row) => ({
     ...row, points: row.request_points ?? (caseById.has(row.case_id) ? [caseById.get(row.case_id)!.metering_point_id] : []) }))
   const sModeOpen = sModeEffectiveAt(new Date())
   return (

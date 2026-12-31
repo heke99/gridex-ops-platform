@@ -12,11 +12,19 @@ export function createSupabaseGridOwnerPort(actorUserId: string): GridOwnerPort 
   return {
     async listGridOwners() {
       const rows: GridOwnerRow[] = []
-      for (let from = 0; ; from += PAGE) {
-        const { data, error } = await supabaseService.from('grid_owners').select(COLUMNS).order('id').range(from, from + PAGE - 1)
+      let after: string | null = null
+      for (;;) {
+        let query = supabaseService.from('grid_owners').select(COLUMNS)
+        if (after !== null) query = query.gt('id', after)
+        const { data, error } = await query.order('id').limit(PAGE)
         if (error) throw error
-        rows.push(...((data ?? []) as unknown as GridOwnerRow[]))
-        if (!data || data.length < PAGE) return rows
+        // The server may cap a page below PAGE. Only an empty page is the end of the registry.
+        const page = (data ?? []) as unknown as GridOwnerRow[]
+        if (page.length === 0) return rows
+        const last = page[page.length - 1].id
+        if (after !== null && last <= after) throw new Error('grid_owner_page_not_advancing')
+        rows.push(...page)
+        after = last
       }
     },
     async updateGridOwner(id: string, expected: GridOwnerPatch, patch: GridOwnerPatch) {

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 // API-35: analytics company selection must page past 1 000 eligible companies
 // in a stable order instead of silently truncating.
 type Row = { id: string; status: string }
-const state = vi.hoisted(() => ({ rows: [] as Row[], calls: 0, failOnCall: 0 }))
+const state = vi.hoisted(() => ({ rows: [] as Row[], calls: 0, failOnCall: 0, cap: 1000 }))
 
 vi.mock('@/lib/supabase/service', () => {
   function query() {
@@ -23,7 +23,7 @@ vi.mock('@/lib/supabase/service', () => {
           ? [...rows].sort((a, b) => a.id.localeCompare(b.id))
           : [...rows].sort((a, b) => b.id.localeCompare(a.id))
         if (filters.gt !== undefined) rows = rows.filter((row) => row.id > filters.gt!)
-        resolve({ data: rows.slice(0, filters.limit ?? rows.length).map(({ id }) => ({ id })), error: null })
+        resolve({ data: rows.slice(0, Math.min(filters.limit ?? rows.length, state.cap)).map(({ id }) => ({ id })), error: null })
       },
     }
     return builder
@@ -41,6 +41,7 @@ beforeEach(() => {
   state.rows = []
   state.calls = 0
   state.failOnCall = 0
+  state.cap = 1000
 })
 
 describe('listAnalyticsCompanyIds', () => {
@@ -56,10 +57,16 @@ describe('listAnalyticsCompanyIds', () => {
     expect(ids).toEqual([...ids].sort())
   })
 
-  it('returns exactly one page without an extra empty read past the boundary', async () => {
+  it('ends only on an empty page, since a short page can be a server cap', async () => {
     state.rows = Array.from({ length: 999 }, (_, index) => company(index))
     expect(await listAnalyticsCompanyIds()).toHaveLength(999)
-    expect(state.calls).toBe(1)
+    expect(state.calls).toBe(2)
+  })
+
+  it.each([250, 500, 999, 1000, 1200])('reads all 1 001 companies when the server caps at %i (OPS-154)', async (cap) => {
+    state.cap = cap
+    state.rows = Array.from({ length: 1001 }, (_, index) => company(index))
+    expect(new Set(await listAnalyticsCompanyIds()).size).toBe(1001)
   })
 
   it('throws when a later page fails instead of returning a truncated list', async () => {

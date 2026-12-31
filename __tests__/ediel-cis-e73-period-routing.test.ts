@@ -227,6 +227,26 @@ it.each(['absent', 'other point', 'blank'])('leaves the monthly key available wi
   expectNoOutbound()
 })
 
+const unrouted = () => runMeteringMarketDataAutopilot({ companyId, billingMonth: '2026-03', actorUserId: 'actor' })
+
+it('uses the company’s own route to the exact grid owner when the monthly job names no route', async () => {
+  io.legacyRoute.mockResolvedValueOnce({ id: 'tgt-route', grid_owner_id: 'owner' } as never)
+  expect((await unrouted()).decisions).toMatchObject([{ decision: 'RETRY', dataRequestId: 'request' }])
+  expect(io.legacyRoute).toHaveBeenCalledExactlyOnceWith({ companyId, requestType: 'meter_values', gridOwnerId: 'owner' })
+  expect(io.createOutbound).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ communicationRouteId: 'tgt-route' }))
+})
+
+it.each([
+  ['a general route', async () => ({ id: 'tgt-route', grid_owner_id: null })],
+  ['two candidate routes', async () => { throw new Error('communication_route_ambiguous:unspecified:grid_owner:a,b') }],
+])('keeps the review when only %s exists', async (_name, route) => {
+  io.legacyRoute.mockImplementationOnce(route as never)
+  expect((await unrouted()).decisions).toMatchObject([{ decision: 'REVIEW' }])
+  expect(io.createRequest).not.toHaveBeenCalled()
+  expect(io.task).toHaveBeenCalledOnce()
+  expectNoOutbound()
+})
+
 it('does not allocate an outbound for the monthly job’s invalid stored period with a qualified environment port', async () => {
   state.monthlyEnvironment = true
   state.end = state.start

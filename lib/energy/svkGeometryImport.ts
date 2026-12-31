@@ -179,13 +179,15 @@ async function loadRunGeodataVersion(runId: string): Promise<{ id: string; versi
   return version.data ? { id: String(version.data.id), versionKey: String(version.data.version_key) } : null
 }
 
-export async function updateSvkImportRun(runId: string | null, patch: Record<string, unknown>) {
-  if (!runId) return
+/** False when the write failed; the caller decides whether that stops the round. */
+export async function updateSvkImportRun(runId: string | null, patch: Record<string, unknown>): Promise<boolean> {
+  if (!runId) return true
   const { error } = await supabaseService
     .from('platform_data_import_runs')
     .update(patch)
     .eq('id', runId)
   if (error) console.warn('[svk-geometry-import] could not update import run', error.message)
+  return !error
 }
 
 // Backoff/retry bookkeeping must not be swallowed: a lost attempt counter would keep
@@ -366,17 +368,24 @@ export async function runSvkGeometryImport(input: {
       validateSvkFeatureProperties(properties, id)
       return { feature_id: id, properties, geometry_geojson: geometry, source_url: queryUrl.toString() }
     })
-    const staged = await supabaseService.rpc('gridex_stage_energy_geodata_features_v2', {
-      p_geodata_version_id: geodata.id,
-      p_features: batch,
-    })
-    if (staged.error) throw staged.error
-    const stagedRow = (Array.isArray(staged.data) ? staged.data[0] : staged.data) as { rows_upserted?: number } | null
-    const upserted = Number(stagedRow?.rows_upserted ?? 0)
+    // An empty page after a full last page is the end of the source. An empty first page is not,
+    // and an empty page that claims more rows cannot advance.
+    if (features.length === 0 && payload.exceededTransferLimit) throw new Error('SVK-källan lämnade en tom sida trots att fler områden återstår.')
+    const endOfSource = features.length === 0 && offset > 0 && Array.isArray(payload.features)
+    let upserted = 0
+    if (!endOfSource) {
+      const staged = await supabaseService.rpc('gridex_stage_energy_geodata_features_v2', {
+        p_geodata_version_id: geodata.id,
+        p_features: batch,
+      })
+      if (staged.error) throw staged.error
+      const stagedRow = (Array.isArray(staged.data) ? staged.data[0] : staged.data) as { rows_upserted?: number } | null
+      upserted = Number(stagedRow?.rows_upserted ?? 0)
+    }
 
     const hasMore = Boolean(payload.exceededTransferLimit) || features.length === limit
     const nextOffset = offset + features.length
-    await updateSvkImportRun(runId, {
+    const saved = await updateSvkImportRun(runId, {
       status: hasMore ? 'running' : 'completed',
       records_seen: offset + features.length,
       records_upserted: offset + upserted,
@@ -385,6 +394,10 @@ export async function runSvkGeometryImport(input: {
       metadata: { service_url: serviceUrl, layer_id: layerId, page_size: limit, next_offset: nextOffset, has_more: hasMore, geodata_version: geodata.versionKey },
       error_log: [],
     })
+    if (!saved) {
+      // The run keeps its position. The same page is read again without duplicates, and this round is not a success.
+      return { ok: false, runId, seen: features.length, upserted, errors: ['svk_import_position_not_saved'], nextOffset: offset, hasMore: true, geodataVersion: geodata.versionKey }
+    }
     const now = new Date().toISOString()
     const { error: geodataError } = await supabaseService
       .from('energy_geodata_versions')

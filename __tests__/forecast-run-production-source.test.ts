@@ -24,7 +24,7 @@ vi.mock('@/lib/forecasting/meteringPointForecast', async original => ({
 }))
 vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminAccess: async () => ({ userId: 'admin' }) }))
 vi.mock('@/lib/analytics/cron', () => ({ listAnalyticsCompanyIds: async () => ['empty', 'real'] }))
-vi.mock('@/lib/analytics/dataQuality', () => ({ scanCompanyDataQuality: vi.fn() }))
+vi.mock('@/lib/analytics/dataQuality', () => ({ scanCompanyDataQuality: vi.fn(), resolveManagedDataQualityIssue: async () => undefined, upsertManagedDataQualityIssue: async () => undefined }))
 vi.mock('@/lib/audit/actionLogger', () => ({ logAdminActionAndUsage: io.audit }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {

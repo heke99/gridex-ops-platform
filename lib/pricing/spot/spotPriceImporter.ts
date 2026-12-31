@@ -53,6 +53,34 @@ function rowToInterval(row: Record<string, unknown>): SpotPriceInterval {
   }
 }
 
+/** Nyckelordningen i en sparad rad kan skilja sig från leverantörens. */
+function stable(value: unknown): string {
+  return JSON.stringify(value, (_key, item: unknown) => item && typeof item === 'object' && !Array.isArray(item)
+    ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : 1)) : item)
+}
+
+/** Bara intervall där pris, europris, kurs, upplösning eller råunderlag skiljer sig skrivs om. */
+async function changedIntervals(intervals: SpotPriceInterval[], priceArea: PriceArea, periodStart: string, periodEnd: string): Promise<SpotPriceInterval[]> {
+  const { data, error } = await supabaseService
+    .from('spot_price_intervals')
+    .select('time_start,time_end,sek_per_kwh,eur_per_kwh,exchange_rate,resolution,source_payload')
+    .eq('source', PROVIDER)
+    .eq('price_area', priceArea)
+    .gte('time_start', periodStart)
+    .lt('time_start', periodEnd)
+    .order('time_start', { ascending: true })
+  if (error) throw error
+  const key = (start: unknown, end: unknown) => `${Date.parse(String(start))}:${Date.parse(String(end))}`
+  const number = (value: unknown) => value === null || value === undefined ? null : Number(value)
+  const stored = new Map(((data ?? []) as Array<Record<string, unknown>>).map(row => [key(row.time_start, row.time_end), row]))
+  return intervals.filter(row => {
+    const old = stored.get(key(row.timeStart, row.timeEnd))
+    return !old || number(old.sek_per_kwh) !== row.sekPerKwh || number(old.eur_per_kwh) !== row.eurPerKwh
+      || number(old.exchange_rate) !== row.exchangeRate || old.resolution !== row.resolution
+      || stable(old.source_payload) !== stable(row.sourcePayload ?? {})
+  })
+}
+
 async function emitMarketEvent(input: {
   eventType: string
   correlationId: string
@@ -145,12 +173,15 @@ async function verifyStoredCompleteDay(input: {
   return { verified: true, intervalCount: coverage.intervalCount, checksum: sourceChecksum }
 }
 
+/** notPublished: leverantören har ännu inte publicerat dygnet. */
+type SpotDayResult = { imported: number; status: string; error?: string; notPublished?: boolean }
+
 export async function importSpotPricesForDayArea(input: {
   calendarDate: string
   priceArea: PriceArea
   fetchImpl?: typeof fetch
   force?: boolean
-}): Promise<{ imported: number; status: string; error?: string }> {
+}): Promise<SpotDayResult> {
   if (input.force !== true) {
     const stored = await verifyStoredCompleteDay({
       calendarDate: input.calendarDate,
@@ -233,10 +264,12 @@ export async function importSpotPricesForDayArea(input: {
       return { imported: 0, status: 'verified', error: message }
     }
 
-    if (intervals.length > 0) {
+    const changed = intervals.length > 0
+      ? await changedIntervals(intervals, input.priceArea, coverage.periodStart, coverage.periodEnd) : []
+    if (changed.length > 0) {
       const { error: intervalError } = await supabaseService
         .from('spot_price_intervals')
-        .upsert(intervals.map((row) => toIntervalRow(row, fetchedAt)), { onConflict: 'source,price_area,time_start,time_end' })
+        .upsert(changed.map((row) => toIntervalRow(row, fetchedAt)), { onConflict: 'source,price_area,time_start,time_end' })
       if (intervalError) throw intervalError
     }
 
@@ -343,7 +376,7 @@ export async function importSpotPricesForDayArea(input: {
       latencyMs: Date.now() - started,
       correlationId: job.correlationId,
     })
-    return { imported: 0, status, error: message }
+    return { imported: 0, status, error: message, ...(providerNotPublished ? { notPublished: true } : {}) }
   }
 }
 
@@ -423,11 +456,13 @@ export async function importSpotPricesForDay(input: {
   priceAreas?: PriceArea[]
   fetchImpl?: typeof fetch
   force?: boolean
+  /** Anroparen bygger prisvyerna en gång efter alla dygn, se rebuildSpotPreviews. */
+  deferPreviews?: boolean
 }) {
   const priceAreas = input.priceAreas?.length ? input.priceAreas : PRICE_AREAS
   for (const area of priceAreas) if (!isPriceArea(area)) throw new Error(`Ogiltigt elområde: ${area}`)
 
-  const result: Record<PriceArea, { imported: number; status: string; error?: string }> = {} as Record<PriceArea, { imported: number; status: string; error?: string }>
+  const result: Record<PriceArea, SpotDayResult> = {} as Record<PriceArea, SpotDayResult>
   const errors: string[] = []
   for (const priceArea of priceAreas) {
     const day = await importSpotPricesForDayArea({
@@ -438,7 +473,7 @@ export async function importSpotPricesForDay(input: {
     })
     result[priceArea] = day
     if (day.error) errors.push(`${priceArea} ${input.calendarDate}: ${day.error}`)
-    if (day.status === 'verified' || day.status === 'completed') {
+    if (!input.deferPreviews && (day.status === 'verified' || day.status === 'completed')) {
       try {
         await rebuildMarketPreviews({ priceArea, provider: PROVIDER })
       } catch (error) {
@@ -452,6 +487,20 @@ export async function importSpotPricesForDay(input: {
     result,
     errors,
   }
+}
+
+/** Prisvyerna läser alltid områdets senaste verifierade dygn. Ett bygge efter alla importerade
+ * dygn ger därför samma resultat som ett bygge efter varje dygn. */
+export async function rebuildSpotPreviews(priceAreas: Iterable<PriceArea>): Promise<string[]> {
+  const errors: string[] = []
+  for (const priceArea of new Set(priceAreas)) {
+    try {
+      await rebuildMarketPreviews({ priceArea, provider: PROVIDER })
+    } catch (error) {
+      errors.push(`${priceArea} preview: ${error instanceof Error ? error.message : 'kunde inte byggas'}`)
+    }
+  }
+  return errors
 }
 
 export async function importSpotPricesForMonth(input: {
