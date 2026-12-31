@@ -26,11 +26,13 @@ export async function registerTermsChangeNotice(input: {
   if (customer.error) throw customer.error
   const consumer = String((customer.data as { customer_type?: string | null } | null)?.customer_type ?? 'private') !== 'business'
   const gaps = termsChangeNoticeGaps({ noticeSentOn: input.noticeSentOn, effectiveOn: input.effectiveOn, consumer, reason: input.reason, terminationRightStated: input.terminationRightStated })
+  if (!input.noticeReference.trim()) gaps.push('referens_saknas')
   if (gaps.length) throw new Error(`terms_change_notice_invalid:${gaps.join(',')}`)
   return recordCustomerLegalEvent({
     companyId: input.companyId, kind: 'terms_change_notice', customerId: contract.customer_id, contractId: contract.id,
     occurredOn: input.noticeSentOn, dueBy: input.effectiveOn,
-    details: { effectiveOn: input.effectiveOn, consumer, noticeReference: input.noticeReference, channel: input.channel },
+    details: { effectiveOn: input.effectiveOn, consumer, noticeReference: input.noticeReference, channel: input.channel,
+      reason: input.reason.trim(), terminationRightStated: input.terminationRightStated },
     actorUserId: input.actorUserId,
   })
 }

@@ -1,6 +1,7 @@
 import { tenantSelect } from '@/lib/supabase/tenantQuery';
 import "server-only";
 
+import { ORGANIZATION_POA_SIGNING_MESSAGE } from "./organizationSigning";
 import { sendOnlineContractSignatureRequest } from "@/lib/customer-contracts/onlineSigning";
 import { supabaseService } from "@/lib/supabase/service";
 
@@ -71,7 +72,7 @@ export type AutoSendSigningLinkDeps = {
     companyId: string;
     customerId: string;
     contractId: string;
-  }) => Promise<{ status: string; signed_at: string | null } | null>;
+  }) => Promise<{ status: string; signed_at: string | null; source_type?: string | null } | null>;
   loadCustomerEmail: (input: { companyId: string; customerId: string }) => Promise<string | null>;
   hasActiveSignatureRequest: (input: { companyId: string; contractId: string }) => Promise<boolean>;
   hasValidSigningSite?: typeof contractHasValidSigningSite;
@@ -91,13 +92,13 @@ const defaultDeps: AutoSendSigningLinkDeps = {
   async loadContract({ companyId, customerId, contractId }) {
     const { data, error } = await supabaseService
       .from("customer_contracts")
-      .select("status,signed_at")
+      .select("status,signed_at,source_type")
       .eq("id", contractId)
       .eq("company_id", companyId)
       .eq("customer_id", customerId)
       .maybeSingle();
     if (error) throw error;
-    return data as { status: string; signed_at: string | null } | null;
+    return data as { status: string; signed_at: string | null; source_type: string | null } | null;
   },
   async loadCustomerEmail({ companyId, customerId }) {
     const { data, error } = await supabaseService
@@ -138,10 +139,12 @@ export async function autoSendSigningLinkAfterCreate(
   try {
     const contract = await d.loadContract(input);
     if (!contract) return { status: "skipped", reason: "contract_not_found", message: null };
-    if (contract.status === "draft" && !contract.signed_at) {
+    // Katalogavtal sparas som utkast. Utskicket förbereder dem på samma sätt som den manuella knappen.
+    const catalogDraft = contract.status === "draft" && contract.source_type === "catalog";
+    if (contract.status === "draft" && !contract.signed_at && !catalogDraft) {
       return { status: "skipped", reason: "not_pending", message: SIGNING_LINK_DRAFT_MESSAGE };
     }
-    if (contract.status !== "pending_signature" || contract.signed_at) {
+    if ((contract.status !== "pending_signature" && !catalogDraft) || contract.signed_at) {
       return { status: "skipped", reason: "not_pending", message: null };
     }
 
@@ -183,6 +186,6 @@ export async function autoSendSigningLinkAfterCreate(
       contractId: input.contractId,
       error: message,
     });
-    return { status: "failed", error: message, message: SIGNING_LINK_FAILED_MESSAGE };
+    return { status: "failed", error: message, message: message === ORGANIZATION_POA_SIGNING_MESSAGE ? `Avtalet skapades. ${message}` : SIGNING_LINK_FAILED_MESSAGE };
   }
 }

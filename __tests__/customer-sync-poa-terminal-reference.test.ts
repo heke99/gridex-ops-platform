@@ -124,6 +124,7 @@ function query(table: string) {
   return port
 }
 
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: query } }))
 vi.mock('@/lib/events/domainEvents', () => ({
   emitDomainEvent: async () => {

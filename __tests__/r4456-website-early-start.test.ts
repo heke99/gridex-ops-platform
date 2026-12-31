@@ -1,8 +1,14 @@
 import { createHash } from 'node:crypto'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { finalizeWebsiteContractSignature } from '@/lib/website/customerApplicationCommunication'
+import { DYNAMIC_PRICE_RISK_VERSION } from '@/lib/customer-legal/dynamicPriceConsent'
 import { commitWebsiteApplication, continueReleasedWebsiteApplication, holdWebsiteApplication } from '@/lib/website/customerApplicationCommit'
 
+const noRows = vi.hoisted(() => {
+  const query: Record<string, unknown> = { then: (done: (value: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(done), maybeSingle: async () => ({ data: null, error: null }) }
+  for (const name of ['eq', 'is', 'order', 'limit', 'in', 'contains']) query[name] = () => query
+  return query
+})
 const io = vi.hoisted(() => ({
   offer: vi.fn(), record: vi.fn(), rpc: vi.fn(), provision: vi.fn(),
 }))
@@ -12,7 +18,7 @@ vi.mock('@/lib/customer-legal/earlyStartRequest', () => ({
 vi.mock('@/lib/website/provisioningSaga', () => ({ commitApplicationProvisioning: io.provision }))
 vi.mock('@/lib/website/applicationWorkflow', () => ({ transitionCustomerApplicationWorkflow: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({
-  supabaseService: { rpc: io.rpc, from: () => ({ update: () => ({ eq: () => ({ eq: () => ({ error: null }) }) }) }) },
+  supabaseService: { rpc: io.rpc, from: () => ({ select: () => noRows, update: () => ({ eq: () => ({ eq: () => ({ error: null }) }) }) }) },
 }))
 
 const request = { requested: true, version: 1 }
@@ -82,4 +88,21 @@ it('9.4 webb – väntan och misslyckad commit ger ingen registrering, fel i til
   io.record.mockRejectedValueOnce(new Error('offline'))
   await continueReleasedWebsiteApplication('A', continuation)
   expect(io.record).toHaveBeenCalledOnce()
+})
+
+// AVT-094: a contract with an hourly or quarterly price needs its own stored consent before the database signs it.
+it.each(['variable_hourly', 'variable_quarterly'])('AVT-094 webb – %s signeras bara med eget sparat samtycke', async contract_type => {
+  const run = (consents: Record<string, unknown>) => finalizeWebsiteContractSignature({
+    companyId: 'A', customerType: 'private', customerId: 'k', applicationId: 'a', contract: { id: 'c', status: 'pending_signature', starts_at: null } as never,
+    publicOffer: { id: 'offer', energy_direction: 'consumption', contract_type } as never, offerReference: 'ref', acceptedAt: '2027-01-02T08:00:00Z', legalVersions: [], rawPayload: {}, consents,
+  })
+  await expect(run({ terms: true })).rejects.toThrow('dynamic_price_consent_required')
+  expect(io.rpc.mock.calls.map(([name]) => name)).not.toContain('gridex_record_customer_legal_event_v1')
+  io.rpc.mockClear()
+  await run({ dynamic_price_consent: { accepted: true, risk_information_version: DYNAMIC_PRICE_RISK_VERSION } })
+  const names = io.rpc.mock.calls.map(([name]) => name)
+  const saved = names.indexOf('gridex_record_customer_legal_event_v1')
+  expect(saved).toBeGreaterThan(-1)
+  expect(saved).toBeLessThan(names.length - 1)
+  expect(io.rpc.mock.calls[saved][1]).toMatchObject({ p_company_id: 'A', p_kind: 'dynamic_price_consent', p_record: { contractId: 'c', details: { channel: 'website_application' } } })
 })

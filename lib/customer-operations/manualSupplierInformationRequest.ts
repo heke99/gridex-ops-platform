@@ -243,6 +243,11 @@ export async function queueManualSupplierInformationRequest(input: {
     .eq('company_id', input.companyId).eq('id', String(request.id)).eq('metadata', JSON.stringify(record(request.metadata)))
     .in('status', ['draft', 'ready_to_send', 'ready_to_send_manual_email']).select('id').maybeSingle()
   if (advanced.error) throw advanced.error
+  const logged = await tenantInsert(input.companyId, 'power_of_attorney_events', { company_id: input.companyId, power_of_attorney_id: poa.id,
+    event_type: 'attached_to_email', created_by: input.actorUserId ?? null,
+    payload: { case_reference: request.case_reference, request_id: request.id, channel: 'manual_email', to_email: context.contact.email,
+      recipient_contact_channel_id: contact.contactChannelId, email_outbox_id: record(queued.data).id ?? null, attachment_kind: 'power_of_attorney_archived_pdf' } })
+  if (logged.error) console.error('[supplier information] power of attorney event was not saved', { companyId: input.companyId, requestId: request.id })
   if (!advanced.data) {
     const stopped = await tenantUpdate(input.companyId, 'manual_email_outbox', { status: 'failed', last_error_code: 'supplier_conversation_changed', attachments: [], next_attempt_at: null })
       .eq('company_id', input.companyId).eq('id', String(queued.data?.id)).eq('status', 'queued').select('id')

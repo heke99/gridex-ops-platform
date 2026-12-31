@@ -1324,7 +1324,9 @@ export async function requestMissingFacilityInformation(
         attachment_kind: attachmentKind,
       },
       created_by: clean(input.actorUserId),
-    }).then(() => undefined, () => undefined)
+    }).then(({ error }) => {
+      if (error) console.error('[facility information] power of attorney event was not saved', { companyId: input.companyId, requestId, code: error.code })
+    })
   }
 
   const nextAction = {

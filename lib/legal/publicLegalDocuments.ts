@@ -454,6 +454,8 @@ async function loadPublishedTenantOverride(input: {
   const row = result.data as Record<string, unknown>;
   const type = String(row.type ?? "");
   if (!moduleMatchesRequestedType(type, input.requestedType)) return null;
+  // Ett tillägg är inte hela villkoret. Det visas bara tillsammans med standardtexten i avtalets låsta paket.
+  if ((row.metadata as { legal_mode?: unknown } | null)?.legal_mode === "addendum") return null;
   const publishedAt = (row.published_at as string | null) ?? null;
   return {
     id: String(row.id),

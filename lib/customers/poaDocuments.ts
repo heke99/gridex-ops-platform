@@ -230,6 +230,22 @@ export async function savePoaPdfArchive(scope: PoaDocumentScope, pdf: Buffer, ex
   return { path: archivePath, pdf: original }
 }
 
+/** Sant när en godkänd fullmakt saknar en PDF som stämmer med dagens underlag. */
+export function poaPdfNeedsArchive(poa: Row): boolean {
+  const path = clean(poa.document_path), archive = record(record(poa.metadata).document_archive)
+  if (!path || !/\.pdf$/i.test(path)) return true
+  return Boolean(clean(archive.sha256)) && archive.original_upload !== true && archive.evidence_sha256 !== evidenceFingerprint(poa)
+}
+
+/** Läser bara den sparade filen. Skapar, kompletterar och skriver ingenting. */
+export async function readStoredPoaPdf(scope: PoaDocumentScope): Promise<Buffer | null> {
+  const poa = await readPoa(scope)
+  if (poaPdfNeedsArchive(poa)) return null
+  const path = clean(poa.document_path)!, sha256 = clean(record(record(poa.metadata).document_archive).sha256)
+  const ownArchive = path.startsWith(`companies/${scope.companyId}/customers/${scope.customerId}/powers-of-attorney/${scope.powerOfAttorneyId}/`)
+  return ownArchive && sha256 ? downloadVerifiedArchive(path, scope, sha256) : download(path, scope, poa.source === 'partner_api', poa)
+}
+
 export async function ensurePoaPdfArchive(scope: PoaDocumentScope) {
   const poa = await ensurePoaVerificationReference(scope)
   const previousPath = clean(poa.document_path)
@@ -280,13 +296,16 @@ export async function ensurePoaPdfArchive(scope: PoaDocumentScope) {
   for (const result of [customerResult, companyResult, siteResult]) if (result.error) throw result.error
   if (!customerResult.data || !companyResult.data || (siteId && !siteResult.data)) throw new Error('Fullmaktens kund-, tenant- eller anläggningskoppling kunde inte verifieras.')
   const customer = customerResult.data as Row, company = companyResult.data as Row, site = record(siteResult.data)
-  const frozen = record(record(poa.fullmakt_snapshot).customer)
+  const snapshot = record(poa.fullmakt_snapshot), frozen = record(snapshot.customer)
+  // Bolag och anläggning som de såg ut vid signeringen. Äldre fullmakter saknar dem och använder nuvarande uppgifter.
+  const frozenCompany = record(snapshot.representative), signedSite = snapshot.site ? record(snapshot.site) : site
   const pdf = renderFullmaktPdf({
     powerOfAttorneyId: scope.powerOfAttorneyId, reference: proof.reference,
     customerName: clean(frozen.name) ?? clean(customer.company_name) ?? clean(customer.full_name),
     customerIdentity: clean(frozen.identity) ?? clean(customer.org_number) ?? clean(customer.personal_number),
-    siteAddress: clean(site.street), sitePostalCode: clean(site.postal_code), siteCity: clean(site.city),
-    representativeName: clean(company.legal_name) ?? clean(company.name), representativeOrganizationNumber: clean(company.org_number),
+    siteAddress: clean(signedSite.street), sitePostalCode: clean(signedSite.postal_code), siteCity: clean(signedSite.city),
+    facilityId: clean(signedSite.facility_id), validFrom: clean(poa.valid_from), validTo: clean(poa.valid_to) ?? clean(poa.valid_until),
+    representativeName: clean(frozenCompany.name) ?? clean(company.legal_name) ?? clean(company.name), representativeOrganizationNumber: clean(frozenCompany.organization_number) ?? clean(company.org_number),
     legalTextTitle: proof.legalTextTitle, legalTextVersion: proof.legalTextVersion, legalTextVersionId: clean(poa.legal_text_version_id),
     legalText: proof.legalText, signedScopes: proof.signedScopes, verificationReference: proof.verificationReference,
     signerIpAddress: proof.signerIpAddress, bankidVerified: proof.bankidVerified, bankidReference: proof.bankidReference,

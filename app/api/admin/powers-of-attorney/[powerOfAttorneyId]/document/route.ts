@@ -3,7 +3,7 @@ import { NextRequest } from 'next/server'
 import { requireAdminApiAccess, jsonError } from '@/lib/admin/apiGuards'
 import { assertCompanyAccessForGuard } from '@/lib/tenant/entityGuards'
 import { supabaseService } from '@/lib/supabase/service'
-import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments'
+import { readStoredPoaPdf } from '@/lib/customers/poaDocuments'
 import { internalApiError } from '@/lib/http/apiError'
 
 export const dynamic = 'force-dynamic'
@@ -25,9 +25,10 @@ export async function GET(request: NextRequest, context: { params: Promise<{ pow
   if (await protectedCustomerAccess({ companyId: data.company_id, actorUserId: guard.userId, customerId: data.customer_id,
     subject: 'power_of_attorney' }) === 'denied') return jsonError(RESTRICTED_CUSTOMER_MESSAGE, 403)
   try {
-    const document = await ensurePoaPdfArchive({ companyId: data.company_id, customerId: data.customer_id, powerOfAttorneyId })
+    const pdf = await readStoredPoaPdf({ companyId: data.company_id, customerId: data.customer_id, powerOfAttorneyId })
+    if (!pdf) return jsonError('Fullmakten har ingen sparad PDF ännu. Skapa den från sidan Fullmakter.', 409)
     const disposition = request.nextUrl.searchParams.get('download') === '1' ? 'attachment' : 'inline'
-    return new Response(new Uint8Array(document.pdf), { headers: { 'Content-Type': 'application/pdf',
+    return new Response(new Uint8Array(pdf), { headers: { 'Content-Type': 'application/pdf',
       'Content-Disposition': `${disposition}; filename="fullmakt-${powerOfAttorneyId}.pdf"`, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' } })
   } catch (documentError) {
     return internalApiError({ context: 'poa-document-archive', error: documentError, code: 'poa_document_unavailable', message: 'Fullmaktens originalunderlag behöver kompletteras eller PDF-lagringen kontrolleras.', status: 422 })

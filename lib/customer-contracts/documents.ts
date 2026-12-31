@@ -406,3 +406,14 @@ export async function downloadAndVerifyCustomerContractDocumentBounded(
   try { return await Promise.race([operation(), deadline]); }
   finally { clearTimeout(timer); }
 }
+
+/** Den arkiverade avtals-PDF som avtalet självt pekar på. Null innan den är sparad och kontrollerad. */
+export async function readArchivedSignedContractPdf(input: { companyId: string; contractId: string }): Promise<Buffer | null> {
+  const contract = await supabaseService.from("customer_contracts").select("document_sha256")
+    .eq("id", input.contractId).eq("company_id", input.companyId).maybeSingle();
+  if (contract.error) throw contract.error;
+  const documentSha256 = contract.data?.document_sha256;
+  if (!documentSha256) return null;
+  const document = await readArchiveMetadata({ ...input, documentSha256 });
+  return document?.storage_path && document.archived_at && document.verified_at ? downloadAndVerifyCustomerContractDocument(document) : null;
+}

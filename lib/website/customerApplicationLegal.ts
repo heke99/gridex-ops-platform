@@ -1320,10 +1320,11 @@ export async function ensureWebsitePowerOfAttorney(input: {
             ]
           : []),
       ])
-      .then(
-        () => undefined,
-        () => undefined,
-      );
+      .then(({ error }) => {
+        if (error) console.error("[website application] power of attorney events were not saved", {
+          companyId: input.companyId, applicationId: input.applicationId, code: error.code,
+        });
+      });
   }
 
   if (powerOfAttorneyId && externallySendableAtCapture) {

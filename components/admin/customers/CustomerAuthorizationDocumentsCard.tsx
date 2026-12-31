@@ -42,6 +42,8 @@ export default function CustomerAuthorizationDocumentsCard({
  outboundRequests: json.outboundRequests ?? [],
  switchRequests: json.switchRequests ?? [],
  documentAuditLogs: json.documentAuditLogs ?? [],
+ documentAuditLogsHasMore: json.documentAuditLogsHasMore === true,
+ manualMailings: json.manualMailings ?? [],
  })
  }
  } catch {

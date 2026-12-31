@@ -5,6 +5,7 @@ import { createFakeDb, type FakeDb } from './helpers/poaMailFakeDb'
 type Row = Record<string, unknown>
 const port = vi.hoisted(() => ({ db: null as unknown as { client: unknown }, sends: [] as Row[] }))
 // GDPR art. 18 port (20261203020080): no customer in this fixture is restricted.
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/gdpr/restriction', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/gdpr/restriction')>(), isOutboundItemProcessingRestricted: async () => false,
 }))

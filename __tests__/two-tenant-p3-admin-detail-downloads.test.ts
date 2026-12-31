@@ -97,7 +97,7 @@ vi.mock('@/lib/customer-service/supportAttachments', async importOriginal => ({
     return { row: { file_name: `case-${caseId}.pdf`, detected_mime_type: 'application/pdf' }, bytes: Buffer.from(`%PDF-${caseId}`) }
   },
 }))
-vi.mock('@/lib/customers/poaDocuments', () => ({ ensurePoaPdfArchive: io.archive }))
+vi.mock('@/lib/customers/poaDocuments', () => ({ readStoredPoaPdf: io.archive }))
 
 const supportCase = (caseId: string, companyId: string, customerId: string, title: string) => ({
   id: caseId, company_id: companyId, customer_id: customerId, site_id: null, title, description: `${title} description`,
@@ -115,7 +115,7 @@ beforeEach(() => {
       { id: poaB, company_id: companyB, customer_id: customerB },
     ],
   }
-  io.archive.mockImplementation(async ({ powerOfAttorneyId }: { powerOfAttorneyId: string }) => ({ pdf: Buffer.from(`%PDF-${powerOfAttorneyId}`) }))
+  io.archive.mockImplementation(async ({ powerOfAttorneyId }: { powerOfAttorneyId: string }) => Buffer.from(`%PDF-${powerOfAttorneyId}`))
   vi.stubGlobal('React', React)
 })
 function actAs(userId: string, companyId: string) { io.userId = userId; io.companyId = companyId }

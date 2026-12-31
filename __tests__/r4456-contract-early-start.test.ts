@@ -40,6 +40,7 @@ vi.mock('@/lib/supabase/tenantQuery', () => ({ tenantSelect: (company:string, ta
     is: (k:string,v:null) => { filters[k] = v; return q },
     maybeSingle: async () => columns === 'contract_product_version_id,customer_site_id,site_id'
       ? { data: { contract_product_version_id: 'p' } }
+      : table === 'customers' && columns === 'customer_type' ? { data: { customer_type: 'private' } }
       : io.scope(company, table, columns, filters),
   }
   return q
