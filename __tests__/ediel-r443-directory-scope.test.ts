@@ -84,7 +84,7 @@ const hit = {
   certificate_id: existing.id,
   status: 'valid',
 }
-function setup(certificates: Row[], cache: Row[]) {
+function setup(certificates: Row[], cache: Row[], onInsert?: () => {code:string;message:string}) {
   const mock = createFakeSupabase({
     tables: { ediel_certificates: certificates, ediel_certificate_directory_cache: cache },
   })
@@ -93,6 +93,10 @@ function setup(certificates: Row[], cache: Row[]) {
     return Object.assign(db, {
       upsert(payload: Row, options: { ignoreDuplicates?: boolean }) {
         if (table === 'ediel_certificates') {
+          if (onInsert) {
+            const error = onInsert()
+            return {select: () => ({maybeSingle: async () => ({data:null,error})})}
+          }
           // Model INSERT ON CONFLICT DO NOTHING at the primary key. A deferred
           // insert after this test would make the fake itself racy.
           const conflict = payload.id && certificates.some((row) => row.id === payload.id)
@@ -277,3 +281,41 @@ it.each([
   expect(certificates[0]).toMatchObject({ company_id: companyId, scope, usage: 'outbound_recipient' })
   expect(result.certificates[0].certificateId).toBe(certificates[0].id)
 })
+
+const duplicate = { code:'GX270', message:'ca_registration_shared_recipient_exists' }
+const registered = { ...existing, id:'registered-leaf', company_id:null, scope:'platform_shared' }
+
+it('re-reads only an exact concurrent shared registration after a guarded collision', async () => {
+  const certificates: Row[] = [], cache: Row[] = []
+  setup(certificates,cache,()=>{ certificates.push({...registered}); return duplicate })
+  const result = await fetchReceiverCertificatesFromExpisoft({...request,companyId:null})
+  expect(certificates).toEqual([registered])
+  expect(result.certificates).toMatchObject([{certificateId:registered.id}])
+  expect(cache).toMatchObject([{certificate_id:registered.id}])
+})
+
+it.each([
+  {company_id:'company-other'}, {owner_ediel_id:'70105'}, {owner_subaddress:null},
+  {owner_party_id:'other-party'}, {status:'revoked'}, {needs_verification:true},
+  {metadata:{lookupMail:'other@example.invalid'}}, {metadata:{...registered.metadata,crlStatus:'revoked'}},
+  {metadata:{...registered.metadata,crlStatus:'suspended'}}, {metadata:{...registered.metadata,crl_status:'inactive'}},
+  {metadata:{...registered.metadata,crlStatus:'invalid'}}, {metadata:{...registered.metadata,crl_status:'validation_failed'}},
+  {metadata:{...registered.metadata,ownerEdielId:'70102'}}, {metadata:{...registered.metadata,owner_ediel_id:'70102'}},
+  {metadata:{...registered.metadata,lookupEmail:'other@example.invalid'}},
+  {fingerprint_sha256:'F'.repeat(64)},
+])('never adopts a conflicting concurrent registration %j', async changes => {
+  const certificates: Row[] = [], cache: Row[] = []
+  const other = { ...registered, ...changes }
+  setup(certificates,cache,()=>{certificates.push(other);return duplicate})
+  await expect(fetchReceiverCertificatesFromExpisoft({...request,companyId:null})).rejects.toThrow()
+  expect(certificates).toEqual([other])
+  expect(cache).toHaveLength(0)
+})
+
+it.each([{...duplicate,code:'23505'},{...duplicate,message:'another_error'}])(
+  'does not treat unrelated database errors as safe duplication %j', async error => {
+    const certificates: Row[] = [], cache: Row[] = []
+    setup(certificates,cache,()=>{certificates.push({...registered});return error})
+    await expect(fetchReceiverCertificatesFromExpisoft({...request,companyId:null})).rejects.toEqual(error)
+    expect(cache).toHaveLength(0)
+  })

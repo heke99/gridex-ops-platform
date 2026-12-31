@@ -56,7 +56,10 @@ function from(name: string) {
   const run = async () => {
     const filter = where.length ? ` WHERE ${where.join(' AND ')}` : ''
     try {
-      if (!write) return { data: json(await q(`SELECT * FROM public.${name}${filter}${limit}`, values)), error: null }
+      if (!write) {
+        const data = json(await q(`SELECT * FROM public.${name}${filter}${limit}`, values))
+        return { data, count: data.length, error: null }
+      }
       const keys = Object.keys(write.row).filter(key => write!.row[key] !== undefined)
       const slots = keys.map(key => bind(write!.row[key]))
       return { error: null, data: await q(write.kind === 'update'
@@ -69,6 +72,7 @@ function from(name: string) {
     limit: (n: number) => { limit = ` LIMIT ${n}`; return query },
     // Pages of two rows, so that a reader that stops at the first page is seen.
     range: (first: number) => { limit = ` ORDER BY id LIMIT 2 OFFSET ${first}`; return query },
+    ilike: (key: string, value: string) => { where.push(`${key} ILIKE ${bind(value)}`); return query },
     eq: (key: string, value: unknown) => { where.push(`${key}=${bind(value)}`); return query },
     is: (key: string, value: null) => { where.push(`${key} IS ${value}`); return query },
     in: (key: string, list: unknown[]) => { where.push(`${key} IN (${list.map(bind).join(',')})`); return query },
@@ -116,6 +120,8 @@ beforeAll(async () => {
       transport_security_mode text,encryption_mode text DEFAULT 'none',receiver_ediel_id text,receiver_certificate_id uuid,certificate_id uuid);
     CREATE TABLE public.ediel_outbox(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),company_id uuid,ediel_message_id uuid,status text,locked_at timestamptz,current_send_attempt_id uuid);
     ${table('ediel_certificates')} ALTER TABLE public.ediel_certificates ADD PRIMARY KEY(id);
+    ${table('platform_actor_certificates')}
+    ${table('platform_actor_identifiers')}
     ${table('ediel_certificate_directory_cache')}
     GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
     INSERT INTO auth.users VALUES('${actor}'),('${outsider}'); INSERT INTO public.companies VALUES('${A}'),('${B}'); INSERT INTO public.user_profiles VALUES('${actor}','active'),('${outsider}','active');
@@ -286,7 +292,7 @@ describe('TR.12 the outbox check before the transport', () => {
     const runtime = { ...profile, route_profile_id: profile.id, communication_route_active: true, receiver_ediel_id: RECEIVER, target_email: EMAIL, encryption_mode: 'smime', transport_security_mode: 'required_encrypted',
       certificate_required: true, tls_required: true, receiver_certificate_id: certificateId, certificate_id: certificateId, ...changes }
     io.from.mockImplementation((name: string) => {
-      if (name === 'ediel_certificates' || name === 'ediel_certificate_directory_cache') return from(name)
+      if (['ediel_certificates', 'ediel_certificate_directory_cache', 'platform_actor_certificates', 'platform_actor_identifiers'].includes(name)) return from(name)
       const rows = name === 'ediel_route_profiles' ? [profile] : name === 'ediel_route_runtime_v' ? [runtime] : name === 'actor_readiness_status' ? readiness : []
       const query: Row = { maybeSingle: async () => ({ data: rows[0] ?? null, error: null }), then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: rows, error: null }).then(resolve) }
       for (const method of ['select', 'eq', 'is', 'in', 'or', 'order', 'limit', 'not']) query[method] = () => query

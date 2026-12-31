@@ -89,6 +89,8 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120679323_e66_correction_after_customer_change')
   await applyForwardMigration(stack.db(), '20270120679324_e66_receipts_after_period_known')
   await applyForwardMigration(stack.db(), '20270120679325_e66_mail_closed_when_rejected')
+  await applyForwardMigration(stack.db(), '20270120679326_e66_rejected_reply_to_own_request')
+  await applyForwardMigration(stack.db(), '20270120679327_e66_one_case_for_rejected_reply')
   await applyForwardMigration(stack.db(), '20270120679381_ediel_e66_readiness_batches')
   await applyForwardMigration(stack.db(), '20270120679382_ediel_e66_point_gate_batches')
   await applyForwardMigration(stack.db(), '20270120679383_ediel_e66_reply_between_turns')

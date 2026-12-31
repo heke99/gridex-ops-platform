@@ -44,6 +44,17 @@ export function inventoryStatus(status: unknown, from: string | null | undefined
 export class InventoryRun {
   private statuses = new Map<string, Status>()
   private observations: string[] = []
+  // A later observation in this run must not persist the invalid result
+  // from a different route on top of the original, otherwise usable row.
+  private readonly holds = new Map<string, 'route_conflict' | 'metadata_conflict'>()
+
+  holdIdentity(id: string, reason: 'route_conflict' | 'metadata_conflict') {
+    if (!this.holds.has(id)) this.holds.set(id, reason)
+  }
+
+  identityHold(id: string) {
+    return this.holds.get(id)
+  }
 
   observe(route: Scope, fingerprint: string, value: Status, counted = false): Status {
     const hash = fingerprint.trim().toUpperCase()
@@ -130,26 +141,79 @@ export function checkedLookup(lookup: import('../security/expisoftCertificateDir
     !!cert?.certificateId && !!cert.fingerprintSha256 && !!cert.pem
 }
 
+/** A lookup without a route omits the key, so that the saved route is kept. */
+export function routeMetadata(routeId: string | null | undefined): { routeId?: string } {
+  return routeId ? { routeId } : {}
+}
+
+function metadataRecord(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const prototype = Object.getPrototypeOf(value)
+  return prototype === Object.prototype || prototype === null
+}
+
+function identityConflict(previous: Record<string, unknown>, incoming: Record<string, unknown>) {
+  if (!metadataRecord(previous) || !metadataRecord(incoming)) return 'metadata_conflict'
+  // Distinguish an omitted key from explicit null or undefined, which would
+  // erase the saved route when the merged object is serialized for Postgres.
+  // A stored null means that an earlier owner lookup had no route. It is not a
+  // route to protect, and must not hold the certificate forever.
+  const routes = [previous, incoming].flatMap(record =>
+    ['routeId', 'route_id'].filter(key => Object.hasOwn(record, key) && (record === incoming || record[key] !== null))
+      .map(key => record[key]))
+  if (routes.some(id => typeof id !== 'string' || !id || id.trim() !== id) || new Set(routes).size > 1) {
+    return 'route_conflict'
+  }
+  for (const [key, value] of Object.entries(previous)) {
+    if (value == null || !Object.hasOwn(incoming, key)) continue
+    if (/(?:Id|_id)$/.test(key) && incoming[key] !== value) return 'metadata_conflict'
+    if ((key === 'lookupEmail' || key === 'lookupMail') && normalize(incoming[key]) !== normalize(value)) {
+      return 'metadata_conflict'
+    }
+  }
+  return null
+}
+
 // A directory observation cannot lift an existing restriction. Compare the
 // snapshot again on write so a concurrent revocation wins even at equal times.
 export async function updateInventoryCertificate(
   db: typeof import('@/lib/supabase/service').supabaseService,
   run: InventoryRun,
   existing: { id: string; status: string; metadata: Record<string, unknown>; updated_at: string },
-  payload: { actor_id: string; environment: string; purpose: string; fingerprint_sha256: string; status: Status },
+  payload: { actor_id: string; ediel_id: string | null; environment: string; purpose: string;
+    fingerprint_sha256: string; status: Status; metadata: Record<string, unknown> },
 ) {
   const hold = () => {
     run.observe(payload, payload.fingerprint_sha256, 'invalid')
     return false
   }
+  const conflict = run.identityHold(existing.id) ?? identityConflict(existing.metadata, payload.metadata)
+  if (conflict) {
+    run.holdIdentity(existing.id, conflict)
+    return hold()
+  }
   if (blocked.has(normalize(existing.status)) || [existing.metadata?.crlStatus, existing.metadata?.crl_status]
-    .some(value => normalize(value) === 'revoked')) return hold()
-  const result = await db.from('platform_actor_certificates').update(payload)
+    .some(value => blocked.has(normalize(value)))) return hold()
+  // Non-directory refreshes must not drop or change the address against
+  // which this actor's own public certificate was last checked.
+  const keys = [existing.metadata, payload.metadata]
+  const owners = keys.flatMap(m => [m?.ownerEdielId, m?.owner_ediel_id]).filter(v => v != null)
+  const addresses = keys.flatMap(m => [m?.lookupEmail, m?.lookupMail]).filter(v => v != null)
+  if (owners.some(v => typeof v !== 'string' || v !== payload.ediel_id) ||
+      addresses.some(v => typeof v !== 'string' || !normalize(v)) ||
+      new Set(addresses.map(normalize)).size > 1) {
+    run.holdIdentity(existing.id, 'metadata_conflict')
+    return hold()
+  }
+  const metadata = { ...existing.metadata, ...payload.metadata }
+  let update = db.from('platform_actor_certificates').update({ ...payload, metadata })
     .eq('id', existing.id).eq('actor_id', payload.actor_id)
     .eq('environment', payload.environment).eq('purpose', payload.purpose)
     .eq('fingerprint_sha256', payload.fingerprint_sha256)
     .eq('status', existing.status).eq('updated_at', existing.updated_at)
-    .eq('metadata', JSON.stringify(existing.metadata)).select('id').maybeSingle()
+    .eq('metadata', JSON.stringify(existing.metadata))
+  update = payload.ediel_id === null ? update.is('ediel_id', null) : update.eq('ediel_id', payload.ediel_id)
+  const result = await update.select('id').maybeSingle()
   if (result.error) {
     hold()
     throw result.error

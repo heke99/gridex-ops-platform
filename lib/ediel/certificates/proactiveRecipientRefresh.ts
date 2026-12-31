@@ -4,7 +4,7 @@ import { directorySearchLeadDays, recipientCertificateRevoked } from '@/lib/edie
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 
-export type RecipientCertificateRow = { company_id: string | null; owner_ediel_id: string | null; valid_to: string | null; environment: string | null; status?: string | null }
+export type RecipientCertificateRow = { company_id: string | null; owner_ediel_id: string | null; valid_from?: string | null; valid_to: string | null; environment: string | null; status?: string | null }
 export type ExpiringRecipient = { companyId: string; edielId: string; environment: string | null; validTo: string; revoked?: true }
 
 /** TR.14: these cannot be used however late they end, so they never hide a certificate that is running out. */
@@ -32,6 +32,28 @@ export function selectExpiringRecipients(rows: readonly RecipientCertificateRow[
     .sort((a, b) => Number(b.revoked === true) - Number(a.revoked === true) || Number(at(a) <= now.getTime()) - Number(at(b) <= now.getTime()) || at(a) - at(b))
 }
 
+// Inventory warning only. A later certificate can suppress a directory search
+// but cannot hide an expiring leaf. The shared RPC projects the end date and
+// status only. These dates say nothing about trust, replacement or sending.
+function renewalWatch(rows: readonly RecipientCertificateRow[], now: Date, leadDays: number) {
+  const horizon = now.getTime() + leadDays * 86_400_000
+  const recipients = new Set<string>()
+  let earliest = Infinity
+  for (const row of rows) {
+    if (!row.company_id || !row.owner_ediel_id || !row.valid_to ||
+        !['active', 'renewal_available', 'valid', 'expiring', 'expires_soon', 'critical'].includes(row.status ?? '')) continue
+    const end = Date.parse(row.valid_to)
+    if (!(end > now.getTime() && end <= horizon)) continue
+    if (row.valid_from != null && !(Date.parse(row.valid_from) <= now.getTime())) continue
+    recipients.add(JSON.stringify([row.company_id, row.owner_ediel_id, row.environment]))
+    earliest = Math.min(earliest, end)
+  }
+  return { expiringRecipients: recipients.size, earliestExpiry: recipients.size ? new Date(earliest).toISOString() : null }
+}
+
+type InventoryRefreshOutcome = 'confirmed' | 'skipped' | 'refresh_failed' | 'refresh_not_found' |
+  'refresh_no_valid_certificate' | 'refresh_inventory_unconfirmed'
+
 export type ProactiveRefreshPorts = {
   listRecipientCertificates(): Promise<RecipientCertificateRow[]>
   /** Every certificate that could be used for this receiver is revoked in the current CRL. */
@@ -39,14 +61,16 @@ export type ProactiveRefreshPorts = {
   /** Certificates shared by the platform, once per company with a route to the receiver. Only judged against the CRL. */
   listSharedRecipientCertificates?(): Promise<RecipientCertificateRow[]>
   findGridOwnerId(companyId: string, edielId: string, environment: string | null): Promise<string | null>
-  refreshGridOwner(gridOwnerId: string): Promise<void>
+  /** Legacy jobs acknowledge completion with void. Only the inventory adapter can confirm a registration. */
+  refreshGridOwner(gridOwnerId: string, recipient?: ExpiringRecipient): Promise<void | InventoryRefreshOutcome>
 }
 
 export async function refreshExpiringRecipientCertificates(input: { ports?: ProactiveRefreshPorts; now?: Date; windowDays?: number; limit?: number } = {}) {
   const ports = input.ports ?? supabaseProactiveRefreshPorts()
   const now = input.now ?? new Date(), rows = await ports.listRecipientCertificates()
   const refreshed: string[] = [], skipped: ExpiringRecipient[] = [], errors: Array<{ edielId: string; error: string }> = []
-  const expiring = selectExpiringRecipients(rows, now, input.windowDays), revoked: ExpiringRecipient[] = []
+  const leadDays = input.windowDays ?? directorySearchLeadDays()
+  const expiring = selectExpiringRecipients(rows, now, leadDays), revoked: ExpiringRecipient[] = []
   if (ports.onlyRevoked) {
     // Everyone is checked, so that a revocation is remembered before the end date. Those already due stay where they are.
     const all = selectExpiringRecipients(rows, now, Infinity), isDue = (recipient: ExpiringRecipient) => expiring.some(other => other.companyId === recipient.companyId && other.edielId === recipient.edielId && other.environment === recipient.environment)
@@ -56,27 +80,37 @@ export async function refreshExpiringRecipientCertificates(input: { ports?: Proa
   }
   const due = [...revoked, ...expiring].slice(0, Math.max(1, Math.min(input.limit ?? 25, 50)))
   const seen = new Set<string>()
+  let inventoryConfirmed = 0
   for (const recipient of due) {
     try {
       const gridOwnerId = await ports.findGridOwnerId(recipient.companyId, recipient.edielId, recipient.environment)
       if (!gridOwnerId) { skipped.push(recipient); continue }
       if (seen.has(gridOwnerId)) continue
       seen.add(gridOwnerId)
-      await ports.refreshGridOwner(gridOwnerId)
+      const outcome = await ports.refreshGridOwner(gridOwnerId, recipient)
+      if (outcome === 'skipped') { skipped.push(recipient); continue }
+      if (outcome === 'confirmed') inventoryConfirmed++
+      else if (outcome !== undefined) { errors.push({ edielId: recipient.edielId, error: outcome }); continue }
       refreshed.push(gridOwnerId)
     } catch (error) { errors.push({ edielId: recipient.edielId, error: error instanceof Error ? error.message : 'refresh_failed' }) }
   }
   // A revoked certificate shared by the platform is remembered for each company (TR.12). It never takes a place among
   // the searches of the day, and it runs last, so that it cannot delay them.
+  let sharedWatch: ReturnType<typeof renewalWatch> | null = null
   if (ports.onlyRevoked && ports.listSharedRecipientCertificates) {
     const key = (row: { companyId: string; edielId: string; environment: string | null }) => `${row.companyId}|${row.edielId}|${row.environment ?? ''}`
     const judged = new Set(selectExpiringRecipients(rows, now, Infinity).map(key))
-    const shared = selectExpiringRecipients(await ports.listSharedRecipientCertificates(), now, Infinity).filter(recipient => !judged.has(key(recipient)))
+    const sharedRows = await ports.listSharedRecipientCertificates()
+    sharedWatch = renewalWatch(sharedRows, now, leadDays)
+    const shared = selectExpiringRecipients(sharedRows, now, Infinity).filter(recipient => !judged.has(key(recipient)))
     for (let i = 0; i < shared.length; i += 8) await Promise.all(shared.slice(i, i + 8).map(async recipient => {
       try { await ports.onlyRevoked!(recipient) } catch (error) { errors.push({ edielId: recipient.edielId, error: error instanceof Error ? error.message : 'revocation_check_failed' }) }
     }))
   }
-  return { due: due.length, refreshed: refreshed.length, skipped: skipped.length, errors }
+  return {
+    due: due.length, refreshed: refreshed.length, inventoryConfirmed, skipped: skipped.length, errors,
+    renewalWatch: { leadDays, tenant: renewalWatch(rows, now, leadDays), shared: sharedWatch },
+  }
 }
 
 type Page = PromiseLike<{ data: unknown[] | null; error: unknown }>
@@ -95,7 +129,7 @@ export function supabaseProactiveRefreshPorts(): ProactiveRefreshPorts {
   return {
     async listRecipientCertificates() {
       // service-role-undantag PLATTFORMSJOBB_ALLA_BOLAG: den dagliga förnyelsen listar alla bolags mottagarcertifikat; varje rad förnyas sedan per bolag och nätägare.
-      return readAll<RecipientCertificateRow>((from, to) => supabaseService.from('ediel_certificates').select('company_id,owner_ediel_id,valid_to,environment,status')
+      return readAll<RecipientCertificateRow>((from, to) => supabaseService.from('ediel_certificates').select('company_id,owner_ediel_id,valid_from,valid_to,environment,status')
         .eq('usage', 'outbound_recipient').in('purpose', ['encryption', 'both']).in('status', RECIPIENT_CERTIFICATE_READ_STATUSES).order('id').range(from, to))
     },
     async listSharedRecipientCertificates() {
@@ -121,9 +155,22 @@ export function supabaseProactiveRefreshPorts(): ProactiveRefreshPorts {
       if (data && data.length > 1) throw Error('recipient_grid_owner_ambiguous')
       return data?.[0]?.id ?? null
     },
-    async refreshGridOwner(gridOwnerId) {
+    async refreshGridOwner(gridOwnerId, recipient): Promise<InventoryRefreshOutcome> {
       const { refreshCertificatesForGridOwner } = await import('@/lib/ediel/certificates/actorCertificateRefresh')
-      await refreshCertificatesForGridOwner({ gridOwnerId, triggeredBy: 'scheduled_30_day' })
+      const result = await refreshCertificatesForGridOwner({ gridOwnerId, triggeredBy: 'scheduled_30_day' })
+      if (result?.skipped) return 'skipped'
+      if (result?.ok !== true || result.errors?.length) return 'refresh_failed'
+      if (result.found === 0 || result.metadata?.stage === 'not_found') return 'refresh_not_found'
+      if (result.valid === 0) return 'refresh_no_valid_certificate'
+      // The actor service aggregates across routes. A result from another scope
+      // cannot prove this inventory was updated. No claim about renewal or trust.
+      if (!recipient || result.metadata?.stage !== 'completed' || result.metadata.lookupOnly ||
+          ![result.found, result.valid, result.inserted, result.updated].every(n => Number.isSafeInteger(n) && n >= 0) ||
+          result.valid > result.found || result.inserted + result.updated < result.valid ||
+          !result.routes?.length || !result.routes.every(route => route.actor_id && route.grid_owner_id === gridOwnerId &&
+            route.company_id === recipient.companyId && route.ediel_id === recipient.edielId &&
+            route.environment === recipient.environment)) return 'refresh_inventory_unconfirmed'
+      return 'confirmed'
     },
   }
 }

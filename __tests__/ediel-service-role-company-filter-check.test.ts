@@ -421,6 +421,8 @@ describe('repository', () => {
       'lib/ediel/security/issuerInventoryProof.ts|platform_actor_identifiers|1',
       'lib/ediel/security/issuerInventoryProof.ts|platform_actor_certificates|1',
       'lib/ediel/security/issuerP12Evidence.ts|ediel_certificates|1',
+      'lib/ediel/security/recipientCertificatePlaintext.ts|platform_actor_certificates|1',
+      'lib/ediel/security/recipientCertificatePlaintext.ts|platform_actor_identifiers|1',
     ])
     expect(Object.keys(baseline.reasons).sort()).toEqual([...check.KNOWN_REASONS].sort())
     expect(new Set(baseline.exceptions.map((entry) => `${entry.file}|${entry.table}`)).size).toBe(baseline.exceptions.length)

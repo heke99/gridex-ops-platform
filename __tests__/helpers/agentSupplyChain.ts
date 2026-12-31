@@ -102,7 +102,7 @@ export async function receive(db: PGlite, c: Company, wire: string, code: 'Z04' 
   return messageId
 }
 
-export function agentChain(stack: NativeRestStack, days: { start: string; end: string }) {
+export function agentChain(stack: NativeRestStack, days: { start: string; end: string; settlement?: 'Z31' | 'Z32' }) {
   const rows = async <T = Record<string, unknown>>(sql: string, params: unknown[] = []) => (await stack.db().query<T>(sql, params)).rows
   const seed = async (sql: string, params: unknown[]) => {
     const db = stack.db()
@@ -259,7 +259,7 @@ export function agentChain(stack: NativeRestStack, days: { start: string; end: s
   }
   async function stageActivation(a: Account) {
     const { c } = a
-    const raw = buildCancellationProspectiveZ04({ external: a.point, receiver: NETWORK, sender: c.ediel, brpEdielId: c.brp, customerIdentity: { id: a.identity }, gridAreaCode: 'TES', caseReference: a.li, requestedStartDate: days.start })
+    const raw = buildCancellationProspectiveZ04({ external: a.point, receiver: NETWORK, sender: c.ediel, brpEdielId: c.brp, customerIdentity: { id: a.identity }, gridAreaCode: 'TES', caseReference: a.li, requestedStartDate: days.start, settlementMethod: days.settlement })
       .replace('+' + c.ediel + ':14+', '+' + gridex.ediel + ':14+')
     const source = await receive(stack.db(), c, raw, 'Z04')
     await processInboundEdielMessage({ actorUserId: c.actor, edielMessageId: source })

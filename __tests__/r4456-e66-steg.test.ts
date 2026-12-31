@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { recountEdifactUnt } from './helpers/recountEdifactUnt'
 import { hourlyDayWire } from './helpers/agentMeterDay'
 import { NETWORK, gridex } from './helpers/supplyReceptionStack'
+import { provenGridOwner } from './helpers/provenGridOwner'
 import { productionForm } from './helpers/r443ProductionForm'
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { smtpEnvironment } from './helpers/supplyReceptionStack'
@@ -117,6 +118,8 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120679323_e66_correction_after_customer_change')
   await applyForwardMigration(stack.db(), '20270120679324_e66_receipts_after_period_known')
   await applyForwardMigration(stack.db(), '20270120679325_e66_mail_closed_when_rejected')
+  await applyForwardMigration(stack.db(), '20270120679326_e66_rejected_reply_to_own_request')
+  await applyForwardMigration(stack.db(), '20270120679327_e66_one_case_for_rejected_reply')
   await applyForwardMigration(stack.db(), '20270120679381_ediel_e66_readiness_batches')
   await applyForwardMigration(stack.db(), '20270120679382_ediel_e66_point_gate_batches')
   await applyForwardMigration(stack.db(), '20270120679383_ediel_e66_reply_between_turns')
@@ -2124,7 +2127,8 @@ it.each([['fel nätägare', 'E55'], ['okänd punkt', 'E10']] as const)('SIM-33: 
   const payload = file(raw)
   if (code === 'E55') await stack.db().exec(`set session_replication_role=replica;
     with other as (insert into grid_owners(id,company_id,name,owner_code,ediel_id) values (gen_random_uuid(),'${c.id}','Annan nätägare','ANNAN','77777') returning id)
-      update metering_points set grid_owner_id=(select id from other) where id='${a.id}';set session_replication_role=origin`)
+      update metering_points set grid_owner_id=(select id from other) where id='${a.id}';set session_replication_role=origin;
+    ${provenGridOwner({ company: c.id, customer: account.customer, point: a.id, external: a.external, sender: '77777', actor: c.actor, start: '2026-11-01', area: 'P' + a.id.slice(0, 8) })}`)
   send(payload)
   expect(await run(4)).toBe('[]')
   expect(await status(payload)).toMatchObject({ phase: 'registration_rejected' })
@@ -2151,6 +2155,98 @@ it('SIM-33: mejlet stängs när en fil är avvisad för fel i formatet', async (
   expect(await run(4)).toBe('[]')
   expect(await status(payload)).toMatchObject({ phase: 'technical_rejected', replies: [CONTRL] })
   expect(await mailState(payload)).toEqual(finishedMail)
+}, 300000)
+
+// Ett avvisat svar ger ett ärende, även när filen inte stämmer med begäran den nämner.
+it.each([
+  ['rätt punkt och period', null, null], ['fel punkt', 'point_mismatch', 'Filen anger en begäran om mätvärden som gäller en annan mätpunkt eller kund.'],
+  ['fel period', 'disjoint_period', 'Filen anger en begäran om mätvärden som gäller en annan period.'],
+  ['handläggaren har avslutat det första ärendet', 'point_mismatch', null], ['okänd referens', 'unknown_reference', null],
+] as const)('SIM-33: ett avvisat svar på egen begäran ger ett öppet ärende, %s', async (name, cause, detail) => {
+  const a = await register(newId()), b = await register(newId())
+  const request = await ownRequest(cause === 'point_mismatch' ? b : a, cause === 'disjoint_period' ? '20261101' : '20261114', cause === 'disjoint_period' ? '20261102' : '20261115')
+  // Leveransen slutar efter registreringen: E50.
+  const raw = wire(a.external).replace(/DTM\+597:\d{12}:203/, 'DTM+597:202611141200:203')
+  const payload = reply(cause === 'unknown_reference' ? 'E73OKAND0000077' : request.reference, raw)
+  const handled = name.startsWith('handläggaren')
+  if (handled) await stack.db().exec(`create function public.prov_avslutat() returns trigger language plpgsql as $$ begin new.status:='resolved'; return new; end $$;
+    create trigger prov_avslutat before insert on ediel_unresolved_items for each row when (new.extracted_identifiers->>'reason'='e66_request_not_matched') execute function public.prov_avslutat()`)
+  send(payload)
+  expect(await run(4)).toBe('[]')
+  if (handled) await stack.db().exec('drop trigger prov_avslutat on ediel_unresolved_items;drop function public.prov_avslutat()')
+  expect(await status(payload)).toMatchObject({ phase: 'registration_rejected' })
+  const open = await rows(`select i.extracted_identifiers->>'reason' reason,i.extracted_identifiers->>'dataRequestId' request,i.reason text
+    from ediel_unresolved_items i join ediel_messages m on m.id=i.source_message_id where m.raw_payload=$1 and i.status='open'`, [payload])
+  expect(open).toEqual([cause === 'unknown_reference'
+    ? { reason: 'e66_request_not_matched', request: null, text: expect.stringContaining('okänd referens') }
+    : { reason: 'e66_request_series_rejected', request: request.id, text: detail
+      ? `${detail} Mätvärdena kunde inte godkännas och är inte sparade. Kontrollera om de behöver begäras igen.`
+      : 'Mätvärdena i svaret på vår begäran kunde inte godkännas och är inte sparade. Kontrollera om de behöver begäras igen.' }])
+  expect(await mailState(payload)).toMatchObject({ job: 'done', mail: 'processed' })
+  expect(await requestState(request.id)).toMatchObject({ status: 'sent', received: false })
+}, 300000)
+
+/** Kör stängningen på nytt med ändrade rader. Inget sparas. */
+const closesWith = async (source: string, change: string) => {
+  try {
+    await stack.db().exec(`begin;set local session_replication_role=replica;update inbound_email_messages set processing_status='manual_review',match_status='missing'
+      where id=(select mail_id from gridex_e66_intake.work where source_id='${source}');${change}`)
+    return (await rows<{ closed: boolean }>('select gridex_e66_intake.close_finished_mail_v1($1) closed', [source]))[0].closed
+  } finally { await stack.db().exec('rollback') }
+}
+
+it('SIM-33: mejlet stängs när handläggaren avslutar filen', async () => {
+  const { payload, source } = await changedOwner(false, 0, true)
+  expect(await mailState(payload)).toEqual(waitingMail)
+  expect(await decide(source, null, 'close', 'Punkten är såld')).toBe('ok')
+  expect(await status(payload)).toMatchObject({ phase: 'closed', replies: [CONTRL] })
+  expect(await mailState(payload)).toEqual(finishedMail)
+  expect(await rows(`select j.review_resolution text from inbound_processing_jobs j join ediel_messages m on m.inbound_email_message_id=j.inbound_email_message_id where m.id=$1`, [source]))
+    .toEqual([{ text: 'En handläggare avslutade filen. Inga fler mätvärden läses in.' }])
+  expect(await closesWith(source, 'select 1')).toBe(true)
+  // Utan handläggarens beslut är filen inte klar.
+  expect(await closesWith(source, `delete from gridex_e66_intake.delivery_decisions where source_id='${source}'`)).toBe(false)
+}, 300000)
+
+it.each([['utan begäran', false], ['som svar på egen begäran', true]] as const)('SIM-33: handläggaren avvisar filen %s: mejlet stängs först när svaret är klart', async (_name, requested) => {
+  const { a, payload, source } = await changedOwner(false, 0, true)
+  const [{ customer_id: customer, site_id: site }] = await rows<{ customer_id: string; site_id: string }>('select customer_id,site_id from metering_points where id=$1', [a.id])
+  const request = requested ? await ownRequest(a, '20261114', '20261115', 'meter_values', c, { customer, site }) : null
+  if (request) await stack.db().exec(`set session_replication_role=replica;update ediel_messages set grid_owner_data_request_id='${request.id}' where id='${source}';set session_replication_role=origin`)
+  const asked = () => rows(`select status,extracted_identifiers->>'dataRequestId' request from ediel_unresolved_items where source_message_id=$1 and extracted_identifiers->>'reason'='e66_request_series_rejected'`, [source])
+  expect(await reject(source, null, 'E50')).toBe('ok')
+  expect(await mailState(payload)).toEqual(waitingMail)
+  expect(await asked()).toEqual(request ? [{ status: 'open', request: request.id }] : [])
+  await release(payload)
+  expect(await run(3)).toBe('[]')
+  expect(await sentReplies(payload)).toEqual([errorReply('E50')])
+  expect(await mailState(payload)).toEqual(finishedMail)
+  expect(await closesWith(source, `delete from ediel_unresolved_items where source_message_id='${source}'`)).toBe(!request)
+}, 300000)
+
+it('SIM-33: mejlet stängs när värdena är sparade och handläggaren avslutar väntan på begäran', async () => {
+  const x = await asked(false, 26), request = await askFor(x), payload = await x.send(() => 3, request.reference)
+  // Svaret går, men begäran kan inte uppdateras.
+  const refused = await interruptWhen('grid_owner_data_requests', 'update', "new.status='received'")
+  send(payload)
+  for (let i = 0; i < 6; i++) { await release(payload); await run() }
+  const source = await sourceOf(payload)
+  expect(await status(payload)).toMatchObject({ phase: 'complete' })
+  expect(await rows('select outcome from gridex_e66_request_retry.commands where source_id=$1', [source])).toEqual([{ outcome: null }])
+  // Så ser det ut när mejlet inte gick att koppla säkert vid mottagningen.
+  await stack.db().exec(`set session_replication_role=replica;
+    update inbound_email_messages set processing_status='manual_review',match_status='missing' where id=(select mail_id from gridex_e66_intake.work where source_id='${source}');
+    update inbound_processing_jobs set status='manual_review',step='manual_review',review_reason='manual_review_unclassified' where id=(select job_id from gridex_e66_intake.handoffs where source_id='${source}');
+    update gridex_e66_intake.handoffs set final_status='manual_review' where source_id='${source}';set session_replication_role=origin`)
+  expect(await mailState(payload)).toEqual(waitingMail)
+  expect(await decide(source, null, 'close', 'Begäran hanteras för hand')).toBe('ok')
+  expect(await mailState(payload)).toEqual(finishedMail)
+  await refused()
+  expect(await run(2)).toBe('[]')
+  expect(await x.hours()).toEqual([{ hours: 24, kwh: 72 }])
+  expect(await requestState(request.id)).toMatchObject({ status: 'sent', received: false })
+  // Utan beslutet väntar filen fortfarande på begäran.
+  expect(await closesWith(source, `delete from gridex_e66_intake.delivery_decisions where source_id='${source}'`)).toBe(false)
 }, 300000)
 
 it('SIM-33: mejlet stängs när alla serier är klara, men inte medan en serie väntar', async () => {
