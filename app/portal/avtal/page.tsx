@@ -3,7 +3,7 @@ import { withdrawalLastDayForDisplay } from "@/lib/time/withdrawalDeadline";
 import { readPortalWithdrawalReceipt } from "@/lib/customer-legal/portalWithdrawal";
 import Link from "next/link";
 import { contractCommitment, isVariableOrSpotContractType } from "@/lib/customer-contracts/commitment";
-import { contractCalendarDate } from "@/lib/customer-contracts/operationalDates";
+import { contractCalendarDate, resolveContractStartDate } from "@/lib/customer-contracts/operationalDates";
 import { listPortalContractDeliveryEnds } from "@/lib/customer-portal/contractDeliveryEnds";
 import { portalContractStatus, portalContractTypeLabel } from "@/lib/customer-portal/labels";
 import {
@@ -186,7 +186,7 @@ export default async function PortalContractsPage({
                 <p className="mt-1 text-sm text-slate-600">
                   {portalContractTypeLabel(contract.contract_type)}
                   {rolling ? " · Tillsvidare" : null} · Start{" "}
-                  {contractCalendarDate(contract.starts_at) ?? "—"}
+                  {resolveContractStartDate(contract, "planning") ?? "—"}
                   {contract.ends_at ? <> · Avtalat slut {contractCalendarDate(contract.ends_at) ?? "—"}</> : null}
                 </p>
                 {notice ? (
