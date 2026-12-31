@@ -188,4 +188,7 @@ REVOKE ALL ON FUNCTION public.gridex_read_e66_series_basis_v1(uuid,text,uuid,uui
   public.gridex_hold_e66_basis_review_v1(uuid,text,uuid,uuid,uuid,uuid,text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.gridex_read_e66_series_basis_v1(uuid,text,uuid,uuid,uuid,uuid,jsonb),
   public.gridex_hold_e66_basis_review_v1(uuid,text,uuid,uuid,uuid,uuid,text) TO service_role;
+
+-- Only functions that read the keys are changed. The ledger is rebuilt as the guard for the keys requires.
+SELECT gridex_ediel_wire_namespace.inspect_legacy_v1();
 COMMIT;
