@@ -1,3 +1,5 @@
+import { SwitchTechnicalDetail } from '@/components/admin/operations/SwitchTechnicalDetail'
+import { plainStaffText } from '@/lib/ui/plainStaffText'
 import { OperationFailure } from '@/components/admin/OperationFailure'
 import { withEarlyStartEvidence } from '@/lib/customer-legal/earlyStartRequest'
 import SwitchWithdrawalWarning from '@/components/admin/customers/SwitchWithdrawalWarning'
@@ -59,7 +61,7 @@ import { readFirstZ03ResendState } from '@/lib/ediel/production/firstZ03Consent'
 import RejectedSwitchPanel from '@/components/admin/operations/RejectedSwitchPanel'
 import { readSwitchRejection } from '@/lib/operations/rejectionReasons'
 import { switchRejectedByAck } from '@/lib/operations/types'
-import { CHANGED_DETAILS_HREF, canGiveSwitchNotice, canSendChangedDetails, plainDirection, plainMessageName, switchNoticeLabel } from '@/lib/operations/switchNotice'
+import { canGiveSwitchNotice, plainDirection, plainMessageName, switchNoticeLabel } from '@/lib/operations/switchNotice'
 import SwitchFollowUp from '@/components/admin/operations/SwitchFollowUp'
 import { readMoveInWatch } from '@/lib/ediel/operations/moveInWatch'
 import SwitchT24Panel, { readSwitchT24Observation } from '@/components/admin/operations/SwitchT24Panel'
@@ -209,7 +211,7 @@ function buildTimeline(params: {
  occurredAt: event.created_at,
  source: 'switch_event',
  title: 'Händelse för bytet',
- description: event.message ?? `${event.event_type} · ${event.event_status}`,
+ description: plainStaffText(event.message) || formatStatusLabel(event.event_status),
  status: event.event_status,
  })
  }
@@ -226,7 +228,7 @@ function buildTimeline(params: {
  params.outboundRequest.created_at,
  source: 'outbound',
  title: "Utskick",
- description: `${params.outboundRequest.request_type} · ${params.outboundRequest.channel_type}`,
+ description: 'Begäran till nätägaren',
  status: params.outboundRequest.status,
  })
  }
@@ -248,7 +250,7 @@ function buildTimeline(params: {
  occurredAt: event.created_at,
  source: 'utskick_event',
  title: 'Händelse för utskick',
- description: event.message ?? `${event.event_type} · ${event.event_status}`,
+ description: plainStaffText(event.message) || formatStatusLabel(event.event_status),
  status: event.event_status,
  })
  }
@@ -496,7 +498,6 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  const noticeLabel = switchNoticeLabel(request.request_type)
  const canGiveNotice = canGiveSwitchNotice(request, edielMessages)
  const hasNotice = edielMessages.some((row) => row.direction === 'outbound' && row.message_code === 'Z03' && row.status !== 'cancelled')
- const canSendChanges = canSendChangedDetails(request)
 
  return (
  <div className="min-h-screen">
@@ -527,7 +528,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  </div>
 
  <h1 className="mt-3 text-2xl font-semibold text-slate-950 ">
- Leverantörsbyteärende {request.id}
+ {supplierSwitchRequestTypeLabel(request.request_type)}
  </h1>
 
  <p className="mt-2 text-sm text-slate-700 ">
@@ -747,9 +748,9 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  Kontrollerade uppgifter
  </div>
  <div className="mt-3 space-y-2 text-sm text-slate-700 ">
- <div>Anläggningsstatus: <span className="font-medium">{validationSummary.siteStatus ?? '—'}</span></div>
+ <div>Anläggningsstatus: <span className="font-medium">{validationSummary.siteStatus ? formatStatusLabel(validationSummary.siteStatus) : '—'}</span></div>
  <div>Prisområde: <span className="font-medium">{validationSummary.priceAreaCode ?? '—'}</span></div>
- <div>Fullmakt: <span className="font-medium">{validationSummary.latestPowerOfAttorneyStatus ?? '—'}</span></div>
+ <div>Fullmakt: <span className="font-medium">{validationSummary.latestPowerOfAttorneyStatus ? formatStatusLabel(validationSummary.latestPowerOfAttorneyStatus) : '—'}</span></div>
  <div>Just nu: <span className="font-medium">{readiness ? (readiness.isReady ? 'Redo för hantering' : 'Kräver granskning') : '—'}</span></div>
  </div>
  </div>
@@ -857,7 +858,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  Inget utskick finns ännu för det här leverantörsbytet.
  <div className="mt-4">
  {canPrepareInitial || (!preparation.normal && !preparation.hasMessage) ? (
- <PrepareSwitchOutboundForm requestId={request.id} initial={preparation.initial} label="Förbered utskick nu" className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white" />
+ <PrepareSwitchOutboundForm requestId={request.id} initial={preparation.initial} label={noticeLabel} className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white" />
  ) : null}
  </div>
  </div>
@@ -868,13 +869,6 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  <div className="text-slate-700 ">Status</div>
  <div className="mt-1 font-medium text-slate-900 ">
  {formatStatusLabel(outboundRequest.status)}
- </div>
- </div>
-
- <div className="rounded-2xl bg-slate-50 px-4 py-3 text-sm ">
- <div className="text-slate-700 ">Kanal</div>
- <div className="mt-1 font-medium text-slate-900 ">
- {outboundRequest.channel_type}
  </div>
  </div>
 
@@ -895,7 +889,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
 
  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
  {canPrepareInitial ? (
- <PrepareSwitchOutboundForm requestId={request.id} initial label="Förbered utskick" className="w-full rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white" />
+ <PrepareSwitchOutboundForm requestId={request.id} initial label={noticeLabel} className="w-full rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white" />
  ) : outboundRequest.status === 'queued' && !preparation.queuedOnly ? (
  <form action={updateOutboundRequestStatusAction}>
  <input type="hidden" name="outbound_request_id" value={outboundRequest.id} />
@@ -936,7 +930,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  )}
  </div>
 
- {canGiveNotice || canSendChanges ? (
+ {canGiveNotice ? (
  <section aria-label="Skicka till nätägaren" className="rounded-3xl border border-emerald-200 bg-emerald-50/70 p-6 shadow-sm ">
  <h2 className="text-lg font-semibold text-slate-950 ">
  Skicka till nätägaren
@@ -954,16 +948,6 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  {noticeLabel}
  </button>
  </PrepareZ03Form>
- ) : null}
- {canSendChanges ? (
- <div className="mt-4">
- <p className="text-sm text-slate-700 ">
- Har kundens uppgifter ändrats? Nätägaren behöver få veta det.
- </p>
- <Link href={CHANGED_DETAILS_HREF} className="mt-4 inline-block rounded-2xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 ">
- Skicka ändrade uppgifter
- </Link>
- </div>
  ) : null}
  </section>
  ) : null}
@@ -1000,22 +984,11 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  <div className="mt-3 text-sm font-semibold text-slate-900 ">
  {plainMessageName(message)}
  </div>
- <div className="mt-1 text-sm text-slate-700 ">
- Ref: {message.external_reference ?? '—'} · Version {message.message_version ?? '—'}
- </div>
  </div>
 
  <div className="text-right text-xs text-slate-700 ">
  <div>{formatDateTime(edielOccurredAt(message))}</div>
- <div className="mt-1 break-all">{message.id}</div>
  </div>
- </div>
-
- <div className="mt-4 grid gap-2 text-sm text-slate-700 md:grid-cols-2">
- <div>Avsändare: <span className="font-medium">{message.sender_ediel_id ?? '—'}</span></div>
- <div>Mottagare: <span className="font-medium">{message.receiver_ediel_id ?? '—'}</span></div>
- <div>Meddelandereferens: <span className="font-medium">{message.interchange_reference ?? '—'}</span></div>
- <div>Transaktionsreferens: <span className="font-medium">{message.transaction_reference ?? '—'}</span></div>
  </div>
 
  <div className="mt-4 flex flex-wrap gap-2">
@@ -1147,19 +1120,15 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  >
  <div className="flex flex-wrap items-center justify-between gap-3">
  <span className={`rounded-full px-3 py-1 text-xs font-semibold ${tone(event.event_status)}`}>
- {event.event_status}
+ {formatStatusLabel(event.event_status)}
  </span>
  <span className="text-xs text-slate-700 ">
  {formatDateTime(event.created_at)}
  </span>
  </div>
 
- <div className="mt-3 text-sm font-medium text-slate-900 ">
- {event.event_type}
- </div>
-
  <div className="mt-1 text-sm text-slate-700 ">
- {event.message ?? '—'}
+ {plainStaffText(event.message) || 'Ingen beskrivning.'}
  </div>
  </div>
  ))
@@ -1185,19 +1154,15 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  >
  <div className="flex flex-wrap items-center justify-between gap-3">
  <span className={`rounded-full px-3 py-1 text-xs font-semibold ${tone(event.event_status)}`}>
- {event.event_status}
+ {formatStatusLabel(event.event_status)}
  </span>
  <span className="text-xs text-slate-700 ">
  {formatDateTime(event.created_at)}
  </span>
  </div>
 
- <div className="mt-3 text-sm font-medium text-slate-900 ">
- {event.event_type}
- </div>
-
  <div className="mt-1 text-sm text-slate-700 ">
- {event.message ?? '—'}
+ {plainStaffText(event.message) || 'Ingen beskrivning.'}
  </div>
  </div>
  ))
@@ -1206,6 +1171,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  </div>
  </div>
  </section>
+ {tenantScope.isPlatformAdmin ? <SwitchTechnicalDetail request={request} outbound={outboundRequest} messages={edielMessages} events={[...switchEvents, ...outboundDispatchEvents]} /> : null}
  </div>
  </div>
  )

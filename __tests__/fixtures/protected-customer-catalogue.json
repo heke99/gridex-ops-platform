@@ -75,6 +75,6 @@
   { "reason": "Räknar eller formar värden som skickas in, eller läser regler. Ingen kundtabell. Kundsegmenten läses med den inloggades rättigheter.",
    "names": ["gridex_company_legal_profile_defaults(jsonb)", "gridex_customer_segments_page_v1(uuid,text,text,integer,integer)", "gridex_json_text(jsonb,text[])", "gridex_make_idempotency_key(text[])", "gridex_make_source_hash(jsonb)", "gridex_normalize_country_code(text,text)", "gridex_normalize_postal_code(text)", "gridex_normalize_postal_code(text,text)", "gridex_require_outbound_reply_basis_v1(ediel_messages)", "gridex_required_legal_modules(text,text,text,boolean,boolean)", "gridex_required_legal_modules(text,text,text,boolean,boolean,boolean)", "make_idempotency_key(jsonb)", "make_idempotency_key(text[])"] },
   { "reason": "En vanlig medarbetare saknar personligt ägaruppdrag och nekas. first-mail-gate provar båda anropen med rätt ägare, utan uppdrag och efter ändrat mejl. Inget av dem lämnar kunduppgifter.",
-   "names": ["gridex_review_first_mail_v1(uuid,text,uuid)", "gridex_confirm_first_mail_v1(uuid,text,uuid,uuid,text,boolean)"] }
+   "names": ["gridex_review_first_mail_v1(uuid,text,uuid)", "gridex_confirm_first_mail_v1(uuid,text,uuid,uuid,text,boolean)", "gridex_approve_first_mail_v1(uuid,text,uuid,uuid,text,boolean)"] }
  ]
 }

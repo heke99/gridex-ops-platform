@@ -22,18 +22,16 @@ export async function approveFirstZ03Action(companyId: string, bindingId: string
   let saved = false
   try {
     const choices = form.getAll('first_z03')
-    const customers = form.getAll('customer_id'), contracts = form.getAll('contract_id')
-    await confirmFirstZ03(companyId, bindingId, String(customers[0] ?? '').trim(), String(contracts[0] ?? '').trim(),
-      customers.length === 1 && contracts.length === 1 && choices.length === 1 && choices[0] === 'approve')
+    // Ett val i listan bär både kunden och avtalet. Databasen prövar att de hör ihop i bolaget.
+    const picked = form.getAll('contract_choice').map(String)
+    const [customerId = '', contractId = ''] = picked.length === 1 ? picked[0].split('/') : []
+    await confirmFirstZ03(companyId, bindingId, customerId, contractId, choices.length === 1 && choices[0] === 'approve')
     saved = true
   } catch {
     // Svaret kan ha försvunnit efter att beslutet sparades. Visa omläst status.
   }
   revalidatePath(path)
-  const notice = new URLSearchParams(saved
-    ? { status: 'ok', message: 'Ditt beslut om första Z03 är sparat. Inget skickades vid godkännandet.' }
-    : { status: 'blocked', message: 'Beslutet kunde inte bekräftas. Kontrollera bolagets aktuella status nedan.' })
-  redirect(path + '?' + notice.toString() + '#forsta-z03')
+  redirect(path + '?beslut=' + (saved ? 'anmalan-godkand' : 'anmalan-oklar') + '#forsta-anmalan')
 }
 
 export async function changeZ03AutomationAction(companyId: string, bindingId: string, version: string, enable: boolean, form: FormData) {
@@ -49,8 +47,5 @@ export async function changeZ03AutomationAction(companyId: string, bindingId: st
     // Read the company setting again. Never retry a write with an uncertain result.
   }
   revalidatePath(path)
-  const notice = new URLSearchParams(saved
-    ? { status: 'ok', message: 'Inställningen sparades för bolaget. Inga meddelanden skickades av ändringen.' }
-    : { status: 'blocked', message: 'Ändringen kunde inte bekräftas. Kontrollera bolagets inställning på nytt.' })
-  redirect(path + '?' + notice.toString() + '#forsta-z03')
+  redirect(path + '?beslut=' + (saved ? 'automatik-sparad' : 'automatik-oklar') + '#forsta-anmalan')
 }

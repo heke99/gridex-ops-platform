@@ -167,6 +167,7 @@ export const WEAK_CONTROL: Record<string, string> = {
 
 /** Tar inget id utöver bolag och handläggare. Prövas med bolag B angivet när funktionen tar en handläggare. Ett skäl som börjar med ! betyder att det egna anropet inte behöver lyckas. */
 export const WITHOUT_ID: Record<string, string> = {
+  gridex_first_mail_overview_v1: 'Bara tjänsten får anropa och tar bara emot bolaget. first-mail-approval-sql visar att ett annat bolag inte ger något av ägarens beslut.',
   gridex_finalize_customer_contract_signature_v1: '!Tar bara kundens hemliga signeringskod, aldrig bolag eller rad-id. Koden pekar ut en enda begäran, och funktionen kräver att begäran, avtal och kund hör till samma bolag. Provets värde är ingen giltig kod.',
   gridex_grid_owner_name_key: 'Enda argumentet är namntext. Exakt funktionskropp, båda bolagens värden och avsaknad av skrivningar prövas separat.',
   gridex_resolve_ediel_route_for_process: 'Endast tjänsten anger bolags-id. Motpartens Ediel-id är ett adressfält, inte en radnyckel. Båda bolagens vägval och nekad direktåtkomst provas i ediel-production-actor-role-coexistence.',

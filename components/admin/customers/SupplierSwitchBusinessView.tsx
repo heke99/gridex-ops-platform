@@ -1,4 +1,6 @@
 import type { SupplierSwitchActivationReadiness } from '@/lib/operations/supplierSwitchActivation'
+import { plainStaffText } from '@/lib/ui/plainStaffText'
+import { switchNoticeLabel } from '@/lib/operations/switchNotice'
 import CustomerName from '@/components/admin/CustomerName'
 import { formatStatusLabel } from '@/lib/ui/format'
 import type { CustomerSiteRow, GridOwnerRow } from '@/lib/masterdata/types'
@@ -11,7 +13,7 @@ import { finalizeSupplierSwitchExecutionAction, retryOutboundFromSwitchDetailAct
 
 export const supplierSwitchBusinessProgress: Record<SwitchLifecycleStage, { label: string; description: string }> = {
   blocked: { label: 'Uppgifter behöver kompletteras', description: 'Kontrollera anläggningsuppgifterna och fullmakten.' },
-  queued_for_outbound: { label: 'Utskick förbereds', description: 'Uppgifterna behöver vara klara innan begäran skickas.' },
+  queued_for_outbound: { label: 'Klart att anmäla', description: 'Granska underlaget och gör sedan anmälan till nätägaren.' },
   awaiting_dispatch: { label: 'Väntar på utskick', description: 'Begäran är förberedd och väntar på att skickas.' },
   awaiting_response: { label: 'Väntar på svar', description: 'Begäran är skickad. Nätägarens bekräftelse återstår.' },
   awaiting_market_confirmation: { label: 'Väntar på nätägarens bekräftelse', description: 'Utskicket har tagits emot. Leverantörsbytet är ännu inte bekräftat.' },
@@ -168,10 +170,10 @@ export default function SupplierSwitchBusinessView({ request, site, gridOwner, r
       <h2 className="text-base font-semibold text-slate-950">{showMissingReadiness ? 'Uppgifterna behöver kontrolleras' : progress.label}</h2>
       <p className="mt-2 text-sm text-slate-700">{showMissingReadiness ? 'Anläggningen saknas eller kunde inte läsas. Komplettera uppgifterna innan bytet går vidare.' : progress.description}</p>
       {preparation.queuedOnly ? <p className="mt-2 text-sm">Begäran är köad. Meddelandet har ännu inte skapats.</p> : null}
-      {readiness && !readiness.isReady ? <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-amber-900">{readiness.issues.map(issue => <li key={issue.code}>{issue.title}</li>)}</ul> : null}
+      {readiness && !readiness.isReady ? <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-amber-900">{readiness.issues.map(issue => <li key={issue.code}>{plainStaffText(issue.title)}</li>)}</ul> : null}
       <div className="mt-3 flex flex-wrap gap-2">
         {canManage && !closed && !cancellation ? <form action={validateSupplierSwitchBeforeProcessingAction}><input type="hidden" name="request_id" value={request.id} /><button className="min-h-11 rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">Kontrollera uppgifter</button></form> : null}
-        {canPrepare ? <PrepareSwitchOutboundForm initial={preparation.initial} requestId={request.id} label="Förbered utskick" className="min-h-11 rounded-xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700" /> : null}
+        {canPrepare ? <PrepareSwitchOutboundForm initial={preparation.initial} requestId={request.id} label={switchNoticeLabel(request.request_type)} className="min-h-11 rounded-xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700" /> : null}
         {canActivate && stage === 'ready_to_execute' && !closed && !paused && !cancellation ? <form action={finalizeSupplierSwitchExecutionAction}><input type="hidden" name="request_id" value={request.id} /><button className="min-h-11 rounded-xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">Slutför leverantörsbyte</button></form> : null}
       </div>
     </section>

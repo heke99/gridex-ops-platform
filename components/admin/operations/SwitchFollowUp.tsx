@@ -6,7 +6,7 @@ export default function SwitchFollowUp({ companyId, requestId, originalId, canRe
   if (!canRecord || !companyId || !originalId) return null
   return <details className="my-4 rounded-lg border p-4">
     <summary className="cursor-pointer font-semibold">Följ upp med nätföretaget</summary>
-    <p className="my-2">Kontakta nätföretaget direkt om bekräftelsen saknas när fristen gått ut. Registrera även hinder som kommer på annat sätt under de tre dagarna efter att anmälan godkändes.</p>
+    <p className="my-2">Kontakta nätföretaget direkt om bekräftelsen saknas när fristen gått ut. Registrera även hinder som nätföretaget meddelar på annat sätt under de tre dagarna efter att anmälan godkändes.</p>
     <form action={registerSwitchFollowUp} className="grid gap-3">
       <input type="hidden" name="company" value={companyId}/>
       <input type="hidden" name="request" value={requestId}/>

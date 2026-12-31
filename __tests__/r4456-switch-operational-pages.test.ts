@@ -107,7 +107,7 @@ it('listor och detalj bedömer varje avtal för sig, även för samma punkt på 
   for (const load of [list, ready]) {
     context.reads.length = 0
     const html = await load()
-    expect(html.match(/Förbered utskick/g)).toHaveLength(1)
+    expect(html.match(/(?:Anmäl (?:leverantörsbyte|inflyttning)|Förbered utskick)<\/button>/g)).toHaveLength(1)
     expect(html).toContain('name="switch_request_id" value="first"')
     expect(html).not.toContain('name="switch_request_id" value="second"')
     expect(html).toContain('Fullmakt saknas')
@@ -116,9 +116,9 @@ it('listor och detalj bedömer varje avtal för sig, även för samma punkt på 
     if (load === ready) expect(html).toMatch(/<td[^>]*>Begäran köad, meddelande saknas<\/td>/)
     expect(context.reads.filter(table => table === 'customer_contracts')).toHaveLength(1)
   }
-  expect(await detail()).toContain('Förbered utskick')
+  expect(await detail()).toMatch(/(?:Anmäl (?:leverantörsbyte|inflyttning)|Förbered utskick)<\/button>/)
   const other = await detail('second')
-  expect(other).not.toContain('Förbered utskick')
+  expect(other).not.toMatch(/(?:Anmäl (?:leverantörsbyte|inflyttning)|Förbered utskick)<\/button>/)
   expect(other).toContain('Fullmakt saknas')
   expect(context.pages).toEqual(['operations.switches', 'outbound.ready_switches', 'operations.switches', 'operations.switches'])
   expect(context.reads).not.toContain('ediel_messages')
@@ -141,7 +141,7 @@ it.each(['read-only', 'company-paused', 'paused', 'blocked', 'failed', 'prepared
     }
     for (const load of [list, detail, ready]) {
       const html = await load()
-      expect(html).not.toContain('Förbered utskick')
+      expect(html).not.toMatch(/(?:Anmäl (?:leverantörsbyte|inflyttning)|Förbered utskick)<\/button>/)
       if (state === 'already-linked' && load === ready) {
         expect(html).toMatch(/<td[^>]*>Meddelande skapat<\/td>/)
         expect(html).not.toContain('Begäran köad, meddelande saknas')
@@ -155,13 +155,13 @@ it('ett felbundet avtal eller en felaktig fullmaktsreferens får samma stopp i b
   for (const load of [list, detail, ready]) {
     const html = await load()
     expect(html).toContain('Kontrollera ärendets fullmakt')
-    expect(html).not.toContain('Förbered utskick')
+    expect(html).not.toMatch(/(?:Anmäl (?:leverantörsbyte|inflyttning)|Förbered utskick)<\/button>/)
   }
   context.tables.customer_contracts[0].company_id = 'different-company'
   for (const load of [list, detail, ready]) {
     const html = await load()
     expect(html).toContain('Kontrollera bytets signerade avtal')
-    expect(html).not.toContain('Förbered utskick')
+    expect(html).not.toMatch(/(?:Anmäl (?:leverantörsbyte|inflyttning)|Förbered utskick)<\/button>/)
   }
 })
 
@@ -171,7 +171,7 @@ it('snarast visar omräknat datum utan att fylla i inflytt eller ändra ärendet
   context.tables.supplier_switch_requests[0].requested_start_date = '2027-01-02'
   for (const load of [list, detail, ready]) {
     const html = await load()
-    expect(html).toContain('Förbered utskick')
+    expect(html).toMatch(/(?:Anmäl (?:leverantörsbyte|inflyttning)|Förbered utskick)<\/button>/)
     expect(html).toContain('Tidigaste start')
     expect(html).not.toContain('Inflyttningsdatum saknas')
   }

@@ -1,5 +1,6 @@
 'use client'
 
+import { StaffText } from '@/components/admin/StaffText'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { useFormStatus } from 'react-dom'
 import type { CustomerSiteRow, MeteringPointRow } from '@/lib/masterdata/types'
@@ -426,10 +427,10 @@ export default function CustomerOperationsCard({
  className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm "
  >
  <div className="font-semibold text-amber-800 ">
- {issue.title}
+ <StaffText value={issue.title} />
  </div>
  <div className="mt-1 text-amber-700 ">
- {issue.description}
+ <StaffText value={issue.description} />
  </div>
  </div>
  ))}
@@ -475,10 +476,10 @@ export default function CustomerOperationsCard({
  </div>
 
  <div className="mt-2 text-sm font-semibold text-slate-900 ">
- {task.title}
+ <StaffText value={task.title} />
  </div>
  <div className="mt-1 text-sm text-slate-700 ">
- {task.description ?? '—'}
+ <StaffText value={task.description} />
  </div>
 
  <div className="mt-3 flex flex-wrap gap-2">
@@ -594,7 +595,7 @@ export default function CustomerOperationsCard({
  {event.event_type} — {event.event_status}
  </div>
  <div className="mt-1 text-slate-700 ">
- {event.message ?? '—'}
+ <StaffText value={event.message} />
  </div>
  <div className="mt-1 text-xs text-slate-700 ">
  {formatDateTime(event.created_at)}

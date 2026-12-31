@@ -407,7 +407,7 @@ export default function ContractOfferAdminForm({
         </div>
       ) : (
         <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950">
-          Nya avtal skapas som utkast. Publicering är ett separat, readiness-kontrollerat steg.
+          Nya avtal skapas som utkast. Publicering är ett eget steg där uppgifterna kontrolleras först.
         </div>
       )}
 
@@ -1054,7 +1054,7 @@ export default function ContractOfferAdminForm({
             ? locked
               ? "Skapa ny immutable version"
               : "Spara avtalsutkast"
-            : "Skapa canonical avtalsutkast"}
+            : "Skapa avtalsutkast"}
       </button>
     </form>
   );

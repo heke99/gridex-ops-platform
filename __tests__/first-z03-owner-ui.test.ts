@@ -22,11 +22,11 @@ const view = { choice: null, companyId, bindingId, pending: false, allowed: fals
 const state = { data: { state: 'live', first_live_send_approved_at: '2026-10-01' }, error: null }
 const response = { data: true, error: null, status: 200 }
 const message = { companyId, environment: 'production', messageFamily: 'PRODAT', messageCode: 'Z03', messageId: id(3) }
-const render = (status: FirstZ03Status | null) => renderToStaticMarkup(createElement(FirstZ03Consent, { companyId, status }))
+const contracts = { more: false, rows: [{ customerId: id(4), contractId: id(5), customer: 'Provkund', contract: 'Rörligt elpris, A-1' }] }
+const render = (status: FirstZ03Status | null) => renderToStaticMarkup(createElement(FirstZ03Consent, { companyId, status, contracts }))
 function form() {
   const values = new FormData()
-  values.append('customer_id', id(4))
-  values.append('contract_id', id(5))
+  values.append('contract_choice', id(4) + '/' + id(5))
   values.append('first_z03', 'approve')
   return values
 }
@@ -41,8 +41,11 @@ beforeEach(() => {
 
 it('visar beslutet före kundstart utan att utföra någon åtgärd', () => {
   const html = render(view)
-  expect(html).toContain('Första Z03 före kundstart')
-  for (const field of ['customer_id', 'contract_id', 'first_z03']) expect(html).toContain('name="' + field + '"')
+  expect(html).toContain('Godkänn första anmälan om leverantörsbyte')
+  expect(html).toContain('>Provkund: Rörligt elpris, A-1</option>')
+  // Varken koder eller interna id syns för ägaren.
+  expect(html.replace(/<[^>]*>/g, ' ')).not.toMatch(/Z\d\d|[0-9a-f]{8}-/)
+  for (const field of ['contract_choice', 'first_z03']) expect(html).toContain('name="' + field + '"')
   expect(html).not.toContain('checked')
   expect(io.session).not.toHaveBeenCalled()
   expect(io.service).not.toHaveBeenCalled()
@@ -50,6 +53,13 @@ it('visar beslutet före kundstart utan att utföra någon åtgärd', () => {
 it.each([null, { ...view, companyId: id(9) }, { ...view, bindingId: null },
   { ...view, pending: true }, { ...view, allowed: true }])('inget formulär om ägarens val saknas eller är gjort %j', status => {
   expect(render(status)).not.toContain('<form')
+})
+it('avvisar ett ihopblandat eller ofullständigt val av kund och avtal', async () => {
+  for (const bad of ['', id(4), id(4) + '/', 'x/' + id(5)]) {
+    const values = form(); values.set('contract_choice', bad)
+    await expect(approveFirstZ03Action(companyId, bindingId, values)).rejects.toThrow('beslut=anmalan-oklar')
+  }
+  expect(io.session).not.toHaveBeenCalled()
 })
 it('avvisar fel bolag, ett tvetydigt tillstånd och trasigt svar', async () => {
   for (const bad of [{ ...view, companyId: id(9) }, { ...view, pending: true }, { ...view, allowed: true }, null]) {
@@ -67,18 +77,18 @@ it('kräver aktuellt uppdrag före åtgärden', async () => {
   expect(io.session).not.toHaveBeenCalled()
 })
 it('sessionen fattar beslutet om kombinationen, inga valfria aktörsuppgifter', async () => {
-  await expect(approveFirstZ03Action(companyId, bindingId, form())).rejects.toThrow('status=ok')
+  await expect(approveFirstZ03Action(companyId, bindingId, form())).rejects.toThrow('beslut=anmalan-godkand')
   expect(io.session).toHaveBeenCalledExactlyOnceWith('gridex_confirm_first_z03_v1', {
     p_company_id: companyId, p_binding_id: bindingId, p_customer_id: id(4), p_contract_id: id(5), p_confirm: true,
   })
   expect(io.service).not.toHaveBeenCalled()
 })
-it.each(['customer_id', 'contract_id', 'first_z03'])('avvisar dubbelt eller saknat %s', async field => {
+it.each(['contract_choice', 'first_z03'])('avvisar dubbelt eller saknat %s', async field => {
   const values = form()
   values.append(field, String(values.get(field)))
-  await expect(approveFirstZ03Action(companyId, bindingId, values)).rejects.toThrow('status=blocked')
+  await expect(approveFirstZ03Action(companyId, bindingId, values)).rejects.toThrow('beslut=anmalan-oklar')
   values.delete(field)
-  await expect(approveFirstZ03Action(companyId, bindingId, values)).rejects.toThrow('status=blocked')
+  await expect(approveFirstZ03Action(companyId, bindingId, values)).rejects.toThrow('beslut=anmalan-oklar')
   expect(io.session).not.toHaveBeenCalled()
 })
 it('kräver bolagets vanliga driftbeslut och läser också om just detta Z03', async () => {
@@ -106,9 +116,9 @@ it('visar separat val för ägaren och återstartar inte gamla ärenden', async 
   const picked = { ...view, choice, allowed: true, bindingId: null }
   io.session.mockResolvedValueOnce({ ...response, data: picked })
   const html = render(await readFirstZ03Status(companyId))
-  expect(html).toContain('Slå på automatisk Z03')
+  expect(html).toContain('Skicka kommande anmälningar automatiskt')
   expect(html).toContain('Tidigare stoppade')
-  expect(html).not.toContain('name="customer_id"')
+  expect(html).not.toContain('name="contract_choice"')
   expect(io.service).not.toHaveBeenCalled()
   io.session.mockResolvedValueOnce({ ...response, data: { ...picked, choice: { ...choice, enabled: 1 } } })
   await expect(readFirstZ03Status(companyId)).rejects.toThrow('first_z03_status_unavailable')
@@ -116,9 +126,9 @@ it('visar separat val för ägaren och återstartar inte gamla ärenden', async 
 it('kräver versionsbundet val från ägarens egen session', async () => {
   const values = new FormData()
   values.append('automation', 'off')
-  await expect(changeZ03AutomationAction(companyId, bindingId, id(6), true, values)).rejects.toThrow('status=blocked')
+  await expect(changeZ03AutomationAction(companyId, bindingId, id(6), true, values)).rejects.toThrow('beslut=automatik-oklar')
   expect(io.session).not.toHaveBeenCalled()
-  await expect(changeZ03AutomationAction(companyId, bindingId, id(6), false, values)).rejects.toThrow('status=ok')
+  await expect(changeZ03AutomationAction(companyId, bindingId, id(6), false, values)).rejects.toThrow('beslut=automatik-sparad')
   expect(io.session).toHaveBeenCalledExactlyOnceWith('gridex_set_z03_automation_v1', {
     p_company_id: companyId, p_binding_id: bindingId, p_version: id(6), p_enable: false,
   })
@@ -154,7 +164,7 @@ it('paus är en inställning även efter köning', async () => {
 
 it('utsedd ägare använder sin bolagsbehörighet utan åtkomst till plattformens vy', async () => {
   io.scope.mockResolvedValueOnce({ companyId, isPlatformAdmin: false })
-  await expect(approveFirstZ03Action(companyId,bindingId,form())).rejects.toThrow('/admin/operations/switches?status=ok')
+  await expect(approveFirstZ03Action(companyId,bindingId,form())).rejects.toThrow('/admin/operations/switches?beslut=anmalan-godkand')
   expect(io.scope).toHaveBeenCalledExactlyOnceWith(companyId,{ allOf: ['switching.read','switching.write'] })
   expect(io.authorize).not.toHaveBeenCalled()
   expect(io.service).not.toHaveBeenCalled()

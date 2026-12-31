@@ -133,7 +133,7 @@ describe('Inkommande byte i handläggarens ärende', () => {
       outboundRequest: outbound, preparation: switchPreparation(request, outbound), recalculatedDate: null, stage: 'awaiting_dispatch',
       canManage: false, canActivate: false, canQueue: true,
     }))
-    expect(html).toContain('Förbered utskick')
+    expect(html).toMatch(/Anmäl (?:leverantörsbyte|inflyttning)<\/button>/)
     expect(html).toContain('name="switch_request_id" value="switch"')
     expect(html).not.toContain('Begäran är förberedd')
   })

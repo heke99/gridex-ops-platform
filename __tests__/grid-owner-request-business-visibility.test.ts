@@ -52,7 +52,7 @@ it('retains raw diagnostics in a collapsed superadmin disclosure', async () => {
   expect(html).toContain('RAW-REQUEST-MARKER')
   expect(html).toContain('RAW-RESPONSE-MARKER')
   // The diagnostic fixture uses RAW-REQUEST-SCOPE, rejected by the supplier queue.
-  expect(html).not.toContain('Förbered E73')
+  expect(html).not.toContain('Begär mätvärden<')
   expect(html).toMatch(/<details[^>]*><summary[^>]*>Tekniska uppgifter/)
 })
 it('denies a direct link to a request from another company', async () => {
@@ -90,7 +90,7 @@ it.each([false,true])('shows the Swedish request month for platform=%s', async p
   expect(html).toContain(platform
     ? '2026-07-01 → 2026-07-31'
     : 'Period: 2026-07-01 – 2026-07-31')
-  if (io.cancelled) expect(html).not.toContain('Förbered E73')
+  if (io.cancelled) expect(html).not.toContain('Begär mätvärden<')
   expect(html).toContain('2026-07-01')
   expect(html).toContain('2026-07-31')
   if (!platform) expect(html).not.toContain('2026-06-30')
@@ -101,7 +101,7 @@ it('offers the supplier request without a prohibited outgoing E66 action', async
   io.platform = true
   io.monthly = true
   const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ id: ids.request }) }))
-  expect(html).toContain('Förbered E73')
+  expect(html).toContain('Begär mätvärden<')
   expect(html).not.toContain('Förbered E66')
   expect(html).not.toContain('name="quantity"')
 })
@@ -115,7 +115,7 @@ it.each([false,true])('preserves Stockholm history after cancellation for platfo
   expect(html).toContain(platform
     ? '2026-07-01 → 2026-07-31'
     : 'Period: 2026-07-01 – 2026-07-31')
-  if (io.cancelled) expect(html).not.toContain('Förbered E73')
+  if (io.cancelled) expect(html).not.toContain('Begär mätvärden<')
   expect(html).toContain('2026-07-01')
   expect(html).toContain('2026-07-31')
   if (!platform) expect(html).not.toContain('2026-06-30')
@@ -126,7 +126,7 @@ it.each(['staff_bulk_metering_v1','customer_document_e73_calendar_v1'])('keeps %
   io.monthly=true
   io.origin=origin
   const html=renderToStaticMarkup(await Page({params:Promise.resolve({id:ids.request})}))
-  expect(html).not.toContain('Förbered E73')
+  expect(html).not.toContain('Begär mätvärden<')
 })
 
 it.each(['sent','failed','received','rejected','cancelled'])('offers no new E73 for %s requests',async state=>{
@@ -134,12 +134,12 @@ it.each(['sent','failed','received','rejected','cancelled'])('offers no new E73 
   io.forecast = true
   io.state = state
   const html = renderToStaticMarkup(await Page({params: Promise.resolve({id:ids.request})}))
-  expect(html).not.toContain('Förbered E73')
+  expect(html).not.toContain('Begär mätvärden<')
 })
 it('keeps S02 forecast requests free from E66 promises',async()=>{
   io.platform = true
   io.forecast = true
   const html = renderToStaticMarkup(await Page({params:Promise.resolve({id:ids.request})}))
-  expect(html).toContain('Förbered E73')
+  expect(html).toContain('Begär mätvärden<')
   expect(html).not.toContain('Nätägaren svarar med mätvärden i E66')
 })
