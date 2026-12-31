@@ -130,7 +130,12 @@ returns boolean language sql stable security definer set search_path to 'pg_cata
   )
   select public.gridex_metering_mail_superadmin_v1(p_actor_user_id, p_company_id)
     or coalesce(public.gridex_actor_has_company_permission(p_actor_user_id, p_company_id, 'metering.write')
-      and (not exists (select 1 from held where owner_role) or exists (select 1 from held where handles and not owner_role)), false)
+      and (not exists (select 1 from held where owner_role) or exists (select 1 from held where handles and not owner_role)
+        -- Databasen tillåter en aktiv roll per person och bolag. En bolagsägare som även handlägger har därför
+        -- behörigheten tilldelad personligen i bolaget.
+        or exists (select 1 from public.user_permissions up left join public.permissions p on p.id = up.permission_id
+          where up.user_id = p_actor_user_id and up.company_id = p_company_id and up.is_active and up.status = 'active' and up.effect = 'allow'
+            and coalesce(p.key, up.permission_key) = 'metering.write')), false)
 $$;
 
 -- Riktig utsändning är avstängd för varje bolag tills superadmin slår på den.

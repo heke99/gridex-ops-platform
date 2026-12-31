@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
 import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteServiceClient'
 
 const state = vi.hoisted(() => ({ client: null as unknown, sent: [] as Array<{ to: string; subject: string; text?: string; idempotencyKey?: string }> }))
@@ -58,6 +59,8 @@ beforeAll(async () => {
   process.env.GRIDEX_MANUAL_OPS_ENVIRONMENT = 'production'
   db = await createFullCanonicalDatabase()
   await prepareServiceRole(db)
+  await insertMigrationReferenceRows(db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog'])
+  await insertMigrationReferenceRows(db, ['gridex_ediel_retention.record_class_catalog'], file => file.startsWith('20261001012305_'))
   state.client = pgliteServiceClient(() => db)
   await db.exec(readFileSync('supabase/migrations/20270120679850_metering_mail_cases.sql', 'utf8'))
   await seed(`
@@ -75,8 +78,11 @@ beforeAll(async () => {
     insert into public.roles(id, key, name) values ('${id(32)}', 'operations_agent', 'operations_agent'), ('${id(33)}', 'company_admin', 'company_admin'), ('${id(34)}', 'customer_service', 'customer_service') on conflict do nothing;
     insert into public.role_permissions(role_id, permission_id) select r.id, p.id from public.roles r, public.permissions p where (r.key in ('operations_agent', 'company_admin') and p.key in ('metering.write', 'metering.read')) or (r.key = 'customer_service' and p.key = 'metering.read') on conflict do nothing;
     insert into public.company_memberships(company_id, user_id, status, is_active, role) values ('${A}', '${handler}', 'active', true, 'operations_agent'), ('${A}', '${companyOwner}', 'active', true, 'company_admin'), ('${A}', '${both}', 'active', true, 'company_admin'), ('${A}', '${reader}', 'active', true, 'customer_service'), ('${B}', '${foreignHandler}', 'active', true, 'operations_agent');
-    insert into public.user_roles(user_id, company_id, role_id, role, status, is_active) select u, c, r.id, r.key, 'active', true from (values ('${handler}'::uuid, '${A}'::uuid, 'operations_agent'), ('${companyOwner}', '${A}', 'company_admin'), ('${both}', '${A}', 'company_admin'), ('${both}', '${A}', 'operations_agent'), ('${reader}', '${A}', 'customer_service'), ('${foreignHandler}', '${B}', 'operations_agent')) x(u, c, k) join public.roles r on r.key = k;
-    insert into public.admin_users(user_id, role, is_active) values ('${superadmin}', 'super_admin', true)`)
+    insert into public.user_roles(user_id, company_id, role_id, role, status, is_active) select u, c, r.id, r.key, 'active', true from (values ('${handler}'::uuid, '${A}'::uuid, 'operations_agent'), ('${companyOwner}', '${A}', 'company_admin'), ('${both}', '${A}', 'company_admin'), ('${reader}', '${A}', 'customer_service'), ('${foreignHandler}', '${B}', 'operations_agent')) x(u, c, k) join public.roles r on r.key = k;
+    insert into public.admin_users(user_id, role, is_active) values ('${superadmin}', 'super_admin', true);
+    insert into public.user_permissions(user_id, company_id, permission_id, permission_key) select '${both}', '${A}', id, key from public.permissions where key = 'metering.write';
+    update auth.users set email_confirmed_at = now() where id::text like 'e5550000%';
+    insert into public.user_profiles(id, user_status) select id, 'active' from auth.users where id::text like 'e5550000%' on conflict (id) do update set user_status = 'active'`)
 }, 120_000)
 afterAll(async () => { await db?.close() })
 

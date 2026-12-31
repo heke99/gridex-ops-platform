@@ -4,7 +4,7 @@ import { findGridOwnerManualContact } from '@/lib/customer-operations/manualGrid
 import { resolveManualRecipient } from '@/lib/customer-operations/requestMissingFacilityInformationCore'
 import { resolveManualOperationsMailbox } from '@/lib/email/manualOperationsMailbox'
 import { addBusinessDays } from '@/lib/ediel/rules/calendar/sfs1930_173'
-import { e73InternSvarsfrist } from '@/lib/ediel/sla/bevakning'
+import { param } from '@/lib/ediel/rules/registry'
 import { assertOutboundAllowed, OutboundFrozenError } from '@/lib/platform/outboundFreeze'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
@@ -77,12 +77,11 @@ async function openCase(input: { companyId: string; requestId: string; request: 
 async function registerCandidate(candidate: Candidate, now: Date): Promise<'case' | 'waiting' | 'no_period'> {
   const base = { companyId: candidate.company_id, requestId: candidate.request_id, request: candidate.request, environment: candidate.environment }
   if (!candidate.answer_id) {
-    const due = e73InternSvarsfrist({ sentAt: candidate.sent_at, svarAt: null, kontrolleradAt: now.toISOString() })
-    const passed = stockholmDateForInstant(now) > addBusinessDays(stockholmDateForInstant(candidate.sent_at), 5)
-    if (due.status === 'OK' || !passed) return 'waiting'
+    const deadline = addBusinessDays(stockholmDateForInstant(candidate.sent_at), param('E73-INTERN-SVARSFRIST', 'langd', candidate.sent_at))
+    if (stockholmDateForInstant(now) <= deadline) return 'waiting'
     const row = await openCase({ ...base, decision: 'inget_svar', reason: 'Nätägaren har inte svarat på begäran.' })
     if (!row) return 'no_period'
-    await addCaseEvent(row, `tyst:${candidate.request_id}`, 'begart', 'Nätägaren svarade inte inom fem arbetsdagar.')
+    await addCaseEvent(row, `tyst:${candidate.request_id}`, 'begart', 'Nätägaren svarade inte i tid.')
     if (row.decision === 'inget_svar' && !row.action_code) await updateCase(row, { action_code: 'foresla_mejl', action_text: ACTIONS.foresla_mejl })
     return 'case'
   }
