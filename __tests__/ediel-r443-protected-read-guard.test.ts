@@ -81,7 +81,8 @@ describe('vakt mot nya läsningar av kundens namn och adress (R19)', () => {
     const views = [...schema.matchAll(/^CREATE VIEW public\.(\w+)(?: WITH \([^)]*\))? AS\n([\s\S]*?);\n/gm)]
       .filter(([, , body]) => /^ {4}(?:.* AS |\w+\.)?customer_id,?$|^ SELECT .*\bcustomer_id,?$/m.test(body)).map(([, name]) => name)
     // Tables added after the schema export.
-    for (const file of fs.readdirSync(path.join(root, 'supabase/migrations')).filter(name => /^2026122\d.*\.sql$/.test(name))) {
+    const later = fs.readdirSync(path.join(root, 'supabase/migrations')).filter(name => /^\d{14}_.*\.sql$/.test(name) && name >= '20261220')
+    for (const file of later) {
       for (const [, name, body] of read(`supabase/migrations/${file}`).matchAll(/^ALTER TABLE public\.(\w+)\n([\s\S]*?);/gm)) if (/^\s*ADD COLUMN (IF NOT EXISTS )?customer_id /m.test(body)) tables.push(name)
       for (const [, name, body] of read(`supabase/migrations/${file}`).matchAll(/CREATE TABLE (?:IF NOT EXISTS )?public\.(\w+)\s*\(([\s\S]*?)\n\);/gi)) if (/^\s*customer_id /m.test(body)) tables.push(name)
     }
@@ -98,7 +99,8 @@ describe('vakt mot nya läsningar av kundens namn och adress (R19)', () => {
     expect(meteringViews).toHaveLength(4)
     views.push(...meteringViews)
     expect([...tables, ...views].filter(name => !CUSTOMER_OWNED_TABLES.has(name)), 'lägg till i lib/customers/protectedCustomerTables.ts').toEqual([])
-    expect([...CUSTOMER_OWNED_TABLES].filter(name => !tables.includes(name) && !meteringViews.includes(name) && !schema.includes(`CREATE VIEW public.${name} `))).toEqual([])
+    expect([...CUSTOMER_OWNED_TABLES].filter(name => !tables.includes(name) && !meteringViews.includes(name) && !schema.includes(`CREATE VIEW public.${name} `)
+      && !later.some(file => read(`supabase/migrations/${file}`).includes(`CREATE VIEW public.${name} `)))).toEqual([])
   })
 
   // Säkerhetsgranskningen av 928f18d3c1: en egen session går förbi maskningen, så radregeln måste finnas i databasen.
