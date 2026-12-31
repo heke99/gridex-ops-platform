@@ -8,6 +8,7 @@ import {spawn} from 'node:child_process'
 import {createHash, randomUUID} from 'node:crypto'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {getEdielMessageById} from '@/lib/ediel/db'
+import {createAckDraftForMessage} from '@/lib/ediel/orchestrator'
 import {supabaseService} from '@/lib/supabase/service'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 import {archiveCustomerAuthorizationDocument} from '@/lib/operations/db'
@@ -601,6 +602,48 @@ function assertCausalSourceHold(raw: string, report: unknown, decision: Awaited<
     facts: {version: 1, owner: 'canonical-runtime-with-registry-v1', sourceDisposition: 'not_established', originalTenantMatch: 'matched',
       syntaxDecision: 'accepted', applicationDecision: 'manual_review', functionalDecision: 'manual_review', reasonCodes: [expected[0].code]}})
 }
+/** ID-03, REV4-P-14. A legal sender outside the registry: one 40/110 for the whole message (BGM 27) that names no installation or
+ * customer. A known sender whose agent is not approved: a case for a person, no APERAK, also when a person tries to accept it. */
+async function assertSenderRefusal(f: Fixture, original: Original, received: Awaited<ReturnType<typeof receiveZ01SupplierReply>>,
+  contrast: 'legal sender' | 'transport sender', decision: Awaited<ReturnType<typeof resolveCanonicalRuntimeDecisionWithRegistry>>) {
+  const unknown = contrast === 'legal sender', incoming = tokenizeEdifact(received.message.raw_payload!)
+  const [application, functional, code] = unknown ? ['rejected', 'manual_review', 'PRODAT_SENDER_TRANSPORT_MANDATE_MISSING']
+    : ['manual_review', 'not_applicable', 'PRODAT_SENDER_TRANSPORT_UNDECIDED']
+  expect(decision).toMatchObject({syntaxDecision: 'accepted', applicationDecision: application, issues: expect.arrayContaining([expect.objectContaining({code})])})
+  expect(unknown ? ['accepted', 'manual_review'] : [functional]).toContain(decision.functionalDecision)
+  expect(received.message.validation_report).toMatchObject({applicationDecision: application,
+    canonicalRuntime: {issues: expect.arrayContaining([expect.objectContaining({code})])}})
+  expect(sql(`SELECT jsonb_agg(jsonb_build_object('type',issue_type,'status',status)) FROM public.ediel_manual_review_items
+    WHERE company_id=${literal(f.companyId)} AND ediel_message_id=${literal(received.id)} AND issue_type=${literal(code)}`)).toEqual([{type: code, status: 'open'}])
+  const answers = () => sql<Array<{raw: string; outcome: string; route: boolean}>>(`SELECT coalesce(jsonb_agg(jsonb_build_object('raw',m.raw_payload,'outcome',m.ack_outcome,
+    'route',EXISTS(SELECT FROM public.communication_routes r WHERE r.id=m.communication_route_id AND r.company_id=m.company_id AND r.is_active))),'[]')
+    FROM public.ediel_messages m WHERE m.company_id=${literal(f.companyId)} AND m.related_message_id=${literal(received.id)} AND m.direction='outbound' AND m.message_family='APERAK'`)
+  const jobs = () => sql(`SELECT to_jsonb(count(*)) FROM public.customer_operation_jobs j WHERE company_id=${literal(f.companyId)}
+    AND job_type='apply_inbound_grid_owner_response' AND payload->>'ediel_message_id'=${literal(received.id)} AND j.status='completed'`)
+  if (unknown) {
+    const [answer, ...others] = answers()
+    expect(others).toEqual([]); expect(answer).toMatchObject({outcome: 'negative', route: true})
+    const wire = tokenizeEdifact(answer.raw), rows = (tag: string) => wire.segments.filter(own => own.tag === tag)
+    expect(rows('BGM').map(own => own.raw)).toEqual(['BGM+++27'])
+    expect(rows('ERC').map(own => own.raw)).toEqual(['ERC+40::260'])
+    expect(rows('FTX').map(own => own.raw)).toEqual([`FTX+AAO++110::260+${PRODAT_APERAK_APPLICATION_TEXTS['110']}`])
+    // Only the reference to the original (ACW). No installation, case or customer.
+    expect(rows('RFF').map(own => segmentComposite(own, 1, wire.una)[0])).toEqual(['ACW'])
+    for (const value of [original.wire.point, original.wire.lineReference, original.wire.customerIdentity.id]) expect(answer.raw).not.toContain(value)
+    // The verified way back: to the one that sent the file, from the identity it was addressed to.
+    const party = (own: typeof wire, index: number) => segmentComposite(own.segments.find(token => token.tag === 'UNB')!, index, own.una)[0]
+    expect([party(wire, 2), party(wire, 3)]).toEqual([party(incoming, 3), party(incoming, 2)])
+  } else {
+    expect(answers()).toEqual([])
+    const task = () => sql<string>(`SELECT to_jsonb(description) FROM public.customer_operation_tasks WHERE company_id=${literal(f.companyId)}
+      AND task_type='ediel_answer_review' AND metadata->>'edielMessageId'=${literal(received.id)}`)
+    expect(task()).toContain(`Avsändarens ombud 99999 är inte godkänt för ${original.wire.parties.legalReceiver.id}. Inget är ändrat. Kontrollera uppdraget, godkänn ombudet i aktörsregistret och kör sedan om meddelandet.`)
+    expect(task()).not.toContain('Avgör svaret')
+    await expect(createAckDraftForMessage({actorUserId: f.actorUserId, sourceMessageId: received.id, ackFamily: 'APERAK', outcome: 'positive'})).rejects.toThrow('ediel_existing_ack_original_read_unavailable')
+    expect(answers()).toEqual([])
+  }
+  expect(jobs()).toBe(0)
+}
 async function assertCorrelationSourceRefusal(f: Fixture, original: Original, received: Awaited<ReturnType<typeof receiveZ01SupplierReply>>, contrast: CorrelationContrast, control: CorrelationReadControl) {
   const raw = received.message.raw_payload!
   assertRetainedCorrelationMail(f, received, raw)
@@ -638,6 +681,7 @@ async function assertCorrelationSourceRefusal(f: Fixture, original: Original, re
     FROM gridex_received_sources.validation_assessments a JOIN gridex_received_sources.sources s ON s.source_message_id=a.source_message_id
     WHERE a.source_message_id=${literal(received.id)} AND a.company_id=${literal(f.companyId)}
       AND NOT EXISTS(SELECT FROM gridex_received_sources.validation_assessments child WHERE child.previous_assessment_id=a.id)`)
+  if (contrast === 'legal sender' || contrast === 'transport sender') return assertSenderRefusal(f, original, received, contrast, decision)
   assertCausalSourceHold(raw, received.message.validation_report, decision, recorded)
   expect(readReceivedCanonicalProdatApplicationObjects(decision, received.message)).toBeNull()
   expect(readReceivedCanonicalProdatResponseValidation(decision, received.message)).toBeNull()
