@@ -33,6 +33,7 @@ const ACTIONS: Record<string, string> = {
   adress_saknas: 'Nätägaren har ingen kontrollerad mejladress. Fyll i och kontrollera adressen, så skickas begäran.',
   brevlada_saknas: 'Bolaget har ingen kontrollerad brevlåda att skicka från. Lägg in den, så skickas begäran.',
   utskick_avstangt: 'Mejl till nätägaren är avstängt för bolaget. Mejlet är förberett och skickas när en superadmin slår på det.',
+  forsta_mejlet: 'Bolagets första mejl av det här slaget väntar på godkännande. Bolagets utsedda ägare läser och godkänner det under Byten och flyttar.',
   utskick_pausat: 'Utskick är pausat för bolaget. Mejlet skickas när pausen är över.',
   testmiljo: 'Begäran hör till testmiljön. Inget mejl skickas till nätägaren.',
   uppgift_saknas: 'Anläggnings-id eller nätägare saknas på anläggningen. Fyll i det först.',
@@ -108,7 +109,7 @@ const readCoverage = (row: CaseRow) => meteringMailRpc<Coverage>('gridex_meterin
 
 async function outboxRows(row: CaseRow): Promise<Row[]> {
   if (!row.information_request_id) return []
-  const { data, error } = await tenantSelect(row.company_id, 'manual_email_outbox', 'id,status,delivery_status,sent_at,updated_at,last_error_code,idempotency_key').eq('request_id', row.information_request_id).order('created_at', { ascending: true })
+  const { data, error } = await tenantSelect(row.company_id, 'manual_email_outbox', 'id,status,delivery_status,sent_at,created_at,updated_at,last_error_code,blocked_reason,idempotency_key').eq('request_id', row.information_request_id).order('created_at', { ascending: true })
   if (error) throw error
   return (data ?? []) as unknown as Row[]
 }
@@ -306,6 +307,17 @@ async function dispatch(input: CaseRow, kind: 'request' | 'supplement' | 'remind
 const STOPPED_BEFORE_SENDING = new Set(['metering_case_stopped', 'outbox_guard_rejected', 'grid_owner_contact_missing', 'manual_follow_up_no_longer_waiting'])
 
 /** Nästa steg för ett öppet ärende. Varje steg läser läget på nytt, så en omkörning skickar aldrig dubbelt. */
+// Orsakerna sätts av den gemensamma spärren för bolagets första mejl. I båda fallen har mejlet inte lämnats till mejltjänsten.
+const FIRST_MAIL_HOLD = 'first_mail_owner_consent_required'
+const FIRST_MAIL_STOPS = new Set([FIRST_MAIL_HOLD, 'mail_delivery_unverified'])
+
+/** Har bolaget skickat ett mejl av samma slag efter att det här mejlet skapades? */
+async function firstMailSentAfter(row: CaseRow, createdAt: string): Promise<boolean> {
+  const { data, error } = await tenantSelect(row.company_id, 'manual_email_outbox', 'id').like('idempotency_key', 'metering-values:%').eq('status', 'sent').gt('sent_at', createdAt).limit(1)
+  if (error) throw error
+  return Boolean(data?.length)
+}
+
 export async function advanceCase(input: CaseRow, now = new Date()): Promise<CaseRow> {
   let row = input
   if (row.status === 'lost') return row
@@ -346,7 +358,12 @@ export async function advanceCase(input: CaseRow, now = new Date()): Promise<Cas
   if (!last) return dispatch(row, 'request', base)
   if (['queued', 'sending', 'blocked_tenant_state'].includes(String(last.status))) {
     if (last.status !== 'sending' && !await meteringMailSendingEnabled(row.company_id)) { await stopQueuedMail(row); return wait(row, 'utskick_avstangt') }
-    return last.status === 'blocked_tenant_state' ? wait(row, 'utskick_pausat') : updateCase(row, { status: 'pagar', action_code: null, action_text: null })
+    if (last.status === 'blocked_tenant_state') {
+      // Ja:et gäller ett bestämt mejl. Mejl som låg i kön innan det skickades släpps inte, så de görs om.
+      if (FIRST_MAIL_STOPS.has(String(last.blocked_reason)) && await firstMailSentAfter(row, String(last.created_at))) { await stopQueuedMail(row); return dispatch(row, next, `${base}:${requests.length}`) }
+      return wait(row, last.blocked_reason === FIRST_MAIL_HOLD ? 'forsta_mejlet' : 'utskick_pausat')
+    }
+    return updateCase(row, { status: 'pagar', action_code: null, action_text: null })
   }
   if (last.status === 'delivery_uncertain') return wait(row, 'oklar_leverans', 'mejlat')
   const failed = last.status === 'failed' || ['bounced', 'suppressed', 'complained', 'failed'].includes(String(last.delivery_status))

@@ -480,6 +480,26 @@ describe('hela kedjan genom de riktiga rutterna', () => {
     expect(await rows(`select 1 from public.customer_data_tasks where description like 'En begäran om mätvärden saknar en tydlig period%'`)).toHaveLength(1)
     expect((await runMeteringMailSweep({ limit: 100 })).unreadablePeriods).toBe(0)
   })
+  it('första mejlet väntar på ägarens ja, och mejl som väntade samtidigt görs om efteråt', async () => {
+    await turnOn(); await refuse(TECHNICAL); await cron()
+    // Den gemensamma spärren för första mejlet stoppar raden i kön med den här orsaken.
+    await seed(`update public.manual_email_outbox set status = 'blocked_tenant_state', blocked_reason = 'first_mail_owner_consent_required'`)
+    await cron(); await outbox(); expect(state.sent).toHaveLength(0)
+    expect(await theCase()).toMatchObject({ action_code: 'forsta_mejlet' })
+    expect((await theCase()).action_text).toContain('väntar på godkännande')
+    expect(await rows('select 1 from public.manual_email_outbox'), 'inget nytt mejl utan ett skickat första mejl').toHaveLength(1)
+    await seed(`insert into public.manual_email_outbox(id, company_id, to_email, subject, body_text, body_html, status, sent_at, idempotency_key) values ('${id(900)}', '${A}', 'annan@example.test', 'x', 'x', 'x', 'sent', now() + interval '1 second', 'metering-values:annat-arende')`)
+    await cron(); await outbox(); expect(state.sent).toHaveLength(1)
+    expect(await rows(`select status from public.manual_email_outbox where id <> '${id(900)}' order by created_at`)).toEqual([{ status: 'failed' }, { status: 'sent' }])
+    await cron(); await outbox(); expect(state.sent).toHaveLength(1)
+  })
+  it('ett ja från ägaren släpper det väntande mejlet genom den vanliga kön', async () => {
+    await turnOn(); await refuse(TECHNICAL); await cron()
+    await seed(`update public.manual_email_outbox set status = 'blocked_tenant_state', blocked_reason = 'first_mail_owner_consent_required'`); await cron()
+    await db.exec(`update public.manual_email_outbox set status = 'queued', blocked_reason = null`)
+    await cron(); await outbox(); await cron(); expect(state.sent).toHaveLength(1)
+    expect(await theCase()).toMatchObject({ status: 'vantar_pa_svar', action_code: null })
+  })
   it('ett bolag med många begäranden stänger inte ute ett annat bolag', async () => {
     const other = (n: number) => `f5550000-0000-4000-8000-${String(n).padStart(12, '0')}`
     const refused = (n: number, company: string, days: number) => `insert into public.grid_owner_data_requests(id, company_id, metering_point_id, customer_id, request_scope, status, sent_at, request_payload) values ('${other(n)}', '${company}', '${point}', '${customer}', 'meter_values', 'sent', now(), '{}');

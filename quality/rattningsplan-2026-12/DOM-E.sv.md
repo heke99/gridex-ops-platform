@@ -45,6 +45,10 @@ Begärt → Nekat med orsak → Mejlat → Svar → Granska värden → Klart. E
 - En begäran utan tydlig period eller med återkommande fel väntar och ger en uppgift. Bolagen turas om i kön, så att ingen stängs ute.
 - Provet för nätägarens värden använder den vanliga lagringen med alla tabellens regler påslagna.
 
+## Bolagets första mejl
+
+Första mejlet till en nätägare om mätvärden stannar i den gemensamma spärren för första mejl (`20270120679294_first_mail_gate.sql`). Bolagets utsedda ägare läser och godkänner det under Byten och flyttar (`20270120680050_first_mail_approval_page.sql` på A2:s gren). Sidan har redan slaget "Begäran om mätvärden". Det finns ingen egen spärr här. Ärendet säger att mejlet väntar på godkännande. Mejl som väntade samtidigt görs om när det första har skickats, eftersom ja:et bara gäller ett bestämt mejl.
+
 ## Inkopplat
 
 Allt i spåret är inkopplat i grenen. Samordnaren gav spår E inkopplingen även i filer som andra spår har haft.
