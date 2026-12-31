@@ -441,6 +441,7 @@ describe('AV07 live source selection with synthetic database ports', () => {
         is: (field: string, value: unknown) => query.eq(field, value),
         lte: (field: string, value: string) => { found = found.filter(r => String(r[field]) <= value); return query },
         lt: (field: string, value: string) => { found = found.filter(r => String(r[field]) < value); return query },
+        gt: (field: string, value: string) => { found = found.filter(r => String(r[field]) > value); return query },
         or: (filter: string) => {
           if (filter.startsWith('company_id.')) {
             expect(filter).toBe(`company_id.is.null,company_id.eq."${companyId}"`)

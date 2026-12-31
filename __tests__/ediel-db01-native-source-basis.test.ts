@@ -3162,7 +3162,7 @@ expected['0b2d6563eca918d8d13ad4a4ba1c3f06749af2b9']='7ed7b83c2d6f93842936a8dc9c
 with tempfile.TemporaryDirectory(prefix='sc071-shallow-dependencies-') as d:
  root=pathlib.Path(d)
  def git(*args,check=True):return subprocess.run(['git',*args],cwd=root,check=check,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
- git('init','--quiet');git('remote','add','origin',repo.as_uri())
+ git('init','--quiet');git('config','gc.auto','0');git('config','maintenance.auto','false');git('remote','add','origin',repo.as_uri())
  head=subprocess.check_output(['git','rev-parse','HEAD'],cwd=repo,text=True).strip()
  git('fetch','--quiet','--no-tags','--depth=1','origin',head)
  # Keep the shallow tip reachable for negotiation, as in actions/checkout.
