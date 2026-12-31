@@ -7,7 +7,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
 beforeAll(async () => {
   await bootUnderlayDatabase()
   await applyForwardMigration(db, '20270120679400_correction_task_on_finalized_underlay')
-  await applyForwardMigration(db, '20270120680000_estimated_consumption_billing')
+  await applyForwardMigration(db, '20270120680510_estimated_consumption_billing')
   await seed('update auth.users set email_confirmed_at = now()')
   await seed('insert into public.user_profiles(id) values ($1) on conflict do nothing', [ACTOR])
 }, 180_000)

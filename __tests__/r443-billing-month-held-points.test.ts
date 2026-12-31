@@ -69,7 +69,7 @@ beforeAll(async () => {
   await fixture.bootUnderlayDatabase()
   io.db = fixture.db
   await applyForwardMigration(fixture.db, '20270120679400_correction_task_on_finalized_underlay')
-  await applyForwardMigration(fixture.db, '20270120680000_estimated_consumption_billing')
+  await applyForwardMigration(fixture.db, '20270120680510_estimated_consumption_billing')
   await seed('delete from public.customer_supply_periods where id = $1', [fixture.next.supply])
   await seed('insert into public.customers(id, company_id, customer_number) values ($1, $2, $3)', [other.id, A, other.id])
   await seed('insert into public.customer_sites(id, company_id, customer_id) values ($1, $2, $3)', [other.site, A, other.id])

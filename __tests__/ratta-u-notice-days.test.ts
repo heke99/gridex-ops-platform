@@ -18,7 +18,7 @@ beforeAll(async () => {
   await bootUnderlayDatabase()
   await seed(`update public.customer_contracts set status = 'signed', signed_at = '2026-01-01', notice_months = 1 where id = $1`, [own.contract])
   before = await fingerprint()
-  await applyForwardMigration(db, '20270120680001_contract_notice_days')
+  await applyForwardMigration(db, '20270120680511_contract_notice_days')
 }, 180_000)
 afterAll(closeUnderlayDatabase)
 
@@ -58,7 +58,7 @@ it('kunden signerar dagarna: de fryses i prisbilden, och ett avtal med månader 
   const signing = await createNewBusinessDatabase()
   try {
     await prepareSigning(signing)
-    await applyForwardMigration(signing, '20270120680001_contract_notice_days')
+    await applyForwardMigration(signing, '20270120680511_contract_notice_days')
     await plant(signing, `insert into public.company_email_settings(company_id,sender_email,sender_name,domain,verification_status,sender_mode,is_active) values('${CLIENT_A}','info@example.invalid','Test','example.invalid','verified','verified_domain',true);
       insert into public.company_email_templates(company_id,template_key,name,subject,body_html,body_text) values('${CLIENT_A}','contract.confirmation_sent','Test','Test','<p>Test</p>','Test')`)
     const frozen = async (n: number, days: number | null, months: number | null) => {

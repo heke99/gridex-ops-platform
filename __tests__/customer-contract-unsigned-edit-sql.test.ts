@@ -143,7 +143,7 @@ describe('actual atomic unsigned agreement edit transaction',()=>{
  })
  it('sparar uppsägningstid i dagar i avtal och prisbild och nekar dagar tillsammans med månader',async()=>{
   // Bara den del av migreringen som rör funktioner i den här databasen. Hela filen provas i ratta-u-notice-days.
-  const sql=fs.readFileSync('supabase/migrations/20270120680001_contract_notice_days.sql','utf8')
+  const sql=fs.readFileSync('supabase/migrations/20270120680511_contract_notice_days.sql','utf8')
   const loop=' ) v(target,anchor,replacement) LOOP'
   expect(sql.split(loop)).toHaveLength(2)
   await db.exec('begin')

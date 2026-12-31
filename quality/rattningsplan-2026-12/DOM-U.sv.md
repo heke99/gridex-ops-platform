@@ -34,9 +34,9 @@ Fördelningen över året är den månadsprofil som redan fanns i koden.
 
 | Id | Dom | Bevis |
 |---|---|---|
-| Uppskattad förbrukning | RÄTTAD | Migrering 680000. `ratta-u-estimate-sql`, `ratta-u-estimate-calculation`, `ratta-u-estimate-group`, `ratta-u-correction-lock-refusal`, `ratta-u-task-links`, `r443-billing-month-held-points` |
+| Uppskattad förbrukning | RÄTTAD | Migrering 680510. `ratta-u-estimate-sql`, `ratta-u-estimate-calculation`, `ratta-u-estimate-group`, `ratta-u-correction-lock-refusal`, `ratta-u-task-links`, `r443-billing-month-held-points` |
 | OPS-142 | RÄTTAD | De tre valen är borta ur gränssnittet och sparade värden rörs inte. `r4456-swedish-feedback` |
-| AVT-015 | KLAR för kundavtal, mallar kvar | Migrering 680001, `ratta-u-notice-days`, `customer-contract-unsigned-edit-sql`, `s-sign-page-behaviour`. Se nedan om mallar |
+| AVT-015 | KLAR för kundavtal, mallar kvar | Migrering 680511, `ratta-u-notice-days`, `customer-contract-unsigned-edit-sql`, `s-sign-page-behaviour`. Se nedan om mallar |
 | PROD-302 | RÄTTAD (från spår F) | `ratta-f-self-billing-selection` |
 | Delbetalning under tvist | RÄTTAD | Sparas i kvittot utan att tvisten ändras. `billing-provider-event-transitions` |
 | Månadslås före prisskrivning | RÄTTAD | `ratta-f-spot-day-write-order` |
@@ -55,7 +55,7 @@ Fakturan stannar när gränsen för preliminär fakturering i åtta månader nå
 - **Före driftsättning:** nattjobbet använder personen i `GRIDEX_AUTOMATION_USER_ID`. Den måste vara plattformsadministratör eller aktiv medlem i varje bolag. Annars nekar databasen underlagen och nattkörningen stannar. Kravet fanns redan för att starta månadskörningen, men måste kontrolleras i produktion.
 - **Årsförbrukning vid avtal och byte:** uppgiften sparas inte som egen rad när avtalet tecknas. Den läses ur avtalet, anläggningen eller nätägarens sparade meddelande när en uppskattning behövs, och nätägarens uppgift sparas då.
 - **Slutlig rättelse** för en kund som slutat skapas av en medarbetare, inte automatiskt.
-- Prov som bygger databasen direkt ur `schema.sql` och kör månadskörningen behöver vågens nya schemafil med migrering 680000. Annars saknas `gridex_read_correctable_estimates_v1`.
+- Prov som bygger databasen direkt ur `schema.sql` och kör månadskörningen behöver vågens nya schemafil med migrering 680510. Annars saknas `gridex_read_correctable_estimates_v1`.
 - Koden och migreringen måste driftsättas tillsammans, migreringen först.
 
 ## Bolagsgränser
@@ -64,11 +64,11 @@ Migreringen skapar inga tabeller i `public`. De sju tabellerna ligger i det stä
 
 ## Vem som får spara fakturaunderlag
 
-`gridex_store_billing_underlay` prövade inte om den angivna personen hör till bolaget. Anroparna är genomgångna och ingen öppen väg finns: sidrutten tar bolaget ur den inloggades behörighet, månadsknappen prövar behörighet i bolaget, testcentret kräver plattformsbehörighet och nattjobbet kräver sin hemlighet. Migrering 680000 lägger ändå in kontrollen i databasen: medlem i bolaget, plattformsadministratör, eller ingen person alls (nattjobb). Bolagsprovets listor (`rpcCompanyCases`, `rpcCompanyExceptions`) är låsta av A. Funktionen ska tas bort ur undantagslistan och U:s nya funktioner läggas in där när A är inne.
+`gridex_store_billing_underlay` prövade inte om den angivna personen hör till bolaget. Anroparna är genomgångna och ingen öppen väg finns: sidrutten tar bolaget ur den inloggades behörighet, månadsknappen prövar behörighet i bolaget, testcentret kräver plattformsbehörighet och nattjobbet kräver sin hemlighet. Migrering 680510 lägger ändå in kontrollen i databasen: medlem i bolaget, plattformsadministratör, eller ingen person alls (nattjobb). Samma kontroll finns i alla U:s funktioner som tar en utförare. Bolagsprovet har fall för dem.
 
 ## Kontrollsummor
 
 | Migrering | sha256 |
 |---|---|
-| 20270120680000_estimated_consumption_billing.sql | 4d910d25d6461598bd6461aec30ed612a47e4451a0a6c4d066e88c6cb7de0fad |
-| 20270120680001_contract_notice_days.sql | d757c9c98421982ab922ce662b53e315fb530464e1b9451afed10007cbac5fd9 |
+| 20270120680510_estimated_consumption_billing.sql | 4d910d25d6461598bd6461aec30ed612a47e4451a0a6c4d066e88c6cb7de0fad |
+| 20270120680511_contract_notice_days.sql | d757c9c98421982ab922ce662b53e315fb530464e1b9451afed10007cbac5fd9 |

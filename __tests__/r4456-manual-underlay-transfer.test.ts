@@ -30,7 +30,7 @@ beforeAll(async () => {
   await applyForwardMigration(db, '20270120629001_history_need_recheck_receipt')
   await applyForwardMigration(db, '20270120631001_manual_underlay_meter_receipts.sql')
   await applyForwardMigration(db, '20270120679400_correction_task_on_finalized_underlay')
-  await applyForwardMigration(db, '20270120680000_estimated_consumption_billing')
+  await applyForwardMigration(db, '20270120680510_estimated_consumption_billing')
   await seed('update auth.users set email_confirmed_at=now() where id=$1', [ACTOR])
   await seed("insert into public.user_profiles(id,email,user_status) values ($1,'staff@example.test','active')", [ACTOR])
   await seed(`insert into public.company_memberships(company_id,user_id,membership_role,status,is_active,accepted_at)

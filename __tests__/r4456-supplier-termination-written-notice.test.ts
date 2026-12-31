@@ -86,7 +86,7 @@ beforeAll(async () => {
   await applyForwardMigration(io.db, SWITCH_ALARM_MIGRATION)
   await applyForwardMigration(io.db, SAME_DAY_MIGRATION)
   await applyForwardMigration(io.db, '20270120545100_alarm_delivery_recipient')
-  await applyForwardMigration(io.db, '20270120680001_contract_notice_days')
+  await applyForwardMigration(io.db, '20270120680511_contract_notice_days')
   await io.db.exec(`insert into gridex_correction_process.epochs(table_name) select unnest(array['customer_operation_tasks','customer_cases','customer_contracts','customer_contract_events','metering_points'])`)
   await loadRetentionCatalogs(io.db)
   await seedCompanyPeople(io.db, [{ id: COMPANY, name: 'Bolag A', contact: 'drift@bolag.test' }, { id: OTHER, name: 'Bolag B' }, { id: PLATFORM, name: 'Plattformsbolaget' }], [

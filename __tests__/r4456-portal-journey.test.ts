@@ -41,7 +41,7 @@ const companies = [CLIENT_A, CLIENT_B, GRIDEX].map((company, n) => {
 beforeAll(async () => {
   io.db = await createNewBusinessDatabase()
   await applyProductionOffset(io.db)
-  await applyForwardMigration(io.db, '20270120680001_contract_notice_days')
+  await applyForwardMigration(io.db, '20270120680511_contract_notice_days')
   await loadRetentionCatalogs(io.db)
   await seed(io.db, `insert into gridex_correction_process.epochs(table_name)
     select distinct c.relname from pg_trigger t join pg_class c on c.oid=t.tgrelid
