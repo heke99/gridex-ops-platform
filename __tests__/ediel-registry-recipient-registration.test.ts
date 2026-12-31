@@ -791,9 +791,12 @@ it.each(['anon','authenticated','service_role'])('gives %s no direct access to t
 
 // Nätägare som redan har certifikat får kvitto genom samma knapp, utan nya rader.
 const oldAddress='70101@ediel.se'
+const existingColumns=`id,company_id,scope,environment,usage,purpose,owner_ediel_id,owner_subaddress,certificate_type,message_family,message_type,source,
+  certificate_fingerprint,fingerprint_sha256,public_certificate_pem,valid_from,valid_to,certificate_valid_from,certificate_valid_to,
+  status,encryption_status,secret_reference,needs_verification,metadata,created_at,updated_at`
 async function existing(lookupMail:string|null,patch:Record<string,unknown>={}) {
   for(const [i,c] of [certs.v3.first,certs.v3.second].entries()) await db.query(`insert into public.ediel_certificates
-    select (jsonb_populate_record(null::public.ediel_certificates,$1::jsonb)).*`,[JSON.stringify({
+    (${existingColumns}) select ${existingColumns} from jsonb_populate_record(null::public.ediel_certificates,$1::jsonb)`,[JSON.stringify({
       id:id(500+i),scope:'platform_shared',environment:'production',usage:'outbound_recipient',purpose:'encryption',
       owner_ediel_id:'70101',owner_subaddress:'SCH',certificate_type:'smime',message_family:'PRODAT',message_type:'PRODAT',source:'expisoft_ldap',
       certificate_fingerprint:createHash('sha256').update(c.raw).digest('hex').toUpperCase(),

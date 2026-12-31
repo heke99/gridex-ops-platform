@@ -212,11 +212,12 @@ it('keeps the company\'s own stop for that company alone', async () => {
 })
 it('lets an older edition decide alone, also when it says no', async () => {
   await approved()
-  await seed(db, `alter table gridex_certificate_trust.platform_recipient_editions disable trigger all;
-    insert into gridex_certificate_trust.platform_recipient_editions select (jsonb_populate_record(null::gridex_certificate_trust.platform_recipient_editions,
-      '{"id":"${id(91)}","receiver_ediel_id":"${receiver}"}'::jsonb||jsonb_build_object('proposal_id','${id(92)}','valid_from',now()+interval '1 hour','valid_to',now()+interval '2 hours',
-      'materials','{}'::jsonb,'published_at',now()))).*`)
+  // En utgåva som ännu inte har börjat gälla. Den nya källan får inte ta över i förtid.
+  await seed(db, `insert into gridex_certificate_trust.authority_versions(company_id,environment,receiver_ediel_id,register_version,original_reference,original_sha256,
+    legal_authority_reference,process_authority_reference,owner_register_reference,valid_from,valid_to,recipient_fingerprints,anchors,intermediates,crls,publisher_role)
+    values('${A}','production','${receiver}','v','o',repeat('a',64),'l','p','r',now()+interval '1 hour',now()+interval '2 hours','["x"]','["x"]','[]','["x"]','prov')`)
   expect(await read()).toBeNull()
+  expect(await read(B)).not.toBeNull()
 })
 it('stops when a list expires, raises an alarm and starts again with the next list', async () => {
   await approved()
@@ -226,7 +227,7 @@ it('stops when a list expires, raises an alarm and starts again with the next li
   expect(await read()).toBeNull()
   expect(await ready()).toBe(false)
   expect((await keys()).map(k => k.kind)).toEqual(['crl_issuer_stopped'])
-  expect((await readIssuerLists()).lists[1]).toMatchObject({ current: false, problem: expect.stringContaining('Listan har gått ut') })
+  expect((await readIssuerLists(ADMIN)).lists[1]).toMatchObject({ current: false, problem: expect.stringContaining('Listan har gått ut') })
   // Det ordinarie hämtjobbet tar samma källor.
   expect(await refreshCrlSources({ store: supabaseCrlSnapshotStore(), allowedHosts: [host], fetch: async () => { throw Error('ldap only') },
     ldap: directory({ v3: certs.v3.later }) })).toMatchObject({ refreshed: 1, failed: 0, notDue: 1 })
@@ -242,30 +243,31 @@ it('raises an alarm an hour after approval when a list was never fetched', async
   expect((await db.query('select kind from gridex_certificate_trust.crl_alarms_v1()')).rows).toEqual([{ kind: 'crl_issuer_missing' }, { kind: 'crl_issuer_missing' }])
 })
 it('says exactly why a list is missing and keeps approval closed until both are verified', async () => {
-  expect((await readIssuerLists()).lists.map(l => l.problem)).toEqual(['Listan har inte hämtats ännu.', 'Listan har inte hämtats ännu.'])
+  expect((await readIssuerLists(ADMIN)).lists.map(l => l.problem)).toEqual(['Listan har inte hämtats ännu.', 'Listan har inte hämtats ännu.'])
   vi.stubEnv('EDIEL_CRL_ALLOWED_HOSTS', 'annan.example.invalid')
   const refused = await fetchIssuerLists(directory())
   expect(refused.map(r => r.ok)).toEqual([false, false])
-  expect((await readIssuerLists()).lists[0].problem).toMatch(/^Värden saknas i listan över tillåtna värdar/)
+  expect((await readIssuerLists(ADMIN)).lists[0].problem).toMatch(/^Värden saknas i listan över tillåtna värdar/)
   vi.stubEnv('EDIEL_CRL_ALLOWED_HOSTS', host)
   // Ett svar från fel utfärdare och ett uteblivet svar visas direkt, trots felet nyss.
   expect((await fetchIssuerLists(directory({ v2: certs.v3.clean, v3: Error('down') }))).map(r => r.message)).toEqual([
     expect.stringContaining('underskrift'), expect.stringContaining('svarade inte')])
-  const view = await readIssuerLists()
+  const view = await readIssuerLists(ADMIN)
   expect(view.ready).toBe(false)
   expect(view.lists[1].problem).toContain('svarade inte')
   await fetchIssuerLists(directory({ v3: Error('down') }))
   expect(await ready()).toBe(false)
   expect(await evidence()).toEqual({ status: 'held', reason: 'crl_missing' })
   await fetchIssuerLists(directory())
-  const done = await readIssuerLists()
+  const done = await readIssuerLists(ADMIN)
   expect(done).toMatchObject({ ready: true, lists: [{ current: true, problem: null }, { current: true, problem: null }] })
   expect(JSON.stringify(done)).not.toMatch(/BEGIN|sourceId|0000-4000/)
 })
 it('gives the list status to a super administrator only and keeps everything else private', async () => {
   await expect(scoped(() => one('select public.ediel_issuer_crl_status_v1($1) v', [PERSON]))).rejects.toThrow('ca_root_super_admin_required')
+  await expect(readIssuerLists(PERSON)).rejects.toThrow('issuer_list_status_unavailable')
+  rpc.mockClear()
   guard.mockResolvedValue({ isAdmin: true, isPlatformAdmin: false, userId: ADMIN })
-  await expect(readIssuerLists()).rejects.toThrow()
   await expect(fetchIssuerLists(directory())).rejects.toThrow()
   expect(rpc).not.toHaveBeenCalled()
   for (const role of ['anon', 'authenticated', 'service_role']) {
