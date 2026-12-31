@@ -23,5 +23,6 @@ export default function InfoRequestProcessDetails({ decision, showTechnicalDetai
       <div><dt className="font-semibold">Teknisk bevakning till</dt><dd>{decision.timeBasis.technicalDueAt??'Ingen aktiv teknisk tidsgräns'}</dd></div>
       <div><dt className="font-semibold">Tillåtna åtgärder</dt><dd>{decision.allowedActions.map(action=>action==='read_source'?'Läsa källbeslut':'Granska manuellt').join(', ')||'Läsbehörighet krävs'}. Ingen automatisk omsändning.</dd></div>
     </dl>
+    <details className="mt-2"><summary className="cursor-pointer font-semibold">Teknisk detalj</summary><p className="mt-1 break-words">{decision.waitingFor.join(', ')||'–'}</p></details>
   </div>
 }

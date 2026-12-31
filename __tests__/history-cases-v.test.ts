@@ -10,6 +10,8 @@ vi.mock('@/lib/supabase/service', async () => {
   db.current = memoryDatabase()
   return { supabaseService: memoryClient(db.current) }
 })
+vi.mock('@/lib/supabase/server', async () => ({ createSupabaseServerClient: async () => (await import('@/lib/supabase/service')).supabaseService }))
+vi.mock('@/app/admin/platform/white-labels/actions', () => ({ assignCompanyToWhiteLabelAction: async () => {} }))
 const saved = vi.hoisted(() => ({ input: null as Record<string, unknown> | null }))
 vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminAccess: async () => ({ userId: 'admin', email: null }), requirePlatformAdminActionAccess: async () => ({ userId: 'admin' }) }))
 vi.mock('@/lib/ediel/productionApprovalRetry', () => ({ retryProductionApprovalAfterSave: () => {} }))
@@ -175,6 +177,43 @@ describe('PROD-87: kundsökning på anläggning och mätpunkt', () => {
     expect(await search('735999100000000003')).toEqual([])
     expect(await search('735999100000000009')).toEqual([])
   })
+})
+
+it('PROD-142: hälsan visar webbmeddelanden där leveransen är oklar, och ett läsfel blir aldrig grönt', async () => {
+  const read = async () => (await getOpsHealth()).rows.find((row) => row.check_key === 'queue:webhook_delivery_uncertain')
+  db.current.tables.webhook_deliveries = [{ id: id(13, 1), status: 'delivery_uncertain' }, { id: id(13, 2), status: 'sent' }]
+  expect(await read()).toMatchObject({ status: 'warning', issue_count: 1 })
+  db.current.tables.webhook_deliveries = [{ id: id(13, 2), status: 'sent' }]
+  expect(await read()).toMatchObject({ status: 'ok', issue_count: 0 })
+  db.current.errors.webhook_deliveries = { code: '42501', message: 'permission denied' }
+  expect(await read()).toMatchObject({ status: 'blocking' })
+})
+
+it('PROD-309: läsrollen ser plattformens bolag men får inte ändra', async () => {
+  const { listWhiteLabelPlatformIdsForUser, userCanManageActorTestingForCompany } = await import('@/lib/ediel/actorTesting')
+  const member = (n: number, membership_role: string, status = 'active') => ({ id: id(14, n), user_id: id(15, n), white_label_platform_id: id(16, 1), membership_role, status })
+  db.current.tables.white_label_platform_memberships = [member(1, 'viewer'), member(2, 'admin'), member(3, 'viewer', 'disabled')]
+  db.current.tables.companies = [{ id: COMPANY, white_label_platform_id: id(16, 1) }]
+  expect(await listWhiteLabelPlatformIdsForUser(id(15, 1))).toEqual([id(16, 1)])
+  expect(await listWhiteLabelPlatformIdsForUser(id(15, 3))).toEqual([])
+  expect(await userCanManageActorTestingForCompany(id(15, 1), COMPANY, false)).toBe(false)
+  expect(await userCanManageActorTestingForCompany(id(15, 2), COMPANY, false)).toBe(true)
+})
+
+it('PROD-145: ett mottaget svar visas som mottaget för kunden', async () => {
+  const { portalInfoRequestStatusLabel } = await import('@/lib/customer-portal/labels')
+  expect(portalInfoRequestStatusLabel('received')).toBe('Mottaget')
+  expect(portalInfoRequestStatusLabel('okänt')).toBe('Under handläggning')
+})
+
+it('PROD-269: varje formulär skickar plattformen som visades', async () => {
+  vi.stubGlobal('React', await import('react'))
+  db.current.tables.white_label_platforms = [{ id: id(16, 1), name: 'Plattform', slug: 'p', status: 'active', support_email: null, created_at: '2026-01-01' }]
+  db.current.tables.companies = [{ id: COMPANY, name: 'Kopplat', white_label_platform_id: id(16, 1), status: 'active' }, { id: OTHER, name: 'Fritt', white_label_platform_id: null, status: 'active' }]
+  const { default: Page } = await import('@/app/admin/platform/white-labels/page')
+  const html = renderToStaticMarkup(await Page())
+  expect(html).toContain(`name="expected_white_label_platform_id" value="${id(16, 1)}"`)
+  expect(html).toContain('name="expected_white_label_platform_id" value=""')
 })
 
 describe('PROD-11: hälsan', () => {

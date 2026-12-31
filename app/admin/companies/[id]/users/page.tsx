@@ -366,7 +366,7 @@ export default async function CompanyUsersPage({
                           </button>
                         </form>
 
-                        {user.status === 'disabled' ? (
+                        {user.status === 'disabled' && user.membershipRole !== 'owner' ? (
                           <form action={reactivateCompanyUserFormAction}>
                             <input type="hidden" name="company_id" value={company.id} />
                             <input type="hidden" name="user_id" value={user.userId} />

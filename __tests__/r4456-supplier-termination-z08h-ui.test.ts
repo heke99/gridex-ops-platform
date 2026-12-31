@@ -238,7 +238,7 @@ describe('formuläret för bolagets uppsägning', () => {
     expect(await saveContractEventAction(form(rescission))).toEqual({ status: 'invalid', message: expect.stringContaining(text) })
   })
   it.each([
-    ['supplier_termination_z08h_sent', 'nätföretaget har fått uppgiften'],
+    ['supplier_termination_z08h_sent', 'redan anmäld till nätföretaget'],
     ['supplier_termination_correction_forbidden', 'Du saknar behörighet att rätta uppsägningen'],
     ['supplier_termination_contract_not_in_company', 'Kundavtalet hittades inte för valt bolag'],
   ])('ett nej från rättelsen (%s) kommer tillbaka som text till formuläret', async (code, text) => {

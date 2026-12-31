@@ -87,7 +87,7 @@ export async function readPlatformOverview(month = monthStart()) {
     })
   }
   // Den samlade räkningen saknas eller misslyckades: läs bolag för bolag, där ett fel visas som okänt.
-  return mapWithConcurrency(companies, 4, async company => {
+  return mapWithConcurrency(companies, 8, async company => {
     const [failedEdiel, unresolvedEdiel, openIssues, customers, meteringPoints, customerBlockers, metric] = await Promise.all([
       platformAnalyticsCount('ediel_messages', company.id, ['failed', 'error', 'rejected', 'blocked']),
       platformAnalyticsCount('ediel_messages', company.id, ['pending', 'queued', 'received', 'manual_review']),

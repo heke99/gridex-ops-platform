@@ -77,11 +77,13 @@ export default async function PlatformWhiteLabelsPage() {
                       <span className="font-semibold text-slate-900">{company.name}</span>
                       <input type="hidden" name="company_id" value={company.id} />
                       <input type="hidden" name="white_label_platform_id" value="" />
+                      <input type="hidden" name="expected_white_label_platform_id" value={company.white_label_platform_id ?? ''} />
                       <button className="text-xs font-black text-red-700 hover:underline">Koppla bort</button>
                     </form>
                   ))}
                   <form action={assignCompanyToWhiteLabelAction} className="flex flex-wrap items-center gap-2">
                     <input type="hidden" name="white_label_platform_id" value={row.id} />
+                    <input type="hidden" name="expected_white_label_platform_id" value="" />
                     <select aria-label="Bolag att koppla" name="company_id" required defaultValue="" className="min-w-0 flex-1 rounded-2xl border border-slate-300 px-3 py-2 text-sm">
                       <option value="" disabled>Välj bolag att koppla…</option>
                       {companyRows.filter((company) => !company.white_label_platform_id).map((company) => (

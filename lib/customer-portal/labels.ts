@@ -40,6 +40,7 @@ const INFO_REQUEST_STATUS: Record<string, string> = {
   waiting_for_aperak: 'Väntar på svar från nätbolaget',
   waiting_for_z02: 'Väntar på svar från nätbolaget',
   z02_received: 'Svar mottaget',
+  received: 'Mottaget',
   negative_aperak: 'Under handläggning',
   manual_review_required: 'Under handläggning',
   missing_binding_info: 'Uppgifter om bindningstid saknas',

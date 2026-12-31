@@ -29,6 +29,8 @@ beforeAll(async () => {
     create table findings(company_id uuid,key text,n bigint);
     create function canonical_set_architecture_finding(a uuid,b text,c text,d text,e text,f bigint,g text,h text,i text) returns void language sql as 'insert into findings values(a,b,f)';
     create function gridex_normalize_country_code(a text,b text) returns text language sql as 'select coalesce(a,b)';
+    create function gridex_normalize_swedish_organization_number(a text) returns text language sql as 'select a';
+    create function gridex_normalize_postal_code(a text,b text) returns text language sql as 'select a';
     create function gridex_rebuild_company_legal_profile(a uuid,b uuid,c boolean) returns jsonb language sql as $$select '{}'::jsonb$$;
     insert into companies(id,name,customer_number_prefix) values('${COMPANY}','Ett','ETT'),('${OTHER}','Två','TVA'),('${NEW}','Tre','TRE');
     insert into customers values(gen_random_uuid(),'${COMPANY}');

@@ -142,7 +142,7 @@ it('includes the oldest company after 500 in totals and ranking before limiting 
   expect(card(html,'Misslyckade Ediel')).toBe('4')
   expect(html).toContain('Visar 250 av 501 bolag')
   expect(calls.filter(call=>call.table==='companies')).toHaveLength(3)
-  expect(calls).toHaveLength(501*7+3)
+  expect(calls).toHaveLength(501*7+3+1) // Ett försök att räkna alla bolag samlat.
 })
 
 it('shows a verified zero and no leading company even if Ediel alarms exist', async()=>{

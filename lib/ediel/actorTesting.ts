@@ -882,14 +882,15 @@ export async function getActorTestingSummary(companyId: string): Promise<ActorTe
   return buildSummary(data as unknown as ActorTestingCompanyRow, results)
 }
 
-export async function listWhiteLabelPlatformIdsForUser(userId: string): Promise<string[]> {
+/** Läsrollen får se bolagen men aldrig ändra något. */
+export async function listWhiteLabelPlatformIdsForUser(userId: string, access: 'read' | 'manage' = 'read'): Promise<string[]> {
   try {
     const { data, error } = await supabaseService
       .from('white_label_platform_memberships')
       .select('white_label_platform_id')
       .eq('user_id', userId)
       .eq('status', 'active')
-      .in('membership_role', ['owner', 'admin'])
+      .in('membership_role', access === 'read' ? ['owner', 'admin', 'viewer'] : ['owner', 'admin'])
 
     if (error) {
       if (isMissingRelationError(error)) return []
@@ -907,7 +908,7 @@ export async function listWhiteLabelPlatformIdsForUser(userId: string): Promise<
 
 export async function userCanManageActorTestingForCompany(userId: string, companyId: string, isPlatformAdmin: boolean): Promise<boolean> {
   if (isPlatformAdmin) return true
-  const platformIds = await listWhiteLabelPlatformIdsForUser(userId)
+  const platformIds = await listWhiteLabelPlatformIdsForUser(userId, 'manage')
   if (platformIds.length === 0) return false
 
   const { data, error } = await supabaseService
