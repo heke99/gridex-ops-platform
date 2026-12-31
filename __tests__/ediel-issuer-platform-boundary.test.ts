@@ -153,10 +153,10 @@ const expectedPass = [
   [owners, 'eq', 'is_electricity_grid_owner_scope', true],
   [owners, 'not', 'ediel_id', 'in', '(91100,91109,91999,65999,123456)'],
   [owners, 'order', 'platform_market_actor_id'], [owners, 'range', 0, 499],
-  [identifiers, 'select', 'id,actor_id,identifier_type,identifier_value', { count: 'exact' }],
+  [identifiers, 'select', 'id,actor_id,identifier_type,identifier_value,is_verified,valid_from,valid_to', { count: 'exact' }],
   [identifiers, 'or', 'identifier_type.ilike.edielid,identifier_type.ilike.ediel_id,identifier_type.ilike.ediel'],
   [identifiers, 'order', 'id'], [identifiers, 'range', 0, 499],
-  [certificates, 'select', 'id,actor_id,ediel_id,environment,purpose,certificate_type,status,valid_from,valid_to,fingerprint_sha256,raw_certificate_pem,issuer', { count: 'exact' }],
+  [certificates, 'select', 'id,actor_id,ediel_id,environment,purpose,certificate_type,status,valid_from,valid_to,updated_at,serial_number,source,fingerprint_sha256,raw_certificate_pem,issuer', { count: 'exact' }],
   [certificates, 'eq', 'environment', 'production'], [certificates, 'eq', 'purpose', 'encryption'],
   [certificates, 'order', 'id'], [certificates, 'range', 0, 499],
 ]
