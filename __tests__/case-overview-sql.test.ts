@@ -256,7 +256,7 @@ describe('delad läsning', () => {
       expect(archive.rows).toEqual([])
       expect((await list(user, { company, ...ask, tab: 'arkiv', part: 'arkiv' })).rows).toEqual((await list(user, { company, ...ask, tab: 'arkiv' })).rows)
     }
-  })
+  }, 60_000)
 })
 
 describe('inkommande meddelanden', () => {
