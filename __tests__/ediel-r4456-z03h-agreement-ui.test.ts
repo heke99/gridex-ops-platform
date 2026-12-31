@@ -136,7 +136,7 @@ describe('sidan om Z03H', () => {
     expect(html.includes('Återkalla avtalet')).toBe(status !== 'withdrawn')
   })
   it('säger för vilket nätföretag det är påslaget', () => {
-    expect(page([row('active')])).toContain('Det gäller bara Syntetnät (produktion). För alla andra är det avstängt.')
+    expect(page([row('active')])).toContain('Det gäller bara Syntetnät (produktion). För alla andra är den avstängd.')
   })
   it('knappen för att godkänna finns bara för en superadmin, och den som bara får läsa ser inga formulär', () => {
     expect(page([row('waiting')])).not.toContain('Godkänn och slå på')

@@ -58,6 +58,19 @@ Proven ligger i `history-cases-v` om inget annat står.
 | PROD-305 | RÄTTAD | Filer i UTF-8 och Windows-1252 läses rätt. Text som inte går att läsa säkert avvisas | history-cases-v |
 | ONB-14 | RÄTTAD | Alla aktiva bolag går att välja | history-cases-v |
 
+Förslag från spår T och W:
+
+| Id | Dom | Vad som ändrats | Bevis |
+|---|---|---|---|
+| PROD-142 | RÄTTAD | Hälsan räknar webbmeddelanden där leveransen är oklar | history-cases-v |
+| PROD-145 | RÄTTAD | Kunden ser "Mottaget" när svaret har kommit in | history-cases-v |
+| PROD-165 | RÄTTAD | En avstängd ägare får ingen knapp som databasen nekar | company-user-role-labels |
+| PROD-269 | RÄTTAD här | Formulären skickar plattformen som visades. Kontrollen finns i spår T | history-cases-v |
+| PROD-309 | RÄTTAD | Läsrollen ser plattformens bolag men får inte ändra | history-cases-v |
+| PROD-52 | RÄTTAD i `governance.ts`, resten VÄNTAR PAKET A | Ett läsfel stoppar räkningen före radering. Testmärkningen i `deleteTestCompanyAction` är kvar | complete-lists |
+| PROD-200 | VÄNTAR PAKET A | `companies/actions.ts` måste ta emot versionen. Lägg då `expected_version` i formuläret i `companies/page.tsx` | |
+| OPS-068 | INTE ÄNDRAD | De 13 läsningarna på ansökans detaljsida går redan samtidigt. Dela sidan först när en mätning visar vilken läsning som fördröjer den | kodläsning |
+
 `app/admin/operations/page.tsx` och `lib/cis/db-data.ts` låstes av spår F efter att ändringarna här redan var sparade. Ändringarna ligger på andra rader, men slå ihop dem med eftertanke.
 
 ### SIM-72: antal databasanrop
