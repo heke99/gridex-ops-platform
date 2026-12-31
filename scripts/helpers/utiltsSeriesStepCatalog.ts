@@ -75,7 +75,8 @@ export function committedValueMeteringBody(revision: string, scoped: string, pre
 
 // These migrations change owners in place after the series answers. The checksum-bound files declare every exact replacement.
 const laterMigrations = ['20270120679320_e66_review_saved_with_decision.sql', '20270120679322_e66_changed_quality_is_a_correction.sql',
-  '20270120679323_e66_correction_after_customer_change.sql', '20270120680262_ediel_e66_reply_between_turns.sql']
+  '20270120679323_e66_correction_after_customer_change.sql', '20270120680262_ediel_e66_reply_between_turns.sql',
+  '20270120680263_e66_value_lookup_by_key.sql']
 const quoted = (text: string | undefined) => text?.replaceAll("''", "'")
 
 /** The expected body after the migrations above. Every other function is returned unchanged. */

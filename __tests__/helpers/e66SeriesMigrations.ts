@@ -31,6 +31,7 @@ export const E66_SERIES = [
   '20270120680260_ediel_e66_readiness_batches',
   '20270120680261_ediel_e66_point_gate_batches',
   '20270120680262_ediel_e66_reply_between_turns',
+  '20270120680263_e66_value_lookup_by_key',
 ]
 
 export async function applyE66Series(db: PGlite): Promise<void> {
