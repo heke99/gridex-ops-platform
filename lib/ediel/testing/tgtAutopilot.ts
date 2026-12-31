@@ -417,6 +417,7 @@ async function createDraftForStep(params: {
     params.evaluation.definition.suite,
     params.evaluation.definition.roleCode,
     params.evaluation.definition.testCaseCode,
+    params.evaluation.testRun,
   );
 
   const dateBuild=params.step.family==='PRODAT'?await resolveTgtDateEventBuildContext({run:params.evaluation.testRun,stepNo:params.step.stepNo,code:params.step.code,runtime:systemTestContext,testData:importedTestData??getEdielTgtTestDataForCase(params.evaluation.definition.suite,params.evaluation.definition.roleCode,params.evaluation.definition.testCaseCode)}):undefined;

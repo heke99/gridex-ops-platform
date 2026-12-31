@@ -6,6 +6,7 @@ import type { EdielTestRunRow } from '@/lib/ediel/types'
 type StartInput = Parameters<typeof createEdielTestRun>[0]
 
 const REFUSALS: Record<string, string> = {
+  ediel_tgt_data_inactive: 'Testdata är inaktiva. Aktivera testdata innan du startar en ny körning.',
   agt_test_already_active: 'Ett AGT-test är redan aktivt. Avsluta eller markera det som misslyckat innan du startar ett nytt.',
   agt_test_replacement_changed: 'Den tidigare körningen har ändrats. Läs in sidan på nytt och försök igen.',
   active_role_scoped_test_configuration_required: 'Aktiv testinställning saknas för testfallet. Spara testinställningarna och försök igen.',

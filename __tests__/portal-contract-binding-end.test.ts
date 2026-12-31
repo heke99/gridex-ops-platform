@@ -44,3 +44,23 @@ it('AVT-038: shows the spot surcharge and the variable fee on their own rows, ea
   rows.list = [{ ...base, binding_months: 0, spot_markup_ore_per_kwh: null, variable_fee_ore_per_kwh: null }]
   expect((await render()).replaceAll('<!-- -->', '')).toMatch(/Påslag på spotpris: <strong>—<\/strong>/)
 })
+
+it.each([
+  ['2099-03-08', '2099-02-11', '2099-03-08', '2100-03-08'],
+  [null, '2099-02-11', '2099-02-11', '2100-02-11'],
+  [null, null, '2099-01-15', '2100-01-15'],
+  ['2099-05-31T22:00:00Z', null, '2099-06-01', '2100-06-01'],
+])('PROD-292: faktisk start %s och bekräftad %s ger samma grund för start och bindning', async (actual, confirmed, start, end) => {
+  rows.list = [{ ...base, binding_months: 12, actual_start_date: actual, confirmed_start_date: confirmed }]
+  const html = await render()
+  expect(html).toContain('Start ' + start)
+  expect(html).toContain('Bindning till')
+  expect(html).toContain(end)
+})
+
+it('PROD-292: ett ogiltigt faktiskt datum ersätts inte av bekräftad eller planerad start', async () => {
+  rows.list = [{ ...base, binding_months: 12, actual_start_date: '2099-02-30', confirmed_start_date: '2099-02-11' }]
+  const html = await render()
+  expect(html).toContain('Start —')
+  expect(html).not.toContain('Bindning till')
+})

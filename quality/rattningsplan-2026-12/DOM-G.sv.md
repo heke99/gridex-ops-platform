@@ -1,12 +1,12 @@
 # Spår G: aktörstest och startkontroller
 
-66 fall. RÄTTAD: 57, FINNS EJ: 1, VÄNTAR V: 6, ÄGARBESLUT: 2.
+Av 66 fall är 63 rättade, 1 finns inte och 2 kräver ägarbeslut.
 
 Inga verkliga aktörsintyg eller godkännanden är ändrade och ingen startspärr är borttagen. Superadmin räcker ensam som beslutsfattare. Migreringarna 20270120679500 till 20270120679507 är inte körda mot någon fjärrdatabas. Schemafil och databastyper är inte uppdaterade; det görs i det ordinarie exportflödet.
 
 Före och efter: de nio provfiler som hör till certifikat, bevispaket, behörighet, testcentret och kopplingar gav 22 fel mot grenens startpunkt och inga fel efter rättningen. Siffror för databasproven står i tabellen. AGT-03, PROD-41, PROD-44, PROD-99, PROD-170 och PROD-221 har prov efter rättningen men ingen egen körning mot den gamla koden är sparad.
 
-Kvar för samordnaren: registrera de åtta migreringarnas kontrollsummor i migration-history-manifest.json och kör den ordinarie schemaexporten.
+Kvar för samordnaren: registrera de nio migreringarnas kontrollsummor i migration-history-manifest.json och kör den ordinarie schemaexporten.
 
 Bolagsgränsen: 20270120679505 rättar brister som bolagsprovet hittade. Testkörning, testinställning och ruttguide tog emot certifikat, motpart, transportprofil och brevlåda från ett annat bolag. Ruttguiden och balansansvarig prövade inte handläggarens rätt i databasen. Kontrolljobbet svarade olika för ett okänt och ett främmande jobb.
 
@@ -20,6 +20,7 @@ Bolagsgränsen: 20270120679505 rättar brister som bolagsprovet hittade. Testkö
 | 20270120679505_ediel_test_and_route_references.sql | 00061ee5851c3ee0e815c594a8fbc87426847d6601b74e884922bf161afe4305 |
 | 20270120679506_ediel_system_test_cleanup_and_settings.sql | 7fb946e5f064f15ab038e248d3cb88a6bfd18509210d27346bf4290c5157b13c |
 | 20270120679507_registry_route_closure_keeps_company_live.sql | 78e20806451e531467c42df502910756b2268c5bb8ddecbccc719f3e4aaed3e1 |
+| 20270120680380_tgt_run_data.sql | c0b35103166cf88c426a4d694acf0a623c6ac4a20dfbe86c78039f6497342d32 |
 
 | Fall | Dom | Vad | Bevis |
 |---|---|---|---|
@@ -81,24 +82,24 @@ Bolagsgränsen: 20270120679505 rättar brister som bolagsprovet hittade. Testkö
 | AGT-11 | RÄTTAD | Klart kräver en ifylld versionsbeteckning med siffra. Äldre beteckningar, som 1.0, godtas så att ägarens godkända väg fungerar. | r4456-company-new-business-gate.test.ts |
 | PROD-44 | RÄTTAD | Kontrollsteget hämtar kvittot från föregående körning och stoppar om bolag, version eller adress skiljer sig. Kontrollsteget (tenant-admin-verify) kräver samma driftsatta commit som uppstartssteget (tenant-bootstrap). Driftsätts en ny version däremellan måste uppstartssteget köras om först. | production-certification-chain.test.ts, gridex-production-certification-e2e-regression.cjs. Arbetsflödet är inte kört mot produktion |
 | AGT-06 | FINNS EJ | Funktionerna som läser och skriver anteckningsfältet (parseEdielAgtRunMetadata, buildEdielAgtRunNotes, mergeEdielAgtRunMetadata m.fl.) har ingen anropare. Bara validateL7PayloadPreflight används. Felet kan därför inte nås. | Sökning i app, lib, scripts och __tests__ |
-| ONB-13 | VÄNTAR V | app/admin/ediel/readiness/page.tsx. | Förslag nedan |
-| AGT-14 | VÄNTAR V | app/admin/ediel/readiness/page.tsx. | Förslag nedan |
-| PROD-17 | VÄNTAR V | lib/ediel/actorTesting.ts. | Förslag nedan |
-| AGT-07 | VÄNTAR V | lib/ediel/actorTesting.ts. | Förslag nedan |
-| PROD-297 | VÄNTAR V | lib/ediel/actorTesting.ts och lib/platform/workQueue.ts. | Förslag nedan |
-| PROD-166 | VÄNTAR V | lib/ediel/testing/tgtTestDataStore.ts. | Förslag nedan |
+| ONB-13 | RÄTTAD | Även bolag under uppstart går att välja. Avstängda, stängda och arkiverade bolag är spärrade. | ko3-readiness |
+| AGT-14 | RÄTTAD | Status och aktiva lås delas upp i sidor med bolagsnamn. Läsfel visas per del. | ko3-readiness |
+| PROD-17 | RÄTTAD | Historiken behåller godkända prov. Sammanräkningen räknar bara aktuella resultat. | ko3-actor-testing |
+| AGT-07 | RÄTTAD | Energitjänsteföretag räknar E3 till E8 samt UE1 och UE2. Elhandlarens prov är oförändrade. | ko3-actor-testing |
+| PROD-297 | RÄTTAD | Stängt bolag visas som blockerat även vid tidigare drift. Arbetskön leder till historiken. | ko3-actor-testing, ko3-work-queue |
+| PROD-166 | RÄTTAD | Importens version och innehåll sparas per bolag och körning vid start. Inaktiv import stoppar en ny körning. | ko3-tgt-data, ko3-tgt-sql |
 | PROD-67 | ÄGARBESLUT | Den gemensamma raden skapas med stoppet påslaget (globally_frozen = true). Läses den som den är stoppas alla utskick i alla bolag direkt. | Förslag nedan |
 | FL-07 | ÄGARBESLUT | AI-lista kräver ett eget bevis och ingen väg skriver det. Ett sådant bevis får inte skapas utan ett verkligt prov. | Förslag nedan |
 
 ## Färdiga förslag för filer som ett annat spår har
 
 - **PROD-136, rest (T):** `productionReadiness.part-2.ts` ska bara räkna aktörsprofil och balansansvarig där `valid_from` har börjat och `valid_to` inte har passerat.
-- **ONB-13 (V):** `readiness/page.tsx` ska hämta bolag på samma sätt som testcentret: status `active` eller `onboarding`, men inte livscykel `suspended`, `closing` eller `closed`.
-- **AGT-14 (V):** samma sida ska filtrera på valt bolag eller delas i sidor, visa bolagets namn och säga till när läsningen misslyckas.
-- **PROD-17 (V):** `actorTesting.ts` ska läsa `is_stale` och bara räkna aktuella resultat som godkända.
-- **AGT-07 (V):** samma fil ska välja testfall efter bolagets roll. Energitjänsteföretag har E3 till E8 samt UE1 och UE2.
-- **PROD-297 (V):** lägg till `closed` bland stoppade statusar i `actorTesting.ts` och `workQueue.ts`.
-- **PROD-166 (V):** spara testdatans version på körningen vid start och läs den därifrån. Neka inaktiv testdata för nya körningar.
+
+## Kö 3
+
+Tretton nya prov visade felen före rättningen och gick igenom efteråt. Två lokala databasprov kontrollerar att en nekad start inte lämnar någon körning, att en tidigare godkänd körning behåller sin status och att bara tjänsterollen kan läsa den sparade importen. Testerna använder konstgjorda underlag.
+
+Migrering 20270120680380 sparar valet för nya systemprov och aktörsprov i samma transaktion som körningen. En körning utan importerad testdata fortsätter med inbyggda data. Äldre körningar saknar sparad version och får ingen konstruerad historik. Tabellen är bolagsbunden. Funktionen är en privat trigger utan anropsrätt för klienter. Inga befintliga provresultat eller godkännanden skrivs om.
 
 ## Beslut för ägaren
 

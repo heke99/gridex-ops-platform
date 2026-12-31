@@ -1,11 +1,11 @@
 import { hasPermissionRequirement, type PermissionRequirement } from '@/lib/admin/accessModel'
 import fs from 'node:fs'
 import React from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
+import { renderToReadableStream, renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { WebsiteApplicationAdminRow } from '@/lib/admin/websiteIntegrationOps'
 
-const io = vi.hoisted(() => ({ platform: false, rows: [] as WebsiteApplicationAdminRow[], item: null as WebsiteApplicationAdminRow | null, tables: {} as Record<string, Array<Record<string, unknown>>> }))
+const io = vi.hoisted(() => ({ read: vi.fn<(table: string) => Promise<void>>(async () => {}), platform: false, rows: [] as WebsiteApplicationAdminRow[], item: null as WebsiteApplicationAdminRow | null, tables: {} as Record<string, Array<Record<string, unknown>>> }))
 vi.mock('@/lib/admin/guards', () => ({
   requireAdminPageAccess: async () => ({ userId: 'synthetic-operator', permissions: ['customers.write'] }),
   isPlatformAdminContext: () => io.platform,
@@ -29,8 +29,8 @@ vi.mock('@/lib/supabase/service', () => ({
         select: () => query,
         eq: (key: string, value: unknown) => { filters.push(row => row[key] === value); return query },
         order: () => query, limit: () => query,
-        maybeSingle: async () => ({ data: rows()[0] ?? null, error: null }),
-        then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: rows(), error: null }).then(resolve),
+        maybeSingle: async () => { await io.read(table); return { data: rows()[0] ?? null, error: null } },
+        then: (resolve: (value: unknown) => unknown, reject: (error: unknown) => unknown) => io.read(table).then(() => resolve({ data: rows(), error: null }), reject),
       }
       return query
     },
@@ -59,7 +59,7 @@ function application(overrides: Partial<WebsiteApplicationAdminRow> = {}): Websi
 }
 function visibleText(html: string) { return html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ') }
 
-beforeEach(() => { io.platform = false; io.rows = []; io.item = null; io.tables = {}; vi.stubGlobal('React', React) })
+beforeEach(() => { io.read.mockReset(); io.platform = false; io.rows = []; io.item = null; io.tables = {}; vi.stubGlobal('React', React) })
 
 it.each(['website_customer_applications', 'external_contract_intakes'] as const)('uses human source descriptions for a tenant %s without an integration-client name', async source_table => {
   io.rows = [application({ source_table })]
@@ -223,4 +223,58 @@ it('behåller nätägarens avslag även när den tekniska texten är okänd', as
   const text = visibleText(renderToStaticMarkup(await ApplicationsPage({ searchParams: Promise.resolve({}) })))
   expect(text).toContain('Nätägaren avvisade begäran')
   expect(text).not.toMatch(/PRIVATE_DETAIL|grid_owner_rejected_request/)
+})
+
+it.each([false, true])('OPS-068: med 500 ms fördröjning i historiken visas ansökan först, superadmin=%s', async platform => {
+  io.platform = platform
+  io.item = application({ customer_id: 'current' })
+  io.tables.customer_operation_tasks = [
+    { id: 'one', company_id: 'synthetic-company', customer_id: 'current', title: 'Eget ärende' },
+    { id: 'two', company_id: 'other-company', customer_id: 'current', title: 'Annat bolags ärende' },
+    { id: 'three', company_id: 'synthetic-company', customer_id: 'other', title: 'Annan kunds ärende' },
+  ]
+  io.tables.customer_application_workflows = [{ id: 'flow', company_id: 'synthetic-company', customer_application_id: io.item.id }]
+  io.tables.customer_application_workflow_events = [
+    { id: 'technical', company_id: 'synthetic-company', workflow_id: 'flow', event_code: 'EXEMPELKOD' },
+    { id: 'external', company_id: 'other-company', workflow_id: 'flow', event_code: 'ANNATBOLAG' },
+  ]
+  const delayed = platform ? 'customer_application_workflow_events' : 'customer_operation_tasks'
+  vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] })
+  try {
+    io.read.mockImplementation(async table => { if (table === delayed) await new Promise(resolve => setTimeout(resolve, 500)) })
+    const start = Date.now()
+    const result = ApplicationDetailPage({ params: Promise.resolve({ id: io.item.id }) })
+      .then(async page => {
+        const stream = await renderToReadableStream(page)
+        return { elapsed: Date.now() - start, stream }
+      })
+    await vi.advanceTimersByTimeAsync(500)
+    const { elapsed, stream } = await result
+    expect(elapsed).toBe(0)
+    await stream.allReady
+    const html = await new Response(stream).text()
+    expect(io.read).toHaveBeenCalledWith(delayed)
+    expect(html).toContain('Eget ärende')
+    expect(html).not.toMatch(/Annat bolags ärende|Annan kunds ärende|ANNATBOLAG/)
+    expect(html.includes('EXEMPELKOD')).toBe(platform)
+    if (!platform) {
+      expect(io.read).not.toHaveBeenCalledWith('customer_application_workflows')
+      expect(io.read).not.toHaveBeenCalledWith('customer_application_workflow_events')
+      expect(io.read).not.toHaveBeenCalledWith('customer_operation_jobs')
+    }
+  } finally { vi.useRealTimers() }
+})
+
+it.each([false, true])('OPS-068: läsfel i historiken lämnar ansökan synlig utan intern feltext, superadmin=%s', async platform => {
+  io.platform = platform
+  io.item = application({ customer_id: 'current' })
+  io.read.mockImplementation(async table => {
+    if (table === (platform ? 'customer_application_workflows' : 'powers_of_attorney')) throw new Error('DOLDA_UPPGIFTER')
+  })
+  const stream = await renderToReadableStream(await ApplicationDetailPage({ params: Promise.resolve({ id: io.item.id }) }))
+  await stream.allReady
+  const html = await new Response(stream).text()
+  expect(html).toContain('Öppna kundkort')
+  expect(html).toContain(platform ? 'Teknisk historik kunde inte hämtas' : 'Kundens historik kunde inte hämtas')
+  expect(html).not.toContain('DOLDA_UPPGIFTER')
 })

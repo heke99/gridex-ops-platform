@@ -402,3 +402,18 @@ it('shows the interrupted month and restarts only that run in that company, neve
   const running=renderToStaticMarkup(await BillingPage({searchParams:Promise.resolve({month})}))
   expect(running).not.toContain('Starta om månadskörningen')
 })
+
+it.each([0, 2])('visar utfallet från förberedelsen med %i misslyckade utan att visa resultat för utskick', async failed => {
+  fixture.prepare.mockResolvedValue({ created: 4, alreadyPrepared: 3, blocked: 1, failed, groupErrorCodes: [] })
+  const params = { month, prepared: '1', draft_created: '4', draft_existing: '3', draft_blocked: '1', draft_failed: String(failed) }
+  await expect(prepareInvoiceDraftsAction(approvalRequest())).rejects.toThrow(new Error('/admin/billing?' + new URLSearchParams(params)))
+  const html = renderToStaticMarkup(await BillingPage({ searchParams: Promise.resolve(params) }))
+  expect(html).toContain(`Skapade 4 · Befintliga 3 · Stoppade 1 · Misslyckade ${failed}`)
+  expect(html).not.toContain('Batch klar')
+  if (failed) {
+    expect(html).toContain('Det gick inte att förbereda alla utkast')
+    expect(html).not.toContain('Fakturaunderlagen har uppdaterats.')
+  } else {
+    expect(html).not.toContain('Det gick inte att förbereda alla utkast')
+  }
+})

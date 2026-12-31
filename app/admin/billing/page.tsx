@@ -57,6 +57,10 @@ type PageProps = {
     approval_selection_changed?: string | string[]
     month_incomplete?: string | string[]
     prepared?: string | string[]
+    draft_created?: string
+    draft_existing?: string
+    draft_blocked?: string
+    draft_failed?: string
     mode?: string
     file?: string | string[]
     file_error?: string
@@ -183,6 +187,8 @@ function readPaymentPeriodNotice(params: { payment_period_invoice?: string | str
 export default async function AdminBillingPage({ searchParams }: PageProps) {
   const admin = await requirePermissionServer('billing_underlay.read')
   const params = await searchParams
+  const draftFailures = batchResultCount(params.draft_failed)
+  const draftBlocked = batchResultCount(params.draft_blocked)
   const approvalsInBatch = batchResultCount(params.approved)
   const receivedGroupErrors = new Set(Array.isArray(params.group_error) ? params.group_error : [params.group_error])
   const groupErrors = [...receivedGroupErrors].flatMap(raw => {
@@ -437,8 +443,13 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
           <p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900">{monthIncompleteMessage}</p>
         ) : null}
         {params.prepared === '1' ? (
-          <p role="status" className="rounded-2xl border border-slate-200 bg-white px-5 py-4 text-sm text-slate-800">
-            Fakturaunderlagen har uppdaterats. Nya utkast godkänns först när de har visats i listan.
+          <p role={draftFailures ? 'alert' : 'status'} className="rounded-2xl border border-slate-200 bg-white px-5 py-4 text-sm text-slate-800">
+            {draftFailures ? 'Det gick inte att förbereda alla utkast. Kontrollera felen i listan.' :
+              draftBlocked ? 'Vissa underlag behöver granskas.' : 'Fakturaunderlagen har uppdaterats.'}
+            {params.draft_created !== undefined ? <span className="block">
+              Skapade {batchResultCount(params.draft_created)} · Befintliga {batchResultCount(params.draft_existing)} · Stoppade {draftBlocked} · Misslyckade {draftFailures}
+            </span> : null}
+            {' '}Nya utkast godkänns först när de har visats i listan.
           </p>
         ) : null}
 

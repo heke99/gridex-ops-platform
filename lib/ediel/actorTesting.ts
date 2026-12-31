@@ -26,6 +26,7 @@ export type ActorTestCaseDefinition = {
 }
 
 export type ActorTestResultRow = {
+  is_stale?: boolean
   id: string
   company_id: string
   test_key: string
@@ -262,7 +263,7 @@ export const ACTOR_TEST_CASES: ActorTestCaseDefinition[] = [
   },
 ]
 
-const REQUIRED_TEST_CASES = ACTOR_TEST_CASES.filter((testCase) => testCase.required)
+const STOPPED_COMPANY_STATUSES = new Set(['paused', 'suspended', 'closed', 'archived', 'pending_deletion', 'deleted_test_only'])
 const PRODAT_TESTS = ACTOR_TEST_CASES.filter((testCase) => testCase.packageKey === 'PRODAT_SUPPLIER')
 const UTILTS_TESTS = ACTOR_TEST_CASES.filter((testCase) => testCase.packageKey === 'UTILTS_METERING')
 
@@ -375,7 +376,7 @@ async function safeCount(table: string, filters: Array<{ column: string; value: 
 // Columns without the potentially large raw_payload blob. Multi-company list
 // views never render raw payloads; only the per-company evidence view does.
 const ACTOR_TEST_RESULT_LIST_COLUMNS =
-  'id,company_id,test_key,test_name,test_id,package_key,message_family,message_code,direction,status,latest_run_at,passed_at,failure_reason,portal_status,contrl_message_id,aperak_message_id,utilts_err_message_id,evidence,ediel_test_run_id,created_at,updated_at'
+  'id,company_id,test_key,test_name,test_id,package_key,message_family,message_code,direction,status,is_stale,latest_run_at,passed_at,failure_reason,portal_status,contrl_message_id,aperak_message_id,utilts_err_message_id,evidence,ediel_test_run_id,created_at,updated_at'
 
 async function listResultsForCompanies(
   companyIds: string[],
@@ -610,7 +611,7 @@ function missingSetupForCompany(company: ActorTestingCompanyRow, hasActiveActorP
   if (!nonEmpty(company.test_mailbox ?? company.ediel_mailbox)) missing.push('Test mailbox/SMTP saknas')
   if (!hasActiveActorProfile) missing.push('Aktiv Ediel-aktörsprofil saknas')
   if (!hasTestRoute) missing.push('Test-route saknas')
-  if (['paused', 'suspended', 'archived', 'pending_deletion', 'deleted_test_only'].includes(String(company.status ?? ''))) missing.push('Bolaget är pausat eller blockerat')
+  if (STOPPED_COMPANY_STATUSES.has(String(company.status ?? '').toLowerCase())) missing.push('Bolaget är pausat eller blockerat')
   return missing
 }
 
@@ -641,7 +642,7 @@ function goLiveBlockersForCompany(params: {
   if (!params.hasVerifiedMailbox) blockers.push('Produktionsmailbox/SMTP saknas')
   if (params.prodatPassed < params.prodatTotal) blockers.push(`PRODAT-tester ej kompletta (${params.prodatPassed}/${params.prodatTotal})`)
   if (params.utiltsPassed < params.utiltsTotal) blockers.push(`UTILTS-tester ej kompletta (${params.utiltsPassed}/${params.utiltsTotal})`)
-  if (['paused', 'suspended', 'archived', 'pending_deletion', 'deleted_test_only'].includes(String(company.status ?? ''))) blockers.push('Bolaget är pausat eller blockerat')
+  if (STOPPED_COMPANY_STATUSES.has(String(company.status ?? '').toLowerCase())) blockers.push('Bolaget är pausat eller blockerat')
   if (!nonEmpty(company.production_mailbox ?? company.ediel_mailbox) && !params.hasVerifiedMailbox) blockers.push('Produktionsmailbox/transport saknas')
   for (const issue of params.routeValidationIssues ?? []) blockers.push(issue)
 
@@ -686,12 +687,19 @@ async function buildSummary(company: ActorTestingCompanyRow, results: ActorTestR
     brp_name: productionBrp?.brpName ?? null,
     brp_status: productionBrp?.brpEdielId ? 'active' : null,
   }
-  const resultsByKey = new Map(results.map((row) => [row.test_key, row]))
-  const prodatPassed = PRODAT_TESTS.filter((testCase) => isApprovedStatus(resultsByKey.get(testCase.key)?.status)).length
-  const utiltsPassed = UTILTS_TESTS.filter((testCase) => isApprovedStatus(resultsByKey.get(testCase.key)?.status)).length
-  const totalPassed = REQUIRED_TEST_CASES.filter((testCase) => isApprovedStatus(resultsByKey.get(testCase.key)?.status)).length
-  const blockedTests = REQUIRED_TEST_CASES.filter((testCase) => normalizeStatus(resultsByKey.get(testCase.key)?.status) === 'blocked' || normalizeStatus(resultsByKey.get(testCase.key)?.status) === 'failed').length
-  const hasRunning = REQUIRED_TEST_CASES.some((testCase) => normalizeStatus(resultsByKey.get(testCase.key)?.status) === 'running')
+  const role = String(company.market_role ?? company.actor_role ?? '').trim().toLowerCase()
+  const esco = role === 'energy_service_company' || role === 'esco'
+  const prodatKeys = esco ? ['E3', 'E4', 'E5', 'E6', 'E7', 'E8'] : PRODAT_TESTS.map(test => test.key)
+  const utiltsKeys = esco ? ['UE1', 'UE2'] : UTILTS_TESTS.map(test => test.key)
+  const requiredKeys = esco ? [...prodatKeys, ...utiltsKeys] : ACTOR_TEST_CASES.filter(test => test.required).map(test => test.key)
+  // Historiken visas oförändrad. Bara aktuella resultat räknas för bolagets roll.
+  const resultsByKey = new Map(results.filter(row => !row.is_stale).map(row => [row.test_key, row]))
+  const approved = (key: string) => isApprovedStatus(resultsByKey.get(key)?.status)
+  const prodatPassed = prodatKeys.filter(approved).length
+  const utiltsPassed = utiltsKeys.filter(approved).length
+  const totalPassed = requiredKeys.filter(approved).length
+  const blockedTests = requiredKeys.filter(key => ['blocked', 'failed'].includes(normalizeStatus(resultsByKey.get(key)?.status))).length
+  const hasRunning = requiredKeys.some(key => normalizeStatus(resultsByKey.get(key)?.status) === 'running')
   const latestRunAt = latestDate(results.map((result) => result.latest_run_at ?? result.updated_at ?? result.created_at))
 
   const [actorProfiles, productionActorProfiles, testRoutes, productionRoutes] = shared ? [
@@ -718,9 +726,9 @@ async function buildSummary(company: ActorTestingCompanyRow, results: ActorTestR
     hasProductionRoute,
     hasVerifiedMailbox,
     prodatPassed,
-    prodatTotal: PRODAT_TESTS.length,
+    prodatTotal: prodatKeys.length,
     utiltsPassed,
-    utiltsTotal: UTILTS_TESTS.length,
+    utiltsTotal: utiltsKeys.length,
     routeValidationIssues,
   })
 
@@ -729,30 +737,30 @@ async function buildSummary(company: ActorTestingCompanyRow, results: ActorTestR
       ? 'not_ready'
       : blockedTests > 0
         ? 'blocked'
-        : totalPassed === REQUIRED_TEST_CASES.length
+        : totalPassed === requiredKeys.length
           ? 'approved'
           : hasRunning || totalPassed > 0
             ? 'in_progress'
             : 'ready_for_tests'
 
   const productionReadiness: ActorTestingSummary['productionReadiness'] =
-    companyForSummary.live_ediel_enabled
-      ? 'live'
-      : goLiveBlockers.length === 0
-        ? 'ready'
-        : ['paused', 'suspended', 'archived', 'pending_deletion', 'deleted_test_only'].includes(String(companyForSummary.status ?? ''))
-          ? 'blocked'
+    STOPPED_COMPANY_STATUSES.has(String(companyForSummary.status ?? '').toLowerCase())
+      ? 'blocked'
+      : companyForSummary.live_ediel_enabled
+        ? 'live'
+        : goLiveBlockers.length === 0
+          ? 'ready'
           : 'not_ready'
 
   return {
     company: companyForSummary,
     results,
     prodatPassed,
-    prodatTotal: PRODAT_TESTS.length,
+    prodatTotal: prodatKeys.length,
     utiltsPassed,
-    utiltsTotal: UTILTS_TESTS.length,
+    utiltsTotal: utiltsKeys.length,
     totalPassed,
-    totalRequired: REQUIRED_TEST_CASES.length,
+    totalRequired: requiredKeys.length,
     blockedTests,
     latestRunAt,
     hasActiveActorProfile,

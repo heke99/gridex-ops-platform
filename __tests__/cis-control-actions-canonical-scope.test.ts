@@ -356,3 +356,16 @@ it('ett annat bolags fakturaunderlag påverkar inte vad som saknas', async () =>
   await bulkQueueMissingBillingUnderlaysAction(form())
   expect(io.reads.find(row => row.table === 'billing_underlays')?.filters).toEqual([['underlay_year', 2026], ['underlay_month', 10], ['company_id', 'guard-A']])
 })
+
+it('begränsar mätpunkterna till samma bolag som anläggningarna och filtrerar före bytessidans 200-gräns', async () => {
+  await bulkQueueMissingBillingUnderlaysAction(form())
+  await bulkQueueReadySupplierSwitchesAction()
+  expect(io.points).toHaveBeenCalledTimes(2)
+  for (const [, ids, options] of io.points.mock.calls) {
+    expect(ids).toEqual(['site-A'])
+    expect(options).toEqual({ companyId: 'guard-A' })
+  }
+  expect(io.switchRequests).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+    companyId: 'guard-A', status: 'all', requestType: 'all', query: '',
+  })
+})
