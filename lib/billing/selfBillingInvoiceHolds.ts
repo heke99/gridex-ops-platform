@@ -19,9 +19,10 @@ export async function listSelfBillingInvoiceHolds(input: {
     if (after) query = query.gt('id', after)
     const { data, error } = await query.order('id', { ascending: true }).limit(PAGE)
     if (error) throw error
-    const last: string | undefined = data?.at(-1)?.id
+    const page = (data ?? []) as Array<{ id: string }>
+    const last = page.at(-1)?.id
     if (!last || last === after) break
-    underlayIds.push(...(data ?? []).map((row) => row.id))
+    underlayIds.push(...page.map((row) => row.id))
     after = last
   }
   const holds: SelfBillingInvoiceHold[] = []
@@ -31,13 +32,13 @@ export async function listSelfBillingInvoiceHolds(input: {
       .eq('status', 'pending').is('export_file_id', null).eq('metadata->approval->>status', 'approved')
       .in('billing_underlay_id', underlayIds.slice(index, index + GROUP))
     if (items.error) throw items.error
-    const rows = items.data ?? []
+    const rows = (items.data ?? []) as Array<{ id: string; customer_id: string | null; provider_invoice_number: string | null }>
     const customerIds = [...new Set(rows.flatMap((row) => row.customer_id ? [row.customer_id] : []))]
     const customers = customerIds.length
       ? await tenantSelect(input.companyId, 'customers', 'id,customer_number').in('id', customerIds)
       : { data: [], error: null }
     if (customers.error) throw customers.error
-    const numbers = new Map((customers.data ?? []).map((row) => [row.id, row.customer_number]))
+    const numbers = new Map(((customers.data ?? []) as Array<{ id: string; customer_number: string | null }>).map((row) => [row.id, row.customer_number]))
     holds.push(...rows.map((row) => ({ invoiceExportItemId: row.id, invoiceNumber: row.provider_invoice_number ?? null, customerId: row.customer_id, customerNumber: row.customer_id ? numbers.get(row.customer_id) ?? null : null })))
   }
   return holds
