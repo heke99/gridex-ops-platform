@@ -1011,11 +1011,24 @@ describe('SV.11 och IN.09: innehållet tas bort när svaret är sänt, men inte 
       expect(await rows('select is_copy from gridex_unattributed_intake.wrong_recipient_erasures order by 1')).toEqual([{ is_copy: false }, { is_copy: true }])
     }, 90_000)
 
-    it('samma sekund går inte att ordna: inget svar, men ett ärende per mejl', async () => {
-      const wire = z04(), when = new Date(1_798_102_000_000)
-      for (const mail of [await store(wire, undefined, 41, '', when), await store(wire, undefined, 42, 'b', when)]) await processInboundEmailMessage({ inboundEmailMessageId: mail, actorUserId: OPERATOR })
+    it('samma sekund och olika innehåll går inte att ordna: inget svar, men ett ärende per mejl som säger varför', async () => {
+      const wire = z04(), when = new Date(1_798_102_000_000), changed = wire.replace('DTM+137:202612101000', 'DTM+137:202612101001')
+      expect(changed).not.toBe(wire)
+      for (const mail of [await store(wire, undefined, 41, '', when), await store(changed, undefined, 42, 'b', when)]) await processInboundEmailMessage({ inboundEmailMessageId: mail, actorUserId: OPERATOR })
       expect(await originals()).toEqual([])
       expect((await cases()).map(item => item.status)).toEqual(['open', 'open'])
+      for (const item of await rows<{ reason: string }>('select reason from ediel_unresolved_items')) expect(item.reason).toContain('kom samma sekund')
+    }, 60_000)
+
+    // ENV-10 (T §4.2 och §2.1.2): en UNB-referens som redan mottagits från samma avsändare. Den senare avvisas med negativt CONTRL.
+    it.each([[0, 1], [1, 0]])('samma fil två gånger samma sekund: den först sparade gäller och den andra får negativ CONTRL, i ordning %i %i', async (...order) => {
+      const wire = z04(), when = new Date(1_798_102_000_000)
+      const mails = [await store(wire, undefined, 41, '', when), await store(wire, undefined, 42, 'b', when)]
+      for (const index of order) await processInboundEmailMessage({ inboundEmailMessageId: mails[index], actorUserId: OPERATOR })
+      const state = await rows<{ id: string; match_status: string }>('select id, match_status from inbound_email_messages')
+      expect(state.find(mail => mail.id === mails[0])?.match_status).toBe('unassigned')
+      expect(state.find(mail => mail.id === mails[1])?.match_status).toBe('interchange_file_rejected')
+      expect(await contrls()).toEqual([{ outcome: 'negative' }])
     }, 60_000)
   })
 
