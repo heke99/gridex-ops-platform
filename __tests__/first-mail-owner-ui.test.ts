@@ -119,3 +119,11 @@ it('saknas nyckeln till leverantören stannar mejlet innan ägarens ja reservera
     expect(await mailTransportBlocker(company, mail)).toBeNull()
   } finally { vi.unstubAllEnvs() }
 })
+
+it('visar avvisning bara när kontrollen medger ett nytt godkännande', () => {
+  const refused = 'Mejlet kunde inte skickas.'
+  expect(render({ ...view, items: [{ ...item, refused }] })).toContain(refused)
+  const unclear = render({ ...view, items: [{ ...item, refused, approval: null, obstacle: 'Leveransen är oklar.' }] })
+  expect(unclear).toContain('Leveransen är oklar.')
+  expect(unclear).not.toContain(refused)
+})

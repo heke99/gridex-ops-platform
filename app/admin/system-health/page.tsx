@@ -10,6 +10,7 @@ import { readContractHealth } from '@/lib/ops/contractHealth'
 import { reconcileWithdrawalEmailAcceptanceAction, requeueUncertainEmailAction } from './actions'
 import { automationAccountPanel } from './automationAccountPanel'
 import { internalJobPanel } from './internalJobPanel'
+import { stoppedMailPanel } from './stoppedMailPanel'
 import { provisioningJobPanel } from './provisioningJobPanel'
 import { formatStatusLabel } from '@/lib/ui/format'
 
@@ -146,7 +147,7 @@ function loadRecentApiErrors(companyId: string | null) {
 }
 
 export default async function SystemHealthPage({ searchParams }: {
-  searchParams?: Promise<{ jobCompany?: string }>
+  searchParams?: Promise<{ jobCompany?: string; mailPage?: string }>
 } = {}) {
   const context = await requireAdminPageAccess(['admin.dashboard.read'])
   const isPlatformAdmin = isPlatformAdminContext(context)
@@ -237,6 +238,7 @@ export default async function SystemHealthPage({ searchParams }: {
 
       {isPlatformAdmin && await internalJobPanel(context.userId, jobCompany)}
       {isPlatformAdmin && await provisioningJobPanel()}
+      {isPlatformAdmin && await stoppedMailPanel((await searchParams)?.mailPage, jobCompany)}
 
       <section className="grid gap-3 md:grid-cols-3 xl:grid-cols-5">
         <Card label="API-klientfel" value={apiClientErrors} hint="Senaste 24 timmarna · HTTP 4xx" danger />

@@ -58,6 +58,7 @@ beforeAll(async () => {
   await prepareServiceRole(io.db)
   // Cronen prövar också återkallelsebevakningarna (20261223320000).
   for (const file of ['20261223310000_ediel_response_risk_notice', '20261223320000_ediel_withdrawal_watch', '20270120571001_last_resort_area_retry']) await applyForwardMigration(io.db, file)
+  await applyForwardMigration(io.db, '20270120680340_ack_deadline_text')
   // Reference data that migrations insert and the schema export leaves out.
   await io.db.exec(readFileSync('supabase/migrations/20261221200001_ediel_rule_edition_t26_anchor.sql', 'utf8'))
   await io.db.exec(`insert into gridex_correction_process.epochs(table_name) values ('customer_operation_tasks');
@@ -77,6 +78,18 @@ beforeEach(async () => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.restoreAllMocks() })
 
 describe('hotad svarstid', () => {
+  it('anger tidsfristen i klartext också när familj och kod båda är APERAK', async () => {
+    const message = await original()
+    await seed(`update ediel_messages set message_family='APERAK',message_code='APERAK' where id='${message}'`)
+    await sweep('29:01')
+    const alerts = await tasks()
+    expect(alerts.map(task => task.answer)).toEqual(['APERAK', 'CONTRL'])
+    for (const alert of alerts) {
+      expect(alert.title + alert.description).not.toMatch(/APERAK|CONTRL/)
+      expect(alert.description).toContain('Svaret ska skickas senast 2026-11-18')
+    }
+  }, 30_000)
+
   it('tilldelar driftkontakten exakt en uppgift per uteblivet svar, även vid omkörning, samtidiga svep och två CONTRL-klockor', async () => {
     const message = await original()
     await sweep('24:59.999999')
@@ -85,14 +98,14 @@ describe('hotad svarstid', () => {
     await Promise.all([sweep('25:00'), sweep('25:00')])
     await sweep('25:01')
     expect(await tasks()).toEqual([expect.objectContaining({ company_id: COMPANY, status: 'open', priority: 'critical', answer: 'CONTRL',
-      title: 'Svarstiden hotas: CONTRL är inte sänd', assigned_to: OPERATOR, due: '2026-11-18T10:30:00+00:00', level: 'critical' })])
+      title: 'Svarstiden går snart ut. Mottagningskvittot har inte skickats', assigned_to: OPERATOR, due: '2026-11-18T10:30:00+00:00', level: 'critical' })])
     expect((await tasks())[0].description).toContain('2026-11-18 11:30:00 svensk tid')
     await sweep('29:01')
     expect((await tasks()).map(task => [task.answer, task.due])).toEqual([['APERAK', '2026-11-18T10:34:00.0005+00:00'], ['CONTRL', '2026-11-18T10:30:00+00:00']])
     // Fristen går ut: den öppna uppgiften säger det, men ingen ny avisering skapas.
     await sweep('45:00')
     expect((await tasks()).map(task => [task.answer, task.title, task.level])).toEqual([
-      ['APERAK', 'Svarstiden har passerat: APERAK är inte sänd', 'expired'], ['CONTRL', 'Svarstiden har passerat: CONTRL är inte sänd', 'expired']])
+      ['APERAK', 'Svarstiden har gått ut. Beskedet om meddelandets innehåll har inte skickats', 'expired'], ['CONTRL', 'Svarstiden har gått ut. Mottagningskvittot har inte skickats', 'expired']])
     expect(await rows(`select count(*)::int n from customer_operation_tasks where metadata->>'edielMessageId'='${message}'`)).toEqual([{ n: 2 }])
   }, 30_000)
 
@@ -122,10 +135,11 @@ describe('hotad svarstid', () => {
     await sweep('28:00')
     expect(await tasks()).toEqual([])
     await sweep('29:01')
-    expect(await tasks()).toEqual([expect.objectContaining({ company_id: COMPANY, status: 'open', answer: 'APERAK', title: 'Svarstiden hotas: APERAK är inte sänd', assigned_to: OPERATOR })])
+    expect(await tasks()).toEqual([expect.objectContaining({ company_id: COMPANY, status: 'open', answer: 'APERAK', title: 'Svarstiden går snart ut. Beskedet om meddelandets innehåll har inte skickats', assigned_to: OPERATOR })])
     await sweep('45:00')
-    expect(await tasks()).toEqual([expect.objectContaining({ answer: 'APERAK', status: 'open', title: 'Svarstiden har passerat: APERAK är inte sänd', level: 'expired' })])
-    expect((await tasks())[0].description).toContain(`UTILTS ${code}`)
+    expect(await tasks()).toEqual([expect.objectContaining({ answer: 'APERAK', status: 'open', title: 'Svarstiden har gått ut. Beskedet om meddelandets innehåll har inte skickats', level: 'expired' })])
+    expect((await tasks())[0].description).toContain('Svaret på mätvärdesmeddelandet ska skickas senast')
+    expect((await tasks())[0].description).not.toMatch(/UTILTS|APERAK|CONTRL/)
     expect(await rows(`select message_family from ediel_messages where direction='outbound'`)).toEqual([{ message_family: 'CONTRL' }])
     expect(await rows('select 1 from ediel_outbox')).toEqual([])
     await seed('delete from ediel_ack_transaction_results')

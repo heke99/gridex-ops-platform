@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { Resend } from 'resend'
+import { EmailProviderRefusedError, mailRefusal } from './refusal'
 import type {
   CreateDomainResult,
   EmailProvider,
@@ -290,7 +291,9 @@ export class ResendEmailProvider implements EmailProvider {
         status: 'sent',
       }
     } catch (error) {
-      throw providerError('sendEmail failed', error)
+      const safe = providerError('sendEmail failed', error)
+      const reason = mailRefusal(error)
+      throw reason ? new EmailProviderRefusedError(safe.message, reason) : safe
     }
   }
 }

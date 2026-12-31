@@ -1,3 +1,4 @@
+import { EmailProviderRefusedError } from '@/lib/email/providers/refusal'
 // poa-mail-review: #2, #4, #11, #14, #18
 import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -347,4 +348,17 @@ describe('AVT-077, AVT-078, AVT-081: bilaga och avsändare prövas när mejlet s
     Object.assign(db.tables.manual_communication_mailboxes[0], { company_id: CO, from_email: 'OPS@gridex.example', reply_to_email: 'ops@gridex.example' })
     expect(await processManualEmailOutbox()).toMatchObject({ sent: 1 })
   })
+})
+
+it('leverantörens nej stoppar mejlet till nätägaren med skäl, medan ett avbrott förblir oklart', async () => {
+  for (const [error, expected] of [
+    [new EmailProviderRefusedError('x', 'mail_sender_not_approved'), { status: 'blocked_tenant_state', blocked_reason: 'mail_sender_not_approved', attempts: 0 }],
+    [new Error('timeout'), { status: 'delivery_uncertain' }],
+  ] as const) {
+    const db = seed(); port.db = db; port.sends = []
+    port.sendImpl = async () => { throw error }
+    await processManualEmailOutbox(); await processManualEmailOutbox()
+    expect(port.sends).toHaveLength(1)
+    expect(outbox(db)).toMatchObject(expected)
+  }
 })
