@@ -66,6 +66,13 @@ D arbetar i `monthlyAutopilot.ts` och dess prov samtidigt. Ändringarna gick iho
 
 Kontrollsumma (sha256) för `20270120679850_metering_mail_cases.sql`: `3874ba0e76cf2a075363cd093b5ba9f8acf3734e73192c2cda3db6b2738a1d8e`
 
+## Två olika brytare
+
+- "Automatisk begäran om mätvärden" (spår D, bolagets sida): om systemet själv får begära värden via Ediel.
+- "Mejl till nätägaren om mätvärden" (spår E, kundkortet): om mejl får skickas när nätägaren har nekat eller inte svarat.
+
+Båda är av från början och slås på av superadmin. De styr inte varandra.
+
 ## Ägarbeslut
 
 1. Ska godkända mejlvärden få faktureras? I dag krävs Ediel-värden.

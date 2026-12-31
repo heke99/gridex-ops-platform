@@ -46,7 +46,7 @@ describe('vyn', () => {
   it('visar knapparna för handläggaren men inte brytaren för utskick', () => {
     const html = render(true)
     for (const word of ['Godkänn värdena', 'Avvisa värdena', 'Begär via mejl', 'Markera som löst', 'Öppna igen']) expect(html).toContain(word)
-    expect(html).not.toContain('Slå på utskick'); expect(render(true, true)).toContain('Slå på utskick för bolaget')
+    expect(html).not.toContain('Slå på mejl'); expect(render(true, true)).toContain('Slå på mejl till nätägaren')
   })
   it('använder inga tekniska koder och har länkmålet för ärendet', () => {
     expect(render(true, true)).not.toMatch(/\b(E73|E66|APERAK|UTILTS|CONTRL|PRODAT|tenant|granska_varden)\b/i)

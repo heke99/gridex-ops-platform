@@ -87,6 +87,6 @@ export async function setMeteringMailSendingAction(_previous: CustomerActionStat
     const enabled = text(form, 'enabled')
     if (!['on', 'off'].includes(enabled)) throw problem('Välj på eller av.')
     await meteringMailRpc('gridex_metering_mail_set_sending_v1', { p_company_id: scope.companyId, p_actor_user_id: scope.actorUserId, p_enabled: enabled === 'on' })
-    return enabled === 'on' ? 'Utskick är på. Väntande mejl skickas vid nästa körning.' : 'Utskick är av. Inga fler mejl om mätvärden skickas.'
+    return enabled === 'on' ? 'Mejl till nätägaren är på. Väntande mejl skickas vid nästa körning.' : 'Mejl till nätägaren är av. Inga fler mejl om mätvärden skickas.'
   })
 }

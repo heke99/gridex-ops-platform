@@ -77,7 +77,7 @@ export function MeteringCases({ metering, companyId, customerId, canHandle, canC
       {open.map(item => <MeteringCaseChain key={item.id} item={item} {...scope} canHandle={canHandle} />)}
       {canHandle && choices.length ? <MailRequestForm {...scope} requests={choices} /> : null}
       {archive.length ? <details><summary className="cursor-pointer text-sm font-semibold">Lösta ärenden ({archive.length})</summary><div className="mt-3 grid gap-4">{archive.map(item => <MeteringCaseChain key={item.id} item={item} {...scope} canHandle={canHandle} />)}</div></details> : null}
-      {canChangeSending ? <div className="rounded-2xl border border-slate-200 p-4 text-sm"><p>Mejl till nätägare om mätvärden är {metering.sendingEnabled ? 'på' : 'avstängt'} för bolaget.</p><div className="mt-2"><SendingForm {...scope} enabled={metering.sendingEnabled} /></div></div> : null}
+      {canChangeSending ? <div className="rounded-2xl border border-slate-200 p-4 text-sm"><h4 className="font-semibold">Mejl till nätägaren om mätvärden</h4><p className="mt-1">{metering.sendingEnabled ? 'På' : 'Av'} för bolaget. Gäller bara mejl när nätägaren har nekat eller inte svarat. Automatisk begäran via Ediel styrs för sig, på bolagets sida.</p><div className="mt-2"><SendingForm {...scope} enabled={metering.sendingEnabled} /></div></div> : null}
     </section>
   )
 }
