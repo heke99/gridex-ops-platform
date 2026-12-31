@@ -1,6 +1,7 @@
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { processDueApprovedInvoiceRetries } from '@/lib/billing/invoiceApprovedDispatch'
+import { InvoiceProviderConfigError } from '@/lib/billing/providers/registry'
 import { OutboundFrozenError } from '@/lib/platform/outboundFreeze'
 
 const ports = vi.hoisted(() => ({ fetch: vi.fn<typeof fetch>(), withLock: vi.fn(), paused: new Set<string>() }))
@@ -117,6 +118,23 @@ beforeEach(async () => {
 })
 
 describe('approved invoice retry queue selection', () => {
+  it('moves an item forward when its parking fails, so that it does not lead the queue again (PROD-279)', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    await addItem(uuid(1), approved)
+    ports.withLock.mockRejectedValue(new InvoiceProviderConfigError('x', 'Inställning saknas'))
+    const updates: Record<string, unknown>[] = []
+    ports.fetch.mockImplementation(async (input, init) => {
+      if (init?.method !== 'PATCH') return queryPort(input, init)
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>
+      updates.push(body)
+      if (body.status) throw new Error('nere')
+      return new Response(null, { status: 204 })
+    })
+    await processDueApprovedInvoiceRetries({ limit: 50 })
+    expect(updates.at(-1)).toEqual({ next_retry_at: expect.any(String) })
+    expect(Date.parse(String(updates.at(-1)?.next_retry_at))).toBeGreaterThan(Date.now())
+  })
+
   it('reaches the next company behind 50 invoices of a paused company, and the paused one after it resumes (OPS-097)', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     for (let n = 1; n <= 50; n += 1) await addItem(uuid(n), approved, { company_id: otherCompany })

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { internalApiError } from '@/lib/http/apiError'
 import { requireAdminApiAccess, requireAdminOperationalCompany } from '@/lib/admin/apiGuards'
@@ -8,6 +9,10 @@ import { emitDomainEvent } from '@/lib/events/domainEvents'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
+
+type Row = Record<string, unknown>
+const receiptOf = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {}
+const withoutRequest = (payload: Row): Row => Object.fromEntries(Object.entries(payload).filter(([key]) => key !== 'dispute_request'))
 
 type Props = { params: Promise<{ id: string }> }
 
@@ -31,27 +36,58 @@ export async function POST(request: Request, { params }: Props) {
         code: 'invoice_dispute_scope_mismatch',
       }, { status: 409 })
     }
+    const currentPayload = receiptOf(item.status_payload)
+    if (item.provider_status === 'disputed' && currentPayload.dispute) return NextResponse.json({ data: currentPayload.dispute })
+    // Ett tidigare försök nådde kanske leverantören. Då skickas inget nytt förrän någon har stämt av det där.
+    if (currentPayload.dispute_request && item.provider_status !== 'disputed' && body.confirmedNotRegistered !== true) {
+      return NextResponse.json({
+        error: 'Ett bestridande har redan skickats, men svaret är inte bekräftat. Kontrollera hos fakturaleverantören om det är registrerat innan du försöker igen.',
+        code: 'invoice_dispute_unconfirmed',
+      }, { status: 409 })
+    }
     const client = await createCapwayApticClient({ companyId, environment })
-    const result = await client.dispute(invoiceGuid, { reason: typeof body.reason === 'string' ? body.reason : 'Bestridd via Gridex', disputedAt: new Date().toISOString(), isDisputed: true })
+    // Skriver ett steg i kvittot utan att röra det som sparats samtidigt av någon annan.
+    const saveReceipt = async (change: (payload: Row, providerStatus: unknown) => Row) => {
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        const current = await supabaseService.from('invoice_export_items').select('provider_status,status_payload,updated_at').eq('company_id', companyId).eq('id', id).maybeSingle()
+        if (current.error) throw current.error
+        if (!current.data) throw new Error('Exportpostens aktuella kvitto kunde inte läsas.')
+        const snapshot = current.data
+        let update = supabaseService.from('invoice_export_items').update({ ...change(receiptOf(snapshot.status_payload), snapshot.provider_status), updated_at: new Date().toISOString() }).eq('company_id', companyId).eq('id', id)
+        update = snapshot.updated_at == null ? update.is('updated_at', null) : update.eq('updated_at', snapshot.updated_at)
+        // Compare the complete JSONB receipt as well; timestamps alone can collide.
+        update = snapshot.status_payload == null ? update.is('status_payload', null) : update.eq('status_payload', JSON.stringify(snapshot.status_payload))
+        const receipt = await update.select('id').maybeSingle()
+        if (receipt.error) throw receipt.error
+        if (receipt.data) return
+      }
+      throw new Error('Exportpostens kvitto ändrades samtidigt för många gånger.')
+    }
+    const reservation = { id: randomUUID(), requested_at: new Date().toISOString() }
+    let taken = false
+    await saveReceipt((payload) => {
+      const other = receiptOf(payload.dispute_request).id
+      taken = Boolean(other) && other !== receiptOf(currentPayload.dispute_request).id
+      return { status_payload: taken ? payload : { ...payload, dispute_request: reservation } }
+    })
+    if (taken) return NextResponse.json({ error: 'Fakturan bestrids redan av någon annan. Ladda om sidan.', code: 'invoice_dispute_unconfirmed' }, { status: 409 })
+    let result: Row
+    try {
+      result = await client.dispute(invoiceGuid, { reason: typeof body.reason === 'string' ? body.reason : 'Bestridd via Gridex', disputedAt: reservation.requested_at, isDisputed: true })
+    } catch (error) {
+      const httpStatus = receiptOf(error).httpStatus
+      if (typeof httpStatus === 'number' && httpStatus >= 400 && httpStatus < 500 && httpStatus !== 408) {
+        // Leverantören avvisade bestridandet, så ett nytt försök är säkert.
+        await saveReceipt((payload) => ({ status_payload: withoutRequest(payload) }))
+      }
+      throw error
+    }
     providerDisputeSaved = true
     // The dispute is already registered at the provider; failing to store it locally must not look like success.
-    let saved = false
-    for (let attempt = 0; attempt < 5 && !saved; attempt += 1) {
-      const current = await supabaseService.from('invoice_export_items').select('provider_status,status_payload,updated_at').eq('company_id', companyId).eq('id', id).maybeSingle()
-      if (current.error) throw current.error
-      if (!current.data) throw new Error('Exportpostens aktuella kvitto kunde inte läsas.')
-      const snapshot = current.data
-      const payload = snapshot.status_payload && typeof snapshot.status_payload === 'object' && !Array.isArray(snapshot.status_payload) ? snapshot.status_payload as Record<string, unknown> : {}
-      const nextStatus = ['credited', 'cancelled'].includes(String(snapshot.provider_status)) ? snapshot.provider_status : 'disputed'
-      let update = supabaseService.from('invoice_export_items').update({ provider_status: nextStatus, status_payload: { ...payload, dispute: result }, updated_at: new Date().toISOString() }).eq('company_id', companyId).eq('id', id)
-      update = snapshot.updated_at == null ? update.is('updated_at', null) : update.eq('updated_at', snapshot.updated_at)
-      // Compare the complete JSONB receipt as well; timestamps alone can collide.
-      update = snapshot.status_payload == null ? update.is('status_payload', null) : update.eq('status_payload', JSON.stringify(snapshot.status_payload))
-      const receipt = await update.select('id').maybeSingle()
-      if (receipt.error) throw receipt.error
-      saved = Boolean(receipt.data)
-    }
-    if (!saved) throw new Error('Exportpostens kvitto ändrades samtidigt för många gånger.')
+    await saveReceipt((payload, providerStatus) => ({
+      provider_status: ['credited', 'cancelled'].includes(String(providerStatus)) ? providerStatus : 'disputed',
+      status_payload: { ...withoutRequest(payload), dispute: result },
+    }))
     await emitDomainEvent({
       companyId,
       eventType: 'invoice.disputed',

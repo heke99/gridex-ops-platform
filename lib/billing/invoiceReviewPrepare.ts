@@ -651,8 +651,7 @@ async function createDraft(input: {
   }
   if (created.error) throw created.error
   if (input.automated) requireInvoiceReceipt(created.data, 'invoice_id')
-  if (created.data?.existing === true) return 'existing' as const
-
+  // Utkastet kan finnas utan sin händelse efter ett avbrott. Nyckeln gör att den bara sparas en gång.
   await emitDomainEvent({
     companyId: input.companyId,
     eventType: 'invoice.created',
@@ -664,6 +663,7 @@ async function createDraft(input: {
     payload: { billing_month: input.billingMonth, billing_underlay_id: underlayId, pricing_run_id: pricing.pricingRunId, approval_status: 'pending_review' },
     idempotencyKey: `invoice-review-created:${canonicalKey}`,
   }).catch(() => null)
+  if (created.data?.existing === true) return 'existing' as const
   return 'created' as const
 }
 

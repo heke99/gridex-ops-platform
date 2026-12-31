@@ -30,6 +30,14 @@ function row(overrides: Partial<InvoiceFileRow> = {}): InvoiceFileRow {
 }
 
 describe('invoice file export', () => {
+  it('refuses a self-billed production invoice in the customer invoice file, and still takes an ordinary credit (PROD-302)', () => {
+    const build = (underlay: Record<string, unknown>) => buildInvoiceFileRow({
+      item: { id: '11111111-2222-3333-4444-555555555555', total_kwh: 100, amount_ex_vat: -80, vat_amount: 0, amount_inc_vat: -80, currency: 'SEK' },
+      invoice: { invoice_number: 'P-7' }, customer: { customer_number: 'K-1', name: 'Syntetisk Kund', customer_type: 'private' }, underlay, lines: [], legacyItem: null, billingMonth: '2026-09', now,
+    })
+    expect(() => build({ energy_direction: 'production', settlement_type: 'self_billing' })).toThrow(/P-7 är en självfaktura/)
+    expect(build({ energy_direction: 'production', settlement_type: 'credit_invoice' }).electricity?.invoice_type).toBe('credit')
+  })
   it('builds one row per invoice from the invoice, customer card and delivery snapshot', () => {
     const r = row()
     // OPS-1811-11: an unnumbered invoice gets no file-local reserve number.

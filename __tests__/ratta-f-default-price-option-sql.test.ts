@@ -1,4 +1,5 @@
 // EX-08: mallens valda standardalternativ ska följa med till det publicerade avtalet även när alternativen är två.
+// PROD-273: en händelse som alltid avbryts ska stanna för granskning.
 // OPS-096: Ombearbeta ska nå händelser bakom hundra som inte går att matcha.
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, expect, it } from 'vitest'
@@ -11,6 +12,7 @@ let db: PGlite
 beforeAll(async () => {
   db = await createFullCanonicalDatabase()
   await applyForwardMigration(db, '20270120679403_operator_provider_event_rotation')
+  await applyForwardMigration(db, '20270120679407_interrupted_provider_events_stop')
   await applyForwardMigration(db, '20270120679404_publish_chosen_default_price_option')
   // Prövar funktionerna var för sig. Radernas övriga kedja är inte uppsatt.
 }, 180_000)
@@ -53,4 +55,15 @@ it('nästa tryck på Ombearbeta tar händelsen bakom de hundra, bara för rätt 
   const second = await claim(902)
   expect(second).toContain('e101')
   expect([...first, ...second]).not.toContain('e102')
+})
+
+it('en avbruten händelse tas om högst åtta gånger och går sedan till granskning', async () => {
+  await db.exec('truncate public.invoice_provider_events')
+  await db.query(`insert into public.invoice_provider_events(company_id, provider, environment, provider_event_id, event_type, status, attempt_count, processing_token, processing_started_at)
+    select $1, 'capway_aptic', 'test', x.id, 'invoice.paid', x.status, x.attempts, case when x.status = 'processing' then gen_random_uuid() end, case when x.status = 'processing' then now() - x.age end
+      from (values ('uttomd', 'processing', 8, interval '1 hour'), ('kvar', 'processing', 7, interval '1 hour'), ('pagar', 'processing', 8, interval '1 minute'), ('ny', 'received', 0, interval '0')) x(id, status, attempts, age)`, [C])
+  const { rows } = await db.query<{ provider_event_id: string }>(`select provider_event_id from public.gridex_claim_invoice_provider_events($1, array['received'], 100, $2)`, [C, id(903)])
+  expect(rows.map((row) => row.provider_event_id).sort()).toEqual(['kvar', 'ny'])
+  expect((await db.query(`select provider_event_id id, status, failure_reason reason from public.invoice_provider_events where provider_event_id in ('uttomd', 'pagar') order by 1`)).rows)
+    .toEqual([{ id: 'pagar', status: 'processing', reason: null }, { id: 'uttomd', status: 'needs_review', reason: 'retry_exhausted: interrupted' }])
 })

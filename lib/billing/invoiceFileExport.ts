@@ -388,6 +388,10 @@ function buildElectricity(input: {
   contract?: Row | null
   invoiceDate: string
 }): InvoiceFileElectricity {
+  if (text(input.underlay.settlement_type) === 'self_billing') {
+    throw new InvoiceProviderConfigError('invoice_file_self_billing_unsupported',
+      `Faktura ${text(input.item.provider_invoice_number) ?? text(input.invoice.invoice_number) ?? text(input.item.id) ?? ''} är en självfaktura för kundens elproduktion och kan inte läggas i filen med kundfakturor.`)
+  }
   const site = input.site ?? null
   const mp = input.meteringPoint ?? null
   const kwh = num(input.item.total_kwh) ?? 0

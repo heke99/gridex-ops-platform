@@ -15,7 +15,8 @@ import {
   portalInvoiceStatusLabel,
   portalInvoiceAmount,
   isSettledByProduction,
-  invoiceStatusTone,
+  isDisputedInvoice,
+  portalInvoiceStatusTone,
   isClosedInvoice,
   portalInvoiceCreditLine,
 } from '@/lib/customer-portal/format'
@@ -29,9 +30,11 @@ type PageProps = {
 export default async function PortalInvoiceDetailPage({ params }: PageProps) {
   const { id } = await params
   const context = await getCustomerPortalContext()
-  const { invoice, lines, documents, invoiceFileAvailability, providerStatus } = await getPortalInvoiceDetail(context, id)
+  const { invoice: storedInvoice, lines, documents, invoiceFileAvailability, providerStatus } = await getPortalInvoiceDetail(context, id)
 
-  if (!invoice) notFound()
+  if (!storedInvoice) notFound()
+  const invoice = { ...storedInvoice, disputed: providerStatus === 'disputed' }
+  const disputed = isDisputedInvoice(invoice)
 
   const pdfSource = await resolvePortalInvoicePdfSource(context.companyId, invoice, documents)
   const groupedDocument = invoice.source_system === 'invoice_group_v1'
@@ -55,6 +58,7 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
     && invoice.status !== 'paid'
     && invoice.paid_at == null
     && !providerSettled
+    && !disputed
     && typeof invoicedTotal === 'number'
     && Number.isFinite(invoicedTotal)
     && invoicedTotal > 0
@@ -78,7 +82,7 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
       <section className="rounded-[32px] border border-slate-200 bg-white p-8 shadow-sm">
         <div className="flex flex-col gap-6 xl:flex-row xl:items-start xl:justify-between">
           <div>
-            <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${invoiceStatusTone(invoice.status)}`}>
+            <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${portalInvoiceStatusTone(invoice)}`}>
               {portalInvoiceStatusLabel(invoice)}
             </span>
             <h1 className="mt-4 text-3xl font-bold tracking-tight text-slate-950">
@@ -96,7 +100,7 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
           <div className="rounded-3xl border border-slate-200 bg-slate-50 p-5 text-right">
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">{amountLabel}</p>
             <p className="mt-2 text-3xl font-bold text-slate-950">{invoiceMoney(headlineAmount)}</p>
-            <p className="mt-1 text-sm text-slate-500">{settled ? 'Reglerad med din elproduktion. Du behöver inte betala något.' : 'inkl. moms'}</p>
+            <p className="mt-1 text-sm text-slate-500">{settled ? 'Reglerad med din elproduktion. Du behöver inte betala något.' : disputed ? 'inkl. moms. Fakturan är bestridd och utreds.' : 'inkl. moms'}</p>
           </div>
         </div>
       </section>

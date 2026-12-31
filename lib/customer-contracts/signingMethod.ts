@@ -138,8 +138,11 @@ export function resolveContractSigningChoice(input: {
 
   const today = input.today ?? todayInStockholm();
   const rawDate = typeof input.signedDate === "string" ? input.signedDate.trim() : "";
-  const signedDate = rawDate || today;
-  if (!isValidIsoDate(signedDate)) {
+  // Ett tomt fält är ett okänt signeringsdatum. Då används importens tid, utan att påstå något om originalet.
+  const signedDate = rawDate || null;
+  if (signedDate === null) {
+    // Okänt datum är tillåtet.
+  } else if (!isValidIsoDate(signedDate)) {
     errors.signedDate = SIGNED_DATE_INVALID_MESSAGE;
   } else if (signedDate > today) {
     errors.signedDate = SIGNED_DATE_FUTURE_MESSAGE;
@@ -157,7 +160,7 @@ export function resolveContractSigningChoice(input: {
     // Today -> null (the import command uses its own server time, never a
     // future instant). Earlier dates use midday UTC so the calendar date is
     // stable in Swedish time.
-    signedAtIso: signedDate === today ? null : `${signedDate}T12:00:00.000Z`,
+    signedAtIso: signedDate === null || signedDate === today ? null : `${signedDate}T12:00:00.000Z`,
   };
 }
 

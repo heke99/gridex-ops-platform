@@ -35,6 +35,7 @@ const state = vi.hoisted(() => ({
     repeatUnderlayPage: false,
     malformedUnderlayContinuation: false,
     draftError: null as { code: string; message: string } | null,
+    draftExists: false,
     calls: [] as Array<{
         name: string;
         args: DraftRpcArgs;
@@ -325,7 +326,7 @@ vi.mock('@/lib/supabase/service', () => ({
                 args: structuredClone(args)
             });
             return {
-                data: state.draftError ? null : {},
+                data: state.draftError ? null : state.draftExists ? { existing: true } : {},
                 error: state.draftError
             };
         }
@@ -1032,6 +1033,19 @@ describe('single invoice preparation freezes the company billing terms and profi
         expect(result.errors[0].error).toContain('Faktureringsinställningar');
         expect(state.freezes).toHaveLength(1);
         expect(state.calls).toEqual([]);
+    });
+    it('sends the missing event for a draft that already exists, with the same key (PROD-140)', async () => {
+        const { emitDomainEvent } = await import('@/lib/events/domainEvents');
+        const created = () => vi.mocked(emitDomainEvent).mock.calls.map(([event]) => event).filter(event => event.eventType === 'invoice.created');
+        vi.mocked(emitDomainEvent).mockClear();
+        vi.mocked(emitDomainEvent).mockRejectedValueOnce(new Error('store down'));
+        await expect(run()).resolves.toMatchObject({ created: 1 });
+        state.draftExists = true;
+        try {
+            await expect(run()).resolves.toMatchObject({ created: 0, failed: 0 });
+        } finally { state.draftExists = false; }
+        expect(created()).toHaveLength(2);
+        expect(created()[1].idempotencyKey).toBe(created()[0].idempotencyKey);
     });
     it('says what the customer lacks instead of blaming the payment terms, and only for that customer (SIM-30)', async () => {
         unfreeze();

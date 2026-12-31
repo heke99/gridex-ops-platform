@@ -166,6 +166,9 @@ function preferContract(a: ContractRow, b: ContractRow): ContractRow {
   return String(a.created_at ?? '') >= String(b.created_at ?? '') ? a : b
 }
 
+const POINT_GROUP = 100
+const CONTRACT_PAGE = 500
+
 /**
  * Batched, tenant-scoped lookup of the resolution each metering point's current
  * contract requires. `onDate` (YYYY-MM-DD) picks the contract in force then.
@@ -180,32 +183,43 @@ export async function loadMeteringResolutionRequirements(input: {
   const result = new Map<string, MeteringResolutionRequirement>()
   if (ids.length === 0) return result
 
-  const [pointsResult, contractsResult] = await Promise.all([
-    supabaseService
+  const frequencyById = new Map<string, string | null>()
+  const contractByPoint = new Map<string, ContractRow>()
+  const covers = input.onDate ?? null
+  for (let index = 0; index < ids.length; index += POINT_GROUP) {
+    const group = ids.slice(index, index + POINT_GROUP)
+    const points = await supabaseService
       .from('metering_points')
       .select('id, reading_frequency')
       .eq('company_id', input.companyId)
-      .in('id', ids),
-    supabaseService
-      .from('customer_contracts')
-      .select('id, customer_id, metering_point_id, contract_type, price_snapshot, status, starts_at, ends_at, created_at')
-      .eq('company_id', input.companyId)
-      .in('metering_point_id', ids)
-      .in('status', CURRENT_CONTRACT_STATUSES),
-  ])
-  if (pointsResult.error) throw pointsResult.error
-  if (contractsResult.error) throw contractsResult.error
-
-  const frequencyById = new Map<string, string | null>()
-  for (const row of (pointsResult.data ?? []) as Array<{ id: string; reading_frequency: string | null }>) {
-    frequencyById.set(row.id, row.reading_frequency)
-  }
-  const contractByPoint = new Map<string, ContractRow>()
-  for (const row of (contractsResult.data ?? []) as ContractRow[]) {
-    if (!row.metering_point_id || !contractCoversDate(row, input.onDate ?? null)) continue
-    if (input.customerByPoint && (!row.customer_id || input.customerByPoint.get(row.metering_point_id) !== row.customer_id)) continue
-    const current = contractByPoint.get(row.metering_point_id)
-    contractByPoint.set(row.metering_point_id, current ? preferContract(current, row) : row)
+      .in('id', group)
+    if (points.error) throw points.error
+    for (const row of (points.data ?? []) as Array<{ id: string; reading_frequency: string | null }>) {
+      frequencyById.set(row.id, row.reading_frequency)
+    }
+    // The database caps a response without saying so. Read on until a page is empty, so that no contract is lost.
+    let after: string | null = null
+    for (;;) {
+      let query = supabaseService
+        .from('customer_contracts')
+        .select('id, customer_id, metering_point_id, contract_type, price_snapshot, status, starts_at, ends_at, created_at')
+        .eq('company_id', input.companyId)
+        .in('metering_point_id', group)
+        .in('status', CURRENT_CONTRACT_STATUSES)
+      if (after) query = query.gt('id', after)
+      const { data, error } = await query.order('id', { ascending: true }).limit(CONTRACT_PAGE)
+      if (error) throw error
+      const rows = (data ?? []) as ContractRow[]
+      for (const row of rows) {
+        if (!row.metering_point_id || !contractCoversDate(row, covers)) continue
+        if (input.customerByPoint && (!row.customer_id || input.customerByPoint.get(row.metering_point_id) !== row.customer_id)) continue
+        const current = contractByPoint.get(row.metering_point_id)
+        contractByPoint.set(row.metering_point_id, current ? preferContract(current, row) : row)
+      }
+      const last = rows.at(-1)
+      if (!last) break
+      after = last.id
+    }
   }
 
   for (const id of ids) {

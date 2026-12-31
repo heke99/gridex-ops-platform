@@ -119,10 +119,20 @@ export function isSettledByProduction(invoice: { status: string; amount_to_pay?:
   return invoice.amount_to_pay === 0 && !isCancelledOrCreditedInvoice(invoice.status)
 }
 
-export function portalInvoiceStatusLabel(invoice: CreditedInvoice & { amount_to_pay?: number | null }): string {
+/** Fakturan är bestridd och inte avslutad på annat sätt. */
+export function isDisputedInvoice(invoice: CreditedInvoice & { disputed?: boolean }): boolean {
+  return invoice.disputed === true && !isCancelledOrCreditedInvoice(invoice.status)
+}
+
+export function portalInvoiceStatusLabel(invoice: CreditedInvoice & { amount_to_pay?: number | null; disputed?: boolean }): string {
   if (isCreditUnreadable(invoice)) return CREDIT_UNREADABLE_LABEL
   if (isPartlyCreditedInvoice(invoice)) return 'Delvis krediterad'
+  if (isDisputedInvoice(invoice)) return 'Bestridd'
   return isSettledByProduction(invoice) ? 'Reglerad med produktion' : invoiceStatusLabel(invoice.status)
+}
+
+export function portalInvoiceStatusTone(invoice: CreditedInvoice & { disputed?: boolean }): string {
+  return isDisputedInvoice(invoice) ? 'border-amber-200 bg-amber-50 text-amber-800' : invoiceStatusTone(invoice.status)
 }
 
 export function invoiceStatusTone(status: string): string {
