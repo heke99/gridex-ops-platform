@@ -366,6 +366,10 @@ const METERING_VALUES_SELECT = 'id,company_id,customer_id,customer_site_id,site_
 const METERING_VALUES_LEGACY_SELECT = 'id,company_id,customer_id,metering_point_id,customer_site_id,facility_id,price_area,period_start,period_end,quantity_kwh,resolution,status,created_at'
 const METERING_VALUES_MINIMAL_SELECT = 'id,company_id,customer_id,metering_point_id,period_start,period_end,quantity_kwh,status,created_at'
 
+// OPS-054: så här många sidor läses som mest vidare när rader på vägen ligger utanför leveransen.
+const METERING_SCAN_MAX_PAGES = 20
+const METERING_SCAN_PAGE = 500
+
 export async function listPortalMeteringValues(context: PortalCustomerContext, route = '/api/v1/customer/metering-values', limit?: number | null) {
   await logPortalAccess({ context, route, action: 'read_metering_values' })
   const rowLimit = clampSectionLimit(limit, 500)
@@ -376,7 +380,7 @@ export async function listPortalMeteringValues(context: PortalCustomerContext, r
   const windows = await readCustomerSupplyWindows(scope)
   const bounds = supplyWindowBounds(windows)
   if (!bounds) return []
-  const rows = await listWithSchemaFallback(projections.map(columns => async () => {
+  const readPage = (last: Record<string, unknown> | null, pageSize: number) => listWithSchemaFallback(projections.map(columns => async () => {
     let query = supabaseService
       .from('normalized_metering_values')
       .select(columns)
@@ -385,11 +389,24 @@ export async function listPortalMeteringValues(context: PortalCustomerContext, r
       .eq('revision_status', 'current')
       .gte('period_start', bounds.from)
     if (bounds.to) query = query.lt('period_start', bounds.to)
+    if (last) query = query.lte('period_start', String(last.period_start))
+      .or(`period_start.lt.${String(last.period_start)},and(period_start.eq.${String(last.period_start)},id.lt.${String(last.id)})`)
     return await query
       .order('period_start', { ascending: false })
-      .limit(rowLimit) as ListResult
+      .order('id', { ascending: false })
+      .limit(pageSize) as ListResult
   }))
-  return rows.filter(row => meterValueWithinSupply(scope, row, windows))
+  // Gränsen gäller kundens egna värden. Rader mellan två leveranser får inte ta upp platserna.
+  const own: Record<string, unknown>[] = []
+  let last: Record<string, unknown> | null = null
+  for (let page = 0; page < METERING_SCAN_MAX_PAGES && own.length < rowLimit; page += 1) {
+    const pageSize = page === 0 ? rowLimit : METERING_SCAN_PAGE
+    const rows: Record<string, unknown>[] = await readPage(last, pageSize)
+    own.push(...rows.filter(row => meterValueWithinSupply(scope, row, windows)))
+    if (rows.length < pageSize) break
+    last = rows[rows.length - 1]
+  }
+  return own.slice(0, rowLimit)
 }
 
 // Public projection (API-161): only the columns publicPortalInvoice maps.

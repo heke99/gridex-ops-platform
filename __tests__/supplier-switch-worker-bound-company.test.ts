@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 const io = vi.hoisted(() => ({ scopedTables: new Set<string>(), tables: {} as Record<string, Record<string, unknown>[]>, writes: [] as string[],
   deny: false, rpcError: null as unknown, cookies: vi.fn(() => { throw Error('cookies outside request scope') }) }))
+vi.mock('server-only', () => ({}))
 vi.mock('next/headers', () => ({ cookies: io.cookies }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   auth: { getUser: async () => ({ data: { user: null }, error: null }) },

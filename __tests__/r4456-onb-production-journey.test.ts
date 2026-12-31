@@ -5,6 +5,7 @@ import type { EdielMessageRow } from '@/lib/ediel/types'
 import { queue } from './helpers/responseStatusDatabase'
 import { outboundMessage } from './helpers/productionActivationDatabase'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { applyActorTestMigrations } from './helpers/pendingMigrations'
 import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 import { APPROVER, GRIDEX, PLATFORM_ADMIN, REGISTRAR, approve, register, saveSystem, seed, uid } from './helpers/newBusinessGateDatabase'
 import { A, B, BRP, GRID, OTHER_BRP, registerBrp, reviewBrp, must } from './helpers/registeredSupplyBasisFixture'
@@ -173,6 +174,7 @@ async function portal(db:PGlite) {
 it('följer ONB från tom databas och prövar ett nytt uppdragsbolag fram till godkännandet', async () => {
   io.user = REGISTRAR
   const db = io.db = await createFullCanonicalDatabase()
+  await applyActorTestMigrations(db)
   try {
     await setup(db)
     const { saveAgentSetting, onboardSupplierAction } = await import('@/app/admin/ediel/ny-elhandlare/actions')
@@ -236,6 +238,17 @@ it('följer ONB från tom databas och prövar ett nytt uppdragsbolag fram till g
     expect((await db.query("select company_id from public.ediel_production_state where state='live'")).rows).toEqual([{company_id:A.company}])
     expect(await guide(A.company,'Godkännande för drift')).toContain('Godkännande för drift ✓')
     const client = pgliteServiceClient(() => db)
+    // E2E-01: samma övergång som nekades före underlaget ska nu lyckas, och ett upprepat kommando ändrar inget mer.
+    const [{version}] = (await db.query<{version:number}>('select lifecycle_state_version::int as version from public.companies where id=$1',[A.company])).rows
+    const open = () => client.rpc('canonical_transition_tenant_lifecycle',{
+      p_company_id:A.company,p_target_status:'active',p_expected_state_version:version,
+      p_actor_user_id:REGISTRAR,p_idempotency_key:'prov-bolag-a-klart',p_reason:'Underlaget är komplett',
+    })
+    const activated = await open()
+    expect(activated.error).toBeNull()
+    expect(activated.data).toMatchObject({changed:true})
+    expect((await open()).data).toMatchObject({changed:true,idempotent_replay:true})
+    expect((await db.query('select lifecycle_status from public.companies where id=$1',[A.company])).rows).toEqual([{lifecycle_status:'active'}])
     const pause = await client.rpc('canonical_transition_ediel_production',{
       p_company_id:A.company,p_target_state:'paused',p_expected_state_version:null,
       p_configuration_snapshot_id:null,p_readiness_check_id:null,p_dry_run_id:null,

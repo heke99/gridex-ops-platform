@@ -237,3 +237,68 @@ describe('läsväg: partner-API (canonical) visar expired från gränsen', () =>
     expect(((await response!.json()) as { data: { status: string } }).data.status).toBe('revoked')
   })
 })
+
+describe('giltighet vid återskapande av behörighet', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-03-01T10:00:00Z'))
+  })
+  afterEach(() => vi.useRealTimers())
+
+  const read = async (extra: Record<string, unknown>) => {
+    db.rows.powers_of_attorney = [signedPoa('2026-10-25', extra)]
+    const signed = await getSignedPowerOfAttorneyCoverage({ companyId: COMPANY, customerId: CUSTOMER, powerOfAttorneyId: POA })
+    return signed?.scopeDays
+  }
+
+  it('använder svensk midnatt och tidigaste lagrade slut', async () => {
+    await expect(read({
+      valid_from: '2026-03-28T23:00:00Z', valid_to: '2026-10-25T23:00:00Z',
+      expires_at: '2026-10-24T22:00:00Z', valid_until: '2026-10-25',
+    })).resolves.toEqual({ validFrom: '2026-03-29', validTo: '2026-10-24' })
+  })
+
+  it('godtar uttryckligen öppet slut', async () => {
+    await expect(read({ valid_to: null })).resolves.toEqual({ validFrom: '2026-01-01', validTo: null })
+  })
+
+  it.each([
+    { valid_from: null }, { valid_from: '2026-03-28T23:00:00.000001Z' },
+    { valid_to: '2026-10-25T11:00:00Z' }, { expires_at: undefined },
+    { valid_from: '2026-10-25', valid_until: '2026-10-24' },
+  ])('nekar osäker eller tom period %j', async (extra) => {
+    await expect(read(extra)).resolves.toBeNull()
+  })
+})
+describe('Uppgiftsbegäran med daterad behörighet och tidsstämplad fullmakt',()=>{
+  const start='2026-03-29T00:00:00+01:00', end='2026-10-26T00:00:00+01:00'
+  const ask=async(at:string,poa:Record<string,unknown>={},scope:Record<string,unknown>={})=>{
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(at))
+    db.rows.authorization_scopes=[{id:'s1',company_id:COMPANY,customer_id:CUSTOMER,authorization_document_id:DOC,status:'active',revoked_at:null,
+      valid_from:'2026-01-01',valid_to:'2026-12-31',covers_grid_owner_data:true,created_at:'2026-01-01T10:00:00Z',...scope}]
+    db.rows.customer_authorization_documents=[{id:DOC,company_id:COMPANY,customer_id:CUSTOMER,site_id:SITE,metering_point_id:null,
+      power_of_attorney_id:POA,customer_contract_id:null,document_type:'power_of_attorney',status:'active'}]
+    db.rows.powers_of_attorney=[signedPoa(end,{valid_from:start,expires_at:end,valid_until:'2026-10-25',...poa})]
+    db.rows.customer_contracts=[]
+    return (await resolveCurrentInfoRequestScopeAuthorization({company_id:COMPANY,customer_id:CUSTOMER,site_id:SITE,metering_point_id:null})).gridOwnerDocumentId
+  }
+  it.each([
+    ['2026-03-28T22:59:59.999Z',null],[start,DOC],['2026-07-02T13:00:00Z',DOC],
+    ['2026-10-25T22:59:59.999Z',DOC],[end,null],['2026-10-25T23:00:00.001Z',null],
+  ] as const)('vid %s',async(at,result)=>{expect(await ask(at)).toBe(result)})
+  it.each([{valid_from:'2026-03-28T23:00:00.000001Z'},{valid_from:'2026-02-29T00:00:00Z'},
+    {valid_to:'2026-10-25T23:00:00'},{valid_to:'2026-10-25T23:00:00.0000001Z'},
+    {valid_to:'2026-10-25T23:00:00+99:99'},{valid_until:'2026-10-25T23:00:00Z'},
+    {expires_at:'2026-10-25'},{valid_to:'2026-10-25'},{valid_from:'2026-03-29'},
+    {valid_until:'2026-03-28'},{expires_at:start},{document_id:null},{revoked_at:start},{company_id:OTHER_COMPANY},
+  ])('stoppar %j',async row=>{expect(await ask(start,row)).toBeNull()})
+  it('godtar svensk sommartidsgräns i UTC-format',async()=>{
+    expect(await ask('2026-07-15T21:59:59.999Z',{valid_to:'2026-07-15T22:00:00.000000Z'})).toBe(DOC)
+    expect(await ask('2026-07-15T22:00:00Z',{valid_to:'2026-07-15T22:00:00.000000Z'})).toBeNull()
+  })
+  it('behåller rena dagkrav på behörighetsrader',async()=>{
+    expect(await ask(start,{},{valid_to:end})).toBeNull()
+    expect(await ask(start,{},{valid_from:start})).toBeNull()
+  })
+})

@@ -812,6 +812,7 @@ export async function queueSupplierSwitchOutboundAction(
   await assertUserCanOperateCompany(actor.id, companyId)
 
   const message = await prepareAndQueueEdielZ03({
+    manualZ03: true,
     actorUserId: actor.id,
     switchRequestId: request.id,
     communicationRouteId,
@@ -979,11 +980,13 @@ export async function bulkQueueMissingBillingUnderlaysAction(
     sites.map((site) => site.id)
   )
 
-  const { data: underlays, error: underlaysError } = await supabaseService
+  let underlaysSelect = supabaseService
     .from('billing_underlays')
     .select('metering_point_id, underlay_year, underlay_month')
     .eq('underlay_year', period.year)
     .eq('underlay_month', period.month)
+  if (bulkCompanyId) underlaysSelect = underlaysSelect.eq('company_id', bulkCompanyId)
+  const { data: underlays, error: underlaysError } = await underlaysSelect
 
   if (underlaysError) throw underlaysError
 

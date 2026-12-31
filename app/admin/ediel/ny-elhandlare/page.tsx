@@ -156,7 +156,7 @@ async function Guide({company,env,userId,superAdmin,params}:{superAdmin:boolean;
       {addresses.map(({family,address})=><p key={family}>{address ? family+' · '+address : 'Adress saknas för '+family}</p>)}
       <p>Certifikat · {certificate ? 'Finns' : missing}</p>
     </>},
-    {title:'Balansansvar',owner:'Bolaget och en oberoende granskare',done:areaStatus,body:<Areas company={company} env={env}/>},
+    {title:'Balansansvar',owner:'Bolagets uppgift för Sverige och eventuella undantag granskas av en annan behörig person',done:areaStatus,body:<Areas company={company} env={env}/>},
     {title:'Bolagets inställningar',owner:'Bolagsadministratören',done:settings.length===0,body:<>
       <OperationsContact companyId={company}/>
       {settings.map(message=><p key={message}>{message}</p>)}

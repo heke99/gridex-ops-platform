@@ -1197,6 +1197,7 @@ export default async function EdielSystemTestsPage({
     companyId: selectedCompanyId,
     testSuite: selectedPackageDefinition.testSuiteType,
     actorRole: selectedPackageDefinition.actorRole,
+    ...(selectedPackageDefinition.testSuiteType === "AGT" ? { setupPackage: selectedPackageDefinition.value } : {}),
   }).catch(() => null);
   const testType = normalizeTestType(query.testType);
   const direction = normalizeDirection(query.direction);

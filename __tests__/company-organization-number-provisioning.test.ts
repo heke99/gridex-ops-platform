@@ -169,3 +169,31 @@ describe('separat arbetsyta', () => {
     },
   )
 })
+
+describe('städning när bolaget inte kunde skapas klart', () => {
+  function cleanUp(invitation: unknown, archive: unknown) {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    io.seedEmail.mockRejectedValue(new Error('Mejlmallarna kunde inte läggas in.'))
+    io.from.mockImplementation(() => ({
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { id: io.companyId }, error: null }) }) }),
+      update: () => ({ eq: async () => ({ error: invitation }) }),
+    }))
+    io.rpc.mockImplementation(async (name: string) => name === 'canonical_transition_tenant_lifecycle'
+      ? { data: null, error: archive } : { data: { company_id: io.companyId }, error: null })
+  }
+  it('säger till när bolaget ligger kvar halvfärdigt', async () => {
+    cleanUp(null, { code: '40001', message: 'stale' })
+    const { ok, message } = await submit('550000-0004')
+    expect(ok).toBe(false)
+    expect(message).toContain('Bolaget finns kvar i bolagslistan och behöver arkiveras.')
+    expect(message).not.toContain('Inbjudan')
+  })
+  it('säger till när inbjudan inte kunde återkallas', async () => {
+    cleanUp({ code: '57014', message: 'timeout' }, null)
+    expect((await submit('550000-0004')).message).toContain('Inbjudan kan fortfarande vara giltig och behöver återkallas.')
+  })
+  it('visar den första orsaken när städningen lyckades', async () => {
+    cleanUp(null, null)
+    expect((await submit('550000-0004')).message).toBe('Mejlmallarna kunde inte läggas in.')
+  })
+})

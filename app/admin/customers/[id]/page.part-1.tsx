@@ -1,4 +1,5 @@
 // Extracted from page.tsx; keep public imports on the facade module.
+import { formatSwedishTime } from "@/lib/time/swedishTime"
 import Link from "next/link"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
 
@@ -188,10 +189,7 @@ export function identitySecondaryValue(
 export function formatDateTime(value: string | null | undefined): string {
   if (!value) return "—";
 
-  return new Intl.DateTimeFormat("sv-SE", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(value));
+  return formatSwedishTime(value, { dateStyle: "medium", timeStyle: "short" });
 }
 
 export function maskSensitiveValue(value: string | null): string {
@@ -279,6 +277,7 @@ export type CustomerWorkspaceTab =
   | "sites"
   | "metering-points"
   | "notes"
+  | "cases"
   | "communication"
   | "lifecycle-decisions"
   | "audit"
@@ -388,6 +387,12 @@ export const CUSTOMER_WORKSPACE_TABS: Array<{
     group: "Historik",
   },
   {
+    id: "cases",
+    label: "Ärenden",
+    description: "Kundens pågående och lösta ärenden.",
+    group: "Historik",
+  },
+  {
     id: "communication",
     label: "Kommunikation",
     description: "Kundens e-posthistorik.",
@@ -420,6 +425,7 @@ export const TENANT_CUSTOMER_WORKSPACE_TAB_IDS = new Set<CustomerWorkspaceTab>([
   "sites",
   "billing-metering",
   "notes",
+  "cases",
   "communication",
   "lifecycle-decisions",
 ]);
@@ -649,7 +655,7 @@ export function buildCustomerLifecycleSummary(params: {
       failed,
       completed,
       activeOpen,
-      primaryLabel: "Blockerade switchar",
+      primaryLabel: "Stoppade leverantörsbyten",
       primaryHref: "/admin/operations/switches?stage=blocked",
       primaryDescription:
         "Minst en anläggning saknar uppgifter för att bytet ska kunna fortsätta. Öppna leverantörsbytet nedan och komplettera.",
@@ -669,7 +675,7 @@ export function buildCustomerLifecycleSummary(params: {
       primaryLabel: "Redo att slutföra",
       primaryHref: "/admin/operations/ready-to-execute",
       primaryDescription:
-        "Det finns kvitterade switchar som kan slutföras nu. Gå direkt till ready-to-execute-kön.",
+        "Det finns kvitterade leverantörsbyten som kan slutföras nu. Öppna kön med byten som kan slutföras.",
     };
   }
 
@@ -686,7 +692,7 @@ export function buildCustomerLifecycleSummary(params: {
       primaryLabel: "Väntar på kvittens",
       primaryHref: "/admin/operations/switches?stage=awaiting_response",
       primaryDescription:
-        "Switchen är skickad och väntar på extern återkoppling eller uppföljning.",
+        "Bytet är skickat och väntar på extern återkoppling eller uppföljning.",
     };
   }
 

@@ -17,7 +17,7 @@ type Scenario = {
   actors?: Row[]; actorCount?: number
   reference?: string; defaultReference?: string
   rows: Row[]; address?: string; actorAddress?: string; role?: string; storedRole?: string; primary?: string; routes?: Row[]
-  truncate?: boolean; incomplete?: boolean; unfiltered?: boolean; profiles?: Row[]; profileCount?: number; updatedCount?: number
+  truncate?: boolean; incomplete?: boolean; unfiltered?: boolean; profiles?: Row[]; profileCount?: number; changed?: boolean
 }
 const companyId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
 const own = {
@@ -72,14 +72,14 @@ function arrange(input: Scenario) {
     if (method === 'POST' && table === 'gridex_prepare_onboarding_routes_v1' && input.actors) return Response.json(true)
     if (method === 'POST' && table === 'canonical_save_ediel_actor_profile') return Response.json({})
     if (method === 'POST' && table === 'production_route_wizard_runs') return new Response(null, { status: 201 })
-    if (['ediel_route_profiles', 'communication_routes'].includes(table)) {
-      if (method === 'POST') return Response.json({ id: 'new-' + table + '-' + String(body.message_family ?? body.route_scope) })
-      if (method === 'PATCH') {
-        const headers = new Headers()
-        const ids = query.get('id')?.split(',').length ?? 0
-        if (prefer?.includes('count=exact')) headers.set('content-range', '*/' + (input.updatedCount ?? ids))
-        return new Response(null, { status: 204, headers })
-      }
+    // Hela bytet är ett anrop. SQL-provet i ediel-company-readiness-repairs-sql visar att det sker i en transaktion.
+    if (method === 'POST' && table === 'canonical_replace_wizard_routes') {
+      if (input.changed) return Response.json({ message: 'wizard_profiles_changed' }, { status: 400 })
+      return Response.json((body.p_rows as Array<{ family: string; route: Row; profile: Row }>).map(row => {
+        for (const [name, value] of [['communication_routes', row.route], ['ediel_route_profiles', row.profile]] as const)
+          calls.push({ table: name, method: 'POST', query, body: value, prefer: null })
+        return { family: row.family, routeId: 'new-communication_routes-' + row.route.route_scope, profileId: 'new-ediel_route_profiles-' + row.family }
+      }))
     }
     throw new Error('Unexpected mocked table or operation')
   } })
@@ -173,24 +173,19 @@ describe('Production route wizard replacement', () => {
       { ...profile, id: 'reused', communication_route_id: 'shared-route' },
     ] })
     await expect(createProductionRouteFromWizardAction(form)).rejects.toThrow('status=created')
-    const patches = calls.filter(call => call.method === 'PATCH')
-    expect(patches).toHaveLength(2)
-    const update = patches.find(call => call.table === 'ediel_route_profiles')!
-    expect(update.body).toMatchObject({ production_mode: 'disabled', is_enabled: false, is_active: false })
-    expect(update.query.get('id')).toBe('in.(wizard,reused)')
-    expect(update.query.get('environment')).toBe('eq.production')
-    expect(update.query.get('production_mode')).toBe('eq.shadow')
-    expect(update.query.get('actor_setting_id')).toBe('eq.actor')
-    expect(update.query.get('company_id')).toBe('eq.' + companyId)
-    const route = patches.find(call => call.table === 'communication_routes')!
-    expect(route.query.get('company_id')).toBe('eq.' + companyId)
-    expect(route.query.get('id')).toBe('in.(wizard-route)')
-    expect(route.query.get('grid_owner_id')).toBe('is.null')
+    expect(calls.filter(call => call.method === 'PATCH')).toEqual([])
+    const replaced = calls.filter(call => call.table === 'canonical_replace_wizard_routes')
+    expect(replaced).toHaveLength(1)
+    expect(replaced[0].body).toMatchObject({
+      p_company_id: companyId, p_actor_setting_id: 'actor', p_actor_user_id: 'admin',
+      p_profile_ids: ['wizard', 'reused'], p_route_ids: ['wizard-route'], p_scopes: expect.arrayContaining(['meter_values']),
+    })
+    expect(replaced[0].body.p_rows).toHaveLength(2)
   })
 
   it.each([
-    { name: 'truncated profile list', profileCount: 2, updatedCount: 1, expectedUpdates: 0 },
-    { name: 'profile no longer matches', profileCount: 1, updatedCount: 0, expectedUpdates: 1 },
+    { name: 'truncated profile list', profileCount: 2, attempts: 0 },
+    { name: 'profile no longer matches', profileCount: 1, changed: true, attempts: 1 },
   ])('stops before changing communication routes on $name', async scenario => {
     const { calls, form } = arrange({
       ...scenario, rows: [own], profiles: [{
@@ -199,7 +194,7 @@ describe('Production route wizard replacement', () => {
       }],
     })
     await expect(createProductionRouteFromWizardAction(form)).rejects.toThrow('status=failed')
-    expect(calls.filter(call => call.method === 'PATCH' && call.table === 'ediel_route_profiles')).toHaveLength(scenario.expectedUpdates)
+    expect(calls.filter(call => call.table === 'canonical_replace_wizard_routes')).toHaveLength(scenario.attempts)
     expect(calls.some(call => call.table === 'communication_routes' && call.method !== 'GET')).toBe(false)
     expect(calls.some(call => call.table === 'canonical_save_ediel_actor_profile')).toBe(false)
     expect(io.revalidate).not.toHaveBeenCalled()

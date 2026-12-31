@@ -1,5 +1,5 @@
 import React from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
+import { renderToReadableStream, renderToStaticMarkup } from 'react-dom/server'
 import { expect, it, vi } from 'vitest'
 
 vi.mock('server-only', () => ({}))
@@ -26,6 +26,7 @@ vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () =
 }, auth: { getUser: async () => ({ data: { user: { id: 'actor' } } }) } }) }))
 vi.mock('@/lib/customers/getCustomers', () => ({ getCustomers: async ({ companyId }: { companyId: string }) => scope.table.customers.filter(customer => customer.company_id === companyId) }))
 
+const draftFilters: [string, unknown][] = []
 function tableQuery(table: string) {
   let rows = scope.table[table] ?? []
   let bounds: [number, number] | undefined
@@ -33,7 +34,11 @@ function tableQuery(table: string) {
   const result = () => ({ data: selected(), error: null })
   const query = {
     select: () => query,
-    eq: (field: string, value: unknown) => { rows = rows.filter(row => row[field] === value); return query },
+    eq: (field: string, value: unknown) => {
+      if (table === 'billing_automation_runs') draftFilters.push([field, value])
+      rows = rows.filter(row => row[field] === value)
+      return query
+    },
     neq: (field: string, value: unknown) => { rows = rows.filter(row => row[field] !== value); return query },
     gt: (field: string, value: string) => { rows = rows.filter(row => String(row[field]) > value); return query },
     in: (field: string, values: unknown[]) => { rows = rows.filter(row => values.includes(row[field])); return query },
@@ -72,7 +77,12 @@ it('shows approved calculation and failed export on the same invoice without res
   expect(detail).toContain('Godkänd')
   expect(detail).toContain('Överföringen kräver åtgärd')
   expect(detail).not.toContain('provider-diagnostic')
-  const billing = renderToStaticMarkup(await BillingPage({ searchParams: Promise.resolve({ month: '2026-10' }) }))
+  draftFilters.length = 0
+  const stream = await renderToReadableStream(await BillingPage({ searchParams: Promise.resolve({ month: '2026-10' }) }))
+  await stream.allReady
+  const billing = await new Response(stream).text()
+  expect(draftFilters).toEqual([['company_id', scope.company], ['period_month', '2026-10']])
+  expect(billing).not.toContain('Interna utkast kunde inte verifieras')
   expect(billing).toContain(`/admin/billing/invoices/${target.id}`)
   expect(billing).toMatch(/>Godkända beräkningar<\/p><p[^>]*>1<\/p>/)
   expect(billing).toMatch(/>Flaggade<\/p><p[^>]*>1<\/p>/)

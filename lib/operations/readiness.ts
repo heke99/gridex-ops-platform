@@ -240,6 +240,8 @@ export function evaluateSiteSwitchReadiness(params: {
     siteName: site.site_name,
     candidateMeteringPointId: candidateMeteringPoint?.id ?? null,
     latestPowerOfAttorneyId: latestPowerOfAttorney?.id ?? null,
+    ...(latestPowerOfAttorney && { powerOfAttorneyContractIds: [...new Set(['contract_id', 'customer_contract_id']
+      .map(key => poaExtraString(latestPowerOfAttorney, key)).filter((id): id is string => id !== null))] }),
     isReady: issues.length === 0,
     issues,
   }

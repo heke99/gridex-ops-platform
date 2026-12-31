@@ -36,11 +36,11 @@ export default function Z03InvoiceeForm({ switchRequestId, choice }: { switchReq
       <label>Ort<input name="city" maxLength={35} defaultValue={address?.city} autoComplete="off" className={control} /></label>
       <label>Land, två bokstäver<input name="country" maxLength={2} defaultValue={address?.country ?? 'SE'} autoComplete="off" className={control} /></label>
     </fieldset>
-    <p>Valet gäller nästa Z03 i ärendet, även en omsändning eller ett återtagande. Ett Z03 som redan är skickat ändras inte.</p>
+    <p>Valet gäller nästa anmälan i ärendet, även en omsändning eller ett återtagande. En anmälan som redan är skickad ändras inte.</p>
     <label className="block">Vad valet bygger på<input name="basis" required minLength={3} maxLength={300} placeholder="Till exempel kundens mejl och datum" autoComplete="off" className={control} /></label>
     <button disabled={pending} className="min-h-11 rounded-xl border border-slate-300 px-4 py-2 font-semibold">Spara fakturamottagare</button>
     {result ? 'error' in result
       ? <p role="alert" className="text-red-800">{result.error}</p>
-      : <p role="status" className="text-emerald-800">Valet är sparat. Ligger ett Z03 redan i kö måste det förberedas på nytt.</p> : null}
+      : <p role="status" className="text-emerald-800">Valet är sparat. Ligger en anmälan redan i kö måste den göras på nytt.</p> : null}
   </form>
 }

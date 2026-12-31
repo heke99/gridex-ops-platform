@@ -7,6 +7,30 @@ import { strictIsoDate, stockholmLocalToUtc } from '@/lib/time/stockholm'
 export const CONSUMPTION_VERSION = '2026-11-13.1'
 export type ConsumptionRow = Record<string, unknown>
 export type ConsumptionScope = { companyId: string; customerId: string }
+type WindowIndex = { byPoint: Map<string, ConsumptionWindow[]>; references: Map<string, string | null> }
+const windowIndexes = new WeakMap<ConsumptionWindow[], WindowIndex>()
+
+// OPS-112: ett värde prövas bara mot den egna mätpunktens perioder. Listan med perioder ändras inte efter läsningen.
+function windowsForPoint(scope: { companyId: string }, windows: ConsumptionWindow[], pointId: unknown): ConsumptionWindow[] {
+  let index = windowIndexes.get(windows)
+  if (!index) {
+    index = { byPoint: new Map(), references: new Map() }
+    for (const window of windows) {
+      const own = index.byPoint.get(window.metering_point_reference)
+      if (own) own.push(window)
+      else index.byPoint.set(window.metering_point_reference, [window])
+    }
+    windowIndexes.set(windows, index)
+  }
+  const key = `${scope.companyId}:${String(pointId)}`
+  let reference = index.references.get(key)
+  if (reference === undefined) {
+    reference = publicReference('metering_point', scope.companyId, pointId as string)
+    index.references.set(key, reference)
+  }
+  return (reference && index.byPoint.get(reference)) || []
+}
+
 export type ConsumptionWindow = { facility_reference: string; metering_point_reference: string; from: string; to: string | null }
 
 function midnight(value: unknown, nextDay = false): string {
@@ -164,8 +188,7 @@ export function meterValueWithinSupply(scope: ConsumptionScope, row: Consumption
     if (options.invalidInterval === 'outside') return false
     throw error
   }
-  const point = publicReference('metering_point', scope.companyId, row.metering_point_id)
-  return windows.some(window => window.metering_point_reference === point && !precedes(from, window.from)
+  return windowsForPoint(scope, windows, row.metering_point_id).some(window => !precedes(from, window.from)
     && (window.to === null || !precedes(window.to, to)))
 }
 
@@ -252,12 +275,24 @@ type SiteSelect = ReturnType<ReturnType<typeof supabaseService.from>['select']>
 /** All confirmed supply windows of the customer. Customer-facing reads of metering values
  * (Portal Bundle, metering-values, portal detail) cut their rows with these windows. */
 export async function readCustomerSupplyWindows(scope: ConsumptionScope, signal?: AbortSignal): Promise<ConsumptionWindow[]> {
-  const { data, error } = await readConsumptionQuery((tenantDb(scope.companyId).from('customer_sites').select('id,company_id,customer_id') as SiteSelect)
-    .eq('customer_id', scope.customerId)
-    .order('id', { ascending: true })
-    .limit(SUPPLY_AUTHORITY_MAX_SITES + 1), signal)
-  if (error) throw error
-  const sites = (data ?? []) as unknown as ConsumptionRow[]
+  // OPS-055: databasens radtak kan ge färre rader än begärt utan fel. Antalet visar när allt är läst.
+  const readSites = async (after: string | null) => {
+    let query = (tenantDb(scope.companyId).from('customer_sites').select('id,company_id,customer_id', { count: 'exact' }) as SiteSelect)
+      .eq('customer_id', scope.customerId)
+    if (after) query = query.gt('id', after)
+    const { data, error, count } = await readConsumptionQuery(query
+      .order('id', { ascending: true })
+      .limit(SUPPLY_AUTHORITY_MAX_SITES + 1), signal)
+    if (error) throw error
+    const rows = (data ?? []) as unknown as ConsumptionRow[]
+    return { rows, more: rows.length > 0 && typeof count === 'number' && count > rows.length }
+  }
+  let page = await readSites(null)
+  const sites = [...page.rows]
+  while (page.more && sites.length <= SUPPLY_AUTHORITY_MAX_SITES) {
+    page = await readSites(String(sites[sites.length - 1].id))
+    sites.push(...page.rows)
+  }
   if (sites.length > SUPPLY_AUTHORITY_MAX_SITES) {
     throw new PlatformSchemaNotReadyError('Kundens leveransfönster kunde inte läsas fullständigt.')
   }

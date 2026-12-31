@@ -1,8 +1,8 @@
 # Gridex Website Integration API
 
-Current documentation: **2026-12-25.1**. Default response contract: **2026-10-09.1**.
+Current documentation: **2026-12-29.1**. Default response contract: **2026-10-09.1**.
 
-For strict OpenAPI 3.1 tooling, use the current document or pin `2026-12-25.1`. Earlier immutable releases may describe the legacy API key with an unsupported `deprecated` field; from `2026-12-01.1` the documents use `x-deprecated` with the same authentication requirements. Earlier immutable releases are never rewritten.
+For strict OpenAPI 3.1 tooling, use the current document or pin `2026-12-29.1`. Earlier immutable releases may describe the legacy API key with an unsupported `deprecated` field; from `2026-12-01.1` the documents use `x-deprecated` with the same authentication requirements. Earlier immutable releases are never rewritten.
 
 Documentation revisions describe the API and never require matching version headers on business requests. A newer documentation copy does not change the supported V1 response representation. Gridex can pin an older supported representation on the credential; see [API compatibility policy](api-compatibility-policy.md).
 
@@ -124,9 +124,15 @@ Swedish identity numbers are validated before anything is stored. `customer.pers
 
 For newly signed qualifying private distance agreements, Gridex stores `withdrawal_deadline_at` at the end of the fourteenth calendar day after the acceptance date in Europe/Stockholm. Use the returned stored timestamp; previously frozen agreements retain their recorded deadline. Confirmation delivery does not change that deadline.
 
+### Confirm a private electricity order
+
+Use the current legal bundle for the chosen offer. Show the payment obligation and use the exact button label from `order_terms.payment_obligation` immediately before the customer orders. Only after the customer's action, send the displayed version and `accepted: true` in `consents.order_confirmation.payment_obligation`. Keep the document-specific `legal_acceptances` and `legal_bundle_version` in the same request. The order confirmation cannot replace them.
+
+If the offer includes `production_receipt_terms`, show its text and examples before signing. Where the customer can opt into paying for negative spot prices, show a separate unchecked box. Send the offer's exact SHA-256 and the customer's choice in `consents.order_confirmation.production_receipt_terms`. Leave this object out when no such terms were offered. A change to the terms requires a fresh display and choice. If the API returns `order_confirmation_invalid`, fetch the current bundle and repeat the confirmation. Never fill in a missing decision on a retry.
+
 ### Optional early start request for a consumer
 
-The following opt-in extension needs a compatible checkout and API release. It is outside the frozen OpenAPI documents. Keep existing clients on their published contract until their integration supports the extension.
+The following opt-in extension needs a compatible checkout and API release. Documentation revision `2026-12-29.1` describes this choice in `consents.early_start_request`. Keep existing clients on their published contract until their integration supports the extension.
 
 When the offer, customer or start changes, clear the previous choice. Fetch the legal bundle for the new offer with `include_early_start_offer=true`, `customer_type=private` and `requested_start_mode`. For `specific_date`, pass `requested_start_date` as YYYY-MM-DD. For `earliest_possible` on a move-in, pass the site's `move_in_date`.
 

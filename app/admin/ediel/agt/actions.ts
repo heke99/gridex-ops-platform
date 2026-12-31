@@ -16,7 +16,6 @@ import { getOperationalCompanyScope } from "@/lib/tenant/scope";
 import {
   attachEdielMessageToTestRun,
   createEdielMessageEvent,
-  createEdielTestRun,
   getEdielMessageById,
   listEdielMessagesByIds,
   listEdielTestRunMessages,
@@ -44,9 +43,11 @@ import {
 } from "@/lib/ediel/testing/agtRegistry";
 import { pollAndIngestEdielMailbox } from "@/lib/ediel/orchestrator";
 import { registerEdielFile } from "@/lib/ediel/fileEngine";
-import { getEdielAgtSupplierRuntime } from "@/lib/ediel/testing/agtRuntime";
+import { startEdielTestRun } from "@/lib/ediel/testing/startTestRun";
+import { getBoundEdielAgtSupplierRuntime } from "@/lib/ediel/testing/agtBoundRuntime";
+import { SUPPLIER_AGT_UTILTS_PACKAGES } from "@/lib/ediel/supplierAgtPackages";
 import { agtImportProfile, mailboxProfile } from "./importProfile";
-import { saveEdielSystemTestSettings } from "@/lib/ediel/systemTestSettings";
+import { saveEdielSystemTestSettingsTogether } from "@/lib/ediel/systemTestSettings";
 import { syncActorTestingForMessage } from "@/lib/ediel/actorTestingEngine";
 
 function value(formData: FormData, key: string): string | null {
@@ -228,7 +229,7 @@ async function ensureAgtRunForCase(params: {
   const activeRun = currentAdminRun(params.testCase, adminCaseRuns(runs, params.companyId, params.testCase), params.testRunId);
   if (activeRun) return activeRun;
 
-  return createEdielTestRun({
+  return startEdielTestRun({
     actorUserId: params.actorUserId,
     companyId: params.companyId,
     testSuite: params.testCase.suite,
@@ -674,7 +675,7 @@ export async function saveAgtSupplierRuntimeAction(formData: FormData) {
     mailbox,
   });
 
-  await upsertAgtRoute({
+  const utiltsRouteProfileId = await upsertAgtRoute({
     actorUserId,
     companyId,
     family: "UTILTS",
@@ -690,24 +691,36 @@ export async function saveAgtSupplierRuntimeAction(formData: FormData) {
     mailbox,
   });
 
-  await saveEdielSystemTestSettings({
+  // A run is bound to the settings of its own message family and package.
+  const shared = {
     companyId,
-    routeProfileId: prodatRouteProfileId,
     actorUserId,
-    testSuite: "AGT",
+    testSuite: "AGT" as const,
     testPortalEdielId: receiverEdielId,
     testPortalName: receiverName,
     testPortalEmail: targetEmail,
     testBrpEdielId: balanceResponsibleEdielId,
     testBrpName: balanceResponsibleEdielId ? "AGT test-BRP" : null,
-    defaultReceiverSubaddress: receiverSubAddress,
-    defaultSenderSubaddress: prodatSenderSubAddress,
     actorRole: "supplier",
-    messageFamily: "PRODAT",
-    setupPackage: "agt_ddq_prodat_l",
     environmentType: "agt_test",
     isActive: true,
-  });
+  };
+  // All packages are switched together, so a refused one leaves every setting as it was.
+  await saveEdielSystemTestSettingsTogether([{
+    ...shared,
+    routeProfileId: prodatRouteProfileId,
+    defaultReceiverSubaddress: receiverSubAddress,
+    defaultSenderSubaddress: prodatSenderSubAddress,
+    messageFamily: "PRODAT",
+    setupPackage: "agt_ddq_prodat_l",
+  }, ...SUPPLIER_AGT_UTILTS_PACKAGES.map((setupPackage) => ({
+    ...shared,
+    routeProfileId: utiltsRouteProfileId,
+    defaultReceiverSubaddress: null,
+    defaultSenderSubaddress: null,
+    messageFamily: "UTILTS",
+    setupPackage,
+  }))]);
 
   revalidateAgt();
 }
@@ -719,7 +732,7 @@ export async function createAgtSupplierTestRunAction(formData: FormData) {
   const testCaseCode = upper(formData, "test_case_code") ?? "";
   const encryptionMode = value(formData, "encryption_mode") === "smime" ? "smime" : "none";
   const testCase = getEdielAgtSupplier2026ACase(testCaseCode);
-  const runtime = await getEdielAgtSupplierRuntime(companyId);
+  const runtime = await getBoundEdielAgtSupplierRuntime(companyId);
   const routeProfile =
     testCase?.suite === "PRODAT"
       ? runtime.prodat.profile
@@ -731,23 +744,13 @@ export async function createAgtSupplierTestRunAction(formData: FormData) {
     throw new Error(`Okänt AGT 2026A leverantörstest: ${testCaseCode}`);
   }
 
+  // The previous run is cancelled together with the new one being created.
+  // A refused start therefore leaves the previous run as it was.
   const runs = await listEdielTestRuns({ scope: "tenant", companyId });
-  for (const run of adminCaseRuns(runs, companyId, testCase)) {
-    if (activeAdminRun(run) && matchesSupplierAgtSetupPackage(testCase, run.setup_package)) {
-      await updateEdielTestRunStatus({
-        actorUserId,
-        companyId,
-        testRunId: run.id,
-        agtCancellation: { expectedStatus: run.status, snapshotId: run.configuration_snapshot_id },
-        status: "cancelled",
-        failureReason:
-          "Ny AGT-körning startades för samma testfall. En aktiv körning åt gången hålls i GridCore för att inte blanda portalens testlogg med gamla payloads.",
-        completedAt: new Date().toISOString(),
-      });
-    }
-  }
+  const previous = adminCaseRuns(runs, companyId, testCase).filter(activeAdminRun)
+    .filter((run) => matchesSupplierAgtSetupPackage(testCase, run.setup_package));
 
-  await createEdielTestRun({
+  await startEdielTestRun({
     actorUserId,
     companyId,
     testSuite: testCase.suite,
@@ -767,6 +770,11 @@ export async function createAgtSupplierTestRunAction(formData: FormData) {
     routeProfileId: routeProfile?.id ?? null,
     environmentType: "agt_test",
     expectedFlow: testCase.expectedSteps,
+    replaces: previous.length > 0 ? {
+      runs: previous.map((run) => ({ id: run.id, status: run.status, snapshotId: run.configuration_snapshot_id })),
+      reason:
+        "Ny AGT-körning startades för samma testfall. En aktiv körning åt gången hålls i GridCore för att inte blanda portalens testlogg med gamla payloads.",
+    } : undefined,
   });
 
   revalidateAgt();
@@ -818,28 +826,6 @@ export async function createAgtSupplierOutboundCommandAction(
 export const createAgtSupplierOutboundDraftAction =
   createAgtSupplierOutboundCommandAction;
 
-export async function createAllAgtSupplierTestRunsAction(formData: FormData) {
-  const context = await requireEdielWriteActionAccess();
-  const actorUserId = context.userId;
-  const companyId = await resolveAgtCompanyIdForAction(context, formData);
-
-  for (const testCase of EDIEL_AGT_SUPPLIER_2026A_CASES) {
-    await createEdielTestRun({
-      actorUserId,
-      companyId,
-      testSuite: testCase.suite,
-      roleCode: testCase.roleCode,
-      testCaseCode: testCase.testCaseCode,
-      title: testCase.title,
-      approvalVersion: testCase.approvalVersion,
-      notes: `${testCase.notes} Skapad som aktiv AGT-körning från leverantörens AGT-sida.`,
-      status: "running",
-    });
-  }
-
-  revalidateAgt();
-}
-
 export async function pollAgtMailboxForCaseAction(formData: FormData) {
   const context = await requireEdielSendActionAccess();
   const actorUserId = context.userId;
@@ -852,7 +838,7 @@ export async function pollAgtMailboxForCaseAction(formData: FormData) {
     testRunId: value(formData, "test_run_id"),
   });
 
-  const runtime = await getEdielAgtSupplierRuntime(companyId);
+  const runtime = await getBoundEdielAgtSupplierRuntime(companyId);
   const routeId =
     testCase.suite === "PRODAT"
       ? runtime.prodat.route?.id

@@ -11,6 +11,7 @@
 //   * retains RFC reply headers so normal "Reply" mail can be correlated,
 //   * reuses the env-only secret-reference + stale-lock patterns from Ediel.
 
+import { attemptInScan, readMessageAttempts, SLOW_RETRY_MS, stillMissing, UNREAD_NOTICE, validUid, type MailboxScan, type MessageAttempt } from '@/lib/inbound-mail/unreadManualLetters'
 import { ImapFlow } from 'imapflow'
 import { resolveImapTls } from '@/lib/inbound-mail/imapTls'
 import { createHash, randomUUID } from 'node:crypto'
@@ -209,48 +210,43 @@ async function claimMailbox(mailbox: JsonRecord, workerId: string): Promise<Json
   return readback.data as JsonRecord | null
 }
 
-type MessageAttempt = {
-  attempts: number; last_attempt_at: string; dead_lettered_at?: string; uid?: number | null
-  uid_validity?: string; mailbox_fingerprint?: string
-}
-type MailboxScan = { version: 1; uid_validity: string; mailbox_fingerprint: string; last_scanned_uid: number }
-
 const MAX_TRACKED_MESSAGE_ATTEMPTS = 500
+/** Faller så här många brev i rad är felet troligen vårt eget. Varvet avslutas så att resten behåller sina försök. */
+const MAX_FAILURES_IN_A_ROW = 3
+/** Så många brev från före ett byte av brevlåda söks i varje varv. */
+const LOST_SEARCHES_PER_RUN = 10
 const RUN_BUDGET_MS = 150_000
 /** 25.31: brevlådor hämtas några åt gången. Förut väntade alla bolag på den som svarade långsammast. */
 const MAILBOXES_AT_ONCE = 5
 /** Så länge får en brevlåda tiga. Tillsammans ryms de inom körningens budget, så att andra alltid får sin tur. */
 const IMAP_TIME_LIMITS = { connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 45_000 }
 
-function validUid(value: unknown): value is number {
-  return typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= 0xffff_ffff
-}
-
-function attemptInScan(attempt: MessageAttempt, scan: MailboxScan): boolean {
-  return attempt.uid_validity === scan.uid_validity && attempt.mailbox_fingerprint === scan.mailbox_fingerprint
-}
-
-function readMessageAttempts(metadata: unknown): Record<string, MessageAttempt> {
-  const root = metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? (metadata as JsonRecord) : {}
-  const stored = root.message_attempts
-  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {}
-  const attempts: Record<string, MessageAttempt> = {}
-  for (const [key, value] of Object.entries(stored as JsonRecord)) {
-    const count = Number((value as JsonRecord | null)?.attempts)
-    if (Number.isFinite(count) && count > 0) attempts[key] = { ...(value as MessageAttempt), attempts: Math.floor(count) }
-  }
-  return attempts
-}
-
 function withMessageAttempts(metadata: unknown, attempts: Record<string, MessageAttempt>, scan?: MailboxScan): JsonRecord {
   const root = metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? (metadata as JsonRecord) : {}
   const priority = (attempt: MessageAttempt) => scan && attemptInScan(attempt, scan) && !attempt.dead_lettered_at
-    ? 0 : attempt.dead_lettered_at ? 2 : 1
+    ? 0 : attempt.lost_at || scan && attemptInScan(attempt, scan) ? 1 : 2
   const newestFirst = Object.entries(attempts)
     .sort(([, a], [, b]) => priority(a) - priority(b)
       || String(b.last_attempt_at).localeCompare(String(a.last_attempt_at)))
     .slice(0, MAX_TRACKED_MESSAGE_ATTEMPTS)
+    // Avsändare och datum behövs bara för brev som saknas.
+    .map(([key, attempt]) => {
+      if (attempt.lost_at || scan && attemptInScan(attempt, scan)) return [key, attempt] as const
+      const rest = { ...attempt }
+      delete rest.sender
+      delete rest.received_at
+      delete rest.message_id
+      return [key, rest] as const
+    })
   return { ...root, message_attempts: Object.fromEntries(newestFirst), ...(scan ? { manual_imap_scan: scan } : {}) }
+}
+
+/** Visas för personalen så länge ett brev i den aktuella brevlådan saknas i OPS. */
+function unreadNotice(attempts: Record<string, MessageAttempt>, scan?: MailboxScan): string | null {
+  const uids = scan ? Object.values(attempts).filter(attempt => attemptInScan(attempt, scan) && validUid(attempt.uid)).map(attempt => attempt.uid as number).sort((a, b) => a - b) : []
+  const lost = Object.values(attempts).filter(attempt => attempt.lost_at).length
+  if (!uids.length && !lost) return null
+  return `${UNREAD_NOTICE}: ${uids.length + lost}.${uids.length ? ` Nummer i brevlådan: ${uids.slice(0, 20).join(', ')}${uids.length > 20 ? ' med flera' : ''}.` : ''}${lost ? ` Från före ett byte av brevlåda: ${lost}.` : ''}`
 }
 
 // Stable per-message dedup key: the RFC Message-ID, else the SHA-256 of the
@@ -263,13 +259,14 @@ export function manualMessageDedupKey(messageId: string | null, source: unknown)
 }
 
 async function finishMailbox(mailboxId: string, workerId: string, ok: boolean, errorMessage?: string | null, metadata?: JsonRecord, expectedMetadata?: unknown): Promise<void> {
+  const notice = errorMessage ? String(errorMessage).replace(/[\r\n]+/g, ' ').slice(0, 300) : null
   const patch: JsonRecord = { locked_at: null, locked_by: null, updated_at: nowIso() }
   if (metadata) patch.metadata = metadata
   if (ok) {
     patch.last_successful_poll_at = nowIso()
-    patch.last_error = null
-  } else if (errorMessage) {
-    patch.last_error = String(errorMessage).replace(/[\r\n]+/g, ' ').slice(0, 300)
+    patch.last_error = notice
+  } else if (notice) {
+    patch.last_error = notice
   }
   let query = supabaseService.from('manual_communication_mailboxes').update(patch).eq('id', mailboxId).eq('locked_by', workerId)
   if (metadata) query = query.eq('metadata', JSON.stringify(expectedMetadata ?? {}))
@@ -341,6 +338,7 @@ async function pollOneMailbox(listed: JsonRecord, workerId: string, result: Manu
   const terminalSeenUids: number[] = []
   let scan: MailboxScan | undefined
   let mailboxError: string | null = null
+  let failedMessages = 0, failuresInARow = 0
   try {
     await client.connect()
     const folder = clean(mailbox.imap_folder) ?? 'INBOX'
@@ -366,6 +364,9 @@ async function pollOneMailbox(listed: JsonRecord, workerId: string, result: Manu
         // UID numbers from another account/folder/epoch must never route history.
         for (const [key, value] of Object.entries(attempts)) {
           const audit = { ...value }
+          // Ett brev som saknades före bytet får inte försvinna tyst.
+          if (typeof stored?.uid_validity === 'string' && typeof stored.mailbox_fingerprint === 'string' && validUid(value.uid)
+            && attemptInScan(value, { uid_validity: stored.uid_validity, mailbox_fingerprint: stored.mailbox_fingerprint })) audit.lost_at = nowIso()
           delete audit.uid
           delete audit.uid_validity
           delete audit.mailbox_fingerprint
@@ -373,8 +374,27 @@ async function pollOneMailbox(listed: JsonRecord, workerId: string, result: Manu
         }
       }
       const inCurrentScan = (attempt: MessageAttempt) => attemptInScan(attempt, scan!)
-      const retryUids = Object.values(attempts).filter(attempt => inCurrentScan(attempt) && !attempt.dead_lettered_at && validUid(attempt.uid)).map(attempt => attempt.uid as number)
-      const deadUids = new Set(Object.values(attempts).filter(attempt => inCurrentScan(attempt) && attempt.dead_lettered_at && validUid(attempt.uid)).map(attempt => attempt.uid as number))
+      // Brev-id är detsamma i den nya brevlådan. Hittas brevet får det nya försök där.
+      const lost = Object.entries(attempts).filter(([, attempt]) => attempt.lost_at && attempt.message_id)
+        .sort(([, a], [, b]) => String(a.searched_at ?? '').localeCompare(String(b.searched_at ?? ''))).slice(0, LOST_SEARCHES_PER_RUN)
+      for (const [key, attempt] of lost) {
+        if (!hasBudget()) break
+        const found = await client.search({ header: { 'message-id': attempt.message_id! } }, { uid: true })
+        const uid = Array.isArray(found) ? found.filter(validUid).sort((a, b) => a - b)[0] : undefined
+        if (!uid) { attempts[key] = { ...attempt, searched_at: nowIso() }; continue }
+        delete attempts[key]
+        const again: MessageAttempt = { ...attempt, uid, uid_validity: scan.uid_validity, mailbox_fingerprint: scan.mailbox_fingerprint }
+        delete again.lost_at
+        delete again.searched_at
+        delete again.dead_lettered_at
+        attempts[`uid:${scan.mailbox_fingerprint}:${scan.uid_validity}:${uid}`] = again
+      }
+      const known = Object.values(attempts).filter(attempt => inCurrentScan(attempt) && validUid(attempt.uid))
+      const waitsForSlowRetry = (attempt: MessageAttempt) => Boolean(attempt.dead_lettered_at) && !(Date.now() - Date.parse(attempt.last_attempt_at) >= SLOW_RETRY_MS)
+      // Det brev som har väntat längst på ett omtag prövas först.
+      const retryUids = known.filter(attempt => !waitsForSlowRetry(attempt))
+        .sort((a, b) => String(a.last_attempt_at).localeCompare(String(b.last_attempt_at)) || a.uid! - b.uid!).map(attempt => attempt.uid as number)
+      const knownUids = new Set(known.map(attempt => attempt.uid as number))
       // Bootstrap covers existing UNSEEN only. The captured UIDNEXT boundary
       // excludes historical Seen mail; every later UID is scanned regardless Seen.
       // Search new UIDs LAST so an arrival between searches cannot be skipped.
@@ -384,26 +404,48 @@ async function pollOneMailbox(listed: JsonRecord, workerId: string, result: Manu
       if (!Array.isArray(unseenUids) || !Array.isArray(newUids)) throw new Error('manual_mailbox_uid_search_failed')
       // IMAP N:* can include a lower existing UID when N exceeds the highest.
       const discovered = [...unseenUids.filter(validUid), ...newUids.filter(uid => validUid(uid) && uid > scan!.last_scanned_uid)].sort((a, b) => a - b)
-      const candidates = [...new Set([...retryUids.sort((a, b) => a - b), ...discovered])].filter(uid => !deadUids.has(uid)).slice(0, maxMessages)
+      // Nya brev går först. Omtagen har alltid plats i varvet, men högst halva när det finns nya brev.
+      const fresh = [...new Set(discovered)].filter(uid => !knownUids.has(uid))
+      const freshCount = Math.max(maxMessages - retryUids.length, Math.ceil(maxMessages / 2))
+      const taken = fresh.slice(0, freshCount)
+      const candidates = [...taken, ...retryUids.slice(0, maxMessages - taken.length)]
       // ImapFlow holds FETCH backpressure across an async-generator yield.
       // Finish each bounded UID fetch before issuing Seen/STORE commands.
+      let listFull = false
+      const advance = (uid: number) => { if (!listFull) scan!.last_scanned_uid = Math.max(scan!.last_scanned_uid, uid) }
       for (const messageUid of candidates) {
         if (!hasBudget()) break
+        // Nya brev väntar tills listan har plats. Omtagen fortsätter, så att den kan tömmas.
+        if (listFull && !knownUids.has(messageUid)) continue
         const clearUidAttempts = () => {
           for (const [key, attempt] of Object.entries(attempts)) {
             if (inCurrentScan(attempt) && attempt.uid === messageUid) delete attempts[key]
           }
         }
+        /** Brevet är inläst. Då saknas det inte heller från före ett byte av brevlåda. */
+        const clearLost = () => {
+          for (const [key, attempt] of Object.entries(attempts)) {
+            if (attempt.lost_at && (attempt.message_id ? attempt.message_id === letter.message_id
+              : attempt.sender && attempt.received_at && attempt.sender === letter.sender && attempt.received_at === letter.received_at)) delete attempts[key]
+          }
+        }
+        const readLetter = (envelope: JsonRecord, internalDate: unknown): typeof letter => {
+          const address = envelopeAddress(envelope.from).address, id = clean(envelope.messageId)
+          const received = new Date((internalDate ?? envelope.date ?? '') as string | Date)
+          return { ...(address ? { sender: address.slice(0, 320) } : {}), ...(Number.isNaN(received.getTime()) ? {} : { received_at: received.toISOString() }), ...(id && id.length <= 500 ? { message_id: id } : {}) }
+        }
+        let letter: Pick<MessageAttempt, 'received_at' | 'sender' | 'message_id'> = {}
         try {
           const message = await client.fetchOne(String(messageUid), { uid: true, envelope: true, source: true, internalDate: true }, { uid: true })
           if (!message) {
             clearUidAttempts()
-            scan.last_scanned_uid = Math.max(scan.last_scanned_uid, messageUid)
+            advance(messageUid)
             continue // Expunged since SEARCH: there is no source to ingest.
           }
           result.fetched += 1
           const envelope = (message as { envelope?: JsonRecord }).envelope ?? {}
           const from = envelopeAddress(envelope.from)
+          letter = readLetter(envelope, message.internalDate)
           const to = envelopeAddress(envelope.to)
           const source = (message as { source?: unknown }).source
           const senderVerification = await verifyManualMailSender(source)
@@ -430,27 +472,45 @@ async function pollOneMailbox(listed: JsonRecord, workerId: string, result: Manu
           countResolution(result, ingestResult)
           await client.messageFlagsAdd(messageUid, ['\\Seen'], { uid: true })
           clearUidAttempts()
-          scan.last_scanned_uid = Math.max(scan.last_scanned_uid, messageUid)
+          clearLost()
+          failuresInARow = 0
+          advance(messageUid)
         } catch (ingestError) {
           result.errors.push(`ingest ${mailboxId}: ${ingestError instanceof Error ? ingestError.message : String(ingestError)}`)
+          failedMessages += 1
+          failuresInARow += 1
           const previous = Object.values(attempts).find(attempt => inCurrentScan(attempt) && attempt.uid === messageUid)
           const count = (previous?.attempts ?? 0) + 1
           const deadLetter = count >= maxAttempts
+          if (!previous && Object.values(attempts).filter(attempt => stillMissing(attempt, scan!)).length >= MAX_TRACKED_MESSAGE_ATTEMPTS) {
+            // No room to remember one more. The frontier stays before this UID,
+            // so it is found again instead of pushing out another failed one.
+            listFull = true
+            if (client.usable === false) break
+            continue
+          }
+          if (!letter.message_id && !previous?.message_id && client.usable !== false) {
+            // Innehållet gick inte att hämta. Datum, avsändare och brev-id kan ändå gå att läsa.
+            try {
+              const header = await client.fetchOne(String(messageUid), { uid: true, envelope: true, internalDate: true }, { uid: true })
+              if (header) letter = readLetter((header as { envelope?: JsonRecord }).envelope ?? {}, header.internalDate)
+            } catch { /* Då visas brevet utan datum och avsändare. */ }
+          }
           clearUidAttempts()
           attempts[`uid:${scan.mailbox_fingerprint}:${scan.uid_validity}:${messageUid}`] = {
             attempts: count, last_attempt_at: nowIso(), uid: messageUid,
+            ...(previous?.sender ? { sender: previous.sender } : {}), ...(previous?.received_at ? { received_at: previous.received_at } : {}), ...(previous?.message_id ? { message_id: previous.message_id } : {}), ...letter,
             uid_validity: scan.uid_validity, mailbox_fingerprint: scan.mailbox_fingerprint,
             ...(deadLetter ? { dead_lettered_at: nowIso() } : {}),
           }
           if (deadLetter) {
             result.deadLettered += 1
             terminalSeenUids.push(messageUid)
-            scan.last_scanned_uid = Math.max(scan.last_scanned_uid, messageUid)
-          } else if (messageUid > scan.last_scanned_uid) {
-            // Never move the future frontier beyond a failed source, including
-            // a committed ingest whose Seen update failed. Retry ignores Seen.
-            break
           }
+          // The failed UID now has its own durable retry, also when it is marked
+          // Seen, so later mail may proceed.
+          advance(messageUid)
+          if (failuresInARow >= MAX_FAILURES_IN_A_ROW || client.usable === false) break
         }
       }
     } finally {
@@ -461,7 +521,7 @@ async function pollOneMailbox(listed: JsonRecord, workerId: string, result: Manu
     result.errors.push(`mailbox ${mailboxId}: ${mailboxError}`)
   }
   try {
-    await finishMailbox(mailboxId, workerId, !mailboxError, mailboxError,
+    await finishMailbox(mailboxId, workerId, !mailboxError && !failedMessages, mailboxError ?? unreadNotice(attempts, scan),
       withMessageAttempts(mailbox.metadata, attempts, scan), mailbox.metadata)
     // Terminal retry evidence must be durable before hiding a legacy source
     // from UNSEEN. A failed flush leaves its flags and original source intact.

@@ -158,7 +158,7 @@ export default async function RuleReviewsPage({ searchParams }: { searchParams: 
         <ul className="divide-y rounded border" aria-label="Prövningar">
           {rows.map(row => (
             <li key={row.id} className="space-y-2 p-3">
-              <p className="font-medium">{loggedOnly(row) ? 'Loggad UTILTS-kontroll' : RULE_REVIEW_SUBJECT_LABELS[row.subject_type] ?? RULE_REVIEW_LABELS[row.rule_id] ?? row.rule_id} ({row.rule_id}) · {RULE_REVIEW_STATUS_LABELS[row.status] ?? row.status}</p>
+              <p className="font-medium">{loggedOnly(row) ? 'Kontroll av mätvärden' : RULE_REVIEW_SUBJECT_LABELS[row.subject_type] ?? RULE_REVIEW_LABELS[row.rule_id] ?? row.rule_id} ({row.rule_id}) · {RULE_REVIEW_STATUS_LABELS[row.status] ?? row.status}</p>
               <p className="text-sm">
                 {row.due_on ? `Senast ${formatAdminDate(row.due_on)} · ` : row.due_at ? `Senast ${formatAdminDateTime(row.due_at)} · ` : row.rule_id === 'NY.44' || row.subject_type === 'utilts_code_review' ? '' : 'Ingen frist kan räknas på underlaget · '}
                 {row.metering_point_id && pointNumber.get(row.metering_point_id) ? `mätpunkt ${pointNumber.get(row.metering_point_id)} · ` : ''}
@@ -167,7 +167,7 @@ export default async function RuleReviewsPage({ searchParams }: { searchParams: 
               </p>
               {row.status !== 'resolved' && !row.documentation?.endingEffectId && typeof row.outcome.result === 'string' && RULE_REVIEW_RESULTS[row.outcome.result] ? <p className="text-sm">{RULE_REVIEW_RESULTS[row.outcome.result]}</p> : null}
               {row.status !== 'resolved' && heldEnding(row) ? <EndingReview row={row} /> : null}
-              {row.subject_type === 'utilts_code_review' ? <UtiltsFindings outcome={row.outcome} /> : null}
+              {row.subject_type === 'utilts_code_review' ? <UtiltsFindings outcome={row.outcome} showCodes={guard.isPlatformAdmin} /> : null}
               {row.subject_type === 'permission_ending' ? <EndingFacts refs={row.input_refs} /> : null}
               {row.subject_type === 'held_reply' && !row.documentation?.endingEffectId ? <p className="text-sm">{heldReplyFacts(row.input_refs)}</p> : null}
               {row.rule_id === 'NY.44' || row.subject_type === 'held_reply' || row.subject_type === 'utilts_code_review' ? <WithdrawalSource refs={row.input_refs} guard={guard} /> : null}

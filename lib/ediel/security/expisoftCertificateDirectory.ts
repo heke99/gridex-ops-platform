@@ -349,7 +349,10 @@ async function registeredRecipientId(input: DirectoryScope, smtpEmail: string, f
     const metadata = row.metadata as Record<string, unknown> | null
     if (existing.data.length !== 1 || !row.id || row.needs_verification !== false ||
       !['valid', 'active'].includes(row.status) || row.encryption_status !== 'valid' ||
-      [metadata?.crl_status, metadata?.crlStatus].some(v => text(v)?.toLowerCase() === 'revoked') ||
+      [metadata?.crl_status, metadata?.crlStatus].some(v =>
+        ['revoked','invalid','suspended','inactive','validation_failed','archived','deleted','mismatch','not_yet_valid'].includes(text(v)?.toLowerCase() ?? '')) ||
+      [metadata?.ownerEdielId, metadata?.owner_ediel_id].some(v => v != null && v !== payload.owner_ediel_id) ||
+      (metadata?.lookupEmail != null && text(metadata.lookupEmail)?.toLowerCase() !== smtpEmail) ||
       text(metadata?.lookupMail)?.toLowerCase() !== smtpEmail) {
       throw new RecipientCertificateNeedsReview('Befintligt mottagarcertifikat behöver granskas före återanvändning.')
     }
@@ -430,6 +433,15 @@ async function upsertOutboundRecipientCertificate(input: {
   const { data, error } = await supabaseService.from('ediel_certificates')
     .upsert(payload, { onConflict: 'id', ignoreDuplicates: true }).select('id').maybeSingle()
   if (error) {
+    // A reviewed shared registration can commit between lookup and insert with
+    // a different immutable id. Never accept an id from an error or transfer it
+    // across scopes. Reuse only the ordinary exact, active registration.
+    if (error.code === 'GX270' && error.message === 'ca_registration_shared_recipient_exists' &&
+        identity.company_id === null && identity.owner_party_id === null) {
+      const current = await registeredRecipientId(input, input.smtpEmail, fingerprint)
+      if (current) return current
+      throw new RecipientCertificateNeedsReview('Kontrollera den befintliga registreringen innan certifikatet används.')
+    }
     if (['42P01', '42703', 'PGRST204', 'PGRST205'].includes(error.code ?? '')) return null
     throw error
   }
@@ -517,6 +529,12 @@ async function searchDirectoryOnce(input: { smtpEmail: string; reason: SearchRea
   search: () => Promise<Buffer[]>): Promise<{ certificates: Buffer[]; searchedAt: string | null }> {
   const claim = await searchLog<{ search: true; searchId: string } | ({ search: false } & LoggedAnswer)>('claim',
     { p_address: input.smtpEmail, p_reason: input.reason, p_company_id: input.companyId })
+  return consumeDirectoryClaim(input, claim, search)
+}
+
+async function consumeDirectoryClaim(input: { timeoutMs: number },
+  claim: { search: true; searchId: string } | ({ search: false } & LoggedAnswer),
+  search: () => Promise<Buffer[]>): Promise<{ certificates: Buffer[]; searchedAt: string | null }> {
   if (claim.search) {
     // The directory has answered and will not be asked again this hour, so one lost save must not lose the answer.
     const complete = async (result: string, found: Buffer[]) => {
@@ -719,4 +737,60 @@ export async function fetchReceiverCertificatesFromExpisoft(input: {
       ldapAttributeKeys: entries.map((entry) => Object.keys(entry)),
     },
   }
+}
+
+/** TR.15 for the published PRODAT route only. Keep the existing hourly
+ * platform claim and completion protocol, without invoking registration,
+ * cache or revocation writers. Every usable response must be complete. */
+export async function lookupPublishedRecipientDirectory(
+  input: import('./publishedRecipientLookup').PublishedLookupInput,
+  observe?: (record: import('./publishedRecipientLookup').DirectoryObservation) => void,
+) {
+  const { runPublishedRecipientLookup } = await import('./publishedRecipientLookup')
+  return runPublishedRecipientLookup(input, async (email, claim) => {
+    const timeoutMs = ldapTimeoutMs()
+    const answer = await consumeDirectoryClaim({ timeoutMs: timeoutMs + 5000 }, claim, async () => {
+      const attributes = ['userCertificate', 'userCertificate;binary', 'userSMIMECertificate', 'userSMIMECertificate;binary']
+      const client = new Client({ url: `ldap://${ldapHost()}:${ldapPort()}` })
+      try {
+        const response = await withTimeout(client.search(ldapBaseDn(), {
+          scope: 'sub', filter: `(mail=${escapeLdapFilter(email)})`,
+          attributes: [...attributes, 'mail'], explicitBufferAttributes: attributes,
+        }), 'Expisoft recipient directory', timeoutMs)
+        if (!Array.isArray(response.searchReferences) || response.searchReferences.length !== 0 ||
+            !Array.isArray(response.searchEntries) || response.searchEntries.length > 16) throw Error()
+        const entries: Buffer[] = []
+        for (const entry of response.searchEntries) {
+          const mail = getLdapEntryValue(entry, 'mail')
+          const values = Array.isArray(mail) ? mail : [mail]
+          if (!values.some(v => typeof v === 'string' && v.toLowerCase() === email)) throw Error()
+          // ldapts inserts [] for each requested attribute absent from the entry.
+          const fields = Object.entries(entry).filter(([key, value]) =>
+            /^user(?:smime)?certificate/i.test(key) && !(Array.isArray(value) && value.length === 0))
+          if (!fields.length || fields.some(([key, value]) => {
+            const items = Array.isArray(value) ? value : [value]
+            return !attributes.some(a => a.toLowerCase() === key.toLowerCase()) ||
+              !items.length || items.length > 16 || items.some(v => !Buffer.isBuffer(v) || !v.length || v.length > 786432)
+          })) throw Error()
+          entries.push(...extractCertificateValuesFromLdapEntry(entry))
+          if (!entries.length || entries.length > 16) throw Error()
+        }
+        // This lookup cannot establish that plaintext is permitted. An
+        // empty answer fails this confirmation instead of populating the
+        // global not_found signal used by existing transport decisions.
+        if (!entries.length) throw new Error('registry_directory_no_confirmed_answer')
+        const seen = new Set<string>()
+        for (const der of entries) {
+          const cert = new X509Certificate(der)
+          if (!cert.raw.equals(der) || cert.ca || !cert.checkEmail(email, { subject: 'always' }) ||
+              seen.has(cert.fingerprint256)) throw new Error('registry_directory_unusable_set')
+          seen.add(cert.fingerprint256)
+        }
+        return entries
+      } finally {
+        await client.unbind().catch(() => undefined)
+      }
+    })
+    return answer.certificates
+  }, observe)
 }

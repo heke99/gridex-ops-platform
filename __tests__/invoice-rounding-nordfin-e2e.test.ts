@@ -41,7 +41,7 @@ describe('owner case end to end: 100,015 + 0,015 kr at 25 %', () => {
     expect(storedLines.map(line => [line.amount_ex_vat, line.vat_amount, line.amount_inc_vat]))
       .toEqual([[100.02, 25.01, 125.03], [0.02, 0, 0.02]])
     const item = { id: '11111111-1111-1111-1111-111111111111', total_kwh: 2, amount_ex_vat: priced.totalExVat,
-      vat_amount: priced.vatAmount, amount_inc_vat: priced.totalIncVat, period_start: '2026-10-01', period_end: '2026-10-31' }
+      vat_amount: priced.vatAmount, amount_inc_vat: priced.totalIncVat, period_start: '2026-10-01', period_end: '2026-11-01' }
 
     // 3. Approved export row → strict Nordfin render (no legacy replay).
     const row = buildInvoiceFileRow({

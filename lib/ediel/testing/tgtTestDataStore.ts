@@ -1,6 +1,7 @@
 // lib/ediel/tgtTestDataStore.ts
 
 import { inflateRawSync } from 'node:zlib'
+import { decodeEdielTestDataText } from '@/lib/ediel/testing/tgtTestDataFileImport'
 import { supabaseService } from '@/lib/supabase/service'
 import type { EdielTestRoleCode, EdielTestSuite } from '@/lib/ediel/types'
 import type {
@@ -567,13 +568,49 @@ function dedupeLineObjectBlocks(blocks: LineObjectBlock[]): LineObjectBlock[] {
   return Array.from(byIdentity.values())
 }
 
+type PortalSectionField = { field: EdielTgtExcelField; columns: Map<number, string> }
+
+/** Radens värden med sin plats i raden, så att en tom cell inte flyttar nästa värde till fel testobjekt. */
+function portalColumnValues(line: string, field: EdielTgtExcelField): Map<number, string> {
+  const separator = ['\t', ';', ','].find((item) => line.split(item).filter((cell) => cell.trim()).length >= 2)
+  if (!separator) return new Map()
+  const filled = line.split(separator)
+    .map((cell, index) => [index, normalizeFieldValue(cell.replace(/^"|"$/g, ''))] as const)
+    .filter(([, value]) => value)
+  return new Map(filled.slice(filled.length - Object.keys(field.values).length))
+}
+
+const OBJECT_FIELD_CODES = new Set(['209', '233', '227', '228'])
+
 function parseLineObjectPortalText(rawText: string): BlockParsedPortalText | null {
   const objects: LineObjectBlock[] = []
-  let current = createLineObjectBlock('', 1)
-  let objectIndex = 1
+  let label = ''
+  let objectIndex = 0
+  let section: PortalSectionField[] = []
 
-  function pushCurrent() {
-    if (hasUsefulPortalObjectFields(current)) objects.push(current)
+  function pushSection() {
+    // Flera värden på en rad som pekar ut kund eller anläggning betyder ett testobjekt per kolumn.
+    const columns = [...new Set(section
+      .filter((item) => OBJECT_FIELD_CODES.has(normalizeCode(item.field.fieldCode)) && item.columns.size > 1)
+      .flatMap((item) => [...item.columns.keys()]))].sort((a, b) => a - b)
+    const pushBlock = (blockLabel: string, valueOf: (item: PortalSectionField) => string | null | undefined) => {
+      objectIndex += 1
+      const block = createLineObjectBlock(blockLabel, objectIndex)
+      for (const item of section) {
+        const value = valueOf(item)
+        if (!value) continue
+        const { fieldCode, fieldName } = item.field
+        block.fields.set(fieldObjectKey(fieldCode, fieldName), {
+          fieldCode: normalizeCode(fieldCode),
+          fieldName: KNOWN_PORTAL_FIELD_NAMES[normalizeCode(fieldCode)] ?? fieldName,
+          value,
+        })
+      }
+      if (hasUsefulPortalObjectFields(block)) objects.push(block)
+    }
+    if (columns.length) columns.forEach((column, index) => pushBlock(label && `${label} (${index + 1})`, (item) => item.columns.get(column)))
+    else pushBlock(label, (item) => firstPortalFieldValue(item.field))
+    section = []
   }
 
   for (const rawLine of rawText.split('\n')) {
@@ -582,39 +619,24 @@ function parseLineObjectPortalText(rawText: string): BlockParsedPortalText | nul
 
     const sectionLabel = portalSectionLabelFromLine(cleaned)
     if (sectionLabel) {
-      pushCurrent()
-      objectIndex += 1
-      current = createLineObjectBlock(sectionLabel, objectIndex)
+      pushSection()
+      label = sectionLabel
       continue
     }
 
     const field = parsePortalFieldLine(cleaned)
-    if (!field) continue
-
-    const value = firstPortalFieldValue(field)
-    if (!value) continue
+    if (!field || !firstPortalFieldValue(field)) continue
 
     // If a copied/exported text contains repeated field 209 without a Testkund
     // header between objects, treat it as the beginning of a new object.
-    if (
-      normalizeCode(field.fieldCode) === '209' &&
-      blockFieldValue(current, '209') &&
-      current.fields.size > 0
-    ) {
-      pushCurrent()
-      objectIndex += 1
-      current = createLineObjectBlock(`Portaltestdata ${objectIndex}`, objectIndex)
+    if (normalizeCode(field.fieldCode) === '209' && section.some((item) => normalizeCode(item.field.fieldCode) === '209')) {
+      pushSection()
+      label = ''
     }
-
-    const key = fieldObjectKey(field.fieldCode, field.fieldName)
-    current.fields.set(key, {
-      fieldCode: normalizeCode(field.fieldCode),
-      fieldName: KNOWN_PORTAL_FIELD_NAMES[normalizeCode(field.fieldCode)] ?? field.fieldName,
-      value,
-    })
+    section.push({ field, columns: portalColumnValues(cleaned, field) })
   }
 
-  pushCurrent()
+  pushSection()
   const dedupedObjects = dedupeLineObjectBlocks(objects).sort((a, b) => a.sourceOrder - b.sourceOrder)
   if (dedupedObjects.length === 0) return null
 
@@ -987,7 +1009,7 @@ export async function extractEdielPortalTestDataUploadText(file: File | null): P
     throw new Error('Äldre .xls stöds inte. Exportera från Edielportalen som .xlsx eller .csv.')
   }
 
-  const text = bytes.toString('utf8')
+  const text = decodeEdielTestDataText(bytes)
   if (fileName.endsWith('.csv') || fileName.endsWith('.tsv') || fileName.endsWith('.txt')) {
     return parseDelimitedPortalText(text)
   }

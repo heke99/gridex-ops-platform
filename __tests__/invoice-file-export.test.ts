@@ -15,7 +15,7 @@ import { buildInvoiceFileRow, invoiceDates, renderInvoiceFile, rowsSha256, type 
 const now = new Date('2026-10-02T10:00:00Z')
 
 const baseRow = buildInvoiceFileRow({
-  item: { id: '11111111-2222-3333-4444-555555555555', period_start: '2026-09-01', period_end: '2026-09-30', total_kwh: '412.5', amount_ex_vat: '800', vat_amount: '200', amount_inc_vat: '1000', currency: 'SEK' },
+  item: { id: '11111111-2222-3333-4444-555555555555', period_start: '2026-09-01', period_end: '2026-10-01', total_kwh: '412.5', amount_ex_vat: '800', vat_amount: '200', amount_inc_vat: '1000', currency: 'SEK' },
   invoice: { invoice_number: null, price_area_code: 'SE3' },
   customer: { customer_number: 'K-1', name: 'Syntetisk Kund', customer_type: 'private', personal_number: '19121212-1212' },
   underlay: { price_area: 'SE3' },
@@ -30,6 +30,14 @@ function row(overrides: Partial<InvoiceFileRow> = {}): InvoiceFileRow {
 }
 
 describe('invoice file export', () => {
+  it('refuses a self-billed production invoice in the customer invoice file, and still takes an ordinary credit (PROD-302)', () => {
+    const build = (underlay: Record<string, unknown>) => buildInvoiceFileRow({
+      item: { id: '11111111-2222-3333-4444-555555555555', total_kwh: 100, amount_ex_vat: -80, vat_amount: 0, amount_inc_vat: -80, currency: 'SEK' },
+      invoice: { invoice_number: 'P-7' }, customer: { customer_number: 'K-1', name: 'Syntetisk Kund', customer_type: 'private' }, underlay, lines: [], legacyItem: null, billingMonth: '2026-09', now,
+    })
+    expect(() => build({ energy_direction: 'production', settlement_type: 'self_billing' })).toThrow(/P-7 är en självfaktura/)
+    expect(build({ energy_direction: 'production', settlement_type: 'credit_invoice' }).electricity?.invoice_type).toBe('credit')
+  })
   it('builds one row per invoice from the invoice, customer card and delivery snapshot', () => {
     const r = row()
     // OPS-1811-11: an unnumbered invoice gets no file-local reserve number.

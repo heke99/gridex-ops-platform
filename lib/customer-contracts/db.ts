@@ -738,6 +738,7 @@ export async function listCustomerContractEventsByCustomerId(
 }
 
 export async function createCustomerContract(input: {
+  offerStart?: import("./offerStart").OfferSwitchStart | null;
   customerId: string;
   siteId?: string | null;
   meteringPointId?: string | null;
@@ -937,10 +938,15 @@ export async function createCustomerContract(input: {
       notice_months: input.noticeMonths ?? null,
       optional_fee_lines: input.optionalFeeLines ?? [],
       starts_at: input.startsAt ?? null,
-      expected_start_at: input.expectedStartAt ?? null,
+      expected_start_at: input.offerStart?.requested_start_date ?? input.expectedStartAt ?? null,
       confirmed_start_at: input.confirmedStartAt ?? null,
       actual_start_at: input.actualStartAt ?? null,
-      start_date_source: input.startDateSource ?? null,
+      start_date_source: input.offerStart?.start_date_source ?? input.startDateSource ?? null,
+      ...(input.offerStart ? {
+        requested_start_date: input.offerStart.requested_start_date,
+        requested_start_mode: input.offerStart.requested_start_mode,
+        calculated_earliest_start_date: input.offerStart.calculated_earliest_start_date,
+      } : {}),
       invoice_recipient: input.invoiceRecipient ?? null,
       invoice_email: input.invoiceEmail ?? null,
       invoice_reference: input.invoiceReference ?? null,

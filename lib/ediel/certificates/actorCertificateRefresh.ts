@@ -1,4 +1,4 @@
-import { checkedLookup, updateInventoryCertificate, InventoryRun, inventoryDate, inventoryStatus, matchesSharedCertificate, sharedCertificateColumns, type ExistingEdielCertificateRow } from '@/lib/ediel/certificates/inventoryStatus'
+import { checkedLookup, updateInventoryCertificate, InventoryRun, inventoryDate, inventoryStatus, matchesSharedCertificate, routeMetadata, sharedCertificateColumns, type ExistingEdielCertificateRow } from '@/lib/ediel/certificates/inventoryStatus'
 import { supabaseService } from '@/lib/supabase/service'
 import { fetchReceiverCertificatesFromExpisoft } from '@/lib/ediel/security/expisoftCertificateDirectory'
 
@@ -38,6 +38,8 @@ type RefreshCounters = {
 
 type RefreshResult = RefreshCounters & {
   ok: boolean
+  /** Sökningen kan lyckas utan att ge något användbart certifikat. */
+  outcome?: 'valid_certificate' | 'no_valid_certificate' | 'not_found' | 'failed'
   skipped?: boolean
   reason?: string
   errors?: Array<Record<string, unknown>>
@@ -126,7 +128,12 @@ function refreshStatusFromCounts(input: { found: number; valid: number; errors?:
   return 'completed'
 }
 
-function refreshErrorMessage(status: RefreshStatus, lookupAddresses: string[], errors?: unknown[]): string | null {
+function refreshOutcome(status: RefreshStatus, valid: number): NonNullable<RefreshResult['outcome']> {
+  if (status === 'failed' || status === 'not_found') return status
+  return valid > 0 ? 'valid_certificate' : 'no_valid_certificate'
+}
+
+function refreshErrorMessage(status: RefreshStatus, lookupAddresses: string[], errors?: unknown[], valid = 1): string | null {
   const addressText = lookupAddresses.join(', ') || 'valda söknycklar'
   const firstError = errors?.[0]
   const firstErrorText = firstError ? errorMessage(firstError) : null
@@ -136,6 +143,7 @@ function refreshErrorMessage(status: RefreshStatus, lookupAddresses: string[], e
       : `Certifikatsökningen misslyckades för ${addressText}.`
   }
   if (status === 'not_found') return `Sökte via ${addressText} men inget certifikat hittades i Expisoft.`
+  if (valid <= 0) return `Sökte via ${addressText}. Certifikat hittades, men inget av dem är giltigt.`
   return null
 }
 
@@ -257,7 +265,13 @@ async function finishRefreshJob(jobId: string | null, payload: Record<string, un
     .eq('id', jobId)
   if (error && !isMissingSchema(error)) {
     console.error('ediel_certificate_refresh_job_finish_failed', error)
+    throw new Error('Certifikatsökningens slutbesked kunde inte sparas.')
   }
+}
+
+/** Ett redan misslyckat jobb redovisas som misslyckat även när slutbeskedet inte går att spara. */
+async function finishFailedRefreshJob(jobId: string | null, payload: Record<string, unknown>) {
+  await finishRefreshJob(jobId, payload).catch(() => undefined)
 }
 
 async function upsertPlatformActorCertificate(run: InventoryRun, input: {
@@ -275,6 +289,7 @@ async function upsertPlatformActorCertificate(run: InventoryRun, input: {
   source: string
   sourceUrl: string | null
   metadata: Record<string, unknown>
+  lookupAddress?: { email: string; companyOwned: boolean }
 }) {
   const fingerprint = clean(input.fingerprintSha256)?.toUpperCase()
   if (!fingerprint) return 'skipped' as const
@@ -288,6 +303,13 @@ async function upsertPlatformActorCertificate(run: InventoryRun, input: {
     .eq('fingerprint_sha256', fingerprint)
     .maybeSingle()
   if (existing.error && !isMissingSchema(existing.error)) throw existing.error
+
+  // The register is shared by all companies. An address from one company's own
+  // grid owner card is only compared with a recorded address, never added.
+  const recorded = existing.data?.metadata as Record<string, unknown> | null | undefined
+  const metadata = input.lookupAddress &&
+    (!input.lookupAddress.companyOwned || recorded?.lookupEmail != null || recorded?.lookupMail != null)
+    ? { ...input.metadata, lookupEmail: input.lookupAddress.email } : input.metadata
 
   const payload = {
     actor_id: input.actorId,
@@ -305,7 +327,7 @@ async function upsertPlatformActorCertificate(run: InventoryRun, input: {
     source: input.source,
     source_url: input.sourceUrl,
     raw_certificate_pem: input.pem,
-    metadata: input.metadata,
+    metadata,
     last_checked_at: new Date().toISOString(),
     next_check_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
     updated_at: new Date().toISOString(),
@@ -580,7 +602,7 @@ async function syncExistingEdielCertificatesForRoutes(routes: RefreshRoute[], ru
         sourceUrl: null,
         metadata: {
           copiedFromEdielCertificateId: cert.id,
-          routeId: route.route_id,
+          ...routeMetadata(route.route_id),
           ownerEdielId: cert.owner_ediel_id,
           source: 'existing_ediel_certificates_sync',
           crlStatus: cert.metadata?.crlStatus ?? cert.metadata?.crl_status ?? null,
@@ -645,7 +667,7 @@ async function syncDirectoryCacheForRoutes(routes: RefreshRoute[], run: Inventor
         sourceUrl: null,
         metadata: {
           source: 'directory_cache_sync',
-          routeId: route.route_id,
+          ...routeMetadata(route.route_id),
           ownerEdielId: route.ediel_id,
         },
       })
@@ -733,7 +755,9 @@ async function syncLiveLookupForRoutes(input: {
         platformMarketActorId: route.actor_id,
         forceRefresh: input.triggeredBy === 'manual',
       })
-      if (!checkedLookup(lookup)) throw new Error('Katalogsvaret saknar kontrollerad aktörskoppling')
+      if (!checkedLookup(lookup) || lookup.lookupEmail !== route.lookup_address.trim().toLowerCase()) {
+        throw new Error('Katalogsvaret saknar kontrollerad aktörskoppling')
+      }
       counters.found += lookup.certificatesFound
       lookupResults.push({
         route,
@@ -775,15 +799,18 @@ async function syncLiveLookupForRoutes(input: {
             triggeredBy: input.triggeredBy,
             fetchedFromLdap: lookup.fetchedFromLdap,
             throttled: lookup.throttled,
-            routeId: route.route_id,
+            ...routeMetadata(route.route_id),
             ownerEdielId: route.ediel_id,
           },
+          lookupAddress: { email: lookup.lookupEmail,
+            companyOwned: ['grid_owner_communication_email', 'grid_owner_email'].includes(route.source) },
         }).catch(error => {
-          run.observe(route, cert.fingerprintSha256, 'invalid')
+          run.block(route, cert.fingerprintSha256)
           throw error
         })
         // A positive directory result is not a successful actor registration.
-        run.observe(route, cert.fingerprintSha256, result === 'skipped' ? 'invalid' : status, true)
+        if (result === 'skipped') run.block(route, cert.fingerprintSha256, true)
+        else run.observe(route, cert.fingerprintSha256, status, true)
         if (result === 'inserted') counters.inserted += 1
         if (result === 'updated') counters.updated += 1
       }
@@ -874,7 +901,7 @@ export async function refreshCertificatesForActor(input: {
       updated_count: updated,
       valid_count: live.valid,
       expired_count: live.expired,
-      error_message: refreshErrorMessage(status, metadata.lookupAddresses as string[], live.errors),
+      error_message: refreshErrorMessage(status, metadata.lookupAddresses as string[], live.errors, live.valid),
       metadata,
     })
 
@@ -891,7 +918,7 @@ export async function refreshCertificatesForActor(input: {
       errors: live.errors,
     })
 
-    return { ok: status !== 'failed', found: live.found, inserted, updated, valid: live.valid, expired: live.expired, errors: live.errors, routes, existingSync, cacheSync, metadata }
+    return { ok: status !== 'failed', outcome: refreshOutcome(status, live.valid), found: live.found, inserted, updated, valid: live.valid, expired: live.expired, errors: live.errors, routes, existingSync, cacheSync, metadata }
   } catch (error) {
     const routesForDiagnostics = routes.length > 0 ? routes : []
     const metadata = lookupDiagnostics(routesForDiagnostics, {
@@ -904,7 +931,7 @@ export async function refreshCertificatesForActor(input: {
       errors: [...(live.errors ?? []), safeError(error)],
       recalc,
     })
-    await finishRefreshJob(jobId, {
+    await finishFailedRefreshJob(jobId, {
       status: 'failed',
       found_count: live.found,
       inserted_count: inserted,
@@ -921,7 +948,7 @@ export async function refreshCertificatesForActor(input: {
       error: safeError(error),
       lookupAddresses: metadata.lookupAddresses,
     })
-    return { ok: false, found: live.found, inserted, updated, valid: live.valid, expired: live.expired, errors: [...(live.errors ?? []), safeError(error)], routes, existingSync, cacheSync, metadata }
+    return { ok: false, outcome: 'failed', found: live.found, inserted, updated, valid: live.valid, expired: live.expired, errors: [...(live.errors ?? []), safeError(error)], routes, existingSync, cacheSync, metadata }
   }
 }
 
@@ -1001,7 +1028,7 @@ async function lookupOnlyForGridOwner(input: {
       updated_count: 0,
       valid_count: live.valid,
       expired_count: live.expired,
-      error_message: refreshErrorMessage(status, metadata.lookupAddresses as string[], live.errors),
+      error_message: refreshErrorMessage(status, metadata.lookupAddresses as string[], live.errors, live.valid),
       metadata,
     })
 
@@ -1016,10 +1043,10 @@ async function lookupOnlyForGridOwner(input: {
       errors: live.errors,
     })
 
-    return { ok: status !== 'failed', found: live.found, inserted: 0, updated: 0, valid: live.valid, expired: live.expired, errors: live.errors, routes, metadata }
+    return { ok: status !== 'failed', outcome: refreshOutcome(status, live.valid), found: live.found, inserted: 0, updated: 0, valid: live.valid, expired: live.expired, errors: live.errors, routes, metadata }
   } catch (error) {
     const metadata = lookupDiagnostics(routes, { reason: input.reason, lookupOnly: true, stage: 'failed', lookupResults: live.lookupResults, errors: [...(live.errors ?? []), safeError(error)] })
-    await finishRefreshJob(jobId, {
+    await finishFailedRefreshJob(jobId, {
       status: 'failed',
       found_count: live.found,
       inserted_count: 0,
@@ -1036,7 +1063,7 @@ async function lookupOnlyForGridOwner(input: {
       error: safeError(error),
       lookupAddresses: metadata.lookupAddresses,
     })
-    return { ok: false, found: live.found, inserted: 0, updated: 0, valid: live.valid, expired: live.expired, errors: [...(live.errors ?? []), safeError(error)], routes, metadata }
+    return { ok: false, outcome: 'failed', found: live.found, inserted: 0, updated: 0, valid: live.valid, expired: live.expired, errors: [...(live.errors ?? []), safeError(error)], routes, metadata }
   }
 }
 

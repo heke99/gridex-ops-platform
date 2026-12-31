@@ -64,7 +64,7 @@ export default function PortfolioPricingEditor({
       }`}
     >
       <h3 className="text-sm font-black text-indigo-950">
-        Canonical portföljmetod
+        Portföljmetod
       </h3>
       <p className="mt-1 text-xs leading-5 text-indigo-900">
         Avtalet låser portfölj, andelar, avgift och beräkningsmetod. Månadens
@@ -74,7 +74,7 @@ export default function PortfolioPricingEditor({
 
       <div className={`grid min-w-0 gap-3 lg:grid-cols-2 ${compact ? "mt-3" : "mt-4"}`}>
         <label className="min-w-0 text-xs font-semibold text-slate-700">
-          <span>Canonical portfölj <RequiredBadge /></span>
+          <span>Portfölj <RequiredBadge /></span>
           <select
             name="portfolio_id"
             required

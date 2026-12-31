@@ -22,7 +22,7 @@ export async function evaluateRunOverview(
   const overview = new Map<string, EdielTgtRunEvaluation>()
   if (!companyId?.trim()) return overview
   const active = runs.filter(run => run.company_id === companyId && run.status !== 'cancelled')
-  const ids = active.filter(run => run.test_suite === 'PRODAT').map(run => run.id)
+  const ids = active.filter(run => run.test_suite === 'PRODAT' || run.test_suite === 'UTILTS').map(run => run.id)
   const links = new Map<string, Set<string>>()
   const byId = new Map(recent.filter(row => row.company_id === companyId).map(row => [row.id, row]))
   const missing = new Set<string>()
@@ -49,7 +49,7 @@ export async function evaluateRunOverview(
     for (const row of rows) if (row.company_id === companyId) byId.set(row.id, row)
   }
   for (const run of active) {
-    if (run.test_suite !== 'PRODAT') {
+    if (run.test_suite !== 'PRODAT' && run.test_suite !== 'UTILTS') {
       overview.set(run.id, evaluateEdielTgtRun(run, recent))
       continue
     }
@@ -68,5 +68,5 @@ export function hasVerifiedPass(run: EdielTestRunRow, overview?: ReadonlyMap<str
   const evaluation = overview?.get(run.id)
   return run.status !== 'failed' && run.status !== 'cancelled' &&
     evaluation?.testRun.company_id === run.company_id &&
-    evaluation?.computedStatus === 'passed' && !evaluation.hasMismatch
+    evaluation?.computedStatus === 'passed' && !evaluation.hasMismatch && !evaluation.definitionChanged
 }

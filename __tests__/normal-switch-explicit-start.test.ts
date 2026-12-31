@@ -14,6 +14,7 @@ const IN='99999999-9999-4999-8999-999999999999', RE='aaaaaaaa-aaaa-4aaa-8aaa-aaa
 const AC='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', GO='cccccccc-cccc-4ccc-8ccc-cccccccccccc'
 const HASH='a'.repeat(64)
 const io=vi.hoisted(()=>({db:null as unknown as FakeDb,rpc:vi.fn(),route:vi.fn(),legal:vi.fn(),events:[] as Row[],rpcCalls:[] as Row[],proof:true,poa:true}))
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:(table:string)=>io.db.client.from(table),rpc:(name:string,args:Row)=>io.rpc(name,args),auth:{getUser:async()=>({data:{user:{id:AC}},error:null})}}}))
 // Scoped repository reads are modeled; readiness, commercial normalizer,
 // continuation, orchestration, canonical scheduler and job enqueue are REAL.
@@ -341,4 +342,16 @@ describe('NY.12, redan skapat byte efter svensk midnatt',()=>{
   }
   expect(creationCalls()).toHaveLength(1)
  })
+})
+
+it('AVT-096: skapar inget byte när uppgifterna talar för både inflyttning och byte',async()=>{
+ io.db.tables.electricity_suppliers=[{id:'dddddddd-dddd-4ddd-8ddd-dddddddddddd',company_id:CO,is_active:true,is_own_supplier:true,name:'Synthetic Incoming Supplier',org_number:'synthetic-only',updated_at:'2027-02-01T12:00:00Z'}]
+ io.db.tables.supplier_switch_requests.length=0
+ Object.assign(row('customer_sites'),{move_in_date:'2027-05-01',current_supplier_response_status:'free_to_switch'})
+ const {ensureSupplierSwitchRequestForReadySite}=await import('@/lib/customer-operations/supplierSwitchOrchestration')
+ const start=()=>ensureSupplierSwitchRequestForReadySite({companyId:CO,customerId:CU,siteId:SI,meteringPointId:MP,actorUserId:AC,automationOrigin:'prov',automationKey:'prov',source:'prov',context:{contractId:CT}} as Parameters<typeof ensureSupplierSwitchRequestForReadySite>[0])
+ expect(await start()).toMatchObject({ok:false,created:false,blockers:[{code:'start_kind_conflict'}]})
+ expect(io.db.tables.supplier_switch_requests).toEqual([])
+ Object.assign(row('customer_sites'),{current_supplier_id:null,current_supplier_name:null,current_supplier_unknown:true})
+ expect((await start()).request?.request_type).toBe('move_in')
 })

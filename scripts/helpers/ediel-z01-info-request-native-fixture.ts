@@ -135,7 +135,7 @@ export async function importZ01RegistryFixture(f: NormalSwitchStageNativeFixture
  * receipts, watches or an accepted response. SMTP is the sole injected port.
  */
 export async function createZ01SupplierNativeFixture(variant: 'L' | 'LK', provider: (email: string) => void): Promise<Z01SupplierNativeFixture> {
-  const f = await seedNormalSwitchNativeFixture({deferOriginal: true, gridOwnerFixture: 'test-distributor', requestedStartDate: futureNativeSupplyDate(), provider})
+  const f = await seedNormalSwitchNativeFixture({deferOriginal: true, unqualifiedIntake: true, gridOwnerFixture: 'test-distributor', requestedStartDate: futureNativeSupplyDate(), provider})
   const {registry, networkRegistrySource} = await withZ01SupplierCurrentNetworkPrefix(f, () => importZ01RegistryFixture(f, 'test-distributor'))
   const z01RouteId = randomUUID(), z01RouteProfileId = randomUUID(), ackRouteId = randomUUID(), ackRouteProfileId = randomUUID()
   const smtp = edielSmtpConfig()

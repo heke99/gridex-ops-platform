@@ -1,5 +1,6 @@
 // r4456: NY.56
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { Database } from '@/supabase/database.types'
 import { createFakeDb, type FakeDb } from './helpers/poaMailFakeDb'
 import { manualVerifiedMail } from './helpers/manualVerifiedMail'
 import { extractCaseReference, ingestManualInboundEmail } from '@/lib/inbound-mail/manualInboundIngestion'
@@ -41,22 +42,36 @@ afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals() })
 
 // Den lokala databasporten tolkar köfrågans två IN-villkor för inkomna svar.
 async function centralQueue() {
-  const from = (table: string) => {
+  const columns = [
+    'id','company_id','customer_id','request_id','customer_site_id','resolution_status','processing_state',
+    'from_email','to_email','subject','received_at','extracted_payload',
+  ] satisfies Array<keyof Database['public']['Views']['gridex_manual_mail_review_v1']['Row']>
+  const from = vi.fn((table: string) => {
+    expect(table).toBe('gridex_manual_mail_review_v1')
     let states: RegExpMatchArray[] = []
     const query = {
-      select: () => query, order: () => query,
+      select(fields: string) {
+        expect(fields.split(',').sort()).toEqual([...columns].sort())
+        return query
+      },
+      order: () => query,
       or(filter: string) {
         states = [...filter.matchAll(/(?:^|,)(resolution_status|processing_state)\.in\.\(([^)]+)\)/g)]
         return query
       },
       range(start: number, end: number) {
-        const rows = io.db.tables[table].filter(row => states.some(([,key,values]) => values.split(',').includes(String(row[key]))))
+        // Vyn hämtar köfält från inkomna svar. Dessa fall prövar status, inte tolkningsunderlaget.
+        const rows = io.db.tables.manual_inbound_messages
+          .filter(row => states.some(([,key,values]) => values.split(',').includes(String(row[key]))))
+          .map(row => Object.fromEntries(columns.map(key => [key, key === 'extracted_payload' ? {} : row[key]])))
         return { data:rows.slice(start,end+1),count:rows.length,error:null }
       },
     }
     return query
-  }
-  return getManualMailReviewQueue({from} as never,{})
+  })
+  const result = await getManualMailReviewQueue({from} as never,{})
+  expect(from).toHaveBeenCalledTimes(1)
+  return result
 }
 
 it('knyter en entydig ärendereferens till rätt bolag trots gemensam adress och samma nätföretag', async () => {

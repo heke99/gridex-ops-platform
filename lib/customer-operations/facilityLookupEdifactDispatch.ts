@@ -2,8 +2,9 @@ import {readZ01OriginalForRequest} from '@/lib/ediel/prodat/z01OriginalReplay'
 import {allocateZ01WireReferences} from '@/lib/ediel/prodat/z01WireReferences'
 import { randomUUID } from 'node:crypto'
 import { createOutboundRequest } from '@/lib/cis/db'
-import { resolvePlatformGridOwnerByAnyId } from '@/lib/grid-owners/platformGridOwnerResolver'
+import { resolvePlatformGridOwnerByAnyId, verifiedIntakeGridOwners } from '@/lib/grid-owners/platformGridOwnerResolver'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { evaluateCustomerProcessRouteReadiness } from '@/lib/customer-operations/customerProcessRouteReadiness'
 import { emitCustomerOperationEvent } from '@/lib/customers/customerOperationEvents'
 import { resolveCanonicalOutboundContext } from '@/lib/ediel/core/kernel'
@@ -39,6 +40,7 @@ type FacilityLookupRequestRow = {
   ediel_message_id?: string | null
   operation_id?: string | null
   metadata: JsonRecord | null
+  updated_at?: string
   created_by?: string | null
 }
 
@@ -83,45 +85,59 @@ async function readFacilityLookupRequest(input: { companyId: string; requestId: 
   return (data as FacilityLookupRequestRow | null) ?? null
 }
 
-async function readGridOwner(gridOwnerId: string | null | undefined): Promise<JsonRecord | null> {
-  // Requests/sites may carry the OPS grid_owners.id while Ediel routing needs
-  // the platform row — resolve across both namespaces via ops_grid_owner_id.
-  return resolvePlatformGridOwnerByAnyId({
-    gridOwnerId: clean(gridOwnerId),
-    select: 'id,name,ediel_id,owner_code,platform_market_actor_id',
+async function readGridOwner(companyId: string, ownerId: string, environment: EdielEnvironment) {
+  // communication_routes.grid_owner_id uses the same OPS id as the request.
+  // Never replace it with a platform row id or a similarly named network.
+  if (environment === 'production') {
+    const owners = await verifiedIntakeGridOwners(companyId, ownerId)
+    if (owners.length !== 1 || owners[0].id !== ownerId) return null
+    return { id: ownerId, name: owners[0].name, ediel_id: owners[0].edielId }
+  }
+  // Bilateral test owners need not be eligible for production intake.
+  const row = await resolvePlatformGridOwnerByAnyId({
+    gridOwnerId: ownerId,
+    select: 'id,name,ediel_id,ops_grid_owner_id,is_active',
   })
+  if (!row || row.is_active === false || (row.ops_grid_owner_id ?? row.id) !== ownerId) return null
+  return { id: ownerId, name: clean(row.name), ediel_id: clean(row.ediel_id) }
 }
 
-async function findExistingDispatchForRequest(request: FacilityLookupRequestRow): Promise<JsonRecord | null> {
+async function findExistingDispatchForRequest(request: FacilityLookupRequestRow) {
   const { data, error } = await supabaseService
     .from('outbound_requests')
-    .select('id,status,response_payload,communication_route_id,ediel_route_profile_id,operation_id')
+    .select('id,status,company_id,customer_id,site_id,customer_site_id,grid_owner_id,source_id,source_type,request_type,grid_owner_information_request_id,receiver_ediel_id,receiver_sub_address,application_reference,payload,response_payload,communication_route_id,ediel_route_profile_id,operation_id,sent_at')
     .eq('company_id', request.company_id)
     .eq('request_type', 'customer_masterdata')
     .eq('source_type', 'manual')
     .eq('source_id', request.id)
     .in('status', ['queued', 'prepared', 'sent', 'delivery_uncertain', 'acknowledged'])
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle()
-  if (error) {
-    if (missingSchema(error)) return null
-    throw error
-  }
-  return (data as JsonRecord | null) ?? null
+    .limit(2)
+  if (error || !data || data.length > 1) return 'unresolved' as const
+  return (data[0] as JsonRecord | undefined) ?? null
 }
 
 async function patchRequest(input: {
   companyId: string
   requestId: string
   patch: JsonRecord
+  expected?: FacilityLookupRequestRow
 }) {
-  const { error } = await supabaseService
+  const update = supabaseService
     .from('grid_owner_information_requests')
-    .update({ ...input.patch, updated_at: new Date().toISOString() })
+    .update({ ...input.patch, updated_at: new Date().toISOString() }, { count: 'exact' })
     .eq('company_id', input.companyId)
     .eq('id', input.requestId)
+  if (input.expected) {
+    // A competing winner may have been published after the last check.
+    const expected = input.expected
+    update.eq('status', expected.status)
+    if (expected.updated_at) update.eq('updated_at', expected.updated_at)
+    if (expected.ediel_message_id) update.eq('ediel_message_id', expected.ediel_message_id)
+    else update.is('ediel_message_id', null)
+  }
+  const { count, error } = await update
   if (error && !missingSchema(error)) throw error
+  return count !== 0
 }
 
 async function safePatch(table: string, input: { companyId: string; id: string | null | undefined; patch: JsonRecord }) {
@@ -142,7 +158,8 @@ async function markDispatchBlocked(input: {
   details?: JsonRecord
 }): Promise<FacilityLookupEdifactDispatchResult> {
   const metadata = requestMetadata(input.request)
-  await patchRequest({
+  const applied = await patchRequest({
+    expected: input.request,
     companyId: input.request.company_id,
     requestId: input.request.id,
     patch: {
@@ -164,7 +181,7 @@ async function markDispatchBlocked(input: {
     },
   })
 
-  if (input.request.customer_id) {
+  if (applied && input.request.customer_id) {
     // Tenant sees plain Swedish; the raw technical code/message stays in payload
     // for superadmin diagnostics only (PART 6).
     const blockingReasons = Array.isArray((input.details as JsonRecord | undefined)?.blockingReasons)
@@ -200,18 +217,15 @@ async function markDispatchBlocked(input: {
   }
 }
 
-// Business process creates the intent only. The RenderGateway is the sole caller
-// of EDIFACT renderers; this module no longer renders PRODAT directly.
-async function createFacilityLookupIntent(input: {
-  actorUserId: string
+type FacilityBinding = {
   request: FacilityLookupRequestRow
   routeContext: Awaited<ReturnType<typeof resolveCanonicalOutboundContext>>
   routeProfileId: string | null
   operationId: string
-}) {
-  const wireReferences = allocateZ01WireReferences()
-  return createEdielMessageIntent({
-    actorUserId: input.actorUserId,
+}
+
+function lookupIdentity(input: FacilityBinding) {
+  return {
     companyId: input.request.company_id,
     environment: input.routeContext.environment,
     market: 'electricity',
@@ -224,9 +238,6 @@ async function createFacilityLookupIntent(input: {
     receiverEdielId: input.routeContext.receiverEdielId,
     receiverSubaddress: input.routeContext.receiverMessageSubAddress ?? input.routeContext.receiverSubAddress ?? null,
     applicationReference: FACILITY_LOOKUP_APPLICATION_REFERENCE,
-    // Validate (never override) the route-declared Application Reference against
-    // policy at creation: a misconfigured DGI route becomes a controlled blocker.
-    routeProfile: { applicationReference: input.routeContext.applicationReference ?? null },
     // route_profile_id must always be an ediel_route_profiles.id. Falling back
     // to the communication route id would mix ID namespaces; a missing profile
     // becomes a controlled required_intent_metadata_missing blocker instead.
@@ -242,10 +253,71 @@ async function createFacilityLookupIntent(input: {
     facilityId: null,
     meteringPointId: null,
     gridAreaCode: clean(input.request.grid_area_code),
+    idempotencyKey: `facility-lookup-z01:${input.request.id}`,
+  } as const
+}
+
+// The business key can locate an old request, but cannot authorize its reuse.
+// site_id is written on insert. The second site and request links are filled
+// in after rendering, and may still be null when a job was interrupted.
+function matchesOutbound(row: JsonRecord, binding: FacilityBinding) {
+  const { request, routeContext, routeProfileId, operationId } = binding
+  const payload = isRecord(row.payload) ? row.payload : {}
+  const response = isRecord(row.response_payload) ? row.response_payload : {}
+  return Boolean(clean(row.id)) && ['queued', 'prepared'].includes(String(row.status)) && !row.sent_at &&
+    !response.edielMessageId && !request.ediel_message_id &&
+    row.company_id === request.company_id && row.customer_id === request.customer_id &&
+    row.site_id === request.customer_site_id && (row.customer_site_id == null || row.customer_site_id === request.customer_site_id) &&
+    row.grid_owner_id === request.grid_owner_id && row.receiver_ediel_id === routeContext.receiverEdielId &&
+    clean(row.receiver_sub_address) === clean(routeContext.receiverMessageSubAddress ?? routeContext.receiverSubAddress) &&
+    row.communication_route_id === routeContext.route.id && row.ediel_route_profile_id === routeProfileId &&
+    row.source_id === request.id && row.source_type === 'manual' && row.request_type === 'customer_masterdata' &&
+    row.operation_id === operationId && (!request.outbound_request_id || request.outbound_request_id === row.id) &&
+    (row.application_reference == null || row.application_reference === FACILITY_LOOKUP_APPLICATION_REFERENCE) &&
+    payload.environment === routeContext.environment &&
+    [row.grid_owner_information_request_id, payload.grid_owner_information_request_id, response.gridOwnerInformationRequestId]
+      .every(id => id == null || id === request.id) &&
+    [payload.operation_id, response.operationId].every(id => id == null || id === operationId)
+}
+
+function matchesIntent(row: JsonRecord, binding: FacilityBinding, outboundId: string | null) {
+  const expected = lookupIdentity(binding)
+  const payload = isRecord(row.payload) ? row.payload : {}
+  return Boolean(clean(row.id)) && !row.edielMessageId && row.outboxStatus === 'not_queued' &&
+    (row.outboundRequestId == null || row.outboundRequestId === outboundId) &&
+    payload.gridOwnerId === binding.request.grid_owner_id && payload.operation_id === binding.operationId &&
+    payload.grid_owner_information_request_id === binding.request.id &&
+    Object.entries(expected).every(([key, value]) => (row[key] ?? null) === value)
+}
+
+// Check persisted identity before any repair or lifecycle update. Check the
+// returned identity again in case a competing attempt acquired the key.
+async function existingLookupIntent(binding: FacilityBinding, outboundId: string | null): Promise<string | null | false> {
+  const expected = lookupIdentity(binding)
+  const { data, error } = await tenantSelect(expected.companyId, 'ediel_message_intents',
+    'id,companyId:company_id,environment,market,messageFamily:message_family,messageCode:message_code,businessProcess:business_process,direction,senderEdielId:sender_ediel_id,senderSubaddress:sender_subaddress,receiverEdielId:receiver_ediel_id,receiverSubaddress:receiver_subaddress,applicationReference:application_reference,routeProfileId:route_profile_id,communicationRouteId:communication_route_id,customerId:customer_id,customerSiteId:customer_site_id,gridOwnerInformationRequestId:grid_owner_information_request_id,operationId:operation_id,facilityId:facility_id,meteringPointId:metering_point_id,gridAreaCode:grid_area_code,idempotencyKey:idempotency_key,payload,edielMessageId:ediel_message_id,outboundRequestId:outbound_request_id,outboxStatus:outbox_status')
+    .eq('environment', expected.environment)
+    .eq('idempotency_key', expected.idempotencyKey)
+    .limit(2)
+    .returns<JsonRecord[]>()
+  if (error || !data || data.length > 1) return false
+  if (!data.length) return null
+  return matchesIntent(data[0], binding, outboundId) ? clean(data[0].id) : false
+}
+
+// Business process creates the intent only. The RenderGateway is the sole caller
+// of EDIFACT renderers; this module no longer renders PRODAT directly.
+async function createFacilityLookupIntent(input: FacilityBinding & { actorUserId: string }) {
+  const wireReferences = allocateZ01WireReferences()
+  return createEdielMessageIntent({
+    actorUserId: input.actorUserId,
+    ...lookupIdentity(input),
+    // Validate (never override) the route-declared Application Reference against
+    // policy at creation: a misconfigured DGI route becomes a controlled blocker.
+    routeProfile: { applicationReference: input.routeContext.applicationReference ?? null },
     interchangeReference: wireReferences.interchangeReference,
     messageReference: wireReferences.messageReference,
     transactionReference: wireReferences.transactionReference,
-    idempotencyKey: `facility-lookup-z01:${input.request.id}`,
     payload: {
       documentReference:wireReferences.documentReference,
       grid_owner_information_request_id: input.request.id,
@@ -256,6 +328,50 @@ async function createFacilityLookupIntent(input: {
       priceArea: input.request.price_area,
     },
   })
+}
+
+function intentRace(error: unknown) {
+  return error instanceof Error && ['facility_lookup_intent_source_conflict',
+    'facility_lookup_intent_winner_invalid', 'facility_lookup_intent_winner_missing'].includes(error.message)
+}
+
+// A losing operation cannot fail or repair the winner. Never re-render or
+// queue here. Only the original replay verifier can acknowledge a winner.
+async function readConcurrentDispatch(
+  request: FacilityLookupRequestRow, actorUserId: string, environment: EdielEnvironment,
+  routeId: string, profileId: string | null, receiver: string | null, pinnedOperation: string | null,
+): Promise<FacilityLookupEdifactDispatchResult> {
+  const stop: FacilityLookupEdifactDispatchResult = {
+    requestId: request.id, status: 'blocked', outboundRequestId: null, edielMessageId: null,
+    communicationRouteId: null, edielRouteProfileId: null, operationId: null,
+    blockerCode: 'facility_lookup_concurrent_dispatch',
+    blockerMessage: 'En annan behandling av nätägarbegäran behöver kontrolleras.',
+  }
+  const row = await readFacilityLookupRequest({ companyId: request.company_id, requestId: request.id })
+  if (!row || row.status !== 'waiting_response' || row.channel !== 'ediel' || row.request_type !== 'facility_lookup' ||
+      row.company_id !== request.company_id || row.id !== request.id || row.customer_id !== request.customer_id ||
+      row.customer_site_id !== request.customer_site_id || row.grid_owner_id !== request.grid_owner_id ||
+      row.communication_route_id !== routeId || !profileId || row.ediel_route_profile_id !== profileId ||
+      !row.operation_id || !row.ediel_message_id || !row.outbound_request_id || !receiver ||
+      [pinnedOperation, request.operation_id].some(value => value && value !== row.operation_id) ||
+      (request.outbound_request_id && request.outbound_request_id !== row.outbound_request_id)) return stop
+  try {
+    const original = await readZ01OriginalForRequest({
+      actorUserId, companyId: row.company_id, requestId: row.id, requestKind: 'facility_lookup',
+      customerId: row.customer_id, siteId: row.customer_site_id, operationId: row.operation_id, environment, routeId,
+      messageIds: [row.ediel_message_id, clean(requestMetadata(row).ediel_message_id)], outboundIds: [row.outbound_request_id],
+    })
+    if (!original || original.outbound.grid_owner_id !== row.grid_owner_id ||
+        original.outbound.id !== row.outbound_request_id || original.message.id !== row.ediel_message_id ||
+        original.message.route_profile_id !== profileId || original.message.receiver_ediel_id !== receiver ||
+        original.message.source_operation_id !== row.operation_id) return stop
+    return { requestId: row.id, status: 'already_waiting', outboundRequestId: row.outbound_request_id,
+      edielMessageId: row.ediel_message_id, communicationRouteId: routeId, edielRouteProfileId: profileId,
+      operationId: row.operation_id, blockerCode: null, blockerMessage: null }
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('z01_original_')) return stop
+    throw error
+  }
 }
 
 export async function dispatchFacilityLookupEdifact(input: {
@@ -347,46 +463,92 @@ export async function dispatchFacilityLookupEdifact(input: {
     })
   }
 
-  const existingOutbound = await findExistingDispatchForRequest(request)
-  const operationId = clean(input.operationId) ?? clean(request.operation_id) ?? randomUUID()
   const environment = input.environment ?? await resolveOutboundRuntimeEnvironment({
     companyId: request.company_id,
     preferredRouteId: routeReadiness.communicationRouteId,
     explicitEnvironment: input.environment ?? null,
   })
-  const gridOwner = await readGridOwner(request.grid_owner_id)
+  const gridOwner = await readGridOwner(request.company_id, request.grid_owner_id, environment)
+  const blockedOwner = () => markDispatchBlocked({
+    request, actorUserId, code: 'facility_lookup_owner_route_mismatch',
+    message: 'Nätägaren och mottagaren på bolagets väg måste stämma överens.',
+  })
+  if (!gridOwner) return blockedOwner()
+  const concurrent = () => readConcurrentDispatch(request, actorUserId, environment,
+    routeReadiness.communicationRouteId!, routeReadiness.routeProfileId ?? null, gridOwner.ediel_id, clean(input.operationId))
+  const existingOutbound = await findExistingDispatchForRequest(request)
+  if (existingOutbound === 'unresolved') return blockedOwner()
+  const operationId = clean(input.operationId) ?? clean(request.operation_id) ?? clean(existingOutbound?.operation_id) ?? randomUUID()
+  let binding: FacilityBinding | undefined
+  let storedIntentId: string | null = null
+  let verifiedContext: Awaited<ReturnType<typeof resolveCanonicalOutboundContext>> | undefined
+  if (environment === 'production') {
+    const routeId = routeReadiness.communicationRouteId
+    const profileId = routeReadiness.routeProfileId
+    if (!profileId || (request.communication_route_id && request.communication_route_id !== routeId)
+      || (request.ediel_route_profile_id && request.ediel_route_profile_id !== profileId)
+      || (existingOutbound?.communication_route_id && existingOutbound.communication_route_id !== routeId)
+      || (existingOutbound?.ediel_route_profile_id && existingOutbound.ediel_route_profile_id !== profileId)) return blockedOwner()
+    // An explicit route may otherwise fall back to another active route.
+    // Check both the new lookup and repair before creating or modifying an outbound row.
+    try {
+      verifiedContext = await resolveCanonicalOutboundContext({
+        requestType: 'customer_masterdata', gridOwner, preferredRouteId: routeId,
+        companyId: request.company_id, environment, messageStandard: 'edifact',
+        applicationReference: FACILITY_LOOKUP_APPLICATION_REFERENCE,
+      })
+    } catch (error) {
+      return markDispatchBlocked({
+        request, actorUserId, code: 'facility_lookup_dispatch_unexpected_error',
+        message: error instanceof Error ? error.message : String(error),
+      })
+    }
+    const { gridOwnerMatchesFacility } = await import('@/lib/energy/gridOwnerRequests')
+    if (!gridOwner.ediel_id || !await gridOwnerMatchesFacility({
+      companyId: request.company_id, customerId: request.customer_id,
+      customerSiteId: request.customer_site_id, gridAreaCode: request.grid_area_code,
+    }, gridOwner.id, gridOwner.ediel_id)) return blockedOwner()
+    const { route, routeRuntime } = verifiedContext
+    if (verifiedContext.companyId !== request.company_id || verifiedContext.environment !== environment
+      || route.company_id !== request.company_id || route.grid_owner_id !== gridOwner.id || route.id !== routeId
+      || routeRuntime?.company_id !== request.company_id || routeRuntime.communication_route_id !== routeId
+      || routeRuntime.route_profile_id !== profileId || routeRuntime.receiver_ediel_id !== gridOwner.ediel_id
+      || verifiedContext.receiverEdielId !== gridOwner.ediel_id) return blockedOwner()
+    binding = { request, routeContext: verifiedContext, routeProfileId: profileId, operationId }
+    if ((request.operation_id && request.operation_id !== operationId) ||
+        (request.outbound_request_id && request.outbound_request_id !== existingOutbound?.id) ||
+        (existingOutbound && !matchesOutbound(existingOutbound, binding))) return blockedOwner()
+    const priorIntent = await existingLookupIntent(binding, clean(existingOutbound?.id))
+    if (priorIntent === false) return blockedOwner()
+    storedIntentId = priorIntent
+  }
 
   if (existingOutbound?.id) {
     const responsePayload = isRecord(existingOutbound.response_payload) ? existingOutbound.response_payload : {}
     let existingMessageId = clean(responsePayload.edielMessageId) ?? clean(request.ediel_message_id)
 
-    await safePatch('outbound_requests', {
-      companyId: request.company_id,
-      id: clean(existingOutbound.id),
-      patch: {
-        grid_owner_information_request_id: request.id,
-        customer_site_id: request.customer_site_id,
-        operation_id: clean(existingOutbound.operation_id) ?? operationId,
-      },
-    })
-
     if (!existingMessageId) {
       const repairOperationId = clean(existingOutbound.operation_id) ?? operationId
-      const routeContext = await resolveCanonicalOutboundContext({
+      const routeContext = verifiedContext ?? await resolveCanonicalOutboundContext({
         requestType: 'customer_masterdata',
-        gridOwner: gridOwner as never,
+        gridOwner,
         preferredRouteId: clean(existingOutbound.communication_route_id) ?? routeReadiness.communicationRouteId,
         companyId: request.company_id,
         environment,
         messageStandard: 'edifact',
       })
-      const intent = await createFacilityLookupIntent({
-        actorUserId,
-        request,
-        routeContext,
-        routeProfileId: routeReadiness.routeProfileId,
-        operationId: repairOperationId,
-      })
+      let intent
+      try {
+        intent = await createFacilityLookupIntent({
+          actorUserId, request, routeContext, routeProfileId: routeReadiness.routeProfileId, operationId: repairOperationId,
+        })
+      } catch (error) {
+        if (intentRace(error)) return concurrent()
+        throw error
+      }
+      if (intent.edielMessageId || (intent.outboxStatus && intent.outboxStatus !== 'not_queued')) return concurrent()
+      if (binding && ((storedIntentId && intent.id !== storedIntentId) ||
+          !matchesIntent(intent, binding, clean(existingOutbound.id)))) return blockedOwner()
       const rendered = await renderAndQueueFacilityLookupZ01({
         intentId: intent.id,
         actorUserId,
@@ -422,6 +584,7 @@ export async function dispatchFacilityLookupEdifact(input: {
         patch: {
           grid_owner_information_request_id: request.id,
           customer_site_id: request.customer_site_id,
+          operation_id: repairOperationId,
           ediel_route_profile_id: routeReadiness.routeProfileId,
           response_payload: {
             ...responsePayload,
@@ -517,13 +680,18 @@ export async function dispatchFacilityLookupEdifact(input: {
     })
   }
 
+  // createOutboundRequest may return an existing row after a unique-key race.
+  if (binding && !matchesOutbound(outbound, binding)) {
+    if (outbound.operation_id !== operationId || outbound.response_payload?.edielMessageId) return concurrent()
+    return blockedOwner()
+  }
   let intentId: string | null = null
   let rendered: Awaited<ReturnType<typeof renderAndQueueFacilityLookupZ01>>
   let routeContext: Awaited<ReturnType<typeof resolveCanonicalOutboundContext>>
   try {
-    routeContext = await resolveCanonicalOutboundContext({
+    routeContext = verifiedContext ?? await resolveCanonicalOutboundContext({
       requestType: 'customer_masterdata',
-      gridOwner: gridOwner as never,
+      gridOwner,
       preferredRouteId: routeReadiness.communicationRouteId,
       companyId: request.company_id,
       environment,
@@ -537,6 +705,9 @@ export async function dispatchFacilityLookupEdifact(input: {
       routeProfileId: routeReadiness.routeProfileId,
       operationId,
     })
+    if (intent.edielMessageId || (intent.outboxStatus && intent.outboxStatus !== 'not_queued')) return concurrent()
+    if (binding && ((storedIntentId && intent.id !== storedIntentId) ||
+        !matchesIntent(intent, binding, outbound.id))) return blockedOwner()
     intentId = intent.id
     rendered = await renderAndQueueFacilityLookupZ01({
       intentId: intent.id,
@@ -547,6 +718,7 @@ export async function dispatchFacilityLookupEdifact(input: {
       operationId,
     })
   } catch (error) {
+    if (intentRace(error)) return concurrent()
     // Unexpected error before/after intent creation must still leave a controlled
     // blocked state on the request (never a silent dispatch_status='ready').
     return markDispatchBlocked({

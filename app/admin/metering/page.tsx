@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import { loadMeteringBusinessData, filterMeteringBusinessRows, readMeteringCustomerCardIds, METERING_REQUEST_ROW_LIMIT } from '@/lib/admin/meteringBusinessData'
 import MeteringBusinessView from '@/components/admin/customers/MeteringBusinessView'
 import { isPlatformAdminContext } from '@/lib/admin/guards'
@@ -62,7 +63,7 @@ export default async function AdminMeteringPage({ searchParams }: PageProps) {
  ])
  const requalificationPanel = requalificationAccess?.guard?.userId === context.userId &&
    requalificationAccess.guard.companyId === companyId ? (
-   <AdminDisclosurePanel id="metering-requalify-e66" title="Ompröva ett E66-mätvärde" className="mx-4 my-4 rounded-2xl border border-slate-200 bg-white p-4">
+   <AdminDisclosurePanel id="metering-requalify-e66" title="Pröva ett mätvärde igen" className="mx-4 my-4 rounded-2xl border border-slate-200 bg-white p-4">
      <MeteringRequalificationForm key={companyId} />
    </AdminDisclosurePanel>
  ) : null
@@ -82,6 +83,10 @@ export default async function AdminMeteringPage({ searchParams }: PageProps) {
    </AdminDisclosurePanel>
  ) : null
 
+ const estimateLink = isPlatformAdmin || hasPermissionRequirement(context.permissions, { anyOf: ['billing_underlay.read', 'billing.settings.manage'] }) ? (
+   <p className="mx-4 mt-4 text-sm"><Link href="/admin/billing/settings#uppskattad-forbrukning" className="inline-flex min-h-11 items-center font-semibold text-emerald-800 underline">Visa kunder som faktureras på uppskattad förbrukning</Link></p>
+ ) : null
+
  if (!isPlatformAdmin) {
    // PROV.A29: the tenant view also reads the report instant within the same company.
    const [businessData, reportedValues] = await Promise.all([
@@ -90,7 +95,7 @@ export default async function AdminMeteringPage({ searchParams }: PageProps) {
      }),
      attachMeteringReportTimes(companyId, values),
    ])
-   return <div className="min-h-screen"><AdminHeader title="Mätvärden" subtitle="Förbrukning, rättelser och begärda uppgifter från nätägaren." userEmail={context.email} /><MeteringBusinessView requests={filterMeteringBusinessRows(requests, businessData, query)} values={filterMeteringBusinessRows(reportedValues, businessData, query)} query={query} businessData={businessData} />{quarterPanel}{reportTimePanel(reportedValues)}{requalificationPanel}</div>
+   return <div className="min-h-screen"><AdminHeader title="Mätvärden" subtitle="Förbrukning, rättelser och begärda uppgifter från nätägaren." userEmail={context.email} />{estimateLink}<MeteringBusinessView requests={filterMeteringBusinessRows(requests, businessData, query)} values={filterMeteringBusinessRows(reportedValues, businessData, query)} query={query} businessData={businessData} />{quarterPanel}{reportTimePanel(reportedValues)}{requalificationPanel}</div>
  }
 
  const customerCardIds = await readMeteringCustomerCardIds(companyId, requests.slice(0, METERING_REQUEST_ROW_LIMIT).map(row => row.customer_id))
@@ -101,17 +106,18 @@ export default async function AdminMeteringPage({ searchParams }: PageProps) {
  <div className="min-h-screen">
  <AdminHeader
  title="Mätvärden"
- subtitle="Driftvy för mätvärdesbegäran, UTILTS-import, kvalitet och koppling till rätt anläggning, nätägare och kund."
+ subtitle="Begärda och mottagna mätvärden."
  userEmail={context.email}
  />
 
  <div className="min-w-0 space-y-4 p-4 lg:p-6">
+ {estimateLink}
  <MeteringFilterBar query={query} />
  <MeteringOperationalSummary requests={requests} values={values} />
 
  <section className="space-y-4">
  <MeteringRequestsSection requests={requests} customerCardIds={customerCardIds} />
- <AdminDisclosurePanel id="metering-register-value" title="Registrera mätvärde manuellt" className="rounded-2xl border border-slate-200 bg-white p-4"><MeteringIngestForm /></AdminDisclosurePanel>
+ <AdminDisclosurePanel id="metering-register-value" title="Registrera mätvärde manuellt" className="rounded-2xl border border-slate-200 bg-white p-4"><MeteringIngestForm requests={requests} /></AdminDisclosurePanel>
  </section>
 
  <MeteringValuesTable values={reportedValues} />

@@ -14,8 +14,9 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: pgliteServiceClient(
 vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: async () => ({ userId: io.actor }), requirePlatformAdminAccess: async () => ({ userId: io.actor, email: 'admin@person.test' }) }))
 vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
-vi.mock('next/navigation', () => ({ redirect: (url: string) => { throw new Error(url) } }))
+vi.mock('next/navigation', () => ({ unstable_rethrow: () => undefined, redirect: (url: string) => { throw new Error(url) } }))
 
+import { applyActorTestMigrations } from './helpers/pendingMigrations'
 import EdielReadinessPage from '@/app/admin/ediel/readiness/page'
 import NewBusinessSection from '@/app/admin/ediel/readiness/NewBusinessSection'
 import { saveAgtReadinessAction } from '@/app/admin/ediel/readiness/actions'
@@ -52,6 +53,7 @@ const changeAddress = () => io.db.query(`update ediel_mailboxes set email_addres
 
 beforeAll(async () => {
   io.db = await createNewBusinessDatabase()
+  await applyActorTestMigrations(io.db)
   await applyForwardMigration(io.db, '20270101100000_new_business_waits_for_actor_test')
   await applyForwardMigration(io.db, '20270101110000_new_business_gate_lists_every_stopped_company')
 }, 300_000)
@@ -168,6 +170,13 @@ describe('sparade formulär häver inte Under test', () => {
     expect((await decide(CLIENT_A)).status).toBe('under_test')
   })
 
+  it.each([[undefined, 'Fyll i vilken godkännandeversion'], ['vet ej', 'den beteckning som står i Edielportalen']])('bolaget blir inte klart utan en riktig version (%s)', async (version, message) => {
+    io.actor = PLATFORM_ADMIN
+    const before = await rows(`select current_approval_version, readiness_status from ediel_agt_readiness where company_id='${CLIENT_A}'`)
+    await expect(saveAgtReadinessAction(form({ companyId: CLIENT_A, actorRole: 'supplier', messageFamily: 'PRODAT', ...(version ? { currentApprovalVersion: version } : {}), testResourceConfirmed: 'on', edielPortalLoginConfirmed: 'on', applicationSystemSelected: 'on', ediSystemSelected: 'on' }))).rejects.toThrow(message)
+    expect(await rows(`select current_approval_version, readiness_status from ediel_agt_readiness where company_id='${CLIENT_A}'`)).toEqual(before)
+  })
+
   it('formuläret går att spara för ett godkänt bolag utan att ändra godkännandet', async () => {
     io.actor = PLATFORM_ADMIN
     await saveAgtReadinessAction(form({ companyId: CLIENT_A, actorRole: 'supplier', messageFamily: 'PRODAT' }))
@@ -177,7 +186,7 @@ describe('sparade formulär häver inte Under test', () => {
   it('förberedelsen av ett systemtest lämnar Under test kvar', async () => {
     await changeAddress()
     io.actor = PLATFORM_ADMIN
-    const saved = await saveSimpleSystemTestCompanySetupAction(form({ companyId: CLIENT_A, actorRole: 'supplier', setupPackage: 'custom', edielId: '11001', mailbox: 'test@bolag.test' })).catch((error: Error) => error.message)
+    const saved = await saveSimpleSystemTestCompanySetupAction(form({ companyId: CLIENT_A, actorRole: 'supplier', setupPackage: 'tgt_ddq_prodat_utilts', encryptionMode: 'none', edielId: '11001', mailbox: 'test@bolag.test' })).catch((error: Error) => error.message)
     expect(saved).toContain('/admin/ediel/system-tests')
     expect(await rows(`select readiness_snapshot->>'source' source, needs_retest from ediel_agt_readiness where company_id='${CLIENT_A}' and message_family='PRODAT'`))
       .toEqual([{ source: 'admin_ediel_system_tests_simple_setup', needs_retest: true }])

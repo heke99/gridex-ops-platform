@@ -1,10 +1,11 @@
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import type { TenantWebsiteGoLiveSummary } from '@/lib/integrations/tenantWebsiteGoLive'
 import { verifyTenantWebsiteGoLiveAction } from '@/app/admin/platform/go-live/actions'
 
 function formatDate(value: string | null | undefined) {
   if (!value) return '–'
   const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('sv-SE')
+  return Number.isNaN(date.getTime()) ? value : formatSwedishTime(date)
 }
 
 export function TenantWebsiteGoLivePanel({
@@ -78,7 +79,7 @@ export function TenantWebsiteGoLivePanel({
         </div>
       ) : (
         <div className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-900">
-          Hemsida och Mina sidor har ett komplett installationskvitto. Nya elavtal är dessutom runtime-gated av production-status.
+          Hemsida och Mina sidor har ett komplett installationskvitto. Nya elavtal kan tecknas först när bolaget är i drift.
         </div>
       )}
 
@@ -87,7 +88,7 @@ export function TenantWebsiteGoLivePanel({
         <div>
           <h3 className="font-black text-blue-950">Verifiera integrationen</h3>
           <p className="mt-1 text-sm leading-6 text-blue-900">
-            Kör provisioning, smoke-test, capability-reconciliation och installationskvitto på nytt. Flödet är idempotent och tenant-separerat.
+            Gör om installationen och kontrollen av hemsidan. Det går att köra flera gånger.
           </p>
         </div>
         <label className="grid gap-1 text-xs font-bold text-blue-950">

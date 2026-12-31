@@ -50,7 +50,7 @@ assert(/showOperationalRows/.test(messagesPage), 'messages/page.tsx: showOperati
 assert(/isPlatformAdmin/.test(messagesPage), 'messages/page.tsx: isPlatformAdmin check present for showing technical details')
 assert(/Utgående.*outbound|outbound.*Utgående/s.test(messagesPage), 'messages/page.tsx: outbound operational rows labelled "Utgående"')
 assert(/\.not\('status', 'in', '\(\"sent\",\"completed\",\"cancelled\"\)'\)/.test(messagesPage), 'messages/page.tsx: pre-message outbound query includes failed rows and excludes only terminal rows')
-assert(/Uppgiftsbegäran \/ PRODAT Z01/.test(messagesPage), 'messages/page.tsx: labels failed Z01 outbound as "Uppgiftsbegäran / PRODAT Z01"')
+assert(/const isZ01 = [^\n]*'customer_masterdata'\) \|\|\n[^\n]*=== 'PRODAT' && [^\n]*=== 'Z01'\)\n\s*const typeLabel = isZ01\s*\? isPlatformAdmin\s*\? 'Uppgiftsbegäran'\s*: 'Uppgiftsbegäran till nätägare'/.test(messagesPage) && /<Pill text=\{typeLabel\}/.test(messagesPage), 'messages/page.tsx: labels a failed Z01 outbound row as "Uppgiftsbegäran"')
 assert(/Kommunikationsprofil:/.test(messagesPage) && /Öppna kundkort/.test(messagesPage), 'messages/page.tsx: failed outbound row shows route/profile readiness and a customer link')
 
 console.log('\n✓ Messages operations visibility regression passed.')

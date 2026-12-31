@@ -5,6 +5,7 @@ import { createFakeDb, type FakeDb } from './helpers/poaMailFakeDb'
 type Row = Record<string, unknown>
 const port = vi.hoisted(() => ({ db: null as unknown as { client: unknown }, sends: [] as Row[] }))
 // GDPR art. 18 port (20261203020080): no customer in this fixture is restricted.
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/gdpr/restriction', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/gdpr/restriction')>(), isOutboundItemProcessingRestricted: async () => false,
 }))
@@ -147,6 +148,9 @@ describe('supplier inquiry queue', () => {
     expect(db.tables.manual_email_outbox).toHaveLength(1)
     const mail = db.tables.manual_email_outbox[0]
     expect(mail.to_email).toBe('fullmakt@supplier.example')
+    // AVT-083: the disclosure is recorded on the power of attorney.
+    expect(db.tables.power_of_attorney_events).toEqual([expect.objectContaining({ company_id: CO, power_of_attorney_id: 'poa-1', event_type: 'attached_to_email',
+      payload: expect.objectContaining({ request_id: request.id, email_outbox_id: mail.id, to_email: 'fullmakt@supplier.example' }) })])
     expect(String(mail.subject)).toContain('Handelsuppgifter')
     expect(String(mail.subject)).toContain(String(request.case_reference))
     expect(String(mail.body_text)).toContain('Verifikatsnummer: synthetic-verification-1')

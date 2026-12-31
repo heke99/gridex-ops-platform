@@ -13,6 +13,7 @@ import type { CustomerSiteRow } from '@/lib/masterdata/types'
 import { listMeteringPointsBySiteIds } from '@/lib/masterdata/db'
 import { evaluateSwitchList, listSwitchOutboundRequests } from '@/lib/operations/switchRequestList'
 import { readWritableSwitchCompanyIds } from '@/lib/operations/switchCompanyWriteScope'
+import { switchNoticeLabel } from "@/lib/operations/switchNotice"
 import { InvalidReadModelResponseError } from '@/lib/read-models/readResult'
 import { formatStatusLabel } from '@/lib/ui/format'
 
@@ -63,8 +64,8 @@ export default async function ReadySwitchesPage() {
  return (
  <div className="min-h-screen">
  <AdminHeader
- title="Bulk: redo för byte"
- subtitle="Köa externa leverantörsbytesrequests i bulk för switchärenden som är klara att skickas vidare. Du kan även köa enskilda ärenden manuellt."
+ title="Byten som är redo att skickas"
+ subtitle="Lägg flera leverantörsbyten i kö på en gång när de är klara att skickas. Du kan också lägga ett i taget."
  userEmail={context.email}
  />
 
@@ -73,7 +74,7 @@ export default async function ReadySwitchesPage() {
  <div className="grid gap-4 md:grid-cols-3">
  <div className="rounded-2xl bg-slate-50 px-4 py-4 ">
  <div className="text-sm text-slate-700 ">
- Aktiva switchärenden
+ Pågående leverantörsbyten
  </div>
  <div className="mt-2 text-2xl font-semibold text-slate-950 ">
  {readyRequests.length}
@@ -138,7 +139,7 @@ export default async function ReadySwitchesPage() {
  Startdatum
  </th>
  <th className="px-6 py-4 font-semibold text-slate-700 ">
- Outbound
+ Utskick
  </th>
  <th className="px-6 py-4 font-semibold text-slate-700 ">
  Manuell
@@ -187,7 +188,7 @@ export default async function ReadySwitchesPage() {
  </td>
  <td className="px-6 py-4 text-slate-700 ">
  {canPrepare ? (
- <PrepareSwitchOutboundForm requestId={request.id} initial label="Förbered utskick" className="rounded-2xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50" />
+ <PrepareSwitchOutboundForm requestId={request.id} initial label={switchNoticeLabel(request.request_type)} className="rounded-2xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50" />
  ) : preparation.hasMessage ? (
  <span className="text-xs text-emerald-700">Förberett</span>
  ) : preparation.normal ? (

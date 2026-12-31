@@ -94,13 +94,15 @@ export async function readPortalCustomerStatus(scope: Scope, input: StatusInput)
 export async function readAdminCustomerDataChain(scope: Scope, input: StatusInput) {
   const chain = buildAdminDataChain(input)
   const pending = chain.status.code === 'pending_supplier_switch'
+  const active = chain.status.code === 'active'
   const basis = pending ? await observeBasis(scope) : unverified
-  const detail = basis.fullmakt === 'effective' ? 'Giltig för leverantörsbyte'
+  // Bytet är klart. Då prövas ingen fullmakt för byte, och kortet ska inte be om en åtgärd.
+  const detail = active ? 'Inte aktuellt. Leveransen är igång.' : basis.fullmakt === 'effective' ? 'Giltig för leverantörsbyte'
     : basis.fullmakt === 'signed_unverified' ? 'Signerad. Giltigheten för leverantörsbyte behöver kontrolleras.'
     : 'Fullmaktens giltighet för leverantörsbyte behöver kontrolleras.'
   return {
     status: pending ? applyBasis(chain.status, basis, 'staff') : chain.status,
     rows: chain.rows.map(row => row.label === 'Fullmakt'
-      ? { ...row, ok: basis.fullmakt === 'effective', detail } : row),
+      ? { ...row, ok: active || basis.fullmakt === 'effective', detail } : row),
   }
 }

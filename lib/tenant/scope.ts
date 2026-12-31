@@ -138,6 +138,19 @@ export const listOperationalCompaniesForUser = cache(async function listOperatio
     .filter((row) => isCompanyVisibleInTenantWorkspace(row.companyStatus))
 })
 
+/** Aktivt medlemskap i en plattform som inte är arkiverad. Samma regel som plattformens egna frågor i databasen. */
+export const hasActiveWhiteLabelMembership = cache(async function hasActiveWhiteLabelMembership(userId: string): Promise<boolean> {
+  const { data, error } = await supabaseService
+    .from('white_label_platform_memberships')
+    .select('id,white_label_platforms!inner(status)')
+    .eq('user_id', userId)
+    .eq('status', 'active')
+    .neq('white_label_platforms.status', 'archived')
+    .limit(1)
+  if (error) throw error
+  return (data ?? []).length > 0
+})
+
 export const TENANT_COMPANY_REQUIRED_MESSAGE =
   'Kontot saknar ett bolag som är aktivt, under onboarding eller tillfälligt pausat. Kontakta er administratör för att få tillgång.'
 

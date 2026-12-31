@@ -3,7 +3,8 @@ import { supabaseService } from '@/lib/supabase/service'
 import { findCustomersByIdentifierValues } from '@/lib/customers/matchingService'
 import { extractManualCustomerIdentityHints, manualCustomerIdentityMatches } from '@/lib/inbound-mail/manualCustomerIdentity'
 import { findCurrentSupplierManualContact, isManualSupplierInformationRequest } from '@/lib/customer-operations/manualGridOwnerSendGuards'
-import { findRequestByCaseReference, findRequestByOutboundReferences, findSitesByFacility, resolveManualInboundCorrelation } from '@/lib/inbound-mail/manualInboundCorrelation'
+import { readDirectly, type ManualInboundLookups } from '@/lib/inbound-mail/manualInboundLookups'
+import { findRequestByCaseReference, findRequestByOutboundReferences, findSitesByFacility, messageReferenceCandidates, resolveManualInboundCorrelation } from '@/lib/inbound-mail/manualInboundCorrelation'
 import { pointsWithOwnId } from '@/lib/ediel/prodat/productDirection'
 import { MANUAL_MAIL_DOCUMENT_LIMITS } from '@/lib/inbound-mail/manualMailDocumentParser'
 
@@ -14,6 +15,7 @@ export type ManualDocumentRoutingInput = {
   caseReference: string | null
   authoredText: string
   units: ManualDocumentRoutingUnit[]
+  lookups?: ManualInboundLookups
 }
 export type ManualDocumentRoutingResult = {
   resolutionStatus: 'matched' | 'ambiguous' | 'unmatched' | 'ignored'
@@ -269,13 +271,14 @@ function noMatch(reasons: string[], evidence: Row, ambiguous = false): ManualDoc
  * OCR/AI identifiers nor headers are accepted as tenant/customer authority. */
 export async function resolveManualDocumentRouting(input: ManualDocumentRoutingInput): Promise<ManualDocumentRoutingResult> {
   const evidence: Row = { routing_version: 1 }
+  const lookup = input.lookups ?? readDirectly, references = messageReferenceCandidates(input.email)
   if (input.units.length > MANUAL_MAIL_DOCUMENT_LIMITS.units || input.authoredText.length > MANUAL_MAIL_DOCUMENT_LIMITS.characters
     || input.units.some(unit => !clean(unit.attachmentId) || !/^[a-f0-9]{64}$/.test(unit.sha256) || !clean(unit.origin) || !clean(unit.locator) || typeof unit.text !== 'string' || unit.text.length > MANUAL_MAIL_DOCUMENT_LIMITS.unitCharacters)
     || input.units.reduce((size, unit) => size + unit.text.length, input.authoredText.length) > MANUAL_MAIL_DOCUMENT_LIMITS.characters) return noMatch(['document_routing_input_invalid_or_excessive'], evidence)
   const [registry, caseMatch, replyMatch] = await Promise.all([
     senderRegistry(emailAddress(input.email.fromEmail)),
-    input.caseReference ? findRequestByCaseReference(input.caseReference) : Promise.resolve({ request: null, ambiguous: false }),
-    findRequestByOutboundReferences(unique([input.email.inReplyTo, input.email.threadId, ...(input.email.references ?? [])].filter((value): value is string => Boolean(clean(value))).flatMap(value => [value, value.replace(/^<|>$/g, '').toLowerCase()])).slice(0, 40)),
+    input.caseReference ? lookup('case', input.caseReference, () => findRequestByCaseReference(input.caseReference!)) : Promise.resolve({ request: null, ambiguous: false }),
+    lookup('outbound', references, () => findRequestByOutboundReferences(references)),
   ])
   const senderOrgs = senderOrganizations(registry)
   const sourceTexts = [...input.authoredText.split(/\r?\n[ \t]*\r?\n+/).filter(text => text.trim()).map(text => ({ unit: null, text })), ...input.units.map(unit => ({ unit, text: unit.text }))]
@@ -310,7 +313,7 @@ export async function resolveManualDocumentRouting(input: ManualDocumentRoutingI
   evidence.header_request_ids = headerRequests.map(row => row.id)
   if (!allIdentifiers.length) {
     if (sources.some(source => /\b(?:kundnummer|kundnr|customer\s*(?:number|no))[^\n:]{0,30}[:#]\s*[A-Z0-9+-]{4,32}/i.test(source.text))) return noMatch(['document_customer_number_unscoped'], evidence)
-    const correlation = await resolveManualInboundCorrelation({ email: input.email, caseReference: input.caseReference, normalizedText: input.authoredText, extracted: {} })
+    const correlation = await resolveManualInboundCorrelation({ email: input.email, caseReference: input.caseReference, normalizedText: input.authoredText, extracted: {}, lookups: input.lookups })
     if (correlation.resolutionStatus !== 'matched' || !correlation.request || !correlation.companyId || !correlation.customerId || !correlation.customerSiteId) return noMatch(['document_customer_unresolved'], evidence, correlation.resolutionStatus === 'ambiguous')
     const site = await readSite(correlation.companyId, correlation.customerSiteId)
     if (!site || !await credibleRequest(correlation.request, site, registry, emailAddress(input.email.fromEmail))) return noMatch(['document_sender_not_credible'], evidence)
@@ -324,7 +327,7 @@ export async function resolveManualDocumentRouting(input: ManualDocumentRoutingI
   for (const identifier of allIdentifiers) {
     const identifierKey = `${identifier.kind}:${identifier.value}`
     if (identifier.kind === 'case_reference') {
-      const match = await findRequestByCaseReference(identifier.value)
+      const match = await lookup('case', identifier.value, () => findRequestByCaseReference(identifier.value))
       if (match.ambiguous) return noMatch(['document_case_ambiguous'], evidence, true)
       if (!match.request?.company_id || !match.request.customer_id || !match.request.customer_site_id) return noMatch(['document_case_unresolved'], evidence)
       const site = await readSite(String(match.request.company_id), String(match.request.customer_site_id))

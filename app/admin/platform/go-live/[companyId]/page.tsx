@@ -1,3 +1,9 @@
+import { FirstZ03Consent } from "@/components/admin/go-live/FirstZ03Consent";
+import { FirstMailConsent } from "@/components/admin/go-live/FirstMailConsent";
+import { OwnerDecisionNotice } from "@/components/admin/go-live/OwnerDecisionNotice";
+import { readFirstZ03Status } from "@/lib/ediel/production/firstZ03Consent";
+import { readFirstSwitchContracts } from "@/lib/ediel/production/firstSwitchContracts";
+import { readFirstMailView } from "@/lib/email/firstMailApproval";
 import Link from "next/link";
 import AdminHeader from "@/components/admin/AdminHeader";
 import { requirePlatformAdminAccess } from "@/lib/admin/guards";
@@ -89,7 +95,7 @@ export default async function PlatformGoLiveCompanyPage({
   searchParams,
 }: {
   params: Promise<{ companyId: string }>;
-  searchParams?: Promise<{ status?: string; message?: string }>;
+  searchParams?: Promise<{ status?: string; message?: string; beslut?: string }>;
 }) {
   const admin = await requirePlatformAdminAccess();
   const { companyId } = await params;
@@ -117,7 +123,15 @@ export default async function PlatformGoLiveCompanyPage({
     safeLoad<ProductionAttestationView>("production attestation", () => readProductionAttestation(companyId, admin.userId)),
   ]);
   // Läses efter kontrollen, som sparar ändrade uppgifter och kan spärra bolaget.
-  const blockLoad = await safeLoad<ProductionBlock>("production state", () => readProductionBlock(companyId));
+  const [blockLoad, firstZ03Load, firstMailLoad] = await Promise.all([
+    safeLoad<ProductionBlock>("production state", () => readProductionBlock(companyId)),
+    safeLoad("first Z03", () => readFirstZ03Status(companyId)),
+    safeLoad("first mail", () => readFirstMailView(companyId, admin.userId)),
+  ]);
+
+  // Avtalen läses bara när ägaren har ett beslut att fatta.
+  const firstContracts = firstZ03Load.ok && firstZ03Load.data.bindingId
+    ? await safeLoad("first switch contracts", () => readFirstSwitchContracts(companyId)) : null;
 
   const readiness = readinessLoad.ok ? readinessLoad.data : null;
   const setupSummary = setupLoad.ok ? setupLoad.data : null;
@@ -207,8 +221,12 @@ export default async function PlatformGoLiveCompanyPage({
           </div>
         ) : null}
 
+        <OwnerDecisionNotice code={notice.beslut} />
+
         <ProductionAttestationPanel companyId={companyId} view={attestation} options={options} gaps={gaps} live={blockLoad.ok && blockLoad.data.state === "live"} />
         <ProductionApprovalPanel companyId={companyId} readiness={readiness} options={options} block={blockLoad.ok ? blockLoad.data : null} />
+        <FirstZ03Consent companyId={companyId} status={firstZ03Load.ok && blockLoad.ok && readinessLoad.ok && summary.company.id === companyId ? firstZ03Load.data : null} contracts={firstContracts?.ok ? firstContracts.data : null} />
+        <FirstMailConsent companyId={companyId} view={firstMailLoad.ok ? firstMailLoad.data : null} />
         <AreasReminder company={companyId} />
         {!readinessLoad.ok ? <LoadFailure title="Kontrollen kunde inte laddas" companyId={companyId} /> : null}
 

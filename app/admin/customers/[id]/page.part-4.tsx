@@ -70,6 +70,7 @@ import type { CustomerContractRow } from "@/lib/customer-contracts/types"
 import { listCustomerPortalAccountsByCustomerId, listCustomerPortalClaimsByCustomerId } from "@/lib/customer-portal/admin"
 import { getCustomerAnalytics } from "@/lib/analytics/db"
 import { formatMwh } from "@/lib/analytics/utils"
+import CustomerCases from "@/components/admin/cases/CustomerCases"
 import { getCustomerCommunicationLogs, type CommunicationLog } from "@/lib/email/communicationLogs"
 import { listBillingPartnerCustomersForCustomer, listWebsiteApplicationsForCustomer, type BillingPartnerCustomerSummary, type WebsiteApplicationAdminRow } from "@/lib/admin/websiteIntegrationOps"
 
@@ -1083,7 +1084,7 @@ export async function CustomerAdminDetailPage({
         <SectionAnchor
           id="switch-operations"
           title="Leverantörsbyte"
-          description="Här startar du nytt leverantörsbyte och följer kundens switchflöde."
+          description="Här startar du nytt leverantörsbyte och följer kundens pågående byten."
         >
           <CustomerSwitchOperationsCard
             withdrawalBySite={withdrawalBySite}
@@ -1106,7 +1107,7 @@ export async function CustomerAdminDetailPage({
         <SectionAnchor
           id="ediel-operations"
           title="Ediel"
-          description="Skapa, validera och följ Ediel-flödet för kundens switchar och nätägarrelaterade meddelanden."
+          description="Skapa, validera och följ Ediel-flödet för kundens leverantörsbyten och nätägarrelaterade meddelanden."
         >
           <CustomerEdielOperationsCard
             customerId={id}
@@ -1401,6 +1402,13 @@ export async function CustomerAdminDetailPage({
       ) : null}
 
 
+      {activeTab === "cases" ? (
+        <SectionAnchor id="cases" title="Ärenden" description="Det som pågår för kunden och det som är löst.">
+          <CustomerCases companyId={customerCompanyId} customerId={id} customerNumber={customer.customer_number ?? null}
+            actorUserId={access.userId} isPlatformAdmin={isPlatformAdmin} permissions={access.permissions} />
+        </SectionAnchor>
+      ) : null}
+
       {activeTab === "communication" ? (
         <SectionAnchor
           id="communication"
@@ -1446,7 +1454,7 @@ export async function CustomerAdminDetailPage({
             <div className="space-y-6 border-t border-slate-200 p-6">
               <p className="text-sm text-slate-600">
                 Avancerad drift, externa referenser, Ediel, provider-ID:n,
-                webhook-händelser och audit. Den vanliga kundvyn innehåller
+                anropshändelser och audit. Den vanliga kundvyn innehåller
                 endast affärsstatus och handläggaråtgärder.
               </p>
               <CustomerBusinessActionsCard

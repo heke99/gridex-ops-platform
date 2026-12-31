@@ -44,7 +44,7 @@ assert(
 )
 // ---- 1b. A visible Z01 repair/dry-run result is rendered (so clicking is not silent) ----
 assert(
-  /z01RepairEvents/.test(actionsCard) && /Senaste Z01-reparation/.test(actionsCard),
+  /z01RepairEvents/.test(actionsCard) && /Senaste begäran om kunduppgifter/.test(actionsCard),
   'CustomerBusinessActionsCard.tsx: renders a visible Z01 repair/dry-run result panel'
 )
 

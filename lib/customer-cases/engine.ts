@@ -3,7 +3,7 @@ import { tenantDb } from '@/lib/supabase/tenantDb'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import type { CustomerCaseRow, WithdrawalScenario } from './types'
 import { addCalendarDays, stockholmDateForInstant, stockholmDayEndUtc, stockholmLocalToUtc } from '@/lib/time/stockholm'
-import { withdrawalLastDay } from '@/lib/time/withdrawalDeadline'
+import { withdrawalLastDay, withdrawalLastDayForDisplay } from '@/lib/time/withdrawalDeadline'
 import {
   createLifecycleDecisionFromCase,
   pauseOpenSupplierSwitchesForLifecycleBlock,
@@ -19,6 +19,8 @@ export type WithdrawalAssessmentInput = {
   agreementChannel?: string | null
   isDistanceAgreement?: boolean | null
   withdrawalInformationSentAt?: string | null
+  /** Fristen som avtalet redan har. Den visas för kunden i PDF, mejl och på Mina sidor och gäller även här. */
+  contractDeadlineAt?: string | null
   withdrawalRequestedAt?: string | null
   deliveryStartAt?: string | null
   prodatSentAt?: string | null
@@ -82,7 +84,13 @@ export function assessWithdrawal(input: WithdrawalAssessmentInput): WithdrawalAs
   const deliveryStart = parseDate(input.deliveryStartAt)
   const prodatSentAt = parseDate(input.prodatSentAt)
   const distanceAgreement = Boolean(input.isDistanceAgreement) || isDistanceChannel(input.agreementChannel)
-  const deadline = isWithdrawal && distanceAgreement && infoDate ? stockholmWithdrawalDeadline(infoDate) : null
+  const storedDay = withdrawalLastDayForDisplay(input.contractDeadlineAt)
+  const stored = storedDay ? stockholmDayEndUtc(storedDay) : null
+  // Avtalets egen frist gäller. Bara ångerinformation som skickats senare kan förlänga den.
+  const computed = infoDate && (!stored || informationSentAt) ? stockholmWithdrawalDeadline(infoDate) : null
+  const deadline = isWithdrawal && distanceAgreement
+    ? stored && computed ? new Date(Math.max(stored.getTime(), computed.getTime())) : stored ?? computed
+    : null
   const withdrawalPossible = Boolean(isWithdrawal && distanceAgreement && deadline && requestedAt.getTime() <= deadline.getTime())
   // G2-Z03C-SPARR: återtaget (Z03C) skickas omedelbart; fristen (startdagen minus 4 för
   // Z03L, startdagen för Z03LK) gäller så långt som möjligt (TF-05, V22-C-09). Bytet kan
@@ -192,14 +200,15 @@ type StopRegister = {
 }
 
 export type CustomerCaseStopPlan = {
-  scope: 'customer' | 'contract'
+  scope: 'customer' | 'site' | 'contract'
   contractId: string | null
   registers: StopRegister[]
 }
 
 /**
  * Derives every local stop from the case's verified scope (OPS-1711-44). A case without a
- * contract keeps the customer-wide stops. A contract case narrows each register to the
+ * contract is limited to the chosen site or metering point. Only a case where nothing was chosen,
+ * or where the handler chose the whole customer, keeps the customer-wide stops. A contract case narrows each register to the
  * contract (underlays) or to its site/metering point; when neither is known the site-scoped
  * registers are skipped and reported instead of being broadened to the whole customer.
  */
@@ -211,7 +220,10 @@ export function planCustomerCaseOperationalStops(caseRow: CustomerCaseRow): Cust
   const outboundOpen: StopFilter = { column: 'status', op: 'in', value: ['draft', 'pending', 'queued', 'prepared', 'ready_to_send'] }
   const exportOpen: StopFilter = { column: 'status', op: 'in', value: ['draft', 'pending', 'queued', 'prepared', 'ready'] }
   const contractId = caseRow.customer_contract_id
-  if (!contractId) {
+  const site = caseRow.site_id
+  const meter = caseRow.metering_point_id
+  const wholeCustomer = caseRow.metadata?.scopeType === 'customer' || (!site && !meter)
+  if (!contractId && wholeCustomer) {
     return { scope: 'customer', contractId: null, registers: [
       { table: 'customer_info_requests', filterSets: [base], skipped: null },
       { table: 'metering_permissions', filterSets: [base], skipped: null },
@@ -220,8 +232,6 @@ export function planCustomerCaseOperationalStops(caseRow: CustomerCaseRow): Cust
       { table: 'billing_underlays', filterSets: [base], skipped: null },
     ] }
   }
-  const site = caseRow.site_id
-  const meter = caseRow.metering_point_id
   const missing = 'Avtalets anläggning och mätpunkt saknas; registret stoppas inte kundbrett utan kräver manuell kontroll.'
   const bySite = (columns: string[], extra: StopFilter[] = []) =>
     site ? columns.map(column => [...base, { column, value: site }, ...extra]) : []
@@ -229,6 +239,15 @@ export function planCustomerCaseOperationalStops(caseRow: CustomerCaseRow): Cust
     meter ? [[...base, { column: 'metering_point_id', value: meter }, ...extra]] : bySite(siteColumns, extra)
   const register = (table: StopRegister['table'], filterSets: StopFilter[][]): StopRegister =>
     ({ table, filterSets, skipped: filterSets.length ? null : missing })
+  if (!contractId) {
+    return { scope: 'site', contractId: null, registers: [
+      register('customer_info_requests', byMeterOrSite(['site_id'])),
+      register('metering_permissions', byMeterOrSite(['site_id', 'customer_site_id'])),
+      register('outbound_requests', byMeterOrSite(['site_id', 'customer_site_id'], [outboundOpen])),
+      register('partner_exports', byMeterOrSite(['site_id'], [exportOpen])),
+      register('billing_underlays', byMeterOrSite(['site_id', 'customer_site_id'])),
+    ] }
+  }
   return { scope: 'contract', contractId, registers: [
     register('customer_info_requests', bySite(['site_id'])),
     register('metering_permissions', byMeterOrSite(['site_id', 'customer_site_id'])),

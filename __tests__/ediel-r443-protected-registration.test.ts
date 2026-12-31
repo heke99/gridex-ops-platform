@@ -196,7 +196,7 @@ describe('registrering och nätbindning för skyddad folkbokföring (R19)', () =
     const page = renderToStaticMarkup(await ProtectedCustomersPage({ searchParams: Promise.resolve({}) }))
     expect(page).toContain('Nätföretagets kund-id saknas för 1 av 3 anläggningar')
     expect(await target(bind(pointOpen, 'NORD-KUND-78'))).toContain('ok=bound')
-    expect(renderToStaticMarkup(await ProtectedCustomersPage({ searchParams: Promise.resolve({}) }))).toContain('källorna anger inte vilket namn')
+    expect(renderToStaticMarkup(await ProtectedCustomersPage({ searchParams: Promise.resolve({}) }))).toContain('Reglerna säger inte vilket namn')
   }, 30_000)
 
   it('ärendesidan visar aldrig värde, namn eller adress, och värdet visas bara på begäran och loggas', async () => {

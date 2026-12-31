@@ -17,7 +17,7 @@ export default function UnresolvedQuickActions() {
  <div className="flex flex-wrap gap-3">
  <form action={rerunAllUnresolvedRouteResolutionsAction}>
  <button className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 ">
- Kör route-upplösning för alla
+ Kontrollera kopplingen för alla
  </button>
  </form>
 

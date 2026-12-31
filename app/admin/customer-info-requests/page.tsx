@@ -1,3 +1,5 @@
+import CustomerPointPicker from '@/components/admin/CustomerPointPicker'
+import { formatSwedishTime } from "@/lib/time/swedishTime"
 import InfoRequestProcessDetails from '@/components/admin/customers/InfoRequestProcessDetails'
 import AdminDisclosurePanel from "@/components/admin/ui/AdminDisclosurePanel"
 import Link from 'next/link'
@@ -167,20 +169,6 @@ function targetPartyLabel(type: string): string {
     customer: 'Kund',
   }
   return labels[type] ?? type
-}
-
-
-function SelectCustomer({ customers, name = 'customer_id' }: { customers: Array<{ id: string; label: string; sublabel: string | null }>; name?: string }) {
-  return (
-    <select name={name} aria-label="Kund" required className="h-11 rounded-2xl border border-slate-300 bg-white px-4 text-sm">
-      <option value="">Välj kund</option>
-      {customers.map((customer) => (
-        <option key={customer.id} value={customer.id}>
-          {customer.label}{customer.sublabel ? ` — ${customer.sublabel}` : ''}
-        </option>
-      ))}
-    </select>
-  )
 }
 
 
@@ -525,7 +513,7 @@ export default async function CustomerInfoRequestsPage({ searchParams }: { searc
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-800">Fullmakt</p>
             <p className="mt-2 text-sm leading-6 text-slate-700">Fullmakten ska visa vad bolaget får begära och mot vem. Fullmakten måste vara klar innan uppgifter kan begäras från nätägaren.</p>
             <div className="mt-4 grid min-w-0 grid-cols-1 gap-3">
-              <SelectCustomer customers={customers} />
+              <CustomerPointPicker mode="customer" fields={{ customerId: 'customer_id' }} />
               <select name="scope_type" aria-label="Fullmaktsomfattning" defaultValue="customer_onboarding" className="h-11 rounded-2xl border border-slate-300 bg-white px-4 text-sm">
                 <option value="customer_onboarding">Kundregistrering</option>
                 <option value="metering_data_access">Mätvärdesåtkomst</option>
@@ -554,10 +542,8 @@ export default async function CustomerInfoRequestsPage({ searchParams }: { searc
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-800">Mätvärdestillstånd</p>
             <p className="mt-2 text-sm leading-6 text-slate-700">Förbered ett tillstånd för den valda anläggningen. Tillståndet behöver godkännas innan mätvärden kan hämtas.</p>
             <div className="mt-4 grid min-w-0 grid-cols-1 gap-3">
-              <SelectCustomer customers={customers} />
-              <input name="site_id" aria-label="Anläggning" placeholder="Anläggning/site-id, om känd" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm" />
-              <input name="metering_point_id" aria-label="Mätpunkt" placeholder="Mätpunkt-id, om känd" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm" />
-              <input name="case_reference" aria-label="Ärendereferens" placeholder="Ärendereferens/RFF+LI, om känd" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm" />
+              <CustomerPointPicker mode="customer_or_point" fields={{ customerId: 'customer_id', siteId: 'site_id', meteringPointId: 'metering_point_id' }} />
+              <input name="case_reference" aria-label="Ärendereferens" placeholder="Ärendereferens, om känd" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm" />
               <div className="grid gap-3 md:grid-cols-2">
                 <input name="requested_start_date" aria-label="Begärd startdag" type="date" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm" />
                 <input name="requested_end_date" aria-label="Begärd slutdag" type="date" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm" />
@@ -607,7 +593,7 @@ export default async function CustomerInfoRequestsPage({ searchParams }: { searc
                         {(portalReplies.get(request.id) ?? []).map((reply) => (
                           <li key={reply.id}>
                             <span className="font-semibold">{PORTAL_REPLY_STATUS_LABELS[reply.status] ?? reply.status}</span>
-                            {' · '}{new Date(reply.created_at).toLocaleString('sv-SE')}
+                            {' · '}{formatSwedishTime(reply.created_at)}
                             <p className="mt-1 break-words">{portalReplySummary(reply)}</p>
                           </li>
                         ))}
@@ -697,10 +683,10 @@ export default async function CustomerInfoRequestsPage({ searchParams }: { searc
                     </form>:null}
                     <HistoryPermissionClosing permission={permission} state={historyStates?.get(permission.id)} canClose={canCloseHistoryPermission} access={{ permissions: admin.permissions, isPlatformAdmin }} />
                     {isPlatformAdmin && canPreparePermission?<details className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                      <summary className="cursor-pointer text-xs font-semibold text-slate-700">Koppla mottaget Z14-svar</summary>
+                      <summary className="cursor-pointer text-xs font-semibold text-slate-700">Koppla nätägarens svar</summary>
                       <form action={applyZ14SnapshotAction} className="mt-3 grid gap-2">
                         <input type="hidden" name="permission_id" value={permission.id} />
-                        <label className="text-xs text-slate-600" htmlFor={`z14-source-${permission.id}`}>Id för det mottagna Z14-meddelandet</label>
+                        <label className="text-xs text-slate-600" htmlFor={`z14-source-${permission.id}`}>Id för nätägarens svar</label>
                         <input id={`z14-source-${permission.id}`} name="source_message_id" required placeholder="Meddelande-id" className="h-9 rounded-lg border border-slate-300 px-3 text-xs" />
                         <button className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white">Koppla och behandla mottaget svar</button>
                       </form>

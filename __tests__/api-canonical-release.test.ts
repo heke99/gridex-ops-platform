@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+
+vi.mock('server-only', () => ({}))
 import customerPortalOpenApi from '@/docs/openapi/customer-portal-v1.json'
 import websiteOpenApi from '@/docs/openapi/website-integration-v1.json'
 import { parseCustomerEventPayload } from '@/lib/customer-portal/customerEvents'
@@ -93,7 +95,19 @@ describe('canonical public API release', () => {
     expect(application.properties.customer_portal_user_id).toBeDefined()
     expect(application.properties.auth_user_id).toBeDefined()
     expect(application.properties.legal_bundle_version).toBeDefined()
-    expect('consents' in application.properties).toBe(false)
+    // The previous immutable request had no separate order confirmation.
+    const previous = JSON.parse(readFileSync('docs/openapi/releases/2026-12-25.1/website-integration-v1.json', 'utf8'))
+    expect('consents' in previous.components.schemas.CustomerApplicationRequest.properties).toBe(false)
+    // Only the two checkout choices are documented here. Neither replaces a signed document.
+    expect(application.required).toContain('legal_bundle_version')
+    expect(application.required).toContain('legal_acceptances')
+    expect(application.properties.legal_acceptances).toEqual({ $ref: '#/components/schemas/LegalAcceptances' })
+    const choices = application.properties.consents.properties
+    expect(Object.keys(choices).sort()).toEqual(['early_start_request', 'order_confirmation'])
+    expect(choices.early_start_request.additionalProperties).toBe(false)
+    expect(choices.order_confirmation.additionalProperties).toBe(false)
+    expect(choices.order_confirmation.required).toEqual(['payment_obligation'])
+    expect(choices.order_confirmation.properties.payment_obligation.properties.accepted.const).toBe(true)
     expect(websiteOpenApi.components.schemas.LegalAcceptances.type).toBe('array')
     expect(websiteOpenApi.components.schemas.LegalAcceptance.additionalProperties).toBe(false)
   })

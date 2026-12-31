@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { CustomerSiteRow, MeteringPointRow } from '@/lib/masterdata/types'
 
@@ -54,6 +54,9 @@ const siteId = '00000000-0000-4000-8000-000000000005'
 const meteringPointId = '00000000-0000-4000-8000-000000000006'
 const switchRequestId = '00000000-0000-4000-8000-000000000007'
 const date = '2026-11-23'
+/** Avtal A fanns när kunden ångrade sig 2026-11-10. Avtal B tecknades efteråt. */
+const signed = { [contractA]: '2026-11-01T10:00:00Z', [contractB]: '2026-11-20T10:00:00Z' }
+const caseId = '00000000-0000-4000-8000-000000000008'
 const target = { companyId, customerId, siteId, meteringPointId }
 const siteRow = { id: siteId, company_id: companyId, customer_id: customerId, site_name: 'Testhem' } as CustomerSiteRow
 const meterRow = { id: meteringPointId, company_id: companyId, customer_id: customerId, site_id: siteId } as MeteringPointRow
@@ -66,6 +69,7 @@ const decision = (scope_type: string, scope_id: string | null) => ({
   decision_type: 'rejected', scope_type, scope_id, reason: 'Syntetiskt granskningsbeslut', created_at: date,
 })
 let decisions: ReturnType<typeof decision>[]
+let withdrawalCase: Record<string, unknown> | null
 let requestAliases: { contract_id?: string | null; customer_contract_id?: string | null }
 let readings: URL[]
 let client: SupabaseClient
@@ -74,6 +78,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   decisions = [decision('contract', contractA)]
   requestAliases = {}
+  withdrawalCase = null
   readings = []
   io.nextCreateStep.mockRejectedValue(new Error('Reached ordinary supplier ownership check'))
   io.authorization.mockResolvedValue({ covered: true, missing: [], healed: false, schemaAvailable: true })
@@ -99,6 +104,12 @@ beforeEach(() => {
         } else if (table === 'customer_contract_lifecycle_readiness_v') {
           rows = [{ customer_contract_id: url.searchParams.get('customer_contract_id')?.slice(3),
             accepted_document_count: 5, switch_ready: true, blockers: [] }]
+        } else if (table === 'customer_cases') {
+          rows = withdrawalCase ? [withdrawalCase] : []
+        } else if (table === 'customer_contracts' && url.searchParams.has('created_at')) {
+          const since = url.searchParams.get('created_at')!.replace(/^gt\./, '')
+          const key = url.searchParams.get('id')?.slice(3)
+          rows = Object.entries(signed).filter(([id, at]) => (!key || id === key) && at > since).map(([id]) => ({ id }))
         } else if (table === 'customer_contracts') {
           rows = [{ id: contractB }]
         }
@@ -177,4 +188,46 @@ it('retains the command guard for A without blocking B before subsequent creatio
   expect(io.nextCreateStep).not.toHaveBeenCalled()
   await expect(createSupplierSwitchRequest(client, { ...params, contractId: contractB })).rejects.toThrow('Reached ordinary supplier ownership check')
   expect(io.nextCreateStep).toHaveBeenCalledOnce()
+})
+
+describe('kunden har ångrat sig för hela kunden', () => {
+  const params = { readiness: readySite, site: siteRow, meteringPoint: meterRow, requestType: 'switch' as const, requestedStartDate: date, companyId }
+  const stopped = (contractId?: string) => expect(createSupplierSwitchRequest(client, { ...params, contractId })).rejects.toThrow('Leverantörsbyte är blockerat')
+  const allowed = (contractId?: string) => expect(createSupplierSwitchRequest(client, { ...params, contractId })).rejects.toThrow('Reached ordinary supplier ownership check')
+  const withdrawal = (change: Record<string, unknown> = {}) => {
+    decisions = [{ ...decision('customer', null), decision_type: 'withdrawal', source_customer_case_id: caseId } as never]
+    withdrawalCase = { id: caseId, case_type: 'withdrawal', customer_contract_id: null, status: 'open', withdrawal_possible: null, source: 'admin',
+      metadata: {}, created_at: '2026-11-10T10:00:00Z', ...change }
+  }
+  it('avtalet som fanns vid ångern stoppas, ett avtal som tecknas senare får bytas', async () => {
+    withdrawal()
+    await stopped(contractA)
+    expect(io.nextCreateStep).not.toHaveBeenCalled()
+    await allowed(contractB)
+  })
+  it('innan avtalet är valt räcker det att kunden har ett senare avtal', async () => {
+    withdrawal(); await allowed()
+    withdrawal({ created_at: '2026-11-25T10:00:00Z' }); await stopped()
+  })
+  it('ärendets ångertid gäller före tiden då ärendet skapades', async () => {
+    withdrawal({ metadata: { switchStop: { at: '2026-11-21T10:00:00Z' } } })
+    await stopped(contractB)
+  })
+  it('ett makulerat ärende stoppar inget', async () => {
+    withdrawal({ status: 'cancelled' }); await allowed(contractA)
+    withdrawal({ status: 'closed', withdrawal_possible: false }); await allowed(contractA)
+    withdrawal({ status: 'closed', withdrawal_possible: true }); await stopped(contractA)
+  })
+  it('kan ärendet inte läsas ligger stoppet kvar, och en senare ånger döljer inte ett annat stopp', async () => {
+    withdrawal(); withdrawalCase = null; await stopped(contractB)
+    withdrawal(); decisions = [...decisions, decision('customer', null)]; await stopped(contractB)
+  })
+  it('beredskapskontrollen följer samma regel', async () => {
+    withdrawal()
+    for (const [id, blocked] of [[contractA, true], [contractB, false]] as const) {
+      requestAliases = { contract_id: id }
+      const { blockers } = await checkSupplierSwitchReadiness({ companyId, customerId, siteId, switchRequestId })
+      expect(blockers.some(({ code }) => code === 'lifecycle_blocked')).toBe(blocked)
+    }
+  })
 })

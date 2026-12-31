@@ -1,0 +1,239 @@
+// Sidan Ärenden: databasens lista över pågående och lösta ärenden, prövad mot hela schemat och de riktiga radreglerna.
+import type { PGlite } from '@electric-sql/pglite'
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest'
+import { isOperationActionRequired, OPERATION_ACTION_STATUSES, OPERATION_TERMINAL_STATUSES } from '@/lib/operations/actionableStatus'
+import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
+import { applyForwardMigration } from './helpers/forwardMigration'
+
+const uid = (group: string, number: number) => `${group.padEnd(8, '0')}-0000-4000-8000-${String(number).padStart(12, '0')}`
+const A = uid('aa', 1), B = uid('bb', 1)
+const OWNER_A = uid('aa', 10), OWNER_B = uid('bb', 10), SUPER = uid('cc', 10)
+const ANNA = uid('aa', 20), BO = uid('bb', 20), HIDDEN = uid('aa', 21), GONE = uid('aa', 22)
+const SITE = uid('aa', 30), POINT = uid('aa', 40), GRID = uid('dd', 1)
+const ALL = ['customer_operation_tasks', 'customer_info_requests', 'grid_owner_data_requests', 'grid_owner_information_requests',
+  'supplier_switch_requests', 'customer_cases', 'customer_blockers', 'customer_operation_events', 'customer_operation_jobs', 'outbound_requests']
+type Row = { source: string; id: string; company_id: string; customer_name: string | null; type: string; tab: string; status: string; title: string | null
+  bolag: string; grid_owner_id: string | null; resolved_at: string | null; resolved_by: string | null; last_editor: string | null; recorded: boolean; message: string | null }
+type Answer = { counts: Record<'atgard' | 'pagar' | 'vantar' | 'arkiv', number>; rows: Row[]; gridOwners: string[] }
+let db: PGlite
+
+async function as<T>(user: string | null, work: () => Promise<T>): Promise<T> {
+  const claims = user ? { role: 'authenticated', sub: user, aud: 'authenticated', aal: 'aal2', session_id: user } : { role: 'service_role' }
+  await db.exec('begin')
+  try {
+    await db.query(`select set_config('request.jwt.claims',$1,true)`, [JSON.stringify(claims)])
+    await db.exec(`set local role ${user ? 'authenticated' : 'service_role'}`)
+    const result = await work()
+    await db.exec('commit')
+    return result
+  } catch (error) { await db.exec('rollback'); throw error }
+}
+type Ask = { company?: string | null; customer?: string; sources?: string[]; extra?: unknown[]; limit?: number; offset?: number; [filter: string]: unknown }
+const list = (user: string, { company = A, customer, sources = ALL, extra = [], limit = 50, offset = 0, ...filter }: Ask = {}) => as(user, async () =>
+  (await db.query<{ value: Answer }>('select public.gridex_case_overview_v1($1,$2,$3,$4,$5,$6,$7) as value',
+    [company, customer ?? null, sources, JSON.stringify(filter), JSON.stringify(extra), limit, offset])).rows[0].value)
+const task = (id: number, company: string, customer: string | null, status: string, more = '') => `insert into public.customer_operation_tasks(id,company_id,customer_id,task_type,status,title,created_at,updated_at)
+  values ('${uid('70', id)}','${company}',${customer ? `'${customer}'` : 'null'},'customer_data_review','${status}','Uppgift ${id}','2026-11-01','2026-11-02')${more};`
+
+beforeAll(async () => {
+  db = await createFullCanonicalDatabase()
+  await applyForwardMigration(db, '20270120679900_case_overview')
+  // Registren som händelselagringen kräver fylls av migreringar och finns inte i schemafilen.
+  await insertMigrationReferenceRows(db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog'])
+  await db.exec('set row_security = on')
+  await db.exec(`set session_replication_role = replica; alter role service_role with bypassrls; grant usage on schema auth to authenticated, service_role;
+    insert into public.companies(id,name,status,is_active) values ('${A}','Bolag A','active',true),('${B}','Bolag B','active',true);
+    insert into auth.users(id,email,email_confirmed_at) values ('${OWNER_A}','a@prov.invalid',now()),('${OWNER_B}','b@prov.invalid',now()),('${SUPER}','s@prov.invalid',now());
+    insert into auth.sessions(id,user_id) values ('${OWNER_A}','${OWNER_A}'),('${OWNER_B}','${OWNER_B}'),('${SUPER}','${SUPER}');
+    insert into public.user_profiles(id,user_status,email) values ('${OWNER_A}','active','a@prov.invalid'),('${OWNER_B}','active','b@prov.invalid'),('${SUPER}','active','s@prov.invalid');
+    insert into public.admin_users(user_id,role,is_active) values ('${SUPER}','super_admin',true);
+    insert into public.company_memberships(company_id,user_id,membership_role,role_key,status,is_active) values
+      ('${A}','${OWNER_A}','owner','company_owner','active',true),('${B}','${OWNER_B}','owner','company_owner','active',true);
+    insert into public.grid_owners(id,name,owner_code) values ('${GRID}','Provnät','PROV');
+    insert into public.customers(id,company_id,customer_number,first_name,last_name,status) values ('${ANNA}','${A}','A-1','Anna','Prov','active'),
+      ('${BO}','${B}','B-1','Bo','Prov','active'),('${HIDDEN}','${A}','A-2','Skyddad','Person','active'),('${GONE}','${A}','A-3','Arkiverad','Kund','archived');
+    insert into public.customer_sites(id,company_id,customer_id,grid_owner_id,facility_id) values ('${SITE}','${A}','${ANNA}','${GRID}','735999000000000101');
+    ${task(1, A, ANNA, 'open')} ${task(2, A, ANNA, 'in_progress')} ${task(3, A, ANNA, 'done')} ${task(4, B, BO, 'open')} ${task(5, B, BO, 'done')}
+    ${task(6, A, GONE, 'open')} ${task(7, A, GONE, 'done')}
+    update public.customer_operation_tasks set site_id='${SITE}' where id='${uid('70', 1)}';
+    insert into public.grid_owner_data_requests(id,company_id,customer_id,site_id,grid_owner_id,request_scope,status,failure_reason,received_at,created_at,updated_at) values
+      ('${uid('71', 1)}','${A}','${ANNA}','${SITE}','${GRID}','meter_values','sent',null,null,'2026-12-01','2026-12-01'),
+      ('${uid('71', 2)}','${A}','${ANNA}','${SITE}','${GRID}','meter_values','failed','E73 nekad',null,'2026-12-02','2026-12-02'),
+      ('${uid('71', 3)}','${A}','${ANNA}','${SITE}','${GRID}','meter_values','received',null,'2026-12-03T10:00:00Z','2026-12-01','2026-12-03'),
+      ('${uid('71', 4)}','${A}','${ANNA}','${SITE}','${GRID}','meter_values','cancelled',null,null,'2026-12-01','2026-12-04');
+    insert into public.supplier_switch_requests(id,company_id,customer_id,site_id,metering_point_id,incoming_supplier_name,status,created_at,updated_at) values
+      ('${uid('72', 1)}','${A}','${ANNA}','${SITE}','${POINT}','Prov','failed','2026-10-01','2026-10-02'),
+      ('${uid('72', 2)}','${A}','${ANNA}','${SITE}','${POINT}','Prov','submitted','2026-10-05','2026-10-05');
+    insert into public.customer_cases(id,company_id,customer_id,case_type,status,title,source,tenant_visible,created_at,updated_at) values
+      ('${uid('73', 1)}','${A}','${ANNA}','withdrawal','open','Kunden ångrar avtalet','admin',true,'2026-12-05','2026-12-05'),
+      ('${uid('73', 2)}','${A}','${ANNA}','other','open','Fråga om flytt','tenant_support_phone',true,'2026-12-05','2026-12-05'),
+      ('${uid('73', 3)}','${A}','${ANNA}','technical_rejection','open','Internt','ediel_inbound_state_machine',false,'2026-12-05','2026-12-05');
+    set session_replication_role = origin;`)
+}, 600_000)
+afterAll(async () => { await db?.close() })
+
+describe('flikar, antal och filter', () => {
+  it('delar upp bolagets ärenden i fyra flikar med rätt antal', async () => {
+    const answer = await list(OWNER_A)
+    // Uppgift 1, nekade mätvärden, ånger och kundfråga. Den arkiverade kundens öppna uppgift är dold som i dag.
+    expect(answer.rows.map(row => row.id).sort()).toEqual([uid('70', 1), uid('71', 2), uid('73', 1), uid('73', 2)].sort())
+    expect(answer.counts).toEqual({ atgard: 4, pagar: 1, vantar: 2, arkiv: 5 })
+    expect(answer.rows.every(row => row.message === null)).toBe(true)
+  })
+  it('filtrerar begäran av mätvärden i varje flik', async () => {
+    for (const [tab, id] of [['vantar', 1], ['atgard', 2]] as const) {
+      const answer = await list(OWNER_A, { tab, type: 'matvarden' })
+      expect(answer.rows).toMatchObject([{ id: uid('71', id), type: 'matvarden', grid_owner_id: GRID }])
+      expect(answer.counts).toEqual({ atgard: 1, pagar: 0, vantar: 1, arkiv: 2 })
+    }
+  })
+  it('skiljer ånger, kundkontakt och byte', async () => {
+    expect((await list(OWNER_A, { type: 'anger' })).rows.map(row => row.title)).toEqual(['Kunden ångrar avtalet'])
+    expect((await list(OWNER_A, { type: 'kundkontakt' })).rows.map(row => row.title)).toEqual(['Fråga om flytt'])
+    // Det misslyckade bytet är ersatt av ett nyare och ligger i arkivet.
+    expect((await list(OWNER_A, { type: 'byte' })).counts).toEqual({ atgard: 0, pagar: 0, vantar: 1, arkiv: 1 })
+  })
+  it('söker på kund, anläggning och rubrik och filtrerar på nätägare och svenska datum', async () => {
+    expect((await list(OWNER_A, { search: 'anna' })).counts.atgard).toBe(4)
+    expect((await list(OWNER_A, { search: '735999000000000101' })).rows.map(row => row.id)).toEqual([uid('71', 2), uid('70', 1)])
+    expect((await list(OWNER_A, { search: '100%' })).counts).toEqual({ atgard: 0, pagar: 0, vantar: 0, arkiv: 0 })
+    expect((await list(OWNER_A, { gridOwnerId: GRID })).counts).toEqual({ atgard: 2, pagar: 0, vantar: 2, arkiv: 3 })
+    expect((await list(OWNER_A, { tab: 'arkiv', type: 'matvarden', from: '2026-12-03', to: '2026-12-03' })).rows.map(row => row.id)).toEqual([uid('71', 3)])
+    expect((await list(OWNER_A)).gridOwners).toEqual([GRID])
+  })
+  it('räknar och bläddrar rätt över 1 000 rader', async () => {
+    await db.exec(`begin; set local session_replication_role = replica;
+      insert into public.customer_operation_tasks(company_id,customer_id,task_type,status,title,created_at,updated_at)
+      select '${B}','${BO}','invoice_lines_mismatch','open','Rad '||n,'2026-01-01','2026-01-01'::timestamptz + n * interval '1 minute' from generate_series(1,2505) n; commit`)
+    onTestFinished(async () => { await db.exec(`delete from public.customer_operation_tasks where task_type='invoice_lines_mismatch'`) })
+    const started = performance.now()
+    const last = await list(OWNER_B, { company: B, type: 'faktura', limit: 50, offset: 2500 })
+    expect(last.counts.atgard).toBe(2505)
+    expect(last.rows.map(row => row.title)).toEqual(['Rad 5', 'Rad 4', 'Rad 3', 'Rad 2', 'Rad 1'])
+    const elapsed = performance.now() - started
+    // Tabellens befintliga radregel prövar bolaget för varje rad och står för nästan hela tiden. Listan får inte lägga till mycket.
+    const plain = performance.now()
+    await as(OWNER_B, () => db.query('select count(*) from public.customer_operation_tasks'))
+    const baseline = performance.now() - plain
+    if (process.env.CASE_TIMING) console.log('ms', Math.round(elapsed), 'varav radregeln', Math.round(baseline))
+    expect(elapsed).toBeLessThan(baseline * 2 + 1_500)
+  }, 60_000)
+})
+
+describe('bolagsgräns, roller och skyddade kunder', () => {
+  it('ger bolagsägaren bara sitt eget bolag, även när ett annat bolag efterfrågas', async () => {
+    expect((await list(OWNER_A, { company: null })).rows.every(row => row.company_id === A)).toBe(true)
+    for (const ask of [{ company: B }, { company: B, customer: BO, tab: 'arkiv' }]) expect(await list(OWNER_A, ask)).toBeNull()
+    for (const ask of [{ company: null, customer: BO }, { customer: BO }]) {
+      expect(await list(OWNER_A, ask)).toEqual({ counts: { atgard: 0, pagar: 0, vantar: 0, arkiv: 0 }, rows: [], gridOwners: [], companyId: null })
+    }
+  })
+  it('ger superadmin alla bolag, val av bolag och den tekniska orsaken', async () => {
+    const all = await list(SUPER, { company: null })
+    expect(new Set(all.rows.map(row => row.bolag))).toEqual(new Set(['Bolag A', 'Bolag B']))
+    expect(all.rows.find(row => row.id === uid('71', 2))?.message).toBe('E73 nekad')
+    expect(all.rows.some(row => row.id === uid('73', 3))).toBe(true)
+    expect((await list(SUPER, { company: B })).rows.map(row => row.id)).toEqual([uid('70', 4)])
+  })
+  it('läser bara de källor som sidan tillåter', async () => {
+    expect((await list(OWNER_A, { sources: ['customer_cases'] })).rows.map(row => row.source)).toEqual(['customer_cases', 'customer_cases'])
+  })
+  it('kan bara köras av en inloggad', async () => {
+    const { rows } = await db.query<{ role: string; allowed: boolean }>(`select role, has_function_privilege(role,'public.gridex_case_overview_v1(uuid,uuid,text[],jsonb,jsonb,integer,integer)','execute') as allowed
+      from unnest(array['anon','authenticated','service_role']) role`)
+    expect(Object.fromEntries(rows.map(row => [row.role, row.allowed]))).toEqual({ anon: false, authenticated: true, service_role: false })
+  })
+  it('hittar en skyddad kund bara med hela kundnumret', async () => {
+    await db.exec(task(20, A, HIDDEN, 'open'))
+    const protectedIds = [HIDDEN]
+    expect((await list(OWNER_A, { search: 'skyddad', protectedIds })).rows).toEqual([])
+    expect((await list(OWNER_A, { search: 'a-2', protectedIds })).rows.map(row => row.id)).toEqual([uid('70', 20)])
+    await db.exec(`delete from public.customer_operation_tasks where id='${uid('70', 20)}'`)
+  })
+  it('visar bara kundens ärenden på kundkortet, lösta och öppna', async () => {
+    expect((await list(OWNER_A, { customer: GONE })).counts).toEqual({ atgard: 1, pagar: 0, vantar: 0, arkiv: 1 })
+  })
+})
+
+describe('bolagsärenden utan kund', () => {
+  it('visas för bolaget och superadmin, men inte för ett annat bolag eller på ett kundkort', async () => {
+    for (const [id, status] of [[40, 'open'], [41, 'done']] as const) {
+      await db.query(`insert into public.customer_operation_tasks(id,company_id,task_type,status,title,metadata) values ($1,$2,'route_missing_contact',$3,'Bolagets uppgift','{"source":"routeDecisionEngine"}')`, [uid('70', id), A, status])
+    }
+    onTestFinished(async () => { await db.exec(`delete from public.customer_operation_tasks where customer_id is null`) })
+    const ids = async (user: string, ask: Ask) => (await list(user, ask)).rows.map(row => row.id)
+    expect(await ids(OWNER_A, {})).toContain(uid('70', 40))
+    expect(await ids(OWNER_A, { tab: 'arkiv' })).toContain(uid('70', 41))
+    expect(await ids(SUPER, { company: null })).toContain(uid('70', 40))
+    expect(await ids(OWNER_A, { customer: ANNA })).not.toContain(uid('70', 40))
+    expect(await ids(OWNER_B, { company: null })).not.toContain(uid('70', 40))
+  })
+})
+
+describe('arkivet', () => {
+  it('hittar inte på tid eller person för gamla lösta ärenden', async () => {
+    const { rows } = await list(OWNER_A, { tab: 'arkiv' })
+    const byId = new Map(rows.map(row => [row.id, row]))
+    expect(byId.get(uid('71', 3))).toMatchObject({ resolved_at: '2026-12-03T10:00:00+00:00', resolved_by: null, recorded: false })
+    expect(byId.get(uid('71', 4))).toMatchObject({ resolved_at: null, resolved_by: null, recorded: false })
+    expect(byId.get(uid('70', 3))).toMatchObject({ resolved_at: null, recorded: false })
+  })
+  it('flyttar ett löst ärende till arkivet med tid och den som löste det', async () => {
+    await db.exec(task(30, A, ANNA, 'open'))
+    await as(OWNER_A, () => db.query(`update public.customer_operation_tasks set status='completed' where id=$1`, [uid('70', 30)]))
+    const row = (await list(OWNER_A, { tab: 'arkiv' })).rows.find(item => item.id === uid('70', 30))
+    expect(row).toMatchObject({ resolved_by: OWNER_A, recorded: true })
+    expect(Math.abs(Date.parse(row!.resolved_at!) - Date.now())).toBeLessThan(3_600_000)
+  })
+  it('tar personen ur ändringen när servern skriver, och gissar inte när ingen anges', async () => {
+    await db.exec(task(31, A, ANNA, 'open') + task(32, A, ANNA, 'open') + `update public.customer_operation_tasks set updated_by='${OWNER_A}' where id='${uid('70', 32)}';`)
+    await as(null, () => db.query(`update public.customer_operation_tasks set status='done', updated_by=$2 where id=$1`, [uid('70', 31), OWNER_A]))
+    await as(null, () => db.query(`update public.customer_operation_tasks set status='done' where id=$1`, [uid('70', 32)]))
+    const rows = new Map((await list(OWNER_A, { tab: 'arkiv' })).rows.map(row => [row.id, row]))
+    expect(rows.get(uid('70', 31))).toMatchObject({ resolved_by: OWNER_A, recorded: true })
+    expect(rows.get(uid('70', 32))).toMatchObject({ resolved_by: null, last_editor: OWNER_A, recorded: true })
+  })
+  it('lämnar arkivet när ärendet öppnas igen', async () => {
+    await as(null, () => db.query(`update public.customer_operation_tasks set status='open' where id=$1`, [uid('70', 31)]))
+    expect((await list(OWNER_A)).rows.find(row => row.id === uid('70', 31))).toMatchObject({ tab: 'atgard', resolved_at: null, resolved_by: null })
+  })
+  it('kvittot kan inte skrivas eller läsas över bolagsgränsen', async () => {
+    await expect(as(OWNER_A, () => db.query('delete from gridex_case_overview.resolutions'))).rejects.toMatchObject({ code: '42501' })
+    expect(await as(OWNER_B, async () => (await db.query('select * from gridex_case_overview.resolutions')).rows)).toEqual([])
+  })
+})
+
+describe('registrerade ärendekällor', () => {
+  const extra = (more: object) => ({ source: 'natagarmejl', id: 'm-1', companyId: A, customerId: ANNA, type: 'matvarden', tab: 'vantar', status: 'sent',
+    title: 'Mejl till nätägaren', createdAt: '2026-12-06T08:00:00Z', updatedAt: '2026-12-06T08:00:00Z', ...more })
+  it('räknar, filtrerar och ersätter raden som ärendet handlar om', async () => {
+    const answer = await list(OWNER_A, { tab: 'vantar', type: 'matvarden', extra: [extra({ replaces: [`grid_owner_data_requests:${uid('71', 2)}`] })] })
+    expect(answer.rows.map(row => row.id)).toEqual(['m-1', uid('71', 1)])
+    expect(answer.counts).toMatchObject({ atgard: 0, vantar: 2 })
+  })
+  it('släpper aldrig in ett annat bolags rad eller kund', async () => {
+    const foreign = [extra({ companyId: B, customerId: BO }), extra({ id: 'm-2', customerId: BO })]
+    expect((await list(OWNER_A, { tab: 'vantar', type: 'matvarden', extra: foreign })).rows.map(row => row.id)).toEqual([uid('71', 1)])
+  })
+})
+
+describe('indelningen följer arbetskön', () => {
+  const tab = async (status: string | null, source = '') => (await db.query<{ tab: string }>('select gridex_case_overview.tab_v1($1,$2) as tab', [source, status])).rows[0].tab
+  it('visar allt som arbetskön kräver åtgärd för, och ett okänt läge', async () => {
+    for (const status of [...OPERATION_ACTION_STATUSES, 'framtida_lage', null]) expect([status, await tab(status)]).toEqual([status, 'atgard'])
+    for (const status of OPERATION_TERMINAL_STATUSES) expect([status, await tab(status)]).toEqual([status, 'arkiv'])
+  })
+  it('väntar eller pågår bara när arbetskön säger att ingen åtgärd behövs', async () => {
+    const { rows } = await db.query<{ status: string }>(`select distinct m[1] as status from pg_constraint k, regexp_matches(pg_get_constraintdef(k.oid), '''([a-z0-9_]+)''::text', 'g') m
+      where k.conname ~ '^(customer_info_requests|grid_owner_information_requests|grid_owner_data_requests|supplier_switch_requests|customer_operation_tasks)_status_check$'`)
+    expect(rows.length).toBeGreaterThan(40)
+    const known: string[] = []
+    for (const { status } of rows) {
+      const value = await tab(status)
+      if ((value === 'atgard') !== isOperationActionRequired({ status })) known.push(status)
+    }
+    // Arbetskön läser aldrig dessa lägen: uppgiften är klar, eller bytet avbryts just nu.
+    expect(known.sort()).toEqual(['cancellation_requested', 'cancellation_sent', 'cancelled_before_start', 'done'])
+  })
+})

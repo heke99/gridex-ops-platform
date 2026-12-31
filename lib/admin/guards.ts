@@ -12,7 +12,7 @@ import {
   type AdminPageKey,
   type PermissionRequirement,
 } from '@/lib/admin/accessModel'
-import { listOperationalCompaniesForUser } from '@/lib/tenant/scope'
+import { hasActiveWhiteLabelMembership, listOperationalCompaniesForUser } from '@/lib/tenant/scope'
 import { isCompanyWritableInTenantWorkspace } from '@/lib/tenant/lifecycle'
 import { isPlatformAdminRole, normalizeRoleKey, resolveRoleKey } from '@/lib/rbac/roleKeys'
 
@@ -214,7 +214,21 @@ async function isShutOutOfStaffUi(base: GuardResult): Promise<boolean> {
   return memberships.length <= 1
 }
 
-export async function requireAdminAccess(): Promise<GuardResult> {
+/** Plattformsmedlem utan eget bolag. Får bara öppna plattformens egna läsvyer, aldrig ett bolags sidor. */
+export async function isWhiteLabelOnlyMember(base: Pick<GuardResult, 'userId' | 'roles' | 'permissions'> & { isPlatformAdmin?: boolean }): Promise<boolean> {
+  if (isPlatformAdminContext(base)) return false
+  if ((await listOperationalCompaniesForUser(base.userId)).length > 0) return false
+  return hasActiveWhiteLabelMembership(base.userId)
+}
+
+const WHITE_LABEL_PERMISSIONS: ReadonlySet<string> = new Set(['whitelabel.read'])
+
+function isWhiteLabelRequirement(requirement: PermissionRequirement): boolean {
+  const required = [...(requirement.anyOf ?? []), ...(requirement.allOf ?? [])]
+  return required.length > 0 && required.every((permission) => WHITE_LABEL_PERMISSIONS.has(permission))
+}
+
+export async function requireAdminAccess(options: { allowWhiteLabelMember?: boolean } = {}): Promise<GuardResult> {
   const base = await loadBaseAdminContext().catch((error: unknown) => {
     if (error instanceof AdminIdentityInactiveError) redirect('/login')
     if (error instanceof AdminContextDeniedError) redirect('/portal')
@@ -232,7 +246,7 @@ export async function requireAdminAccess(): Promise<GuardResult> {
 
   if (!isPlatformAdminContext(base)) {
     const memberships = await listOperationalCompaniesForUser(base.userId)
-    if (memberships.length === 0) {
+    if (memberships.length === 0 && !(options.allowWhiteLabelMember && await hasActiveWhiteLabelMembership(base.userId))) {
       redirect('/login')
     }
   }
@@ -263,13 +277,12 @@ export async function requirePlatformAdminActionAccess(): Promise<GuardResult> {
 export async function requireAdminPageAccess(
   requiredPermissions: string[] | PermissionRequirement = []
 ): Promise<GuardResult> {
-  const base = await requireAdminAccess()
+  const requirement = normalizeRequirement(requiredPermissions)
+  const base = await requireAdminAccess({ allowWhiteLabelMember: isWhiteLabelRequirement(requirement) })
 
   if (isPlatformAdminContext(base)) {
     return base
   }
-
-  const requirement = normalizeRequirement(requiredPermissions)
 
   // B10/H26: in the selected company a technical-only identity opens no staff page, whatever it
   // holds. requireAdminAccess still admits it when it has another membership, so it can switch.

@@ -240,6 +240,13 @@
       "reason": "ATT_RATTA"
     },
     {
+      "file": "lib/ediel/energySharing/sModeEndWatch.ts",
+      "table": "ediel_energy_sharing_s_activations",
+      "kommenterade": 1,
+      "reason": "PLATTFORMSJOBB_ALLA_BOLAG",
+      "note": "Bevakningen av energidelning utgår från gällande bevis för alla aktiva bolag och prövar sedan varje bolag för sig i databasen."
+    },
+    {
       "file": "lib/ediel/flows/inboundBusinessStateMachineLegacy.ts",
       "table": "(dynamisk: table)",
       "count": 1,
@@ -415,6 +422,13 @@
       "table": "actor_readiness_status",
       "count": 1,
       "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID"
+    },
+    {
+      "file": "lib/ediel/outbox/readinessGuard.ts",
+      "table": "platform_actor_routes",
+      "kommenterade": 1,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID",
+      "note": "Aktörernas vägar är ett gemensamt register utan bolagskolumn. Frågan läser bara mottagarens verifierade väg i testmiljön."
     },
     {
       "file": "lib/ediel/outbox/routeContract.ts",
@@ -1017,6 +1031,20 @@
       "kommenterade": 1,
       "reason": "COMPANY_ID_NULL_UTTRYCKLIGT",
       "note": "Endast plattformens delade produktionscertifikat med company_id IS NULL för det egna Ediel-id:t."
+    },
+    {
+      "file": "lib/ediel/security/recipientCertificatePlaintext.ts",
+      "table": "platform_actor_certificates",
+      "kommenterade": 1,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID",
+      "note": "Publika certifikat i aktörsregistret saknar bolagskolumn och kan bara stoppa klartext."
+    },
+    {
+      "file": "lib/ediel/security/recipientCertificatePlaintext.ts",
+      "table": "platform_actor_identifiers",
+      "kommenterade": 1,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID",
+      "note": "Gemensamma Ediel-id saknar bolagskolumn och kopplar enbart tidigare observationer till spärren."
     }
   ]
 }

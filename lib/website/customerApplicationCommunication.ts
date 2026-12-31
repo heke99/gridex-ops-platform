@@ -1,3 +1,4 @@
+import { DYNAMIC_PRICE_RISK_VERSION, ensureDynamicPriceConsentForSigning, websiteDynamicPriceConsent } from "@/lib/customer-legal/dynamicPriceConsent";
 import { hasWithdrawalInformation } from '@/lib/customer-legal/earlyStartRequest'
 // Internal module extracted from customerApplications.ts to keep handwritten production files bounded.
 //lib/website/customerApplications.ts
@@ -6,6 +7,7 @@ import { createHash } from "node:crypto";
 import { verifiedWebsiteEarlyStartRequest, type WebsiteEarlyStartRequest } from "./earlyStart";
 import type { IntegrationApiClient } from "@/lib/integrations/apiAuth";
 import { supabaseService } from "@/lib/supabase/service";
+import { tenantSelect } from "@/lib/supabase/tenantQuery";
 import { withdrawalLastDayForDisplay } from "@/lib/time/withdrawalDeadline";
 import { canonicalSwedishOrganizationNumber, canonicalSwedishPersonalNumber } from "@/lib/validation/customerFields";
 import { triggerEmailEvent } from "@/lib/email/emailEvents";
@@ -399,7 +401,19 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
     input.companyId,
     input.contract?.id,
   );
-  const acceptedPrice = input.contract?.signed_at
+  // A signed link may also be seen by the website repair worker. Its own
+  // request-id path alone owns the two legal mails and the signature job.
+  const signature = isObject(input.contract?.signature_snapshot) ? input.contract.signature_snapshot : null;
+  const signedByLink = signature?.schema === "gridex_online_contract_signature_v2" || !!signature?.signature_request_id;
+  const websiteSignature = signature?.schema === "gridex_website_contract_signature_v2";
+  if ((websiteSignature || signedByLink) && (!signature || !input.contract ||
+      signature.company_id !== input.companyId || signature.customer_id !== input.customer.id ||
+      signature.contract_id !== input.contract.id ||
+      (websiteSignature && (signature.application_id !== input.applicationId || signedByLink)) ||
+      (signedByLink && !clean(signature.signature_request_id)))) {
+    throw new Error("signed_contract_website_binding_changed");
+  }
+  const acceptedPrice = input.contract?.signed_at && !signedByLink
     ? await acceptedContractPricing({ companyId: input.companyId, customerId: input.customer.id, contractId: input.contract.id })
     : null;
   const legalVersionsSummary = input.legalVersions
@@ -426,6 +440,13 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
     supportEmail: company.supportEmail,
     portalUrl: company.portalUrl,
   });
+
+  // Avtalets egna villkor. Erbjudandet kan ha flera prisalternativ med olika bindningstid.
+  const signedTerms = acceptedPrice && input.contract
+    ? await tenantSelect(input.companyId, "customer_contracts", "binding_months,notice_months")
+      .eq("id", input.contract.id).maybeSingle<{ binding_months: number | null; notice_months: number | null }>()
+    : null;
+  if (signedTerms?.error) throw signedTerms.error;
 
   let agreementAttachment =
     input.contract?.contract_number &&
@@ -465,8 +486,8 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
           tenantSnapshotSha256: company.snapshotSha256,
           evidenceId: `contract:${input.contract.id}`,
           priceLines: frozenPriceLines(acceptedPrice.snapshot),
-          bindingMonths: input.publicOffer.binding_months ?? null,
-          noticeMonths: input.publicOffer.notice_months ?? null,
+          bindingMonths: signedTerms?.data?.binding_months ?? null,
+          noticeMonths: signedTerms?.data?.notice_months ?? null,
           legalVersions: input.legalVersions.map((version) => ({
             id: version.id,
             type: version.type,
@@ -555,15 +576,22 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
         documentSha256,
         generationSnapshot,
       });
-      const { error: contractDocumentError } = await supabaseService
+      const bound = await supabaseService
         .from("customer_contracts")
         .update({
           document_sha256: documentSha256,
           locked_at: input.contract.signed_at ?? new Date().toISOString(),
         })
         .eq("id", input.contract.id)
-        .eq("company_id", input.companyId);
-      if (contractDocumentError) throw contractDocumentError;
+        .eq("company_id", input.companyId)
+        .eq("customer_id", input.customer.id)
+        .is("document_sha256", null)
+        .select("document_sha256")
+        .maybeSingle();
+      if (bound.error) throw bound.error;
+      if (bound.data?.document_sha256 !== documentSha256) {
+        throw new Error("signed_contract_document_binding_changed");
+      }
     }
   }
 
@@ -576,6 +604,16 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
       legalVersions: input.legalVersions,
     }),
   );
+  if (websiteSignature && input.contract && legalMailReady) {
+    try {
+      await (await import('@/lib/customer-operations/signedSwitchDispatch')).dispatchSignedSwitch({
+        company_id: input.companyId, customer_id: input.customer.id, contract_id: input.contract.id,
+        application_id: input.applicationId,
+      });
+    } catch {
+      // The durable signature job retries independently of the mail delivery.
+    }
+  }
   const events = [
     "contract.application_received",
     ...(legalMailReady
@@ -801,6 +839,7 @@ export type WebsiteContractCreateResult = {
   public_contract_offer_id?: string | null;
   offer_reference?: string | null;
   energy_direction?: "consumption" | "production";
+  signature_snapshot?: unknown;
   signature_snapshot_sha256?: string | null;
   contract_number: string | null;
   price_plan_id: string | null;
@@ -970,10 +1009,18 @@ export async function finalizeWebsiteContractSignature(input: {
       details: schemaErrorDetail(retryError),
     });
   }
+  // Databasen signerar inte tim- eller kvartspris utan sparat samtycke.
+  await ensureDynamicPriceConsentForSigning({
+    companyId: input.companyId, customerId: input.customerId, contractId: input.contract.id,
+    contractType: input.publicOffer.contract_type, accepted: websiteDynamicPriceConsent(input.consents),
+    riskInformationVersion: DYNAMIC_PRICE_RISK_VERSION, channel: "website_application",
+    today: new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm" }).format(new Date(input.acceptedAt)),
+  });
   const earlyStartRequest = await verifiedWebsiteEarlyStartRequest(
     input.legalVersions.some(row => hasWithdrawalInformation(row.module_key ?? row.type))
       ? input.consents?.early_start_request : undefined, input.customerType, input.contract.starts_at,
   );
+  const submittedMethod = isObject(input.rawPayload) ? input.rawPayload.requested_metering_method : null
   const snapshot = websiteSignatureSnapshot({
     earlyStartRequest,
     companyId: input.companyId,
@@ -987,6 +1034,13 @@ export async function finalizeWebsiteContractSignature(input: {
     contractPriceSnapshotId: input.contract.contract_price_snapshot_id ?? null,
     requestAudit: input.requestAudit,
   });
+  if (input.customerType === "private" && input.publicOffer.energy_direction !== "production") {
+    Object.assign(snapshot, { order_confirmation: input.consents?.order_confirmation })
+  }
+  // An explicit choice in the written acceptance, never inferred from price or meter type.
+  if (submittedMethod === 'Z03' || submittedMethod === 'Z04') {
+    Object.assign(snapshot, { requested_metering_method: submittedMethod })
+  }
   const snapshotHash = createHash("sha256")
     .update(JSON.stringify(snapshot), "utf8")
     .digest("hex");
@@ -1056,6 +1110,7 @@ export async function finalizeWebsiteContractSignature(input: {
     withdrawal_deadline_at: clean(result.withdrawal_deadline_at),
     public_contract_offer_id: input.publicOffer.id,
     offer_reference: input.offerReference,
+    signature_snapshot: snapshot,
     signature_snapshot_sha256:
       clean(result.signature_snapshot_sha256) ?? snapshotHash,
     },

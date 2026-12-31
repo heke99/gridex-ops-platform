@@ -75,9 +75,14 @@ beforeEach(() => {
   io.write.mockResolvedValue(false)
   io.customer.mockReturnValue(false)
   io.client.mockResolvedValue({ from: io.from })
-  const chain = { select: io.select, eq: io.eq, in: io.in, order: io.order, limit: io.limit, maybeSingle: io.task }
+  const chain = { select: io.select, eq: io.eq, in: io.in, order: io.order, range: io.limit, maybeSingle: io.task }
   for (const stub of [io.from, io.select, io.eq, io.in, io.order]) stub.mockReturnValue(chain)
-  io.limit.mockResolvedValue({ data: [notice()], error: null })
+  // Uppgifterna läses en typ i taget. Bara den första typen har en uppgift.
+  io.limit.mockImplementation(async () => ({ data: [notice()], error: null }))
+  io.eq.mockImplementation((column: string, value: string) => {
+    const rows = column !== 'task_type' || value === notice().task_type
+    return rows ? chain : { ...chain, in: () => ({ order: () => ({ order: () => ({ range: async () => ({ data: [], error: null }) }) }) }) }
+  })
   io.channels.mockResolvedValue({ data: [], error: null })
 })
 
@@ -95,7 +100,7 @@ it('läser bara aktiva uppgifter i valt bolag utan rätt att registrera eller ö
   expect(io.from).toHaveBeenCalledWith('customer_operation_tasks')
   expect(io.eq).toHaveBeenCalledWith('company_id', companyId)
   expect(io.in).toHaveBeenCalledWith('status', ['open', 'in_progress', 'blocked'])
-  expect(io.in).toHaveBeenCalledWith('task_type', expect.arrayContaining(['grid_termination_notice']))
+  expect(io.eq).toHaveBeenCalledWith('task_type', 'grid_termination_notice')
   expect(io.write).toHaveBeenCalledWith(['masterdata.write'])
   expect(html).not.toContain(notice().title)
   expect(html).not.toContain('<form')
@@ -140,7 +145,7 @@ it('R10/R20 visar slag, uppsägningstid, registreringstid, nätföretag och att 
   io.limit.mockResolvedValueOnce({ data: [{ ...row, metadata: { ...row.metadata, termination_kind: 'rescission' } }] })
   const rescission = await page()
   expect(rescission).toContain('/admin/ediel/supply-rescission-sources')
-  expect(rescission).toContain('Z08H</dt><dd>Inte sänd')
+  expect(rescission).toContain('Anmälan om hävning</dt><dd>Inte sänd')
 })
 
 it('visar möjliga tidsval och mottagarfält, och erbjuder inget kvitto för en äldre uppgift utan uppsägningstid', async () => {

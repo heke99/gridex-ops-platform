@@ -24,6 +24,8 @@ export type FailedApplicationGroup = {
 }
 
 export type FailedApplicationsSummary = {
+  /** false när ansökningarna inte kunde läsas. Då betyder total inget. */
+  available: boolean
   total: number
   byErrorCode: FailedApplicationGroup[]
   byErrorStage: FailedApplicationGroup[]
@@ -117,8 +119,9 @@ export async function listFailedWebsiteApplications(limit = 300): Promise<Failed
     .limit(limit)
 
   if (error) {
-    // The overview must not crash the page if the column set is older.
-    return { total: 0, byErrorCode: [], byErrorStage: [], recent: [] }
+    // The overview must not crash the page, but a failed read must never look like zero failures.
+    console.error('[legal-readiness] failed applications could not be read', { code: error.code })
+    return { available: false, total: 0, byErrorCode: [], byErrorStage: [], recent: [] }
   }
 
   const rows = (data ?? []) as Array<Record<string, unknown>>
@@ -137,6 +140,7 @@ export async function listFailedWebsiteApplications(limit = 300): Promise<Failed
       .sort((a, b) => b.count - a.count)
 
   return {
+    available: true,
     total: rows.length,
     byErrorCode: toSortedGroups(byCode),
     byErrorStage: toSortedGroups(byStage),

@@ -43,7 +43,9 @@ export default async function AnalyticsForecastPage({ searchParams }: PageProps)
   const actualValue = rows.reduce((sum, row) => sum + row.actualKwh, 0)
   const total = rows.length && rows.every(row => row.forecastAvailable !== false) ? totalValue : null
   const actual = rows.length && rows.every(row => row.actualAvailable !== false) ? actualValue : null
-  const confidence = rows.length && rows.every(row => row.confidenceScore !== null) ? Math.round(rows.reduce((sum, row) => sum + (row.confidenceScore ?? 0), 0) / rows.length) : null
+  // Varje prognos väger lika, oavsett hur många elområden urvalet har.
+  const forecastCount = rows.reduce((sum, row) => sum + (row.forecastCount ?? 0), 0)
+  const confidence = forecastCount && rows.every(row => row.confidenceScore !== null) ? Math.round(rows.reduce((sum, row) => sum + (row.confidenceScore ?? 0) * (row.forecastCount ?? 0), 0) / forecastCount) : null
   const missingKnown = rows.length > 0 && rows.every(row => row.missingDataAvailable !== false)
   const missing = rows.reduce((sum, row) => sum + row.missingDataCount, 0)
   const cards: MetricCard[] = [

@@ -11,7 +11,7 @@ const io = vi.hoisted(() => {
     capabilities: [] as { message_family?: string; message_code?: string; id: string; valid_from: string; valid_to: string | null }[],
     omitCount: false,
     start: '2026-03-01', end: '2026-04-01',
-    monthlyEnvironment: false, bilateral: true, legalCompany: companyId,
+    monthlyEnvironment: false, bilateral: true, legalCompany: companyId, sending: true as boolean | null, operating: 'test',
     existing: null as { id: string; company_id: string; communication_route_id: string } | null,
   }
   const point = { id: 'meter', customer_id: 'customer', site_id: 'site', customer_site_id: 'site', grid_owner_id: 'owner', status: 'active' }
@@ -22,10 +22,11 @@ const io = vi.hoisted(() => {
   })
   return {
     state, request, point, companyId, otherCompanyId,
+    document: vi.fn(async () => 'document' as string | null),
     agreement: vi.fn<(_input: { stage: string }) => Promise<void>>(),
     task: vi.fn(async () => ({})),
     createRequest: vi.fn(async () => ({
-      ...request(), automation_origin: 'metering_market_data_autopilot_v1',
+      ...request(), authorization_document_id: 'document', automation_origin: 'metering_market_data_autopilot_v1',
       automation_key: 'meter-values:' + companyId + ':meter:2026-03',
       request_payload: { ediel_environment: 'test', communication_route_id: 'tgt-route' },
     })),
@@ -64,7 +65,7 @@ const io = vi.hoisted(() => {
 })
 const { state, companyId, otherCompanyId } = io
 
-vi.mock('@/lib/ediel/utilts/e73LocationReview', () => ({ assertE73RequestAgreement: io.agreement }))
+vi.mock('@/lib/ediel/utilts/e73LocationReview', () => ({ assertE73RequestAgreement: io.agreement, staffE73Document: io.document }))
 vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
     rpc: io.queue,
@@ -122,11 +123,13 @@ vi.mock('@/lib/supabase/service', () => ({
         range: async () => ({ data: [io.point], error: null }),
         limit: async () => { throw new Error('Unexpected synthetic pagination on ' + table) },
         maybeSingle: async () => ({
-          data: table === 'grid_owner_data_requests' ? io.request() : { company_id: companyId, is_active: true, target_system: 'TGT' },
+          data: table === 'metering_request_settings' ? io.state.sending === null ? null : { sending_enabled: io.state.sending }
+            : table === 'companies' ? { id: companyId, operating_environment: io.state.operating }
+            : table === 'grid_owner_data_requests' ? io.request() : { company_id: companyId, is_active: true, target_system: 'TGT' },
           error: null,
         }),
       }
-      if (!['grid_owner_data_requests', 'metering_points', 'communication_routes'].includes(table)) {
+      if (!['metering_request_settings', 'companies', 'grid_owner_data_requests', 'metering_points', 'communication_routes'].includes(table)) {
         throw new Error('Unexpected synthetic read of ' + table)
       }
       return query
@@ -190,7 +193,8 @@ beforeEach(() => {
   io.agreement.mockReset().mockResolvedValue(undefined)
   Object.assign(state, { start: '2026-03-01', end: '2026-04-01', monthlyEnvironment: false,
     capabilities: [{ id: 'bilateral-e73', valid_from: '2026-11-18T00:00:00Z', valid_to: null }], omitCount: false,
-    bilateral: true, legalCompany: companyId, existing: null })
+    bilateral: true, legalCompany: companyId, existing: null, sending: true, operating: 'test' })
+  io.document.mockReset().mockResolvedValue('document')
   vi.stubGlobal('fetch', async () => { throw new Error('Network access is outside this synthetic fixture') })
 })
 afterEach(() => {
@@ -227,6 +231,53 @@ it.each(['absent', 'other point', 'blank'])('leaves the monthly key available wi
   expectNoOutbound()
 })
 
+const unrouted = () => runMeteringMarketDataAutopilot({ companyId, billingMonth: '2026-03', actorUserId: 'actor' })
+
+it('uses the company’s own route to the exact grid owner when the monthly job names no route', async () => {
+  io.legacyRoute.mockResolvedValueOnce({ id: 'tgt-route', grid_owner_id: 'owner' } as never)
+  expect((await unrouted()).decisions).toMatchObject([{ decision: 'RETRY', dataRequestId: 'request' }])
+  expect(io.legacyRoute).toHaveBeenCalledExactlyOnceWith({ companyId, requestType: 'meter_values', gridOwnerId: 'owner', environment: 'test' })
+  expect(io.createOutbound).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ communicationRouteId: 'tgt-route' }))
+})
+
+it.each(['test', 'production'])('looks only for the route of the company’s own mode %s', async operating => {
+  state.operating = operating
+  io.legacyRoute.mockResolvedValueOnce({ id: 'tgt-route', grid_owner_id: 'owner' } as never)
+  await unrouted()
+  expect(io.legacyRoute).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ environment: operating }))
+})
+
+it.each([false, null])('makes a task instead of a request while automatic sending is %s for the company', async sending => {
+  state.sending = sending
+  state.monthlyEnvironment = true
+  expect((await monthly()).decisions).toMatchObject([{ decision: 'REVIEW' }])
+  expect(io.task).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ companyId, meteringPointId: 'meter', description: expect.stringMatching(/^Begär mätvärden för 2026-03\./) }))
+  expect(io.document).not.toHaveBeenCalled()
+  expect(io.createRequest).not.toHaveBeenCalled()
+  expectNoOutbound()
+  // Personalens egen begäran påverkas inte av inställningen.
+  await expect(direct()).resolves.toMatchObject({ id: 'e73-message' })
+})
+
+it('saves no request when the agreement or power of attorney is missing', async () => {
+  state.monthlyEnvironment = true
+  io.document.mockRejectedValueOnce(new Error('utilts_e73_agreement_required'))
+  expect((await monthly()).decisions).toMatchObject([{ decision: 'REVIEW', error: expect.stringContaining('giltigt avtal') }])
+  expect(io.createRequest).not.toHaveBeenCalled()
+  expectNoOutbound()
+})
+
+it.each([
+  ['a general route', async () => ({ id: 'tgt-route', grid_owner_id: null })],
+  ['two candidate routes', async () => { throw new Error('communication_route_ambiguous:unspecified:grid_owner:a,b') }],
+])('keeps the review when only %s exists', async (_name, route) => {
+  io.legacyRoute.mockImplementationOnce(route as never)
+  expect((await unrouted()).decisions).toMatchObject([{ decision: 'REVIEW' }])
+  expect(io.createRequest).not.toHaveBeenCalled()
+  expect(io.task).toHaveBeenCalledOnce()
+  expectNoOutbound()
+})
+
 it('does not allocate an outbound for the monthly job’s invalid stored period with a qualified environment port', async () => {
   state.monthlyEnvironment = true
   state.end = state.start
@@ -250,6 +301,7 @@ it('uses the same qualified route for the monthly candidate and its outbound row
   const result = await monthly()
   expect(result.decisions).toMatchObject([{ decision: 'RETRY', dataRequestId: 'request' }])
   expect(io.createRequest).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    authorizationDocumentId: 'document',
     requestPayload: expect.objectContaining({ ediel_environment: 'test', communication_route_id: 'tgt-route' }),
     requestedPeriodStart: '2026-02-28T23:00:00.000Z',
     requestedPeriodEnd: '2026-03-31T22:00:00.000Z',

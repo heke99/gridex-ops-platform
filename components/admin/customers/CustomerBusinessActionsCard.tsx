@@ -1,3 +1,4 @@
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { WithdrawalPreview } from './SwitchWithdrawalWarning'
 import type { WithdrawalBySite } from '@/lib/customer-operations/switchWithdrawalPreview'
 import Link from 'next/link'
@@ -85,7 +86,7 @@ function recipientResolutionModeLabel(mode: string | null): string {
 function manualRequestDate(value: string | null | undefined): string {
   if (!value) return '—'
   try {
-    return new Intl.DateTimeFormat('sv-SE', { dateStyle: 'medium' }).format(new Date(value))
+    return formatSwedishTime(value, { dateStyle: 'medium' })
   } catch {
     return '—'
   }
@@ -120,7 +121,7 @@ function repairEventSummary(event: Z01RepairEvent): string {
   const payload = event.payload ?? {}
   const blocker = typeof payload.blockerCode === 'string' ? payload.blockerCode : null
   const dryRun = payload.dryRun === true ? 'Torrkörning' : null
-  return [dryRun, blocker, event.message].filter(Boolean).join(' · ') || 'Z01-reparation registrerad.'
+  return [dryRun, blocker, event.message].filter(Boolean).join(' · ') || 'Begäran om kunduppgifter är registrerad.'
 }
 
 function z01PayloadAny(event: Z01RepairEvent, key: string): unknown {
@@ -147,7 +148,7 @@ function z01EventDateLabel(value: string | null): string {
   if (!value) return 'Tid saknas'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return 'Ogiltigt datum'
-  return date.toLocaleString('sv-SE')
+  return formatSwedishTime(date)
 }
 
 function z01EventEdielMessageLabel(event: Z01RepairEvent): string {
@@ -267,8 +268,7 @@ export default function CustomerBusinessActionsCard({
         <div className="rounded-2xl border border-orange-300 bg-orange-50 p-4 text-sm text-orange-950">
           <p className="font-semibold">Testdata</p>
           <p className="mt-1 leading-6">
-            Kunden är markerad som test-/dirty-data (is_test_data). Rader från den här kunden får inte
-            användas som bevis för produktionsflödet och är dolda i tenantens normala kundregister.
+            Kunden är testdata. Den räknas inte i driften och visas inte i det vanliga kundregistret.
           </p>
         </div>
       ) : null}
@@ -436,11 +436,11 @@ export default function CustomerBusinessActionsCard({
               </p>
               <h3 className="text-lg font-semibold">
                 {workflow.canContinueFinalization
-                  ? 'Fortsätt Z01-finalisering'
-                  : 'Z01-reparation kan köras'}
+                  ? 'Fortsätt begäran om kunduppgifter'
+                  : 'Begäran om kunduppgifter kan fortsätta'}
               </h3>
               <p className="max-w-3xl leading-6">
-                Ingen SMTP skickas direkt. Åtgärden går via server-side Z01-reparation/finalizer och den vanliga guarded send-pipelinen.
+                Inget skickas direkt. Begäran kontrolleras först och skickas sedan på vanligt sätt.
               </p>
             </div>
 
@@ -463,7 +463,7 @@ export default function CustomerBusinessActionsCard({
                   type="submit"
                   className="rounded-2xl border border-amber-300 bg-white px-4 py-2 text-sm font-semibold text-amber-950 hover:bg-amber-100"
                 >
-                  Granska Z01-finalisering
+                  Granska begäran om kunduppgifter
                 </button>
               </form>
 
@@ -485,7 +485,7 @@ export default function CustomerBusinessActionsCard({
                   type="submit"
                   className="rounded-2xl bg-amber-900 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-800"
                 >
-                  Fortsätt Z01-finalisering
+                  Fortsätt begäran om kunduppgifter
                 </button>
               </form>
             </div>
@@ -494,7 +494,7 @@ export default function CustomerBusinessActionsCard({
 
         {isPlatformAdmin && showTechnicalDiagnostics && z01RepairEvents.length > 0 ? (
           <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-800">
-            <p className="font-semibold text-slate-950">Senaste Z01-reparation</p>
+            <p className="font-semibold text-slate-950">Senaste begäran om kunduppgifter</p>
             <ul className="mt-2 space-y-2">
               {z01RepairEvents.slice(0, 3).map((event) => (
                 <li key={event.id} className="rounded-xl bg-white px-3 py-2">

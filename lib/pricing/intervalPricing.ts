@@ -240,6 +240,8 @@ export async function resolveIntervalSpotPricing(input: {
   expectedQuantityKwh?: number | null;
   expectedUnderlay: Row;
   rounding?: "invoice_decimal_v1";
+  /** Periodens riktiga mätvärden när en uppskattad månad räknas om. Priserna läses som vanligt. */
+  actualItems?: Row[];
 }): Promise<{
   weightedAverageSekPerKwh: number | null;
   exactWeightedAverageSekPerKwh?: ExactInvoiceDecimal;
@@ -247,7 +249,8 @@ export async function resolveIntervalSpotPricing(input: {
   errors: string[];
   inputSnapshot: IntervalInputSnapshot;
 }> {
-  const { items, prices, policies, receipt } = await readIntervalSnapshot(input);
+  const { items: storedItems, prices, policies, receipt } = await readIntervalSnapshot(input);
+  const items = input.actualItems ?? storedItems;
   if (policies.length === 0) {
     return {
       weightedAverageSekPerKwh: null,
@@ -257,8 +260,10 @@ export async function resolveIntervalSpotPricing(input: {
     };
   }
   const sourcePriority = new Map(policies.map((policy) => [String(policy.source_key), Number(policy.priority)]));
-  const directMarketPrices = prices.filter((price) =>
-    spotPriceResolutionMatches(input.requiredResolution, price.resolution));
+  // Tiderna tolkas en gång per pris, inte en gång per pris och mätintervall.
+  const directMarketPrices = prices
+    .filter((price) => spotPriceResolutionMatches(input.requiredResolution, price.resolution))
+    .map((price) => ({ price, startMs: Date.parse(String(price.time_start)), endMs: Date.parse(String(price.time_end)) }));
   const quartersByMarketHour = new Map<number, Row[]>();
   if (input.requiredResolution === "hourly") {
     for (const price of prices) {
@@ -320,11 +325,9 @@ export async function resolveIntervalSpotPricing(input: {
       continue;
     }
 
-    const candidates = directMarketPrices.filter((price) => {
-      const priceStart = Date.parse(String(price.time_start));
-      const priceEnd = Date.parse(String(price.time_end));
-      return priceStart <= startMs && priceEnd >= endMs;
-    }).sort((a, b) =>
+    const candidates = directMarketPrices.filter((row) =>
+      row.startMs <= startMs && row.endMs >= endMs,
+    ).map((row) => row.price).sort((a, b) =>
       (sourcePriority.get(String(a.source)) ?? Number.MAX_SAFE_INTEGER) -
       (sourcePriority.get(String(b.source)) ?? Number.MAX_SAFE_INTEGER)
     );

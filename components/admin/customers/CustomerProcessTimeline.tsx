@@ -1,3 +1,4 @@
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import type { CustomerWorkflowStep, WorkflowStepStatus } from '@/lib/customer-operations/customerCardWorkflow'
 
 function stepIcon(status: WorkflowStepStatus) {
@@ -80,7 +81,7 @@ export default function CustomerProcessTimeline({
                   </span>
                   {step.timestamp ? (
                     <span className="text-xs text-slate-600">
-                      {new Date(step.timestamp).toLocaleString('sv-SE')}
+                      {formatSwedishTime(step.timestamp)}
                     </span>
                   ) : null}
                 </div>

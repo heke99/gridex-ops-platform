@@ -1,3 +1,4 @@
+import { invoicePeriodLastDay } from '@/lib/billing/invoicePaymentPeriod'
 import type { InvoiceFileRow } from '@/lib/billing/invoiceFileExport'
 import { productionPartnerLines } from '@/lib/production/invoiceSection'
 import { invoiceDecimal, invoiceMinorUnits } from '@/lib/pricing/exactInvoiceDecimal'
@@ -69,12 +70,11 @@ function num(value: number | null | undefined) {
 
 const CONSUMPTION_BASIS = { measured: 'MEASURED', estimated: 'ESTIMATED', measured_with_estimate: 'MEASURED_WITH_ESTIMATE', reconciliation: 'RECONCILIATION' } as const
 
-function period(start: string | null, end: string | null) {
-  return start && end ? `${start}-${end}` : null
-}
-
 export function renderNordfinInvoiceXml(rows: InvoiceFileRow[], options: NordfinRenderOptions = {}) {
   const amount = options.legacyReplay ? legacyAmount : exactAmount
+  // En redan lämnad fil återskapas med samma innehåll; nya filer visar periodens sista dag.
+  const period = (start: string | null, end: string | null) =>
+    start && end ? `${start}-${options.legacyReplay ? end : invoicePeriodLastDay(end)}` : null
   const out: string[] = [
     '<?xml version="1.0" encoding="utf-8"?>',
     '<Invoices xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">',

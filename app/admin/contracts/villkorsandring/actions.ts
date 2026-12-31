@@ -46,6 +46,7 @@ const TERMS_CHANGE_GAPS: Record<string, string> = {
   for_kort_framforhallning: 'meddelandet skickas för sent före ändringen',
   sarskilt_meddelande_saknas: 'ett särskilt meddelande till kunden',
   skal_saknas: 'skälet till ändringen',
+  referens_saknas: 'meddelandets referens',
   uppsagningsratt_saknas: 'uppgift om kundens rätt att säga upp avtalet',
 }
 

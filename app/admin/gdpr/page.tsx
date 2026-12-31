@@ -319,7 +319,7 @@ export default async function GdprErasurePage({
             </form>
             <form action={importErasureLedgerAction} className="flex flex-wrap items-end gap-2">
               <label className="text-sm text-slate-700">
-                Importera raderingslogg (JSON)
+                Importera raderingslogg
                 <input name="ledger" type="file" accept="application/json,.json" required className="mt-1 block text-sm" />
               </label>
               <button type="submit" className="rounded-lg bg-slate-950 px-4 py-2 text-sm font-semibold text-white">Importera</button>

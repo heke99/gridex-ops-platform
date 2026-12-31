@@ -1,3 +1,4 @@
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { DiagnosticDetails, operatorLabel } from '@/components/admin/ediel/OperatorFeedback'
 import Link from 'next/link'
 import type { ReactNode } from 'react'
@@ -19,7 +20,7 @@ function text(value: unknown): string {
 function dateText(value: unknown): string {
   if (typeof value !== 'string' || !value) return '—'
   const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('sv-SE')
+  return Number.isNaN(date.getTime()) ? value : formatSwedishTime(date)
 }
 
 function tone(status: unknown): string {

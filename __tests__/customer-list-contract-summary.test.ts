@@ -3,6 +3,7 @@ import { describe, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { transpileModule, ModuleKind, ScriptTarget } from 'typescript'
+import * as completeRead from '@/lib/db/completeRead'
 import * as billing from '@/lib/customers/contractBillingSummary'
 import {
   CONTRACT_BILLING_SELECTION, contractBillingSummaryLabel, hasUniformConsolidatedInvoice,
@@ -224,6 +225,7 @@ describe('contract-dependent list filters require a complete read', () => {
       if (name === '@/lib/supabase/tenantDb') return { tenantDb: () => ({ unscoped: () => service }) }
       if (name === '@/lib/tenant/scope') return { isMissingRelationError: () => false }
       if (name === '@/lib/customers/protectedIdentity') return { protectedCustomerIds: async () => new Set<string>(), maskProtectedCustomers: (row: unknown) => row }
+      if (name === '@/lib/db/completeRead') return completeRead
       throw Error('unexpected_component_dependency')
     }, fixtureModule, fixtureModule.exports)
     const api = fixtureModule.exports as { listCustomersPage: (options: Record<string, unknown>) => Promise<{ rows: Array<{ contract_count: number | null }>; total: number }> }

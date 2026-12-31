@@ -1,7 +1,12 @@
+export const MANUAL_MAIL_VIEWS: ReadonlySet<string> = new Set([
+  'gridex_manual_mail_review_v1', 'gridex_manual_mail_diagnostics_v1',
+])
+
 // Tables and views that carry customer_id. The read mask asks for that column so it knows
 // whose row it is. __tests__/ediel-r443-protected-read-guard.test.ts compares the list with
 // supabase/schema.sql, so a new table must be added here before it can be read unmasked.
 export const CUSTOMER_OWNED_TABLES: ReadonlySet<string> = new Set([
+  ...MANUAL_MAIL_VIEWS,
   // Kundens elproduktion. Tabellerna ligger i ett eget schema som bara databasens funktioner läser.
   'compensation_statements', 'credit_ledger', 'customer_vat_statuses', 'invoice_offsets', 'production_payouts', 'self_billing_agreements',
   'self_billing_deliveries', 'self_billing_documents', 'self_billing_responses', 'self_billing_series', 'settled_invoices',

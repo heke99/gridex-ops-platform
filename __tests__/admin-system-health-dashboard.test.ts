@@ -16,18 +16,21 @@ const io = vi.hoisted(() => ({
   failedRange: null as string | null,
   missingCountRange: null as string | null,
   rateReads: [] as URLSearchParams[],
+  checks: [] as Array<{ key: string; label: string; description: string; severity: string; count: number; sampleIds: string[]; error?: string }>,
 }))
 
 vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
 vi.mock('@/lib/admin/guards', () => ({
   isPlatformAdminContext: () => io.platform,
   requireAdminPageAccess: async () => ({ email: 'operator@example.invalid' }),
+  requirePlatformAdminAccess: async () => { if (!io.platform) throw new Error('platform_admin_denied') },
+  requirePlatformAdminActionAccess: async () => { throw new Error('unexpected_action') },
 }))
 vi.mock('@/lib/tenant/adminScope', () => ({
   resolveAdminTenantReadScope: async () => ({ companyId: io.platform ? null : 'synthetic-company', companyName: 'Testbolag' }),
 }))
 vi.mock('@/lib/ops/reconciliation', () => ({
-  runProductionConsistencyChecks: async () => ({ checks: [], criticalCount: 0, warningCount: 0 }),
+  runProductionConsistencyChecks: async () => ({ checks: io.checks, criticalCount: 0, warningCount: 0 }),
 }))
 vi.mock('@/lib/ops/health', () => ({ getOpsHealth: io.health }))
 vi.mock('@/app/admin/system-health/actions', () => ({ requeueUncertainEmailAction: vi.fn() }))
@@ -112,6 +115,7 @@ beforeEach(() => {
   io.failedRange = null
   io.missingCountRange = null
   io.rateReads = []
+  io.checks = []
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date(windowEnd))
 })
@@ -177,6 +181,19 @@ describe('admin market health presentation', () => {
   })
 })
 
+describe('PROD-236: avstämningar som inte kunde köras', () => {
+  it('visas som egna fel, inte som gröna', async () => {
+    io.health.mockResolvedValue({ checkVersion: null, schemaReady: false, rows: [] })
+    const check = { severity: 'critical', count: 0, sampleIds: [], description: '' }
+    io.checks = [{ ...check, key: 'a', label: 'Trasig kontroll', error: 'läsfel' }, { ...check, key: 'b', label: 'Hel kontroll' }]
+    const html = renderToStaticMarkup(await SystemHealthPage())
+    const row = (label: string) => html.split('<tr').find(part => part.includes(label))!
+    expect(row('Trasig kontroll')).toContain('kunde inte köras')
+    expect(row('Trasig kontroll')).not.toContain('emerald')
+    expect(row('Hel kontroll')).toContain('emerald')
+    expect(html).toContain('1 kontroller kunde inte köras.')
+  })
+})
 
 describe('bounded integration API error measurements', () => {
   beforeEach(() => {

@@ -50,6 +50,7 @@ export type TenantLegalProfile = {
   last_synced_at?: string | null
   last_synced_by?: string | null
   updated_at?: string | null
+  source_company_snapshot_sha256?: string | null
 }
 
 export type CanonicalTenantContractReadiness = {

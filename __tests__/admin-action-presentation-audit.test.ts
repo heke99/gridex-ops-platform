@@ -24,6 +24,7 @@ let selectedCompanyId: string | null
 let companyStatuses: Record<string, string>
 let companyReadError: unknown
 let records: Record<string, Row[]>
+let draftReads: Array<[string, string, string[]]>
 let guardCalls: Array<{ requirement: Requirement; companyId?: string }>
 let labelReads: Array<{ table: string; filters: Array<[string, unknown]> }>
 const companyId = '10000000-0000-4000-8000-000000000001'
@@ -138,7 +139,7 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/lib/time/stockholm') return load('lib/time/stockholm.ts')
     if (name === '@/lib/website/applicationState') return load('lib/website/applicationState.ts')
     if (name === '@/lib/cis/db') return {
-      listAllPartnerExports: async () => records.exports ?? [], listAllBillingUnderlays: async () => [],
+      listAllPartnerExports: async () => records.exports ?? [], listAllBillingUnderlays: async () => [], listBillingUnderlaysByIds: async () => [],
       listAllGridOwnerDataRequests: async () => [], listAllMeteringValues: async () => [],
       listOutboundRequests: async () => records.outbound ?? [], listOutboundDispatchEventsByRequestIds: async () => [],
     }
@@ -194,6 +195,13 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
           .map(row => ({ invoiceExportItemId: String(row.underlayId), approved: false })),
       }),
     }
+    if (name === './InternalMonthlyDrafts') return load('app/admin/billing/InternalMonthlyDrafts.tsx')
+    if (name === '@/lib/billing/internalMonthlyDrafts') return {
+      readInternalMonthlyDrafts: async (id: string, month: string, visible: string[]) => {
+        draftReads.push([id, month, visible])
+        return records.internalDrafts ?? []
+      },
+    }
     if (name === './ConsolidatedInvoiceReview') return load('app/admin/billing/ConsolidatedInvoiceReview.tsx')
     // GDPR art. 18: held invoices ("Spärrad – för granskning") and their release form.
     if (name === '@/lib/billing/correctedInvoiceHolds') return { listCorrectedInvoiceHolds: async () => [], readCorrectedUnderlayExits: async () => new Map() }
@@ -216,8 +224,8 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/lib/billing/invoiceFileIntentToken') return load('lib/billing/invoiceFileIntentToken.ts')
     if (name === '@/lib/billing/providers/registry') return {
       InvoiceProviderConfigError,
-      loadTenantInvoiceProviderSelection: async () => ({ invoice_export_target_system: 'nordfin', billing_provider_environment: 'test', invoice_export_enabled: true }),
-      isFileProvider: () => true,
+      loadTenantInvoiceProviderSelection: async () => records.internalDrafts ? null : ({ invoice_export_target_system: 'nordfin', billing_provider_environment: 'test', invoice_export_enabled: true }),
+      isFileProvider: (provider: unknown) => provider === 'nordfin',
     }
     if (name === '@/lib/admin/websiteIntegrationOps') return {
       ...load('lib/admin/websiteIntegrationOps.ts'),
@@ -225,6 +233,7 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
       listWebhookSubscriptions: async () => records.subscriptions ?? [],
       listWebsiteApplications: async () => records.applications ?? [],
     }
+    if (name === '@/lib/operations/rejectionReasons') return { withRejectionReasons: async (tasks: unknown) => tasks }
     if (name === '@/lib/customers/statusLabels') return new Proxy({}, { get: () => (v: string) => v })
     if (name === '@/lib/customer-portal/labels') return new Proxy({}, { get: () => (v: string) => v })
     if (name === '@/lib/operations/actionableStatus') return new Proxy({}, { get: () => (v: string) => v })
@@ -237,6 +246,8 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/lib/admin/hrefAccess') return load('lib/admin/hrefAccess.ts')
     if (name === '@/lib/admin/adminPathAccess') return load('lib/admin/adminPathAccess.ts')
     if (name.endsWith('/actions') || name.endsWith('/control-actions') || name === './actions' || name === '../actions') return actions
+    if (name === '@/lib/time/swedishTime') return load('lib/time/swedishTime.ts')
+    if (name === '@/lib/db/completeRead') return load('lib/db/completeRead.ts')
     throw new Error(`Unexpected page dependency ${name}`)
   }
   vm.runInNewContext(js, { module: loadedModule, exports: loadedModule.exports, require: requireModule, React, Buffer, Date, Intl, URLSearchParams, console, Error }, { filename: relative })
@@ -253,6 +264,7 @@ async function render(page: string, params: Record<string, string> = {}) {
 beforeEach(() => {
   permissions = []; platform = false; writable = true; companyAdmin = true; operationalMember = true; guardError = undefined; guardCalls = []; labelReads = []
   selectedCompanyStatus = 'active'; selectedCompanyId = companyId; companyStatuses = {}; companyReadError = undefined
+  draftReads = []
   records = {
     exports: [{ id: 'export-a', company_id: companyId, customer_id: 'customer-a', status: 'queued', export_kind: 'billing_underlay', queued_at: '2026-11-16T10:00:00Z' }],
     subscriptions: [{ id: 'subscription-a', company_id: companyId, name: 'Syntetisk anslutning', endpoint_url: 'https://example.invalid', event_types: [], status: 'active' }],
@@ -288,6 +300,24 @@ it('does not offer billing approval to a billing reader', async () => {
   expect(await render('billing')).not.toContain('Godkänn och skicka')
   expect(await render('billing')).not.toContain('Godkänn 1 klara fakturor')
 })
+it('presents internal drafts only for the selected company and month, without approval or sending', async () => {
+  permissions = ['billing_underlay.read']
+  const month = '2026-10'
+  await render('billing', { month })
+  expect(draftReads).toEqual([])
+  records.internalDrafts = [{
+    id: 'internal-a', billingUnderlayId: 'underlay-a', totalKwh: 42, amountIncVat: 105,
+    periodStart: '2026-10-01', periodEnd: '2026-10-31', lines: [],
+  }]
+  const html = await render('billing', { month })
+  expect(draftReads).toEqual([[companyId, month, ['underlay-a']]])
+  expect(html).toContain('Interna fakturautkast för')
+  expect(html).toContain('Syntetisk kund')
+  expect(html).toContain('De kan inte godkännas eller skickas.')
+  expect(html).not.toContain('Godkänn och skicka')
+  expect(html).not.toContain('Godkänn 1 klara fakturor')
+})
+
 it('uses the current scoped operator grant to offer the grouped preparation read in billing', async () => {
   const month = '2026-10'
   const id = (n: number) => `46010526-0000-4000-8000-${String(n).padStart(12, '0')}`

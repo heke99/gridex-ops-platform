@@ -825,7 +825,7 @@ export async function createCustomerFromImportRowAction(formData: FormData) {
   const normalizedPayload =
     importRow.normalized_payload ?? importRow.raw_payload ?? null;
   if (!normalizedPayload || typeof normalizedPayload !== "object") {
-    throw new Error("Importraden saknar normaliserad payload.");
+    throw new Error("Importradens uppgifter kunde inte läsas. Läs in filen igen.");
   }
 
   const params = await buildCustomerParamsFromImportRow({
@@ -894,7 +894,7 @@ export async function linkCustomerImportRowToExistingCustomerAction(
   const normalizedPayload =
     importRow.normalized_payload ?? importRow.raw_payload ?? null;
   if (!normalizedPayload || typeof normalizedPayload !== "object") {
-    throw new Error("Importraden saknar normaliserad payload.");
+    throw new Error("Importradens uppgifter kunde inte läsas. Läs in filen igen.");
   }
 
   const params = await buildCustomerParamsFromImportRow({

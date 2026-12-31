@@ -1,3 +1,4 @@
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { mailEnvironment } from '@/lib/ui/mailLabels'
 import { mailboxFeedback } from './feedback'
 import CompanySelect from '@/components/admin/CompanySelect'
@@ -5,6 +6,9 @@ import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { supabaseService } from '@/lib/supabase/service'
+import { protectedCustomerIds } from '@/lib/customers/protectedIdentity'
+import { UNREAD_NOTICE, unreadManualLetters } from '@/lib/inbound-mail/unreadManualLetters'
+import UnreadLetters from './UnreadLetters'
 import { saveManualMailboxAction, toggleManualMailboxAction } from './actions'
 
 export const dynamic = 'force-dynamic'
@@ -37,6 +41,8 @@ type MailboxRow = {
   last_polled_at: string | null
   last_successful_poll_at: string | null
   last_error: string | null
+  metadata: unknown
+  poll_interval_minutes: number | null
   updated_at: string | null
 }
 
@@ -56,10 +62,15 @@ function typeLabel(value: string): string {
 function formatDate(value: string | null | undefined): string {
   if (!value) return '—'
   try {
-    return new Intl.DateTimeFormat('sv-SE', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
+    return formatSwedishTime(value, { dateStyle: 'medium', timeStyle: 'short' })
   } catch {
     return '—'
   }
+}
+
+/** Avsändaren kan vara en kund med skyddade uppgifter. Går det inte att utesluta visas den inte. */
+async function senderMayBeShown(companyId: string | null): Promise<boolean> {
+  try { return (await protectedCustomerIds(companyId)).size === 0 } catch { return false }
 }
 
 export default async function ManualMailboxesPage({ searchParams }: PageProps) {
@@ -75,6 +86,11 @@ export default async function ManualMailboxesPage({ searchParams }: PageProps) {
     .limit(200)
 
   const mailboxes = (data ?? []) as MailboxRow[]
+  const now = new Date().getTime()
+  const unread = new Map(await Promise.all(mailboxes.map(async (row) => {
+    const letters = unreadManualLetters(row)
+    return [row.id, { letters, showSender: letters.length > 0 && await senderMayBeShown(row.company_id) }] as const
+  })))
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -154,7 +170,11 @@ export default async function ManualMailboxesPage({ searchParams }: PageProps) {
                         {formatDate(row.last_polled_at)}
                         <div>Lyckad: {formatDate(row.last_successful_poll_at)}</div>
                       </td>
-                      <td className="px-6 py-4 text-xs text-red-700">{row.last_error ? 'Ett fel registrerades. Kontrollera brevlådans inställningar och anslutning.' : '—'}</td>
+                      <td className="px-6 py-4 text-xs text-red-700">
+                        {row.last_error && !row.last_error.startsWith(UNREAD_NOTICE) ? <p>Ett fel registrerades. Kontrollera brevlådans inställningar och anslutning.</p> : null}
+                        {unread.get(row.id)?.letters.length ? <UnreadLetters {...unread.get(row.id)!} now={now} formatDate={formatDate} />
+                          : row.last_error ? null : '—'}
+                      </td>
                       <td className="px-6 py-4">
                         <form action={toggleManualMailboxAction}>
                           <input type="hidden" name="mailbox_id" value={row.id} />

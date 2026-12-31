@@ -32,7 +32,7 @@ import type {
  MeteringPointRow,
 } from '@/lib/masterdata/types'
 import type { CustomerAuthorizationDocumentRow } from '@/lib/operations/types'
-import type { EdielMessageRow } from '@/lib/ediel/types'
+import { type TimelineMessage } from '@/lib/ediel/sessionMessageColumns'
 import { formatStatusLabel } from '@/lib/ui/format'
 
 export const dynamic = 'force-dynamic'
@@ -189,7 +189,7 @@ function summarizeResponse(
  return 'Ingen slutrespons ännu'
 }
 
-function edielOccurredAt(message: EdielMessageRow): string {
+function edielOccurredAt(message: TimelineMessage): string {
  return (
  message.message_received_at ??
  message.message_sent_at ??
@@ -203,7 +203,7 @@ function buildTimeline(params: {
  request: GridOwnerDataRequestRow
  outboundRequests: OutboundRequestRow[]
  dispatchEvents: OutboundDispatchEventRow[]
- edielMessages: EdielMessageRow[]
+ edielMessages: TimelineMessage[]
 }): TimelineEntry[] {
  const rows: TimelineEntry[] = [
  {
@@ -356,13 +356,13 @@ export default async function GridOwnerRequestDetailPage({ params }: PageProps) 
   <section className="rounded-2xl border border-slate-200 bg-white p-4">
    <h2 className="text-lg font-semibold text-slate-950">Täckning av begärd mätperiod</h2>
    {meteringHistory ? <p className="mt-2 text-sm text-slate-700">
-    Källbundna E66-svar {meteringHistory.responseCount}. Första verifierade mottagning{' '}
+    Mätvärden från nätägaren {meteringHistory.responseCount}. Första verifierade mottagning{' '}
     {meteringHistory.firstObservedAt ? formatCoverageDate(meteringHistory.firstObservedAt) : 'okänd'}.
     {' '}Senaste verifierade mottagning{' '}
     {meteringHistory.latestObservedAt ? formatCoverageDate(meteringHistory.latestObservedAt) : 'okänd'}.
    </p> : null}
    {meteringHistory?.requestReference ? <p className="mt-2 break-words text-sm text-slate-700">Begärans referens {meteringHistory.requestReference}</p> : null}
-   {meteringHistory?.responses?.length ? <ul className="mt-2 list-disc pl-5 text-sm text-slate-700" aria-label="E66-svar per källa">
+   {meteringHistory?.responses?.length ? <ul className="mt-2 list-disc pl-5 text-sm text-slate-700" aria-label="Mätvärden per meddelande">
     {meteringHistory.responses.map(response => <li key={response.sourceId} className="break-words">
      {response.reference || 'Svar utan referens'} · Verifierad mottagning{' '}
      {response.observedAt ? <time dateTime={response.observedAt}>{formatCoverageDate(response.observedAt)}</time> : 'okänd'}.
@@ -371,7 +371,7 @@ export default async function GridOwnerRequestDetailPage({ params }: PageProps) 
     </li>)}
    </ul> : null}
    {e66RequestReviews.length>0 ? <div className="mt-4 border-t border-slate-200 pt-3">
-    <h3 className="font-semibold text-slate-950">E66-svar att utreda</h3>
+    <h3 className="font-semibold text-slate-950">Mätvärden att utreda</h3>
     <p className="mt-1 text-sm text-slate-700">Jämför med nätägarens underlag för att avgöra vilken begäran svaret gäller.</p>
     <ul className="mt-2 list-disc space-y-2 pl-5 text-sm text-slate-700">
      {e66RequestReviews.map(review=><li key={review.sourceId}>
@@ -423,7 +423,7 @@ export default async function GridOwnerRequestDetailPage({ params }: PageProps) 
            </dl>
            <p className="mt-4 text-sm font-medium text-slate-800">{responseSummary}</p>
            {importProgress.length ? (
-   <ul aria-label="Pågående E66-import" className="mt-2 space-y-1 text-sm text-amber-900">
+   <ul aria-label="Pågående import av mätvärden" className="mt-2 space-y-1 text-sm text-amber-900">
     {importProgress.map(status => <li key={status}>{status}</li>)}
    </ul>
   ) : importSummary ? <p role="status" className="mt-2 text-sm text-slate-700">{importSummary}</p> : null}
@@ -534,7 +534,7 @@ export default async function GridOwnerRequestDetailPage({ params }: PageProps) 
  {responseSummary}
  </div>
  {importProgress.length ? (
-   <ul aria-label="Pågående E66-import" className="mt-2 space-y-1 text-sm text-amber-900">
+   <ul aria-label="Pågående import av mätvärden" className="mt-2 space-y-1 text-sm text-amber-900">
     {importProgress.map(status => <li key={status}>{status}</li>)}
    </ul>
   ) : importSummary ? <p role="status" className="mt-2 text-sm text-slate-700">{importSummary}</p> : null}
@@ -897,7 +897,7 @@ export default async function GridOwnerRequestDetailPage({ params }: PageProps) 
    request.automation_origin !== 'customer_document_e73_calendar_v1' ? (
  <div className="rounded-3xl border border-emerald-200 bg-emerald-50/70 p-6 shadow-sm ">
  <h2 className="text-lg font-semibold text-slate-950 ">
- Begär uppgifter via Ediel
+ Begär uppgifter från nätägaren
  </h2>
  <p className="mt-2 text-sm text-slate-700 ">
  Begäran gäller mätvärden eller prognoser enligt den valda meddelandetypen.
@@ -906,12 +906,12 @@ export default async function GridOwnerRequestDetailPage({ params }: PageProps) 
  <div className="mt-5">
  <form action={prepareUtiltsE73Action} className="rounded-2xl border border-slate-200 bg-white p-4 ">
  <input type="hidden" name="gridOwnerDataRequestId" value={request.id} />
- <div className="text-sm font-semibold text-slate-900 ">Förbered UTILTS E73</div>
+ <div className="text-sm font-semibold text-slate-900 ">Begär mätvärden</div>
  <p className="mt-2 text-sm text-slate-700 ">
  Använd uppgifterna i den här begäran.
  </p>
  <button className="mt-4 w-full rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white ">
- Förbered E73
+ Begär mätvärden
  </button>
  </form>
 

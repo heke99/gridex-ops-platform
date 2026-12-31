@@ -133,7 +133,7 @@ it('shows terminal cancellation and offers no further processing in its business
     preparation: switchPreparation(cancelled, null), recalculatedDate: null,
   }))
   expect(html).toContain('Avbrutet före leveransstart')
-  for (const label of ['Kontrollera uppgifter', 'Förbered utskick', 'Slutför leverantörsbyte']) expect(html).not.toContain(label)
+  for (const label of ['Kontrollera uppgifter', 'Anmäl leverantörsbyte</button>', 'Slutför leverantörsbyte']) expect(html).not.toContain(label)
 })
 
 it('offers each market waiting stage in the actual switch-list filter', async () => {
@@ -159,17 +159,17 @@ it('preserves paused switch history and applies the separate writer roles only f
   io.switchRequests = [{ ...cancelled, status: 'queued', paused_at: null, lifecycle_blocked: false }]
   const html = () => SwitchesPage({ searchParams: Promise.resolve({}) }).then(renderToStaticMarkup)
   io.permissions = ['switching.write']
-  expect(await html()).toContain('Förbered utskick')
+  expect(await html()).toMatch(/Anmäl (?:leverantörsbyte|inflyttning)<\/button>/)
   expect(await html()).not.toContain('Kontrollera uppgifter')
   io.permissions = ['masterdata.write']
   expect(await html()).toContain('Kontrollera uppgifter')
-  expect(await html()).not.toContain('Förbered utskick')
+  expect(await html()).not.toMatch(/Anmäl (?:leverantörsbyte|inflyttning)<\/button>/)
   io.permissions = ['switching.write', 'masterdata.write']
   io.companyStatus = 'paused'
   const paused = await html()
   expect(paused).toContain('/admin/operations/switches/synthetic-switch')
   expect(paused).not.toContain('Kontrollera uppgifter')
-  expect(paused).not.toContain('Förbered utskick')
+  expect(paused).not.toMatch(/Anmäl (?:leverantörsbyte|inflyttning)<\/button>/)
 })
 
 it('names the persisted move-in, its customer and both dates in the regular list', async () => {
@@ -192,7 +192,7 @@ it('keeps a link to a mismatched case for review while hiding the foreign site a
   const html = renderToStaticMarkup(await SwitchesPage({ searchParams: Promise.resolve({}) }))
   expect(html).toContain('href="/admin/operations/switches/synthetic-switch"')
   expect(html).toContain('Uppgifterna behöver kontrolleras')
-  for (const label of ['735999111111111111', 'Öppna kundkort', 'Förbered utskick']) expect(html).not.toContain(label)
+  for (const label of ['735999111111111111', 'Öppna kundkort', 'Anmäl leverantörsbyte</button>']) expect(html).not.toContain(label)
 })
 
 it('keeps raw failure details out of the company switch list', async () => {

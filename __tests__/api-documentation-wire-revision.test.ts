@@ -95,6 +95,17 @@ describe('documentation releases preserve the business wire revision', () => {
         // These fields are already emitted by mounted runtime paths; only docs were incomplete.
         if (name === 'customer-portal-v1' && schema === 'ClosedPortalResourceEnvelope') delete actual.properties?.page
         if (name === 'customer-portal-v1' && schema === 'CustomerMoveOutData') delete actual.properties?.submitted_at
+        if (name === 'website-integration-v1' && schema === 'WebsiteLegalBundle') {
+          expect(actual.properties!.order_terms).toMatchObject({ additionalProperties: false, required: ['payment_obligation'] })
+          delete actual.properties!.order_terms
+        }
+        if (name === 'website-integration-v1' && schema === 'CustomerApplicationRequest') {
+          expect(actual.properties!.consents).toMatchObject({ properties: {
+            order_confirmation: { additionalProperties: false, required: ['payment_obligation'] },
+            early_start_request: { additionalProperties: false, required: ['requested', 'version'] },
+          } })
+          delete actual.properties!.consents
+        }
         if (name === 'website-integration-v1' && schema === 'WebsiteQuoteValidationData') {
           expect(withoutDescriptions(actual.properties!.market_reference)).toEqual({ anyOf: [{ $ref: '#/components/schemas/MarketReference' }, { type: 'null' }] })
           actual.properties!.market_reference = { $ref: '#/components/schemas/MarketReference' }

@@ -50,7 +50,11 @@ function parseValue(raw: string): unknown {
 }
 
 function orFilter(expression: string): Filter {
-  const parts = (expression.match(/(?:[^,"]|"(?:\\.|[^"\\])*")+/g) ?? []).map((part) => {
+  const parts = (expression.match(/and\([^()]*\)|(?:[^,"]|"(?:\\.|[^"\\])*")+/g) ?? []).map((part): Filter => {
+    if (part.startsWith('and(')) {
+      const every = part.slice(4, -1).split(',').map(orFilter)
+      return (row) => every.every((filter) => filter(row))
+    }
     const [column, op, ...rest] = part.split('.')
     const value = parseValue(rest.join('.'))
     return (row: Row) => {
@@ -195,6 +199,7 @@ export function createFakeDb(seed: Record<string, Row[]> = {}): FakeDb {
     q.in = (c: string, vs: unknown[]) => { filters.push((r) => vs.map(String).includes(String(r[c]))); return q }
     q.is = (c: string, v: unknown) => { filters.push((r) => (field(r, c) ?? null) === v); return q }
     q.lt = (c: string, v: unknown) => { filters.push((r) => r[c] !== null && r[c] !== undefined && compare(r[c], v) < 0); return q }
+    q.gte = (c: string, v: unknown) => { filters.push((r) => r[c] !== null && r[c] !== undefined && compare(r[c], v) >= 0); return q }
     q.lte = (c: string, v: unknown) => { filters.push((r) => r[c] !== null && r[c] !== undefined && compare(r[c], v) <= 0); return q }
     q.gt = (c: string, v: unknown) => { filters.push((r) => r[c] !== null && r[c] !== undefined && compare(r[c], v) > 0); return q }
     q.ilike = (c: string, v: unknown) => { filters.push((r) => ilike(field(r, c), String(v))); return q }

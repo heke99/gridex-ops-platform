@@ -1,3 +1,4 @@
+import { configuredSigningOrigin } from './signingOrigin'
 import { LOGIN_EMAIL_CONFIRMED_MESSAGE } from '@/lib/auth/loginError'
 
 export function getBaseAppUrl(purpose: 'app' | 'signing' = 'app'): string {
@@ -21,17 +22,7 @@ export function getBaseAppUrl(purpose: 'app' | 'signing' = 'app'): string {
 
 /** Dedicated customer-facing origin; never change staff authentication URLs. */
 export function getPublicSigningBaseUrl(): string {
-  const configured = process.env.PUBLIC_SIGNING_BASE_URL?.trim()
-  if (!configured) return getBaseAppUrl()
-  try {
-    const url = new URL(configured)
-    if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
-      throw new Error('invalid origin')
-    }
-    return url.origin
-  } catch {
-    throw new Error('public_signing_origin_invalid')
-  }
+  return configuredSigningOrigin()
 }
 
 const NEXT_PATH_PROBE_ORIGIN = 'https://next-path.invalid'

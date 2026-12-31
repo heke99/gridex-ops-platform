@@ -57,9 +57,9 @@ function readChoice(form: FormData): { error: string } | { payload: Payload } {
 }
 
 const MESSAGE = {
-  customer: 'Fakturamottagare i Z03: kunden, till kundens egen adress.',
-  address: 'Fakturamottagare i Z03: kunden, till en annan adress.',
-  other: 'Fakturamottagare i Z03: en annan person eller ett annat företag än kunden.',
+  customer: 'Fakturamottagare i anmälan: kunden, till kundens egen adress.',
+  address: 'Fakturamottagare i anmälan: kunden, till en annan adress.',
+  other: 'Fakturamottagare i anmälan: en annan person eller ett annat företag än kunden.',
 }
 
 export async function saveZ03InvoiceeAction(_previous: Z03InvoiceeResult, form: FormData): Promise<Z03InvoiceeResult> {

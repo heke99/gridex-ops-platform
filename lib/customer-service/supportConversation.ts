@@ -237,18 +237,28 @@ export async function listCustomerSupportMessages(scope: CustomerScope, caseId: 
 export async function listCustomerSupportMessagesPage(scope: CustomerScope, caseId: string, input: { cursor?: string | null } = {}) {
   const resource = `support_messages:${caseId}`
   const cursor = decodePortalCursor({ cursor: input.cursor, companyId: scope.companyId, customerId: scope.customerId, resource })
-  let query = tenantSelect(scope.companyId, 'customer_case_events', 'id,customer_case_id,event_type,message,payload,created_by,created_at')
-    .eq('customer_id', scope.customerId)
-    .eq('customer_case_id', caseId)
-    .in('event_type', [...CUSTOMER_VISIBLE_SUPPORT_EVENT_TYPES])
-    .eq('payload->>visibility', 'customer')
-  if (cursor) query = query.or(`created_at.gt.${cursor.orderValue},and(created_at.eq.${cursor.orderValue},id.gt.${cursor.id})`)
-  const { data, error } = await query
-    .order('created_at', { ascending: true })
-    .order('id', { ascending: true })
-    .limit(SUPPORT_MESSAGE_PAGE_SIZE + 1)
-  if (error) throw error
-  const built = buildPortalDatabasePage((data ?? []) as unknown as Array<SupportEventRow & Record<string, unknown>>, {
+  // OPS-128: ett lägre radtak i databasen får inte göra att markören till resten försvinner.
+  const rows: Array<SupportEventRow & Record<string, unknown>> = []
+  let after: { orderValue: string; id: string } | null = cursor
+  while (rows.length <= SUPPORT_MESSAGE_PAGE_SIZE) {
+    let query = tenantSelect(scope.companyId, 'customer_case_events', 'id,customer_case_id,event_type,message,payload,created_by,created_at', { count: 'exact' })
+      .eq('customer_id', scope.customerId)
+      .eq('customer_case_id', caseId)
+      .in('event_type', [...CUSTOMER_VISIBLE_SUPPORT_EVENT_TYPES])
+      .eq('payload->>visibility', 'customer')
+    if (after) query = query.or(`created_at.gt.${after.orderValue},and(created_at.eq.${after.orderValue},id.gt.${after.id})`)
+    const { data, error, count } = await query
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .limit(SUPPORT_MESSAGE_PAGE_SIZE + 1 - rows.length)
+    if (error) throw error
+    const read = (data ?? []) as unknown as Array<SupportEventRow & Record<string, unknown>>
+    rows.push(...read)
+    const last = read.at(-1)
+    if (!last || typeof count !== 'number' || count <= read.length) break
+    after = { orderValue: String(last.created_at), id: String(last.id) }
+  }
+  const built = buildPortalDatabasePage(rows, {
     limit: SUPPORT_MESSAGE_PAGE_SIZE,
     companyId: scope.companyId,
     customerId: scope.customerId,
@@ -312,7 +322,7 @@ export const SUPPORT_CUSTOMER_QUOTAS = {
 } as const
 
 type CustomerSupportRpc = (
-  name: 'gridex_create_customer_support_case_v1' | 'gridex_add_customer_support_message_v1',
+  name: 'gridex_create_customer_support_case_v1' | 'gridex_add_customer_support_message_v2',
   args: Record<string, unknown>,
 ) => PromiseLike<{ data: unknown; error: unknown }>
 
@@ -332,6 +342,9 @@ async function customerSupportCommand(
     }
     if (failure.code === 'P0001' && failure.message === 'support_case_closed') {
       throw new SupportConversationError('support_case_closed', 'Ärendet är avslutat. Skapa ett nytt ärende.', 409)
+    }
+    if (failure.code === 'P0001' && failure.message === 'support_message_idempotency_conflict') {
+      throw new SupportConversationError('idempotency_conflict', 'Idempotency-Key har redan använts med annan payload.', 409)
     }
     if (failure.code === 'P0002' && failure.message === 'support_case_not_found') {
       throw new SupportConversationError('support_case_not_found', 'Ärendet hittades inte.', 404)
@@ -391,16 +404,16 @@ export async function addCustomerSupportMessage(input: CustomerScope & {
   apiClientId: string
   portalIdentityId: string | null
   message: unknown
+  idempotencyKey: string
 }) {
   const body = boundedText(input.message, MESSAGE_MAX_LENGTH, 'message')
   if (!body) throw new SupportConversationError('support_message_required', 'Meddelande krävs.')
   const supportCase = await findCustomerSupportCase(input, input.caseReference)
-  if (CLOSED_STATUSES.includes(supportCase.status)) {
-    throw new SupportConversationError('support_case_closed', 'Ärendet är avslutat. Skapa ett nytt ärende.', 409)
-  }
-  const row = await customerSupportCommand('gridex_add_customer_support_message_v1', {
+  // Databasen läser kvittot före ärendets läge: ett omförsök får sitt sparade meddelande även när ärendet hunnit avslutas.
+  const row = await customerSupportCommand('gridex_add_customer_support_message_v2', {
     p_company_id: input.companyId, p_customer_id: input.customerId, p_case_id: supportCase.id,
     p_api_client_id: input.apiClientId, p_portal_identity_id: input.portalIdentityId, p_message: body,
+    p_idempotency_key: input.idempotencyKey,
   }) as SupportEventRow | null
   if (!row?.id || row.customer_case_id !== supportCase.id || row.event_type !== SUPPORT_EVENT_TYPES.customerMessage || row.payload?.visibility !== 'customer') {
     throw new Error('support_customer_message_result_invalid')
@@ -422,14 +435,15 @@ function staffAttribution(scope: StaffScope, defaultChannel: 'ops' | 'phone') {
   }
 }
 
-async function loadStaffCase(scope: StaffScope): Promise<SupportCaseRow> {
-  const { data, error } = await tenantSelect(scope.companyId, 'customer_cases', SUPPORT_CASE_SELECT)
+// OPS-129: svaret behöver bara veta att ärendet finns hos rätt bolag och kund.
+async function loadStaffCase(scope: StaffScope): Promise<Pick<SupportCaseRow, 'id'>> {
+  const { data, error } = await tenantSelect(scope.companyId, 'customer_cases', 'id')
     .eq('customer_id', scope.customerId)
     .eq('id', scope.caseId)
     .maybeSingle()
   if (error) throw error
   if (!data) throw new SupportConversationError('support_case_not_found', 'Ärendet hittades inte för aktuell tenant.', 404)
-  return data as unknown as SupportCaseRow
+  return data as unknown as Pick<SupportCaseRow, 'id'>
 }
 
 /**

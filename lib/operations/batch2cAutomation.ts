@@ -1,3 +1,4 @@
+import { readAllRows } from '@/lib/db/completeRead'
 import { scanMeteringPeriodPoints } from '@/lib/operations/meteringPeriodScan'
 import { ensureBillingExportBlockerTask } from '@/lib/billing/exportBlockerTasks'
 import { supabaseService } from '@/lib/supabase/service'
@@ -220,21 +221,19 @@ export async function listBatch2CRlsPolicyReport(): Promise<Batch2CRlsPolicyRepo
   return (data ?? []) as Batch2CRlsPolicyReportRow[]
 }
 
-export async function listBatch2CDriftQueue(companyId?: string | null): Promise<Batch2CDriftQueueRow[]> {
-  let query = supabaseService
-    .from('gridex_batch_2c_drift_queue_v')
-    .select('*')
-    .order('updated_at', { ascending: false })
-    .limit(200)
-
-  if (companyId) query = query.eq('company_id', companyId)
-
-  const { data, error } = await query
-  if (error) {
-    if (isMissingRelationError(error)) return []
+/** Hela kön. `queueType` prövas i databasen, så att en typ aldrig tränger undan en annan. */
+export async function listBatch2CDriftQueue(companyId?: string | null, queueType?: string): Promise<Batch2CDriftQueueRow[]> {
+  try {
+    return await readAllRows<Batch2CDriftQueueRow>((from, to) => {
+      let query = supabaseService.from('gridex_batch_2c_drift_queue_v').select('*')
+      if (companyId) query = query.eq('company_id', companyId)
+      if (queueType) query = query.eq('queue_type', queueType)
+      return query.order('updated_at', { ascending: false }).order('source_id', { ascending: true }).range(from, to)
+    }, { key: (row) => `${row.queue_type}:${row.source_id}` })
+  } catch (error) {
+    if (isMissingRelationError(error as Parameters<typeof isMissingRelationError>[0])) return []
     throw error
   }
-  return (data ?? []) as Batch2CDriftQueueRow[]
 }
 
 export async function listBatch2CControlTowerSummary(companyId?: string | null): Promise<Batch2CSummaryRow[]> {

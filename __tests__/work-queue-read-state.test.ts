@@ -142,6 +142,18 @@ describe('actual helper transport contract', () => {
   )
 })
 
+describe('SIM-22: alla kunder och uppgifter syns', () => {
+  const customers = Array.from({ length: 250 }, (_, index) => ({ ...customer, id: `customer-${index}`, customer_number: `K-${index}`, full_name: `Provkund ${index}` }))
+  it('räknar 250 kunder och visar den sista på sidan 3', async () => {
+    io.tables = { customers }
+    io.rpcData = customers.map((row, index) => ({ ...queueRow, id: `work-${index}`, customer_id: row.id, customer_label: row.full_name, title: `Uppgift nummer ${index}.` }))
+    const pages = await Promise.all(['1', '2', '3'].map(async sida => renderToStaticMarkup(await WorkQueuePage({ searchParams: Promise.resolve({ sida }) }))))
+    expect(stat(pages[0], 'Synliga kunder')).toBe('250')
+    expect(stat(pages[0], 'Ärenden i kö')).toBe('250')
+    for (let index = 0; index < 250; index += 1) expect(pages.filter(html => html.includes(`Uppgift nummer ${index}.`)), `uppgift ${index}`).toHaveLength(1)
+  })
+})
+
 describe('actual page read states', () => {
   it('keeps truthful healthy empty rendering and numeric zero KPIs', async () => {
     const html = renderToStaticMarkup(await WorkQueuePage())

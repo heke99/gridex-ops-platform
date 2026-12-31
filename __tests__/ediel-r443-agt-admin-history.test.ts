@@ -14,13 +14,14 @@ vi.mock("@/lib/ediel/actionAccess", () => ({
   requireEdielWriteActionAccess: async () => ({ userId: "operator" }),
 }));
 vi.mock("@/lib/tenant/scope", () => ({ getOperationalCompanyScope: async () => ({ companyId: "A" }) }));
+vi.mock('@/lib/ediel/testing/startTestRun', () => ({ startEdielTestRun: io.create }))
 vi.mock("@/lib/ediel/db", () => ({
   getEdielMessageById: io.load, attachEdielMessageToTestRun: io.attach,
   listEdielTestRuns: io.runs, createEdielTestRun: io.create, updateEdielTestRunStatus: io.cancel,
   listEdielTestRunMessages: io.links, listEdielMessagesByIds: io.messages,
   updateEdielMessageStatus: io.update, createEdielMessageEvent: io.event,
 }));
-vi.mock("@/lib/ediel/testing/agtRuntime", () => ({ getEdielAgtSupplierRuntime: async () => ({ prodat: {}, utilts: {} }) }));
+vi.mock("@/lib/ediel/testing/agtBoundRuntime", () => ({ getBoundEdielAgtSupplierRuntime: async () => ({ prodat: {}, utilts: {} }) }));
 vi.mock("@/lib/ediel/testing/agtEngine", () => ({
   createEdielSupplierAgtOutboundCommand: io.outbound, createEdielSupplierAgtResponsesForInbound: io.responses,
 }));
@@ -91,7 +92,9 @@ it.each([
   expect(io.outbound).not.toHaveBeenCalled();
   await start(form());
   expect(io.create).toHaveBeenCalledTimes(1);
-  expect(io.cancel.mock.calls.map(([arg]) => arg.testRunId)).toEqual(["current"]);
+  // The old run is ended by the database together with the new one, never in a separate write.
+  expect(io.create.mock.calls[0][0].replaces.runs).toEqual([{ id: "current", status: "running", snapshotId: "snapshot" }]);
+  expect(io.cancel).not.toHaveBeenCalled();
 });
 it.each(["", "missing", "older"])("rejects stale or missing cleanup selection %s before mutations", async id => {
   await expect(cleanup(form(id))).rejects.toThrow("AGT-körningen");
@@ -286,6 +289,8 @@ it.each([
   await expect(cleanup(selection("current"))).rejects.toThrow(`/admin/ediel/agt/${code}`);
   expect(io.links).not.toHaveBeenCalled();
   await start(selection("current"));
-  expect(io.cancel.mock.calls.map(([arg]) => arg.testRunId)).toEqual(["current"]);
+  // The old run is ended by the database together with the new one, never in a separate write.
+  expect(io.create.mock.calls[0][0].replaces.runs).toEqual([{ id: "current", status: "running", snapshotId: "snapshot" }]);
+  expect(io.cancel).not.toHaveBeenCalled();
   expect(io.create).toHaveBeenCalledTimes(1);
 });

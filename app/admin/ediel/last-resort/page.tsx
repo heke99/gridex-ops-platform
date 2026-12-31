@@ -101,7 +101,7 @@ export default async function LastResortPage({ searchParams }: { searchParams: P
             <span id="basis-help" className="mt-1 block font-normal">Ange meddelandets id för Ediel, annars dokument eller ärendenummer. Skriv inga personnummer.</span>
           </label>
           <p className="text-sm sm:col-span-2">
-            För övertagande krävs skriftlig anmälan från nätföretaget eller Z04A med Z26. För produktion kan även Z04D användas.
+            För övertagande krävs skriftlig anmälan från nätföretaget eller ett överenskommet elektroniskt meddelande.
             Ange anmälningsdagen, även om meddelandet kom in senare. Kontrollera meddelandets datum (205) mot startdagen (210).
           </p>
           <label className={field.wide}>Om datumen skiljer sig, motivera valet av anmälningsdag

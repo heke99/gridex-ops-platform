@@ -54,6 +54,9 @@ function limit(value: string | null) {
   return Number.isFinite(parsed) ? Math.min(Math.max(Math.floor(parsed), 1), 100) : 20
 }
 
+const positive = (value: object, ...keys: string[]) =>
+  keys.some(key => Number((value as Record<string, unknown>)[key] ?? 0) > 0)
+
 type CronStepFailure = { failed: true; code: 'customer_operation_step_failed'; trace_id: string }
 type CronStepSkipped = { skippedReason: 'schema_not_deployed' }
 
@@ -289,6 +292,23 @@ async function run(request: NextRequest) {
         result,
       },
       { status: 503 },
+    )
+  }
+  const partialSteps = [
+    ...(positive(customerOperations, 'failed', 'statusNotPersisted', 'followUpEventFailures') ? ['customerOperations'] : []),
+    ...(positive(supplierSwitchActivations, 'failed') ? ['supplierSwitchActivations'] : []),
+  ]
+  if (partialSteps.length > 0) {
+    console.error('[customer-operations-cron] partial failure', { steps: partialSteps })
+    return NextResponse.json(
+      {
+        ok: false,
+        error: 'En del av kundjobben misslyckades.',
+        code: 'customer_operation_partial_failure',
+        partial_steps: partialSteps,
+        result,
+      },
+      { status: 207 },
     )
   }
   return NextResponse.json({ ok: true, result })

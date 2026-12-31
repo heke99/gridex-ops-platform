@@ -1,4 +1,4 @@
-import { stockholmMonthBounds } from '@/lib/time/stockholm'
+import { stockholmDateForInstant, stockholmMonthBounds } from '@/lib/time/stockholm'
 import type {
   BillingUnderlayRow,
   MeteringValueRow,
@@ -78,17 +78,17 @@ function normalizeDate(value: string | null | undefined): Date | null {
 function isSameUnderlayMonth(value: MeteringValueRow, underlay: BillingUnderlayRow): boolean {
   if (!underlay.underlay_year || !underlay.underlay_month) return true
 
+  // Fakturamånaden är svensk tid. Slutet hör inte till perioden, så ett värde med bara slut räknas strax innan.
+  const end = normalizeDate(value.period_end)
   const date =
     normalizeDate(value.period_start) ??
-    normalizeDate(value.period_end) ??
+    (end ? new Date(end.getTime() - 1) : null) ??
     normalizeDate(value.read_at)
 
   if (!date) return false
 
-  return (
-    date.getUTCFullYear() === underlay.underlay_year &&
-    date.getUTCMonth() + 1 === underlay.underlay_month
-  )
+  return stockholmDateForInstant(date).slice(0, 7) ===
+    `${underlay.underlay_year}-${String(underlay.underlay_month).padStart(2, '0')}`
 }
 
 function isCorrectedValue(value: MeteringValueRow): boolean {
@@ -186,6 +186,11 @@ export function findMeterValuesForUnderlay(
     }
 
     if (underlay.metering_point_id && value.metering_point_id !== underlay.metering_point_id) {
+      return false
+    }
+
+    // Efter ett kundbyte har samma mätpunkt värden för två kunder i samma månad.
+    if (underlay.metering_point_id && value.customer_id && underlay.customer_id && value.customer_id !== underlay.customer_id) {
       return false
     }
 

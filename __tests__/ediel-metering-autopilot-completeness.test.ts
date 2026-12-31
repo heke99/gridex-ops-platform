@@ -19,6 +19,7 @@ type Interval = {
 type PageRead = { startAfter: string | null; order: string | null; revision: string | null; ids: string[] }
 const io = vi.hoisted(() => ({
   production: false,
+  meterCannotDeliver: false,
   mailCases: [] as Array<{ id: string; status: string }>,
   rows: [] as Interval[],
   pages: [] as PageRead[],
@@ -31,6 +32,8 @@ const io = vi.hoisted(() => ({
   taskApi: vi.fn(),
 }))
 
+vi.mock('@/lib/metering/requestSettings', () => ({ automaticMeteringRequestsEnabled: async () => true, meteringRequestEnvironment: async () => 'test' }))
+vi.mock('@/lib/ediel/utilts/e73LocationReview', async original => ({ ...await original<object>(), staffE73Document: async () => 'document' }))
 vi.mock('@/lib/cis/db', () => ({ createGridOwnerDataRequest: io.createRequest }))
 vi.mock('@/lib/ediel/flows/shared', () => ({ resolveOutboundRuntimeEnvironment: async () => 'test' }))
 vi.mock('@/lib/cis/edielAutomation', () => ({ ensureAndPrepareUtiltsFromDataRequest: io.prepareRequest }))
@@ -38,7 +41,7 @@ vi.mock('@/lib/customers/dataTasks', () => ({ createCustomerDataTask: io.createT
 vi.mock('@/lib/metering/contractMeteringResolution', async original => ({
   ...await original<object>(),
   loadMeteringResolutionRequirements: async () => new Map([[
-    point, { contractResolution: 'quarter_hour', requestResolution: 'quarter_hour', source: 'synthetic-contract' },
+    point, { contractResolution: 'quarter_hour', requestResolution: 'quarter_hour', source: 'synthetic-contract', meterCannotDeliver: io.meterCannotDeliver },
   ]]),
 }))
 vi.mock('@/lib/supabase/service', async () => {
@@ -128,6 +131,7 @@ async function serveLocalQuery(input: RequestInfo | URL, init?: RequestInit): Pr
 
 beforeEach(() => {
   io.production = false
+  io.meterCannotDeliver = false
   io.mailCases = []
   io.taskApi.mockReset()
   io.rows = []
@@ -136,7 +140,7 @@ beforeEach(() => {
   io.nextPageError = null
   io.repeatPage = false
   io.createRequest.mockReset().mockImplementation(async input => ({ id: 'synthetic-request',
-    automation_origin: input.automationOrigin, automation_key: input.automationKey, request_payload: input.requestPayload,
+    automation_origin: input.automationOrigin, authorization_document_id: input.authorizationDocumentId, automation_key: input.automationKey, request_payload: input.requestPayload,
   }))
   io.prepareRequest.mockReset().mockResolvedValue(undefined)
   io.createTask.mockReset().mockResolvedValue(undefined)
@@ -347,4 +351,13 @@ it('lämnar källfel utanför mätuppgiften och månadskörningen', async () => 
   expect(io.createTask).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({companyId:company,taskType:'contact_grid_owner'}))
   expect(JSON.stringify([outcome,io.createTask.mock.calls])).not.toMatch(/UNB\+|19000101|Provgränd/)
   expect(io.prepareRequest).not.toHaveBeenCalled()
+})
+
+it('fel upplösning på mätaren ger ett ärende, aldrig ett klart besked', async () => {
+  io.meterCannotDeliver = true
+  io.rows = completeMonth()
+  const outcome = await decide()
+  expect(outcome.decisions).toMatchObject([{ meteringPointId: point, decision: 'REVIEW', issueCodes: ['metering_point_resolution_mismatch'] }])
+  expect(io.createTask).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ companyId: company, meteringPointId: point, taskType: 'contact_grid_owner' }))
+  expect(io.createRequest).not.toHaveBeenCalled()
 })

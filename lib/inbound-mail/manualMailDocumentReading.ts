@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { MANUAL_MAIL_AI_MODEL, manualMailAiConfig, type ManualMailAiConfig } from './manualMailAiReader'
 import { supabaseService } from '@/lib/supabase/service'
+import { finishManualMailModelRun } from './manualMailModelRuns'
 
 export type ManualMailVisualDocument = {
   attachmentId: string; sha256: string; mimeType: 'application/pdf' | 'image/png' | 'image/jpeg' | 'image/webp'
@@ -38,10 +40,23 @@ function costMetadata(value: unknown): { usage?: Usage; estimated_cost_usd?: num
     estimated_cost_usd: Number(((usage.data.input_tokens * 0.10 + usage.data.output_tokens * 0.50) / 1_000_000).toFixed(8)) } : {}
 }
 
+/** Samma fil flera gånger i ett brev läses en gång. */
+const uniqueVisuals = (visuals: readonly ManualMailVisualDocument[]) => visuals.filter((visual, index) =>
+  visuals.findIndex(other => other.sha256 === visual.sha256 && other.mimeType === visual.mimeType) === index)
+/** Varje original får egna sidor med sin egen hänvisning, i bilagornas ordning. */
+function forEveryOriginal(result: ManualMailDocumentReadingResult, visuals: readonly ManualMailVisualDocument[]): ManualMailDocumentReadingResult {
+  if (result.status !== 'completed') return result
+  const read = uniqueVisuals(visuals)
+  return { ...result, units: visuals.flatMap(visual => {
+    const source = read.find(other => other.sha256 === visual.sha256 && other.mimeType === visual.mimeType)!
+    return result.units.filter(unit => unit.attachmentId === source.attachmentId).map(unit => ({ ...unit, attachmentId: visual.attachmentId }))
+  }) }
+}
+
 function inspectVisuals(visuals: readonly ManualMailVisualDocument[]): FailureReason | undefined {
   if (!Array.isArray(visuals) || visuals.length > MAX_PAGES) return 'input_too_large'
   let bytes = 0, pages = 0
-  const ids = new Set<string>()
+  const ids = new Set<string>(), counted = new Set<string>()
   for (const visual of visuals) {
     if (!visual || typeof visual.attachmentId !== 'string' || !visual.attachmentId || visual.attachmentId.length > 200
       || ids.has(visual.attachmentId) || !/^[a-f0-9]{64}$/.test(visual.sha256)
@@ -62,6 +77,9 @@ function inspectVisuals(visuals: readonly ManualMailVisualDocument[]): FailureRe
       || (visual.mimeType === 'image/jpeg' && data[0] === 255 && data[1] === 216 && data[2] === 255)
       || (visual.mimeType === 'image/webp' && data.subarray(0, 4).toString() === 'RIFF' && data.subarray(8, 12).toString() === 'WEBP'))
     if (!pdf && !image) return 'input_invalid'
+    const copy = `${visual.sha256}:${visual.mimeType}`
+    if (counted.has(copy)) continue
+    counted.add(copy)
     bytes += data.length
     pages += visual.pageCount
     if (bytes > MAX_BYTES || pages > MAX_PAGES) return 'input_too_large'
@@ -135,17 +153,18 @@ function restoreReading(stage: Row, input: ManualMailDocumentReadingInput): Manu
   }
   if (stage.status !== 'completed' || stage.mode !== 'transcription_only' || stage.model !== MANUAL_MAIL_AI_MODEL
     || stage.complete !== true || stage.uncertain !== false || stage.review_required !== false
-    || !Array.isArray(stage.units) || stage.units.length > MAX_PAGES) return
-  const pages: unknown[] = []
+    || !Array.isArray(stage.units) || stage.units.length > MAX_PAGES * 5) return
+  const pages: unknown[] = [], read = uniqueVisuals(input.visuals)
   for (const value of stage.units) {
     const unit = record(value), visual = input.visuals.find(entry => entry.attachmentId === unit.attachmentId)
     if (!visual || unit.sha256 !== visual.sha256 || unit.origin !== (visual.kind === 'pdf' ? 'pdf_ocr' : 'image_ocr')
       || typeof unit.locator !== 'string' || !/^page:[1-9]\d*$/.test(unit.locator)
       || Object.keys(unit).some(key => !['attachmentId', 'sha256', 'origin', 'locator', 'text'].includes(key))) return
-    pages.push({ attachment_id: unit.attachmentId, page: Number(unit.locator.slice(5)), text: unit.text, complete: true, uncertain: false })
+    if (read.includes(visual)) pages.push({ attachment_id: unit.attachmentId, page: Number(unit.locator.slice(5)), text: unit.text, complete: true, uncertain: false })
   }
-  const restored = validatePages({ pages }, input.visuals, stage.usage)
-  return restored.status === 'completed' ? restored : undefined
+  const restored = forEveryOriginal(validatePages({ pages }, read, stage.usage), input.visuals)
+  // Copies of one file must say exactly the same thing for every original.
+  return restored.status === 'completed' && isDeepStrictEqual(restored.units, stage.units) ? restored : undefined
 }
 
 /** Reserve one paid transcription on the original inbound. A null context is
@@ -211,7 +230,7 @@ export async function recordManualMailDocumentReading(
     if (!config.apiKey) return { status: 'skipped', reason: 'not_configured', review_required: true }
     if (!input.visuals.length) return { status: 'skipped', reason: 'no_visuals', review_required: true }
     const attempt = { version: 1, attempt_id: randomUUID(), status: 'processing', mode: 'transcription_only', review_required: true,
-      started_at: new Date().toISOString(), input_hash: inputHash, body_hash: bodyHash, context,
+      started_at: new Date().toISOString(), model: MANUAL_MAIL_AI_MODEL, input_hash: inputHash, body_hash: bodyHash, context,
       raw_source_hash: input.rawSourceHash, source_fingerprint: input.sourceFingerprint, extractor_version: input.extractorVersion }
     const reserved = { ...previous, manual_automation: { ...automation, documentReading: attempt } }
     const claim = await query(reserved).eq('extracted_payload', JSON.stringify(previous))
@@ -221,18 +240,20 @@ export async function recordManualMailDocumentReading(
     // Never clear/retry an uncertain reservation. A paid response may have
     // happened even if this process or the subsequent storage operation fails.
     const result = await readManualMailDocumentsWithAi(input.visuals, config, fetcher)
+    const finish = async () => await finishManualMailModelRun(input.inboundId, 'bilaga', attempt.attempt_id, result, input.companyId ?? null) ? result : undefined
     for (let retry = 0; retry < 3; retry++) {
       const current = await query().maybeSingle()
-      if (current.error || !current.data) return
+      if (current.error || !current.data) return finish()
       const fresh = record(current.data.extracted_payload), freshAutomation = record(fresh.manual_automation)
       const stage = record(freshAutomation.documentReading)
-      if (!sameInput(stage) || stage.attempt_id !== attempt.attempt_id || stage.status !== 'processing') return
+      if (!sameInput(stage) || stage.attempt_id !== attempt.attempt_id || stage.status !== 'processing') return finish()
       const saved = await query({ ...fresh, manual_automation: { ...freshAutomation,
         documentReading: { ...attempt, ...result, completed_at: new Date().toISOString() } } })
         .eq('extracted_payload', JSON.stringify(fresh)).maybeSingle()
-      if (saved.error) return
+      if (saved.error) return finish()
       if (saved.data) return result
     }
+    return finish()
   } catch {
     // The parent retains the original source for review. Never log credentials,
     // provider errors or document text, and never break core mail ingestion.
@@ -286,12 +307,13 @@ async function boundedResponse(response: Response): Promise<unknown> {
 /** One transcription call. Text is machine-derived evidence, never identity,
  * business fields, approval or permission to execute an action. */
 export async function readManualMailDocumentsWithAi(
-  visuals: readonly ManualMailVisualDocument[], config: ManualMailAiConfig = manualMailAiConfig(), fetcher: typeof fetch = fetch,
+  originals: readonly ManualMailVisualDocument[], config: ManualMailAiConfig = manualMailAiConfig(), fetcher: typeof fetch = fetch,
 ): Promise<ManualMailDocumentReadingResult> {
   if (!config.enabled) return { status: 'skipped', reason: 'disabled', review_required: true }
   if (!config.apiKey) return { status: 'skipped', reason: 'not_configured', review_required: true }
-  const issue = inspectVisuals(visuals)
+  const issue = inspectVisuals(originals)
   if (issue) return failure(issue)
+  const visuals = uniqueVisuals(originals)
   if (!visuals.length) return { status: 'skipped', reason: 'no_visuals', review_required: true }
   const signal = AbortSignal.timeout(45_000)
   try {
@@ -340,6 +362,6 @@ export async function readManualMailDocumentsWithAi(
       || typeof message.content[0].text !== 'string' || message.content[0].text.length > 64_000) return failure('invalid_output', envelope.usage)
     let value: unknown
     try { value = JSON.parse(message.content[0].text) } catch { return failure('invalid_output', envelope.usage) }
-    return validatePages(value, visuals, envelope.usage)
+    return forEveryOriginal(validatePages(value, visuals, envelope.usage), originals)
   } catch { return failure(signal.aborted ? 'timeout' : 'transport_error') }
 }

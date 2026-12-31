@@ -56,7 +56,7 @@ beforeAll(async () => {
     ACTOR,
   ])
   await seed(
-    "insert into public.company_memberships(company_id,user_id,membership_role,status,is_active,accepted_at) values ($1,$2,'admin','active',true,now())",
+    "insert into public.company_memberships(company_id,user_id,membership_role,status,is_active,accepted_at) values ($1,$2,'admin','active',true,now()) on conflict (company_id, user_id) do update set membership_role = excluded.membership_role",
     [A, ACTOR],
   )
   await seed(

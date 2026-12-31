@@ -70,11 +70,15 @@ beforeAll(async () => {
   await db.exec('grant usage on schema auth to authenticated')
   await db.exec(readMigration('20261001071000_ediel_invoice_file_copy_class_retention.sql').match(/^\s*INSERT INTO gridex_ediel_retention\.invoice_file_catalog[\s\S]*?;/m)![0])
   await applyForwardMigration(db, EXITS)
+  await applyForwardMigration(db,'20270120587001_single_credit_completion')
+  await applyForwardMigration(db,'20270120679285_correction_full_credit')
   await applyForwardMigration(db, '20270120657001_production_invoice_offset')
   await applyForwardMigration(db, '20270120676301_void_any_unsent_invoice_draft')
+  await applyForwardMigration(db, '20270120679400_correction_task_on_finalized_underlay')
+  await applyForwardMigration(db, '20270120680000_estimated_consumption_billing')
   await seed('update auth.users set email_confirmed_at = now()')
   await seed(`insert into public.user_profiles(id, email, user_status) values ($1::uuid, 'staff@example.test', 'active') on conflict (id) do update set user_status = 'active'`, [ACTOR])
-  await seed(`insert into public.company_memberships(company_id, user_id, membership_role, role, role_key, status, is_active) values ($1, $2, 'operations', 'member', 'operations', 'active', true)`, [A, ACTOR])
+  await seed(`insert into public.company_memberships(company_id, user_id, membership_role, role, role_key, status, is_active) values ($1, $2, 'operations', 'member', 'operations', 'active', true) on conflict (company_id, user_id) do update set membership_role = excluded.membership_role, role = excluded.role, role_key = excluded.role_key`, [A, ACTOR])
   for (const [i, key] of ['billing_underlay.export', 'billing_underlay.write', 'partner_exports.write'].entries()) {
     await seed(`insert into public.permissions(id, key, name, is_active) values ($1, $2, 'x', true)`, [PERMISSIONS[i], key])
     await seed(`insert into public.user_permissions(user_id, company_id, permission_id, permission_key, effect, status, is_active) values ($1, $2, $3, $4, 'allow', 'active', true)`, [ACTOR, A, PERMISSIONS[i], key])
@@ -715,7 +719,7 @@ describe('1c. en rad som partnern har avvisat får en väg vidare', () => {
     const { id, healthy } = await rejected()
     for (const options of [{ company: B }, { actor: uuid(0x9999) }]) for (const action of ['release', 'cancel'] as const) await expect(settle(id, action, true, options)).rejects.toThrow('rejected_export_forbidden')
     await seed(`insert into public.user_permissions(user_id, company_id, permission_id, permission_key, effect, status, is_active) values ($1, $2, $3, 'partner_exports.write', 'allow', 'active', true)`, [ACTOR, B, PERMISSIONS[2]])
-    await seed(`insert into public.company_memberships(company_id, user_id, membership_role, role, role_key, status, is_active) values ($1, $2, 'operations', 'member', 'operations', 'active', true)`, [B, ACTOR])
+    await seed(`insert into public.company_memberships(company_id, user_id, membership_role, role, role_key, status, is_active) values ($1, $2, 'operations', 'member', 'operations', 'active', true) on conflict (company_id, user_id) do update set membership_role = excluded.membership_role, role = excluded.role, role_key = excluded.role_key`, [B, ACTOR])
     try { await expect(settle(id, 'release', true, { company: B })).rejects.toThrow('rejected_export_not_found') } finally { for (const table of ['user_permissions', 'company_memberships']) await seed(`delete from public.${table} where company_id = $1`, [B]) }
     await expect(settle(id, 'cancel', true, { reason: 'nej' })).rejects.toThrow('rejected_export_invalid')
     await expect(settle(healthy, 'cancel', true)).rejects.toThrow('rejected_export_delivered')
@@ -1209,7 +1213,11 @@ describe('4b. äldre vägar ut', () => {
       expect(await refused.text()).toMatch(/rättade mätvärden.*bara om uppgiften avgörs med att fakturan står fast.*krediterad förblir filen spärrad/)
       expect(refused.headers.get('content-disposition')).toBeNull()
       if (decision === 'credited') {
-        await service('select public.gridex_decide_billing_underlay_correction_v1($1, $2, $3, $4, $5, $6) r', [A, (await reviewTask()).id, ACTOR, 'credited', 'Fakturan är krediterad', 'KR-1'])
+        await seed("update public.customer_invoices set status='credited' where company_id=$1 and id=$2",[A,invoice])
+        await seed(`insert into gridex_invoice_groups.single_credit_notes(company_id,original_invoice_id,original_invoice_number,
+          credit_number,mode,idempotency_key,request_sha256,reason,currency,amount_ex_vat,vat_amount,amount_inc_vat,issued_by)
+          values($1,$2,'2','KR-000123','full','test-123',repeat('a',64),'Test','SEK',-1000,-250,-1250,$3)`,[A,invoice,ACTOR])
+        await service('select public.gridex_decide_billing_underlay_correction_v1($1, $2, $3, $4, $5, $6) r', [A, (await reviewTask()).id, ACTOR, 'credited', 'Fakturan är krediterad', 'KR-000123'])
         expect((await download()).status).toBe(409)
         return
       }

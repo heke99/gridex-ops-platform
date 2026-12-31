@@ -174,7 +174,7 @@ export default async function CustomerIntakePage({ searchParams }: { searchParam
           {companyScope.isPlatformAdmin && goLiveSummary ? <dl className="mt-3 grid gap-3 text-xs sm:grid-cols-4">
             <div><dt>Ediel-ID</dt><dd className="mt-1 font-semibold">{goLiveSummary.edielId ?? "–"}</dd></div>
             <div><dt>Mottagare</dt><dd className="mt-1 font-semibold">{goLiveSummary.routeResolutionMode === "automatic" ? "Automatiskt" : "Granska"}</dd></div>
-            <div><dt>PRODAT produktion</dt><dd className="mt-1 font-semibold">{goLiveSummary.hasProdatRoute ? "Klar" : "Inte aktiverad"}</dd></div>
+            <div><dt>Meddelanden i drift</dt><dd className="mt-1 font-semibold">{goLiveSummary.hasProdatRoute ? "Klar" : "Inte aktiverad"}</dd></div>
             <div><dt>Juridik</dt><dd className="mt-1 font-semibold">{goLiveSummary.legal.terms && goLiveSummary.legal.privacy_policy && goLiveSummary.legal.withdrawal && goLiveSummary.legal.power_of_attorney ? "Klar" : "Inte aktiverad"}</dd></div>
           </dl> : null}
         </details>

@@ -29,6 +29,11 @@ export function requireEdielWriteActionAccess() {
   })
 }
 
+/** Aktörstestets resultat. Databasen kräver samma behörighet när ett godkänt prov sparas. */
+export function requireEdielTestingWriteActionAccess() {
+  return requireAdminActionAccess({ allOf: [EDIEL_PERMISSION_KEYS.testingWrite] })
+}
+
 /**
  * Samma rättigheter som requireEdielWriteActionAccess, men för ett bestämt bolag. Ett bolag ur ett
  * formulär prövas mot handläggaren innan något läses. Utan bolag i formuläret gäller det valda bolaget.

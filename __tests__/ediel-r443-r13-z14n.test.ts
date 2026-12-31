@@ -11,7 +11,8 @@ const db = vi.hoisted(() => ({
   attachEdielMessageToTestRun: vi.fn(), createEdielMessage: vi.fn(),
 }))
 vi.mock('@/lib/ediel/db', () => db)
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
+const record = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: record } }))
 vi.mock('@/lib/ediel/core/kernel', () => ({ createCanonicalOutboundMessage: () => { throw Error('unexpected write') } }))
 vi.mock('@/lib/ediel/systemTestSettings', () => ({
   requireEdielSystemTestRuntimeContext: async () => { throw Error('TGT-utkastet är blockerat: offline') },
@@ -69,7 +70,7 @@ function inspect(run: EdielTestRunRow, rows: EdielMessageRow[], linked = rows) {
     autopilot: () => runTgtAutopilotForRun({ companyId, testRunId: run.id, actorUserId: 'offline' }),
   }
 }
-beforeEach(() => { vi.resetAllMocks() })
+beforeEach(() => { vi.resetAllMocks(); record.mockResolvedValue({ data: {}, error: null }) })
 
 for (const code of ['E6', '8.1.2'] as const) {
   const last = code === 'E6' ? 3 : 6
@@ -84,7 +85,9 @@ for (const code of ['E6', '8.1.2'] as const) {
     const done = inspect(run, rows)
     expect(done.evaluation).toMatchObject({ computedStatus: 'passed', passedSteps: last, requiredSteps: last })
     expect(done.evaluation.matches.slice(-3).map(m => m.message?.id)).toEqual([original.id, contrl.id, aperak.id])
+    expect(record).not.toHaveBeenCalled()
     expect(await done.autopilot()).toMatchObject({ action: 'complete', testRunId: run.id })
+    expect(record).toHaveBeenCalledWith('canonical_record_actor_test_evidence', { p_command: expect.objectContaining({ company_id: companyId, test_run_id: run.id, test_case_code: code }) })
     expect(db.listEdielTestRunMessages).toHaveBeenLastCalledWith({ companyId, testRunId: run.id })
     expect(db.attachEdielMessageToTestRun).not.toHaveBeenCalled()
   })

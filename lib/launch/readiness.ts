@@ -113,11 +113,12 @@ export function routeReadinessNextStep(status: RouteReadinessStatus): string {
   }
 }
 
+/** null betyder att talet inte kunde läsas. Det får aldrig visas som noll. */
 export async function safeCount(
   table: string,
   companyId?: string | null,
   filters: LaunchSafeCountFilter[] = []
-): Promise<number> {
+): Promise<number | null> {
   let query = supabaseService.from(table).select('id', { count: 'exact', head: true })
   if (companyId) query = query.eq('company_id', companyId)
 
@@ -129,9 +130,9 @@ export async function safeCount(
   }
 
   const { count, error } = await query
-  if (error && isMissingSchemaError(error)) return 0
+  if (error && isMissingSchemaError(error)) return null
   if (error) throw error
-  return count ?? 0
+  return count ?? null
 }
 
 export function startOfTodayIso() {

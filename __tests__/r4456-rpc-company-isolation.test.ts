@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { applyPendingMigrations, createIsolationDatabase } from './helpers/companyIsolationDatabase'
 import { IsolationProbe, isEmpty, outcomeKey, SESSION, UNKNOWN_ID, type Outcome, type Role, type Signature } from './helpers/companyIsolationProbe'
+import { registryRpcs, checkRegistryRpc } from './helpers/registryRpcIsolation'
 import { argumentsFor, CASES } from './helpers/rpcCompanyCases'
 import { CHANGED_IN_PLACE, CROSS_COMPANY, WEAK_CONTROL, WITHOUT_ID } from './helpers/rpcCompanyExceptions'
 import { COMPANY, MEMBER, PLATFORM_ADMIN, fixedId, type Row, type SeedGraph } from './helpers/twoCompanySeedGraph'
@@ -40,6 +41,7 @@ beforeAll(async () => {
   probe = await IsolationProbe.create(db, graph)
   await probe.captureBaseline()
   surface = await probe.signatures(NAMES)
+  for (const name of registryRpcs) expect(surface.filter(item => item.name === name), name).toHaveLength(1)
 }, 600_000)
 afterAll(async () => { await db?.close() })
 
@@ -48,6 +50,10 @@ function run(name: string): Promise<Run[]> {
   if (known) return known
   const started = (async () => {
     const runs: Run[] = []
+    if (registryRpcs.includes(name)) {
+      const signatures = surface.filter(item => item.name === name)
+      return [{role:'service_role' as const, result:await checkRegistryRpc(db, probe, signatures, name)}]
+    }
     for (const signature of surface.filter(item => item.name === name)) {
       const roles: Role[] = [...(signature.service ? ['service_role' as const] : []), ...(signature.authenticated ? ['authenticated' as const] : [])]
       for (const entry of [CASES[name] ?? {}].flat()) for (const role of entry.as ? [entry.as] : roles) {
@@ -66,6 +72,49 @@ const nothingFromB = (outcome: Outcome) => {
 }
 
 describe('bolagsgränsen i databasfunktionerna', () => {
+  it('reserverar fullmaktsjobbet för tjänsten och journalför bara det utgångna bolagets fullmakt', async () => {
+    const { rows } = await db.query(`select rolname, has_function_privilege(oid,
+      'public.gridex_expire_overdue_powers_of_attorney_v1(integer)', 'execute') as job,
+      has_function_privilege(oid,'public.gridex_poa_validity_end_v1(date,date)','execute') as calendar
+      from pg_roles where rolname in ('anon','authenticated','service_role') order by 1`)
+    expect(rows).toEqual([
+      { rolname: 'anon', job: false, calendar: false },
+      { rolname: 'authenticated', job: false, calendar: true },
+      { rolname: 'service_role', job: true, calendar: true },
+    ])
+    const dates = await db.query(`select public.gridex_poa_validity_end_v1('2026-03-30','2026-03-29')
+        = timestamptz '2026-03-29 22:00:00+00' as summer,
+      public.gridex_poa_validity_end_v1('2026-10-25',null) = timestamptz '2026-10-25 23:00:00+00' as winter,
+      public.gridex_poa_validity_end_v1(null,null) is null as unlimited`)
+    expect(dates.rows).toEqual([{ summer: true, winter: true, unlimited: true }])
+    for (const side of ['A', 'B'] as const) {
+      const current = graph.value('powers_of_attorney', side, 'id')
+      const other = graph.value('powers_of_attorney', side === 'A' ? 'B' : 'A', 'id')
+      await db.exec('begin')
+      try {
+        await db.exec('set local session_replication_role = replica')
+        await db.query(`update public.powers_of_attorney set status='signed', legal_bundle_version_document_id=null, legal_text_version_id=null,
+          valid_from=current_date-10,
+          valid_to=case when id=$1 then current_date-2 else current_date+2 end,valid_until=null,expires_at=null`, [current])
+        await db.exec('set local session_replication_role = origin')
+        const before = await db.query('select to_jsonb(p) as data from public.powers_of_attorney p where id=$1', [other])
+        expect(before.rows).toHaveLength(1)
+        const events = async () => (await db.query(`select company_id,power_of_attorney_id from public.power_of_attorney_events
+          where event_type='expired' and payload->>'source'='customer_operations_cron' order by id`)).rows
+        expect(await events()).toEqual([])
+        await db.query("select set_config('request.jwt.claims',$1,true)", [JSON.stringify({ role: 'service_role' })])
+        await db.exec('set local role service_role')
+        for (const expired of [1, 0]) {
+          const result = await db.query('select public.gridex_expire_overdue_powers_of_attorney_v1(1) as outcome')
+          expect(result.rows).toEqual([{ outcome: { expired } }])
+        }
+        await db.exec('reset role')
+        expect(await events()).toEqual([{ company_id: COMPANY[side], power_of_attorney_id: current }])
+        expect((await db.query('select status from public.powers_of_attorney where id=$1', [current])).rows).toEqual([{ status: 'expired' }])
+        expect((await db.query('select to_jsonb(p) as data from public.powers_of_attorney p where id=$1', [other])).rows).toEqual(before.rows)
+      } finally { await db.exec('rollback') }
+    }
+  }, 120_000)
   it('omfattar de ändrade funktionerna och har inga undantag för annat', () => {
     const present = new Set(surface.map(item => item.name))
     expect(CHANGED_IN_PLACE.filter(name => !present.has(name))).toEqual([])
@@ -78,6 +127,42 @@ describe('bolagsgränsen i databasfunktionerna', () => {
     const { rows } = await db.query<{ name: string }>(`select distinct proname as name from pg_proc where pronamespace='public'::regnamespace and proname=any($1::text[])
       and prorettype not in ('trigger'::regtype,'event_trigger'::regtype) and (has_function_privilege('authenticated',oid,'execute') or has_function_privilege('service_role',oid,'execute')) order by 1`, [NAMES])
     expect(rows.map(row => row.name)).toEqual([...new Set(surface.map(item => item.name))].sort())
+  })
+
+  it('normaliserar bara den angivna namntexten oavsett bolag, utan uppslag eller skrivningar', async () => {
+    const name = 'gridex_grid_owner_name_key'
+    const signatures = surface.filter(item => item.name === name)
+    expect(signatures).toHaveLength(1)
+    expect(signatures[0]).toMatchObject({ names: ['p_name'], types: ['text'], returnsSet: false, service: true })
+    // Samma rena SQL-uttryck som granskas innan registret installeras.
+    const { rows } = await db.query(`select p.provolatile, p.prosecdef, l.lanname, p.prorettype::regtype::text as result,
+      encode(sha256(convert_to(p.prosrc, 'UTF8')), 'hex') as digest
+      from pg_proc p join pg_language l on l.oid = p.prolang
+      where p.oid = 'public.gridex_grid_owner_name_key(text)'::regprocedure`)
+    expect(rows).toEqual([{ provolatile: 'i', prosecdef: false, lanname: 'sql', result: 'text',
+      digest: 'b4597732d33dd066a4c6883db44b62948e56769c894a4ea9b2cf99c23c9118ef' }])
+    const runs = await run(name)
+    expect(runs.map(r => r.role).sort()).toEqual(signatures[0].authenticated ? ['authenticated', 'service_role'] : ['service_role'])
+    for (const { result: { own } } of runs) {
+      expect(own.error).toBeNull()
+      expect(own.writes).toEqual([])
+      nothingFromB(own)
+    }
+    const names = [null, ' Test-EL AB ', 'Test EL Aktiebolag', COMPANY.A, COMPANY.B, UNKNOWN_ID]
+    const expected = ['', 'testel', 'testel', ...[COMPANY.A, COMPANY.B, UNKNOWN_ID].map(id => id.replaceAll('-', ''))]
+    for (const side of ['A', 'B'] as const) {
+      for (const { role } of runs) {
+        await db.exec('begin read only')
+        try {
+          const claims = { role, sub: MEMBER[side], aud: 'authenticated', aal: 'aal2', session_id: SESSION[side] }
+          await db.query("select set_config('request.jwt.claims', $1, true), set_config('row_security', 'on', true)", [JSON.stringify(claims)])
+          await db.exec(`set local role ${role}`)
+          const res = await db.query<{ key: string }>(`select public.gridex_grid_owner_name_key(x) as key
+            from unnest($1::text[]) with ordinality as n(x, ord) order by ord`, [names])
+          expect(res.rows.map(r => r.key)).toEqual(expected)
+        } finally { await db.exec('rollback') }
+      }
+    }
   })
 
   it('låter bara service_role hämta ur kön för inkommande post', async () => {
@@ -128,6 +213,55 @@ describe('bolagsgränsen i databasfunktionerna', () => {
       expect(graph.value('customer_operation_jobs', side, 'operation_id')).toBe(fixedId(side, 'public.customer_operation_jobs.operation_id'))
     }
   })
+
+  it('öppnar bara eget manuellt mejl, loggar läsningen och nekar även eget mejl när uppdraget avslutats', async () => {
+    const name = 'gridex_read_manual_mail_v1'
+    const calls = await run(name)
+    expect(calls.map(call => call.role)).toEqual(['authenticated'])
+    const { own, probes, company } = calls[0].result
+    const id = graph.value('manual_inbound_messages', 'A', 'id')
+    nothingFromB(own)
+    expect(own.error).toBeNull()
+    expect(JSON.parse(own.result)).toMatchObject({ id, company_id: COMPANY.A, body_text: 'Provbrev ' + id, attachments: [] })
+    expect(own.writes).toHaveLength(2)
+    const journal = own.writes.map(row => {
+      expect(row).toMatch(/^\+public\.audit_logs /)
+      return JSON.parse(row.slice('+public.audit_logs '.length))
+    })
+    expect(journal).toEqual(expect.arrayContaining([
+      expect.objectContaining({ company_id: COMPANY.A, actor_user_id: MEMBER.A, action: 'manual_mail_read_authorized', entity_type: 'manual_inbound_message', entity_id: id }),
+      expect.objectContaining({
+        company_id: COMPANY.A, actor_user_id: MEMBER.A, action: 'protected_identity.document_viewed',
+        entity_type: 'customer_protected_identity', entity_id: graph.value('customer_protected_identities', 'A', 'id'),
+        metadata: expect.objectContaining({ rule: 'R19', resource_type: 'customer_protected_identity' }),
+      }),
+    ]))
+    expect(probes.map(item => item.label)).toEqual(['manual_inbound_messages.id'])
+    const denied = (out: Outcome) => {
+      nothingFromB(out)
+      expect(out).toMatchObject({ error: null, result: 'null', writes: [] })
+    }
+    denied(probes[0].foreign)
+    denied(probes[0].unknown)
+    expect(company).not.toBeNull()
+    denied(company!)
+    const signature = surface.find(item => item.name === name)!
+    const entry = [CASES[name]].flat()[0]
+    const split = await probe.probe(signature, {
+      ...entry,
+      prepare: graph => `${entry.prepare!(graph)};
+        update public.manual_inbound_attachment_decisions set superseded_at=null,superseded_by=null
+        where manual_inbound_message_id='${id}'`,
+    }, argumentsFor(signature, entry), 'authenticated')
+    denied(split.own)
+    const revoked = await probe.probe(signature, {
+      ...entry,
+      prepare: graph => `${entry.prepare!(graph)};
+        update public.company_memberships set status='revoked',is_active=false
+        where company_id='${COMPANY.A}' and user_id='${MEMBER.A}'`,
+    }, argumentsFor(signature, entry), 'authenticated')
+    denied(revoked.own)
+  }, 120_000)
 
   it('köar ett giltigt omtag endast med bolagets egen mejllogg', async () => {
     const calls = await run('gridex_queue_company_email_v1')

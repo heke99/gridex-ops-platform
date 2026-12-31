@@ -9,7 +9,10 @@ vi.mock('@/lib/supabase/service', () => ({
   supabaseService: { from, rpc: async () => ({ data: { ok: true } }) },
 }))
 vi.mock('@/lib/ediel/security/expisoftCertificateDirectory', () => ({
-  fetchReceiverCertificatesFromExpisoft: fetchDirectory,
+  // The directory service always returns the address it searched for.
+  fetchReceiverCertificatesFromExpisoft: async (input: { smtpEmail: string }) => ({
+    lookupEmail: input.smtpEmail.trim().toLowerCase(), ...(await fetchDirectory(input)),
+  }),
 }))
 vi.mock('@/lib/ediel/routeProfileProductionReadiness', () => ({ refreshProductionRouteProfileReadiness: vi.fn() }))
 
@@ -300,4 +303,69 @@ it('does not count a positive lookup when a concurrent registration wins the uni
   expect(result.found).toBeGreaterThan(0)
   expect(result.errors?.length).toBeGreaterThan(0)
   expect(result).toMatchObject({ valid: 0, inserted: 0, updated: 0 })
+})
+
+it('rejects a directory answer for another address without writing the actor register', async () => {
+  setup()
+  fetchDirectory.mockResolvedValue({ ...liveHit, lookupEmail: 'other@example.invalid' })
+  const result = await refreshCertificatesForActor({ actorId: 'actor', triggeredBy: 'manual' })
+  expect(result).toMatchObject({ ok: false, valid: 0 })
+  expect(insert).not.toHaveBeenCalled()
+})
+
+it('records the shared route address but compares an address owned by one company only', async () => {
+  setup(undefined, [])
+  const fallback = from.getMockImplementation()!
+  const update = vi.fn()
+  let stored: Record<string, unknown> | null = null
+  from.mockImplementation((table: string) => {
+    const db = fallback(table)
+    if (table === 'platform_actor_routes') db.data = [{ id: 'r', actor_id: 'actor', message_family: 'PRODAT',
+      environment: 'production', communication_address: 'route@example.invalid', status: 'active' }]
+    if (table === 'platform_actor_certificates') {
+      db.data = stored
+      db.update = (value: unknown) => { update(value); return db }
+    }
+    return db
+  })
+  fetchDirectory.mockImplementation(async ({ smtpEmail }: { smtpEmail: string }) => ({ ...liveHit, lookupEmail: smtpEmail }))
+  await refreshCertificatesForActor({ actorId: 'actor', triggeredBy: 'manual' })
+  const addresses = insert.mock.calls.map(([payload]) => payload.metadata.lookupEmail)
+  expect(addresses).toContain('route@example.invalid')
+  expect(addresses).not.toContain(email)
+
+  // The company address differs from the recorded one: hold, and do not overwrite.
+  stored = { id: 'row', status: 'valid', updated_at: 'now', metadata: { lookupEmail: 'recorded@example.invalid' } }
+  await refreshCertificatesForActor({ actorId: 'actor', triggeredBy: 'manual' })
+  expect(update).not.toHaveBeenCalled()
+})
+
+it.each([true, false])('redovisar inte en sökning som klar när slutbeskedet inte kan sparas (databasen svarar: %s)', async works => {
+  setup(undefined, [])
+  const fallback = from.getMockImplementation()!
+  const audits: string[] = []
+  from.mockImplementation((table: string) => {
+    if (table === 'ediel_certificate_refresh_jobs') {
+      const row = { data: { id: 'job' }, error: null }
+      return { insert: () => ({ select: () => ({ single: async () => row, maybeSingle: async () => row }) }),
+        update: () => ({ eq: async () => ({ error: works ? null : { code: '57014', message: 'timeout' } }) }) }
+    }
+    const db = fallback(table)
+    if (/audit/.test(table)) return { ...db, insert: (row: Record<string, unknown>) => { audits.push(JSON.stringify(row)); return { error: null } } }
+    return db
+  })
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  fetchDirectory.mockImplementation(async ({ smtpEmail }: { smtpEmail: string }) => ({ ...liveHit, lookupEmail: smtpEmail }))
+  const result = await refreshCertificatesForActor({ actorId: 'actor', triggeredBy: 'manual' })
+  expect(result.ok).toBe(works)
+  expect(result.outcome).toBe(works ? 'valid_certificate' : 'failed')
+  expect(audits.some(row => row.includes('actor_completed'))).toBe(works)
+})
+
+it('skiljer ett hittat men utgånget certifikat från en lyckad uppdatering', async () => {
+  setup(undefined, [])
+  fetchDirectory.mockImplementation(async ({ smtpEmail }: { smtpEmail: string }) => ({ ...liveHit, lookupEmail: smtpEmail, certificates: [{ ...liveHit.certificates[0], validTo: '2026-12-15T00:00:00Z' }] }))
+  const result = await refreshCertificatesForActor({ actorId: 'actor', triggeredBy: 'manual' })
+  expect(result).toMatchObject({ valid: 0, outcome: 'no_valid_certificate' })
+  expect(result.found).toBeGreaterThan(0)
 })

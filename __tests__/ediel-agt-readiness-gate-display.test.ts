@@ -4,7 +4,7 @@ import {beforeEach,expect,it,vi} from 'vitest'
 vi.mock('server-only', () => ({}))
 const io=vi.hoisted(()=>({guard:vi.fn(),runtime:vi.fn(),gate:vi.fn(),runs:vi.fn(),settings:vi.fn(),start:vi.fn(),outbound:vi.fn()}))
 vi.mock('@/lib/admin/guards',()=>({requirePlatformAdminAccess:io.guard}))
-vi.mock('@/lib/ediel/testing/agtRuntime',()=>({getEdielAgtSupplierRuntime:io.runtime}))
+vi.mock('@/lib/ediel/testing/agtBoundRuntime',()=>({getBoundEdielAgtSupplierRuntime:io.runtime}))
 vi.mock('@/lib/ediel/testing/environmentGate',()=>({evaluateEdielEnvironmentGate:io.gate}))
 vi.mock('@/lib/ediel/db',()=>({listEdielTestRuns:io.runs}))
 vi.mock('@/lib/ediel/systemTestSettings',()=>({getEdielSystemTestSettings:io.settings}))

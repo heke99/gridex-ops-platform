@@ -1,7 +1,7 @@
 import { invoiceeNameLines } from '../prodat/partyNameLines'
 import { declaredAddress } from '../prodat/addressSlots'
-// Uppgifter ur kundens signerade avtal som en handläggare registrerar och en annan person
-// godkänner, i stället för utgivarens signerade källa (R44.5.6 PB.03). Paketet binder
+import { registeredBasisText } from './registeredBasisText'
+// Handläggaren kan intyga exakt registrerade avtalsuppgifter. Paketet binder
 // uppgifterna till avtalets PDF. Databasen prövar paketet, avtalet och granskningen igen.
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
@@ -13,6 +13,8 @@ export const REQUESTED_METHODS = { Z04: 'Kvartsmätning', Z03: 'Nätägaren avg�
 
 /** Databasens skäl att inte ta emot en uppgift, och vad handläggaren gör åt det. */
 export const REGISTERED_CONTRACT_ERRORS: Record<string, string> = {
+  ...Object.fromEntries(['signature','name','identity','point','network','poa','date','address','method',
+    'evidence','permission','scope','review','dispute'].map(k => ['contract_check_'+k,registeredBasisText(['contract_check_'+k])])),
   registered_contract_input_invalid: 'Kontrollera uppgifterna. Fyll i obligatoriska fält och kontrollera att uppgifterna stämmer med avtalet.',
   contract_intake_current_company_network_source_required: 'Nätägaren är inte styrkt för anläggningens nätområde. Registrera och godkänn balansansvarig för nätområdet först.',
   contract_intake_actual_immutable_original_bytes_required: 'Filen är inte samma PDF som det arkiverade signerade avtalet.',

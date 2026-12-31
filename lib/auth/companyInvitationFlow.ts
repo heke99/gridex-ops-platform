@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import { tenantSelect } from '@/lib/supabase/tenantQuery'
+import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
 import type { User } from '@supabase/supabase-js'
 import { supabaseService } from '@/lib/supabase/service'
 import { acceptCompanyInvitationAccess } from '@/lib/auth/companyUserAccess'
@@ -33,7 +33,8 @@ type CompanyInviteInput = {
   roleKey: string
   actorUserId: string | null
   source: string
-  sendEmail?: boolean
+  /** Utskicket görs alltid av den köade leveransen. En inbjudan utan mejl finns inte. */
+  sendEmail?: true
   idempotencyKey?: string
   staffOperation?: 'invite'
   channel?: 'ops' | 'staff_api'
@@ -50,6 +51,7 @@ type CompanyInvitationRow = {
   status: string | null
   invited_user_id?: string | null
   expires_at?: string | null
+  metadata?: Record<string, unknown> | null
   company_name?: string | null
 }
 
@@ -96,11 +98,13 @@ export async function provisionExternalStaffBootstrapInvitation(input: {
   return pendingInvitationResult(data, email, authority.tenantAuth.origin)
 }
 
-async function safeRecordAuthEmailEvent(input: Parameters<typeof recordAuthEmailEvent>[0]) {
+async function safeRecordAuthEmailEvent(input: Parameters<typeof recordAuthEmailEvent>[0]): Promise<boolean> {
   try {
     await recordAuthEmailEvent(input)
+    return true
   } catch (error) {
     console.warn('Could not record auth/company access event', error)
+    return false
   }
 }
 
@@ -109,13 +113,21 @@ async function upsertInvitedUserProfile(input: {
   email: string
   fullName: string | null
   source: string
+  isNewAccount: boolean
 }) {
   const now = new Date().toISOString()
+  // Profilen delas av alla bolag. En inbjudan får bara namnge ett nytt konto som saknar namn.
+  let name: { fullName?: string } = {}
+  if (input.isNewAccount && input.fullName) {
+    const current = await supabaseService.from('user_profiles').select('full_name').eq('id', input.user.id).maybeSingle()
+    if (current.error && !isIgnorableSchemaError(current.error)) throw current.error
+    if (!current.data?.full_name?.trim()) name = { fullName: input.fullName }
+  }
 
   await upsertAuthUserProfile({
     userId: input.user.id,
     email: input.email,
-    fullName: input.fullName,
+    ...name,
     emailConfirmedAt: input.user.email_confirmed_at ?? undefined,
     lastInviteSentAt: now,
     lastAction: 'invite_sent',
@@ -124,12 +136,17 @@ async function upsertInvitedUserProfile(input: {
   const payload: Record<string, unknown> = {
     id: input.user.id,
     email: input.email,
-    full_name: input.fullName,
+    ...(name.fullName ? { full_name: name.fullName } : {}),
     updated_at: now,
   }
 
   const { error } = await supabaseService.from('user_profiles').upsert(payload, { onConflict: 'id' })
   if (error && !isIgnorableSchemaError(error)) throw error
+}
+
+/** Kontot skapades av en tidigare inbjudan men personen har aldrig loggat in. */
+function isUnusedInvitedAccount(user: User) {
+  return Boolean(user.invited_at) && !user.last_sign_in_at
 }
 
 async function createOrResolveInvitedAuthUser(input: {
@@ -141,13 +158,6 @@ async function createOrResolveInvitedAuthUser(input: {
   const existing = await findAuthUserByEmail(input.email)
 
   if (existing) {
-    const { data, error } = await supabaseService.auth.admin.updateUserById(existing.id, {
-      user_metadata: {
-        ...(existing.user_metadata ?? {}),
-        full_name: input.fullName ?? existing.user_metadata?.full_name ?? null,
-      },
-    })
-    if (error) throw error
     if (input.sendEmail) {
       const otp = await supabaseService.auth.signInWithOtp({
         email: input.email,
@@ -155,7 +165,7 @@ async function createOrResolveInvitedAuthUser(input: {
       })
       if (otp.error) throw otp.error
     }
-    return { user: data.user ?? existing, wasCreated: false, emailSent: input.sendEmail }
+    return { user: existing, wasCreated: isUnusedInvitedAccount(existing), emailSent: input.sendEmail }
   }
 
   if (!input.sendEmail) {
@@ -214,10 +224,9 @@ export async function deliverCompanyInvitationIntent(input: {
       email: input.email,
       fullName: input.fullName,
       source: input.source,
+      isNewAccount: authResult.wasCreated,
     })
-    const { error: updateError } = await supabaseService
-      .from('company_invitations')
-      .update({
+    const { error: updateError } = await tenantUpdate(input.companyId, 'company_invitations', {
         invited_user_id: authResult.user.id,
         metadata: {
           invite_source: input.source,
@@ -228,11 +237,10 @@ export async function deliverCompanyInvitationIntent(input: {
         updated_at: new Date().toISOString(),
       })
       .eq('id', input.invitationId)
-      .eq('company_id', input.companyId)
       .eq('status', 'pending')
     if (updateError) throw updateError
 
-    await safeRecordAuthEmailEvent({
+    const receiptSaved = await safeRecordAuthEmailEvent({
       userId: authResult.user.id,
       email: input.email,
       eventType: 'invite_sent',
@@ -249,6 +257,22 @@ export async function deliverCompanyInvitationIntent(input: {
         inviteLinkRequired: true,
       },
     })
+    // Utan kvittot skulle ett nytt konto behandlas som befintligt och hoppa över lösenordssteget.
+    if (!receiptSaved && authResult.wasCreated && authResult.emailSent) {
+      const { error: markerError } = await tenantUpdate(input.companyId, 'company_invitations', {
+          metadata: {
+            invite_source: input.source,
+            access_source: 'verified_auth_invitation_link',
+            provider_delivery_status: 'sent',
+            login_ready: false,
+            new_account_without_receipt: authResult.user.id,
+          },
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', input.invitationId)
+        .eq('status', 'pending')
+      if (markerError) console.warn('Could not mark the invited account as new', markerError)
+    }
     return {
       userId: authResult.user.id,
       wasCreated: authResult.wasCreated,
@@ -256,9 +280,7 @@ export async function deliverCompanyInvitationIntent(input: {
       acceptUrl,
     }
   } catch (error) {
-    await supabaseService
-      .from('company_invitations')
-      .update({
+    await tenantUpdate(input.companyId, 'company_invitations', {
         metadata: {
           invite_source: input.source,
           access_source: 'verified_auth_invitation_link',
@@ -269,7 +291,6 @@ export async function deliverCompanyInvitationIntent(input: {
         updated_at: new Date().toISOString(),
       })
       .eq('id', input.invitationId)
-      .eq('company_id', input.companyId)
       .eq('status', 'pending')
 
     await safeRecordAuthEmailEvent({
@@ -290,6 +311,61 @@ export async function deliverCompanyInvitationIntent(input: {
   }
 }
 
+type EarlierInvitation = {
+  id: string; token: string | null; status: string; expires_at: string | null; idempotency_key: string | null; role_key: string | null
+}
+const REPLACEABLE_INVITATION_STATUSES = ['pending', 'invited', 'sending', 'sent', 'delivery_uncertain', 'failed']
+
+/**
+ * Väljer nyckel när handläggaren bjuder in utan egen nyckel. Pågående utskick återanvänds, annars blir det en ny inbjudan.
+ * En person har en roll i bolaget. Därför ersätts alla öppna inbjudningar till personen, även med annan roll.
+ */
+async function nextInvitationAttempt(companyId: string, email: string, roleKey: string, baseKey: string): Promise<
+  { idempotencyKey: string; ongoing: EarlierInvitation | null; replaces: EarlierInvitation[] }> {
+  const { data, error } = await tenantSelect(companyId, 'company_invitations', 'id, token, status, expires_at, idempotency_key, role_key')
+    .eq('email', email)
+    .order('created_at', { ascending: false }).limit(200)
+  if (error) throw error
+  const earlier = (data ?? []) as unknown as EarlierInvitation[]
+  const replaceable = earlier.filter((row) => REPLACEABLE_INVITATION_STATUSES.includes(row.status))
+  const latest = earlier.find((row) => row.role_key === roleKey)
+  if (!latest) return { idempotencyKey: baseKey, ongoing: null, replaces: replaceable }
+  const open = latest.status === 'pending' && (!latest.expires_at || new Date(latest.expires_at).getTime() > Date.now())
+  if (open && latest.token && latest.idempotency_key) {
+    const { data: job, error: jobError } = await tenantSelect(companyId, 'company_provisioning_jobs', 'status')
+      .eq('job_key', 'auth_invite').eq('idempotency_key', latest.idempotency_key).maybeSingle()
+    if (jobError) throw jobError
+    const status = (job as { status?: string } | null)?.status ?? ''
+    if (['pending', 'processing', 'retry', 'blocked_tenant_state'].includes(status)) {
+      return { idempotencyKey: latest.idempotency_key, ongoing: latest, replaces: replaceable.filter((row) => row.id !== latest.id) }
+    }
+  }
+  return {
+    idempotencyKey: `${baseKey}:after:${latest.id}`, ongoing: null, replaces: replaceable,
+  }
+}
+
+/** Bara den senaste länken ska gälla. Faller steget stängs de gamla vid nästa försök. */
+async function revokeReplacedInvitations(companyId: string, replaces: EarlierInvitation[]): Promise<void> {
+  if (replaces.length === 0) return
+  const now = new Date().toISOString()
+  const { error } = await tenantUpdate(companyId, 'company_invitations', { status: 'invitation_revoked', revoked_at: now, updated_at: now }).in('id', replaces.map((row) => row.id))
+    .in('status', REPLACEABLE_INVITATION_STATUSES)
+  if (error) throw error
+}
+
+/** Anrop med egen nyckel kan vara en upprepning. Därför stängs bara inbjudningar som är äldre än den som svaret gäller. */
+async function revokeOlderInvitations(companyId: string, email: string, invitationId: string | null): Promise<void> {
+  if (!invitationId) return
+  const { data, error } = await tenantSelect(companyId, 'company_invitations', 'id, token, status, expires_at, idempotency_key, role_key')
+    .eq('email', email).order('created_at', { ascending: false }).limit(200)
+  if (error) throw error
+  const rows = (data ?? []) as unknown as EarlierInvitation[]
+  const current = rows.findIndex((row) => row.id === invitationId)
+  if (current < 0) return
+  await revokeReplacedInvitations(companyId, rows.slice(current + 1).filter((row) => REPLACEABLE_INVITATION_STATUSES.includes(row.status)))
+}
+
 export async function provisionCompanyInvitation(input: CompanyInviteInput): Promise<CompanyInviteProvisionResult> {
   const email = normalizeEmail(input.email)
   if (!email) throw new Error('E-post saknas.')
@@ -303,7 +379,13 @@ export async function provisionCompanyInvitation(input: CompanyInviteInput): Pro
     await requireStaffTenantOnboardingReady(authority)
   }
 
-  const idempotencyKey = input.idempotencyKey || `tenant-invitation:${input.companyId}:${hashCompanyInvitationToken(`${email}:${input.roleKey}`)}`
+  const attempt = input.idempotencyKey ? null : await nextInvitationAttempt(input.companyId, email, input.roleKey,
+    `tenant-invitation:${input.companyId}:${hashCompanyInvitationToken(`${email}:${input.roleKey}`)}`)
+  if (attempt?.ongoing) {
+    await revokeReplacedInvitations(input.companyId, attempt.replaces)
+    return pendingInvitationResult({ invitation_id: attempt.ongoing.id, token: attempt.ongoing.token }, email, portalOrigin)
+  }
+  const idempotencyKey = input.idempotencyKey ?? attempt!.idempotencyKey
   const { data, error } = await supabaseService.rpc('canonical_create_tenant_invitation', {
     p_command: {
       company_id: input.companyId,
@@ -318,17 +400,24 @@ export async function provisionCompanyInvitation(input: CompanyInviteInput): Pro
     },
   })
   if (error) throw error
+  if (attempt) await revokeReplacedInvitations(input.companyId, attempt.replaces)
+  else await revokeOlderInvitations(input.companyId, email, (data as { invitation_id?: string | null } | null)?.invitation_id ?? null)
   // Provider delivery is owned exclusively by the leased provisioning worker.
   // Returning after the durable intent commits removes the race where the
   // request and cron worker could send competing, non-idempotent Auth emails.
   return pendingInvitationResult(data, email, portalOrigin)
 }
 
+function isInvitationExpired(invitation: Pick<CompanyInvitationRow, 'expires_at'>): boolean {
+  const expiresAt = invitation.expires_at ? new Date(invitation.expires_at).getTime() : null
+  return expiresAt !== null && expiresAt < Date.now()
+}
+
 export async function getCompanyInvitationByToken(token: string): Promise<CompanyInvitationRow | null> {
   const hash = hashCompanyInvitationToken(token)
   const { data, error } = await supabaseService
     .from('company_invitations')
-    .select('id, company_id, email, full_name, membership_role, role_key, status, invited_user_id, expires_at')
+    .select('id, company_id, email, full_name, membership_role, role_key, status, invited_user_id, expires_at, metadata')
     .eq('accept_token_hash', hash)
     .maybeSingle()
 
@@ -351,8 +440,11 @@ export async function getCompanyInvitationByToken(token: string): Promise<Compan
     companyName = null
   }
 
+  const invitation = data as unknown as CompanyInvitationRow
   return {
-    ...(data as unknown as CompanyInvitationRow),
+    ...invitation,
+    // Ingen skriver om statusen när tiden går ut. Sidan och mottagandet ska ändå ge samma besked.
+    status: invitation.status === 'pending' && isInvitationExpired(invitation) ? 'expired' : invitation.status,
     company_name: companyName,
   }
 }
@@ -368,6 +460,8 @@ async function isNewCompanyInvitationAccount(invitation: CompanyInvitationRow, u
     .eq('metadata->>existingUser', 'false').eq('metadata->>inviteLinkRequired', 'true')
     .maybeSingle()
   if (error) throw error
+  if (!data && invitation.invited_user_id === user.id &&
+      invitation.metadata?.new_account_without_receipt === user.id) return true
   const metadata = (data as { metadata?: Record<string, unknown> } | null)?.metadata
   return metadata?.existingUser === false && metadata.inviteLinkRequired === true
 }
@@ -400,10 +494,8 @@ export async function acceptCompanyInvitationByToken(token: string) {
     }
   }
 
+  if (invitation.status === 'expired') throw new Error('Inbjudan har gått ut. Be administratören skicka en ny inbjudan.')
   if (invitation.status !== 'pending') throw new Error('Inbjudan är återkallad eller inte längre giltig.')
-
-  const expiresAt = invitation.expires_at ? new Date(invitation.expires_at).getTime() : null
-  if (expiresAt && expiresAt < Date.now()) throw new Error('Inbjudan har gått ut. Be administratören skicka en ny inbjudan.')
 
   const authUser = auth.user
   const passwordSetupRequired = await isNewCompanyInvitationAccount(invitation, authUser)
@@ -416,7 +508,8 @@ export async function acceptCompanyInvitationByToken(token: string) {
     idempotencyKey: `tenant-invitation-accept:${invitation.company_id}:${invitation.id}:${authUser.id}`,
   })
 
-  await recordAuthEmailEvent({
+  // Åtkomsten är redan sparad. Ett loggfel får inte leda den nya användaren förbi lösenordssteget.
+  await safeRecordAuthEmailEvent({
     userId: authUser.id,
     email,
     eventType: 'company_invitation_accepted',

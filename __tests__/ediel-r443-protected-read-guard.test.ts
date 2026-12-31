@@ -204,6 +204,38 @@ describe('den gemensamma maskningen (R19)', () => {
     vi.unstubAllEnvs()
   })
 
+  it.each(['gridex_manual_mail_review_v1', 'gridex_manual_mail_diagnostics_v1'])(
+    '%s behåller vyn och skyddar både länkade och okopplade mejl', async view => {
+      vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://db.example.test')
+      vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'a')
+      vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 's')
+      const loose = '30000000-0000-4000-8000-000000000001'
+      const rpc = vi.fn(async () => ({ data: [loose], error: null }))
+      vi.doMock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({ rpc }) }))
+      vi.stubGlobal('fetch', async (input: URL) => {
+        const url = new URL(String(input))
+        if (url.pathname.endsWith('/gridex_protected_customer_links_v1')) return Response.json({ [hidden]: [hidden, link] })
+        expect(url.pathname).toBe(`/rest/v1/${view}`)
+        expect(url.searchParams.get('select')).toBe('subject,gx_protected_owner:customer_id,gx_protected_owner_0:request_id,gx_protected_owner_row:id')
+        return Response.json([
+          { subject: 'A', gx_protected_owner: hidden },
+          { subject: 'B', gx_protected_owner: null, gx_protected_owner_0: link },
+          { subject: 'C', gx_protected_owner: null, gx_protected_owner_row: loose },
+          { subject: 'D', gx_protected_owner: other },
+        ])
+      })
+      try {
+        const get = withProtectedCustomerMask(() => protectedCustomerFetch(`https://db.example.test/rest/v1/${view}?select=subject`))
+        expect(await (await get()).json()).toEqual([{ subject: L }, { subject: L }, { subject: L }, { subject: 'D' }])
+        expect(rpc).toHaveBeenCalledWith('gridex_protected_customer_hidden_rows_v1', { p_table: 'manual_inbound_messages', p_ids: [loose] })
+      } finally {
+        vi.doUnmock('@/lib/supabase/server')
+        vi.unstubAllEnvs()
+        vi.unstubAllGlobals()
+      }
+    },
+  )
+
   it('ett meddelande utan koppling döljs när databasen säger det; tid och referens är kvar', async () => {
     vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://db.example.test'); vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'a'); vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 's')
     const loose = '30000000-0000-4000-8000-000000000001', decided = '30000000-0000-4000-8000-000000000002', linked = '30000000-0000-4000-8000-000000000003'

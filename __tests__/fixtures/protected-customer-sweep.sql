@@ -125,6 +125,11 @@ BEGIN
       AND has_schema_privilege(n.oid, 'USAGE') AND has_any_column_privilege(c.oid, 'SELECT') ORDER BY 2, 3 LOOP
     BEGIN
       EXECUTE format('SELECT coalesce(bool_or(x::text ~* ''ZQskyddad''), false), coalesce(bool_or(x::text ~* ''ZQgranne''), false) FROM (SELECT %s FROM %I.%I) x', t.cols, t.nspname, t.relname) INTO s, g;
+      -- Brevens enda synliga kolumner är id och company_id. Pröva även de verkliga rad-id:na.
+      IF t.nspname = 'public' AND t.relname = 'manual_inbound_messages' THEN
+        SELECT s OR EXISTS (SELECT FROM public.manual_inbound_messages WHERE id = sweep.id('skyddad', t.relname)),
+               g OR EXISTS (SELECT FROM public.manual_inbound_messages WHERE id = sweep.id('granne', t.relname)) INTO s, g;
+      END IF;
       INSERT INTO sweep.result VALUES (reader, CASE WHEN t.relkind = 'v' THEN 'view' ELSE 'table' END, t.nspname || '.' || t.relname, s, g, NULL, true);
     EXCEPTION WHEN OTHERS THEN INSERT INTO sweep.result VALUES (reader, CASE WHEN t.relkind = 'v' THEN 'view' ELSE 'table' END, t.nspname || '.' || t.relname, false, false, SQLERRM, false); END;
   END LOOP;
@@ -144,9 +149,12 @@ BEGIN
         v := NULL;
         SELECT format_type(f.types[i], NULL) AS typ, coalesce(f.proargnames[i + 1], '') AS name INTO a;
         IF a.typ = 'uuid' THEN v := quote_literal(CASE WHEN a.name ~ 'company|tenant' THEN sweep.id('x', 'company') WHEN a.name ~ 'actor|user' THEN sweep.id('x', reader)
+            WHEN f.nspname = 'public' AND f.proname = 'gridex_read_manual_mail_v1' AND a.name = 'p_message_id' THEN sweep.id(who, 'manual_inbound_messages-whole')
             WHEN a.name = 'p_request_id' AND f.proname ~ 'switch' THEN sweep.id(who, 'supplier_switch_requests')
             WHEN a.name = 'p_case_id' AND f.proname ~ 'energy_sharing' THEN sweep.id(who, 'energy_sharing_cases')
             ELSE sweep.id(who, coalesce(sweep.target(a.name), sweep.target(regexp_replace(a.name, '^p_', '')), 'customers')) END) || '::uuid';
+        ELSIF f.nspname = 'public' AND f.proname = 'gridex_read_manual_mail_v1' AND a.name = 'p_part' THEN
+          v := 'NULL::integer'; -- Öppna själva brevet, inte en påhittad bilaga.
         ELSIF i < f.pronargs - f.pronargdefaults THEN
           v := CASE WHEN a.typ = 'uuid[]' THEN format('ARRAY[%L, %L]::uuid[]', sweep.id(who, 'customers'), sweep.id(who, 'grid_owner_information_requests'))
             WHEN a.typ = 'jsonb' THEN quote_literal(jsonb_build_object('customer_id', sweep.id(who, 'customers'), 'contractId', sweep.id(who, 'customer_contracts'), 'supplyPeriodId', sweep.id(who, 'customer_supply_periods'), 'automation_key', who)) || '::jsonb'
@@ -189,6 +197,10 @@ INSERT INTO public.role_permissions (role_id, role_key, permission_id, permissio
 INSERT INTO public.user_roles (user_id, company_id, role, role_id) SELECT sweep.id('x', u), sweep.id('x', 'company'), 'svep_' || u, sweep.id('role', u) FROM unnest(ARRAY['ordinary', 'handler']) u;
 SELECT sweep.fill(who, unowned) FROM unnest(ARRAY['skyddad', 'granne']) who, unnest(ARRAY[false, true]) unowned;
 SELECT sweep.fill(who, true, true) FROM unnest(ARRAY['skyddad', 'granne']) who;
+-- Det första brevet för varje kund har ett aktivt delbeslut. Lägg också ett helt tilldelat brev utan delbeslut.
+INSERT INTO public.manual_inbound_messages (id, company_id, customer_id, subject, from_email, body_text)
+  SELECT sweep.id(who, 'manual_inbound_messages-whole'), sweep.id('x', 'company'), sweep.id(who, 'customers'),
+    sweep.marker(who), sweep.marker(who), sweep.marker(who) FROM unnest(ARRAY['skyddad', 'granne']) who;
 INSERT INTO public.customer_protected_identities (company_id, customer_id, evidence_reference, evidence_date, registered_by)
   VALUES (sweep.id('x', 'company'), sweep.id('skyddad', 'customers'), 'U-1', '2026-12-01', sweep.id('x', 'handler'));
 -- States some functions ask for before they answer.
@@ -208,6 +220,8 @@ UPDATE public.grid_owner_data_requests SET status = 'received';
 UPDATE public.supplier_switch_requests r SET automation_key = k, status = 'queued' FROM unnest(ARRAY['skyddad', 'granne']) k WHERE r.id = sweep.id(k, 'supplier_switch_requests');
 SET session_replication_role = origin;
 
+-- Återställ journalens ordinarie skapande av request_id efter provraderna.
+ALTER TABLE public.audit_logs ENABLE TRIGGER audit_logs_normalize_context_v1;
 GRANT USAGE ON SCHEMA sweep, auth TO authenticated, anon;
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA sweep TO authenticated, anon;
 GRANT SELECT, INSERT ON ALL TABLES IN SCHEMA sweep TO authenticated, anon;

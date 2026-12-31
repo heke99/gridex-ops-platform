@@ -116,7 +116,7 @@ export async function updateCompanySettingsAction(
     const requestedOperatingEnvironment = normalizeEnvironment(formData.get('operating_environment'))
     const isLiveApproved = productionStatus?.productionApproved === true
     if (requestedOperatingEnvironment === 'production' && !isLiveApproved) {
-      return { ok: false, message: 'Produktion kan bara aktiveras via superadmin go-live efter godkända tester, production route och live-godkännande.' }
+      return { ok: false, message: 'Skarp drift startas av Gridex när testerna är godkända och kopplingen till nätägaren finns.' }
     }
     const operatingEnvironment = isLiveApproved ? requestedOperatingEnvironment : 'test'
 

@@ -64,9 +64,9 @@ export async function AdminCustomersPage({
  const query = (resolvedSearchParams.q ?? '').trim()
  const opsFilter = normalizeOperationsFilter(resolvedSearchParams.ops)
  const statusFilter = normalizeStatusFilter(resolvedSearchParams.status)
- const contractFilter = normalizeContractFilter(resolvedSearchParams.contract)
+ const requestedContractFilter = normalizeContractFilter(resolvedSearchParams.contract)
  const customerTypeFilter = normalizeCustomerTypeFilter(resolvedSearchParams.customerType)
- const flagFilter = normalizeCustomerFlagFilter(resolvedSearchParams.flag)
+ const requestedFlagFilter = normalizeCustomerFlagFilter(resolvedSearchParams.flag)
  const page = normalizePage(resolvedSearchParams.page)
 
  const scopedCompanyId = tenantScope.companyId
@@ -76,6 +76,9 @@ export async function AdminCustomersPage({
  const canCreateCustomer = canOpen(getAdminPageRequirement('customers.intake'))
  const canOpenSwitchWorkspace = canOpen(getAdminPageRequirement('operations.switches'))
  const canReadContracts = canOpen({ anyOf: ['contracts.read'] })
+ // Utan rätt att läsa avtal får varken listan eller filtret visa vilka avtal kunden har.
+ const contractFilter = canReadContracts ? requestedContractFilter : 'all'
+ const flagFilter = !canReadContracts && ['multi_contract', 'consolidated_invoice', 'billing_ready'].includes(requestedFlagFilter) ? 'all' : requestedFlagFilter
 
  if (!tenantScope.isPlatformAdmin && !scopedCompanyId) {
  return (
@@ -158,7 +161,7 @@ export async function AdminCustomersPage({
  else query = query.in('company_id', selectedCompanyIds)
  return query.order('created_at', { ascending: false }).limit(150)
  }, customers, 'outbound'),
- safeLatestContractsByCustomerIds(customerIds, scopedCompanyId),
+ canReadContracts ? safeLatestContractsByCustomerIds(customerIds, scopedCompanyId) : new Map<string, LatestCustomerContractSummary>(),
  ])
  : [
  await readCustomerOperationsRows<CustomerSiteRow>(() => Promise.resolve({ data: [], error: null, count: 0 }), [], 'sites'),
@@ -294,7 +297,7 @@ export async function AdminCustomersPage({
        ['Matchande kunder', pageResult.total],
        ['Kundposter med aktiv status', pageResult.counts.active],
        ['Inaktiva kunder', pageResult.counts.inactive],
-       ['Aktiva avtal på sidan', activeContractsOnPage],
+       ...(canReadContracts ? [['Aktiva avtal på sidan', activeContractsOnPage]] : []),
        ['Ärendeuppföljning på sidan', unknownOperationsCustomers ? 'Kan inte fastställas' : activeOperationsCustomers],
      ].map(([label, count]) => <div key={label}><dt className="text-xs text-slate-600">{label}</dt><dd className="mt-1 text-xl font-semibold tabular-nums text-slate-950">{count}</dd></div>)}
    </dl>
@@ -328,11 +331,11 @@ export async function AdminCustomersPage({
                  <option value="all">Alla kundtyper</option><option value="private">Privatperson</option><option value="business">Företag</option><option value="association">Förening</option>
                </select>
              </label>
-             <label className="grid gap-1 text-xs font-medium text-slate-600">Avtal
+             {canReadContracts ? <label className="grid gap-1 text-xs font-medium text-slate-600">Avtal
                <select aria-label="Avtal" name="contract" defaultValue={contractFilter} className={filterClass}>
                  <option value="all">Alla avtalslägen</option><option value="none">Utan avtal ({noContractCustomers})</option><option value="pending_signature">Väntar signering ({pendingSignatureContractsOnPage})</option><option value="signed">Signerat ({signedContractsOnPage})</option><option value="active">Aktivt ({activeContractsOnPage})</option><option value="closed">Avslutat ({closedContractsOnPage})</option>
                </select>
-             </label>
+             </label> : null}
              <label className="grid gap-1 text-xs font-medium text-slate-600">Operations på sidan
                <select aria-label="Operations på sidan" name="ops" defaultValue={opsFilter} className={filterClass}>
                  <option value="all">Alla operations</option><option value="blocked">Blockerade ({blockedCustomers})</option><option value="ready_to_execute">Redo att slutföra ({readyToExecuteCustomers})</option><option value="awaiting_response">Väntar svar ({awaitingResponseCustomers})</option><option value="awaiting_dispatch">Väntar utskick ({awaitingDispatchCustomers})</option><option value="queued_for_outbound">Saknar utskick ({queuedForOutboundCustomers})</option><option value="failed">Kräver åtgärd ({failedCustomers})</option><option value="active_open">Aktiva signaler ({activeOperationsCustomers})</option><option value="no_signal">Ingen signal ({noSignalCustomers})</option>
@@ -340,7 +343,7 @@ export async function AdminCustomersPage({
              </label>
              <label className="grid gap-1 text-xs font-medium text-slate-600">Kundflagga
                <select aria-label="Kundflagga" name="flag" defaultValue={flagFilter} className={filterClass}>
-                 <option value="all">Alla kundflaggor</option><option value="possible_duplicate">Möjlig dubblett</option><option value="multi_site">Flera anläggningar</option><option value="multi_contract">Flera avtal</option><option value="consolidated_invoice">Samlingsfaktura på alla avtal</option><option value="missing_authorization">Saknar fullmakt</option><option value="missing_grid_owner">Saknar nätägare</option><option value="ready_for_switch">Redo för leverantörsbyte</option><option value="billing_ready">Faktureringsklar</option>{tenantScope.isPlatformAdmin ? <option value="test_customers">Testkunder</option> : null}
+                 <option value="all">Alla kundflaggor</option><option value="possible_duplicate">Möjlig dubblett</option><option value="multi_site">Flera anläggningar</option>{canReadContracts ? <><option value="multi_contract">Flera avtal</option><option value="consolidated_invoice">Samlingsfaktura på alla avtal</option><option value="billing_ready">Faktureringsklar</option></> : null}<option value="missing_authorization">Saknar fullmakt</option><option value="missing_grid_owner">Saknar nätägare</option><option value="ready_for_switch">Redo för leverantörsbyte</option>{tenantScope.isPlatformAdmin ? <option value="test_customers">Testkunder</option> : null}
                </select>
              </label>
            </div>
@@ -369,7 +372,7 @@ export async function AdminCustomersPage({
                    ? `Bolag: ${companyNames.get(customer.company_id) ?? 'Bolagsnamn saknas'}`
                    : 'Bolagskoppling saknas'}</p> : null}
                  {customer.possible_duplicate ? <p className="mt-1 text-xs font-medium text-amber-800">Möjlig dubblett · {duplicateReviewLabel(customer.duplicate_review_status)}</p> : null}
-                 <p className="mt-1 text-xs text-slate-600">{contractBillingSummaryLabel(customer.contract_billing_summary)}</p>
+                 {canReadContracts ? <p className="mt-1 text-xs text-slate-600">{contractBillingSummaryLabel(customer.contract_billing_summary)}</p> : null}
                  <details className="mt-2 text-xs text-slate-600">
                    <summary className="cursor-pointer font-medium hover:text-slate-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">Kontakt och identitet</summary>
                    <dl className="mt-2 space-y-1 break-words"><div><dt className="inline font-medium">E-post: </dt><dd className="inline">{customer.email || '—'}</dd></div><div><dt className="inline font-medium">Telefon: </dt><dd className="inline">{customer.phone || '—'}</dd></div><div><dt className="inline font-medium">Personnummer: </dt><dd className="inline">{customer.personal_number || '—'}</dd></div>{tenantScope.isPlatformAdmin ? <div><dt className="inline font-medium">Kund-ID: </dt><dd className="inline break-all">{customer.id}</dd></div> : null}</dl>
@@ -382,7 +385,7 @@ export async function AdminCustomersPage({
                </td>
                <td className="min-w-0 break-words px-2 py-2 align-top text-xs text-slate-600 md:w-[23%] md:px-4 md:py-4">
                  <p className="mb-1 font-medium text-slate-500 md:hidden">Senaste avtal</p>
-                 {latestContract ? <><p className="font-medium text-slate-900">{latestContract.contract_name}</p><span className={`mt-1 inline-flex rounded-full border px-2 py-0.5 font-semibold ${contractStatusTone(latestContract.status)}`}>{contractStatusLabel(latestContract.status)}</span><details className="mt-2"><summary className="cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">Avtalsuppgifter</summary><p className="mt-1">{contractTypeLabel(latestContract.contract_type)} · Start {formatDate(latestContract.starts_at)}</p><p>Månadsavgift {formatCurrency(latestContract.monthly_fee_sek)} · Fakturaavgift {formatCurrency(latestContract.invoice_fee_sek)}</p></details></> : 'Inget avtal ännu'}
+                 {latestContract ? <><p className="font-medium text-slate-900">{latestContract.contract_name}</p><span className={`mt-1 inline-flex rounded-full border px-2 py-0.5 font-semibold ${contractStatusTone(latestContract.status)}`}>{contractStatusLabel(latestContract.status)}</span><details className="mt-2"><summary className="cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">Avtalsuppgifter</summary><p className="mt-1">{contractTypeLabel(latestContract.contract_type)} · Start {formatDate(latestContract.starts_at)}</p><p>Månadsavgift {formatCurrency(latestContract.monthly_fee_sek)} · Fakturaavgift {formatCurrency(latestContract.invoice_fee_sek)}</p></details></> : canReadContracts ? 'Inget avtal ännu' : 'Du saknar behörighet att se avtal.'}
                </td>
                <td className="col-span-2 min-w-0 px-2 py-2 align-top md:w-[24%] md:px-4 md:py-4">
                  <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold ${operations.primaryTone}`}>{operations.primaryLabel}</span>

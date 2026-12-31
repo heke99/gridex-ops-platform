@@ -9,15 +9,18 @@ const io = vi.hoisted(() => ({ rpc: vi.fn(), admin: vi.fn(), audit: vi.fn(), tab
 function builder(table: string) {
   const rows = (io.tables[table] ??= [])
   const filters: Array<(row: Row) => boolean> = []
-  let op: 'select' | 'insert' | 'update' = 'select', payload: Row | null = null, single = false
+  let ordered: string | null = null, op: 'select' | 'insert' | 'update' = 'select', payload: Row | null = null, single = false
   const run = async () => {
     if (op === 'insert') { const row = { id: `${table}-${rows.length + 1}`, ...payload }; rows.push(row); return { data: single ? row : [row], error: null } }
     const hits = rows.filter(row => filters.every(f => f(row)))
     if (op === 'update') { for (const row of hits) Object.assign(row, payload); return { data: hits.map(row => ({ id: row.id })), error: null } }
+    if (ordered) { const key = ordered; hits.sort((a, b) => String(a[key]) < String(b[key]) ? -1 : 1) }
     return { data: single ? hits[0] ?? null : hits, error: null }
   }
   const q: Record<string, unknown> = {
-    select: () => q, order: () => q, range: () => q,
+    select: () => q, range: () => q, limit: () => q,
+    order: (column: string) => { ordered = column; return q },
+    gt: (column: string, value: string) => { filters.push(row => String(row[column]) > value); return q },
     insert: (value: Row) => { op = 'insert'; payload = value; return q },
     update: (value: Row) => { op = 'update'; payload = value; return q },
     eq: (column: string, value: unknown) => { filters.push(row => row[column] === value); return q },

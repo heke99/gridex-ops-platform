@@ -15,7 +15,7 @@ export type SModeInboundRow = {
 const REASON_LABELS: Record<string, string> = {
   awaiting_person: 'Väntar på ditt beslut',
   a209_owner_question: 'Avslag med anläggnings-id: väntar på ägarens besked',
-  inbound_z18s_without_source_effect: 'Mottaget Z18S har ingen verkan i S-läget; kan bara avslutas',
+  inbound_z18s_without_source_effect: 'Avslutet har ingen verkan. Ärendet kan bara stängas.',
 }
 
 export function SModeInboundList({ rows, failed }: { rows: SModeInboundRow[], failed: boolean }) {

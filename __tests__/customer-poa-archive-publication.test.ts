@@ -13,7 +13,8 @@ import { GET as oldestPinnedDocument } from '@/app/api/v1/openapi/2026-10-19.1/p
 import { GET as olderPinnedDocument } from '@/app/api/v1/openapi/2026-12-01.1/poa-archive-v1.json/route'
 import { GET as previousPinnedDocument } from '@/app/api/v1/openapi/2026-12-01.2/poa-archive-v1.json/route'
 import { GET as recentPinnedDocument } from '@/app/api/v1/openapi/2026-12-07.1/poa-archive-v1.json/route'
-import { GET as pinnedDocument } from '@/app/api/v1/openapi/2026-12-25.1/poa-archive-v1.json/route'
+import { GET as decemberDocument } from '@/app/api/v1/openapi/2026-12-25.1/poa-archive-v1.json/route'
+import { GET as pinnedDocument } from '@/app/api/v1/openapi/2026-12-29.1/poa-archive-v1.json/route'
 
 type Operation = {
   operationId: string
@@ -38,7 +39,7 @@ const oldestVersion = '2026-10-19.1'
 const olderVersion = '2026-12-01.1'
 const previousVersion = '2026-12-01.2'
 const recentVersion = '2026-12-07.1'
-const publicationVersion = '2026-12-25.1'
+const publicationVersion = '2026-12-29.1'
 const oldestPinnedPath = new URL(`../docs/openapi/releases/${oldestVersion}/poa-archive-v1.json`, import.meta.url)
 const olderPinnedPath = new URL(`../docs/openapi/releases/${olderVersion}/poa-archive-v1.json`, import.meta.url)
 const previousPinnedPath = new URL(`../docs/openapi/releases/${previousVersion}/poa-archive-v1.json`, import.meta.url)
@@ -133,6 +134,7 @@ describe('independent customer POA archive publication', () => {
 
   it.each([
     [currentPath, currentDocument, 'public, max-age=300', documentPath, publicationVersion],
+    ['/api/v1/openapi/2026-12-25.1/poa-archive-v1.json', decemberDocument, 'public, max-age=31536000, immutable', new URL('../docs/openapi/releases/2026-12-25.1/poa-archive-v1.json', import.meta.url), '2026-12-25.1'],
     [immutablePath, pinnedDocument, 'public, max-age=31536000, immutable', pinnedPath, publicationVersion],
     [recentImmutablePath, recentPinnedDocument, 'public, max-age=31536000, immutable', recentPinnedPath, recentVersion],
     [previousImmutablePath, previousPinnedDocument, 'public, max-age=31536000, immutable', previousPinnedPath, previousVersion],

@@ -5,7 +5,7 @@ import { PGlite } from '@electric-sql/pglite'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
-  archive: vi.fn(), send: vi.fn(), rpc: vi.fn(),
+  archive: vi.fn(), pdf: vi.fn(), powers: new Map<string, Record<string, unknown>>(), send: vi.fn(), rpc: vi.fn(),
   deliveries: new Map<string, Record<string, unknown>>(),
   requests: new Map<string, Record<string, unknown>>(),
   contracts: new Map<string, Record<string, unknown>>(),
@@ -14,7 +14,7 @@ const h = vi.hoisted(() => ({
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/ediel/retention/customerRecordClasses', () => ({ requireContractRecordsAvailable: vi.fn() }))
 vi.mock('@/lib/customer-contracts/documents', () => ({ archiveSignedCustomerContractPdf: h.archive }))
-vi.mock('@/lib/customer-contracts/agreementPdf', () => ({ buildAgreementPdfAttachment: () => ({ content: Buffer.from('synthetic-pdf').toString('base64'), contentType: 'application/pdf', filename: 'agreement.pdf' }) }))
+vi.mock('@/lib/customer-contracts/agreementPdf', () => ({ buildAgreementPdfAttachment: (input: unknown) => (h.pdf(input), { content: Buffer.from('synthetic-pdf').toString('base64'), contentType: 'application/pdf', filename: 'agreement.pdf' }) }))
 vi.mock('@/lib/email/sendCompanyEmail', () => ({ sendCompanyEmail: h.send }))
 vi.mock('@/lib/website/customerApplicationCommunication', () => ({ companyEmailContext: vi.fn(async () => ({ name: 'Tenant A', legalName: 'Tenant A AB', snapshotSha256: 'c'.repeat(64), supportEmail: 'support@example.invalid' })) }))
 vi.mock('@/lib/supabase/service', () => ({
@@ -26,7 +26,7 @@ vi.mock('@/lib/supabase/service', () => ({
       let patch: Record<string, unknown> | null = null
       let upsert: Record<string, unknown> | null = null
       let ignoreDuplicates = false
-      const store = table === 'customer_contract_confirmation_deliveries' ? h.deliveries : table === 'customer_contract_signature_requests' ? h.requests : table === 'customer_contracts' ? h.contracts : null
+      const store = table === 'customer_contract_confirmation_deliveries' ? h.deliveries : table === 'customer_contract_signature_requests' ? h.requests : table === 'customer_contracts' ? h.contracts : table === 'powers_of_attorney' ? h.powers : null
       if (!store) throw new Error(`Unexpected table: ${table}`)
       const matches = (row: Record<string, unknown>) =>
         Object.entries(eq).every(([k, v]) => row[k] === v) && (!lte || String(row[lte[0]] ?? '') <= lte[1])
@@ -62,7 +62,7 @@ vi.mock('@/lib/supabase/service', () => ({
   },
 }))
 
-import { finalizeOnlineContractSignature, processPendingContractConfirmations, type OnlineSignatureReceipt } from '@/lib/customer-contracts/onlineSigning'
+import { deliverSignedContractReceipt, finalizeOnlineContractSignature, processPendingContractConfirmations, type OnlineSignatureReceipt } from '@/lib/customer-contracts/onlineSigning'
 import {attemptContractConfirmationDelivery,recordContractConfirmationFailure} from '@/lib/customer-contracts/confirmationDelivery'
 import { DEFAULT_EMAIL_TEMPLATES, type CompanyEmailTemplate } from '@/lib/email/emailTemplates'
 import { renderEmailTemplate } from '@/lib/email/templateRenderer'
@@ -92,7 +92,7 @@ function advancePort(args:Record<string,unknown>){
 
 beforeEach(() => {
   vi.clearAllMocks()
-  h.deliveries.clear(); h.requests.clear(); h.contracts.clear(); h.signCount = 0
+  h.deliveries.clear(); h.requests.clear(); h.contracts.clear(); h.powers.clear(); h.signCount = 0
   h.contracts.set('contract-1', {
     id: 'contract-1', company_id: 'tenant-a', document_sha256: null,
     withdrawal_deadline_at: null, tenant_communication_snapshot_sha256: 'c'.repeat(64),
@@ -112,6 +112,8 @@ beforeEach(() => {
   h.send.mockResolvedValue({ ok: true })
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
+
+const sentFor = (eventKey: string) => h.send.mock.calls.map(([input]) => input as Record<string, any>).filter((input) => input.eventKey === eventKey)
 
 describe('F27: durable signed-contract confirmation continuation', () => {
   it('archive failure after signing leaves a pending continuation, not a false queued state', async () => {
@@ -133,6 +135,21 @@ describe('F27: durable signed-contract confirmation continuation', () => {
     expect(h.signCount).toBe(1)
     expect(h.send).toHaveBeenCalledWith(expect.objectContaining({ idempotencyKey: 'online_signature:request-1:confirmation' }))
     expect(h.deliveries.get('request-1')).toMatchObject({ state: 'queued' })
+  })
+
+  it('double click and a worker retry never queue the same legal notice twice', async () => {
+    h.contracts.get('contract-1')!.withdrawal_deadline_at = '2026-10-21T21:59:59Z'
+    const click = () => finalizeOnlineContractSignature({ token: 'a'.repeat(64) })
+    await Promise.all([click(), click()])
+    await processPendingContractConfirmations(10)
+    expect(h.deliveries.get('request-1')).toMatchObject({ state:'queued' })
+    expect(sentFor('contract.confirmation_sent')).toEqual([
+      expect.objectContaining({idempotencyKey:'online_signature:request-1:confirmation'}),
+    ])
+    expect(sentFor('contract.cooling_off_sent')).toEqual([
+      expect.objectContaining({idempotencyKey:'online_signature:request-1:cooling_off'}),
+    ])
+    expect(h.send).toHaveBeenCalledTimes(2)
   })
 
   it('an already queued confirmation is not delivered twice', async () => {
@@ -226,7 +243,6 @@ describe('F27: continuation is created inside the signing transaction (native)',
 // still renders, and the withdrawal information is queued even when the
 // confirmation could not be.
 describe('V2: confirmation and withdrawal information without a known start date', () => {
-  const sentFor = (eventKey: string) => h.send.mock.calls.map(([input]) => input as Record<string, any>).filter((input) => input.eventKey === eventKey)
 
   it('the confirmation renders with a written-out start date when the start is unknown', async () => {
     const result = await finalizeOnlineContractSignature({ token: 'a'.repeat(64) })
@@ -266,3 +282,32 @@ describe('V2: confirmation and withdrawal information without a known start date
   })
 })
 
+
+describe('kvittot efter signeringen', () => {
+  const legal_versions = [{ id: 'legal-1', module_key: 'terms', title: 'Villkor', version: '1' }, { id: 'legal-2', module_key: 'power_of_attorney', title: 'Fullmaktstexten', version: '1' }]
+  const signature = (poaId?: string) => ({ schema: 'gridex_online_contract_signature_v2', company_id: 'tenant-a', customer_id: 'customer-1', contract_id: 'contract-1', signature_request_id: 'request-1',
+    recipient_email: 'test@example.invalid', customer_identity_snapshot: { full_name: 'Synthetic' }, power_of_attorney_snapshot: poaId ? { power_of_attorney_id: poaId } : {} })
+  const deliver = () => deliverSignedContractReceipt({ ...receipt, legal_versions } as OnlineSignatureReceipt)
+  it('AVT-044: en avböjd fullmakt står inte som villkor utan som avböjd', async () => {
+    Object.assign(h.contracts.get('contract-1')!, { customer_id: 'customer-1', signature_snapshot: signature() })
+    await deliver()
+    expect(h.pdf.mock.calls[0][0]).toMatchObject({ powerOfAttorneyDeclined: true, legalVersions: [expect.objectContaining({ id: 'legal-1' })] })
+    expect(JSON.stringify(h.send.mock.calls[0][0].variables)).not.toContain('Fullmaktstexten')
+  })
+  it('PROD-177: samma signering ger samma underlag för PDF:en', async () => {
+    Object.assign(h.contracts.get('contract-1')!, { customer_id: 'customer-1', signature_snapshot: signature() })
+    await deliver(); h.contracts.get('contract-1')!.document_sha256 = null; await deliver()
+    expect(h.pdf.mock.calls[1]).toEqual(h.pdf.mock.calls[0])
+    expect(h.pdf.mock.calls[0][0]).not.toHaveProperty('generatedAt')
+    expect(h.archive.mock.calls[1]).toEqual(h.archive.mock.calls[0])
+  })
+  it.each([['revoked', true], ['pending_verification', false]])('PROD-85: fullmakt %s – kvittot skickas: %s', async (status, sends) => {
+    Object.assign(h.contracts.get('contract-1')!, { customer_id: 'customer-1', signed_at: receipt.signed_at, signature_snapshot_sha256: receipt.signature_snapshot_sha256, signature_snapshot: signature('poa-1') })
+    h.powers.set('poa-1', { id: 'poa-1', company_id: 'tenant-a', customer_id: 'customer-1', customer_contract_id: 'contract-1', source: 'ops_online_signature', status,
+      evidence_payload: { signature_request_id: 'request-1', signature_snapshot_sha256: receipt.signature_snapshot_sha256 } })
+    if (!sends) { await expect(deliver()).rejects.toThrow(/poa_/); expect(h.send).not.toHaveBeenCalled(); return }
+    await deliver()
+    expect(h.send.mock.calls[0][0].attachments).toHaveLength(1)
+    expect(h.pdf.mock.calls[0][0]).toMatchObject({ powerOfAttorneyDeclined: false })
+  })
+})

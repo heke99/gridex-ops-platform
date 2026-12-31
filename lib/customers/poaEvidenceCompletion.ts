@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { isIP } from 'node:net'
 import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
 import { publicReference } from '@/lib/integrations/publicReferences'
-import { poaMailEvidence } from '@/lib/email/poaMailEvidence'
+import { poaMailEvidence, poaMailEvidenceFingerprint } from '@/lib/email/poaMailEvidence'
 import type { PoaDocumentScope } from './poaDocuments'
 
 type Row = Record<string, unknown>
@@ -33,6 +33,13 @@ export async function completePoaCaptureEvidence(scope: PoaDocumentScope, input:
   if (signerIp && !proof.signerIpAddress) {
     patch.accepted_ip = signerIp
     patch.accepted_ip_hash = createHash('sha256').update(signerIp).digest('hex')
+  }
+  // Ett uppladdat original ändras inte av att ansökans uppgifter kompletteras. Avtrycket följer med bara
+  // när det stämde före kompletteringen, så att administrationen och portalen läser samma original.
+  const metadata = record(poa.metadata), archive = record(metadata.document_archive)
+  if (archive.original_upload === true && archive.evidence_sha256 === poaMailEvidenceFingerprint(poa)) {
+    patch.metadata = { ...metadata, document_archive: { ...archive, verification_number: poaMailEvidence({ ...poa, ...patch }).verificationReference,
+      evidence_sha256: poaMailEvidenceFingerprint({ ...poa, ...patch }) } }
   }
   let update = tenantUpdate(scope.companyId, 'powers_of_attorney', patch)
     .eq('customer_id', scope.customerId).eq('id', scope.powerOfAttorneyId)

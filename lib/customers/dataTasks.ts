@@ -16,6 +16,8 @@ async function hasOpenTask(input: {
   taskType: string;
   description: string;
   matchDescription?: boolean;
+  includeClosed?: boolean;
+  onWriteError?: "stop";
 }) {
   const siteColumn = input.table === "customer_data_tasks" ? "customer_site_id" : "site_id"
   let query = supabaseService
@@ -24,15 +26,23 @@ async function hasOpenTask(input: {
     .eq("company_id", input.companyId)
     .eq("customer_id", input.customerId)
     .eq("task_type", input.taskType)
-    .in("status", ["open", "in_progress", "blocked", "pending_review"])
     .limit(1)
 
+  if (!input.includeClosed) query = query.in("status", ["open", "in_progress", "blocked", "pending_review"])
   query = input.customerSiteId ? query.eq(siteColumn, input.customerSiteId) : query.is(siteColumn, null)
   query = input.meteringPointId ? query.eq("metering_point_id", input.meteringPointId) : query.is("metering_point_id", null)
 
   if (input.matchDescription) query = query.eq("description", input.description)
 
-  const { data, error } = await query
+  const { data, error, status } = await query
+  // Only an explicit empty response allows another write after uncertain delivery.
+  if (input.onWriteError === "stop") {
+    if (error !== null || status !== 200 || !Array.isArray(data) || data.length > 1 ||
+        data.some(row => typeof row?.id !== "string" || !row.id.trim())) {
+      throw new Error("Tidigare handläggningsuppgifter kunde inte kontrolleras.");
+    }
+    return data.length === 1;
+  }
   if (error) {
     if (missingSchema(error)) return false
     throw error
@@ -64,6 +74,9 @@ export async function createCustomerDataTask(input: {
   priority?: "low" | "normal" | "high";
   requirePersisted?: boolean;
   matchDescription?: boolean;
+  /** En uppgift med samma text skapas inte om när handläggaren har stängt den. */
+  includeClosed?: boolean;
+  onWriteError?: "stop";
 }): Promise<void> {
   if (await hasOpenTask({ table: "customer_data_tasks", ...input })) return
   if (await hasOpenTask({ table: "customer_operation_tasks", ...input })) return
@@ -81,9 +94,17 @@ export async function createCustomerDataTask(input: {
     updated_by: input.actorUserId ?? null,
   };
 
-  const { error } = await supabaseService
-    .from("customer_data_tasks")
-    .insert(payload);
+  const write = supabaseService.from("customer_data_tasks").insert(payload);
+  if (input.onWriteError === "stop") {
+    // A lost response can hide a committed row. Never insert into the other table.
+    const receipt = await write.select("id").single();
+    if (receipt.error !== null || ![200, 201].includes(receipt.status) ||
+        typeof receipt.data?.id !== "string" || !receipt.data.id.trim()) {
+      throw new Error("Handläggningsuppgiften kunde inte bekräftas.");
+    }
+    return;
+  }
+  const { error } = await write;
   if (!error) return;
 
   if (!missingSchema(error)) {

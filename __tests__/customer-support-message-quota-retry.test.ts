@@ -71,11 +71,12 @@ async function fixtureFetch(input: RequestInfo | URL, init?: RequestInit): Promi
     return Response.json([{ id: caseId, company_id: companyId, customer_id: customerId, status: 'open' }])
   }
 
-  if (url.pathname === '/rest/v1/rpc/gridex_add_customer_support_message_v1' && method === 'POST') {
+  if (url.pathname === '/rest/v1/rpc/gridex_add_customer_support_message_v2' && method === 'POST') {
     fixture.messageCalls += 1
     expect(bodyOf(init)).toEqual({
       p_company_id: companyId, p_customer_id: customerId, p_case_id: caseId,
       p_api_client_id: clientId, p_portal_identity_id: identityId, p_message: message,
+      p_idempotency_key: idempotencyKey,
     })
     if (fixture.rpcError) return Response.json(fixture.rpcError, { status: 400 })
     fixture.messagesWritten += 1
@@ -103,8 +104,10 @@ async function fixtureFetch(input: RequestInfo | URL, init?: RequestInit): Promi
   }
   expect(search.get('id')).toBe(`eq.${fixture.ledger?.id}`)
   expect(search.get('company_id')).toBe(`eq.${companyId}`)
-  expect(search.get('status')).toBe('eq.processing')
-  expect(fixture.ledger?.status).toBe('processing')
+  // Only a stored failure may be claimed again (PROD-256); every other write needs the running claim.
+  const reclaims = method === 'PATCH' && bodyOf(init).status === 'processing'
+  expect(search.get('status')).toBe(reclaims ? 'eq.failed' : 'eq.processing')
+  expect(fixture.ledger?.status).toBe(reclaims ? 'failed' : 'processing')
   if (method === 'DELETE') {
     fixture.ledger = null
     fixture.transitions.push('released')
@@ -160,17 +163,18 @@ describe('API-68 next attempt after the customer support message quota', () => {
   it.each([
     ['unproven quota string', { code: 'XX000', message: quota.message }, 500],
     ['closed case', { code: 'P0001', message: 'support_case_closed' }, 409],
-  ])('preserves existing failed-key handling for %s', async (_label, rpcError, status) => {
+  ])('PROD-256: writes the message once when the same key is retried after %s', async (_label, rpcError, status) => {
     fixture.rpcError = rpcError
     const refused = await post()
     expect(refused.status).toBe(status)
     expect(refused.headers.has('Retry-After')).toBe(false)
     fixture.rpcError = null
     const subsequent = await post()
-    expect(subsequent.status).toBe(409)
-    expect((await subsequent.json()).error.code).toBe('idempotency_previous_attempt_failed')
-    expect(fixture.transitions).toEqual(['processing', 'failed'])
-    expect([fixture.messageCalls, fixture.messagesWritten]).toEqual([1, 0])
+    const replay = await post()
+    expect([subsequent.status, replay.status]).toEqual([201, 201])
+    expect(replay.headers.get('Idempotency-Replayed')).toBe('true')
+    expect(fixture.transitions).toEqual(['processing', 'failed', 'processing', 'completed'])
+    expect([fixture.messageCalls, fixture.messagesWritten]).toEqual([2, 1])
   })
 
   it('rejects missing authorization before the ledger and message command', async () => {

@@ -1088,7 +1088,7 @@ export async function requeueWebsiteApplicationContinuationAction(formData: Form
       entityType: 'website_customer_application',
       entityId: application.id,
       action: 'customer_application_repair.classified',
-      label: 'Klassificerade kundansökan för canonical reparation',
+      label: 'Kundansökan markerades för rättning',
       source: 'website_application_review',
       billable: false,
       metadata: {

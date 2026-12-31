@@ -77,7 +77,7 @@ export async function mergeCustomersAction(formData: FormData) {
       redirect('/admin/customers/duplicates?notice=contract_pending')
     }
     if (error.message === 'customer_merge_source_not_found_for_tenant') {
-      throw new Error('Merge mellan olika bolag/tenants är blockerad.')
+      throw new Error('Kunder i olika bolag kan inte slås ihop.')
     }
     if (error.message === 'protected_customer_handler_required') throw new Error(RESTRICTED_CUSTOMER_MESSAGE)
     throw error

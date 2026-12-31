@@ -70,8 +70,16 @@ export async function seedSignable(db: PGlite, n: number, company: string, optio
 const value = async <T>(db: PGlite, sql: string, params: unknown[] = []) => (await db.query<{ value: T }>(sql, params)).rows[0].value
 export type Reply = Record<string, unknown> & { waiting?: boolean; waiting_id?: string; status?: string }
 
-export const signOnline = (db: PGlite, t: Signable, ip = '192.0.2.8') => value<Reply>(db,
-  'select public.gridex_finalize_customer_contract_signature_v2($1,$2,$3,$4,true,$5,$6) as value', [tokenHash(t.token), 'ip-summa', 'Provläsare', ip, ['supplier_switch', 'facility_information_lookup'], 'ops_online_poa_v1'])
+const confirmation = { payment_obligation: { version: 'payment_obligation_v1', accepted: true } }
+const hasOrder = (db: PGlite) => value<boolean>(db,
+  "select to_regprocedure('public.gridex_finalize_customer_contract_signature_v4(text,text,text,text,boolean,text[],text,text,jsonb)') is not null as value", [])
+
+export async function signOnline(db: PGlite, t: Signable, ip = '192.0.2.8') {
+  const args = [tokenHash(t.token), 'ip-summa', 'Provläsare', ip, ['supplier_switch', 'facility_information_lookup'], 'ops_online_poa_v1']
+  if (await hasOrder(db)) return value<Reply>(db,
+    'select public.gridex_finalize_customer_contract_signature_v4($1,$2,$3,$4,true,$5,$6,null,$7::jsonb) as value', [...args, JSON.stringify(confirmation)])
+  return value<Reply>(db, 'select public.gridex_finalize_customer_contract_signature_v2($1,$2,$3,$4,true,$5,$6) as value', args)
+}
 
 export async function signWebsite(db: PGlite, t: Signable, acceptedAt = '2026-12-01T10:00:00.000Z') {
   const documents = (await db.query<{ id: string; module_key: string; sha: string }>('select id,module_key,content_sha256 as sha from legal_bundle_version_documents where legal_bundle_version_id=$1 order by id', [t.legal])).rows
@@ -80,6 +88,7 @@ export async function signWebsite(db: PGlite, t: Signable, acceptedAt = '2026-12
     schema: 'gridex_website_contract_signature_v2', company_id: t.company, customer_id: t.customer, contract_id: t.contract, application_id: t.application, public_contract_offer_id: t.offer, legal_versions: legal,
     contract_publication_version_id: t.version, contract_product_version_id: t.product, price_plan_version_id: t.plan, legal_bundle_version_id: t.legal, contract_price_snapshot_id: t.snapshot, offer_reference: t.offerReference,
     accepted_at: acceptedAt,
+    ...((await hasOrder(db)) ? { order_confirmation: confirmation } : {}),
   }
   const evidence = documents.map(d => ({ legal_bundle_version_document_id: d.id, legal_module_key: d.module_key, legal_document_sha256: d.sha, legal_document_version: 'v1', accepted_ip: '192.0.2.9', snapshot: {}, metadata: {} }))
   return value<Reply>(db, 'select public.gridex_finalize_website_contract_signature($1,$2,$3,$4,$5,$6::timestamptz,$7::jsonb,$8::jsonb,$9::jsonb,$10,$11,$12) as value',

@@ -1,7 +1,7 @@
 import { withProtectedCustomerMask } from '@/lib/customers/protectedCustomerMask'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAdminPageAccess } from '@/lib/admin/guards'
-import { getCustomerPortfolio, portfolioMonthsCsv } from '@/lib/analytics/customerPortfolio'
+import { getCustomerPortfolio, getWhiteLabelCompanyDetail, portfolioMonthsCsv } from '@/lib/analytics/customerPortfolio'
 import { resolveWhiteLabelPortfolio, whiteLabelOverviewCsv } from '../scope'
 
 export const dynamic = 'force-dynamic'
@@ -19,7 +19,8 @@ export const GET = withProtectedCustomerMask(async function GET(request: NextReq
   const subject = selected ? selected.companyId : `plattform-${platform.id}`
   let csv: string
   if (selected) {
-    const portfolio = await getCustomerPortfolio(selected.companyId, from, month)
+    const portfolio = await getWhiteLabelCompanyDetail(() => getCustomerPortfolio(selected.companyId, from, month))
+    if (!portfolio) return NextResponse.json({ error: 'Bolaget har lämnat plattformen. Bara översikten kan exporteras.' }, { status: 404 })
     csv = portfolioMonthsCsv(portfolio.months, portfolio.forecastMonths)
   } else {
     csv = whiteLabelOverviewCsv(platform.id, month, tenants)

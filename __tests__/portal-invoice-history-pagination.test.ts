@@ -5,6 +5,7 @@ import { listPortalInvoices } from '@/lib/customer-portal/db'
 import type { CustomerPortalContext } from '@/lib/customer-portal/types'
 
 const io = vi.hoisted(() => ({ fetch: vi.fn<typeof fetch>() }))
+vi.mock('@/lib/customer-portal/invoiceDisputes', () => ({ withInvoiceDisputes: async (_company: string, invoices: unknown[]) => invoices }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/customer-portal/db', async (original) => ({
   ...await original<typeof import('@/lib/customer-portal/db')>(),

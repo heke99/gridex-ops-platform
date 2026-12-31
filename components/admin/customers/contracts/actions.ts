@@ -7,6 +7,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import { requireAdminActionAccess } from '@/lib/admin/guards'
 import { archiveImportedContractPdf } from '@/lib/customer-contracts/importedContractArchive'
 import { redirect } from 'next/navigation'
+import { readOfferStart } from '@/lib/customer-contracts/offerStart'
 import { toInternalContractCreateError } from '@/lib/customer-contracts/internalPublicationRpcError'
 import { autoSendSigningLinkAfterCreate } from '@/lib/customer-contracts/autoSendSigningLink'
 import { SIGNED_AGREEMENT_WAITING_MESSAGE, SupplierTerminationWaitingError, companyEndingRefusal, getNewBusinessWait } from '@/lib/customer-contracts/waitingNewBusiness'
@@ -574,7 +575,7 @@ const SUPPLIER_TERMINATION_MESSAGES: ReadonlyArray<readonly [string, string]> = 
   ['supplier_termination_ground_required', 'Ange den omständighet som uppsägningen grundas på.'],
   ['supplier_termination_kind_required', 'Välj om uppsägningen är en hävning eller en annan uppsägning.'],
   ['supplier_termination_end_required', 'Ange hävningsdagen, alltså sista leveransdagen. Den ska vara i dag eller senare.'],
-  ['supplier_termination_end_in_past', 'Hävningsdagen har passerat. Z08H kan inte sändas för en dag som har varit. Ange en hävningsdag som är i dag eller senare.'],
+  ['supplier_termination_end_in_past', 'Hävningsdagen har passerat. Hävningen kan inte anmälas för en dag som har varit. Ange en hävningsdag som är i dag eller senare.'],
   ['supplier_termination_disconnection_answer_required', DISCONNECTION_ANSWER_MESSAGE],
   ['supplier_termination_disconnection_day_required', DISCONNECTION_DAY_MESSAGE],
   ['supplier_termination_other_kind_recorded', 'Uppsägningen är redan registrerad med ett annat slag eller utan slag. Inget har ändrats. Rätta den med en orsak till rättelse.'],
@@ -583,7 +584,7 @@ const SUPPLIER_TERMINATION_MESSAGES: ReadonlyArray<readonly [string, string]> = 
   ['supplier_termination_correction_forbidden', 'Du saknar behörighet att rätta uppsägningen i det här bolaget.'],
   ['supplier_termination_correction_reason_required', 'Skriv varför den registrerade uppsägningen rättas.'],
   ['supplier_termination_not_recorded', 'Avtalet har ingen registrerad uppsägning att rätta.'],
-  ['supplier_termination_z08h_sent', 'Z08H har redan sänts för uppsägningen, så nätföretaget har fått uppgiften. Uppsägningen kan därför inte rättas här.'],
+  ['supplier_termination_z08h_sent', 'Hävningen är redan anmäld till nätföretaget. Uppsägningen kan därför inte rättas här.'],
   ['supplier_termination_task_closed', 'Anmälan är redan registrerad. Uppsägningen kan inte rättas här.'],
   ['NY13_anvisat_avtal', 'Kunden har en anvisad leverans. Ett anvisat avtal får inte hävas.'],
   ['NY13_franskoppling_under_sex_manader', 'Det har gått mindre än sex månader sedan anläggningen kopplades från. Avtalet får inte hävas än.'],
@@ -654,7 +655,9 @@ export async function createContractFromOfferAction(formData: FormData) {
   await assertCustomerSiteTenant({ companyId, customerId, siteId })
   await assertMeteringPointTenant({ companyId, customerId, siteId, meteringPointId })
 
-  const startsAt = parseStringOrNull(formData.get('starts_at'))
+  const selectionStart = readOfferStart(formData, offer.energy_direction, signingChoice.importSignedAgreement)
+  if ('status' in selectionStart && offer.energy_direction === 'consumption') return selectionStart
+  const startsAt = ('start' in selectionStart && selectionStart.start?.requested_start_date) || parseStringOrNull(formData.get('starts_at'))
   const signedAt: string | null = null
   const endsAt = parseStringOrNull(formData.get('ends_at'))
   const terminationNoticeDate = parseStringOrNull(formData.get('termination_notice_date'))
@@ -869,6 +872,8 @@ export async function createContractFromOfferAction(formData: FormData) {
     offer,
   })
 
+  if ('status' in selectionStart) return selectionStart
+  const offerStart = selectionStart.start
   const canonicalCommand = resolvedSelection
     ? await supabaseService.rpc('gridex_create_internal_customer_contract_v1', {
         p_company_id: companyId,
@@ -881,6 +886,7 @@ export async function createContractFromOfferAction(formData: FormData) {
           status,
           contract_name: offer.name,
           starts_at: startsAt,
+          ...offerStart,
           ends_at: endsAt,
           signed_at: null,
           termination_notice_date: terminationNoticeDate,
@@ -897,7 +903,9 @@ export async function createContractFromOfferAction(formData: FormData) {
     ? ((canonicalCommand.data as Record<string, unknown>)
         .contract as CustomerContractRow | undefined)
     : undefined
+  if (resolvedSelection && !canonicalContract?.id) throw new Error('Avtalet kunde inte bekräftas.')
   const contract = canonicalContract ?? await createCustomerContract({
+    offerStart,
     companyId,
     customerId,
     siteId,
@@ -951,6 +959,13 @@ export async function createContractFromOfferAction(formData: FormData) {
     actorUserId: user.id,
   })
 
+  if (offerStart) {
+    const saved = contract as CustomerContractRow & Partial<typeof offerStart>
+    if (saved.company_id !== companyId || saved.customer_id !== customerId || saved.starts_at !== startsAt ||
+        saved.requested_start_mode !== offerStart.requested_start_mode || saved.requested_start_date !== startsAt ||
+        saved.calculated_earliest_start_date !== offerStart.calculated_earliest_start_date || saved.expected_start_at !== startsAt ||
+        saved.start_date_source !== offerStart.start_date_source) throw new Error('Kontrollera startvalet på kundkortet innan signering.')
+  }
   await addCustomerContractEvent({
     companyId,
     customerContractId: contract.id,

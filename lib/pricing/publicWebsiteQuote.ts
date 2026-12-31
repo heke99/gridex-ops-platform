@@ -257,14 +257,17 @@ function pricePerKwhOre(source: JsonRecord, projectedLines: JsonRecord[]): numbe
     ?? ((finite(input.annual_consumption_kwh) ?? 0) / 12)
   if (!(monthlyKwh > 0)) return null
 
+  let hasPerKwhLine = false
   const perKwhAmount = projectedLines.reduce((sum, line) => {
     const unit = (text(line.unit) ?? '').toLowerCase()
     const calculationType = (text(line.calculation_type) ?? '').toLowerCase()
     const componentCode = (text(line.component_code) ?? '').toLowerCase()
     const isPerKwh = unit.includes('kwh') || calculationType.includes('per_kwh') || componentCode.includes('per_kwh')
+    hasPerKwhLine ||= isPerKwh && finite(line.amount_ex_vat) !== null
     return isPerKwh ? sum + (finite(line.amount_ex_vat) ?? 0) : sum
   }, 0)
-  if (perKwhAmount > 0) return Math.round((perKwhAmount / monthlyKwh) * 100 * 1_000_000) / 1_000_000
+  // Även ett energipris på noll eller under noll är energipriset. Fasta avgifter blandas aldrig in.
+  if (hasPerKwhLine) return Math.round((perKwhAmount / monthlyKwh) * 100 * 1_000_000) / 1_000_000
 
   const estimate = record(source.estimate)
   const monthlyExVat = finite(estimate?.monthly_ex_vat)

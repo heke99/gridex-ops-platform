@@ -54,7 +54,7 @@ vi.mock('@/lib/admin/apiGuards', () => ({ requireAdminApiAccess: async () => ({ 
 vi.mock('@/lib/tenant/entityGuards', () => ({ assertCompanyAccessForGuard: async (company: string, actor: { companyId: string }) => { if (company !== actor.companyId) throw new Error('nekad') },
   loadCustomerTenantContext: async (_: string, actor: { companyId: string }) => ({ companyId: actor.companyId }) }))
 vi.mock('@/lib/masterdata/selfSupplier', () => ({ resolveOwnElectricitySupplier: async () => ({ supplier: null, resolution: null }) }))
-vi.mock('@/lib/customers/poaDocuments', () => ({ ensurePoaPdfArchive: async () => ({ pdf: Buffer.from('%PDF-fullmakt') }) }))
+vi.mock('@/lib/customers/poaDocuments', () => ({ readStoredPoaPdf: async () => Buffer.from('%PDF-fullmakt'), poaIdsNeedingPdf: async () => new Set(), ensurePoaPdfArchive: async () => ({ pdf: Buffer.from('%PDF-fullmakt') }) }))
 
 import CustomerDuplicatesPage from '@/app/admin/customers/duplicates/page'
 import InvoiceReviewDetailPage from '@/app/admin/billing/invoices/[id]/page'

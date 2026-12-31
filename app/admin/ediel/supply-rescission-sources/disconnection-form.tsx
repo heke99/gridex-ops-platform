@@ -116,7 +116,7 @@ function ReviewDays({ supplyEndOn }: { supplyEndOn: string }) {
   const suggested = suggestedActionDay(subject, lastDay, assessedOn)
   return <>
     <label className="block">Prövningen gäller<select aria-label="Prövningen gäller" value={subject} onChange={event => setSubject(event.target.value as ReviewSubject)} className={control}>
-      <option value="rescission">Hävning av avtalet (Z08H)</option><option value="other">Annan uppsägning av avtalet</option><option value="disconnection">Avbrott på en annan dag</option></select></label>
+      <option value="rescission">Hävning av avtalet</option><option value="other">Annan uppsägning av avtalet</option><option value="disconnection">Avbrott på en annan dag</option></select></label>
     <label className="block">Prövningsdag<input aria-label="Prövningsdag" type="date" name="assessedOn" required value={assessedOn} onChange={event => setAssessedOn(event.target.value)} className={control}/></label>
     {subject === 'rescission' && <label className="block">Sista leveransdag<input aria-label="Sista leveransdag" type="date" required value={lastDay} onChange={event => setLastDay(event.target.value)} className={control}/></label>}
     {subject === 'disconnection' ? <Day name="actionOn" label="Åtgärdsdag" required/> : <>
@@ -147,7 +147,7 @@ export default function DisconnectionAssessmentForms({ choices }: { choices: Dis
     <option value="">Välj anläggning</option>{choices.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}</select></label>
   return <section aria-labelledby="disconnection-title" className="space-y-6" aria-busy={busy}>
     <h2 id="disconnection-title" className="text-xl font-semibold">Prövning före avbrott eller uppsägning</h2>
-    <p>Prövningen görs samma dag som uppsägningen eller begäran om avbrott och gäller kunden, avtalet och anläggningen. Vid hävning räcker en prövning för både registreringen av uppsägningen och Z08H samma dag. Klagomål och tvistlösning prövas för alla kunder, även företag, före begäran om avbrott och före leverantörens uppsägning. Bedömningen, betalningsuppmaningen och socialnämnden gäller konsumenter. Kön går vidare först när alla villkor är styrkta och du uttryckligen har beslutat att gå vidare.</p>
+    <p>Prövningen görs samma dag som uppsägningen eller begäran om avbrott och gäller kunden, avtalet och anläggningen. Vid hävning räcker en prövning för både registreringen av uppsägningen och anmälan om hävning samma dag. Klagomål och tvistlösning prövas för alla kunder, även företag, före begäran om avbrott och före leverantörens uppsägning. Bedömningen, betalningsuppmaningen och socialnämnden gäller konsumenter. Kön går vidare först när alla villkor är styrkta och du uttryckligen har beslutat att gå vidare.</p>
     <p role="status" aria-live="polite" className="break-words">{feedback}</p>
     <form onSubmit={event => void submit('review', event)} className="space-y-3">
       <h3 className="text-lg font-semibold">Prövning och bedömning</h3>

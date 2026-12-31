@@ -4,6 +4,7 @@ import { createFakeDb, type FakeDb } from './helpers/poaMailFakeDb'
 
 const port = vi.hoisted(() => ({ db: null as unknown as { client: unknown }, send: vi.fn() }))
 
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({
   get supabaseService() { return port.db.client },
 }))

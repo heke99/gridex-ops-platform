@@ -1,3 +1,4 @@
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import CompanySelect from '@/components/admin/CompanySelect'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -54,7 +55,7 @@ function channelLabel(value: string): string {
 function formatDate(value: string | null | undefined): string {
   if (!value) return '—'
   try {
-    return new Intl.DateTimeFormat('sv-SE', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
+    return formatSwedishTime(value, { dateStyle: 'medium', timeStyle: 'short' })
   } catch {
     return '—'
   }

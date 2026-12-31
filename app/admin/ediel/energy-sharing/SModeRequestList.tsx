@@ -132,7 +132,7 @@ export function SModeRequestList({ requests, ends, active, failed }: { requests:
         <ul className="divide-y">
           {requests.map(row => (
             <li key={row.id} className="space-y-2 py-2">
-              <p className="font-medium">Begäran (Z13S) till nätföretaget {row.counterpart} · {place(row.environment)}</p>
+              <p className="font-medium">Begäran om energidelning till nätföretaget {row.counterpart} · {place(row.environment)}</p>
               <p className="text-sm">Anläggning {row.points.join(', ') || 'saknas'} · start {day(row.requested_start)} · referens {row.reference}</p>
               {row.status === 'held' ? (
                 <>
@@ -144,7 +144,7 @@ export function SModeRequestList({ requests, ends, active, failed }: { requests:
           ))}
           {ends.map(row => (
             <li key={row.id} className="space-y-2 py-2">
-              <p className="font-medium">Avslut (Z18S) av tillstånd {row.permission_ref} · orsak {row.end_reason ?? '–'} · slut {day(row.end_time)} · {place(row.environment)}</p>
+              <p className="font-medium">Avslut av tillstånd {row.permission_ref} · orsak {row.end_reason ?? '–'} · slut {day(row.end_time)} · {place(row.environment)}</p>
               <p className="text-sm">Avslutet har inte skickats. Slutdagen blir den dag du lämnar det.</p>
               <HandOff action={handOffSModeEndAction} idName="relation_id" id={row.id} environment={row.environment} />
             </li>

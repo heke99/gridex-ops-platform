@@ -81,7 +81,7 @@ export default function MeteringRequalificationForm() {
       </fieldset>
     </form>
     {value ? <form onSubmit={requalify} className="space-y-2">
-      <p>Verifierad E66-källa · {value.environment === 'test' ? 'TEST' : 'Produktion'}</p>
+      <p>Kontrollerat meddelande från nätägaren · {value.environment === 'test' ? 'TEST' : 'Produktion'}</p>
       <p className="break-words"><time dateTime={value.periodStart}>{value.periodStart}</time>{' – '}<time dateTime={value.periodEnd}>{value.periodEnd}</time></p>
       <button disabled={pending} className={buttonClass}>Ompröva faktureringsgrinden</button>
     </form> : null}

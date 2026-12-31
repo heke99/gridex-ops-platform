@@ -181,6 +181,14 @@ function internalQuote() {
 }
 
 describe('public website quote projection', () => {
+  it.each([[-1, -1], [0, 0], [1, 1]])('energy price %s öre is reported without the fixed fee (OPS-140)', (ore, expected) => {
+    const quote = internalQuote() as unknown as { lines: Record<string, unknown>[]; input: Record<string, unknown>; selected_area_price: unknown }
+    const [energy, , fee] = quote.lines
+    const kwh = Number(quote.input.estimated_monthly_consumption_kwh ?? Number(quote.input.annual_consumption_kwh) / 12)
+    const projected = projectPublicWebsiteQuoteData({ ...quote, selected_area_price: null, lines: [{ ...energy, quantity: kwh, unit_price_ex_vat: ore / 100, amount_ex_vat: kwh * ore / 100 }, fee] })
+    expect(projected.pricing).toEqual({ price_per_kwh_ore: expected })
+  })
+
   it('keeps the internal persistence snapshot private and emits a safe public DTO', () => {
     const projected = projectPublicWebsiteQuoteData(internalQuote())
 

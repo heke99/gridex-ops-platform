@@ -100,7 +100,7 @@ beforeEach(async () => { await db().exec('DELETE FROM customer_operation_tasks; 
 describe('frist och intervall ur regelregistret', () => {
   it('första notisen samma dag, därefter var tredje månad; inga påminnelser efter 2027-06-30', () => {
     expect(planAssignedSupplyInformation('2027-01-15T10:00:00+01:00')).toMatchObject({
-      initialDueAt: '2027-01-15T22:59:59.999Z', nextDueAt: '2027-04-15T09:00:00.000Z', lage: 'manuell',
+      initialDueAt: '2027-01-15T22:59:59.999Z', nextDueAt: '2027-04-15T08:00:00.000Z', lage: 'manuell',
     })
     // Nästa kvartal ligger efter avvecklingen av anvisade avtal: ingen ny påminnelse.
     expect(planAssignedSupplyInformation('2027-05-01T10:00:00+02:00')?.nextDueAt).toBeNull()
@@ -109,7 +109,14 @@ describe('frist och intervall ur regelregistret', () => {
 
   it('månadstillägget stannar på månadens sista dag', () => {
     expect(addMonths('2026-11-30T12:00:00Z', 3).toISOString()).toBe('2027-02-28T12:00:00.000Z')
-    expect(addMonths('2027-01-31T12:00:00Z', 3).toISOString()).toBe('2027-04-30T12:00:00.000Z')
+    expect(addMonths('2027-01-31T12:00:00Z', 3).toISOString()).toBe('2027-04-30T11:00:00.000Z') // 13.00 svensk tid båda dagarna
+  })
+
+  // SIM-20: 1 mars 00.00 svensk tid är 28 februari i UTC.
+  it('räknar i svensk kalender', () => {
+    expect(addMonths('2027-02-28T23:00:00Z', 3).toISOString()).toBe('2027-05-31T22:00:00.000Z')
+    expect(addMonths('2026-12-31T23:00:00Z', 3).toISOString()).toBe('2027-03-31T22:00:00.000Z')
+    expect(addMonths('2026-12-28T01:30:00Z', 3).toISOString()).toBe('2027-03-28T01:30:00.000Z') // 02.30 finns inte den dagen
   })
 })
 
@@ -125,7 +132,7 @@ describe('vid anvisning', () => {
     const [task] = await tasks()
     expect(await tasks()).toHaveLength(1)
     expect(task).toMatchObject({ company_id: companyA, customer_id: customerA, task_type: 'assigned_supply_quarterly_info', status: 'open' })
-    expect(new Date(task.due_at as string).toISOString()).toBe('2027-04-15T09:00:00.000Z')
+    expect(new Date(task.due_at as string).toISOString()).toBe('2027-04-15T08:00:00.000Z')
     expect(task.metadata).toMatchObject({ sequence: 1, ruleId: 'ANVISAD-INFO-FRIST', sourceRef: `ediel:${messageA}` })
   })
 
@@ -165,7 +172,7 @@ describe('kvartalsinformationen', () => {
     expect(rows).toHaveLength(2)
     expect(rows[0]).toMatchObject({ id: taskId, status: 'completed' })
     expect(rows[1]).toMatchObject({ id: result.nextTaskId, status: 'open' })
-    expect(new Date(rows[1].due_at as string).toISOString()).toBe('2027-06-01T08:00:00.000Z')
+    expect(new Date(rows[1].due_at as string).toISOString()).toBe('2027-06-01T07:00:00.000Z')
     expect(rows[1].metadata).toMatchObject({ sequence: 2 })
     expect((await jobs()).map((job) => job.idempotency_key)).toContain(`lifecycle_notification:assigned_supply_quarterly:${taskId}:supply.assigned_quarterly_information`)
   })

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { forecastHistoryRows } from './helpers/forecastHistoryRows'
 
 type Row = Record<string, string | number | boolean | null>
 const io = vi.hoisted(() => ({
@@ -21,6 +22,10 @@ vi.mock('@/lib/supabase/service', async () => {
           const url = new URL(input instanceof Request ? input.url : String(input))
           const table = url.pathname.split('/').at(-1)!
           if (io.failures[table]) return new Response(JSON.stringify(io.failures[table]), { status: 500 })
+          if (table === 'gridex_forecast_metering_history_v1') {
+            const args = JSON.parse(input instanceof Request ? await input.clone().text() : String(init?.body ?? '{}')) as Record<string, string>
+            return new Response(JSON.stringify(forecastHistoryRows(io.tables.metering_values ?? [], args)), { headers: { 'content-type': 'application/json' } })
+          }
           if (table === 'gridex_forecast_metering_period_totals_v1') {
             if (io.failures.metering_values) return new Response(JSON.stringify(io.failures.metering_values), { status: 500 })
             const args = JSON.parse(input instanceof Request ? await input.clone().text() : String(init?.body ?? '{}')) as Record<string, string>

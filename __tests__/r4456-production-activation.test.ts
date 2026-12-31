@@ -2,11 +2,13 @@
 // En superadmin häver spärren för ett bolag, eller aktiverar ett nytt, utan sparat meddelande (1.16e). De riktiga
 // åtgärderna, kontrollerna och databasfunktionerna körs i PGlite mot hela schemat. Bara inloggning, omdirigering
 // och jämförelsen av regelutgåvan är ersatta. Inget skapas som går att köa eller sända.
+import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ACTOR_SETTING, BUILD, FINGERPRINT, OTHER_ROUTE, PRODAT_ROUTE, TEST_ROUTE, UTILTS_ROUTE, createProductionActivationDatabase, outboundMessage } from './helpers/productionActivationDatabase'
 import { APPROVER, CLIENT_A, GRIDEX, OUTSIDER, PLATFORM_ADMIN, approve, register, saveSystem, uid } from './helpers/newBusinessGateDatabase'
 import type { EdielMessageRow } from '@/lib/ediel/types'
+import { prepareFirstZ03Principal } from './helpers/firstZ03PrincipalFixture'
 import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 
 const io = vi.hoisted(() => ({ db: null as unknown as PGlite, user: '', before: null as null | ((name: string) => Promise<void>) }))
@@ -240,11 +242,62 @@ describe('sändspärren efter godkännandet', () => {
   const utilts = () => outboundMessage(db, 902, { family: 'UTILTS', code: 'E73', raw: e73 })
   const live = async () => { expect((await press()).status).toBe('live') }
 
+  // Endast i PGlite. Använd aktiveringens egna ögonblicksbild och beslut.
+  // Ägaren väljer en enda kund och ett osignerat avtal före signeringen.
+  async function permitFirstZ03(id: string) {
+    const [request, site, point, intent] = [uid(9800), uid(9801), uid(9802), uid(9803)]
+    await quiet(`
+      insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid=t.tgrelid
+        where t.tgname='e035_process_after_write' on conflict do nothing;
+      update auth.users set email_confirmed_at=now() where id='${APPROVER}';`)
+    // Fångsten saknar private. Läs in samma riktiga prisfunktion som i signeringsproven.
+    const pricing = readFileSync('supabase/migrations/20260819070622_pr164_review_remediation_v2.sql', 'utf8')
+    await db.exec(pricing.match(/^create or replace function private\.gridex_normalize_fixed_area_snapshot_v1[\s\S]*?^\$\$;$/m)![0])
+    const { customer_id: customer, contract_id: draft } = await prepareFirstZ03Principal(db, GRIDEX)
+    await db.exec(`set local request.jwt.claims='{"role":"authenticated","sub":"${APPROVER}"}'`)
+    expect((await db.query(`select gridex_confirm_first_z03_v1(company_id,id,$1,$2,true) as ok
+      from gridex_first_z03.owner_bindings where company_id=$3 and owner_user_id=$4`, [customer, draft, GRIDEX, APPROVER])).rows).toEqual([{ ok: true }])
+    // Som i first-z03-owner-consent.test.ts är signeringsunderlaget syntetiskt
+    // och själva ägarspärren aktiv även medan provraderna läggs upp.
+    await db.exec('alter table customer_contracts enable always trigger first_z03_before_contract')
+    await quiet(`
+      update customer_contracts set status='signed',signed_at=clock_timestamp() where id='${draft}' and company_id='${GRIDEX}';
+      insert into supplier_switch_requests(id,company_id,customer_contract_id,customer_id,incoming_supplier_name,site_id,metering_point_id)
+        values ('${request}','${GRIDEX}','${draft}','${customer}','Provbolag','${site}','${point}');
+      insert into ediel_message_intents(id,company_id,environment,message_family,message_code,business_process,
+        sender_ediel_id,receiver_ediel_id,application_reference,customer_id,customer_site_id,supplier_switch_request_id,
+        interchange_reference,message_reference,idempotency_key,created_by,validation_status,created_at)
+        select '${intent}',company_id,environment,message_family,message_code,'supplier_switch',
+          sender_ediel_id,receiver_ediel_id,application_reference,'${customer}','${site}','${request}','I900','1','${intent}','${APPROVER}','validated',clock_timestamp()
+          from ediel_messages where id='${id}' and company_id='${GRIDEX}';`)
+    await db.exec(`set local request.jwt.claims='{"role":"service_role"}'`)
+    expect((await db.query('select gridex_register_z03_origin_v1($1,$2,$3,$4,$5,false) as ok',
+      [GRIDEX, draft, request, intent, APPROVER])).rows).toEqual([{ ok: true }])
+    await db.exec('reset request.jwt.claims')
+    await quiet(`update ediel_messages set intent_id='${intent}',customer_id='${customer}',site_id='${site}',metering_point_id='${point}',
+      switch_request_id='${request}' where id='${id}' and company_id='${GRIDEX}'`)
+    expect((await db.query('select gridex_first_z03_allowed_v1($1,null,$2) as ok', [GRIDEX, id])).rows).toEqual([{ ok: true }])
+    expect(await outbox()).toEqual([])
+  }
+
+  it('ett godkänt bolag utan första ja får inte köa Z03', async () => {
+    await live()
+    const id = await prodat()
+    expect(await gate(id)).toBe('öppen')
+    await expect(send(id)).rejects.toMatchObject({ message: 'first_z03_owner_consent_required' })
+    expect(await outbox()).toEqual([])
+    for (const table of ['decisions', 'first_messages', 'receipts']) expect(await count('gridex_first_z03.' + table)).toBe(0)
+  })
+
   it('ett nyss godkänt bolag får köa och sända PRODAT och UTILTS för den godkända rollen', async () => {
     const id = await prodat(), id2 = await utilts()
+    expect(await gate(id)).toBe(HELD)
     await expect(send(id)).rejects.toThrow()
     await db.exec('delete from ediel_outbox'); await live()
+    await permitFirstZ03(id)
     expect(await send(id)).toBe('låtsat sänd')
+    expect((await db.query('select message_id from gridex_first_z03.first_messages')).rows).toEqual([{ message_id: id }])
+    expect(await count('gridex_first_z03.receipts')).toBe(0)
     expect(await send(id2)).toBe('låtsat sänd')
     expect(await count('gridex_ediel_readiness.evidence')).toBe(0)
   })

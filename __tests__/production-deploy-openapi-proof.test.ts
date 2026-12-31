@@ -81,3 +81,56 @@ describe('API-185 production deploy proves the served OpenAPI release for the di
     expect(result.call).toBeNull()
   })
 })
+
+describe('PROD-213 the production domain serves the dispatched commit', () => {
+  function proveDomain(origin: string, failures: number, attempts = 3) {
+    const step = steps.find((candidate) => candidate.name === 'Prove the production domain serves the dispatched commit')
+    expect(step?.run).toBeTypeOf('string')
+    const home = mkdtempSync(join(tmpdir(), 'domain-proof-')); homes.push(home)
+    const bin = join(home, 'bin'); mkdirSync(bin)
+    const record = join(home, 'calls')
+    writeFileSync(record, '')
+    writeFileSync(join(bin, 'sleep'), '#!/bin/bash\nexit 0\n', { mode: 0o700 })
+    writeFileSync(join(bin, 'node'), `#!/bin/bash
+echo "$GRIDEX_API_BASE_URL $*" >> "$FIXTURE_RECORD"
+count=0; while read -r _; do count=$((count + 1)); done < "$FIXTURE_RECORD"
+if ((count <= ${failures})); then exit 1; fi
+exit 0
+`, { mode: 0o700 })
+    const result = spawnSync('/bin/bash', ['-c', step!.run!], { encoding: 'utf8', timeout: 5000,
+      env: { PATH: bin, GITHUB_SHA: sha, PRODUCTION_ORIGIN: origin, PROOF_ATTEMPTS: String(attempts), PROOF_INTERVAL_SECONDS: '0', FIXTURE_RECORD: record, NODE_ENV: 'test' } })
+    return { status: result.status, calls: readFileSync(record, 'utf8').split('\n').filter(Boolean) }
+  }
+
+  it('proves the exact commit on the public origin and waits for a late domain switch', () => {
+    const call = `https://ops.example.test scripts/verify-openapi-release.cjs --deploy-proof ${sha}`
+    expect(proveDomain('https://ops.example.test/', 1)).toEqual({ status: 0, calls: [call, call] })
+  })
+
+  it('fails when the domain keeps serving another version', () => {
+    const result = proveDomain('https://ops.example.test', 99)
+    expect(result.status).not.toBe(0)
+    expect(result.calls).toHaveLength(3)
+  })
+
+  const GUARD = 'Require the production origin before deploying'
+  const guard = (origin: string) => {
+    const step = steps.find((candidate) => candidate.name === GUARD)
+    expect(step?.run).toBeTypeOf('string')
+    const result = spawnSync('/bin/bash', ['-c', step!.run!], { encoding: 'utf8', timeout: 5000, env: { PATH: '', PRODUCTION_ORIGIN: origin, NODE_ENV: 'test' } })
+    return { status: result.status, output: result.stdout + result.stderr }
+  }
+
+  it.each(['', 'http://ops.example.test', 'https://ops.example.test/path'])('stops for %j before anything is deployed and says where to set it', (origin) => {
+    const names = steps.map((step) => step.name)
+    expect(names.indexOf(GUARD)).toBeGreaterThan(0)
+    expect(names.indexOf(GUARD)).toBeLessThan(names.indexOf(CREATE))
+    const result = guard(origin)
+    expect(result.status).not.toBe(0)
+    expect(result.output).toMatch(/EDIEL_RELEASE_RECEIPT_BASE_URL.*Settings, Secrets and variables, Actions, Variables/)
+  })
+
+  it.each(['https://ops.example.test', 'https://ops.example.test/'])('lets %j through', (origin) => {
+    expect(guard(origin).status).toBe(0)
+  })
+})

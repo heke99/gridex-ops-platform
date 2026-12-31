@@ -16,6 +16,8 @@ const m = vi.hoisted(() => ({
   contactChanges: vi.fn(),
   applied: vi.fn(),
   cases: vi.fn(),
+  enqueue: vi.fn(),
+  tasks: vi.fn(),
   nextId: 0,
 }))
 
@@ -101,7 +103,8 @@ vi.mock('@/lib/customer-service/contactChangeTransaction', async (original) => (
   applyCustomerContactChange: m.contactChanges,
 }))
 vi.mock('@/lib/customer-sites/addressIntake', () => ({ applyCustomerSiteAddressCandidate: m.applied }))
-vi.mock('@/lib/customer-operations/automation', () => ({ enqueueCustomerDataRequestAutomation: vi.fn() }))
+vi.mock('@/lib/customer-operations/automation', () => ({ enqueueCustomerDataRequestAutomation: m.enqueue }))
+vi.mock('@/lib/customers/dataTasks', () => ({ createCustomerDataTask: m.tasks }))
 vi.mock('@/lib/integrations/apiAuth', async (original) => ({ ...await original<typeof import('@/lib/integrations/apiAuth')>(), logIntegrationApiRequest: vi.fn(), currentIntegrationApiResponseContext: () => null }))
 vi.mock('@/lib/customer-portal/externalApi', async (original) => ({
   ...await original<typeof import('@/lib/customer-portal/externalApi')>(),
@@ -140,6 +143,8 @@ beforeEach(() => {
   })
   m.applied.mockReset()
   m.cases.mockReset()
+  m.enqueue.mockReset()
+  m.tasks.mockReset()
 })
 
 describe('profile-update receipt recovery', () => {
@@ -192,5 +197,37 @@ describe('profile-update receipt recovery', () => {
     expect(m.applied).not.toHaveBeenCalled()
     expect(m.cases).toHaveBeenCalledTimes(1)
     expect(m.tables.customer_portal_completions).toMatchObject([{ linked_case_id: 'case-synthetic' }])
+  })
+
+  it('PROD-228: the contact change carries the key that makes a retry write nothing new', async () => {
+    await send()
+    expect(m.contactChanges.mock.calls[0][0]).toMatchObject({ idempotencyKey: `profile-update:synthetic-client:${CUSTOMER}:${KEY}` })
+  })
+
+  const address = { facility_data: { facility_reference: 'facility-synthetic', address: { street: 'Synthetic 1', postal_code: '12345', city: 'Synthetic' } } }
+
+  it('PROD-230: a follow-up that did not start leaves one staff task and keeps the saved address', async () => {
+    m.applied.mockResolvedValue({ status: 'updated' })
+    m.enqueue.mockRejectedValue(new Error('synthetic queue failure'))
+    const response = await send(address)
+    expect(response.status).toBe(200)
+    expect((await response.json()).data).toMatchObject({ facility_updated: true })
+    expect(m.tasks).toHaveBeenCalledTimes(1)
+    expect(m.tasks.mock.calls[0][0]).toMatchObject({ companyId: COMPANY, customerId: CUSTOMER, customerSiteId: SITE, requirePersisted: true })
+  })
+
+  it('PROD-230: without a saved task there is no receipt, so the same key may retry', async () => {
+    m.applied.mockResolvedValue({ status: 'updated' })
+    m.enqueue.mockRejectedValue(new Error('synthetic queue failure'))
+    m.tasks.mockRejectedValue(new Error('synthetic task failure'))
+    expect((await send(address)).status).toBeGreaterThanOrEqual(500)
+    expect(m.tables.customer_portal_completions).toHaveLength(0)
+  })
+
+  it('PROD-230 counter-case: a started follow-up creates no staff task', async () => {
+    m.applied.mockResolvedValue({ status: 'updated' })
+    expect((await send(address)).status).toBe(200)
+    expect(m.enqueue).toHaveBeenCalledTimes(1)
+    expect(m.tasks).not.toHaveBeenCalled()
   })
 })

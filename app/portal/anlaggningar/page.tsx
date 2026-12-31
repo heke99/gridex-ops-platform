@@ -111,6 +111,9 @@ export default async function PortalSitesPage({
               <Link href={`/portal/avtal?site_id=${encodeURIComponent(site.id)}`} prefetch={false} className="mt-4 inline-block text-sm font-semibold text-slate-900 underline underline-offset-4">
                 Visa anläggningens avtal
               </Link>
+              <Link href={`/portal/komplettera?site_id=${encodeURIComponent(site.id)}`} prefetch={false} className="ml-4 mt-4 inline-block text-sm font-semibold text-slate-900 underline underline-offset-4">
+                Komplettera uppgifter
+              </Link>
 
               {siteMoveOutBlockReason === null && existingCase ? (
                 <p className="mt-4 text-sm">

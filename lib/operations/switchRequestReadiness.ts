@@ -119,9 +119,12 @@ export async function evaluateSwitchRequestReadiness(
   const stored = request.requested_start_date
   const canRecalculate = plan && intent.mode === 'earliest_possible' && stored && stored < plan.date
     && plan.date === plan.calculation.earliestValidStartDate
+  // En handläggare har valt en senare dag när ett nekat byte skickades igen.
+  const chosenLater = plan && intent.mode === 'earliest_possible' && stored && stored > plan.date
+    && (request.metadata as Record<string, unknown> | null | undefined)?.chosen_start_date === stored
   if (plan?.review) {
     readiness = blocked(readiness, new InvalidSwitchStart('date', plan.review.message))
-  } else if (!stored || (plan && stored !== plan.date && !canRecalculate)
+  } else if (!stored || (plan && stored !== plan.date && !canRecalculate && !chosenLater)
     || (intent.mode === 'specific_date' && stored !== intent.date)) {
     readiness = blocked(readiness, new InvalidSwitchStart('date', 'Kontrollera att ärendets startdatum stämmer med det signerade avtalet.'))
   }

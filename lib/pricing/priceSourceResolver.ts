@@ -576,7 +576,11 @@ export async function resolveBasePriceSourceValues(input: {
   requiredResolution?: "monthly" | "hourly" | "quarterly";
   purpose?: "quote_preview" | "settlement";
   rounding?: "invoice_decimal_v1";
+  /** Källor med noll vikt i en offert. De visas om de går att läsa, men får inte stoppa offerten. */
+  unusedSources?: ReadonlyArray<"spot" | "portfolio">;
 }): Promise<BasePriceSourceValues> {
+  const spotUnused = input.unusedSources?.includes("spot") === true;
+  const portfolioUnused = input.unusedSources?.includes("portfolio") === true;
   const policies = await loadMarketPriceSourcePolicies(input.companyId);
   const requiredResolution = input.requiredResolution ?? "monthly";
   const purpose = input.purpose ?? "settlement";
@@ -618,7 +622,7 @@ export async function resolveBasePriceSourceValues(input: {
       .order("as_of", { ascending: false })
       .limit(20);
 
-    if (previewResult.error && !databaseShapeError(previewResult.error)) throw previewResult.error;
+    if (previewResult.error && !spotUnused && !databaseShapeError(previewResult.error)) throw previewResult.error;
     const candidates = ((previewResult.data ?? []) as Array<Record<string, unknown>>)
       .filter((row) => numberValue(row.price_sek_per_kwh) !== null);
     const selected = selectMarketPricePreviewRow(candidates, matchingPolicies, {
@@ -642,7 +646,7 @@ export async function resolveBasePriceSourceValues(input: {
         included_days: selected.includedDays,
         reference_type: "preview",
       };
-    } else if (candidates.length > 0) {
+    } else if (candidates.length > 0 && !spotUnused) {
       const now = Date.now();
       const staleCandidate = candidates.find((row) => {
         const source = String(row.provider ?? "");
@@ -689,7 +693,7 @@ export async function resolveBasePriceSourceValues(input: {
 
     // Each preview candidate must use one provider's approved daily evidence.
     const fallbackPolicies = matchingPolicies.filter(policy => policy.allowIndicativeLatest);
-    if (!spotRow && fallbackPolicies.length > 0) {
+    if (!spotRow && !spotUnused && fallbackPolicies.length > 0) {
       const now = new Date();
       const dailyCandidates = (await mapWithConcurrency(fallbackPolicies, 4, policy => loadDailyQuoteFallback({
         policy, priceArea: input.priceArea, requiredResolution, generatedAt: now.toISOString(),
@@ -710,7 +714,7 @@ export async function resolveBasePriceSourceValues(input: {
     ...input,
     policy: portfolioPolicy,
   });
-  if (portfolio.error && portfolio.error.code !== "PGRST116") throw portfolio.error;
+  if (portfolio.error && !portfolioUnused && portfolio.error.code !== "PGRST116") throw portfolio.error;
   const portfolioRow = portfolio.data;
 
   const isPreview = purpose === "quote_preview";

@@ -1,3 +1,4 @@
+import { formatSwedishTime } from "@/lib/time/swedishTime"
 import Link from "next/link";
 import AdminHeader from "@/components/admin/AdminHeader";
 import { requirePlatformAdminAccess } from "@/lib/admin/guards";
@@ -333,7 +334,7 @@ export default async function ProductionRouteWizardPage({
                           : run.status}
                     </div>
                     <div className="mt-1 text-xs text-slate-500">
-                      {new Date(run.created_at).toLocaleString("sv-SE")}
+                      {formatSwedishTime(run.created_at)}
                     </div>
                     {run.blocker_summary ? (
                       <pre className="mt-3 max-h-32 overflow-auto rounded-xl bg-slate-950 p-3 text-[11px] text-slate-100">

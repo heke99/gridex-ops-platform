@@ -63,22 +63,31 @@ export async function replaceCompanyDnsRecords(
   return (data ?? []) as CompanyEmailDnsRecord[]
 }
 
+function dnsRecordKey(type: string, name: string, value: string) {
+  return JSON.stringify([type, name.toLowerCase(), value])
+}
+
 export async function updateDnsRecordStatuses(
   companyId: string,
+  emailSettingId: string,
   records: EmailProviderDomainRecord[]
 ) {
   const existing = await getCompanyDnsRecords(companyId)
-  const byKey = new Map(existing.map((record) => [`${record.record_type}:${record.name}`, record]))
+  const byKey = new Map(existing.map((record) => [dnsRecordKey(record.record_type, record.name, record.value), record]))
+  // Skiljer sig listorna, till exempel efter ett domänbyte, ska inga gamla poster ligga kvar.
+  const wanted = new Set(records.map((record) => dnsRecordKey(record.type, record.name, record.value)))
+  if (wanted.size !== byKey.size || existing.length !== byKey.size || [...wanted].some((key) => !byKey.has(key))) {
+    return replaceCompanyDnsRecords(companyId, emailSettingId, records)
+  }
   const now = new Date().toISOString()
 
   await Promise.all(records.map(async (record) => {
-    const current = byKey.get(`${record.type}:${record.name}`)
+    const current = byKey.get(dnsRecordKey(record.type, record.name, record.value))
     if (!current) return
 
     const { error } = await supabaseService
       .from('company_email_dns_records')
       .update({
-        value: record.value,
         priority: record.priority ?? null,
         status: record.status ?? 'pending',
         last_checked_at: now,

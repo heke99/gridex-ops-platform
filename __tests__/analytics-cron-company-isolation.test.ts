@@ -30,9 +30,11 @@ function request(path: string) {
 
 function roster(result: { data: unknown; error: unknown }) {
   ports.from.mockImplementation(() => {
+    let after = ''
     const chain = {
-      select: () => chain, in: () => chain, gt: () => chain, order: () => chain,
-      limit: async () => result,
+      select: () => chain, in: () => chain, gt: (_column: string, id: string) => { after = id; return chain }, order: () => chain,
+      limit: async () => Array.isArray(result.data)
+        ? { ...result, data: (result.data as Array<{ id: string }>).filter(({ id }) => id > after) } : result,
     }
     return chain
   })

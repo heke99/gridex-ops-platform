@@ -33,7 +33,7 @@ export async function registerBilateralAgreementAction(_previous: BilateralAgree
     if (environment !== 'test' && environment !== 'production') return { error: BILATERAL_AGREEMENT_TEXT.bilateral_agreement_invalid }
     await registerBilateralAgreement({ companyId: guard.companyId, actorUserId: guard.userId, environment, gridOwnerId, firstDay, lastDay, sourceReference })
     revalidatePath(PAGE)
-    return { saved: 'Avtalet är registrerat. Z03H är fortfarande avstängt tills en superadmin har godkänt avtalet.' }
+    return { saved: 'Avtalet är registrerat. Överenskommen anmälan är fortfarande avstängd tills en superadmin har godkänt avtalet.' }
   } catch (error) { return failed(error) }
 }
 
@@ -60,6 +60,6 @@ export async function withdrawBilateralAgreementAction(_previous: BilateralAgree
     if (!reason) return { error: BILATERAL_AGREEMENT_TEXT.bilateral_agreement_reason_required }
     await withdrawBilateralAgreement({ companyId: guard.companyId, actorUserId: guard.userId, agreementId, reason })
     revalidatePath(PAGE)
-    return { saved: 'Avtalet är återkallat. Z03 med H som väntar i kö skickas inte. Svar på redan sända Z03H tas emot som vanligt.' }
+    return { saved: 'Avtalet är återkallat. Anmälningar som väntar i kö skickas inte. Svar på redan skickade anmälningar tas emot som vanligt.' }
   } catch (error) { return failed(error) }
 }
