@@ -123,13 +123,13 @@ const kernelPath = 'lib/ediel/core/kernel.ts'
 const kernelRevision = '231b9ef84e5a9c5e737c44dc9d72dd33edb0b56c'
 const expectedBaseKernel: GitInput = {mode: '100644', git_blob_oid: 'e768195621f24838e59274ea09b50031d00a978f',
   sha256: 'e375037eccec1bd140faeee524b86cc5ff9eec8b165e63c0cc9e8f4dcd5cc7b1'}
-const expectedCurrentKernel: GitInput = {mode: '100644', git_blob_oid: 'fe55255903fde4f36b390896adb0e7fab6712c96',
-  sha256: '2ff6518dedb53dd1d9dff298c7f1baa2c50dc7db9fd7111870a2b363a710bbd8'}
+const expectedCurrentKernel: GitInput = {mode: '100644', git_blob_oid: '45d5bcb94a157e3723537cbd98558ff8b4fcb2f8',
+  sha256: '3f4d40467c98f154b7110d788fcea2d3eca41b7ee8e61bfe796312955222db25'}
 const kernelLegacyPath = 'lib/ediel/core/kernelLegacy.ts'
 const expectedBaseKernelLegacy: GitInput = {mode: '100644', git_blob_oid: '7310ae00ef55e89ea85ef785a7f2540a7baf871d',
   sha256: 'b6680e10b8b743678b895804661a6e497740893bf778b274b871bfa34c3bab21'}
-const expectedCurrentKernelLegacy: GitInput = {mode: '100644', git_blob_oid: '0478fcb373d1d5ef85027b9192c67ce8c30b8ee6',
-  sha256: '75c05b233f026870c5502eafa8ebe18887a53257e49ba15d0c1fb8797bfc2497'}
+const expectedCurrentKernelLegacy: GitInput = {mode: '100644', git_blob_oid: '7364bf6244ce3c50eabf9f7b940e19f3aa8f57c2',
+  sha256: 'acd94ba7b48801f72de4dcb556d7d20ae1700f97a663eac80c01716f6126e506'}
 const kernelBasis = basis.kernel_basis
 if (!kernelBasis || Object.keys(kernelBasis).length !== 6 || kernelBasis.source_revision !== kernelRevision ||
     kernelBasis.path !== kernelPath || kernelBasis.historical_alias !== 'BASE56' || kernelBasis.current_alias !== 'ROOT' ||
