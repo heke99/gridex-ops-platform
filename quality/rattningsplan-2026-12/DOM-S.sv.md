@@ -1,9 +1,9 @@
 # Domar för spår S: avtal, fullmakt och signering
 
-Underlag: 64 fall. 50 rättade, 1 finns inte, 13 väntar.
+Underlag: 64 fall. 61 rättade, 1 finns inte, 2 väntar.
 Två frågor till ägaren står längst ner. Proven ligger i `__tests__/`.
 
-Migreringarna 20270120679700–679703 måste köras före koden. Annars nekar databasen
+Migreringarna 20270120679700–679704 måste köras före koden. Annars nekar databasen
 de nya uppgifterna i samtycken och villkorsändringar.
 
 ## Provläge
@@ -23,7 +23,7 @@ Typkontrollens fel ligger i `app/admin/manual-requests/page.tsx` och
 | Fall | Allvar | Dom | Bevis eller förslag |
 | --- | --- | --- | --- |
 | AVT-037 | hög | RÄTTAD | Migrering 679702 tar bindningstid och uppsägningstid från det valda priset och nekar avvikande värden. API:t svarar 422 `contract_terms_differ_from_offer` innan kunden skapas. PDF:en läser tiderna från avtalet. Prov: `s-legal-versions-and-website-terms-sql`, `s-website-application-terms`. |
-| PROD-152 | hög | RÄTTAD | Stoppen gäller vald anläggning eller mätpunkt, inte hela kunden. Ärendet utan val stoppar som förut. Prov: `customer-case-contract-scoped-stops`. |
+| PROD-152 | hög | RÄTTAD | Stoppen gäller vald anläggning eller mätpunkt, inte hela kunden. Ärendet utan val stoppar som förut. Prov: `customer-case-contract-scoped-stops`. Väljs en anläggning följer också rader med annan mätpunkt på den, och väljs en mätpunkt följer anläggningens rader utan mätpunkt. Händelsen visar vad som stoppades. Prov: `s-case-site-scope-and-retry`. |
 | AVT-096 | hög | RÄTTAD | Bytets slag bestäms på ett ställe (`siteStartKind.ts`). Uppgifter som säger emot varandra går till granskning i stället för att bli inflytt eller byte på gissning. Prov: `normal-switch-explicit-start`, `ediel-verified-grid-owner-switch`. |
 | PROD-90 | hög | RÄTTAD | Migrering 679700: varje startad leverans uppdaterar anläggning, mätpunkt och kundkort, oavsett jobb. Stängd anläggning öppnas inte. Prov: `s-supply-start-updates-card-sql`. |
 | PROD-02 | hög | FINNS EJ | Knappen finns: `ContractForms.tsx` rad 947–965 har valet `supplier_termination_withdrawal`, och `logContractEventAction` leder till `registerSupplierTerminationWithdrawal`. Proven `ediel-t26-supplier-termination-action` och `r4456-supplier-termination-z08h-ui` täcker vägen. Bara den gamla funktionen `addCustomerContractEvent` saknar anropare. |
@@ -36,25 +36,25 @@ Typkontrollens fel ligger i `app/admin/manual-requests/page.tsx` och
 | AVT-043 | hög | RÄTTAD | Ett företag eller en förening får ingen länk som inte går att signera när fullmakt krävs. Personalen och kunden får veta att en behörig firmatecknare måste skriva under. Databasens spärr är oförändrad. Prov: `s-sign-page-behaviour`, `signature-poa-archive-recovery`, `s-customer-agreement-behaviour`. Se ägarbeslut 1. |
 | PROD-119 | hög | RÄTTAD | Samma orsak som AVT-043. |
 | AVT-094 | hög | RÄTTAD | Tim- och kvartspris på webben kräver ett eget ja till risktexten, `consents.dynamic_price_consent`. Samtycket sparas före signeringen. Utan det svarar API:t 422 innan kunden skapas. Prov: `s-website-application-terms`, `r4456-website-early-start`. **Kvar utanför grenen:** ny API-version i dokumentationen och en ruta på bolagens webb. Tills dess nekas köpet tydligt i stället för att fastna. Se ägarbeslut 2. |
-| PROD-153 | medel | VÄNTAR W | `lib/customer-cases/db.ts` ägs av W. Förslag: en databasfunktion som skapar ärendet och sparar alla stopp i samma transaktion, med en nyckel från formuläret som gör dubbelklick ofarligt. Ånger på avtal har redan en sådan väg att följa. |
+| PROD-153 | medel | RÄTTAD | Samma beslut som skickas två gånger ger ett ärende. Ett andra klick under pågående sparande får vänta och ser det på kundkortet. Avbryts sparandet står det i ärendet vad som återstår, och samma beslut kan göras klart utan dubbla händelser. Det är alltså ett omtag, inte en enda databastransaktion. Prov: `s-case-site-scope-and-retry`, `s-retry-and-review-sql`. |
 | PROD-150 | medel | RÄTTAD | Beskedet om att bytet är stoppat skickas inte när ångern inte längre är möjlig. Prov: `customer-case-contract-scoped-stops`, `ediel-eu2026-855-z03c-customer-notice`. |
-| PROD-237 | medel | VÄNTAR V | `lib/ops/reconciliation.ts` ägs av V. Förslag: när mätpunkterna inte kan läsas ska kontrollen svara att den inte kunde göras, i stället för att räkna alla byten som kritiska. |
+| PROD-237 | medel | RÄTTAD | Kan mätpunkterna inte läsas svarar kontrollen att den inte kunde göras. Bytena räknas inte som kritiska. Prov: `complete-lists`. |
 | PROD-79 | medel | RÄTTAD | Jobbet svarar 207 med `customer_operation_partial_failure` och vilka steg som hade fel. Prov: `poa-mail-review-cron-isolation`. |
-| PROD-03 | medel | VÄNTAR (annan session) | `lib/ediel/flows` ägs av en annan session. Förslag: ersätt `.catch` som bara varnar med ett sparat jobb som körs om, och en uppgift till handläggaren när försöken är slut. |
+| PROD-03 | medel | RÄTTAD | Information som inte kunde startas sparas som en uppgift till handläggaren och görs om av nästa körning. Prov: `s-assigned-supply-delivery`. |
 | AVT-054 | medel | RÄTTAD | Migrering 679703: ett nytt slutdatum ger en ny avisering. Samma datum ger ingen dubblett. Prov: `s-signing-evidence-sql`. |
-| FL-03 | medel | VÄNTAR F | `assignedSupplyInformation.ts` ägs av F. Förslag: stäng uppgiften först när utskicket är bekräftat levererat, och öppna den igen med orsak när utskicket misslyckas. |
-| AVT-012 | medel | VÄNTAR V | Jämförelsen i `pricingValidation.ts` är klar och täcker start-, administrations-, bryt- och grön avgift, uppsägningstid och tillval (prov: `s-customer-agreement-behaviour`). `actions.part-2.ts` ägs av V och måste skicka `startFeeSek`, `adminFeeSek`, `breakFeeSek`, `greenFeeValue`, `noticeMonths` och `optionalFeeLines` till `catalogPricesOverridden`. Felet är kvar tills det är gjort. |
+| FL-03 | medel | RÄTTAD | Uppgiften stängs först när mejlet är skickat. Misslyckas utskicket öppnas den igen med orsak, och nästa försök får en egen nyckel. En retur efter stängning ger en ny uppgift. Prov: `s-assigned-supply-delivery`, `ediel-s3-anvisad-information`. |
+| AVT-012 | medel | RÄTTAD | `actions.part-2.ts` skickar nu alla avgifter, uppsägningstiden och tillvalen till jämförelsen. Prov: `r4456-kundintag-produktion`, `s-customer-agreement-behaviour`. |
 | AVT-038 | medel | RÄTTAD | Portalen visar spotpåslag och rörligt påslag på egna rader. Prov: `portal-contract-binding-end`. |
 | AVT-020 | medel | RÄTTAD | Skälet och uppgiften om uppsägningsrätt sparas. En tom referens nekas. Prov: `s-signing-evidence-sql`, `s-customer-agreement-behaviour`, `customer-legal-flow-wiring`. |
-| AVT-060 | medel | RÄTTAD | Rabatten visar hur länge den gäller. Prov: `s-customer-agreement-behaviour`. |
-| AVT-049 | medel | VÄNTAR V | `actions.part-2.ts` ägs av V. `parseOptionalFeeLines` ger tom lista både när fältet saknas och när personalen tagit bort alla tillval. Förslag: skicka `null` när fältet saknas och tom lista när allt är borttaget, och använd katalogens tillval bara vid `null`. |
+| AVT-060 | medel | RÄTTAD | Rabatten visar hur länge den gäller. Prov: `s-customer-agreement-behaviour`. Sista säljdag visas inte som rabattens slutdatum. |
+| AVT-049 | medel | RÄTTAD | Personalens val att ta bort alla tillval sparas. Katalogens tillval används bara när fältet saknas. Prov: `r4456-kundintag-produktion`. |
 | AVT-005 | medel | RÄTTAD | Läget har inget förval, och åtgärden nekar när inget är valt. Prov: `s-customer-agreement-behaviour`. |
 | AVT-007 | medel | RÄTTAD | Texten säger publicerad bara när raden är det. Prov: `s-customer-agreement-behaviour`. |
 | AVT-008 | medel | RÄTTAD | Ett fel i revisionsloggen visas. Prov: `s-customer-agreement-behaviour`. |
 | AVT-052 | medel | RÄTTAD | Tillägg har ingen egen länk, och den publika sidan visar dem inte som hela villkor. Prov: `s-customer-agreement-behaviour`. |
 | AVT-062 | medel | RÄTTAD | Fullmaktens PDF visar anläggnings-ID och giltighetstid. Prov: `s-customer-agreement-behaviour`. |
 | PROD-85 | medel | RÄTTAD | En fullmakt som inte längre gäller stoppar inte kvittot eller informationen om ångerrätt. Den bifogas inte och släpper inget byte. Andra fel stoppar som förut. Prov: `signed-contract-receipt-continuation`. |
-| PROD-183 | medel | RÄTTAD | Bytesjobbet släpps först när både fullmakten och avtals-PDF:en är arkiverade. Prov: `s-signing-evidence-sql`. |
+| PROD-183 | medel | RÄTTAD | Bytesjobbet släpps först när både fullmakten och avtals-PDF:en är arkiverade. Prov: `s-signing-evidence-sql`. Ett avtal utan arkiverad PDF återhämtas även när kvittot har misslyckats, annars får personalen en uppgift. Prov: `signed-contract-receipt-continuation`. |
 | AVT-085 | medel | RÄTTAD | Dokumentkortet visar manuella brev och säger till när historiken är avkortad. Prov: `s-customer-agreement-behaviour`. |
 | AVT-087 | medel | VÄNTAR (API-version) | `contract_reference` på dokument ändrar det publika svaret. Förslag: lägg till fältet i `publicPortalDocument` i en ny version och beskriv det i dokumentationen i samma ändring. |
 | AVT-099 | medel | RÄTTAD | `valid_to` är nu den tidigaste slutdagen, samma dag som statusen räknas på. Prov: `s-customer-agreement-behaviour`. `revoked_at` är ett nytt fält och väntar på nästa API-version. |
@@ -64,7 +64,7 @@ Typkontrollens fel ligger i `app/admin/manual-requests/page.tsx` och
 | PROD-177 | medel | RÄTTAD | Signeringstiden sparas inte längre som tid för PDF:ens skapande och kontroll. Prov: `signed-contract-receipt-continuation`. |
 | PROD-159 | medel | RÄTTAD | Kunden ser direkt när avtalet inte kan signeras. Prov: `s-signing-evidence-sql`, `s-sign-page-behaviour`. |
 | PROD-178 | medel | RÄTTAD | Länken skickas även för katalogavtal som sparas som utkast. Andra utkast skickas inte. Prov: `s-customer-agreement-behaviour`. |
-| PROD-84 | medel | VÄNTAR W | `confirmationDelivery.ts` ägs av W. Förslag: en loggad funktion som sätter `failed` till `pending` med noll försök, för behörig personal, och en knapp på avtalet. Samma nyckel för mejlet hindrar dubblett. |
+| PROD-84 | medel | RÄTTAD | Lagkravssidan visar signerade avtal där bekräftelsen slutat försöka. Behörig personal kan försöka igen. Databasen prövar behörighet och bolag och loggar vem. Mejlet har samma nyckel, så kunden får det inte två gånger. Prov: `s-retry-and-review-sql`. |
 | AVT-033 | medel | RÄTTAD | Samtycket stängs när länken återkallas. Prov: `s-signing-evidence-sql`. |
 | AVT-044 | medel | RÄTTAD | En avböjd fullmakt står inte som villkor i PDF och mejl. PDF:en säger att ingen fullmakt lämnades. Prov: `signed-contract-receipt-continuation`. |
 | PROD-180 | medel | RÄTTAD | Samma orsak som AVT-044. |
@@ -75,15 +75,15 @@ Typkontrollens fel ligger i `app/admin/manual-requests/page.tsx` och
 | PROD-219 | låg | RÄTTAD | Ett aktivt avtal visar att leveransen är igång i stället för Behöver åtgärd. Prov: `s-customer-agreement-behaviour`. |
 | AVT-068 | låg | RÄTTAD | Att läsa fullmakten i admin skriver ingenting. Saknas PDF:en svarar sidan 409, och personalen skapar den med en loggad knapp. Prov: `poa-storage-and-access`, `s-customer-agreement-behaviour`. |
 | AVT-069 | låg | RÄTTAD | Avtrycket följer med när beviset kompletteras, men bara om det stämde innan. Prov: `s-customer-agreement-behaviour`. |
-| AVT-078 | låg | VÄNTAR W | Samma fil. Förslag: räkna sha256 på bilagan vid sändning och jämför med arkivets värde. |
+| AVT-078 | låg | RÄTTAD | Bilagans kontrollsumma jämförs med arkivets när mejlet skickas. Prov: `poa-mail-review-outbox-worker`. |
 | AVT-076 | låg | RÄTTAD | Ett köat mejl stoppas när ärendet är avslutat eller avbrutet. Prov: `s-customer-agreement-behaviour`. |
-| AVT-077 | låg | VÄNTAR W | `manualEmailOutbox.ts` ägs av W. Förslag: första utskicket kräver exakt en fullmakt som bilaga, uppföljningen noll. |
-| AVT-081 | låg | VÄNTAR W | Samma fil. Förslag: läs brevlådan igen vid sändning och stoppa om den är avstängd eller inte verifierad. |
+| AVT-077 | låg | RÄTTAD | Första utskicket kräver exakt en fullmakt som bilaga och uppföljningen ingen. Prov: `poa-mail-review-outbox-worker`. |
+| AVT-081 | låg | RÄTTAD | Avsändaren prövas igen vid utskick. En avstängd, overifierad eller annat bolags brevlåda stoppar mejlet. Prov: `poa-mail-review-outbox-worker`. |
 | AVT-083 | låg | RÄTTAD | Händelsen skrivs även i handelsflödet och fel loggas. Prov: `manual-supplier-information-request`. Loggraden har inget eget prov. |
-| AVT-084 | låg | VÄNTAR W | Samma fil. Förslag: spara vem som godkände omkörningen tillsammans med försöket. |
+| AVT-084 | låg | RÄTTAD | Försöket visar vem som granskade och när. Ett fel i loggningen visas för personalen. Prov: `s-retry-and-review-sql`. |
 | PROD-13 | låg | RÄTTAD | Felet loggas på båda ställena. Inget eget prov för loggraden. |
 | AVT-088 | låg | VÄNTAR (API-version) | Avtal, anläggning och ändamål i fullmaktslistan ändrar det publika svaret. Förslag: lägg till dem i `poaArchiveRead.ts` i nästa API-version. |
-| PROD-251 | låg | RÄTTAD | En rotation som inte kunde sparas syns i svaret och i driftloggen. Prov: `signature-poa-archive-recovery`. |
+| PROD-251 | låg | RÄTTAD | En rotation som inte kunde sparas syns i svaret och i driftloggen. Prov: `signature-poa-archive-recovery`. Provet väntar nu in nästa försök, eftersom omtag har en paus. |
 | PROD-175 | låg | RÄTTAD | Den signerade sidan har en länk till den arkiverade PDF:en. Den lämnas bara ut för ett signerat avtal med giltig länk. Prov: `s-sign-page-behaviour`. |
 | AVT-032 | låg | RÄTTAD | Samtycket återanvänds bara för samma risktext, begäran och pris. Prov: `s-customer-agreement-behaviour`, `s-signing-evidence-sql`. |
 
@@ -93,6 +93,7 @@ Typkontrollens fel ligger i `app/admin/manual-requests/page.tsx` och
 - `20270120679701_legal_version_publication_identity.sql`: `61efe1f57f9c27639bce636604861f8dd300ed894ace61df08c655065feebb77`
 - `20270120679702_website_contract_terms_from_offer.sql`: `8a313c803d38a2a2a3155942d3bd2cc23ed14774ac26ba3a12ffd1df41654e06`
 - `20270120679703_signing_evidence_and_legal_records.sql`: `c7d66b132d82bbcece33154c6dec22478fa97899fad52acea1b25d7944e865f2`
+- `20270120679704_retry_and_review_evidence.sql`: `b00c7a0bce3457512bd017620c8f18cee759d250ee8f139a79b05361223dd592`
 
 ## Krockar med paket A
 
@@ -103,9 +104,6 @@ Databasproven kör spår S migreringar ovanpå paket A:s.
 
 Flera prov föll redan på basen, eftersom `signatureContact.ts` kräver `server-only`. De har fått
 samma ersättning som övriga prov. Den ändrar ingen kontroll.
-
-Till V: den gamla åtgärden för juridikprofilen i `company-profile-actions.ts` saknar
-kontrollvärdet och nekas alltid. Den kan tas bort.
 
 ## ÄGARBESLUT
 
