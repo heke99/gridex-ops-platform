@@ -37,7 +37,7 @@ Begärt → Nekat med orsak → Mejlat → Svar → Granska värden → Klart. E
 
 ## VÄNTAR på andra spår
 
-Sex filer är låsta av andra spår och är inte ändrade i grenen. Färdiga rättningar ligger i `DOM-E-vantar.patch` bredvid den här filen. Lägg in dem med `git apply`. Utan dem är kedjan inte inkopplad, och de prov som läser filer eller skickar mejl faller.
+Filerna nedan är låsta av andra spår eller hör ihop med dem, och är inte ändrade i grenen. Färdiga rättningar ligger i `DOM-E-vantar.patch` bredvid den här filen. Lägg in dem med `git apply`. Utan dem är kedjan inte inkopplad, och de prov som läser filer eller skickar mejl faller.
 
 | Väntar | Fil | Varför |
 |---|---|---|
@@ -47,6 +47,8 @@ Sex filer är låsta av andra spår och är inte ändrade i grenen. Färdiga rä
 | A | `lib/metering/monthlyAutopilot.ts` | Begär inte samma period igen medan ett ärende är öppet |
 | W | `lib/email/manualEmailOutbox.ts` | Ett mejl om mätvärden ändrar inte anläggningens status |
 | I | `lib/inbound-mail/manualMailDocumentParserWorker.cjs` | Läser tabeller i Excel och CSV med de skydd som redan finns |
+| D | `__tests__/ediel-metering-autopilot-completeness.test.ts` | Låtsasdatabasen känner den nya tabellen. Nytt prov: samma månad begärs inte igen |
+| fri | `__tests__/poa-mail-review-cron-isolation.test.ts` | Det nya steget finns i listan över körningar |
 
 ## Gränser
 

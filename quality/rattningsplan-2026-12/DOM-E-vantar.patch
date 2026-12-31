@@ -1,3 +1,69 @@
+diff --git a/__tests__/ediel-metering-autopilot-completeness.test.ts b/__tests__/ediel-metering-autopilot-completeness.test.ts
+index 0dc60f3e8..ba4dd9a7b 100644
+--- a/__tests__/ediel-metering-autopilot-completeness.test.ts
++++ b/__tests__/ediel-metering-autopilot-completeness.test.ts
+@@ -19,6 +19,7 @@ type Interval = {
+ type PageRead = { startAfter: string | null; order: string | null; revision: string | null; ids: string[] }
+ const io = vi.hoisted(() => ({
+   production: false,
++  mailCases: [] as Array<{ id: string; status: string }>,
+   rows: [] as Interval[],
+   pages: [] as PageRead[],
+   serverCap: 1000,
+@@ -100,6 +101,10 @@ async function serveLocalQuery(input: RequestInfo | URL, init?: RequestInit): Pr
+     if (io.production) expect(query.get('select')?.split(',')).toEqual(expect.arrayContaining(['product_direction', 'measurement_type']))
+     return json([{ product_direction: io.production ? 'production' : null, id: point, customer_id: customer, site_id: site, grid_owner_id: gridOwner, status: 'active' }])
+   }
++  if (url.pathname === '/rest/v1/metering_request_cases') {
++    expect([query.get('metering_point_id'), query.get('period_start'), query.get('period_end')]).toEqual([`eq.${point}`, `lt.${end}`, `gt.${start}`])
++    return json(io.mailCases)
++  }
+   expect(url.pathname).toBe('/rest/v1/normalized_metering_values_readable_v1')
+   expect(query.get('metering_point_id')).toBe(`in.(${point})`)
+   expect(query.get('period_start')).toBe(`lt.${end}`)
+@@ -123,6 +128,7 @@ async function serveLocalQuery(input: RequestInfo | URL, init?: RequestInit): Pr
+ 
+ beforeEach(() => {
+   io.production = false
++  io.mailCases = []
+   io.taskApi.mockReset()
+   io.rows = []
+   io.pages = []
+@@ -194,6 +200,13 @@ describe('ordinary metering autopilot completeness through the PostgREST client'
+     expect(io.createTask).not.toHaveBeenCalled()
+   })
+ 
++  it('begär inte en tom månad igen medan ett ärende om perioden är öppet', async () => {
++    io.mailCases = [{ id: fixtureId(20_000), status: 'behover_atgard' }]
++    const result = await decide()
++    expect(io.createRequest).not.toHaveBeenCalled()
++    expect(JSON.stringify(result)).toContain('"REVIEW"')
++  })
++
+   it('requests data for an empty month rather than treating absent values as zero', async () => {
+     const outcome = await decide()
+     expect(outcome.decisions).toMatchObject([{ meteringPointId: point, decision: 'RETRY', issueCodes: ['metering_values_missing'] }])
+diff --git a/__tests__/poa-mail-review-cron-isolation.test.ts b/__tests__/poa-mail-review-cron-isolation.test.ts
+index c83ea137a..88e999277 100644
+--- a/__tests__/poa-mail-review-cron-isolation.test.ts
++++ b/__tests__/poa-mail-review-cron-isolation.test.ts
+@@ -32,6 +32,7 @@ vi.mock('@/lib/energy/pendingExactAddressResolution', () => ({ processPendingExa
+ vi.mock('@/lib/ediel/sla/checkAckDeadlines', () => ({ checkAckDeadlines: stepFn('inboundAckSla', calls.ack) }))
+ vi.mock('@/lib/ediel/operations/businessExpectationSweep', () => ({ sweepEdielBusinessExpectations: stepFn('businessExpectations') }))
+ vi.mock('@/lib/customer-operations/manualGridOwnerFollowUps', () => ({ runManualGridOwnerFollowUpWatchdog: stepFn('manualGridOwnerFollowUps') }))
++vi.mock('@/lib/metering/mailRequest/worker', () => ({ runMeteringMailSweep: stepFn('meteringMailCases') }))
+ vi.mock('@/lib/customer-legal/contractEndNotices', () => ({ runContractEndNotices: stepFn('contractEndNotices') }))
+ vi.mock('@/lib/ediel/reviews/ruleReviewSweep', () => ({ runRuleReviewSweep: stepFn('ruleReviews') }))
+ vi.mock('@/lib/production/finalPayouts', () => ({ runProductionFinalPayouts: stepFn('productionFinalPayouts'), runProductionSpecifications: stepFn('productionSpecifications') }))
+@@ -43,7 +44,7 @@ import { POST } from '@/app/api/internal/customer-operations/cron/route'
+ const ALL = [
+   'exactAddressResolution', 'legacyFacilityRequestReconciliation', 'customerApplicationReconciliation', 'waitingNewBusiness', 'contractConfirmations',
+   'customerOperations', 'z01ResponseSla', 'inboundAckSla', 'permissionMarketDeadlines', 'supplyMarketDeadlines',
+-  'businessExpectations', 'facilityLookupDispatch', 'resumedIntents', 'poaExpiry', 'contractEndNotices', 'ruleReviews', 'productionFinalPayouts', 'productionSpecifications', 'manualGridOwnerFollowUps', 'supplierSwitchActivations', 'completedWitnessDisposition', 'completedParentDisposition',
++  'businessExpectations', 'facilityLookupDispatch', 'resumedIntents', 'poaExpiry', 'contractEndNotices', 'ruleReviews', 'productionFinalPayouts', 'productionSpecifications', 'manualGridOwnerFollowUps', 'meteringMailCases', 'supplierSwitchActivations', 'completedWitnessDisposition', 'completedParentDisposition',
+ ]
+ 
+ function call() {
 diff --git a/app/admin/customers/[id]/page.part-4.tsx b/app/admin/customers/[id]/page.part-4.tsx
 index d250f58b0..4551f13c4 100644
 --- a/app/admin/customers/[id]/page.part-4.tsx
