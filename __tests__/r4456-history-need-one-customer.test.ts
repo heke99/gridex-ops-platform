@@ -27,7 +27,8 @@ describe.each([
     monthFrom: '2027-03-31T22:00:00.000Z', monthTo: '2027-04-30T22:00:00.000Z', sent: '202703312300202704302300' },
 ])('historikbehov och bolagets körning, $season', scenario => {
   const stack = createNativeRestStack()
-  const chain = agentChain(stack, { start: scenario.first, end: scenario.until })
+  const days = { start: scenario.first, end: scenario.until }
+  const chain = agentChain(stack, days)
   type Account = Awaited<ReturnType<typeof chain.switchIn>>
   const accounts = new Map<string, { complete: Account; missing: Account; period: string }>()
   const rows = async <T = Record<string, unknown>>(sql: string, params: unknown[] = []) => (await stack.db().query<T>(sql, params)).rows
@@ -273,11 +274,11 @@ describe.each([
       } finally { await change(company, `status='ended',market_start_at='${scenario.from}',market_end_at='${scenario.to}'`) }
     }, 120000)
 
-    it.each(companies)('$key: slutet är bekräftat men ligger i nästa månad', async company => {
-      const end = shift(scenario.monthTo, 10 * 24 + 1)
+    it.each(companies)('$key: ett slut i nästa månad som inte stämmer med nätägarens besked ger marknadens normaltid', async company => {
+      const end = shift(scenario.monthTo, 10 * 24 + 1), normalTo = `${scenario.monthTo.slice(0, 10)}T23:00:00.000Z`
       await change(company, `status='ending',market_end_at='${end}',end_date='${end.slice(0, 10)}'`)
       try {
-        await expectNeed(company, need(company, { end: scenario.monthTo }))
+        await expectNeed(company, need(company, { end: normalTo }))
         expect(await refusal(company, need(company, { end }))).toBe(PERIOD)
       } finally { await change(company, `status='ended',market_end_at='${scenario.to}',end_date='${scenario.until}'`) }
     }, 120000)
@@ -294,6 +295,20 @@ describe.each([
         await change(own, `status='ending',${missing}=null`)
         try { expect(await refusal(own, need(own)), missing).toBe(SCOPE) } finally { await change(own, `status='ended',${missing}='${before}'`) }
       }
+    }, 120000)
+
+    it.each(companies)('$key: slutet är bekräftat i nästa månad och månaden behåller den svenska kalendern som är begärd', async company => {
+      const late = await chain.switchIn(company, 'extra'), period = await chain.activate(late)
+      await requestMonth(late)
+      const read = async () => (await run(company)).results.map(row => row.historyNeed).filter(row => row?.supplyPeriodId === period)
+      const expected = [{ state: 'awaiting_qualification', customerId: late.customer, meteringPointId: late.pointId, supplyPeriodId: period, start: scenario.from, end: scenario.monthTo }]
+      expect(await read()).toEqual(expected)
+      const end = days.end
+      days.end = shift(scenario.monthTo, 10 * 24).slice(0, 10)
+      try { await chain.stageMoveOut(late) } finally { days.end = end }
+      expect(await rows('select status,market_end_at>$2::timestamptz later from customer_supply_periods where id=$1', [period, scenario.monthTo])).toEqual([{ status: 'ending', later: true }])
+      // Samma månad före och efter beskedet om slutet.
+      expect(await read()).toEqual(expected)
     }, 120000)
   })
 })
