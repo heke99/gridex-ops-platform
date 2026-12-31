@@ -307,34 +307,51 @@ async function checkSentItemsWithoutProviderGuid(context: CheckContext): Promise
 async function checkDuplicateBillingPerContractPeriod(context: CheckContext): Promise<ReconciliationCheckResult[]> {
   const base = {
     key: 'duplicate_billing_per_contract_period',
-    label: 'Dubbla fakturaunderlag per avtal och period',
-    description: 'Flera fakturaunderlag för samma avtal och period riskerar dubbelfakturering. Underlag utan avtal grupperas per mätpunkt.',
+    label: 'Överlappande fakturaunderlag',
+    description: 'Fakturaunderlag för samma mätpunkt och energiriktning överlappar i tid. Kontrollera att samma el inte faktureras två gånger.',
     severity: 'critical' as const,
   }
   try {
     const data = await readAllRows<Record<string, unknown>>((from, to) => {
       const query = supabaseService
         .from('billing_underlays')
-        .select('id,contract_id,metering_point_id,underlay_year,underlay_month')
+        .select('id,company_id,metering_point_id,energy_direction,billing_period_start,billing_period_end,underlay_year,underlay_month,status,billing_block_reason,source_system,reconciliation_of:payload->reconciliation_of')
+        .in('status', ['pending', 'received', 'validated', 'exported'])
         .order('created_at', { ascending: false })
         .order('id')
         .range(from, to)
       return context.companyId ? query.eq('company_id', context.companyId) : query
     }, READ_ALL)
-    const groups = new Map<string, string[]>()
+    const groups = new Map<string, Array<{ id: string; start: string; end: string }>>()
     for (const row of data) {
-      const anchor = stringValue(row.contract_id) ?? `mp:${stringValue(row.metering_point_id) ?? 'unknown'}`
-      const key = `${anchor}:${numberValue(row.underlay_year)}-${numberValue(row.underlay_month)}`
-      const ids = groups.get(key) ?? []
-      ids.push(String(row.id))
-      groups.set(key, ids)
+      if (!row.metering_point_id || row.billing_block_reason === 'mixed_e66_multisource_pricing_unqualified'
+        || (row.source_system === 'consumption_estimate_reconciliation' && row.reconciliation_of != null)) continue
+      // Samma halvöppna datumintervall som billing_underlays_live_period_excl.
+      let start = stringValue(row.billing_period_start)
+      let end = stringValue(row.billing_period_end)
+      if (!start || !end) {
+        const year = numberValue(row.underlay_year), month = numberValue(row.underlay_month)
+        if (!year || month < 1 || month > 12) continue
+        start = new Date(Date.UTC(year, month - 1, 1)).toISOString().slice(0, 10)
+        end = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10)
+      }
+      if (end <= start) continue
+      const key = `${row.company_id}:${row.metering_point_id}:${row.energy_direction}`
+      const periods = groups.get(key) ?? []
+      periods.push({ id: String(row.id), start, end })
+      groups.set(key, periods)
     }
-    const duplicates = Array.from(groups.values()).filter((ids) => ids.length > 1)
-    return [{
-      ...base,
-      count: duplicates.length,
-      sampleIds: duplicates.slice(0, SAMPLE_LIMIT).map((ids) => ids[0]),
-    }]
+    const duplicates: string[] = []
+    for (const periods of groups.values()) {
+      periods.sort((a, b) => a.start.localeCompare(b.start) || a.id.localeCompare(b.id))
+      for (let i = 1; i < periods.length; i++) {
+        if (periods[i].start < periods[i - 1].end) {
+          duplicates.push(periods[i - 1].id)
+          break
+        }
+      }
+    }
+    return [{ ...base, count: duplicates.length, sampleIds: duplicates.slice(0, SAMPLE_LIMIT) }]
   } catch (error) {
     if (missingSchema(error)) return [{ ...base, count: 0, sampleIds: [], error: 'schema_missing' }]
     return [{ ...base, count: 0, sampleIds: [], error: error instanceof Error ? error.message : 'unknown' }]

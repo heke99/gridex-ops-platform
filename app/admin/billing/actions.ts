@@ -106,6 +106,12 @@ export async function prepareInvoiceDraftsAction(formData: FormData) {
   })
   revalidatePath('/admin/billing')
   const query = new URLSearchParams({ month: billingMonth, prepared: '1' })
+  if (preparation?.created !== undefined) {
+    query.set('draft_created', String(preparation.created))
+    query.set('draft_existing', String(preparation.alreadyPrepared))
+    query.set('draft_blocked', String(preparation.blocked))
+    query.set('draft_failed', String(preparation.failed))
+  }
   for (const reason of preparation?.groupErrorCodes ?? []) query.append('group_error', reason)
   redirect(`/admin/billing?${query.toString()}`)
 }
