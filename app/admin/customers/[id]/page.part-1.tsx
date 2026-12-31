@@ -277,6 +277,7 @@ export type CustomerWorkspaceTab =
   | "sites"
   | "metering-points"
   | "notes"
+  | "cases"
   | "communication"
   | "lifecycle-decisions"
   | "audit"
@@ -386,6 +387,12 @@ export const CUSTOMER_WORKSPACE_TABS: Array<{
     group: "Historik",
   },
   {
+    id: "cases",
+    label: "Ärenden",
+    description: "Kundens pågående och lösta ärenden.",
+    group: "Historik",
+  },
+  {
     id: "communication",
     label: "Kommunikation",
     description: "Kundens e-posthistorik.",
@@ -418,6 +425,7 @@ export const TENANT_CUSTOMER_WORKSPACE_TAB_IDS = new Set<CustomerWorkspaceTab>([
   "sites",
   "billing-metering",
   "notes",
+  "cases",
   "communication",
   "lifecycle-decisions",
 ]);

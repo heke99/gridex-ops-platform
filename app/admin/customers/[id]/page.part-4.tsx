@@ -70,6 +70,7 @@ import type { CustomerContractRow } from "@/lib/customer-contracts/types"
 import { listCustomerPortalAccountsByCustomerId, listCustomerPortalClaimsByCustomerId } from "@/lib/customer-portal/admin"
 import { getCustomerAnalytics } from "@/lib/analytics/db"
 import { formatMwh } from "@/lib/analytics/utils"
+import CustomerCases from "@/components/admin/cases/CustomerCases"
 import { getCustomerCommunicationLogs, type CommunicationLog } from "@/lib/email/communicationLogs"
 import { listBillingPartnerCustomersForCustomer, listWebsiteApplicationsForCustomer, type BillingPartnerCustomerSummary, type WebsiteApplicationAdminRow } from "@/lib/admin/websiteIntegrationOps"
 
@@ -1390,6 +1391,13 @@ export async function CustomerAdminDetailPage({
         </div>
       ) : null}
 
+
+      {activeTab === "cases" ? (
+        <SectionAnchor id="cases" title="Ärenden" description="Det som pågår för kunden och det som är löst.">
+          <CustomerCases companyId={customerCompanyId} customerId={id} customerNumber={customer.customer_number ?? null}
+            actorUserId={access.userId} isPlatformAdmin={isPlatformAdmin} permissions={access.permissions} />
+        </SectionAnchor>
+      ) : null}
 
       {activeTab === "communication" ? (
         <SectionAnchor

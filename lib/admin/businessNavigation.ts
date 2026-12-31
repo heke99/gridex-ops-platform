@@ -20,7 +20,7 @@ export function groupBusinessNavigation(groups: AdminNavigationGroup[], mode: Ad
     }
     for (const item of group.items) {
       const target = ['customer_portfolio', 'analytics'].includes(item.key) ? 4
-        : ['info_requests', 'facility_requests', 'messages'].includes(item.key) ? 2
+        : item.key === 'messages' ? 2
         : item.key === 'billing_integrations' ? 5
         : group.key === 'overview' || group.key === 'cases' ? 0
         : group.key === 'customers' ? 1

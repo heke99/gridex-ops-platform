@@ -62,6 +62,7 @@ export const ADMIN_PATH_ACCESS: Readonly<Record<string, AdminPathAccess>> = {
   '/admin/billing/settings': anyOf('billing_underlay.read', 'billing.settings.manage'),
   '/admin/billing/underlays': key('billing.workspace'),
   '/admin/billing/underlays/[id]': key('billing.workspace'),
+  '/admin/arenden': key('cases.overview'),
 
   '/admin/companies': platform,
   '/admin/companies/[id]': platform,
