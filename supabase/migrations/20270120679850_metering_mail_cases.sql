@@ -231,6 +231,13 @@ returns jsonb language sql stable security definer set search_path to 'pg_catalo
     'missing', coalesce((select jsonb_agg(jsonb_build_array(lower(r), upper(r)) order by lower(r)) from unnest(missing) r), '[]'::jsonb)) from left_over
 $$;
 
+-- Bolaget har valt att bara göra interna utkast till fakturor. Då kontaktas aldrig nätägaren via mejl,
+-- oavsett om bolagets mejl är på. Valet sparas av fakturainställningarna och tas bort när det stängs av.
+create function public.gridex_metering_mail_internal_drafts_v1(p_company_id uuid)
+returns boolean language sql stable security definer set search_path to 'pg_catalog' as $$
+  select coalesce((select c.billing_settings #>> '{monthly_drafts,mode}' = 'internal' from public.companies c where c.id = p_company_id), false)
+$$;
+
 -- Ett enda svar på frågan om mejlet får gå. Samma prövning när det köas och när det skickas.
 create function public.gridex_metering_mail_block_v1(p_company_id uuid, p_case_id uuid)
 returns text language plpgsql stable security definer set search_path to 'pg_catalog' as $$
@@ -244,6 +251,7 @@ begin
   if not found then return 'arende_saknas'; end if;
   if r.status = 'cancelled' then return 'begaran_stoppad'; end if;
   if (public.gridex_metering_mail_coverage_v1(p_company_id, p_case_id) ->> 'complete')::boolean then return 'varden_finns'; end if;
+  if public.gridex_metering_mail_internal_drafts_v1(p_company_id) then return 'interna_utkast'; end if;
   if exists (select 1 from public.customer_sites s where s.id = c.customer_site_id and s.company_id = c.company_id and s.protected_identity)
     or public.gridex_protected_customer_ids_v1(c.company_id) @> to_jsonb(array[c.customer_id::text]) then return 'skyddad_kund'; end if;
   v_match := public.gridex_metering_supply_period_match_v1(c.company_id, c.metering_point_id, c.period_start, c.period_end);
@@ -307,6 +315,7 @@ create function public.gridex_metering_mail_open_case_v1(p_company_id uuid, p_da
 returns jsonb language plpgsql security definer set search_path to 'pg_catalog' as $$
 declare r public.grid_owner_data_requests; c public.metering_request_cases;
 begin
+  if public.gridex_metering_mail_internal_drafts_v1(p_company_id) then raise exception using errcode = '23514', message = 'metering_mail_internal_drafts'; end if;
   select * into r from public.grid_owner_data_requests where id = p_data_request_id and company_id = p_company_id
     and request_scope = 'meter_values' and metering_point_id is not null;
   if not found then raise exception using errcode = 'P0002', message = 'metering_mail_request_not_found'; end if;
@@ -336,6 +345,7 @@ returns jsonb language sql stable security definer set search_path to 'pg_catalo
     from public.ediel_messages m
     where m.direction = 'outbound' and m.message_family = 'UTILTS' and m.message_code = 'E73' and m.company_id is not null
       and m.created_at > now() - interval '120 days'
+      and not public.gridex_metering_mail_internal_drafts_v1(m.company_id)
   ), refused as (
     select s.company_id, s.request_id, s.environment, a.id as answer_id, a.message_family as answer_family, a.raw_payload as answer_raw,
       coalesce(a.message_received_at, a.created_at) as at, s.sent_at
@@ -353,6 +363,7 @@ returns jsonb language sql stable security definer set search_path to 'pg_catalo
     from public.ediel_unresolved_items i join public.grid_owner_data_requests r on r.id::text = i.extracted_identifiers ->> 'dataRequestId'
       and r.company_id = i.company_id and r.request_scope = 'meter_values' and r.metering_point_id is not null and r.status <> 'cancelled'
     where i.extracted_identifiers ->> 'reason' = 'e66_request_series_rejected' and i.status in ('open', 'manual_review', 'in_review') and i.source_message_id is not null
+      and not public.gridex_metering_mail_internal_drafts_v1(i.company_id)
       and not exists (select 1 from public.metering_request_case_events e where e.company_id = i.company_id and e.source_key = 'nej:' || i.source_message_id)
     order by i.created_at limit p_limit
   ), silent as (

@@ -44,6 +44,7 @@ const ACTIONS: Record<string, string> = {
   inget_mejlsvar: 'Nätägaren har inte svarat på mejlen. Ring nätägaren.',
 }
 const BLOCKS: Record<string, string> = {
+  interna_utkast: 'Bolaget gör bara interna utkast till fakturor. Inget mejl skickas till nätägaren.',
   skyddad_kund: 'Kunden har skyddade uppgifter. Begär värdena via er rutin för skyddade kunder. Inget mejl skickas.',
   leverans_saknas: 'Vi har ingen pågående leverans till kunden för hela perioden. Kontrollera leveransen. Inget mejl skickas.',
   kunden_angrat: 'Kunden har ångrat avtalet. Inget mejl skickas. Lös ärendet om inget mer ska göras.',
@@ -384,6 +385,7 @@ async function sentEnvironment(companyId: string, dataRequestId: string): Promis
 
 /** Handläggarens val "Begär via mejl", för ett ärende eller direkt för en begäran. Behörigheten har prövats av anroparen. */
 export async function requestMeteringValuesByMail(input: { companyId: string; actorUserId: string; caseId?: string; dataRequestId?: string }): Promise<{ caseId: string; message: string }> {
+  if (await meteringMailRpc<boolean>('gridex_metering_mail_internal_drafts_v1', { p_company_id: input.companyId })) throw new Error('metering_mail_internal_drafts')
   let row = input.caseId ? await readCase(input.companyId, input.caseId) : null
   if (!row && input.dataRequestId) {
     const found = await tenantSelect(input.companyId, 'grid_owner_data_requests', '*').eq('id', input.dataRequestId).eq('request_scope', 'meter_values').maybeSingle()

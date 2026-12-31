@@ -64,7 +64,7 @@ D arbetar i `monthlyAutopilot.ts` och dess prov samtidigt. Ändringarna gick iho
 - En begäran som hör till testmiljön mejlas aldrig till den riktiga nätägaren.
 - Säger filen inte om en tid är början eller slut på ett värde stoppas den. Systemet gissar inte.
 
-Kontrollsumma (sha256) för `20270120679850_metering_mail_cases.sql`: `3874ba0e76cf2a075363cd093b5ba9f8acf3734e73192c2cda3db6b2738a1d8e`
+Kontrollsumma (sha256) för `20270120679850_metering_mail_cases.sql`: `61d2af0aec8ace0ff18ccc1b812a632aeb3697e26e28390d03db58131e3937ff`
 
 ## Två olika brytare
 
@@ -72,6 +72,10 @@ Kontrollsumma (sha256) för `20270120679850_metering_mail_cases.sql`: `3874ba0e7
 - "Mejl till nätägaren om mätvärden" (spår E, kundkortet): om mejl får skickas när nätägaren har nekat eller inte svarat.
 
 Båda är av från början och slås på av superadmin. De styr inte varandra.
+
+## Bolag som bara gör interna utkast
+
+Ett bolag i läget "gör bara ett utkast" får aldrig ett mejl till nätägaren, även om bolagets mejl är på. Spärren sitter i databasen: nekade begäranden ger inget ärende, ett mejl kan inte köas och ett redan köat mejl stoppas när det ska skickas. Stängs läget av följs begäranden från de senaste 120 dagarna upp som vanligt.
 
 ## Ägarbeslut
 
