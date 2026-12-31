@@ -43,13 +43,14 @@ CREATE OR REPLACE FUNCTION public.gridex_portal_access_closure_status_v1(p_compa
 $$;
 
 CREATE FUNCTION public.gridex_failed_portal_access_closure_notices_v1(p_company_id uuid)
-  RETURNS TABLE(customer_id uuid, communication_log_id uuid, grace_anchor_at timestamptz, retry_due boolean, attempts integer)
+  RETURNS TABLE(customer_id uuid, communication_log_id uuid, grace_anchor_at timestamptz, retry_due boolean, attempts integer,
+    pending_communication_log_id uuid)
   LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $$
   SELECT s.customer_id, n.communication_log_id, n.grace_anchor_at,
     -- Ändrad adress får ett nytt mejl direkt. Annars görs högst tre försök med sju dagar emellan.
     coalesce(lower(btrim(cu.email)) IS DISTINCT FROM lower(btrim(last.to_email)) AND nullif(btrim(cu.email), '') IS NOT NULL, false)
-      OR (tries.n < 3 AND last.ended_at <= now() - interval '7 days'),
-    tries.n
+      OR (tries.n - (pending.id IS NOT NULL)::integer < 3 AND last.ended_at <= now() - interval '7 days'),
+    tries.n - (pending.id IS NOT NULL)::integer, pending.id
   FROM public.gridex_portal_access_closure_status_v1(p_company_id) s
   JOIN public.customer_portal_access_closure_notices n ON n.id = s.notice_id AND n.company_id = p_company_id
   JOIN public.customers cu ON cu.id = s.customer_id AND cu.company_id = p_company_id
@@ -70,6 +71,16 @@ CREATE FUNCTION public.gridex_failed_portal_access_closure_notices_v1(p_company_
     WHERE o.company_id = p_company_id AND o.customer_id = s.customer_id
       AND o.email_type = 'portal.access_closure_notice' AND o.created_at >= n.grace_anchor_at
   ) tries
+  -- Ett nytt mejl som redan köats, men där körningen avbröts innan det kopplades till aviseringen.
+  LEFT JOIN LATERAL (
+    SELECT l.id FROM public.communication_logs l
+    JOIN public.tenant_email_outbox o ON o.communication_log_id = l.id AND o.company_id = p_company_id
+      AND o.customer_id = s.customer_id AND o.email_type = 'portal.access_closure_notice'
+      AND o.status NOT IN ('failed', 'cancelled', 'blocked_tenant_state')
+    WHERE l.company_id = p_company_id AND l.customer_id = s.customer_id AND l.id <> n.communication_log_id
+      AND l.metadata->>'replaces_communication_log_id' = n.communication_log_id::text
+    ORDER BY o.created_at DESC, o.id DESC LIMIT 1
+  ) pending ON true
   WHERE s.stage = 'notice_pending_delivery'
   ORDER BY s.customer_id
 $$;

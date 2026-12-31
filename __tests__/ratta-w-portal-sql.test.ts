@@ -187,6 +187,17 @@ describe('PROD-96: aviseringen om stängd portal kom aldrig fram', () => {
     await asService('select public.gridex_close_ceased_portal_access_v1($1,$2,false) r', [company, actor])
     expect(await rows('select is_active from public.customer_portal_accounts')).toEqual([{ is_active: true }])
   })
+  it('ett köat nytt mejl från en avbruten körning kan kopplas och räknas inte som ett försök', async () => {
+    const state = () => rows('select retry_due, attempts, pending_communication_log_id pending from public.gridex_failed_portal_access_closure_notices_v1($1)', [company])
+    await seed(`${mail(46, log, 'failed')}; ${mail(47, id(61), 'failed')}`)
+    expect(await state()).toEqual([{ retry_due: false, attempts: 2, pending: null }])
+    await seed(`insert into public.communication_logs(id, company_id, customer_id, recipient_email, status, metadata)
+        values ('${id(60)}', '${company}', '${customer}', 'kund@example.test', 'queued', '{"replaces_communication_log_id":"${log}"}');
+      ${mail(48, id(60), 'queued')}`)
+    expect(await state()).toEqual([{ retry_due: false, attempts: 2, pending: id(60) }])
+    expect(await asService('select public.gridex_replace_failed_portal_access_closure_notice_v1($1,$2,$3,$4,$5) r', [company, actor, customer, log, id(60)])).toMatchObject({ duplicate: false })
+    expect(await state()).toEqual([])
+  })
   it('ett mejl som väntar i kön räknas inte som misslyckat och kan inte bytas ut', async () => {
     await seed(mail(43, log, 'queued'))
     expect(await failed()).toEqual([])

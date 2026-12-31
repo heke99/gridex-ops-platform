@@ -131,7 +131,7 @@ describe('vanliga mejlkön', () => {
         html_body: `<a href="${link}">Signera</a>` })]
       io.db.tables.communication_logs = [{ id: LOG, company_id: A, customer_id: CUSTOMER, contract_id: CONTRACT, event_key: 'contract.signature_requested', status: 'queued', metadata: { signature_request_id: REQUEST } }]
       io.db.tables.customer_contract_signature_requests = [{ id: REQUEST, company_id: A, customer_id: CUSTOMER, customer_contract_id: CONTRACT, recipient_email: 'kund@example.invalid', revoked_at: null, used_at: null, expires_at: '2035-01-01T00:00:00Z' }]
-      io.db.tables.customer_contracts = [{ id: CONTRACT, company_id: A, customer_id: CUSTOMER, status: 'pending_signature', signed_at: null }]
+      io.db.tables.customer_contracts = [{ id: CONTRACT, company_id: A, customer_id: CUSTOMER, status: 'pending_signature', signed_at: null, contract_number: 'AVT-7' }]
     }
     const link = async () => `${(await import('@/lib/auth/urls')).getBaseAppUrl('signing')}/sign/contract/token`
 
@@ -153,7 +153,15 @@ describe('vanliga mejlkön', () => {
       queue('https://gammal.example.invalid/sign/contract/token')
       expect(await processTenantEmailOutbox({ limit: 5 })).toMatchObject({ sent: 0, skipped: 1 })
       expect(io.sent).toEqual([])
+      expect(io.db.tables.tenant_email_outbox[0]).toMatchObject({ status: 'cancelled', failure_reason: 'signature_link_address_outdated' })
+      expect(io.db.tables.customer_data_tasks).toEqual([expect.objectContaining({ company_id: A, customer_id: CUSTOMER, status: 'open', description: expect.stringMatching(/AVT-7.*Skicka en ny signeringslänk/) })])
+    })
+    it('motprov: en återkallad begäran avbryts med den vanliga orsaken och ger ingen uppgift', async () => {
+      queue('https://gammal.example.invalid/sign/contract/token')
+      io.db.tables.customer_contract_signature_requests[0].revoked_at = past
+      expect(await processTenantEmailOutbox({ limit: 5 })).toMatchObject({ sent: 0, skipped: 1 })
       expect(io.db.tables.tenant_email_outbox[0]).toMatchObject({ status: 'cancelled', failure_reason: 'signature_request_no_longer_current' })
+      expect(io.db.tables.customer_data_tasks ?? []).toEqual([])
     })
     it('motprov: oförändrad avsändare och länk skickas som köat', async () => {
       queue(await link())
