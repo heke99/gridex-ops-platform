@@ -9,14 +9,21 @@ import { heldUnderlayPoints } from '@/lib/billing/underlayGenerationResult'
 import * as fixture from './helpers/billingUnderlayFixture'
 import { applyForwardMigration } from './helpers/forwardMigration'
 
-const io = vi.hoisted(() => ({ db: null as unknown as PGlite, estimates: false }))
+const io = vi.hoisted(() => ({ db: null as unknown as PGlite, estimates: false, beforeStore: null as null | (() => Promise<void>) }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', async () => {
   const { createClient } = await import('@supabase/supabase-js')
   const { committedServiceFetch } = await import('./helpers/committedServiceBridge')
   const rpc = committedServiceFetch(() => io.db)
   return { supabaseService: createClient('https://synthetic.example.test', 'synthetic-service-key', { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
-    global: { fetch: (input, init) => (String(input).includes('/rpc/') ? rpc(input, init) : read(String(input), init)) } }) }
+    global: { fetch: async (input, init) => {
+      if (String(input).includes('/rpc/gridex_store_billing_underlay_batch') && io.beforeStore) {
+        const beforeStore = io.beforeStore
+        io.beforeStore = null
+        await beforeStore()
+      }
+      return String(input).includes('/rpc/') ? rpc(input, init) : read(String(input), init)
+    } } }) }
 })
 vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))
 vi.mock('@/lib/billing/invoiceReadiness', () => ({ assertBillingPeriodOpen: async () => undefined, getBillingPeriodLock: async () => null }))
@@ -197,4 +204,28 @@ it.each([['utan mätvärden', 0, 5000 * 0.1], ['med fem dygn som saknas', 25, 25
   expect(estimated.kwh).toBeCloseTo(expected, 2)
   const [stored] = await rows<{ system: string; estimate: Record<string, unknown> }>(`select source_system system, payload->'estimate' estimate from public.billing_underlays where id = $1`, [estimated.id])
   expect(stored).toMatchObject({ system: days ? 'normalized_metering_values+consumption_estimate' : 'consumption_estimate', estimate: { source: 'template', annual_kwh: 5000, settings_revision: 0, method: 'annual_consumption_profile' } })
+}, LIMIT)
+
+it('sista tillåtna uppskattningen binds i en annan körning före lagring, bara den kunden stannar', async () => {
+  io.estimates = true
+  vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  await seed("update public.customers set customer_type = 'private'")
+  await seed("update public.grid_owner_data_requests set request_scope='billing_underlay',sent_at='2026-12-05',requested_period_start=null,requested_period_end=null")
+  await deliver(whole(700), { who: other })
+  io.beforeStore = async () => {
+    await seed(`with prior as (
+      insert into public.billing_underlays(company_id,customer_id,metering_point_id,supply_period_id,contract_id,underlay_year,underlay_month,
+        billing_period_start,billing_period_end,status,total_kwh,source_system,energy_direction,settlement_type)
+      select $1,$2,$3,$4,$5,2026,m,make_date(2026,m,1),make_date(2026,m+1,1),'validated',100,'consumption_estimate','consumption','invoice'
+      from generate_series(9,10) m returning id,company_id
+    ) insert into gridex_billing_source.underlay_bindings(underlay_id,company_id,source_basis,source_basis_hash,exact_total_kwh)
+      select id,company_id,'{"estimate":{}}',repeat('a',64),100 from prior`, [A,own.id,own.point,own.supply,own.contract])
+  }
+  const result = await run()
+  expect(io.beforeStore).toBeNull()
+  expect(result).toMatchObject({ readyForPricing: 1, needsReview: 1 })
+  expect(result.results.find(row => row.status === 'needs_review')?.warnings).toContainEqual(expect.stringContaining('estimate_limit_reached'))
+  expect((await of(other.point)).map(row => row.kwh)).toEqual([700])
+  expect(await of(own.point)).toHaveLength(2)
+  expect(await rows("select customer_id from public.customer_operation_tasks where task_type='metering_estimate_limit_reached'")).toEqual([{ customer_id: own.id }])
 }, LIMIT)

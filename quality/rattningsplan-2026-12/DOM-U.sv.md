@@ -17,6 +17,13 @@ Proven kör lokalt med påhittade uppgifter. Inget är driftsatt, ingen riktig d
 11. Har anläggningen flera underlag i månaden bär bara det första rättelsen, så att en samlingsfaktura kan låsas.
 12. Ett fel i en kunds uppgifter blir ett ärende för kunden. Fel i anslutning, behörighet eller lås stoppar körningen som förut.
 
+## Motprov efter granskning av 1cdfaa4b0
+
+- Årsuppgift från PRODAT kräver mottaget original i produktion, godkänd bedömning för anläggningen och rätt mängd. Prov med 44 000 kWh omfattar testmiljö, aktörsprov, avslag, saknad mottagning, ändrad mängd, annan kund och annat bolag.
+- Kontroll av månadstaket sker även vid bindning under månadskörningens lås. Med januari bunden och februari och mars redan förberedda stoppas den sista i båda ordningarna. Månadsprovet prövar att en annan kund går vidare.
+- Båda listorna döljer namn och anläggningsnummer för skyddade kunder. Även påminnelsens beskrivning döljs.
+- Påminnelsen kräver ett skickat mejl för kundens eget ärende efter periodens slut. Proven omfattar kundbyte på samma mätpunkt, annan period, tidigt utskick, fel bolag, testmiljö och studs.
+
 ## Förval (antaganden, inte officiella uppgifter)
 
 | Inställning | Förval |
@@ -70,5 +77,5 @@ Migreringen skapar inga tabeller i `public`. De sju tabellerna ligger i det stä
 
 | Migrering | sha256 |
 |---|---|
-| 20270120680510_estimated_consumption_billing.sql | 4d910d25d6461598bd6461aec30ed612a47e4451a0a6c4d066e88c6cb7de0fad |
+| 20270120680510_estimated_consumption_billing.sql | c2fb84f1ff06b0472039ad1830bd5c931ad9312d03b7a6d473d2d60e1e33db3b |
 | 20270120680511_contract_notice_days.sql | d757c9c98421982ab922ce662b53e315fb530464e1b9451afed10007cbac5fd9 |

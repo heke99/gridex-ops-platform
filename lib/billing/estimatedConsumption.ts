@@ -2,6 +2,7 @@
 // påmind och varifrån årsförbrukningen kommer; här räknas timmarna fram och sparas med metod och underlag.
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
+import { isFromTestSystem } from '@/lib/ediel/core/testSystem'
 import { parseInboundProdatBusinessData } from '@/lib/ediel/inboundCases'
 import { createCustomerInfoRequest } from '@/lib/onboarding/infoRequests'
 import { isSharedBillingFailure } from './monthlyReview'
@@ -67,23 +68,31 @@ async function rememberGridOwnerAnnual(input: { companyId: string; customerId: s
   const [point, messages] = await Promise.all([
     (db.from('metering_points').select('metering_point_id') as Query).eq('id', input.meteringPointId).maybeSingle(),
     (db.from('ediel_messages').select('*') as Query).eq('customer_id', input.customerId)
-      .eq('metering_point_id', input.meteringPointId).eq('direction', 'inbound').eq('message_family', 'PRODAT').is('failure_reason', null)
+      .eq('metering_point_id', input.meteringPointId).eq('direction', 'inbound').eq('message_family', 'PRODAT')
+      .eq('environment', 'production').eq('message_standard', 'edifact').is('failure_reason', null)
       .order('created_at', { ascending: false }).limit(10),
   ])
   if (point.error) throw point.error
   if (messages.error) throw messages.error
   const facility = (point.data as { metering_point_id?: string } | null)?.metering_point_id
-  for (const message of (messages.data ?? []) as unknown as Array<{ id: string }>) {
+  for (const message of (messages.data ?? []) as unknown as Array<{ id: string; environment: string; raw_payload: string | null }>) {
+    if (message.environment !== 'production' || !message.raw_payload || isFromTestSystem(message.raw_payload)) continue
     let annualKwh: number | null = null
     try {
       const { site } = parseInboundProdatBusinessData(message as unknown as Parameters<typeof parseInboundProdatBusinessData>[0])
       if (site.facilityId === facility) annualKwh = typeof site.annualEnergyKwh === 'number' ? site.annualEnergyKwh : null
     } catch { continue }
     if (annualKwh === null || !(annualKwh > 0) || annualKwh > 100_000_000) continue
-    await estimateRpc('gridex_save_annual_consumption_v1', {
-      p_company_id: input.companyId, p_customer_id: input.customerId, p_metering_point_id: input.meteringPointId,
-      p_source: 'grid_owner', p_annual_kwh: annualKwh, p_actor_user_id: null, p_note: null, p_source_message_id: message.id,
-    })
+    try {
+      await estimateRpc('gridex_save_annual_consumption_v1', {
+        p_company_id: input.companyId, p_customer_id: input.customerId, p_metering_point_id: input.meteringPointId,
+        p_source: 'grid_owner', p_annual_kwh: annualKwh, p_actor_user_id: null, p_note: null, p_source_message_id: message.id,
+      })
+    } catch (error) {
+      // Databasen prövar mottagningen mot original och bedömning. En äldre verifierad uppgift kan finnas.
+      if ((error as { message?: string } | null)?.message === 'annual_consumption_message_unverified') continue
+      throw error
+    }
     return
   }
 }
@@ -103,6 +112,31 @@ async function requestAnnual(input: { companyId: string; actorUserId: string | n
 export function onlyThisCustomer(error: unknown): boolean {
   const { code, message } = (error && typeof error === 'object' ? error : {}) as { code?: unknown; message?: unknown }
   return !isSharedBillingFailure(error) && message !== 'service_role_required' && (code == null ? error instanceof Error : /^(22|23|P0001|P0002)/.test(String(code)))
+}
+
+const limitMessage = 'estimate_limit_reached: Förbrukningen har redan uppskattats i så många månader som bolaget tillåter utan riktiga mätvärden. Kontakta nätägaren.'
+
+/** En annan körning kan ha bundit sista tillåtna månaden. Uppgiften behöver skapas
+ * efter återställningen av hela satsen. Isolera enbart den uppskattning som SQL nekade. */
+export async function holdRefusedEstimate<T extends { underlay: Record<string, unknown> }>(
+  error: unknown, companyId: string, actorUserId: string | null, stores: T[],
+) {
+  const issue = error as { code?: string; message?: string; details?: string } | null
+  if (issue?.code !== '23514' || issue.message !== 'billing_underlay_estimate_limit_reached' || !issue.details) return
+  let scope: { companyId?: string; customerId?: string; meteringPointId?: string; estimateId?: string } | null
+  try { scope = JSON.parse(issue.details) } catch { return }
+  if (scope?.companyId !== companyId || !scope.customerId || !scope.meteringPointId || !scope.estimateId) return
+  const entry = stores.find(({ underlay }) => {
+    const payload = underlay.payload as { estimate?: { id?: string } } | undefined
+    return underlay.customer_id === scope.customerId && underlay.metering_point_id === scope.meteringPointId &&
+      payload?.estimate?.id === scope.estimateId
+  })
+  if (!entry) return
+  await estimateRpc<Basis>('gridex_read_estimate_basis_v1', {
+    p_company_id: companyId, p_customer_id: scope.customerId, p_metering_point_id: scope.meteringPointId,
+    p_start: entry.underlay.billing_period_start, p_end: entry.underlay.billing_period_end, p_actor_user_id: actorUserId,
+  })
+  return { entry, warning: limitMessage }
 }
 
 type PrepareInput = {
@@ -155,7 +189,7 @@ async function prepare(input: PrepareInput): Promise<EstimateOutcome> {
     return { kind: 'wait', unknown, message: 'estimate_waiting_reminder: Mätvärden saknas. Påminn nätägaren innan förbrukningen uppskattas.' }
   }
   if (basis.state === 'limit_reached') {
-    return { kind: 'wait', message: 'estimate_limit_reached: Förbrukningen har redan uppskattats i så många månader som bolaget tillåter utan riktiga mätvärden. Kontakta nätägaren.' }
+    return { kind: 'wait', message: limitMessage }
   }
   if (!estimate && basis.customerType === 'private') {
     return { kind: 'wait', review: true, message: 'estimate_templates_unapproved: Kunden saknar tidigare förbrukning och årsförbrukning, och det finns ingen godkänd schablon. Ange kundens årsförbrukning eller spara egna schablonvärden under Fakturainställningar → Uppskattad förbrukning.' }

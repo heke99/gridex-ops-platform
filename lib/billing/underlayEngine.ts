@@ -19,7 +19,7 @@ import {
   companyEstimatesMissingConsumption,
   missingWindows,
 } from "@/lib/billing/consumptionEstimate";
-import { prepareConsumptionEstimate, type EstimateOutcome, type StoredEstimate } from "@/lib/billing/estimatedConsumption";
+import { holdRefusedEstimate, prepareConsumptionEstimate, type EstimateOutcome, type StoredEstimate } from "@/lib/billing/estimatedConsumption";
 import { saveEstimateCorrections } from "@/lib/billing/estimateCorrections";
 import { ensureHistoricalMeteringRequest } from "@/lib/billing/historyRequest";
 import { checkHistoryNeedsInParts, historyNeedResult, holdRefusedHistoryNeeds } from "@/lib/billing/underlayHistoryNeed";
@@ -1753,6 +1753,13 @@ async function generateBillingUnderlaysOnce(
         }
         break;
       } catch (error) {
+        const refusedEstimate = await holdRefusedEstimate(error, input.companyId, input.createdBy ?? null, eligibleStores);
+        if (refusedEstimate) {
+          const { entry, warning } = refusedEstimate;
+          results.push({ ...entry.result, underlayId: null, status: "needs_review", warnings: [...entry.result.warnings, warning] });
+          eligibleStores = eligibleStores.filter(candidate => candidate !== entry);
+          continue;
+        }
         // Ett nekat historikbehov håller bara den kunden. Databasen prövar de övriga på nytt.
         const reviewed = holdRefusedHistoryNeeds(error, input.companyId, results);
         if (reviewed) {
