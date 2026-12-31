@@ -1,4 +1,5 @@
 // Hela kedjan för mätvärden via mejl mot hela schemat: nej, ärende, mejl, svar, förslag, godkännande och sent Ediel-svar.
+import { normalizeAndStoreMeteringValue } from '@/lib/metering/normalizeMeteringValues'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
@@ -33,6 +34,7 @@ vi.mock('@/lib/website/legacyFacilityRequestReconciliation', () => ({ reconcileL
 vi.mock('@/lib/energy/pendingExactAddressResolution', () => ({ processPendingExactAddressResolutions: idle }))
 vi.mock('@/lib/ediel/sla/checkAckDeadlines', () => ({ checkAckDeadlines: idle }))
 vi.mock('@/lib/ediel/operations/businessExpectationSweep', () => ({ sweepEdielBusinessExpectations: idle }))
+vi.mock('@/lib/customer-notifications/assignedSupplyDelivery', () => ({ reconcileAssignedSupplyDeliveries: idle, startAssignedSupplyInformationDurably: idle }))
 vi.mock('@/lib/customer-legal/contractEndNotices', () => ({ runContractEndNotices: idle }))
 vi.mock('@/lib/ediel/reviews/ruleReviewSweep', () => ({ runRuleReviewSweep: idle }))
 vi.mock('@/lib/production/finalPayouts', () => ({ runProductionFinalPayouts: idle, runProductionSpecifications: idle }))
@@ -76,18 +78,18 @@ async function reply(n: number, file: Buffer | null, options: { filename?: strin
 }
 const proposal = async () => (await rows<{ id: string; rows_hash: string; status: string; issues: Array<{ text: string }>; value_rows: unknown[] }>('select * from public.metering_mail_proposals order by created_at desc'))[0]
 const approve = async (actor: string, company = A) => { const p = await proposal(); return meteringMailRpc<{ saved: number; skipped: number; complete: boolean }>('gridex_approve_metering_mail_proposal_v1', { p_company_id: company, p_proposal_id: p.id, p_actor_user_id: actor, p_rows_hash: p.rows_hash }) }
-const edielValue = (n: number, start: string, end: string, kwh: number) => db.exec(`set session_replication_role = replica;
-  insert into public.ediel_messages(id, company_id, direction, message_family, message_code, environment) values ('${id(n)}', '${A}', 'inbound', 'UTILTS', 'E66', 'production') on conflict do nothing;
-  set session_replication_role = origin; alter table public.metering_values disable trigger all; alter table public.metering_values enable trigger metering_mail_replaced_by_ediel;
-  insert into public.metering_values(company_id, customer_id, site_id, metering_point_id, reading_type, direction, value_kwh, unit, read_at, period_start, period_end, source_system, source_ediel_message_id, is_current)
-    values ('${A}', '${customer}', '${site}', '${point}', 'consumption', 'consumption', ${kwh}, 'kWh', '${end}', '${start}', '${end}', 'ediel', '${id(n)}', true);
-  alter table public.metering_values enable trigger all;`)
+/** Nätägarens värde sparas med den vanliga funktionen, med alla tabellens regler påslagna. */
+const edielValue = async (n: number, start: string, end: string, kwh: number) => {
+  await seed(`insert into public.ediel_messages(id, company_id, direction, message_family, message_code, environment) values ('${id(n)}', '${A}', 'inbound', 'UTILTS', 'E66', 'production') on conflict do nothing`)
+  expect(await normalizeAndStoreMeteringValue({ companyId: A, customerId: customer, siteId: site, meteringPointId: point, gridOwnerId: owner, periodStart: start, periodEnd: end, quantityKwh: kwh, resolution: 'P1M',
+    readingType: 'consumption', direction: 'consumption', sourceType: 'ediel_utilts', sourceMessageId: id(n), sourceTransactionReference: `${n}-${start}` })).toMatchObject({ status: 'stored' })
+}
 
 /** Flyttar alla mejl bakåt så att begäran gick för exakt så många arbetsdagar sedan, även över helger. */
-const age = async (businessDays: number) => {
+const age = async (businessDays: number, from: 'min' | 'max' = 'min') => {
   const today = stockholmDateForInstant(new Date()); let sent = today
   while (addBusinessDays(sent, businessDays) > today) sent = addCalendarDays(sent, -1)
-  await seed(`update public.manual_email_outbox set sent_at = sent_at - (select date_trunc('day', min(sent_at)) - '${sent}T00:00:00Z'::timestamptz from public.manual_email_outbox)`)
+  await seed(`update public.manual_email_outbox set sent_at = sent_at - (select date_trunc('day', ${from}(sent_at)) - '${sent}T00:00:00Z'::timestamptz from public.manual_email_outbox)`)
 }
 
 beforeAll(async () => {
@@ -128,6 +130,7 @@ afterAll(async () => { await db?.close() })
 beforeEach(async () => {
   state.sent.length = 0
   await seed(`
+    delete from public.metering_mail_deferrals; delete from public.normalized_metering_values; delete from public.metering_value_sources; delete from public.grid_owner_data_requests where id::text like 'f5550000%';
     delete from public.metering_mail_value_differences; delete from public.metering_mail_proposals; delete from public.metering_request_case_events; delete from public.metering_request_cases; delete from public.metering_mail_settings;
     delete from public.manual_email_outbox; delete from public.manual_inbound_messages; delete from public.grid_owner_information_requests; delete from public.customer_data_tasks; delete from public.normalized_metering_values; delete from public.metering_values;
     delete from public.ediel_unresolved_items; delete from public.ediel_messages; delete from public.grid_owner_data_requests; delete from public.grid_owner_contact_channels; delete from public.customer_cases;
@@ -304,7 +307,7 @@ describe('svaret', () => {
   it('mejlvärden skriver aldrig över Ediel-värden som redan finns', async () => {
     await mailed(); await reply(62, csv('@;2026-11-01;2026-11-30;812,4\r\n')); await sweep(); await edielValue(52, START, END, 800)
     expect(await approve(handler)).toMatchObject({ saved: 0, skipped: 1 })
-    expect(await rows(`select source_system from public.metering_values where is_current`)).toEqual([{ source_system: 'ediel' }])
+    expect(await rows(`select source_system from public.metering_values where is_current`)).toEqual([{ source_system: 'ediel_utilts' }])
   })
   it('fel anläggning i filen kan inte godkännas', async () => {
     await mailed(); await reply(63, csv(MONTH, '735999000000000024')); await sweep()
@@ -361,7 +364,7 @@ describe('roller, arkiv och gemensam form', () => {
 it('alla nya tabeller är klassade, låsta för webbroller och har bolaget i varje unik nyckel', async () => {
   const tables = await rows<{ t: string; kind: string | null; rls: boolean }>(`select c.relname t, k.kind, c.relrowsecurity rls from pg_class c left join public.platform_table_classification k on k.table_name = c.relname
     where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and (c.relname like 'metering\\_mail\\_%' or c.relname like 'metering\\_request\\_case%') order by 1`)
-  expect(tables).toEqual(['metering_mail_proposals', 'metering_mail_settings', 'metering_mail_value_differences', 'metering_request_case_events', 'metering_request_cases'].map(t => ({ t, kind: 'tenant', rls: true })))
+  expect(tables).toEqual(['metering_mail_deferrals', 'metering_mail_proposals', 'metering_mail_settings', 'metering_mail_value_differences', 'metering_request_case_events', 'metering_request_cases'].map(t => ({ t, kind: 'tenant', rls: true })))
   expect(await rows(`select i.relname from pg_index x join pg_class i on i.oid = x.indexrelid join pg_class c on c.oid = x.indrelid where x.indisunique and not x.indisprimary
     and (c.relname like 'metering\\_mail\\_%' or c.relname like 'metering\\_request\\_case%' or i.relname = 'grid_owner_information_requests_metering_case_uidx') and pg_get_indexdef(x.indexrelid) not like '%company_id%'`)).toEqual([])
 })
@@ -425,6 +428,87 @@ describe('hela kedjan genom de riktiga rutterna', () => {
     await answer(csv(MONTH, '735999888888888881')); await cron()
     expect((await theCase()).action_code).toBe('svar_hos_plattform')
     expect(await rows(`select 1 from public.metering_mail_proposals where status = 'forslag'`)).toEqual([])
+  })
+  it('en köad påminnelse skickas inte när svaret har kommit, varken före eller efter att svaret har lästs', async () => {
+    await turnOn(); await refuse(TECHNICAL); await cron(); await outbox(); await cron(); await age(5); await cron()
+    expect(await rows(`select 1 from public.manual_email_outbox where status = 'queued'`)).toHaveLength(1)
+    await seed(`update public.manual_email_outbox set status = 'blocked_tenant_state' where status = 'queued'`)
+    await answer(csv(MONTH))
+    await expect(db.query(`update public.manual_email_outbox set status = 'queued' where status = 'blocked_tenant_state'`)).rejects.toThrow('metering_mail_blocked:svar_finns')
+    await seed(`update public.manual_email_outbox set status = 'queued' where status = 'blocked_tenant_state'`)
+    await outbox(); expect(state.sent).toHaveLength(1)
+    await cron(); await outbox(); expect(state.sent).toHaveLength(1)
+    expect((await theCase()).step).toBe('granska')
+    expect(await rows(`select 1 from public.manual_email_outbox where status in ('queued', 'sending', 'blocked_tenant_state')`)).toEqual([])
+  })
+  it('en köad påminnelse stoppas även när svaret läses först', async () => {
+    await turnOn(); await refuse(TECHNICAL); await cron(); await outbox(); await cron(); await age(5); await cron()
+    await answer(csv(MONTH)); await cron()
+    expect(await rows(`select status, last_error_code from public.manual_email_outbox order by created_at desc limit 1`)).toEqual([{ status: 'failed', last_error_code: 'metering_case_stopped' }])
+    await outbox(); expect(state.sent).toHaveLength(1)
+  })
+  it('efter avvisade värden kan personalen be om det som saknas, och påminnelserna börjar om', async () => {
+    await turnOn(); await refuse(TECHNICAL); await cron(); await outbox(); await cron(); await age(5); await cron(); await outbox(); expect(state.sent).toHaveLength(2)
+    await answer(csv(MONTH)); await cron()
+    const ask = async () => requestMeteringValuesByMail({ companyId: A, actorUserId: handler, caseId: (await theCase()).id, supplement: true })
+    await expect(ask(), 'värdena ska granskas först').rejects.toThrow('supplement_unavailable')
+    await meteringMailRpc('gridex_metering_mail_decide_v1', { p_company_id: A, p_case_id: (await theCase()).id, p_actor_user_id: handler, p_decision: 'avvisa', p_note: 'Fel nivå', p_proposal_id: (await proposal()).id })
+    await cron(); await outbox(); expect(state.sent, 'inget går av sig självt').toHaveLength(2)
+    expect((await readCustomerMetering({ companyId: A, customerId: customer })).cases[0]).toMatchObject({ kanKomplettera: true, kanMejla: false })
+    await ask(); await cron(); await outbox(); await cron()
+    expect(state.sent).toHaveLength(3); expect(state.sent[2].subject).toContain('Komplettering'); expect(state.sent[2].text).toContain('Tack för ert svar')
+    expect(await theCase()).toMatchObject({ status: 'vantar_pa_svar', step: 'mejlat' })
+    await cron(); await outbox(); expect(state.sent).toHaveLength(3)
+    await age(5, 'max'); await cron(); await outbox(); await cron()
+    expect(state.sent).toHaveLength(4); expect(state.sent[3].subject).toMatch(/påminnelse/i); expect(state.sent[3].text).not.toContain('sista')
+    await answer(csv('@;2026-11-01;2026-11-30;810,0\r\n')); await cron()
+    expect(await approve(handler)).toMatchObject({ saved: 1, complete: true })
+  })
+  it('när en del av värdena är godkänd begärs bara resten', async () => {
+    await turnOn(); await refuse(TECHNICAL); await cron(); await outbox(); await cron()
+    await answer(csv('@;2026-11-01;2026-11-15;400\r\n')); await cron(); expect(await approve(handler)).toMatchObject({ complete: false })
+    await requestMeteringValuesByMail({ companyId: A, actorUserId: handler, caseId: (await theCase()).id, supplement: true }); await outbox()
+    expect(state.sent).toHaveLength(2); expect(state.sent[1].text).toContain('- från 2026-11-16 00:00 till 2026-12-01 00:00'); expect(state.sent[1].text).not.toContain('Alla värden')
+  })
+  it('trasiga begäranden blockerar inte kön utan får en uppgift', async () => {
+    const broken = (n: number) => `f5550000-0000-4000-8000-${String(n).padStart(12, '0')}`
+    await turnOn()
+    await seed(Array.from({ length: 30 }, (_, i) => `insert into public.grid_owner_data_requests(id, company_id, customer_id, site_id, metering_point_id, grid_owner_id, request_scope, status, sent_at, request_payload) values ('${broken(i)}', '${A}', '${customer}', '${site}', '${point}', '${owner}', 'meter_values', 'sent', now(), '{}');
+      insert into public.ediel_messages(id, company_id, direction, message_family, message_code, environment, raw_payload, message_received_at) values ('${broken(100 + i)}', '${A}', 'inbound', 'APERAK', 'APERAK', 'production', '${TECHNICAL.replaceAll("'", "''")}', now() - interval '2 days');
+      insert into public.ediel_messages(id, company_id, direction, message_family, message_code, environment, grid_owner_data_request_id, message_sent_at, ack_outcome, related_message_id) values ('${broken(200 + i)}', '${A}', 'outbound', 'UTILTS', 'E73', 'production', '${broken(i)}', now() - interval '3 days', 'negative', '${broken(100 + i)}');`).join(''))
+    await refuse(TECHNICAL); await runMeteringMailSweep({ limit: 25 }); expect(await theCase()).toBeUndefined()
+    await runMeteringMailSweep({ limit: 25 }); expect(await theCase()).toMatchObject({ step: 'nekat' })
+    expect(await rows(`select 1 from public.customer_data_tasks where description like 'En begäran om mätvärden saknar en tydlig period%'`)).toHaveLength(1)
+    expect((await runMeteringMailSweep({ limit: 100 })).unreadablePeriods).toBe(0)
+  })
+  it('första mejlet väntar på ägarens ja, och mejl som väntade samtidigt görs om efteråt', async () => {
+    await turnOn(); await refuse(TECHNICAL); await cron()
+    // Den gemensamma spärren för första mejlet stoppar raden i kön med den här orsaken.
+    await seed(`update public.manual_email_outbox set status = 'blocked_tenant_state', blocked_reason = 'first_mail_owner_consent_required'`)
+    await cron(); await outbox(); expect(state.sent).toHaveLength(0)
+    expect(await theCase()).toMatchObject({ action_code: 'forsta_mejlet' })
+    expect((await theCase()).action_text).toContain('väntar på godkännande')
+    expect(await rows('select 1 from public.manual_email_outbox'), 'inget nytt mejl utan ett skickat första mejl').toHaveLength(1)
+    await seed(`insert into public.manual_email_outbox(id, company_id, to_email, subject, body_text, body_html, status, sent_at, recipient_resolution, idempotency_key) values ('${id(900)}', '${A}', 'annan@example.test', 'x', 'x', 'x', 'sent', now() + interval '1 second', '{"metering_case_id":"annat"}', 'metering-values:annat-arende')`)
+    await cron(); await outbox(); expect(state.sent).toHaveLength(1)
+    expect(await rows(`select status from public.manual_email_outbox where id <> '${id(900)}' order by created_at`)).toEqual([{ status: 'failed' }, { status: 'sent' }])
+    await cron(); await outbox(); expect(state.sent).toHaveLength(1)
+  })
+  it('ett ja från ägaren släpper det väntande mejlet genom den vanliga kön', async () => {
+    await turnOn(); await refuse(TECHNICAL); await cron()
+    await seed(`update public.manual_email_outbox set status = 'blocked_tenant_state', blocked_reason = 'first_mail_owner_consent_required'`); await cron()
+    await db.exec(`update public.manual_email_outbox set status = 'queued', blocked_reason = null`)
+    await cron(); await outbox(); await cron(); expect(state.sent).toHaveLength(1)
+    expect(await theCase()).toMatchObject({ status: 'vantar_pa_svar', action_code: null })
+  })
+  it('ett bolag med många begäranden stänger inte ute ett annat bolag', async () => {
+    const other = (n: number) => `f5550000-0000-4000-8000-${String(n).padStart(12, '0')}`
+    const refused = (n: number, company: string, days: number) => `insert into public.grid_owner_data_requests(id, company_id, metering_point_id, customer_id, request_scope, status, sent_at, request_payload) values ('${other(n)}', '${company}', '${point}', '${customer}', 'meter_values', 'sent', now(), '{}');
+      insert into public.ediel_messages(id, company_id, direction, message_family, message_code, environment, message_received_at) values ('${other(500 + n)}', '${company}', 'inbound', 'APERAK', 'APERAK', 'production', now() - interval '${days} days');
+      insert into public.ediel_messages(id, company_id, direction, message_family, message_code, environment, grid_owner_data_request_id, message_sent_at, ack_outcome, related_message_id) values ('${other(700 + n)}', '${company}', 'outbound', 'UTILTS', 'E73', 'production', '${other(n)}', now() - interval '9 days', 'negative', '${other(500 + n)}');`
+    await seed(Array.from({ length: 30 }, (_, n) => refused(n, A, 5)).join('') + refused(90, B, 1))
+    const found = await meteringMailRpc<Array<{ company_id: string }>>('gridex_metering_mail_candidates_v1', { p_limit: 25 })
+    expect(found.filter(item => item.company_id === B)).toHaveLength(1)
   })
   it('nekad → ärende → mejl förberett → avstängt → på → påminnelse → svar → granskat → sparat → arkiverat', async () => {
     await refuse(TECHNICAL); await cron(); await outbox()

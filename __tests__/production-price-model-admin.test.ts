@@ -103,6 +103,7 @@ it('keeps existing manual prices and asks for a choice before replacing a stored
   const field = old.match(/<input[^>]*name="production_compensation_ore_per_kwh"[^>]*>/)?.[0]
   expect(field).toContain('required=""')
   expect(field).toContain('value="72.5"')
+  expect(old).toContain('Priset kan vara 0 öre/kWh men inte negativt.')
   const saved = render({ price_model_version_id: terms.id, price_model: quarter })
   expect(saved).toContain('Välj pris för utkastet')
   expect(saved).not.toContain('name="production_price_version"')
@@ -116,6 +117,9 @@ it('preserves an explicitly entered positive price without consulting the compan
     form.set('production_compensation_ore_per_kwh', price)
     expect(await submit(form)).toMatchObject({ status: 'error' })
   }
+  form.set('production_compensation_ore_per_kwh', '0')
+  expect((await save(form)).production).toMatchObject({ compensation_ore_per_kwh: 0, price_model: { kind: 'fixed', fixedOrePerKwh: '0' } })
+  port.write.mockClear()
   form.set('production_compensation_ore_per_kwh', '72,5')
   const saved = await save(form)
   expect(saved.production).toMatchObject({

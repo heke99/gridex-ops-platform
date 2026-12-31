@@ -88,7 +88,10 @@ describe('Förbered Z03 på kundkortet och i ärendet', () => {
     [['production_route_profile_not_ready'], 'Kopplingen till nätägaren saknas eller är inte klar.'],
     [['production_send_locked', 'production_route_profile_not_ready', 'production_send_locked'],
       'Bolaget får inte skicka till nätägaren ännu. Kopplingen till nätägaren saknas eller är inte klar.'],
-    [['unknown_route_error'], 'Kopplingen till nätägaren saknas.'],
+    [['unknown_route_error'], 'Kopplingen till nätägaren kunde inte godkännas.'],
+    [['missing_route'], 'Kopplingen till nätägaren saknas.'],
+    [['ambiguous_route'], 'Det finns flera kopplingar till nätägaren, och systemet kan inte välja mellan dem.'],
+    [['missing_company_actor_setting'], 'Bolagets Ediel-id saknas.'],
   ] as const)('visar bara godkända besked för ruttfel %j', async (codes, summary) => {
     const blockingReasons = codes.map(code => ({ code, severity: 'blocking' as const, message: 'Intern uppgift' }))
     const error = new RouteDecisionBlockedError({ blockingReasons } as RouteDecisionOutput)

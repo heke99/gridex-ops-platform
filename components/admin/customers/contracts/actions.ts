@@ -1,5 +1,6 @@
 'use server'
 
+import { MIXED_INTERVALS, MIXED_INTERVAL_FIELD, MIXED_INTERVAL_REQUIRED_MESSAGE, type MixedInterval } from '@/lib/customer-contracts/mixedInterval'
 import { catalogPricesOverridden, firstContractPricingError, validateContractPricing } from '@/lib/customer-contracts/pricingValidation'
 import { revalidatePath } from 'next/cache'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
@@ -136,8 +137,11 @@ function buildPriceSnapshot(input: {
   adminFeeSek?: number | null
   breakFeeSek?: number | null
   vatRate?: number | null
+  intervalResolution?: string | null
 }) {
   return {
+    // Bara mixavtal behöver uppgiften. Övriga avtalstyper säger själva hur priset räknas.
+    ...(input.intervalResolution ? { interval_resolution: input.intervalResolution } : {}),
     fixedPriceOrePerKwh: input.fixedPriceOrePerKwh ?? null,
     spotMarkupOrePerKwh: input.spotMarkupOrePerKwh ?? null,
     variableFeeOrePerKwh: input.variableFeeOrePerKwh ?? null,
@@ -322,6 +326,14 @@ function parseCreateSigningChoice(
 }
 
 type ResolvedCreateSigningChoice = Extract<ResolvedSigningChoice, { ok: true }>
+
+/** Mixavtalets rörliga del: per månad, timme eller kvart. Null för övriga avtalstyper. */
+function mixedIntervalResolution(formData: FormData, saved?: CustomerContractRow['price_snapshot']): MixedInterval | null | 'missing' {
+  if (parseContractType(formData.get('contract_type')) !== 'mixed') return null
+  const isInterval = (value: unknown): value is MixedInterval => MIXED_INTERVALS.some((interval) => interval.value === value)
+  const chosen = formData.has(MIXED_INTERVAL_FIELD) ? formData.get(MIXED_INTERVAL_FIELD) : saved?.interval_resolution
+  return isInterval(chosen) ? chosen : 'missing'
+}
 
 // G2-DYNPRIS-SAMTYCKE: importing an already signed hourly/quarter agreement
 // requires the staff confirmation; validated before the contract is created.
@@ -1049,7 +1061,10 @@ export async function createContractAction(formData: FormData) {
     return {status:'invalid' as const, message: entry?.[1] ?? 'Välj hur avtalet ska signeras.',
       field: entry ? fields[entry[0] as keyof typeof fields] : 'signing_method'}
   }
-  const consentError = staffDynamicPriceConsentError(formData, signingChoice, parseContractType(formData.get('contract_type')))
+  const mixedInterval = mixedIntervalResolution(formData)
+  if (mixedInterval === 'missing') return { status: 'invalid' as const, message: MIXED_INTERVAL_REQUIRED_MESSAGE, field: MIXED_INTERVAL_FIELD }
+  const consentError = staffDynamicPriceConsentError(formData, signingChoice,
+    dynamicPriceContractType(parseContractType(formData.get('contract_type')), { interval_resolution: mixedInterval }))
   if (consentError) return consentError
   const notice = parseNoticePeriod(formData.get('notice_months'), formData.get('notice_days'))
   if (!notice.ok) return { status: 'invalid' as const, message: notice.message, field: notice.field }
@@ -1128,6 +1143,7 @@ export async function createContractAction(formData: FormData) {
     breakFeeSek,
     vatRate,
     priceSnapshot: buildPriceSnapshot({
+      intervalResolution: mixedInterval,
       fixedPriceOrePerKwh,
       spotMarkupOrePerKwh,
       variableFeeOrePerKwh,
@@ -1471,6 +1487,9 @@ export async function updateContractAction(formData: FormData) {
     endsAt,
   }))
   if (updatePricingError) throw new Error(updatePricingError)
+  const mixedInterval = mixedIntervalResolution(formData, before.price_snapshot)
+  // Ett förslag som avbryts behöver inte kompletteras först.
+  if (mixedInterval === 'missing' && !['cancelled', 'expired', 'terminated'].includes(nextStatus)) throw new Error(MIXED_INTERVAL_REQUIRED_MESSAGE)
   const endedBy = nextStatus === 'terminated' && before.status !== 'terminated'
     ? await requireContractEndedBy(formData, { companyId, customerContractId: contractId })
     : null
@@ -1501,6 +1520,7 @@ export async function updateContractAction(formData: FormData) {
       priceSnapshot: {
         ...manualProductionConfiguration(before),
         ...buildPriceSnapshot({
+          intervalResolution: mixedInterval === 'missing' ? null : mixedInterval,
           fixedPriceOrePerKwh,
           spotMarkupOrePerKwh,
           variableFeeOrePerKwh,

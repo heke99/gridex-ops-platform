@@ -57,3 +57,8 @@ export function conflictingFileReason(messageCount: number, at: string | Date): 
 export function missingFileReplyReason(messageCount: number, code: string, at: string | Date): string {
   return `Filen innehåller ${messageCount} meddelanden. Meddelandena behandlas var för sig, men filens svar kunde inte skapas. ${unsent(at)} ${cause(code, 'Välj sedan "Processa om" på mejlet.')}`
 }
+
+/** Två olika filer med samma referens kom samma sekund. Ingen av dem får behandlas förrän ordningen är känd. */
+export function unprovenOrderReason(at: string | Date): string {
+  return `Två filer med samma referens från samma avsändare kom samma sekund, men innehållet är inte lika. Det går inte att avgöra vilken som gäller. Ingen av dem har behandlats. ${unsent(at)} Kontakta avsändaren och be om en ny fil med en ny referens.`
+}

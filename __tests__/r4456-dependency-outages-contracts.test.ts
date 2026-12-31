@@ -50,6 +50,11 @@ vi.mock('@/lib/admin/guards',()=>({
     expect(permissions).toEqual(['admin.dashboard.read'])
     return {userId:'00000000-0000-4000-8000-000000000013',companyId:io.company,isPlatformAdmin:io.company===null}
   },
+  // Listan över stoppade startjobb är bara till för plattformens administratör.
+  requirePlatformAdminAccess:async()=>{
+    if (io.company!==null) throw Error('Endast plattformsadministratör')
+    return {userId:'00000000-0000-4000-8000-000000000013',companyId:null,isPlatformAdmin:true}
+  },
   isPlatformAdminContext:(admin:{isPlatformAdmin:boolean})=>admin.isPlatformAdmin,
 }))
 vi.mock('@/app/admin/system-health/actions',()=>({}))

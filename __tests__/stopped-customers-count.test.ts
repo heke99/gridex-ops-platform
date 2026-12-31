@@ -1,0 +1,39 @@
+import { beforeEach, expect, it, vi } from 'vitest'
+const db = vi.hoisted(() => ({ rows: [] as Array<{ id: string; customer_id: string | null }>, companies: [] as string[], error: null as Error | null }))
+vi.mock('@/lib/supabase/tenantQuery', () => ({ tenantSelect: (company: string) => {
+  db.companies.push(company)
+  return { in: async (_column: string, ids: string[]) => ({ data: db.error ? null : db.rows.filter(row => ids.includes(row.id)), error: db.error }) }
+} }))
+import { countStoppedCustomers } from '@/lib/billing/stoppedCustomers'
+
+const metering = (...decisions: Array<[string, string | null, string]>) => ({
+  review: decisions.filter(row => row[2] === 'REVIEW').length, stopped: decisions.filter(row => row[2] === 'STOP').length,
+  requested: decisions.filter(row => row[2] === 'RETRY').length,
+  decisions: decisions.map(([meteringPointId, customerId, decision]) => ({ meteringPointId, customerId, decision })),
+})
+const review = (underlayId: string | null, heldPoint?: { meteringPointId: string }) => ({ underlayId, status: 'needs_review', ...(heldPoint ? { heldPoint } : {}) })
+beforeEach(() => { db.rows = [{ id: 'u1', customer_id: 'k1' }, { id: 'u2', customer_id: 'k2' }, { id: 'u3', customer_id: 'k1' }]; db.companies = []; db.error = null })
+
+it('räknar samma kund en gång när flera kontroller stoppar', async () => {
+  expect(await countStoppedCustomers('b', metering(['p1', 'k1', 'REVIEW'], ['p2', 'k1', 'STOP']), { results: [review('u1'), review('u3')] }, ['k1'])).toBe(1)
+  expect(db.companies).toEqual(['b'])
+})
+it('räknar olika kunder var för sig', async () => {
+  expect(await countStoppedCustomers('b', metering(['p1', 'k1', 'REVIEW']), { results: [review('u2')] }, ['k3'])).toBe(3)
+})
+it('tappar inget stopp som saknar kund', async () => {
+  expect(await countStoppedCustomers('b', metering(['p1', null, 'STOP']), { results: [review(null), review('okänt')], priceTimelineReviewContractIds: ['a1'] }, [])).toBe(3)
+})
+it('räknar en hållen mätpunkt på kunden, eller för sig när kunden är okänd', async () => {
+  const held = { meteringPointId: 'p1' }
+  expect(await countStoppedCustomers('b', metering(['p1', 'k1', 'AUTO']), { results: [review(null, held)], heldPoints: [held] }, [])).toBe(1)
+  expect(await countStoppedCustomers('b', metering(), { results: [review(null, held)], heldPoints: [held] }, [])).toBe(1)
+})
+it('ger noll utan stopp och slår inte upp något', async () => {
+  expect(await countStoppedCustomers('b', metering(['p1', 'k1', 'AUTO'], ['p2', 'k2', 'WAIT']), { results: [{ underlayId: 'u1', status: 'ready_for_pricing' }] }, [])).toBe(0)
+  expect(db.companies).toEqual([])
+})
+it('gissar inte när kunden inte kan läsas', async () => {
+  db.error = Error('läsfel')
+  await expect(countStoppedCustomers('b', metering(), { results: [review('u1')] }, [])).rejects.toThrow('läsfel')
+})

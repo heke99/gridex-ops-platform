@@ -4,6 +4,7 @@ import { stockholmDayOf } from "@/lib/customers/poaReadiness";
 import Link from "next/link";
 import { InvoiceFeeNotice } from "@/components/admin/contracts/InvoiceFeeNotice";
 import { INVOICE_FEE_NOTICE } from "@/lib/customer-contracts/invoiceFeeRule";
+import { MixedIntervalField } from "@/components/admin/customers/contracts/MixedIntervalField";
 import { DynamicPriceConsentField } from "@/components/admin/customers/DynamicPriceConsentField";
 import { dynamicPriceContractType } from "@/lib/customer-legal/obligations";
 import { SupplierTerminationKindFields } from "@/components/admin/customers/contracts/SupplierTerminationKindFields";
@@ -629,6 +630,7 @@ function CoreContractFields({
             <option value="mixed">Mix</option>
           </select>
         </Field>
+        <MixedIntervalField contractType={contract.contract_type} value={typeof contract.price_snapshot?.interval_resolution === "string" ? contract.price_snapshot.interval_resolution : null} />
 
         <Field label="Startdatum">
           <input
@@ -801,6 +803,7 @@ function ManualCoreFields({
             <option value="mixed">Mix</option>
           </select>
         </Field>
+        <MixedIntervalField />
 
         <Field label="Startdatum">
           <input type="date" name="starts_at" className={inputClassName()} />

@@ -75,6 +75,7 @@ const each = (reason: string, ...names: string[]) => Object.fromEntries(names.ma
 
 /** Tar inget bolag och väljer själv rader i flera bolag. Får bara fungera för tjänsten. */
 export const CROSS_COMPANY: Record<string, string> = {
+  gridex_list_due_contract_end_notices_v1: 'Det dagliga jobbet hämtar avtal som snart löper ut i alla bolag. Varje avtal och kund läses ihop på bolag, och raden bär sitt eget bolag till utskicket. Tar varken bolag eller id. Bara service_role har körrätt.',
   gridex_ediel_platform_recipient_trust_propose_v1: 'Förslag om gemensamt offentligt mottagarcertifikat. Kräver superadmin och saknar bolagsargument.',
   gridex_ediel_platform_recipient_trust_overview_v1: 'Översikten för superadmin visar endast gemensamma utgåvor.',
   gridex_ediel_platform_recipient_trust_review_v1: 'En superadmin läser ett gemensamt förslag. Id avser aldrig bolagets eget register.',
@@ -111,6 +112,7 @@ export const CROSS_COMPANY: Record<string, string> = {
   gridex_process_ready_supplier_switch_activations: 'Nattjobbet startar leveranser som har nått sin startdag i alla bolag. Tar varken bolag eller id. Bara service_role har körrätt.',
   canonical_claim_company_provisioning_jobs: 'Den gemensamma startkön fördelar jobb mellan bolag. Bara service_role får ta jobb. Behörighet och rätt bolags-id kontrolleras separat.',
   claim_inbound_processing_jobs: 'Jobbkön hämtar nästa jobb oavsett bolag. Bara service_role har körrätt sedan 20270120649001.',
+  gridex_brp_loss_watch_candidates_v1: 'Bevakningen av balansansvar går igenom öppna bortfall i alla bolag. Varje rad bär sitt eget bolag, och utfallet skrivs bara i radens bolag. Bara service_role har körrätt.',
   gridex_energy_sharing_watch_tasks_v1: 'Bevakningen går igenom alla bolag i miljön och lägger varje uppgift i radens eget bolag. Tar inget bolag eller id och svarar bara med antal. Bara service_role har körrätt.',
   ediel_erase_wrong_recipient_content_v1: 'Jobbet tömmer bara besvarade brev som saknar bolag, för mottagaren finns inte hos oss. Tar inget bolag eller id. Bara service_role har körrätt.',
   claim_ediel_outbox_item: 'Sändningsjobbet tar en rad ur kön och får bolaget i svaret.',
@@ -118,6 +120,7 @@ export const CROSS_COMPANY: Record<string, string> = {
   ediel_admit_unattributed_technical_source_v1: 'Brevet saknar bolag tills den tekniska mottagaren är läst. Anropas bara av mejlhämtningen.',
   gridex_can_acknowledge_verified_imap_source_v1: 'Mejlhämtningen frågar om ett brev i den brevlåda som den själv har låst, även en delad. Svaret är bara ja eller nej.',
   ediel_list_file_part_mails_v1: 'Mejlhämtningen läser delarna av ett brev som den själv har sparat. Id kommer aldrig från en användare.',
+  gridex_confirm_first_z03_resend_v1: 'Bara en superadministratör får godkänna en ny anmälan efter nätägarens nej, i vilket bolag som helst. Provet visar att bolagets egen handläggare nekas i båda bolagen. Bytet hämtas alltid i det angivna bolaget, vilket prövas i first-z03-owner-consent.',
   gridex_metering_mail_candidates_v1: 'Bakgrundskörningen hämtar nekade och obesvarade begäranden för alla bolag. Varje rad behandlas i sitt eget bolag. Tar inget bolag eller id. Bara service_role har körrätt.',
   gridex_metering_mail_open_cases_v1: 'Bakgrundskörningen får bara ärendets och bolagets id. Ärendena läses sedan bolag för bolag. Bara service_role har körrätt.',
   gridex_metering_mail_case_companies_v1: 'Superadministratörens ärendelista frågar vilka bolag som har ärenden. Svarar bara med bolagens id. Bara service_role har körrätt.',
@@ -159,6 +162,8 @@ export const WEAK_CONTROL: Record<string, string> = {
     'canonical_approve_first_live_send', 'ediel_activate_company_production_v1', 'gridex_ediel_smode_prepare_z13s_v1',
     'gridex_prepare_onboarding_routes_v1', 'gridex_materialize_company_operational_routes', 'last_resort_request_role_v1',
     'gridex_register_bilateral_prodat_agreement_v1'),
+  ...each('Kräver superadmin i egen session. Provbolagets handläggare stannar där. first-mail-approval-sql visar att en ägare i ett annat bolag inte kan väljas.',
+    'gridex_assign_first_send_owner_v1'),
   ...each('Kräver en hel kedja av bekräftat byte, leveransperiod och mätvärden. Provraden stannar innan raderna skiljs åt.',
     'ediel_save_production_compensation_v1', 'gridex_check_underlay_history_needs_v1', 'gridex_list_portal_contract_delivery_ends_v1',
     'gridex_portal_verified_supply_ends_v1', 'gridex_reconcile_brp_days_v1', 'gridex_release_consumption_day_v1',
@@ -171,6 +176,11 @@ export const WEAK_CONTROL: Record<string, string> = {
 
 /** Tar inget id utöver bolag och handläggare. Prövas med bolag B angivet när funktionen tar en handläggare. Ett skäl som börjar med ! betyder att det egna anropet inte behöver lyckas. */
 export const WITHOUT_ID: Record<string, string> = {
+  gridex_create_legal_template_version: 'Plattformens gemensamma mall. Tar modul och text men varken bolag eller id från en kund. Bara service_role har körrätt.',
+  gridex_create_tenant_legal_override: 'Skriver bara det angivna bolagets egen text. Modulen är en nyckel i plattformens gemensamma mallista, inte en rad i ett bolag. Bara plattformens administratör får köra den, även i databasen. Bara service_role har körrätt.',
+  gridex_review_company_legal_profile_v2: 'Tar bara bolag, granskare och kontrollsumman av det som granskaren såg. Läser och skriver bara det angivna bolagets profil. Bara plattformens administratör får köra den, även i databasen. Bara service_role har körrätt.',
+  gridex_customer_legal_allowed_keys_v1: 'Ren uppslagning av tillåtna fältnamn för en sorts händelse. Läser ingen tabell. Bara service_role har körrätt.',
+  gridex_first_send_owner_view_v1: '!Kräver superadmin i egen session och tar bara emot bolaget. first-mail-approval-sql visar att andra nekas och att bara bolagets egna ägare listas.',
   gridex_first_mail_overview_v1: 'Bara tjänsten får anropa och tar bara emot bolaget. first-mail-approval-sql visar att ett annat bolag inte ger något av ägarens beslut.',
   gridex_metering_mail_superadmin_v1: 'Tar bara person och bolag och svarar ja eller nej. En handläggare i bolag A får nej för bolag B.',
   gridex_metering_mail_can_handle_v1: 'Tar bara person och bolag och svarar ja eller nej. En handläggare i bolag A får nej för bolag B.',

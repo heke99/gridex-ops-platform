@@ -39,7 +39,12 @@ async function withReason(work: () => Promise<void>): Promise<PrepareSwitchOutbo
       const messages = []
       if (codes.has('production_send_locked')) messages.push('Bolaget får inte skicka till nätägaren ännu.')
       if (codes.has('production_route_profile_not_ready')) messages.push('Kopplingen till nätägaren saknas eller är inte klar.')
-      if (!messages.length) messages.push('Kopplingen till nätägaren saknas.')
+      if (codes.has('missing_route')) messages.push('Kopplingen till nätägaren saknas.')
+      if (codes.has('ambiguous_route')) messages.push('Det finns flera kopplingar till nätägaren, och systemet kan inte välja mellan dem.')
+      if (codes.has('missing_company_actor_setting')) messages.push('Bolagets Ediel-id saknas.')
+      if (codes.has('ambiguous_sender_settings')) messages.push('Bolaget har flera Ediel-id, och systemet kan inte välja mellan dem.')
+      if (codes.has('missing_grid_owner_id')) messages.push('Anläggningen saknar nätägare.')
+      if (!messages.length) messages.push('Kopplingen till nätägaren kunde inte godkännas.')
       messages.push('Kontakta support, som kontrollerar bolagets koppling till nätägaren.')
       return { error: messages.join(' ') }
     }

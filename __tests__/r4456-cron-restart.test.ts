@@ -41,7 +41,8 @@ it.each(jobs)(
       'ai-retention',
     ]
     // Månadskörningen läser först bolagen, varje bolags senaste start och öppna ärenden. Den sjätte begäran startar körningen.
-    const at = path.endsWith('/billing/monthly') ? 6 : second.some((suffix) => path.split('?')[0].endsWith('/' + suffix)) ? 2 : 1
+    // De interna jobben läser bolagen tills en sida är tom, alltså två begäranden. Den tredje tar låset.
+    const at = path.endsWith('/billing/monthly') ? 6 : internal ? 3 : second.some((suffix) => path.split('?')[0].endsWith('/' + suffix)) ? 2 : 1
     expect(await cron.interrupt(path, at)).toBe(true)
     // Advance beyond the original claim. Leave the database and lease rows intact.
     const hour = ['spot-prices', 'end-to-end', 'customer-data-purge', 'portal-retention']
@@ -69,7 +70,11 @@ it.each(jobs)(
       ['end-to-end', 'customer-data-purge', 'portal-retention', 'test-customer-wipe-storage'].includes(name) ||
       path.endsWith('/reconciliation/daily')
     const ok = name === 'health' ? 503 : 200
-    expect(pair.map((r) => r.status).sort()).toEqual([ok, exclusive ? 409 : ok])
+    // Månadskörningen svarar 207 när den andra körningen håller ett bolag. Bolaget ska då stå som upptaget, aldrig som fel.
+    const busy = monthly ? pair.filter((r) => r.status === 207) : []
+    for (const r of busy) expect(r.body).toMatchObject({ ok: false, failed: 0, postponed: 0, busy: expect.any(Number) })
+    expect(busy.length).toBeLessThan(2)
+    expect(pair.filter((r) => !busy.includes(r)).map((r) => r.status).sort()).toEqual(busy.length ? [ok] : [ok, exclusive ? 409 : ok])
     expect(replay.status).toBe(ok)
     for (const { body, status } of [...pair, replay]) {
       if (status === 409) expect(body).toMatchObject({ code: 'automation_already_running' })
@@ -77,7 +82,7 @@ it.each(jobs)(
         expect(body.checks.filter((c: { status: string }) => c.status === 'blocking')).toEqual([
           expect.objectContaining({ check_key: 'queue:ediel_delivery_uncertain', issue_count: 3 }),
         ])
-      else expect(body.ok).not.toBe(false)
+      else if (status !== 207) expect(body.ok).not.toBe(false)
       if (monthly)
         expect(body).toMatchObject({ processed: 3, failed: 0, approval_required: true, mode: 'prepare_only' })
     }

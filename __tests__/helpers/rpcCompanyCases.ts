@@ -40,7 +40,7 @@ export const ARGUMENTS: Record<string, Value> = {
   p_mailbox: row('ediel_mailboxes'), p_mailboxes: rows('ediel_mailboxes'), p_source: row('ediel_messages'), p_sources: rows('ediel_messages'), p_done: rows('ediel_messages'),
   p_snapshot_id: row('contract_price_snapshots'), p_pricing_run_id: row('pricing_runs'), p_routes: rows('ediel_route_profiles'), p_series_id: row('normalized_metering_series'),
   p_metering_value_id: row('metering_values'), p_meter_value_ids: rows('metering_values'), p_normalized_value_id: row('normalized_metering_values'),
-  p_loss_id: row('ediel_brp_loss_notices'), p_registration_id: row('gridex_brp_changes.registry_registrations'), p_event_id: row('gridex_brp_changes.events'), p_decision_id: row('gridex_ediel_retention.record_decisions'),
+  p_loss_id: row('ediel_brp_loss_notices'), p_restored_event_id: row('gridex_brp_changes.events'), p_registration_id: row('gridex_brp_changes.registry_registrations'), p_event_id: row('gridex_brp_changes.events'), p_decision_id: row('gridex_ediel_retention.record_decisions'),
   p_user_id: row('company_memberships', 'user_id'), p_contact_user_id: row('company_memberships', 'user_id'), p_handlers: rows('company_memberships', 'user_id'),
 }
 
@@ -298,7 +298,43 @@ const meteringMail = `delete from public.metering_values; delete from public.met
   update public.metering_mail_proposals p set case_id=c.id,status='forslag',rows_hash='PROV',issues='[]',value_rows='[{"start":"2026-10-31T23:00:00Z","end":"2026-11-30T23:00:00Z","kwh":"100"}]' from public.metering_request_cases c where c.company_id=p.company_id`
 const meteringCase = (more: Case = {}): Case => ({ prepare: () => meteringMail, ...more, args: (pick, graph) => ({ p_case_id: pick('metering_request_cases'), ...more.args?.(pick, graph) }) })
 
+/** Gallringens klasser och prisets avrundning ur migreringarna. Schemafångsten har varken rader eller schemat private. */
+const fromMigration = (file: string, statement: RegExp) => readFileSync(`supabase/migrations/${file}.sql`, 'utf8').match(statement)![0]
+const retentionClasses = () => fromMigration('20261001012305_ediel_customer_record_class_retention', /^INSERT INTO gridex_ediel_retention\.record_class_catalog[\s\S]*?;/m).replace(/;$/, ' on conflict do nothing')
+const priceSnapshot = () => fromMigration('20260819070622_pr164_review_remediation_v2', /^create or replace function private\.gridex_normalize_fixed_area_snapshot_v1[\s\S]*?^\$\$(?=;$)/m)
+
+/** Ett publicerat och låst webberbjudande i båda bolagen. */
+const websiteOffer = (graph: SeedGraph) => (['A', 'B'] as const).map(side => {
+  const id = (table: string) => graph.id(table, side)
+  return `update public.public_contract_offers set publication_status='published',website_enabled=true,is_public=true,is_archived=false,energy_direction='consumption',customer_type='private',
+      binding_months=null,notice_months=null,invoice_fee_sek=null,contract_publication_version_id='${id('contract_publication_versions')}' where id='${id('public_contract_offers')}';
+    update public.contract_publication_versions set status='published',locked_at=now(),offer_reference='PROV-${side}',legacy_public_contract_offer_id='${id('public_contract_offers')}',energy_direction='consumption',
+      contract_product_version_id='${id('contract_product_versions')}',price_plan_version_id='${id('price_plan_versions')}',price_plan_id='${id('price_plans')}',legal_bundle_version_id='${id('legal_bundle_versions')}'
+      where id='${id('contract_publication_versions')}';
+    update public.contract_product_versions set status='approved',locked_at=now(),contract_type='fixed',energy_direction='consumption' where id='${id('contract_product_versions')}';
+    update public.price_plan_versions set status='published',locked_at=now(),snapshot_json='{"prov":1}' where id='${id('price_plan_versions')}';
+    update public.contract_offers set lifecycle_status='published',is_active=true,valid_from=null,valid_to=null,max_customers=null,vat_rate=0.25,contract_product_version_id='${id('contract_product_versions')}' where id='${id('contract_offers')}';
+    update public.tenant_contract_assignments set status='active',website_publication_allowed=true,contract_product_version_id='${id('contract_product_versions')}' where id='${id('tenant_contract_assignments')}';
+    update public.tenant_contract_channels set assignment_id='${id('tenant_contract_assignments')}',channel='website',status='active',valid_from=null,valid_to=null where id='${id('tenant_contract_channels')}';
+    update public.customers set customer_type='private',merged_into_customer_id=null,archived_at=null where id='${id('customers')}';
+    update public.metering_points set site_id='${id('customer_sites')}',customer_site_id='${id('customer_sites')}',customer_id='${id('customers')}' where id='${id('metering_points')}'`
+}).join(';')
+
 export const CASES: Record<string, Case | Case[]> = {
+  gridex_finalize_supplier_switch_v1: { args: pick => ({ p_request_id: pick('supplier_switch_requests') }) },
+  gridex_create_website_customer_contract: {
+    args: (pick, graph) => ({ p_contract_payload: { public_contract_offer_id: pick('public_contract_offers'), offer_reference: 'PROV-A', customer_id: pick('customers'), site_id: pick('customer_sites'),
+      customer_site_id: pick('customer_sites'), metering_point_id: pick('metering_points'), contract_offer_id: pick('contract_offers'), status: 'draft', contract_number: 'PROV-' + graph.id('customers', 'A').slice(0, 4) } }),
+    prepare: graph => `${retentionClasses()}; ${priceSnapshot()}; ${websiteOffer(graph)}`,
+  },
+  gridex_create_legal_template_version: { args: () => ({ p_module_key: 'prov_modul' }), prepare: () => "insert into public.legal_templates(module_key,name,status) values ('prov_modul','Prov','active')" },
+  gridex_create_tenant_legal_override: { actor: 'platform', args: () => ({ p_module_key: 'prov_modul', p_legal_mode: 'addendum' }),
+    prepare: () => "insert into public.legal_templates(module_key,name,status) values ('prov_modul','Prov','active')" },
+  gridex_review_company_legal_profile_v2: { actor: 'platform', args: () => ({ p_seen_sha256: null }), prepare: retentionClasses },
+  gridex_retry_contract_confirmation_v1: { args: pick => ({ p_request_id: pick('customer_contract_signature_requests') }),
+    prepare: () => `update public.customer_contract_signature_requests r set customer_contract_id=c.id,customer_id=c.customer_id from public.customer_contracts c where c.company_id=r.company_id;
+      update public.customer_contract_confirmation_deliveries d set state='failed',queued_at=null,attempts=8,customer_contract_id=r.customer_contract_id,signature_request_id=r.id
+      from public.customer_contract_signature_requests r where r.company_id=d.company_id` },
   ...ARENDEN_CASES,
   // Brev och modellkörningar. Raderna görs lika i båda bolagen, så att B:s brev hade gett ett svar om gränsen brast.
   gridex_manual_mail_original_part_v1: { args: pick => ({ p_message_id: pick('manual_inbound_messages'), p_mime_part: 1 }),
@@ -763,6 +799,9 @@ export const CASES: Record<string, Case | Case[]> = {
     update public.grid_owners g set environment='test',is_active=true,ediel_id=i.identifier_value,platform_market_actor_id=i.actor_id from (select * from public.platform_actor_identifiers order by id limit 1) i` },
   gridex_release_held_packaging_contrl_v1: { args: () => ({ p_decision_note: 'Syntetiskt beslut', p_parse: { raw_payload: 'PROV' } }) },
   ediel_list_file_part_mails_v1: { prepare: () => `insert into public.inbound_email_messages(company_id,environment,split_parent_id,split_unh_sha256,mailbox_id,dedupe_key) select company_id,environment,id,repeat('a',64),mailbox_id,'del-'||company_id from public.inbound_email_messages` },
+  gridex_record_brp_loss_outcome_v1: { args: () => ({ p_outcome: 'restored', p_restored_at: '2026-12-02T10:00:00Z', p_edition_hash: 'b'.repeat(64) }),
+    prepare: () => `update gridex_brp_changes.events e set environment=l.environment,metering_point_id=l.metering_point_id from public.ediel_brp_loss_notices l where l.company_id=e.company_id;
+      update public.ediel_brp_loss_notices set status='open',notified_at='2026-12-01T10:00:00Z',restore_due_at='2026-12-20T10:00:00Z',restored_at=null,restored_event_id=null,restored_effective_from=null,rule_id='BRP-BORTFALL-FRIST',period_mode='manuell',edition_hash=repeat('b',64),source_sha256=repeat('a',64),source_reference='PROV',obstacle_reason=null,obstacle_at=null,obstacle_reference=null,obstacle_by=null` },
   ediel_register_brp_loss_v2: { args: () => ({ p_reason: null, p_occurred_at: null, p_evidence_reference: null, p_source_sha256: 'a'.repeat(64), p_edition_hash: 'b'.repeat(64), p_rule_id: 'BRP-BORTFALL-FRIST', p_period_mode: 'manuell', p_notified_at: '2026-12-01T10:00:00Z', p_due_at: '2026-12-20T10:00:00Z' }) },
   ediel_archive_contract_original_source_v1: { args: () => ({ p_kind: 'contract_requested_method' }), prepare: () => kinds },
   // ÖPPET, INTE PRÖVAT: funktionen kontrollerar inte att den angivna personen hör till bolaget. Här stannar anropen
@@ -874,6 +913,7 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_metering_mail_block_v1: meteringCase(),
   gridex_metering_mail_open_case_v1: { prepare: () => `${meteringMail}; delete from public.metering_mail_proposals; delete from public.metering_request_cases`,
     args: pick => ({ p_data_request_id: pick('grid_owner_data_requests'), p_start: '2026-10-31T23:00:00Z', p_end: '2026-11-30T23:00:00Z', p_resolution: 'month', p_decision: 'mejla' }) },
+  gridex_metering_mail_defer_v1: { prepare: () => `${meteringMail}; delete from public.metering_mail_deferrals`, args: pick => ({ p_data_request_id: pick('grid_owner_data_requests'), p_source_key: 'tyst', p_unreadable: false }) },
   gridex_metering_mail_mark_refused_v1: meteringCase({ args: pick => ({ p_data_request_id: pick('grid_owner_data_requests') }) }),
   gridex_approve_metering_mail_proposal_v1: { actor: 'platform', prepare: () => meteringMail, args: pick => ({ p_proposal_id: pick('metering_mail_proposals'), p_rows_hash: 'PROV' }) },
 }

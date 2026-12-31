@@ -9,8 +9,9 @@ vi.mock('next/navigation', () => ({ redirect: (url: string) => { throw Error(url
 vi.mock('@/lib/admin/guards', () => ({ requireCompanyScopedActionAccess: io.scope, requirePlatformAdminActionAccess: io.platform }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({ rpc: io.session }) }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.service, from: vi.fn() } }))
-import { approveFirstMailAction } from '@/app/admin/platform/go-live/first-mail-actions'
+import { approveFirstMailAction, assignFirstSendOwnerAction } from '@/app/admin/platform/go-live/first-mail-actions'
 import { FirstMailConsent } from '@/components/admin/go-live/FirstMailConsent'
+import { FirstSendOwner } from '@/components/admin/go-live/FirstSendOwner'
 import { OwnerDecisionNotice } from '@/components/admin/go-live/OwnerDecisionNotice'
 import { mailPreview, type FirstMailView } from '@/lib/email/firstMailApproval'
 import { operationTaskLabel, taskResponsibility } from '@/lib/operations/taskGuide'
@@ -25,7 +26,8 @@ const form = (...values: string[]) => { const data = new FormData(); values.forE
 const act = (data: FormData) => approveFirstMailAction(company, 'customer_email', item.id, id(3), basis, data)
 beforeEach(() => {
   vi.clearAllMocks()
-  io.scope.mockResolvedValue({ companyId: company, isPlatformAdmin: false })
+  io.scope.mockResolvedValue({ companyId: company, userId: id(5), isPlatformAdmin: false })
+  io.service.mockResolvedValue({ data: { ownerUserId: null, decisions: [] }, error: null })
   io.session.mockResolvedValue({ data: 'queued', error: null, status: 200 })
 })
 
@@ -42,8 +44,8 @@ it('övrig personal ser vem som kan godkänna, men varken innehåll eller knapp'
   expect(render({ ...view, isOwner: false, items: [], ownerName: null })).toContain('Kontakta support')
 })
 it('visar efteråt vem som godkände och när, och inget alls när inget finns', () => {
-  const html = render({ ...view, waiting: 0, items: [], decisions: [{ kind: 'Avtal att signera', actorName: 'Provägaren', approvedAt: '2026-12-31T10:00:00Z', sent: false }] } as unknown as FirstMailView)
-  expect(html).toMatch(/godkänt av Provägaren .*2026.*Inte skickat ännu/)
+  const html = render({ ...view, waiting: 0, items: [], decisions: [{ kind: 'Avtal att signera', actorName: 'Provägaren', approvedAt: '2026-12-31T10:00:00Z', state: 'queued', id: '1' }, { kind: 'Avtal att signera', actorName: 'Provägaren', approvedAt: '2026-12-31T10:00:00Z', state: 'unclear', id: '2' }] } as unknown as FirstMailView)
+  expect(html).toMatch(/godkänt av Provägaren .*2026.*Ligger i kö och skickas automatiskt.*Leveransen är oklar\. Mejlet kan ha skickats/)
   expect(render({ ...view, waiting: 0, items: [], decisions: [] })).toBe('')
   expect(render(null)).toContain('Det gick inte att läsa')
 })
@@ -73,4 +75,47 @@ it('ärendet och svaret har klarspråk, okända koder visas inte', () => {
   expect(taskResponsibility).toBeTypeOf('function')
   expect(renderToStaticMarkup(createElement(OwnerDecisionNotice, { code: 'mejl-godkant' }))).toContain('ligger i kö')
   expect(renderToStaticMarkup(createElement(OwnerDecisionNotice, { code: '<b>x' }))).toBe('')
+})
+
+it('krockar klicket med kön frågas det igen, och är ja:et redan sparat säger sidan det', async () => {
+  const busy = { data: null, error: { code: '55P03', message: 'could not obtain lock' }, status: 400 }
+  io.session.mockResolvedValueOnce(busy)
+  await expect(act(form('approve'))).rejects.toThrow('beslut=mejl-godkant')
+  io.session.mockResolvedValue({ data: null, error: { message: 'first_mail_already_reserved' }, status: 400 })
+  const decision = { channel: 'customer_email', purpose: 'x', outboxId: item.id, actorUserId: id(5), approvedAt: 'x', acceptedAt: null, first: true, state: 'queued' }
+  io.service.mockResolvedValue({ data: { ownerUserId: id(5), decisions: [decision] }, error: null })
+  await expect(act(form('approve'))).rejects.toThrow('beslut=mejl-sparat')
+  for (const other of [{ ...decision, actorUserId: id(6) }, { ...decision, outboxId: id(7) }, { ...decision, state: 'stopped' }]) {
+    io.service.mockResolvedValue({ data: { ownerUserId: id(5), decisions: [other] }, error: null })
+    await expect(act(form('approve'))).rejects.toThrow('beslut=mejl-oklart')
+  }
+})
+it('en superadmin utser med ett val och ett klick', async () => {
+  const candidates = [{ membershipId: id(3), name: 'Provägaren', self: true }]
+  const show = (value: Parameters<typeof FirstSendOwner>[0]['view']) => renderToStaticMarkup(createElement(FirstSendOwner, { companyId: company, view: value }))
+  const html = show({ currentMembershipId: null, currentName: null, startsOver: false, candidates })
+  expect(html).toContain('Ingen är utsedd'); expect(html).toContain('Provägaren (du)'); expect(html.match(/<button/g)).toHaveLength(1)
+  expect(html).not.toContain('inga nya elavtal signeras')
+  expect(show({ currentMembershipId: id(3), currentName: 'Provägaren', startsOver: true, candidates })).toContain('inga nya elavtal signeras')
+  expect(show({ currentMembershipId: null, currentName: null, startsOver: false, candidates: [] })).not.toContain('<button')
+  const data = new FormData(); data.set('owner_membership', id(3))
+  io.session.mockResolvedValue({ data: 'assigned', error: null })
+  await expect(assignFirstSendOwnerAction(company, data)).rejects.toThrow('beslut=utsedd-sparad')
+  expect(io.platform).toHaveBeenCalled()
+  expect(io.session).toHaveBeenLastCalledWith('gridex_assign_first_send_owner_v1', { p_company: company, p_membership: id(3), p_confirm: true })
+  await expect(assignFirstSendOwnerAction(company, new FormData())).rejects.toThrow('beslut=utsedd-oklar')
+  io.session.mockResolvedValue({ data: null, error: { message: 'first_send_owner_superadmin_required' } })
+  await expect(assignFirstSendOwnerAction(company, data)).rejects.toThrow('beslut=utsedd-oklar')
+})
+it('saknas nyckeln till leverantören stannar mejlet innan ägarens ja reserveras', async () => {
+  const { mailTransportBlocker } = await import('@/lib/email/firstMailGate')
+  vi.stubEnv('VERCEL_ENV', 'production'); vi.stubEnv('GRIDEX_E2E_TARGET', undefined); vi.stubEnv('GRIDEX_E2E_ALLOW_OUTBOUND', undefined); vi.stubEnv('RESEND_API_KEY', '')
+  const mail = { channel: 'customer_email' as const, id: item.id, lock: id(4), to: 'a@example.invalid', from: 'b@example.invalid', subject: 'x', html: 'x', attachments: [] }
+  try {
+    io.service.mockClear()
+    await expect(mailTransportBlocker(company, mail)).rejects.toThrow('nyckel saknas')
+    expect(io.service).not.toHaveBeenCalled()
+    vi.stubEnv('RESEND_API_KEY', 'prov'); io.service.mockResolvedValue({ data: 'allowed', error: null, status: 200 })
+    expect(await mailTransportBlocker(company, mail)).toBeNull()
+  } finally { vi.unstubAllEnvs() }
 })

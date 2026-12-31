@@ -37,6 +37,8 @@ create table public.metering_request_cases (
   resolution_note text,
   reopened_at timestamptz,
   checked_at timestamptz,
+  -- Personalen har bett om det som saknas. Tomt igen när mejlet ligger i kön.
+  supplement_requested_at timestamptz,
   constraint metering_request_cases_period_check check (period_end > period_start),
   constraint metering_request_cases_resolved_check check ((status = 'lost') = (resolved_at is not null)),
   constraint metering_request_cases_one_per_period unique (company_id, metering_point_id, period_start, period_end)
@@ -77,6 +79,16 @@ create table public.metering_mail_proposals (
 );
 create index metering_mail_proposals_company_idx on public.metering_mail_proposals (company_id, case_id);
 
+-- En begäran som inte går att läsa eller behandla väntar, så att den aldrig tar platsen för andra.
+create table public.metering_mail_deferrals (
+  company_id uuid not null references public.companies(id) on delete cascade,
+  request_id uuid not null references public.grid_owner_data_requests(id) on delete cascade,
+  source_key text not null,
+  attempts integer not null default 1,
+  retry_at timestamptz not null,
+  primary key (company_id, request_id, source_key)
+);
+
 -- Skillnaden när nätägarens senare Ediel-värden ersätter ett godkänt mejlvärde.
 create table public.metering_mail_value_differences (
   id uuid primary key default gen_random_uuid(),
@@ -111,6 +123,10 @@ alter table public.metering_mail_proposals enable row level security;
 revoke all on public.metering_mail_proposals from public, anon, authenticated, service_role;
 grant select on public.metering_mail_proposals to service_role;
 create policy metering_mail_proposals_service on public.metering_mail_proposals for all to service_role using (true) with check (true);
+alter table public.metering_mail_deferrals enable row level security;
+revoke all on public.metering_mail_deferrals from public, anon, authenticated, service_role;
+grant select on public.metering_mail_deferrals to service_role;
+create policy metering_mail_deferrals_service on public.metering_mail_deferrals for all to service_role using (true) with check (true);
 alter table public.metering_mail_value_differences enable row level security;
 revoke all on public.metering_mail_value_differences from public, anon, authenticated, service_role;
 grant select on public.metering_mail_value_differences to service_role;
@@ -191,7 +207,7 @@ begin
     if not found then raise exception using errcode = '23514', message = 'metering_mail_proposal_not_open'; end if;
     if c.status <> 'lost' then
       update public.metering_request_cases set status = 'behover_atgard', step = 'svar', action_code = 'be_om_ny_fil',
-        action_text = 'Värdena godkändes inte. Be nätägaren om en rättad fil genom att svara i mejlet.', updated_at = clock_timestamp() where id = c.id;
+        action_text = 'Värdena godkändes inte. Välj Be om det som saknas, så skickas en ny begäran till nätägaren.', updated_at = clock_timestamp() where id = c.id;
     end if;
     v_message := 'Värdena från mejlet avvisades: ' || v_note;
   else raise exception using errcode = '22023', message = 'metering_mail_decision_unknown'; end if;
@@ -266,6 +282,9 @@ begin
   if not exists (select 1 from public.metering_points p where p.id = c.metering_point_id and p.company_id = c.company_id
     and p.customer_id = c.customer_id and p.grid_owner_id is not distinct from c.grid_owner_id) then return 'natagare_andrad'; end if;
   if public.gridex_customer_processing_restricted_v1(c.company_id, c.customer_id, 'communications') then return 'behandling_begransad'; end if;
+  -- Nätägaren har svarat. Inget mejl går förrän en person har valt att be om det som saknas. Det gäller även ett svar som ännu inte har lästs.
+  if c.step in ('svar', 'granska') or exists (select 1 from public.manual_inbound_messages m where m.company_id = c.company_id and m.request_id = c.information_request_id
+    and not exists (select 1 from public.metering_request_case_events e where e.company_id = c.company_id and e.case_id = c.id and e.source_key = 'svar:' || m.id)) then return 'svar_finns'; end if;
   return null;
 end $$;
 
@@ -336,6 +355,7 @@ begin
 end $$;
 
 -- Verifierade nej och obesvarade begäranden som inte har registrerats än.
+-- Bolagen turas om, så att ett bolag med många begäranden aldrig stänger ute de andra.
 create function public.gridex_metering_mail_candidates_v1(p_limit integer)
 returns jsonb language sql stable security definer set search_path to 'pg_catalog' as $$
   with sent as (
@@ -355,7 +375,8 @@ returns jsonb language sql stable security definer set search_path to 'pg_catalo
       and r.metering_point_id is not null and r.status <> 'cancelled'
     where s.ack_outcome = 'negative'
       and not exists (select 1 from public.metering_request_case_events e where e.company_id = s.company_id and e.source_key = 'nej:' || a.id)
-    order by at limit p_limit
+      and not exists (select 1 from public.metering_mail_deferrals d where d.company_id = s.company_id and d.request_id = s.request_id and d.source_key = 'nej:' || a.id and d.retry_at > now())
+    order by row_number() over (partition by s.company_id order by coalesce(a.message_received_at, a.created_at), a.id), at limit p_limit
   ), rejected_file as (
     -- Nätägaren svarade, men filen eller en del av den kunde inte godkännas. Ärendet skapas när filen besvaras.
     select i.company_id, r.id as request_id, i.environment, i.source_message_id as answer_id, 'FIL'::text as answer_family, null::text as answer_raw,
@@ -365,19 +386,33 @@ returns jsonb language sql stable security definer set search_path to 'pg_catalo
     where i.extracted_identifiers ->> 'reason' = 'e66_request_series_rejected' and i.status in ('open', 'manual_review', 'in_review') and i.source_message_id is not null
       and not public.gridex_metering_mail_internal_drafts_v1(i.company_id)
       and not exists (select 1 from public.metering_request_case_events e where e.company_id = i.company_id and e.source_key = 'nej:' || i.source_message_id)
-    order by i.created_at limit p_limit
+      and not exists (select 1 from public.metering_mail_deferrals d where d.company_id = i.company_id and d.request_id = r.id and d.source_key = 'nej:' || i.source_message_id and d.retry_at > now())
+    order by row_number() over (partition by i.company_id order by i.created_at, i.id), i.created_at limit p_limit
   ), silent as (
-    select distinct on (r.id) r.company_id, r.id as request_id, s.environment, null::uuid as answer_id, null::text as answer_family, null::text as answer_raw,
+    select * from (select distinct on (r.id) r.company_id, r.id as request_id, s.environment, null::uuid as answer_id, null::text as answer_family, null::text as answer_raw,
       null::timestamptz as at, s.sent_at
     from public.grid_owner_data_requests r join sent s on s.request_id = r.id and s.company_id = r.company_id
     where r.request_scope = 'meter_values' and r.metering_point_id is not null and r.status = 'sent' and s.ack_outcome is distinct from 'negative'
       and s.sent_at < now() - interval '5 days'
       and not exists (select 1 from public.metering_request_cases c where c.company_id = r.company_id and c.data_request_id = r.id)
-    order by r.id, s.sent_at desc limit p_limit
+      and not exists (select 1 from public.metering_mail_deferrals d where d.company_id = r.company_id and d.request_id = r.id and d.source_key = 'tyst' and d.retry_at > now())
+    order by r.id, s.sent_at desc) q
+    order by row_number() over (partition by q.company_id order by q.sent_at, q.request_id), q.sent_at limit p_limit
   )
   select coalesce(jsonb_agg(to_jsonb(x) || jsonb_build_object('request', to_jsonb(r)) order by x.at nulls last, x.sent_at), '[]'::jsonb)
   from (select * from refused union all select * from rejected_file union all select * from silent) x
   join public.grid_owner_data_requests r on r.id = x.request_id and r.company_id = x.company_id
+$$;
+
+-- Första försöket görs om efter en timme, sedan allt glesare och högst en gång per dygn.
+create function public.gridex_metering_mail_defer_v1(p_company_id uuid, p_data_request_id uuid, p_source_key text, p_unreadable boolean)
+returns integer language sql security definer set search_path to 'pg_catalog' as $$
+  insert into public.metering_mail_deferrals as d (company_id, request_id, source_key, retry_at)
+  select r.company_id, r.id, p_source_key, now() + case when p_unreadable then interval '24 hours' else interval '1 hour' end
+    from public.grid_owner_data_requests r where r.id = p_data_request_id and r.company_id = p_company_id
+  on conflict (company_id, request_id, source_key) do update set attempts = d.attempts + 1,
+    retry_at = now() + case when p_unreadable then interval '24 hours' else least(interval '1 hour' * power(2, least(d.attempts, 5)), interval '24 hours') end
+  returning attempts
 $$;
 
 -- Avvisande svar som bara stoppade utskicket lämnade begäran öppen. Den ska också visa nej.
@@ -450,7 +485,7 @@ begin
       where company_id = p_company_id and id = c.information_request_id and status not in ('completed', 'cancelled');
   else
     update public.metering_request_cases set status = 'behover_atgard', step = 'granska', action_code = 'delar_saknas',
-      action_text = 'Värden saknas fortfarande för delar av perioden.', resolved_at = null, resolved_by = null, updated_at = clock_timestamp() where id = c.id;
+      action_text = 'Värden saknas fortfarande för delar av perioden. Välj Be om det som saknas, så skickas en ny begäran till nätägaren.', resolved_at = null, resolved_by = null, updated_at = clock_timestamp() where id = c.id;
   end if;
   return jsonb_build_object('saved', v_saved, 'skipped', v_skipped, 'complete', v_cover -> 'complete');
 end $$;
@@ -516,6 +551,7 @@ insert into public.platform_table_classification(table_name, kind, rationale, nu
   ('metering_request_cases', 'tenant', 'One case per metering point and period when metering values were refused or not answered.', null, 'migration:20270120679850'),
   ('metering_request_case_events', 'tenant', 'What happened in each metering value case.', null, 'migration:20270120679850'),
   ('metering_mail_proposals', 'tenant', 'Metering values read from a mail reply, waiting for or holding a decision by staff.', null, 'migration:20270120679850'),
+  ('metering_mail_deferrals', 'tenant', 'When a request that could not be handled is tried again.', null, 'migration:20270120679850'),
   ('metering_mail_value_differences', 'tenant', 'The difference when the grid owner''s own value replaced a value from mail.', null, 'migration:20270120679850')
 on conflict (table_name) do nothing;
 

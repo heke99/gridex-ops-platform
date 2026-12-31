@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
 
-export type MeteringTable = { name: string; rows: string[][] }
+/** comma: cellerna är åtskilda med kommatecken, så ett decimalkomma kan ha delat ett värde. */
+export type MeteringTable = { name: string; rows: string[][]; comma?: boolean }
 export type MeteringFile = { kind: 'table'; tables: MeteringTable[] } | { kind: 'unreadable'; reason: string }
 export type MailAttachment = { mimePart: number | null; filename: string; contentType: string; sha256: string; contentBase64: string }
 
@@ -29,7 +30,7 @@ function csv(bytes: Buffer): MeteringFile {
     return cells.map(cell => cell.trim())
   })
   if (rows.some(row => row.length > LIMITS.columns)) return unreadable('Filen har för många kolumner.')
-  return { kind: 'table', tables: [{ name: 'CSV', rows }] }
+  return { kind: 'table', tables: [{ name: 'CSV', rows, ...(separator === ',' ? { comma: true } : {}) }] }
 }
 
 /** Bara oförändrade originalbytes. Excel öppnas i samma skyddade läsare som övriga mejlbilagor. */

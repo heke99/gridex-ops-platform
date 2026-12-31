@@ -72,8 +72,13 @@ function swedishInstants(date: string, minutes: number): number[] {
   return [utc - 2 * HOUR, utc - HOUR].filter(candidate => stockholmDateTimeInputValue(new Date(candidate)) === wanted)
 }
 
+/** Tidigare nivå för anläggningen, i kWh per dygn. */
+export type Level = { perDay: number; from: 'values' | 'annual' } | null
+const DAY = 24 * HOUR
+const FED_IN = /^(produktion|inmatning)$/, TAKEN_OUT = /^(förbrukning|uttag)$/
+
 /** Läser en tabell till ett förslag. Funktionen gissar inte: är något oklart blir det ett stopp med förklaring. */
-export function buildProposal(input: { tables: readonly MeteringTable[]; facilityIds: readonly string[]; periodStart: string; periodEnd: string; resolution: Resolution }): Proposal {
+export function buildProposal(input: { tables: readonly MeteringTable[]; facilityIds: readonly string[]; periodStart: string; periodEnd: string; resolution: Resolution; production?: boolean; level?: Level }): Proposal {
   const issues: ProposalIssue[] = []
   const stop = (text: string) => { if (!issues.some(issue => issue.text === text)) issues.push({ severity: 'stopp', text }) }
   const warn = (text: string) => { if (!issues.some(issue => issue.text === text)) issues.push({ severity: 'varning', text }) }
@@ -87,8 +92,11 @@ export function buildProposal(input: { tables: readonly MeteringTable[]; facilit
   if (!candidates.length) return failed('Filen saknar en tydlig rubrikrad med tid och värde.')
   if (candidates.length > 1) return failed('Filen har flera blad med värden. Det går inte att avgöra vilket som gäller.')
   const { table, index: headerIndex, at, row: header } = candidates[0]
-  if (at('value').length > 1) return failed('Filen har flera kolumner med värden. Det går inte att avgöra vilken som gäller.')
-  const valueColumn = at('value')[0], startColumn = at('start')[0] ?? null, endColumn = at('end')[0] ?? null
+  const opposite = input.production ? TAKEN_OUT : FED_IN
+  const values = at('value').filter(column => !opposite.test(label(header[column])))
+  if (!values.length) return failed(input.production ? 'Filen har förbrukning, men anläggningen ska ha inmatning.' : 'Filen har inmatning, men anläggningen ska ha förbrukning.')
+  if (values.length > 1) return failed('Filen har flera kolumner med värden. Det går inte att avgöra vilken som gäller.')
+  const valueColumn = values[0], startColumn = at('start')[0] ?? null, endColumn = at('end')[0] ?? null
   const stampColumn = startColumn ?? at('stamp')[0], clockColumn = startColumn === null ? at('clock').find(column => column !== stampColumn) ?? null : null
   const unitColumn = at('unit')[0] ?? null, facilityColumn = at('facility')[0] ?? null, qualityColumn = at('quality')[0] ?? null
   const preamble = table.rows.slice(0, headerIndex)
@@ -102,6 +110,12 @@ export function buildProposal(input: { tables: readonly MeteringTable[]; facilit
   }))
   if (named.some(id => !ours.has(id))) return failed('Filen gäller en annan anläggning.')
   let body = table.rows.slice(headerIndex + 1).filter(cells => cells.some(cell => cell.trim()))
+  if (table.comma) {
+    // Med komma mellan cellerna delas 812,4 i två celler. Då går det inte att veta vad värdet är.
+    const width = header.findLastIndex(cell => cell.trim()) + 1
+    if (body.some(cells => cells.slice(width).some(cell => cell.trim()))) return failed('Raderna har fler värden än rubriken. Filen använder troligen komma både mellan kolumnerna och som decimaltecken. Be om en fil med semikolon.')
+    if (valueColumn + 1 < width && body.every(cells => /^\d+$/.test(cells[valueColumn] ?? '') && /^\d+$/.test(cells[valueColumn + 1] ?? ''))) return failed('Det går inte att avgöra om värdena i filen har decimaler. Be om en fil med semikolon.')
+  }
   if (facilityColumn !== null) {
     const own = body.filter(cells => ours.has(digits(cells[facilityColumn] ?? '')))
     const other = body.filter(cells => cells[facilityColumn]?.trim() && !ours.has(digits(cells[facilityColumn])))
@@ -119,6 +133,10 @@ export function buildProposal(input: { tables: readonly MeteringTable[]; facilit
 
   const headerUnit = unitIn(header[valueColumn]) ?? preamble.flat().map((cell, i, all) => HEADERS.unit.test(normal(cell)) ? unitIn(all[i + 1] ?? '') : /^enhet\s*:/i.test(cell) ? unitIn(cell) : null).find(Boolean) ?? null
   const commaDecimals = body.some(cells => (cells[valueColumn] ?? '').includes(','))
+  const dotted = body.map(cells => (cells[valueColumn] ?? '').trim()).filter(value => value.includes('.'))
+  if (!commaDecimals && dotted.length && dotted.every(value => /^\d+\.\d{3}$/.test(value)) && dotted.some(value => /^[1-9]\d{0,2}\./.test(value))) {
+    warn(`Filen har värden som ${dotted.find(value => /^[1-9]\d{0,2}\./.test(value))}. Punkten har lästs som decimaltecken men kan betyda tusental. Jämför med originalfilen.`)
+  }
   type Reading = { start: Wall; end: Wall | null; value: string }
   const readings: Reading[] = []
   let blanks = 0
@@ -226,6 +244,17 @@ export function buildProposal(input: { tables: readonly MeteringTable[]; facilit
   if (cursor < to) gaps.push([new Date(cursor).toISOString(), new Date(to).toISOString()])
   for (const gap of gaps.slice(0, 10)) warn(`Värden saknas ${spanText(gap)}.`)
   if (gaps.length > 10) warn(`Värden saknas även i ${gaps.length - 10} luckor till.`)
+  // Ovanliga värden namnges med tid, även när de ligger långt ner i filen.
+  const positive = kept.map(i => Number(i.value)).filter(value => value > 0).sort((a, b) => a - b), median = positive[Math.floor(positive.length / 2)] ?? 0
+  const odd = kept.length >= 10 && median > 0 ? kept.filter(i => Number(i.value) > 50 * median) : []
+  for (const interval of odd.slice(0, 5)) warn(`Ovanligt högt värde ${spanText([new Date(interval.start).toISOString(), new Date(interval.end).toISOString()])}: ${interval.value.replace('.', ',')} kWh.`)
+  if (odd.length > 5) warn(`${odd.length - 5} värden till är ovanligt höga.`)
+  const perDay = positive.reduce((sum, value) => sum + value, 0) / (kept.reduce((sum, i) => sum + i.end - i.start, 0) / DAY)
+  const shown = (value: number) => value.toLocaleString('sv-SE', { maximumFractionDigits: 1 })
+  if (input.level === null) warn('Det finns inga tidigare värden eller någon årsförbrukning att jämföra med. Kontrollera att nivån är rimlig.')
+  else if (input.level && (perDay > 5 * input.level.perDay || perDay < input.level.perDay / 10)) {
+    warn(`Värdena är ${shown(perDay)} kWh per dygn i snitt. ${input.level.from === 'values' ? 'Tidigare värden' : 'Årsförbrukningen'} motsvarar ${shown(input.level.perDay)} kWh per dygn. Kontrollera att nivån är rimlig.`)
+  }
   return { rows: kept.map(i => ({ start: new Date(i.start).toISOString(), end: new Date(i.end).toISOString(), kwh: i.value })), issues }
 }
 

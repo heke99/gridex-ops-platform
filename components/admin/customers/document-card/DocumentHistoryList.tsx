@@ -470,7 +470,7 @@ export default function DocumentHistoryList({
  <div className="mt-2 space-y-2">
  {matchingSwitchRequests.length === 0 ? (
  <p className="text-xs text-slate-700 ">
- Inga kopplade switchar.
+ Inga kopplade leverantörsbyten.
  </p>
  ) : (
  matchingSwitchRequests.map((row) => (
@@ -493,12 +493,12 @@ export default function DocumentHistoryList({
 
  <div className="rounded-2xl bg-slate-50 p-3 ">
  <h5 className="text-xs font-semibold uppercase tracking-wide text-slate-700 ">
- Outbound
+ Utskick
  </h5>
  <div className="mt-2 space-y-2">
  {matchingOutbounds.length === 0 ? (
  <p className="text-xs text-slate-700 ">
- Inga kopplade outbounds.
+ Inga kopplade utskick.
  </p>
  ) : (
  matchingOutbounds.map((row) => (

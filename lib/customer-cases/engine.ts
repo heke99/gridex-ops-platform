@@ -210,13 +210,18 @@ export type CustomerCaseStopPlan = {
 function chosenCaseScope(caseRow: CustomerCaseRow): CustomerCaseRow {
   const chosen = caseRow.customer_contract_id ? null : caseRow.metadata?.scopeType
   if (chosen === 'customer') return { ...caseRow, site_id: null, metering_point_id: null }
+  // Ånger utan ett uttryckligt val gäller hela kunden. Samma regel som för bytet (withdrawalScope).
+  if (caseRow.case_type === 'withdrawal' && !caseRow.customer_contract_id) {
+    const target = chosen === 'site' ? caseRow.site_id : chosen === 'metering_point' ? caseRow.metering_point_id : null
+    if (!target || target !== caseRow.metadata?.scopeId) return { ...caseRow, site_id: null, metering_point_id: null }
+  }
   if (chosen === 'site' && caseRow.site_id) return { ...caseRow, metering_point_id: null }
   return caseRow
 }
 
 /**
  * Derives every local stop from the case's verified scope (OPS-1711-44). A case without a
- * contract is limited to the chosen site or metering point. A withdrawal, a case where nothing was
+ * contract is limited to the chosen site or metering point. A case or withdrawal where nothing was
  * chosen and a decision for the whole customer keep the customer-wide stops. A chosen site covers
  * all its metering points, and a chosen metering point also covers the site's rows without a
  * metering point. A contract case narrows each register to the
@@ -232,7 +237,7 @@ export function planCustomerCaseOperationalStops(caseRow: CustomerCaseRow): Cust
   const exportOpen: StopFilter = { column: 'status', op: 'in', value: ['draft', 'pending', 'queued', 'prepared', 'ready'] }
   const contractId = caseRow.customer_contract_id
   const { site_id: site, metering_point_id: meter } = chosenCaseScope(caseRow)
-  const wholeCustomer = caseRow.case_type === 'withdrawal' || (!site && !meter)
+  const wholeCustomer = !site && !meter
   if (!contractId && wholeCustomer) {
     return { scope: 'customer', contractId: null, registers: [
       { table: 'customer_info_requests', filterSets: [base], skipped: null },
