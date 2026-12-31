@@ -76,7 +76,11 @@ it('displays the SQL route fields with exact endpoint and explicit empty, null a
   const result=await previewElectricityChanges(admin,id)
   const detail=result.effects[0].fields.find(f=>f.label==='Meddelandevägar')?.after[0]
   for (const text of ['Adress inbox@example.invalid','Underadress Tomt fält','Verifierad Ja',
-    'Automatisk sändning Nej','Referens Ej angivet']) expect(detail).toContain(text)
+    'Automatisk sändning Nej','Referens Ej angivet','Status Behöver granskas','Källa Fil från Edielportalen',
+    'Miljö Produktion','Kommunikationssätt E-post','Marknad El']) expect(detail).toContain(text)
+  // The checksums are kept, but in their own folded field.
+  expect(detail).not.toMatch(/needs_review|xml_import|kontrollsumma|a{64}/)
+  expect(result.effects[0].fields.find(f=>f.label==='Kontrollsummor')?.after.join()).toContain('PRODAT inbox@example.invalid Adressens kontrollsumma '+'a'.repeat(64))
   arrange({...receipt,effects:[{...change,after:{...record,routes:[{...route,metadata:{hidden:'private'}}]}}]})
   await expect(previewElectricityChanges(admin,id)).rejects.toThrow('registry_effects_unconfirmed')
 })
@@ -100,6 +104,10 @@ it('shows only verified owner fields and distinguishes review from send rights',
   const detail=JSON.stringify(result.effects[0].fields)
   expect(detail).toContain('Kommunikationsadress prov@example.invalid')
   expect(detail).toContain('Underadress PRODAT Tomt fält')
+  expect(detail).toContain('Källa Fil från Edielportalen · Aktiv Ja · Livscykel Aktiv')
+  const main=result.effects[0].fields.find(f=>f.label==='Nätägare')
+  expect(JSON.stringify(main)).not.toMatch(/xml_import|a{64}/)
+  expect(result.effects[0].fields).toContainEqual({label:'Kontrollsummor',before:[],after:['Nätägarens väg '+'a'.repeat(64)]})
   expect(detail).toContain('Sändrätten kontrolleras separat.')
 })
 it.each([{}, {'70102':held}, {'70101':{...held,reason:'unknown'}}, {'70101':{...held,privateData:'hidden'}},
@@ -109,3 +117,59 @@ it.each([{}, {'70102':held}, {'70101':{...held,reason:'unknown'}}, {'70101':{...
     arrange(ownerReceipt(owners))
     await expect(previewElectricityChanges(admin,id)).rejects.toThrow('registry_effects_unconfirmed')
   })
+it('translates roles and codes but never a name, and shows a change that is only a checksum',async()=>{
+  const roles=[['grid_owner','xml_import',true,'EL']], aliases=[['system','xml_import',1,false]]
+  const before={...record,roles,aliases,markets:[['EL','b'.repeat(64)]]}
+  arrange({...receipt,effects:[{...change,after:{...before}}]})
+  const text=JSON.stringify((await previewElectricityChanges(admin,id)).effects[0].fields)
+  expect(text).toContain('Roll Nätägare · Källa Fil från Edielportalen · Aktiv Ja · Marknad El')
+  expect(text).toContain('Namn system · Källa Fil från Edielportalen')
+  expect(text).not.toMatch(/grid_owner|xml_import/)
+  arrange({...receipt,effects:[{...change,change:'changed',before,after:{...before,markets:[['EL','c'.repeat(64)]]}}]})
+  expect((await previewElectricityChanges(admin,id)).effects[0].fields).toEqual([
+    {label:'Kontrollsummor',before:['Källfil för El '+'b'.repeat(64)],after:['Källfil för El '+'c'.repeat(64)]}])
+})
+const row=(patch:Record<string,unknown>)=>({...record,roles:[['grid_owner','companies_xml',true,'EL']],routes:[route(patch)]})
+const route=(patch:Record<string,unknown>)=>({
+  market:'EL',environment:'production',family:'PRODAT',reference:null,address:'inbox@example.invalid',subaddress:null,
+  wire:'a'.repeat(64),status:'active',source:'companies_xml',validFrom:null,validTo:null,verified:true,
+  autoSend:false,requiresPoa:false,conflict:null,requiresMandate:null,subaddressStatus:null,type:'smtp',
+  partyId:'70101',partyQualifier:null,partyResponsible:null,interchangeId:'70101',interchangeQualifier:null,
+  charset:null,syntax:null,blankReview:null,sourceSha256,...patch,
+})
+const compare=async(before:unknown,after:unknown)=>{
+  arrange({...receipt,effects:[{...change,change:'changed',before,after}]})
+  return (await previewElectricityChanges(admin,id)).effects[0].fields
+}
+it.each([
+  ['source','companies_xml','xml_import','Källa Fil från Edielportalen'],
+  ['type','smtp','SMTP','Kommunikationssätt E-post'],
+])('shows an only change of %s between codes with the same words',async(key,from,to,words)=>{
+  const fields=await compare(row({[key]:from}),row({[key]:to}))
+  expect(fields.map(f=>f.label)).toEqual(['Meddelandevägar'])
+  expect(fields[0].before[0]).toContain(words+' ('+from+')')
+  expect(fields[0].after[0]).toContain(words+' ('+to+')')
+})
+it('shows the code of an equal label also for a role and next to another change',async()=>{
+  const before=row({}), after={...row({source:'xml_import',address:'new@example.invalid'}),
+    roles:[['Netowner','companies_xml',true,'EL']]}
+  const fields=await compare(before,after)
+  const text=(label:string)=>fields.find(f=>f.label===label)
+  expect(text('Roller')).toEqual({label:'Roller',before:['Roll Nätägare (grid_owner) · Källa Fil från Edielportalen · Aktiv Ja · Marknad El'],
+    after:['Roll Nätägare (Netowner) · Källa Fil från Edielportalen · Aktiv Ja · Marknad El']})
+  expect(text('Meddelandevägar')?.after[0]).toContain('(xml_import)')
+  expect(text('Meddelandevägar')?.after[0]).toContain('new@example.invalid')
+  // Codes with different words are shown in words only.
+  const plain=await compare(row({status:'active'}),row({status:'blocked'}))
+  expect(plain[0].after[0]).toContain('Status Spärrad ·')
+  expect(JSON.stringify(plain)).not.toMatch(/blocked|\(active\)|companies_xml/)
+})
+it('shows the code when only the source of a network owner changes between equal words',async()=>{
+  arrange(ownerReceipt({'70101':{before:[{...owner,source:'companies_xml'}],after:[owner],reason:null,families:['PRODAT'],newOwner:false}}))
+  const field=(await previewElectricityChanges(admin,id)).effects[0].fields.find(f=>f.label==='Nätägare')
+  expect(field?.before[0]).toContain('Fil från Edielportalen (companies_xml)')
+  expect(field?.after[0]).toContain('Fil från Edielportalen (xml_import)')
+})
+it('still stops when nothing stored has changed',async()=>{
+  await expect(compare(row({}),row({}))).rejects.toThrow('registry_effects_unconfirmed')
+})

@@ -501,7 +501,7 @@ it('rejects nonproduction delivery and ambiguous database responses',async()=>{
     vi.stubEnv('VERCEL_ENV','preview')
     expect(await mailTransportBlocker(company,mail(6))).toBe('mail_delivery_environment_blocked')
     expect(rpc).not.toHaveBeenCalled()
-    vi.stubEnv('VERCEL_ENV','production')
+    vi.stubEnv('VERCEL_ENV','production'); vi.stubEnv('RESEND_API_KEY','prov')
     vi.stubEnv('GRIDEX_E2E_TARGET',undefined)
     vi.stubEnv('GRIDEX_E2E_ALLOW_OUTBOUND',undefined)
     rpc.mockResolvedValueOnce({data:true,status:200,error:null}).mockRejectedValueOnce(Error('unavailable'))

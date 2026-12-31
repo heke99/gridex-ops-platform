@@ -22,7 +22,7 @@ vi.mock('@/lib/supabase/service', () => ({
           const data = state.rows.filter((row) =>
             (!fromDate || !row.valid_from || row.valid_from <= fromDate) &&
             (!toDate || !row.valid_to || row.valid_to >= toDate),
-          ).slice(0, limit).map((row) => ({ signed_at: '2026-01-02', external_agreement_number: 'AVTAL-1', ...row, status: 'active' }))
+          ).slice(0, limit).map((row) => ({ ...row, status: 'active' }))
           return Promise.resolve({ data, error: null }).then(resolve)
         },
       }

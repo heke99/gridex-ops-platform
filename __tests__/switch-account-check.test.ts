@@ -12,7 +12,7 @@ const io = vi.hoisted(() => ({
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: io.service }))
 vi.mock('@/lib/admin/guards', () => ({
-  requireAdminPageAccess: io.viewer,
+  requireAdminPageAccess: io.viewer, requirePlatformAdminAccess: io.viewer,
   isPlatformAdminContext: (context: { isPlatformAdmin: boolean }) => context.isPlatformAdmin === true,
 }))
 vi.mock('@/lib/tenant/scope', () => ({ getOperationalCompanyScope: () => { throw Error('unexpected fallback') } }))

@@ -14,6 +14,8 @@ import {installProdatOwnSourceReadingFixture,resetProdatOwnSourceReadingSdk,prod
  type ProdatOwnSourceReadingSdk} from './helpers/prodatOwnSourceReadingFixture'
 
 const fixtureSdk=vi.hoisted(()=>({value:null as ProdatOwnSourceReadingSdk|null}))
+// Bolagets egna fakta (SIM-12) hör inte till det här provet. De prövas i ediel-prodat-sender-runtime.test.ts och ediel-prodat-received-own-facts.test.ts.
+vi.mock('@/lib/ediel/prodat/receivedOwnFacts',()=>({receivedOwnFactIssues:async()=>[]}))
 vi.mock('@/lib/supabase/service',async()=>{
  const {createProdatOwnSourceReadingSdk}=await import('./helpers/prodatOwnSourceReadingFixture')
  fixtureSdk.value=createProdatOwnSourceReadingSdk()
@@ -103,14 +105,14 @@ for(const variant of ['L','LK'] as const){
   })
  }
  for(const declaration of ['missing','duplicate','malformed','header','other-object'] as const){
-  it(`${variant}: ${declaration}259 keeps the own declaration UNKNOWN instead of borrowing TRUE/FALSE`,async()=>{
+  it(`${variant}: ${declaration}259 is the own declaration; it never borrows TRUE/FALSE`,async()=>{
    const source=fixture({variant,declaration,poison:true})
    const decision=await resolveCanonicalRuntimeDecisionWithRegistry(source,{actorUserId:actor})
    expect(decision.policy?.prodatDependentFacts?.registerObjects?.find(row=>row.meteringPointId===point))
-    .toEqual({meteringPointId:point,identityAgency:'9',meterReadingsSentInUtilts:null})
+    .toEqual({meteringPointId:point,identityAgency:'9',meterReadingsSentInUtilts:['missing','other-object'].includes(declaration)?false:null})
    if(declaration==='other-object')expect(decision.policy?.prodatDependentFacts?.registerObjects?.find(row=>row.meteringPointId===otherPoint)?.meterReadingsSentInUtilts).toBe(true)
    expect(decision.policy?.prodatDependentFacts?.meterReadingsSentInUtilts).toBeUndefined()
-   expect(decision.policy?.prodatDependentConditions.filter(condition=>readingFields.includes(condition.fieldNumber)).every(condition=>condition.status==='undetermined')).toBe(true)
+   expect(decision.policy?.prodatDependentConditions.filter(condition=>readingFields.includes(condition.fieldNumber)).every(condition=>condition.status===(declaration==='missing'?'not_required':declaration==='other-object'?'required':'undetermined'))).toBe(true)
    noPrivateAuthority(decision,source)
   })
  }

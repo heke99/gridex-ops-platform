@@ -9,7 +9,7 @@ export const TENANT_WORKSPACE_GROUPS: Array<{ id: string; label: string; tabs: C
   { id: 'details', label: 'Uppgifter', tabs: ['profile'] },
   { id: 'agreements', label: 'Avtal & anläggningar', tabs: ['contracts', 'sites'] },
   { id: 'invoices', label: 'Fakturor', tabs: ['billing-metering'] },
-  { id: 'history', label: 'Ärenden & historik', tabs: ['communication', 'notes', 'lifecycle-decisions'] },
+  { id: 'history', label: 'Ärenden & historik', tabs: ['cases', 'communication', 'notes', 'lifecycle-decisions'] },
 ]
 
 export function tenantWorkspaceGroups(visible: (tab: CustomerWorkspaceTab) => boolean) {
@@ -28,7 +28,7 @@ export const PLATFORM_WORKSPACE_GROUPS: typeof TENANT_WORKSPACE_GROUPS = [
   { id: 'details', label: 'Uppgifter', tabs: ['profile', 'contacts-addresses', 'portal-access'] },
   { id: 'agreements', label: 'Avtal & anläggningar', tabs: ['contracts', 'sites', 'metering-points', 'legal-readiness', 'authorization-documents'] },
   { id: 'invoices', label: 'Fakturor', tabs: ['billing-metering', 'analytics'] },
-  { id: 'history', label: 'Ärenden & historik', tabs: ['communication', 'notes', 'lifecycle-decisions', 'audit'] },
+  { id: 'history', label: 'Ärenden & historik', tabs: ['cases', 'communication', 'notes', 'lifecycle-decisions', 'audit'] },
   { id: 'operations', label: 'Drift', tabs: ['data-requests', 'switch-operations', 'ediel-operations', 'grid-owner-import', 'technical-details'] },
 ]
 

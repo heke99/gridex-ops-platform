@@ -156,3 +156,10 @@ it('visar även sex decimaler i ett giltigt fast produktionspris', () => {
   expect(price.publicPriceText).toContain('0,000001 öre/kWh')
   expect(price.snapshot.production.compensation_sek_per_kwh).toBe(0.00000001)
 })
+
+it('tillåter 0 öre för producerad el men inte ett tomt eller negativt pris', () => {
+  const p = normalizeContractPricing({ ...offer, productionCompensationOrePerKwh: '0' }).snapshot.production
+  expect(p.compensation_ore_per_kwh).toBe(0)
+  expect(() => normalizeContractPricing({ ...offer, productionCompensationOrePerKwh: '' })).toThrow('Ange ersättningen för producerad el')
+  expect(() => normalizeContractPricing({ ...offer, productionCompensationOrePerKwh: '-1' })).toThrow()
+})

@@ -1,6 +1,7 @@
 import { readEarlyStartContracts } from '@/lib/customer-legal/earlyStartRequest'
 // r4456: NY.12, Z03L-SANDFONSTER
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { strictIsoDate } from '@/lib/time/stockholm'
 import { calculateEarliestSwitchStartDate, type SwitchStartDateInput } from './switchStartDate'
 import { assessSwitchWithdrawal, switchWithdrawalWarnings, type SwitchWithdrawalContract } from '@/lib/customer-operations/switchWithdrawal'
@@ -68,10 +69,39 @@ export function checkedSwitchStart(contract: SwitchAgreement | null, scope: Scop
   return { contract, mode, date: calculated && calculated > agreed ? calculated : agreed }
 }
 
-export function planSwitchStart(input: SwitchStartDateInput, intent: ReturnType<typeof checkedSwitchStart> | null) {
-  const requested = intent?.date ?? input.requestedStartDate ?? null
+/** Avtalets id kommer från ett formulär. Kontrollera alltid att det hör till bytets bolag, kund, anläggning och mätpunkt. */
+export async function requireContractForSwitch(scope: Scope & { contractId: string }): Promise<void> {
+  const { data, error } = await tenantSelect(scope.companyId, 'customer_contracts',
+    'id,company_id,customer_id,customer_site_id,site_id,metering_point_id,status').eq('id', scope.contractId).maybeSingle()
+  if (error) throw error
+  const contract = data as unknown as Pick<SwitchAgreement, 'id' | 'company_id' | 'customer_id' | 'customer_site_id' | 'site_id' | 'metering_point_id' | 'status'> | null
+  if (!contract || contract.id !== scope.contractId || contract.company_id !== scope.companyId || contract.customer_id !== scope.customerId
+    || (contract.customer_site_id ?? contract.site_id) !== scope.siteId || (contract.site_id != null && contract.site_id !== scope.siteId)
+    || (contract.metering_point_id != null && contract.metering_point_id !== scope.pointId)) {
+    throw new InvalidSwitchStart('contract', 'Avtalet hör inte till den här kunden och anläggningen. Inget har skickats.')
+  }
+  if (!['signed', 'active'].includes(contract.status)) {
+    throw new InvalidSwitchStart('contract', 'Avtalet gäller inte längre. Inget har skickats.')
+  }
+}
+
+/** Handläggaren har valt en startdag. Den används som den är, eller nekas med skälet. Den byts aldrig tyst. */
+function requireChosenStart(chosen: string, first: string, intent: ReturnType<typeof checkedSwitchStart> | null) {
+  if (chosen < first) throw new InvalidSwitchStart('date', `Startdagen ${chosen} kan inte användas. Tidigaste startdag är ${first}. Välj en senare dag.`)
+  if (intent?.mode === 'specific_date' && chosen !== intent.date) {
+    throw new InvalidSwitchStart('date', `Kunden har avtalat startdagen ${intent.date}. Ändra startdagen i avtalet innan du väljer ${chosen}.`)
+  }
+  if (intent && chosen < intent.date) {
+    throw new InvalidSwitchStart('date', `Avtalet börjar gälla ${intent.date}. Bytet kan inte börja ${chosen}.`)
+  }
+}
+
+export function planSwitchStart(input: SwitchStartDateInput & { chosenStartDate?: string | null }, intent: ReturnType<typeof checkedSwitchStart> | null) {
+  const chosen = input.chosenStartDate ?? null
+  const requested = chosen ?? intent?.date ?? input.requestedStartDate ?? null
   const calculation = calculateEarliestSwitchStartDate({...input, requestedStartDate: requested})
   const first = calculation.earliestValidStartDate
+  if (chosen) requireChosenStart(chosen, first, intent)
   const review = intent?.mode === 'specific_date' && calculation.requestedTooEarly
     ? {code: 'supplier_switch_send_window_expired',
        message: `Valt datum ${intent.date} ligger för nära. Föreslå ${first} för kunden och bekräfta ett nytt datum.`}
@@ -82,7 +112,7 @@ export function planSwitchStart(input: SwitchStartDateInput, intent: ReturnType<
     calculation.reason = review.message
   }
   const date = calculation.effectiveStartDate
-  const change = intent?.mode === 'earliest_possible' && intent.date !== date
+  const change = chosen ? null : intent?.mode === 'earliest_possible' && intent.date !== date
     ? `Snarast möjligt har räknats om från ${intent.date} till ${date} enligt sändfönstret.` : null
   return {date, requested, calculation, change, review}
 }

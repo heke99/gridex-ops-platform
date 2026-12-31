@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { prepareRecipientStepsAction, readRecipientReceiptAction, runRecipientStepAction } from './recipient-actions'
 
 type Item = { id:string; key:string }
-type Status = 'checked'|'held'|'not_recorded'|'receipt_unknown'|'recorded_unconfirmed'|'saved'|'removed'
+type Status = 'checked'|'held'|'not_recorded'|'receipt_unknown'|'recorded_unconfirmed'|'saved'|'removed'|'gone'
 type Row = { id:string; status:Status }
 type Scope = { companyId:string; adminId:string; planId:string|null }
 type List = { name:string; scope:Scope; items:Item[] }
@@ -16,35 +16,42 @@ const messages:Record<Status,string> = {
   receipt_unknown:'Vi fick inget säkert svar. Kopplingen kan ha sparats. Kvittot läses innan du kan försöka igen.',
   recorded_unconfirmed:'Kopplingen sparades, men efterkontrollen misslyckades.',
   saved:'Kvittot visar att kopplingen sparades. Efterkontrollen är inte bekräftad.',
+  gone:'Mottagaren finns inte längre i den publicerade listan och inget kvitto hittades. Därför gjordes inget nytt försök. Kontrollera mottagaren i nästa genomgång.',
   removed:'Mottagaren finns inte kvar i listan. Ingen kontroll gjordes.',
 }
 const notices = {
   '':'',
   list:'Listan kunde inte hämtas på nytt. Försök igen om en stund.',
   repeated:'Tre mottagare i rad kunde inte kontrolleras. Vänta en stund innan du fortsätter.',
-  wait:'Den senaste kontrollen kan fortfarande pågå. Vänta tre minuter och försök igen.',
+  receipt:'Kvittot kunde inte läsas. Försök igen om en stund.',
+  wait:'Den förra kontrollen kan fortfarande pågå. Det är för tidigt att försöka igen.',
 }
 const button='rounded-md bg-slate-900 px-4 py-2 font-medium text-white'
 const MINUTE=60_000
 // Listan gäller i minst tio minuter på servern. Hämta en ny i god tid före det.
 const RENEW_AFTER_MS=8*MINUTE
 // En kontroll vars svar försvann kan fortfarande pågå på servern.
-// Servern börjar aldrig spara efter två minuter och databasens gräns är en minut.
-const SETTLED_AFTER_MS=3*MINUTE
+// Servern avbryter ett anrop efter fem minuter, och en databasfråga som redan har
+// startat kan sedan pågå i en minut till. Sju minuter ger marginal.
+const SETTLED_AFTER_MS=7*MINUTE
+const clock=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm',hour:'2-digit',minute:'2-digit'})
 const MAX_FAILURES=3
 
 // Sparas i den här fliken: vilka mottagare som är klara och vilka som saknar säkert
 // svar, för ett visst bolag, en viss administratör och en viss publicering av registret.
 // Inga nycklar. Uppgifterna kan aldrig godkänna något.
 const storageKey='gridex-certifikatkontroll'
+// first avgör om ett kvitto hör till något av försöken, last hur länge vi måste vänta.
+type Attempt = { first:number; last:number }
 const sameScope=(a:Scope,b:Scope)=>a.companyId===b.companyId&&a.adminId===b.adminId&&a.planId===b.planId
 function readProgress(scope:Scope) {
-  const done=new Set<string>(), unknown=new Map<string,number>()
+  const done=new Set<string>(), unknown=new Map<string,Attempt>()
   try {
     const saved=JSON.parse(window.sessionStorage.getItem(storageKey)??'null')
     if(saved && sameScope(saved.scope,scope) && Date.now()-saved.at<12*60*MINUTE) {
       for(const id of saved.done) done.add(String(id))
-      for(const [id,at] of Object.entries(saved.unknown)) if(typeof at==='number') unknown.set(id,at)
+      for(const [id,at] of Object.entries<Attempt>(saved.unknown))
+        if(typeof at?.first==='number'&&typeof at.last==='number') unknown.set(id,{first:at.first,last:at.last})
     }
   } catch { /* Utan lagring börjar listan från början. */ }
   return {done,unknown}
@@ -73,6 +80,7 @@ export default function RecipientCheckPanel() {
   const [plan,setPlan]=useState({name:'',count:0,skipped:0})
   const [rows,setRows]=useState<Row[]>([])
   const [pausing,setPausing]=useState(false)
+  const [retryAt,setRetryAt]=useState(0)
   const [notice,setNotice]=useState<keyof typeof notices>('')
   // Consume each selector synchronously, including on a double click.
   // Never render or persist selectors, or retry a lost response by itself.
@@ -83,9 +91,11 @@ export default function RecipientCheckPanel() {
   const pause=useRef(false)
   const preparedAt=useRef(0)
   const scope=useRef<Scope|null>(null)
+  // Set when the server answers for another company, administrator or publication.
+  const moved=useRef(false)
   const finished=useRef<Set<string>>(new Set<string>())
-  // Attempts without a certain answer, with their start time.
-  const unknown=useRef<Map<string,number>>(new Map<string,number>())
+  // Recipients with an attempt that has no certain answer.
+  const unknown=useRef<Map<string,Attempt>>(new Map<string,Attempt>())
   const notRecorded=useRef<Set<string>>(new Set<string>())
   useEffect(()=>{
     closed.current=false
@@ -131,29 +141,40 @@ export default function RecipientCheckPanel() {
       for(const id of saved.unknown.keys()) mark(id,'receipt_unknown')
       await readReceipts()
       if(closed.current) return
+      if(moved.current) { halt(); return }
+      planRetry()
       setPhase(saved.unknown.size+pending.current.length===0||pending.current.length?'ready':'done')
     } catch {
       if(!closed.current) setPhase('unavailable')
     }
   }
 
-  // Reading a receipt never starts a check. Only a receipt created during the
-  // lost attempt answers it. An older one belongs to an earlier check.
+  // Reading a receipt never starts a check. Only a receipt created since the first
+  // uncertain attempt answers it. An older one belongs to an earlier check.
+  async function readReceipt(id:string,first:number):Promise<'found'|'missing'|'unreadable'> {
+    const result=await readRecipientReceiptAction(id).catch(()=>null)
+    if(result?.status!=='read'||result.id!==id||!scope.current) return 'unreadable'
+    if(!sameScope(result,scope.current)) { moved.current=true; return 'unreadable' }
+    return result.ageMs!==null && result.ageMs<=Date.now()-first ? 'found' : 'missing'
+  }
   async function readReceipts():Promise<string[]> {
     const missing:string[]=[]
-    for(const [id,at] of [...unknown.current]) {
+    for(const [id,{first}] of [...unknown.current]) {
+      if(closed.current||moved.current) return []
+      const outcome=await readReceipt(id,first)
       if(closed.current) return []
-      const result=await readRecipientReceiptAction(id).catch(()=>null)
-      if(closed.current) return []
-      if(result?.status!=='read'||result.id!==id||!scope.current||!sameScope(result,scope.current)) continue
-      if(result.ageMs!==null && result.ageMs<=Date.now()-at) {
+      if(outcome==='found') {
         unknown.current.delete(id)
         finished.current.add(id)
         persist()
         mark(id,'saved')
-      } else missing.push(id)
+      } else if(outcome==='missing') missing.push(id)
     }
     return missing
+  }
+  function planRetry() {
+    const times=[...unknown.current.values()].map(({last})=>last+SETTLED_AFTER_MS)
+    setRetryAt(times.length ? Math.min(...times) : 0)
   }
 
   // The operator started this list for this company, administrator and
@@ -176,6 +197,11 @@ export default function RecipientCheckPanel() {
     setNotice('')
     setPhase('running')
   }
+  // Only reached for a lost answer after the wait and a read without a receipt.
+  function leaveOut(id:string) {
+    notRecorded.current.delete(id)
+    mark(id,unknown.current.delete(id)?'gone':'removed')
+  }
   function halt() {
     pending.current=[]
     setPhase('stopped')
@@ -193,10 +219,13 @@ export default function RecipientCheckPanel() {
     try {
       const missing=await readReceipts()
       if(closed.current) return
-      const settled=missing.filter(id=>Date.now()-(unknown.current.get(id)??0)>=SETTLED_AFTER_MS)
+      if(moved.current) { halt(); return }
+      const settled=missing.filter(id=>Date.now()-(unknown.current.get(id)?.last??Date.now())>=SETTLED_AFTER_MS)
       const ids=[...notRecorded.current,...settled]
       if(!ids.length) {
-        if(unknown.current.size) setNotice('wait')
+        planRetry()
+        if([...unknown.current.values()].some(({last})=>Date.now()-last<SETTLED_AFTER_MS)) setNotice('wait')
+        else if(unknown.current.size) setNotice('receipt')
         setPhase('done')
         return
       }
@@ -205,7 +234,8 @@ export default function RecipientCheckPanel() {
       if(items==='changed') { halt(); return }
       if(items==='failed') { setNotice('list'); setPhase('done'); return }
       const fresh=new Set(items.map(item=>item.id))
-      for(const id of ids) if(!fresh.has(id) && notRecorded.current.delete(id)) mark(id,'removed')
+      for(const id of ids) if(!fresh.has(id)) leaveOut(id)
+      persist()
       setRows(previous=>previous.filter(row=>!fresh.has(row.id)))
       pending.current=items
       await work()
@@ -230,10 +260,8 @@ export default function RecipientCheckPanel() {
         if(items==='changed') { halt(); return }
         if(items==='failed') { setNotice('list'); setPhase('paused'); return }
         const fresh=new Set(items.map(item=>item.id))
-        for(const id of before) if(!fresh.has(id)) {
-          notRecorded.current.delete(id)
-          mark(id,unknown.current.has(id)?'receipt_unknown':'removed')
-        }
+        for(const id of before) if(!fresh.has(id)) leaveOut(id)
+        persist()
         pending.current=items
         continue
       }
@@ -242,7 +270,9 @@ export default function RecipientCheckPanel() {
       let status:Status='receipt_unknown'
       // Saved before the call. If the page is closed, the answer is unknown.
       notRecorded.current.delete(id)
-      unknown.current.set(id,Date.now())
+      const earlier=unknown.current.get(id)
+      const now=Date.now()
+      unknown.current.set(id,{first:earlier?.first??now,last:now})
       persist()
       try {
         const result=await runRecipientStepAction({id,key})
@@ -252,16 +282,26 @@ export default function RecipientCheckPanel() {
       } catch {
         // The server may have committed even if the response was lost.
       }
+      // The earlier attempt may have saved while this one ran. Then "nothing was
+      // saved" would be wrong, and without a readable receipt we cannot say it.
+      if(earlier && (status==='held'||status==='not_recorded')) {
+        const outcome=await readReceipt(id,earlier.first)
+        if(outcome==='found') status='saved'
+        else if(outcome==='unreadable') status='receipt_unknown'
+      }
       if(status!=='receipt_unknown') unknown.current.delete(id)
-      if(status==='checked'||status==='recorded_unconfirmed') finished.current.add(id)
+      if(status==='checked'||status==='saved'||status==='recorded_unconfirmed') finished.current.add(id)
       if(status==='not_recorded') notRecorded.current.add(id)
       persist()
       if(closed.current) return
       mark(id,status)
-      failures=status==='checked'||status==='held'?0:failures+1
+      if(moved.current) { halt(); return }
+      failures=status==='checked'||status==='saved'||status==='held'?0:failures+1
     }
     if(unknown.current.size) await readReceipts()
     if(closed.current) return
+    if(moved.current) { halt(); return }
+    planRetry()
     if(!unknown.current.size && !notRecorded.current.size) forget()
     setPhase('done')
   }
@@ -273,8 +313,8 @@ export default function RecipientCheckPanel() {
 
   const position=plan.skipped+rows.length
   const left=plan.count-position
-  const ready=rows.filter(row=>row.status==='checked')
-  const attention=rows.filter(row=>row.status!=='checked')
+  const ready=rows.filter(row=>row.status==='checked'||row.status==='saved')
+  const attention=rows.filter(row=>!ready.includes(row))
   const again=attention.filter(row=>row.status==='not_recorded'||row.status==='receipt_unknown').length
   const complete=plan.skipped+ready.length
   return <section className="space-y-3 rounded-lg border p-4">
@@ -310,6 +350,7 @@ export default function RecipientCheckPanel() {
       <p role="status">Kontrollen är avslutad. {complete} av {plan.count} är klara och {attention.length} behöver kontrolleras.
         {' '}Ingen sändningsrätt har skapats.</p>
       {notice && <p role="alert">{notices[notice]}</p>}
+      {retryAt>0 && <p>Mottagare utan säkert svar kan kontrolleras igen från klockan {clock.format(Math.ceil(retryAt/MINUTE)*MINUTE)}.</p>}
       {again>0 && <button className={button} type="button" onClick={retry}>Försök igen med {again} mottagare</button>}
     </>}
     {phase==='stopped' && <p role="alert">Kontrollen har stoppats. Sidan lämnades, eller så gäller nu ett annat bolag, en annan användare eller ett nyare register.

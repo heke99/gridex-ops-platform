@@ -18,6 +18,7 @@ import {
   MENU_VISIBLE_DATABASE_DECIDES,
   PAGE_GUARDS,
   PAGE_PATH_ACCESS,
+  PAGES_REACHED_FROM_CASES,
   PLATFORM_ONLY_FLAG_MASKS_PAGE_KEY,
   PLATFORM_ONLY_MENU_PAGE_OPEN_TO_COMPANY_ROLES,
   ROLE_KEYS,
@@ -58,7 +59,8 @@ function pageAllows(href: string, role: RoleKey): boolean | null {
 describe('role contract: menu inventory', () => {
   it('records a page guard for every href in both menus', () => {
     const hrefs = new Set(VIEWS.flatMap((mode) => allItems(mode).map((item) => item.href)))
-    expect([...hrefs].sort()).toEqual(Object.keys(PAGE_GUARDS).sort())
+    expect(PAGES_REACHED_FROM_CASES.filter((href) => hrefs.has(href))).toEqual([])
+    expect([...hrefs, ...PAGES_REACHED_FROM_CASES].sort()).toEqual(Object.keys(PAGE_GUARDS).sort())
   })
 
   it('records a row for every item in the company menu', () => {

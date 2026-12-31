@@ -1,3 +1,6 @@
+import { FirstMailConsent } from '@/components/admin/go-live/FirstMailConsent'
+import { OwnerDecisionNotice } from '@/components/admin/go-live/OwnerDecisionNotice'
+import { switchNoticeLabel } from '@/lib/operations/switchNotice'
 import { withEarlyStartEvidence } from '@/lib/customer-legal/earlyStartRequest'
 import SwitchWithdrawalWarning from '@/components/admin/customers/SwitchWithdrawalWarning'
 import { InvalidReadModelResponseError, readResult } from '@/lib/read-models/readResult'
@@ -45,6 +48,7 @@ type SwitchesPageProps = {
  stage?: string
  q?: string
  cursor?: string
+ beslut?: string
  }>
 }
 
@@ -303,6 +307,15 @@ export default async function AdminOperationsSwitchesPage({
    : null
  const FirstZ03Consent = ownerStatus?.kind === 'ready' && ownerStatus.data.choice
    ? (await import('@/components/admin/go-live/FirstZ03Consent')).FirstZ03Consent : null
+ const ownerContracts = companyId && ownerStatus?.kind === 'ready' && ownerStatus.data.bindingId
+   ? await readResult(async () =>
+     (await import('@/lib/ediel/production/firstSwitchContracts')).readFirstSwitchContracts(companyId),
+     { definitionVersion: 'first_switch_contracts_v1', errorCode: 'FIRST_SWITCH_CONTRACTS_UNAVAILABLE' })
+   : null
+ // Alla i bolaget ser att ett första mejl väntar och vem som kan godkänna. Bara ägaren ser innehållet.
+ const firstMail = companyId ? await readResult(async () =>
+   (await import('@/lib/email/firstMailApproval')).readFirstMailView(companyId, context.userId),
+   { definitionVersion: 'first_mail_view_v1', errorCode: 'FIRST_MAIL_VIEW_UNAVAILABLE' }) : null
 
  return (
  <div className="min-h-screen">
@@ -313,8 +326,10 @@ export default async function AdminOperationsSwitchesPage({
  />
 
  <div className="space-y-4 p-4 lg:p-6">
+ <OwnerDecisionNotice code={resolvedSearchParams.beslut} />
  {companyId && FirstZ03Consent && ownerStatus?.kind === 'ready'
-   ? <FirstZ03Consent companyId={companyId} status={ownerStatus.data} /> : null}
+   ? <FirstZ03Consent companyId={companyId} status={ownerStatus.data} contracts={ownerContracts?.kind === 'ready' ? ownerContracts.data : null} /> : null}
+ {companyId && firstMail ? <FirstMailConsent companyId={companyId} view={firstMail.kind === 'unavailable' ? null : firstMail.data} /> : null}
  <section className="grid grid-cols-2 gap-2 lg:grid-cols-3 xl:grid-cols-7">
  <KpiCard
  label="Stoppade eller ofullständiga"
@@ -556,7 +571,7 @@ export default async function AdminOperationsSwitchesPage({
            <input type="hidden" name="request_id" value={request.id} />
            <button>Kontrollera uppgifter</button>
          </form> : null}
-         {canPrepare ? <PrepareSwitchOutboundForm requestId={request.id} initial={preparation.initial} label="Förbered utskick" /> : null}
+         {canPrepare ? <PrepareSwitchOutboundForm requestId={request.id} initial={preparation.initial} label={switchNoticeLabel(request.request_type)} /> : null}
          {queueLink ? <Link href="/admin/operations/ready-to-execute">Öppna aktiveringskön</Link> : null}
        </AdminActionsMenu> : null}
      </div>

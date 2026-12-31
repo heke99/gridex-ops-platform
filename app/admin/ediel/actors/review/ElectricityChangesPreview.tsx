@@ -15,6 +15,17 @@ function Values({ values }:{ values:string[] }) {
     <li key={index} className="whitespace-pre-wrap [overflow-wrap:anywhere]">{text || 'Tomt'}</li>)}</ul>
 }
 
+function BeforeAfter({ field }:{ field:{ before:string[]; after:string[] } }) {
+  return <dl className="grid gap-2 text-sm sm:grid-cols-2">
+    <div className="min-w-0 rounded-lg bg-slate-50 p-3">
+      <dt className="font-medium">Nu</dt><dd><Values values={field.before}/></dd>
+    </div>
+    <div className="min-w-0 rounded-lg bg-teal-50 p-3">
+      <dt className="font-medium">Efter ändringen</dt><dd><Values values={field.after}/></dd>
+    </div>
+  </dl>
+}
+
 // A lost reply says nothing about whether the server completed the work.
 const saveUnknown = 'Det gick inte att bekräfta att ändringarna sparades. Vänta ett par minuter och ladda om sidan. Där syns om det sparades.'
 
@@ -28,7 +39,8 @@ function ApplyChanges({previewId,sourceSha256,reference,onSubmit}:Props & {refer
   if (outcome) return <p role="alert">{outcome.error}</p>
   return <form action={apply} onSubmit={onSubmit} className="space-y-3 rounded-lg border p-4">
     <h3 className="font-bold">Beslut för alla bolag och roller</h3>
-    <p className="break-all">Originalfilens SHA-256 {sourceSha256}</p>
+    <details className="text-sm"><summary className="cursor-pointer">Filens kontrollsumma</summary>
+      <p className="break-all">{sourceSha256}</p></details>
     <p>Detta sparar filbeslutet och ändrar registret enligt jämförelsen ovan.
       Berörda vägar spärras. Inga nya sändrätter ges. Bolag och utfärdare godkänns separat.</p>
     <input type="hidden" name="previewId" value={previewId}/>
@@ -47,7 +59,7 @@ function ApplyChanges({previewId,sourceSha256,reference,onSubmit}:Props & {refer
 function Comparison({ state, previewId, sourceSha256, onSubmit }:Props & { state:PreviewState; onSubmit:()=>void }) {
   if ('error' in state) return <p role="alert" className="rounded-lg bg-amber-100 p-3">{state.error}</p>
   if (state.requestedId !== previewId || state.result.sourceSha256 !== sourceSha256) {
-    return <p role="alert">Resultatet hör inte till den öppna jämförelsen. Kör simuleringen igen.</p>
+    return <p role="alert">Resultatet hör inte till den öppna jämförelsen. Visa ändringarna igen.</p>
   }
   const { result } = state
   const added = result.effects.filter(row => row.change === 'new').length
@@ -60,17 +72,13 @@ function Comparison({ state, previewId, sourceSha256, onSubmit }:Props & { state
     </p>}
     {result.effects.map(row => <details key={row.id} className="rounded-lg border border-slate-200 p-3">
       <summary className="cursor-pointer font-semibold">Ediel-id {row.id} · {row.change === 'new' ? 'Ny' : 'Ändrad'}</summary>
-      {row.fields.map((field,index) => <div key={index} className="mt-3 border-t pt-3">
-        <h3 className="mb-2 font-semibold">{field.label}</h3>
-        <dl className="grid gap-2 text-sm sm:grid-cols-2">
-          <div className="min-w-0 rounded-lg bg-slate-50 p-3">
-            <dt className="font-medium">Före</dt><dd><Values values={field.before}/></dd>
-          </div>
-          <div className="min-w-0 rounded-lg bg-teal-50 p-3">
-            <dt className="font-medium">Efter simulering</dt><dd><Values values={field.after}/></dd>
-          </div>
-        </dl>
-      </div>)}
+      {row.fields.map((field,index) => field.label === 'Kontrollsummor'
+        ? <details key={index} className="mt-3 border-t pt-3 text-sm">
+          <summary className="cursor-pointer">Kontrollsummor</summary><BeforeAfter field={field}/>
+        </details>
+        : <div key={index} className="mt-3 border-t pt-3">
+          <h3 className="mb-2 font-semibold">{field.label}</h3><BeforeAfter field={field}/>
+        </div>)}
     </details>)}
     {result.approval && result.previewId===previewId && <>
       <LegacyAutoHolds rows={result.approval.legacy}/>
@@ -90,14 +98,14 @@ export function ElectricityChangesPreview({ previewId, sourceSha256 }:Props) {
   // A new comparison would remove the decision and its receipt from the screen.
   const [decided,setDecided] = useState(false)
   return <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5">
-    <h2 className="text-lg font-bold text-slate-950">Simulera ändringar i aktörsregistret</h2>
-    <p>Kontrollera vad som skulle ändras för varje Ediel-id. Själva simuleringen ändrar inget i registret.
+    <h2 className="text-lg font-bold text-slate-950">Se vad som ändras i aktörsregistret</h2>
+    <p>Kontrollera vad som skulle ändras för varje Ediel-id. Inget ändras i registret förrän du godkänner.
       Inga vägar öppnas och inga meddelanden skickas.</p>
     <form action={submit}>
       <input type="hidden" name="previewId" value={previewId}/>
       <button type="submit" disabled={pending || decided}
         className="rounded-lg bg-teal-900 px-4 py-3 font-semibold text-white disabled:opacity-70">
-        {pending ? 'Jämför med registret, vänta…' : 'Visa simulerade registerändringar'}
+        {pending ? 'Jämför med registret, vänta…' : 'Visa vad som ändras'}
       </button>
     </form>
     {pending ? <p role="status">Filen jämförs med hela registret. Det kan ta ett par minuter.

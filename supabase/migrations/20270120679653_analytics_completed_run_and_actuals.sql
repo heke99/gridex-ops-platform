@@ -4,248 +4,30 @@ BEGIN;
 SET LOCAL lock_timeout='5s';
 SET LOCAL check_function_bodies=on;
 
-CREATE OR REPLACE FUNCTION public.gridex_rebuild_company_analytics_month(p_company_id uuid, p_month date)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-declare
-  v_month date := date_trunc('month', p_month)::date;
-  v_next date := (date_trunc('month', p_month) + interval '1 month')::date;
-  v_run_id uuid;
-  v_customers integer;
-  v_zones integer;
-  v_owners integer;
-begin
-    if p_company_id is null or p_month is null then raise exception 'company_id and month are required' using errcode='22023';end if;
-    if not public.gridex_company_has_customer_data(p_company_id) then return jsonb_build_object('month',date_trunc('month',p_month)::date,'forecast_run_id',null,'customers',0,'bidding_zones',0,'grid_owners',0,'skipped','no_customer_data'); end if;
-  if p_company_id is null or p_month is null then
-    raise exception 'company_id and month are required' using errcode = '22023';
-  end if;
-
-  perform pg_advisory_xact_lock(hashtextextended('company_analytics:' || p_company_id::text || ':' || v_month::text, 0));
-  perform public.gridex_rebuild_metering_monthly_consumption(p_company_id, v_month, v_month);
-
-  -- Same rule as the analytics forecast page: latest consumption run covering the month.
-  select fr.id into v_run_id
-  from public.forecast_runs fr
-  where fr.company_id = p_company_id
-    and fr.forecast_type = 'consumption'
-    and fr.period_start <= v_month
-    and fr.status = 'completed'
+-- Bara två ställen byts. Resten av funktionen läses ur databasen, så att andra ändringar står kvar.
+DO $migration$
+DECLARE
+  definition text := pg_get_functiondef('public.gridex_rebuild_company_analytics_month(uuid,date)'::regprocedure);
+  change record;
+BEGIN
+  FOR change IN SELECT * FROM (VALUES
+    ($a$    and fr.period_end >= v_month
+$a$, $b$    and fr.status = 'completed'
     and fr.period_end > v_month
-  order by fr.created_at desc, fr.id desc
-  limit 1;
-
-  -- Company totals (customer counts are owned by the portfolio snapshot below).
-  insert into public.company_monthly_metrics as cmm (
-    company_id, month, total_customers, total_sites, active_sites, total_metering_points,
-    active_metering_points, metering_values_received, metering_values_missing,
-    requested_metering_values, successful_metering_requests, failed_metering_requests,
-    forecast_kwh, actual_kwh, diff_kwh, diff_percent, updated_at
-  )
-  select p_company_id, v_month,
-         (select count(*) from public.customers c where c.company_id = p_company_id),
-         (select count(*) from public.customer_sites s where s.company_id = p_company_id),
-         (select count(*) from public.customer_sites s where s.company_id = p_company_id and s.status in ('active', 'live', 'ongoing')),
-         (select count(*) from public.metering_points mp where mp.company_id = p_company_id),
-         (select count(*) from public.metering_points mp where mp.company_id = p_company_id and mp.status in ('active', 'live', 'ongoing')),
-         (select coalesce(sum(a.value_count), 0) from public.gridex_analytics_point_month_internal(p_company_id, v_month) a),
-         (select count(*) from public.gridex_missing_metering_points_v1(p_company_id,v_month)),
-         (select count(*) from public.grid_owner_data_requests g
-           where g.company_id = p_company_id and g.created_at >= v_month and g.created_at < v_next),
-         (select count(*) from public.grid_owner_data_requests g
-           where g.company_id = p_company_id and g.created_at >= v_month and g.created_at < v_next
-             and g.status in ('completed', 'received', 'success', 'succeeded', 'done')),
-         (select count(*) from public.grid_owner_data_requests g
-           where g.company_id = p_company_id and g.created_at >= v_month and g.created_at < v_next
-             and g.status in ('failed', 'error', 'rejected', 'blocked')),
-         f.forecast_kwh, a.actual_kwh,
-         a.actual_kwh - f.forecast_kwh,
-         case when f.forecast_kwh <> 0 then (a.actual_kwh - f.forecast_kwh) / f.forecast_kwh * 100 end,
-         now()
-  from (select coalesce(sum(i.forecast_kwh), 0) as forecast_kwh
-        from public.forecast_run_items i
-        where i.company_id = p_company_id and i.forecast_run_id = v_run_id
-          and i.period_start >= v_month and i.period_start < v_next) f,
-       (select coalesce(sum(x.kwh), 0) as actual_kwh from public.gridex_analytics_point_month_internal(p_company_id, v_month) x) a
-  on conflict (company_id, month) do update set
-    total_customers = excluded.total_customers,
-    total_sites = excluded.total_sites,
-    active_sites = excluded.active_sites,
-    total_metering_points = excluded.total_metering_points,
-    active_metering_points = excluded.active_metering_points,
-    metering_values_received = excluded.metering_values_received,
-    metering_values_missing = excluded.metering_values_missing,
-    requested_metering_values = excluded.requested_metering_values,
-    successful_metering_requests = excluded.successful_metering_requests,
-    failed_metering_requests = excluded.failed_metering_requests,
-    forecast_kwh = excluded.forecast_kwh,
-    actual_kwh = excluded.actual_kwh,
-    diff_kwh = excluded.diff_kwh,
-    diff_percent = excluded.diff_percent,
-    updated_at = excluded.updated_at;
-
-  -- Per customer (all customers, no cap).
-  with sites as (
-    select s.customer_id, count(*) as cnt from public.customer_sites s
-    where s.company_id = p_company_id group by 1
-  ),
-  points as (
-    select a.customer_id, count(*) as cnt, sum(a.kwh) as kwh from public.gridex_analytics_point_month_internal(p_company_id, v_month) a
-    where a.customer_id is not null group by 1
-  ),
-  fc as (
-    select i.customer_id, sum(i.forecast_kwh) as kwh from public.forecast_run_items i
-    where i.company_id = p_company_id and i.forecast_run_id = v_run_id
-      and i.period_start >= v_month and i.period_start < v_next and i.customer_id is not null
-    group by 1
-  ),
-  rows_upserted as (
-    insert into public.customer_monthly_metrics as m (
-      company_id, customer_id, month, sites_count, metering_points_count,
-      forecast_kwh, actual_kwh, diff_kwh, diff_percent, status, updated_at
-    )
-    select p_company_id, c.id, v_month, coalesce(s.cnt, 0), coalesce(p.cnt, 0),
-           coalesce(f.kwh, 0), coalesce(p.kwh, 0),
-           coalesce(p.kwh, 0) - coalesce(f.kwh, 0),
-           case when coalesce(f.kwh, 0) <> 0 then (coalesce(p.kwh, 0) - f.kwh) / f.kwh * 100 end,
-           c.status, now()
-    from public.customers c
-    left join sites s on s.customer_id = c.id
-    left join points p on p.customer_id = c.id
-    left join fc f on f.customer_id = c.id
-    where c.company_id = p_company_id
-    on conflict (company_id, customer_id, month) do update set
-      sites_count = excluded.sites_count,
-      metering_points_count = excluded.metering_points_count,
-      forecast_kwh = excluded.forecast_kwh,
-      actual_kwh = excluded.actual_kwh,
-      diff_kwh = excluded.diff_kwh,
-      diff_percent = excluded.diff_percent,
-      status = excluded.status,
-      updated_at = excluded.updated_at
-    returning 1
-  )
-  select count(*) into v_customers from rows_upserted;
-
-  -- Per bidding zone (SE1-SE4).
-  with zones as (select unnest(array['SE1', 'SE2', 'SE3', 'SE4']) as zone),
-  pts as (
-    select a.bidding_zone_code as zone, count(*) as cnt, count(distinct a.customer_id) as customers, sum(a.kwh) as kwh
-    from public.gridex_analytics_point_month_internal(p_company_id, v_month) a group by 1
-  ),
-  sites as (
-    select upper(nullif(trim(s.bidding_zone_code), '')) as zone, count(*) as cnt
-    from public.customer_sites s where s.company_id = p_company_id group by 1
-  ),
-  fc as (
-    select upper(nullif(trim(i.bidding_zone_code), '')) as zone, sum(i.forecast_kwh) as kwh
-    from public.forecast_run_items i
-    where i.company_id = p_company_id and i.forecast_run_id = v_run_id
-      and i.period_start >= v_month and i.period_start < v_next
-    group by 1
-  ),
-  rows_upserted as (
-    insert into public.bidding_zone_monthly_metrics as b (
-      company_id, bidding_zone_code, month, customers_count, sites_count, metering_points_count,
-      forecast_kwh, actual_kwh, diff_kwh, diff_percent, updated_at
-    )
-    select p_company_id, z.zone, v_month, coalesce(p.customers, 0), coalesce(s.cnt, 0), coalesce(p.cnt, 0),
-           coalesce(f.kwh, 0), coalesce(p.kwh, 0),
-           coalesce(p.kwh, 0) - coalesce(f.kwh, 0),
-           case when coalesce(f.kwh, 0) <> 0 then (coalesce(p.kwh, 0) - f.kwh) / f.kwh * 100 end,
-           now()
-    from zones z
-    left join pts p on p.zone = z.zone
-    left join sites s on s.zone = z.zone
-    left join fc f on f.zone = z.zone
-    on conflict (company_id, bidding_zone_code, month) do update set
-      customers_count = excluded.customers_count,
-      sites_count = excluded.sites_count,
-      metering_points_count = excluded.metering_points_count,
-      forecast_kwh = excluded.forecast_kwh,
-      actual_kwh = excluded.actual_kwh,
-      diff_kwh = excluded.diff_kwh,
-      diff_percent = excluded.diff_percent,
-      updated_at = excluded.updated_at
-    returning 1
-  )
-  select count(*) into v_zones from rows_upserted;
-
-  -- Per grid owner.
-  with owners as (select g.id,g.company_id from public.grid_owners g where (g.company_id = p_company_id or g.company_id is null)),
-  pts as (
-    select a.grid_owner_id, count(*) as cnt, count(distinct a.customer_id) as customers,
-           sum(a.kwh) as kwh, sum(a.value_count) as values_received
-    from public.gridex_analytics_point_month_internal(p_company_id, v_month) a where a.grid_owner_id is not null group by 1
-  ),
-  sites as (
-    select s.grid_owner_id, count(*) as cnt from public.customer_sites s
-    where s.company_id = p_company_id and s.grid_owner_id is not null group by 1
-  ),
-  reqs as (
-    select g.grid_owner_id, count(*) as requested,
-           count(*) filter (where g.status in ('failed', 'error', 'rejected', 'blocked')) as failed
-    from public.grid_owner_data_requests g
-    where g.company_id = p_company_id and g.grid_owner_id is not null
-      and g.created_at >= v_month and g.created_at < v_next
-    group by 1
-  ),
-  fc as (
-    select i.grid_owner_id, sum(i.forecast_kwh) as kwh from public.forecast_run_items i
-    where i.company_id = p_company_id and i.forecast_run_id = v_run_id
-      and i.period_start >= v_month and i.period_start < v_next and i.grid_owner_id is not null
-    group by 1
-  ),
-  missing as (
-     select m.grid_owner_id,count(*) as cnt
-     from public.gridex_missing_metering_points_v1(p_company_id,v_month) m
-     where m.grid_owner_id is not null group by m.grid_owner_id
-    ),
-  rows_upserted as (
-    insert into public.grid_owner_monthly_metrics as g (
-      company_id, grid_owner_id, month, customers_count, sites_count, metering_points_count,
-      metering_values_requested, metering_values_received, metering_values_missing,
-      failed_requests_count, forecast_kwh, actual_kwh, updated_at
-    )
-    select p_company_id, o.id, v_month, coalesce(p.customers, 0), coalesce(s.cnt, 0), coalesce(p.cnt, 0),
-           coalesce(r.requested, 0), coalesce(p.values_received, 0), coalesce(missing_counts.cnt,0),
-           coalesce(r.failed, 0), coalesce(f.kwh, 0), coalesce(p.kwh, 0), now()
-    from owners o
-    left join pts p on p.grid_owner_id = o.id
-    left join sites s on s.grid_owner_id = o.id
-    left join reqs r on r.grid_owner_id = o.id
-    left join fc f on f.grid_owner_id = o.id
-    left join missing missing_counts on missing_counts.grid_owner_id = o.id
-    where o.company_id is not null or coalesce(p.grid_owner_id,s.grid_owner_id,r.grid_owner_id,f.grid_owner_id,missing_counts.grid_owner_id) is not null
-    on conflict (company_id, coalesce(grid_owner_id, '00000000-0000-0000-0000-000000000000'::uuid), month) do update set
-      customers_count = excluded.customers_count,
-      sites_count = excluded.sites_count,
-      metering_points_count = excluded.metering_points_count,
-      metering_values_requested = excluded.metering_values_requested,
-      metering_values_received = excluded.metering_values_received,
-      metering_values_missing = excluded.metering_values_missing,
-      failed_requests_count = excluded.failed_requests_count,
-      forecast_kwh = excluded.forecast_kwh,
-      actual_kwh = excluded.actual_kwh,
-      updated_at = excluded.updated_at
-    returning 1
-  )
-  select count(*) into v_owners from rows_upserted;
-
-  perform public.gridex_snapshot_customer_portfolio_month(p_company_id, v_month);
-
-  return jsonb_build_object(
-    'month', v_month,
-    'forecast_run_id', v_run_id,
-    'customers', v_customers,
-    'bidding_zones', v_zones,
-    'grid_owners', v_owners
-  );
-end;
-$function$;
+$b$),
+    ($a$  order by fr.created_at desc
+$a$, $b$  order by fr.created_at desc, fr.id desc
+$b$)
+  ) AS changes(anchor, replacement)
+  LOOP
+    IF cardinality(string_to_array(definition, change.anchor)) <> 2 THEN
+      RAISE EXCEPTION 'company_analytics_month_prerequisite_changed: %', left(change.anchor, 80);
+    END IF;
+    definition := replace(definition, change.anchor, change.replacement);
+  END LOOP;
+  EXECUTE definition;
+END
+$migration$;
 
 CREATE FUNCTION public.gridex_refresh_metering_actuals_v1(p_company_id uuid, p_from_month date, p_to_month date) RETURNS date[]
  LANGUAGE plpgsql SECURITY DEFINER
@@ -276,10 +58,114 @@ BEGIN
       AND (m.actual_kwh, m.metering_values_received::numeric) IS DISTINCT FROM (now_known.kwh, now_known.readings::numeric)
     ORDER BY m.month
   LOOP
-    WITH points AS MATERIALIZED (
-      SELECT * FROM public.gridex_analytics_point_month_internal(p_company_id, v_month)
+    -- Kund, elområde och nätägare tas från mätvärdena och leveransperioden, aldrig bara från
+    -- mätpunkten som den ser ut i dag. Punkten kan ha flyttats sedan dess. Går det inte att
+    -- avgöra entydigt lämnas raden som den är.
+    WITH window_of AS MATERIALIZED (
+      SELECT v_month::timestamp AT TIME ZONE 'Europe/Stockholm' AS opens,
+        (v_month + interval '1 month') AT TIME ZONE 'Europe/Stockholm' AS closes
+    ), stored AS MATERIALIZED (
+      SELECT mv.metering_point_id AS point_id, mv.customer_id, mv.grid_owner_id,
+        upper(nullif(btrim(coalesce(mv.bidding_zone_code, mv.price_area)), '')) AS zone,
+        min(mv.period_start) AS first_at, max(coalesce(mv.period_end, mv.period_start)) AS last_at,
+        sum(coalesce(mv.value_kwh, mv.quantity_kwh, mv.quantity)) AS kwh, count(*) AS readings
+      FROM window_of w JOIN public.metering_values_readable_v1 mv
+        ON mv.company_id = p_company_id AND mv.period_start >= w.opens AND mv.period_start < w.closes
+      WHERE mv.metering_point_id IS NOT NULL AND coalesce(mv.is_current, true)
+        AND coalesce(mv.reading_type, 'consumption') = 'consumption'
+        AND coalesce(mv.value_kwh, mv.quantity_kwh, mv.quantity) IS NOT NULL
+      GROUP BY 1, 2, 3, 4
+    ), readings AS MATERIALIZED (
+      SELECT s.*, false AS emptied FROM stored s
+      UNION ALL
+      -- Månaden hade värden förut men är nu tom, till exempel efter bytet till svensk månad.
+      SELECT c.metering_point_id, NULL, NULL, NULL, w.opens, w.closes, 0, 0, true
+      FROM public.metering_point_monthly_consumption c CROSS JOIN window_of w
+      WHERE c.company_id = p_company_id AND c.month = v_month AND c.value_count = 0
+        AND NOT EXISTS (SELECT FROM stored s WHERE s.point_id = c.metering_point_id)
+    ), points AS MATERIALIZED (
+      SELECT p.id, p.customer_id, p.grid_owner_id, upper(nullif(btrim(p.bidding_zone_code), '')) AS zone,
+        coalesce(h.customer_moved, false) AS customer_moved, coalesce(h.owner_moved, false) AS owner_moved,
+        coalesce(h.zone_moved, false) AS zone_moved
+      FROM public.metering_points p CROSS JOIN window_of w
+      LEFT JOIN LATERAL (
+        SELECT bool_or(a.old_values->>'customer_id' <> coalesce(a.new_values->>'customer_id', '')) AS customer_moved,
+          bool_or(a.old_values->>'grid_owner_id' <> coalesce(a.new_values->>'grid_owner_id', '')) AS owner_moved,
+          bool_or(upper(nullif(btrim(a.old_values->>'bidding_zone_code'), ''))
+            <> coalesce(upper(btrim(a.new_values->>'bidding_zone_code')), '')) AS zone_moved
+        FROM public.audit_logs a
+        WHERE a.company_id = p_company_id AND a.entity_type = 'metering_points' AND a.entity_id = p.id::text
+          AND a.created_at >= w.opens AND a.old_values IS NOT NULL AND a.new_values IS NOT NULL
+      ) h ON true
+      WHERE p.company_id = p_company_id AND (p.id IN (SELECT point_id FROM readings)
+        OR p.id IN (SELECT x.metering_point_id FROM public.gridex_missing_metering_points_v1(p_company_id, v_month) x))
     ), missing AS MATERIALIZED (
-      SELECT * FROM public.gridex_missing_metering_points_v1(p_company_id, v_month)
+      SELECT x.metering_point_id, x.grid_owner_id, p.owner_moved
+      FROM public.gridex_missing_metering_points_v1(p_company_id, v_month) x JOIN points p ON p.id = x.metering_point_id
+    ), customer_parts AS MATERIALIZED (
+      SELECT g.*, count(*) OVER (PARTITION BY g.point_id) AS customers_in_month
+      FROM (SELECT r.point_id, CASE WHEN r.emptied THEN p.customer_id ELSE r.customer_id END AS customer_id, r.emptied,
+          p.customer_id AS now_customer, p.customer_moved, min(r.first_at) AS first_at, max(r.last_at) AS last_at,
+          sum(r.kwh) AS kwh
+        FROM readings r JOIN points p ON p.id = r.point_id GROUP BY 1, 2, 3, 4, 5) g
+    ), customer_judged AS MATERIALIZED (
+      SELECT c.*, m.found->>'status' = 'matched' AND m.found->>'customerId' = c.customer_id::text AS proven,
+        c.customer_id IS NOT NULL AND CASE m.found->>'status'
+          WHEN 'matched' THEN m.found->>'customerId' = c.customer_id::text
+          WHEN 'none' THEN c.customers_in_month = 1
+            AND NOT EXISTS (SELECT FROM public.customer_supply_periods sp
+              WHERE sp.company_id = p_company_id AND sp.metering_point_id = c.point_id AND sp.customer_id <> c.customer_id
+                AND sp.status IN ('active', 'confirmed_by_grid_owner', 'ending', 'ended')
+                AND coalesce(sp.market_start_at, coalesce(sp.actual_start_date, sp.start_date)::timestamp AT TIME ZONE 'Europe/Stockholm') < c.last_at
+                AND coalesce(sp.market_end_at, (coalesce(sp.actual_end_date, sp.end_date) + 1)::timestamp AT TIME ZONE 'Europe/Stockholm', 'infinity') > c.first_at)
+            -- Ett värde som bara följer dagens ägare är inget bevis när punkten har haft en annan kund.
+            AND (c.customer_id <> c.now_customer OR c.now_customer IS NULL OR (NOT c.customer_moved
+              AND NOT EXISTS (SELECT FROM public.metering_values o WHERE o.company_id = p_company_id
+                AND o.metering_point_id = c.point_id AND o.customer_id <> c.customer_id)))
+          ELSE false END AS certain
+      FROM customer_parts c CROSS JOIN LATERAL (
+        SELECT public.gridex_metering_supply_period_match_v1(p_company_id, c.point_id, c.first_at, c.last_at) AS found) m
+    ), unclear_points AS MATERIALIZED (
+      SELECT point_id, now_customer FROM customer_judged WHERE NOT certain
+    ), unclear_customers AS MATERIALIZED (
+      SELECT u.now_customer::text AS id FROM unclear_points u
+      UNION SELECT o.customer_id::text FROM unclear_points u JOIN public.metering_values o
+        ON o.company_id = p_company_id AND o.metering_point_id = u.point_id
+      UNION SELECT sp.customer_id::text FROM unclear_points u JOIN public.customer_supply_periods sp
+        ON sp.company_id = p_company_id AND sp.metering_point_id = u.point_id
+      UNION SELECT a.old_values->>'customer_id' FROM unclear_points u JOIN public.audit_logs a
+        ON a.company_id = p_company_id AND a.entity_type = 'metering_points' AND a.entity_id = u.point_id::text
+    ), customer_totals AS MATERIALIZED (
+      SELECT customer_id, sum(kwh) AS kwh, bool_and(proven) AS proven, count(DISTINCT point_id) AS points
+      FROM customer_judged j WHERE certain
+        AND NOT EXISTS (SELECT FROM unclear_customers u WHERE u.id = j.customer_id::text) GROUP BY 1
+    ), area_parts AS MATERIALIZED (
+      -- Saknar värdet uppgiften gäller punktens egen, om inget visar att den har bytts.
+      SELECT r.point_id, r.kwh, r.readings,
+        coalesce(r.zone, CASE WHEN NOT p.zone_moved AND NOT EXISTS (SELECT FROM stored o
+          WHERE o.point_id = r.point_id AND o.zone <> p.zone) THEN p.zone END) AS zone,
+        r.zone IS NOT NULL AS zone_stated, r.zone IS NULL AND (p.zone_moved OR EXISTS (SELECT FROM stored o
+          WHERE o.point_id = r.point_id AND o.zone IS DISTINCT FROM p.zone AND o.zone IS NOT NULL)) AS zone_unclear,
+        coalesce(r.grid_owner_id, CASE WHEN NOT p.owner_moved AND NOT EXISTS (SELECT FROM stored o
+          WHERE o.point_id = r.point_id AND o.grid_owner_id <> p.grid_owner_id) THEN p.grid_owner_id END) AS grid_owner_id,
+        r.grid_owner_id IS NOT NULL AS owner_stated, r.grid_owner_id IS NULL AND (p.owner_moved OR EXISTS (SELECT FROM stored o
+          WHERE o.point_id = r.point_id AND o.grid_owner_id IS DISTINCT FROM p.grid_owner_id AND o.grid_owner_id IS NOT NULL)) AS owner_unclear
+      FROM readings r JOIN points p ON p.id = r.point_id
+    ), zone_totals AS MATERIALIZED (
+      SELECT zone, sum(kwh) AS kwh, count(DISTINCT point_id) FILTER (WHERE NOT zone_stated) AS assumed
+      FROM area_parts WHERE zone IS NOT NULL GROUP BY 1
+    ), owner_totals AS MATERIALIZED (
+      SELECT grid_owner_id, sum(kwh) AS kwh, sum(readings)::integer AS readings,
+        count(DISTINCT point_id) FILTER (WHERE NOT owner_stated) AS assumed
+      FROM area_parts WHERE grid_owner_id IS NOT NULL GROUP BY 1
+    ), clear_areas AS MATERIALIZED (
+      -- Fler punkter än månaden hade betyder att någon har kommit dit senare. Då är fördelningen okänd.
+      SELECT NOT EXISTS (SELECT FROM area_parts WHERE zone_unclear) AND NOT EXISTS (SELECT FROM zone_totals t
+          JOIN public.bidding_zone_monthly_metrics b ON b.company_id = p_company_id AND b.month = v_month AND b.bidding_zone_code = t.zone
+          WHERE t.assumed > b.metering_points_count) AS zones,
+        NOT EXISTS (SELECT FROM area_parts WHERE owner_unclear) AND NOT EXISTS (SELECT FROM owner_totals t
+          JOIN public.grid_owner_monthly_metrics g ON g.company_id = p_company_id AND g.month = v_month AND g.grid_owner_id = t.grid_owner_id
+          WHERE t.assumed > g.metering_points_count) AS owners
     ), company_total AS (
       UPDATE public.company_monthly_metrics m SET
         actual_kwh = t.kwh, metering_values_received = t.readings,
@@ -288,33 +174,33 @@ BEGIN
         diff_kwh = t.kwh - m.forecast_kwh,
         diff_percent = CASE WHEN m.forecast_kwh <> 0 THEN (t.kwh - m.forecast_kwh) / m.forecast_kwh * 100 END,
         updated_at = now()
-      FROM (SELECT coalesce(sum(kwh),0) AS kwh, coalesce(sum(value_count),0)::integer AS readings FROM points) t
+      FROM (SELECT coalesce(sum(kwh),0) AS kwh, coalesce(sum(value_count),0)::integer AS readings
+        FROM public.gridex_analytics_point_month_internal(p_company_id, v_month)) t
       WHERE m.company_id = p_company_id AND m.month = v_month
     ), customers AS (
       UPDATE public.customer_monthly_metrics m SET
         actual_kwh = t.kwh, diff_kwh = t.kwh - m.forecast_kwh,
         diff_percent = CASE WHEN m.forecast_kwh <> 0 THEN (t.kwh - m.forecast_kwh) / m.forecast_kwh * 100 END,
         updated_at = now()
-      FROM (SELECT customer_id, sum(kwh) AS kwh FROM points WHERE customer_id IS NOT NULL GROUP BY 1) t
+      FROM customer_totals t
       WHERE m.company_id = p_company_id AND m.month = v_month AND m.customer_id = t.customer_id
-        AND m.actual_kwh IS DISTINCT FROM t.kwh
+        AND (t.proven OR t.points <= m.metering_points_count) AND m.actual_kwh IS DISTINCT FROM t.kwh
     ), zones AS (
       UPDATE public.bidding_zone_monthly_metrics m SET
         actual_kwh = t.kwh, diff_kwh = t.kwh - m.forecast_kwh,
         diff_percent = CASE WHEN m.forecast_kwh <> 0 THEN (t.kwh - m.forecast_kwh) / m.forecast_kwh * 100 END,
         updated_at = now()
-      FROM (SELECT bidding_zone_code, sum(kwh) AS kwh FROM points WHERE bidding_zone_code IS NOT NULL GROUP BY 1) t
-      WHERE m.company_id = p_company_id AND m.month = v_month AND m.bidding_zone_code = t.bidding_zone_code
+      FROM zone_totals t CROSS JOIN clear_areas c
+      WHERE c.zones AND m.company_id = p_company_id AND m.month = v_month AND m.bidding_zone_code = t.zone
         AND m.actual_kwh IS DISTINCT FROM t.kwh
     )
     UPDATE public.grid_owner_monthly_metrics m SET
       actual_kwh = t.kwh, metering_values_received = t.readings,
-      metering_values_missing = least(m.metering_values_missing,
-        (SELECT count(*) FROM missing x WHERE x.grid_owner_id = m.grid_owner_id)::integer),
+      metering_values_missing = CASE WHEN EXISTS (SELECT FROM missing WHERE owner_moved) THEN m.metering_values_missing
+        ELSE least(m.metering_values_missing, (SELECT count(*) FROM missing x WHERE x.grid_owner_id = m.grid_owner_id)::integer) END,
       updated_at = now()
-    FROM (SELECT grid_owner_id, sum(kwh) AS kwh, sum(value_count)::integer AS readings
-      FROM points WHERE grid_owner_id IS NOT NULL GROUP BY 1) t
-    WHERE m.company_id = p_company_id AND m.month = v_month AND m.grid_owner_id = t.grid_owner_id;
+    FROM owner_totals t CROSS JOIN clear_areas c
+    WHERE c.owners AND m.company_id = p_company_id AND m.month = v_month AND m.grid_owner_id = t.grid_owner_id;
     v_changed := v_changed || v_month;
   END LOOP;
   RETURN v_changed;
@@ -322,18 +208,4 @@ END
 $function$;
 REVOKE ALL ON FUNCTION public.gridex_refresh_metering_actuals_v1(uuid,date,date) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.gridex_refresh_metering_actuals_v1(uuid,date,date) TO service_role;
-
--- Bygg om utfallet i sparad statistik efter bytet till svenska månader.
-DO $actuals$
-DECLARE item record;
-BEGIN
-  FOR item IN
-    SELECT m.company_id, m.month FROM public.company_monthly_metrics m
-    WHERE EXISTS (SELECT FROM public.metering_point_monthly_consumption c
-      WHERE c.company_id = m.company_id AND c.month = m.month)
-    ORDER BY m.company_id, m.month
-  LOOP
-    PERFORM public.gridex_refresh_metering_actuals_v1(item.company_id, item.month, item.month);
-  END LOOP;
-END $actuals$;
 COMMIT;

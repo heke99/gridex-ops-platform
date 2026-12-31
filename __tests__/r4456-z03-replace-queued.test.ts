@@ -219,8 +219,8 @@ forms('knappen Förbered Z03 när ett Z03 redan är köat', () => {
   })
 
   it.each([
-    ['inget avtal', { customer_contract_id: null }, 'Ärendet saknar ett bestämt avtal. Inget Z03 har skapats.'],
-    ['två olika avtal', { contract_id: id(7) }, 'Ärendet pekar på två olika avtal. Inget Z03 har skapats.'],
+    ['inget avtal', { customer_contract_id: null }, 'Ärendet saknar ett bestämt avtal. Ingen anmälan har gjorts. Välj avtalet på ärendet och försök igen.'],
+    ['två olika avtal', { contract_id: id(7) }, 'Ärendet pekar på två olika avtal. Ingen anmälan har gjorts. Välj rätt avtal och försök igen.'],
   ])('ett ärende med %s stoppas med skäl', async (_, change, error) => {
     io.switchRow = { ...io.switchRow, ...change }
     const before = await snapshot()
@@ -231,7 +231,7 @@ forms('knappen Förbered Z03 när ett Z03 redan är köat', () => {
 
   it('ett oväntat svar från databasen skapar inget nytt', async () => {
     io.rpc.mockImplementation(async (name: string) => ({ data: name === 'gridex_assert_supplier_switch_ready' ? { ok: true, power_of_attorney_id: id(24) } : null, error: null }))
-    expect((await press())?.error).toContain('kunde inte förberedas')
+    expect((await press())?.error).toContain('Anmälan kunde inte göras')
     expect(io.create).not.toHaveBeenCalled()
   })
 })
@@ -251,7 +251,7 @@ forms('ett fel mellan provet och bytet lämnar det gamla köat', () => {
   ])('%s', async (_, broken) => {
     const before = await snapshot()
     await broken()
-    expect((await press())?.error).toContain('kunde inte förberedas')
+    expect((await press())?.error).toContain('Anmälan kunde inte göras')
     await untouched(before)
   })
 

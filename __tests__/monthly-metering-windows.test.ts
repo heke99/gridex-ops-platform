@@ -3,7 +3,7 @@ import { internalMeteringWindows } from '@/lib/billing/monthlyMeteringWindows'
 import { runMeteringMarketDataAutopilot } from '@/lib/metering/monthlyAutopilot'
 
 const io = vi.hoisted(() => ({
-  periods: vi.fn(), civil: vi.fn(), task: vi.fn(), request: vi.fn(), prepare: vi.fn(),
+  periods: vi.fn(), civil: vi.fn(), task: vi.fn(), request: vi.fn(), prepare: vi.fn(), route: vi.fn(), enabled: vi.fn(), openCase: vi.fn(), document: vi.fn(),
   rows: {} as Record<string, Record<string, unknown>[]>,
 }))
 vi.mock('@/lib/billing/underlayEngine', () => ({ loadSupplyPeriods: io.periods }))
@@ -11,6 +11,11 @@ vi.mock('@/lib/billing/civilMonthAuthority', () => ({ loadBillingCivilMonthAutho
 vi.mock('@/lib/customers/dataTasks', () => ({ createCustomerDataTask: io.task }))
 vi.mock('@/lib/cis/db', () => ({ createGridOwnerDataRequest: io.request }))
 vi.mock('@/lib/cis/edielAutomation', () => ({ ensureAndPrepareUtiltsFromDataRequest: io.prepare }))
+vi.mock('@/lib/cis/db-routes', () => ({ findBestCommunicationRoute: io.route }))
+vi.mock('@/lib/metering/requestSettings', () => ({ automaticMeteringRequestsEnabled: io.enabled, meteringRequestEnvironment: async () => 'production' }))
+vi.mock('@/lib/metering/mailRequest/store', () => ({ hasOpenMeteringCase: io.openCase }))
+vi.mock('@/lib/ediel/flows/shared', () => ({ resolveOutboundRuntimeEnvironment: async () => 'production' }))
+vi.mock('@/lib/ediel/utilts/e73LocationReview', () => ({ staffE73Document: io.document }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from(table: string) {
   let data = io.rows[table]
   if (!data) throw new Error(table)
@@ -42,6 +47,11 @@ beforeEach(() => {
   vi.clearAllMocks()
   io.periods.mockResolvedValue([period])
   io.civil.mockResolvedValue(new Set())
+  io.enabled.mockResolvedValue(true)
+  io.openCase.mockResolvedValue(false)
+  io.route.mockResolvedValue({ id: 'route', grid_owner_id: 'network' })
+  io.document.mockResolvedValue('agreement')
+  io.request.mockRejectedValue(new Error('stop'))
   io.rows = { customer_contracts: [contract], contract_price_snapshots: [snapshot],
     metering_points: [point], normalized_metering_values_readable_v1: readings }
 })
@@ -252,4 +262,28 @@ it('använder underlagets contract_id när customer_contract_id är null efter o
     companyId: 'our', customerId: 'buyer', customerSiteId: 'home', meteringPointId: 'meter',
     taskType: 'invoice_review_required', requirePersisted: true, onWriteError: 'stop',
   }))
+})
+
+// A:s interna utkast och D:s väguppslag: en punkt utan leveransfönster får den vanliga kontrollen, men inget skickas.
+const later = { ...options, now: new Date('2026-12-20T10:00:00Z') }
+const withoutWindow = () => {
+  io.periods.mockResolvedValue([])
+  io.rows.normalized_metering_values_readable_v1 = []
+}
+
+it.each(['utan leveransfönster', 'produktion'])('interna utkast köar ingen begäran %s fast bolagets brytare är på', async reason => {
+  withoutWindow()
+  if (reason === 'produktion') io.rows.metering_points = [{ ...point, measurement_type: 'production', product_direction: 'production' }]
+  const result = await runMeteringMarketDataAutopilot(later)
+  expect(result).toMatchObject({ review: 1, requested: 0, complete: 0 })
+  for (const send of [io.route, io.document, io.request, io.prepare]) expect(send).not.toHaveBeenCalled()
+  expect(io.task).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ companyId: 'our', customerId: 'buyer', taskType: 'contact_grid_owner',
+    requirePersisted: true, description: 'Begär mätvärden för 2026-11. Värden saknas från nätägaren. Månadens interna utkast skickar ingen begäran.' }))
+})
+
+it('samma punkt begärs i det vanliga månadsjobbet när brytaren är på', async () => {
+  withoutWindow()
+  await runMeteringMarketDataAutopilot({ ...later, internalDrafts: false })
+  expect(io.route).toHaveBeenCalledOnce()
+  expect(io.request).toHaveBeenCalledOnce()
 })

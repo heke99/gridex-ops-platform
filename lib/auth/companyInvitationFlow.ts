@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import { tenantSelect } from '@/lib/supabase/tenantQuery'
+import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
 import type { User } from '@supabase/supabase-js'
 import { supabaseService } from '@/lib/supabase/service'
 import { acceptCompanyInvitationAccess } from '@/lib/auth/companyUserAccess'
@@ -116,8 +116,13 @@ async function upsertInvitedUserProfile(input: {
   isNewAccount: boolean
 }) {
   const now = new Date().toISOString()
-  // Profilen delas av alla bolag. En inbjudan får bara namnge ett nytt konto.
-  const name = input.isNewAccount && input.fullName ? { fullName: input.fullName } : {}
+  // Profilen delas av alla bolag. En inbjudan får bara namnge ett nytt konto som saknar namn.
+  let name: { fullName?: string } = {}
+  if (input.isNewAccount && input.fullName) {
+    const current = await supabaseService.from('user_profiles').select('full_name').eq('id', input.user.id).maybeSingle()
+    if (current.error && !isIgnorableSchemaError(current.error)) throw current.error
+    if (!current.data?.full_name?.trim()) name = { fullName: input.fullName }
+  }
 
   await upsertAuthUserProfile({
     userId: input.user.id,
@@ -221,9 +226,7 @@ export async function deliverCompanyInvitationIntent(input: {
       source: input.source,
       isNewAccount: authResult.wasCreated,
     })
-    const { error: updateError } = await supabaseService
-      .from('company_invitations')
-      .update({
+    const { error: updateError } = await tenantUpdate(input.companyId, 'company_invitations', {
         invited_user_id: authResult.user.id,
         metadata: {
           invite_source: input.source,
@@ -234,7 +237,6 @@ export async function deliverCompanyInvitationIntent(input: {
         updated_at: new Date().toISOString(),
       })
       .eq('id', input.invitationId)
-      .eq('company_id', input.companyId)
       .eq('status', 'pending')
     if (updateError) throw updateError
 
@@ -257,9 +259,7 @@ export async function deliverCompanyInvitationIntent(input: {
     })
     // Utan kvittot skulle ett nytt konto behandlas som befintligt och hoppa över lösenordssteget.
     if (!receiptSaved && authResult.wasCreated && authResult.emailSent) {
-      const { error: markerError } = await supabaseService
-        .from('company_invitations')
-        .update({
+      const { error: markerError } = await tenantUpdate(input.companyId, 'company_invitations', {
           metadata: {
             invite_source: input.source,
             access_source: 'verified_auth_invitation_link',
@@ -270,7 +270,6 @@ export async function deliverCompanyInvitationIntent(input: {
           updated_at: new Date().toISOString(),
         })
         .eq('id', input.invitationId)
-        .eq('company_id', input.companyId)
         .eq('status', 'pending')
       if (markerError) console.warn('Could not mark the invited account as new', markerError)
     }
@@ -281,9 +280,7 @@ export async function deliverCompanyInvitationIntent(input: {
       acceptUrl,
     }
   } catch (error) {
-    await supabaseService
-      .from('company_invitations')
-      .update({
+    await tenantUpdate(input.companyId, 'company_invitations', {
         metadata: {
           invite_source: input.source,
           access_source: 'verified_auth_invitation_link',
@@ -294,7 +291,6 @@ export async function deliverCompanyInvitationIntent(input: {
         updated_at: new Date().toISOString(),
       })
       .eq('id', input.invitationId)
-      .eq('company_id', input.companyId)
       .eq('status', 'pending')
 
     await safeRecordAuthEmailEvent({
@@ -316,20 +312,24 @@ export async function deliverCompanyInvitationIntent(input: {
 }
 
 type EarlierInvitation = {
-  id: string; token: string | null; status: string; expires_at: string | null; idempotency_key: string | null
+  id: string; token: string | null; status: string; expires_at: string | null; idempotency_key: string | null; role_key: string | null
 }
 const REPLACEABLE_INVITATION_STATUSES = ['pending', 'invited', 'sending', 'sent', 'delivery_uncertain', 'failed']
 
-/** Väljer nyckel när handläggaren bjuder in utan egen nyckel. Pågående utskick återanvänds, annars blir det en ny inbjudan. */
+/**
+ * Väljer nyckel när handläggaren bjuder in utan egen nyckel. Pågående utskick återanvänds, annars blir det en ny inbjudan.
+ * En person har en roll i bolaget. Därför ersätts alla öppna inbjudningar till personen, även med annan roll.
+ */
 async function nextInvitationAttempt(companyId: string, email: string, roleKey: string, baseKey: string): Promise<
   { idempotencyKey: string; ongoing: EarlierInvitation | null; replaces: EarlierInvitation[] }> {
-  const { data, error } = await tenantSelect(companyId, 'company_invitations', 'id, token, status, expires_at, idempotency_key')
-    .eq('email', email).eq('role_key', roleKey)
-    .order('created_at', { ascending: false }).limit(50)
+  const { data, error } = await tenantSelect(companyId, 'company_invitations', 'id, token, status, expires_at, idempotency_key, role_key')
+    .eq('email', email)
+    .order('created_at', { ascending: false }).limit(200)
   if (error) throw error
   const earlier = (data ?? []) as unknown as EarlierInvitation[]
-  const latest = earlier[0]
-  if (!latest) return { idempotencyKey: baseKey, ongoing: null, replaces: [] }
+  const replaceable = earlier.filter((row) => REPLACEABLE_INVITATION_STATUSES.includes(row.status))
+  const latest = earlier.find((row) => row.role_key === roleKey)
+  if (!latest) return { idempotencyKey: baseKey, ongoing: null, replaces: replaceable }
   const open = latest.status === 'pending' && (!latest.expires_at || new Date(latest.expires_at).getTime() > Date.now())
   if (open && latest.token && latest.idempotency_key) {
     const { data: job, error: jobError } = await tenantSelect(companyId, 'company_provisioning_jobs', 'status')
@@ -337,13 +337,33 @@ async function nextInvitationAttempt(companyId: string, email: string, roleKey: 
     if (jobError) throw jobError
     const status = (job as { status?: string } | null)?.status ?? ''
     if (['pending', 'processing', 'retry', 'blocked_tenant_state'].includes(status)) {
-      return { idempotencyKey: latest.idempotency_key, ongoing: latest, replaces: [] }
+      return { idempotencyKey: latest.idempotency_key, ongoing: latest, replaces: replaceable.filter((row) => row.id !== latest.id) }
     }
   }
   return {
-    idempotencyKey: `${baseKey}:after:${latest.id}`, ongoing: null,
-    replaces: earlier.filter((row) => REPLACEABLE_INVITATION_STATUSES.includes(row.status)),
+    idempotencyKey: `${baseKey}:after:${latest.id}`, ongoing: null, replaces: replaceable,
   }
+}
+
+/** Bara den senaste länken ska gälla. Faller steget stängs de gamla vid nästa försök. */
+async function revokeReplacedInvitations(companyId: string, replaces: EarlierInvitation[]): Promise<void> {
+  if (replaces.length === 0) return
+  const now = new Date().toISOString()
+  const { error } = await tenantUpdate(companyId, 'company_invitations', { status: 'invitation_revoked', revoked_at: now, updated_at: now }).in('id', replaces.map((row) => row.id))
+    .in('status', REPLACEABLE_INVITATION_STATUSES)
+  if (error) throw error
+}
+
+/** Anrop med egen nyckel kan vara en upprepning. Därför stängs bara inbjudningar som är äldre än den som svaret gäller. */
+async function revokeOlderInvitations(companyId: string, email: string, invitationId: string | null): Promise<void> {
+  if (!invitationId) return
+  const { data, error } = await tenantSelect(companyId, 'company_invitations', 'id, token, status, expires_at, idempotency_key, role_key')
+    .eq('email', email).order('created_at', { ascending: false }).limit(200)
+  if (error) throw error
+  const rows = (data ?? []) as unknown as EarlierInvitation[]
+  const current = rows.findIndex((row) => row.id === invitationId)
+  if (current < 0) return
+  await revokeReplacedInvitations(companyId, rows.slice(current + 1).filter((row) => REPLACEABLE_INVITATION_STATUSES.includes(row.status)))
 }
 
 export async function provisionCompanyInvitation(input: CompanyInviteInput): Promise<CompanyInviteProvisionResult> {
@@ -361,7 +381,10 @@ export async function provisionCompanyInvitation(input: CompanyInviteInput): Pro
 
   const attempt = input.idempotencyKey ? null : await nextInvitationAttempt(input.companyId, email, input.roleKey,
     `tenant-invitation:${input.companyId}:${hashCompanyInvitationToken(`${email}:${input.roleKey}`)}`)
-  if (attempt?.ongoing) return pendingInvitationResult({ invitation_id: attempt.ongoing.id, token: attempt.ongoing.token }, email, portalOrigin)
+  if (attempt?.ongoing) {
+    await revokeReplacedInvitations(input.companyId, attempt.replaces)
+    return pendingInvitationResult({ invitation_id: attempt.ongoing.id, token: attempt.ongoing.token }, email, portalOrigin)
+  }
   const idempotencyKey = input.idempotencyKey ?? attempt!.idempotencyKey
   const { data, error } = await supabaseService.rpc('canonical_create_tenant_invitation', {
     p_command: {
@@ -377,14 +400,8 @@ export async function provisionCompanyInvitation(input: CompanyInviteInput): Pro
     },
   })
   if (error) throw error
-  if (attempt?.replaces.length) {
-    // Bara den senaste länken ska gälla. Den nya inbjudan finns redan om det här steget faller.
-    const { error: revokeError } = await supabaseService.from('company_invitations')
-      .update({ status: 'invitation_revoked', revoked_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-      .eq('company_id', input.companyId).in('id', attempt.replaces.map((row) => row.id))
-      .in('status', REPLACEABLE_INVITATION_STATUSES)
-    if (revokeError) throw revokeError
-  }
+  if (attempt) await revokeReplacedInvitations(input.companyId, attempt.replaces)
+  else await revokeOlderInvitations(input.companyId, email, (data as { invitation_id?: string | null } | null)?.invitation_id ?? null)
   // Provider delivery is owned exclusively by the leased provisioning worker.
   // Returning after the durable intent commits removes the race where the
   // request and cron worker could send competing, non-idempotent Auth emails.

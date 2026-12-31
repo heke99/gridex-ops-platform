@@ -1,5 +1,6 @@
 import { receiptTermsDraft, type ReceiptTermsDraft } from './receiptTermsDefault'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import { parseProductionGaps, productionGapText, type ProductionGap } from './supplyStartRequirements'
 
 export const MANDATE_STEPS = [
@@ -56,7 +57,7 @@ export async function readProductionSettings(companyId: string, actorUserId: str
   let receiptDraft: ReceiptTermsDraft | null = null
   if (view === 'editor' && !version('receipt_terms')) {
     // service-role-undantag PLATTFORMSTABELL_UTAN_COMPANY_ID: bolagets eget id efter behörighetskontroll.
-    const company = await supabaseService.from('companies')
+    const company = await tenantDb(companyId).unscoped().from('companies')
       .select('id,name,version:metadata->>receipt_terms_draft_version')
       .eq('id', companyId).maybeSingle()
     if (company.error) throw company.error

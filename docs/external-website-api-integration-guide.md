@@ -130,6 +130,10 @@ Use the current legal bundle for the chosen offer. Show the payment obligation a
 
 If the offer includes `production_receipt_terms`, show its text and examples before signing. Where the customer can opt into paying for negative spot prices, show a separate unchecked box. Send the offer's exact SHA-256 and the customer's choice in `consents.order_confirmation.production_receipt_terms`. Leave this object out when no such terms were offered. A change to the terms requires a fresh display and choice. If the API returns `order_confirmation_invalid`, fetch the current bundle and repeat the confirmation. Never fill in a missing decision on a retry.
 
+### Consent for an hourly or quarter-hour price
+
+If the chosen offer has an hourly or quarter-hour price, or is a mixed contract whose variable part follows the hour or quarter-hour, show the customer this risk information before signing: the price follows the power exchange for each hour or quarter-hour and can change sharply from one to the next; when exchange prices are high, the cost can be considerably higher than with a fixed or monthly variable price; the customer can lower the cost by moving consumption to cheaper hours or quarter-hours; and the customer can change to another agreement at any time under the terms of the agreement. Show a separate, unchecked box for the consent. Only when the customer checks it, send `consents.dynamic_price_consent` with `accepted` set to true and `risk_information_version` set to `dynpris-risk-2026-12`. Do not derive it from another acceptance. Without it the API returns HTTP 422 `dynamic_price_consent_required` and no agreement is created. Leave the object out for other price types.
+
 ### Optional early start request for a consumer
 
 The following opt-in extension needs a compatible checkout and API release. Documentation revision `2026-12-29.1` describes this choice in `consents.early_start_request`. Keep existing clients on their published contract until their integration supports the extension.

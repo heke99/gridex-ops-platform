@@ -40,12 +40,12 @@ export async function offlineAdmin(
 
 // Compile the real React form in memory. Server actions cross a Playwright binding,
 // never HTTP. Internal links are ordinary browser navigations so Back is genuine.
-export async function clientScript(panel: 'proposal' | 'approval' | 'registry' | 'recipients') {
+export async function clientScript(panel: 'proposal' | 'approval' | 'registry' | 'recipients' | 'issuer') {
   const root = resolve('components/admin')
   const entry = resolve(root, 'offline-admin-entry.tsx')
   const sources: Record<string, string> = {
     [entry]: `import {createRoot} from 'react-dom/client'
-      import ${{ proposal: "Panel from './production/ProductionProposal'", approval: "{ProductionApprovalPanel as Panel} from './go-live/ProductionApprovalPanel'", registry: "{ElectricityChangesPreview as Panel} from '../../app/admin/ediel/actors/review/ElectricityChangesPreview'", recipients: "Panel from '../../app/admin/ediel/certificate-trust/platform/RecipientCheckPanel'" }[panel]}
+      import ${{ proposal: "Panel from './production/ProductionProposal'", approval: "{ProductionApprovalPanel as Panel} from './go-live/ProductionApprovalPanel'", registry: "{ElectricityChangesPreview as Panel} from '../../app/admin/ediel/actors/review/ElectricityChangesPreview'", recipients: "Panel from '../../app/admin/ediel/certificate-trust/platform/RecipientCheckPanel'", issuer: "Review from '../../app/admin/ediel/certificate-trust/platform/IssuerReview'; const Panel=props=><Review {...props} revokeAction={input=>window.revoke(input)}/>" }[panel]}
       createRoot(document.querySelector('main')).render(<Panel {...window.props}/>)`,
     'next/link': "import { createElement } from 'react'; export default function Link({prefetch,...props}){return createElement('a',props)}",
     './proposalActions': 'export const reviewProductionProposal=(target,previous,form)=>window.proposal(target,previous,[...form])',

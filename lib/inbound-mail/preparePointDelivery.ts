@@ -47,3 +47,16 @@ export function withPointRejections(
     return { ...row, rejection, ...(dataRequestId && requestedTransactions.includes(row.transactionId) ? { dataRequestId } : {}) }
   })
 }
+
+/** The one series of a file is rejected with a reply of its own, or by the header of the file. */
+export function isSingleSeriesRejection(
+  ackPlan: UtiltsRuntimeAckPlan, rows: UtiltsRuntimeResult['transactionDispositions'],
+): boolean {
+  if (rows.length !== 1 || !rows[0].transactionId || ackPlan.contrlOutcome !== 'positive') return false
+  const [{ transactionId, disposition, responseType }] = rows
+  const own = utiltsSeriesReplyErrors(ackPlan, transactionId)
+  if (disposition === 'processability_rejected') return responseType === 'utilts_err' && ackPlan.shouldSendUtiltsErr && own.codes.length > 0
+  return disposition === 'guide_rejected' && responseType === 'negative_aperak' && !ackPlan.shouldSendUtiltsErr &&
+    ackPlan.shouldSendAperak && ackPlan.aperakOutcome === 'negative' &&
+    (ackPlan.utiltsHeaderRejection?.applicationErrors ?? own.applicationErrors).length > 0
+}

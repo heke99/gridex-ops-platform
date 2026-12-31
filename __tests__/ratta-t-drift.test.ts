@@ -60,7 +60,7 @@ describe('PROD-111: pausat bolag kan återaktiveras', () => {
       insert into tenant_contract_channels(assignment_id,channel,status) values ('${assignment}','website','active');
       insert into webhook_subscriptions(id,company_id,name,endpoint_url,status) values ('${hook}','${c}','Krok','https://krok.test/x','active');
       insert into customer_operation_jobs(id,company_id,customer_id,job_type,status,idempotency_key) values ('${job}','${c}','${id()}','x','queued','${job}');
-      insert into company_onboarding_lifecycle(company_id) values ('${c}')`)
+      insert into company_onboarding_lifecycle(company_id,status,current_step,blocking_reasons,last_error_code) values ('${c}','in_progress','created','["x"]','fel')`)
     const state = () => one(`select c.status,
       (select status from integration_api_clients where company_id=c.id) client, (select status from webhook_subscriptions where company_id=c.id) hook,
       (select ch.status from tenant_contract_channels ch where ch.assignment_id=$2) channel, (select ch.valid_to is not null from tenant_contract_channels ch where ch.assignment_id=$2) channel_ended,
@@ -75,6 +75,7 @@ describe('PROD-111: pausat bolag kan återaktiveras', () => {
     expect(await state()).toMatchObject({ status: 'paused', client: 'paused', hook: 'paused', channel: 'paused', job: 'blocked', onboarding: 'blocked' })
     expect(await transition(c, 'active')).toMatchObject({ changed: true })
     expect(await state()).toMatchObject({ status: 'active', client: 'active', hook: 'active', channel: 'active', job: 'queued', onboarding: 'activated' })
+    expect(await one('select blocking_reasons,last_error_code from company_onboarding_lifecycle where company_id=$1', [c])).toEqual({ blocking_reasons: [], last_error_code: null })
   })
 
   it('ett verkligt saknat krav stoppar fortfarande och allt förblir pausat', async () => {

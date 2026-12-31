@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, it, vi } from 'vitest'
-const io = vi.hoisted(() => ({ platform: false, companyId: 'synthetic-company', companyStatus: 'active', permissions: [] as string[], site: true, siteCustomerId: 'synthetic-customer', requestType: 'RAW-REQUEST-TYPE', stage: 'awaiting_market_confirmation', outbound: false, exactOutboundStatus: null as string | null, retryUnsent: false, exactOutboundFailure: false, readFilters: [] as Array<[string, string, string]>, status: 'submitted', confirmation: true, requestedDate: '2026-12-01' as string | null, confirmedDate: '2026-12-03' as string | null, failureReason: null as string | null, pauseReason: null as string | null, outboundFailureReason: null as string | null, readTables: [] as string[] }))
+const io = vi.hoisted(() => ({ issue: null as string | null, platform: false, companyId: 'synthetic-company', companyStatus: 'active', permissions: [] as string[], site: true, siteCustomerId: 'synthetic-customer', requestType: 'RAW-REQUEST-TYPE', stage: 'awaiting_market_confirmation', outbound: false, exactOutboundStatus: null as string | null, retryUnsent: false, exactOutboundFailure: false, readFilters: [] as Array<[string, string, string]>, status: 'submitted', confirmation: true, requestedDate: '2026-12-01' as string | null, confirmedDate: '2026-12-03' as string | null, failureReason: null as string | null, pauseReason: null as string | null, outboundFailureReason: null as string | null, readTables: [] as string[] }))
 vi.mock('@/lib/operations/switchActivationAuthority', () => ({
   readSwitchActivationCompanyIds: async (_client: unknown, _actor: string, companies: string[]) =>
     new Set(io.companyStatus === 'active' && io.permissions.includes('metering.write') ? companies : []),
@@ -19,7 +19,7 @@ vi.mock('@/app/admin/operations/actions', () => ({ finalizeSupplierSwitchExecuti
 vi.mock('@/app/admin/ediel/actions', () => ({ prepareSwitchZ03Action: vi.fn(), prepareSwitchZ05Action: vi.fn(), prepareSwitchZ09Action: vi.fn(), sendEdielMessageAction: vi.fn() }))
 vi.mock('@/lib/masterdata/db', () => ({ listGridOwners: async () => [{ id: 'synthetic-owner', name: 'Testnät AB' }], listMeteringPointsBySiteIds: async () => [] }))
 vi.mock('@/lib/operations/db', () => ({ listPowersOfAttorneyByCustomerId: async () => [], listSupplierSwitchEventsByRequestIds: async () => [] }))
-vi.mock('@/lib/operations/readiness', () => ({ evaluateSiteSwitchReadiness: () => ({ isReady: true, issues: [] }) }))
+vi.mock('@/lib/operations/readiness', () => ({ evaluateSiteSwitchReadiness: () => ({ isReady: !io.issue, issues: io.issue ? [{ code: 'x', title: io.issue, description: io.issue }] : [] }) }))
 vi.mock('@/lib/operations/controlTower', async original => { const { getSwitchLifecycle: actualLifecycle } = await original<typeof import('@/lib/operations/controlTower')>(); return ({ getSwitchLifecycle: (input: Parameters<typeof import('@/lib/operations/controlTower').getSwitchLifecycle>[0]) => io.exactOutboundStatus ? actualLifecycle(input) : ({ stage: io.stage, label: 'RAW-LIFECYCLE-LABEL', reason: 'RAW-PRODAT-Z04' }), explainWhySwitchIsStuck: () => 'RAW-PRODAT-Z03', summarizeDispatchAttempt: () => 'RAW-DISPATCH', summarizeReadinessIssues: () => 'RAW-READINESS' }) })
 function outboundRow(status: string) {
   return { id: 'raw-outbound-id', company_id: 'synthetic-company', customer_id: 'synthetic-customer', site_id: 'synthetic-site', request_type: 'supplier_switch', source_type: 'supplier_switch_request', source_id: 'synthetic-request', status, sent_at: io.retryUnsent || status === 'queued' ? null : '2026-11-29T08:00:00Z', acknowledged_at: null, attempts_count: io.retryUnsent ? 0 : 1, failure_reason: io.outboundFailureReason, channel_type: 'RAW-CHANNEL', communication_route_id: 'RAW-ROUTE', updated_at: '2026-11-22T03:04:05.678901+00:00' }
@@ -47,7 +47,8 @@ vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () =
   },
 }) }))
 import Page from '@/app/admin/operations/switches/[id]/page'
-beforeEach(() => { io.platform = false; io.companyId = 'synthetic-company'; io.companyStatus = 'active'; io.permissions = []; io.site = true; io.siteCustomerId = 'synthetic-customer'; io.requestType = 'RAW-REQUEST-TYPE'; io.stage = 'awaiting_market_confirmation'; io.outbound = false; io.exactOutboundStatus = null; io.retryUnsent = false; io.exactOutboundFailure = false; io.readFilters = []; io.status = 'submitted'; io.confirmation = true; io.requestedDate = '2026-12-01'; io.confirmedDate = '2026-12-03'; io.failureReason = null; io.pauseReason = null; io.outboundFailureReason = null; io.readTables = []; vi.stubGlobal('React', React) })
+import { visibleTechnicalWords } from './helpers/visibleText'
+beforeEach(() => { io.issue = null; io.platform = false; io.companyId = 'synthetic-company'; io.companyStatus = 'active'; io.permissions = []; io.site = true; io.siteCustomerId = 'synthetic-customer'; io.requestType = 'RAW-REQUEST-TYPE'; io.stage = 'awaiting_market_confirmation'; io.outbound = false; io.exactOutboundStatus = null; io.retryUnsent = false; io.exactOutboundFailure = false; io.readFilters = []; io.status = 'submitted'; io.confirmation = true; io.requestedDate = '2026-12-01'; io.confirmedDate = '2026-12-03'; io.failureReason = null; io.pauseReason = null; io.outboundFailureReason = null; io.readTables = []; vi.stubGlobal('React', React) })
 it('shows customer, dates and actual market confirmation without diagnostic codes', async () => {
   const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ id: 'synthetic-request' }) }))
   expect(html).toContain('Inskickad')
@@ -64,14 +65,15 @@ it('does not show unavailable readiness as ready or offer queue/finalization', a
   const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ id: 'synthetic-request' }) }))
   expect(html).toContain('Uppgifterna behöver kontrolleras')
   expect(html).not.toContain('Slutför leverantörsbyte')
-  expect(html).not.toContain('Förbered utskick')
+  expect(html).not.toContain('Anmäl leverantörsbyte')
   expect(html).not.toContain('Inga aktiva blockerare')
 })
 it.each([['masterdata.write', true, false], ['switching.write', false, true]] as const)('matches the action permission %s', async (permission, canManage, canQueue) => {
   io.permissions = [permission]; io.stage = 'queued_for_outbound'
   const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ id: 'synthetic-request' }) }))
   expect(html.includes('Kontrollera uppgifter')).toBe(canManage)
-  expect(html.includes('Förbered utskick')).toBe(canQueue)
+  expect(html.includes('Anmäl leverantörsbyte')).toBe(canQueue)
+  expect(html).not.toContain('Förbered utskick')
 })
 it('retains technical preparation for platform administrators', async () => {
   io.platform = true; io.requestType = 'move_in'; io.status = 'queued'; io.confirmation = false; io.confirmedDate = null
@@ -83,8 +85,19 @@ it('retains technical preparation for platform administrators', async () => {
   for (const code of ['Förbered Z03', 'Förbered Z05', 'Förbered Z09', 'Skicka ändrade uppgifter']) expect(html).not.toContain(code)
   io.status = 'accepted'; io.confirmation = true; io.confirmedDate = '2026-12-03'
   const confirmed = await page()
-  expect(confirmed).toContain('Skicka ändrade uppgifter')
+  // Det finns inget säkert flöde för ändringen från ärendet, så knappen visas inte.
+  expect(confirmed).not.toContain('Skicka ändrade uppgifter')
   expect(confirmed).not.toContain('Anmäl leverantörsbyte</button>')
+})
+it.each([
+  ['switch', 'Anmäl leverantörsbyte', null], ['switch', 'Anmäl leverantörsbyte', 'queued'],
+  ['move_in', 'Anmäl inflyttning', null], ['move_in', 'Anmäl inflyttning', 'queued'],
+] as const)('visar exakt en knapp för anmälan i ärendet, %s %s %s', async (type, label, outbound) => {
+  io.platform = true; io.permissions = ['switching.write', 'masterdata.write']; io.requestType = type; io.status = 'queued'
+  io.stage = 'queued_for_outbound'; io.confirmation = false; io.confirmedDate = null; io.requestedDate = '2099-12-01'; io.exactOutboundStatus = outbound
+  const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ id: 'synthetic-request' }) }))
+  expect(html.split(label + '</button>')).toHaveLength(2)
+  expect(html.slice(html.indexOf('aria-label="Skicka till nätägaren"'))).toContain(label + '</button>')
 })
 it('denies another company even through the direct URL', async () => {
   io.companyId = 'another-company'
@@ -247,7 +260,7 @@ it('keeps the move-in type and hides the site of a different customer on the det
   const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ id: 'synthetic-request' }) }))
   expect(html).toMatch(/<h1[^>]*>Inflytt<\/h1>/)
   expect(html).toContain('Uppgifterna behöver kontrolleras')
-  for (const marker of ['735999111111111111', '← Kundkort', 'Förbered utskick']) expect(html).not.toContain(marker)
+  for (const marker of ['735999111111111111', '← Kundkort', 'Anmäl inflyttning']) expect(html).not.toContain(marker)
 })
 
 it.each([['failed', true], ['cancelled', true], ['failed', false], ['cancelled', false]] as const)
@@ -317,4 +330,18 @@ it('visar handläggarens pausorsak och förklarar ett saknat avtal i huvudvyn', 
   expect(visible.match(/<textarea[^>]*name="failure_reason"[^>]*>([^<]*)<\/textarea>/)?.[1]).toBe(io.failureReason)
   expect(visible.replace(/<textarea[^>]*name="failure_reason"[^>]*>[^<]*<\/textarea>/, '')).not.toContain('grid_owner_id')
   expect(html).not.toContain('Försök skicka igen')
+})
+
+it.each(['draft', 'queued', 'submitted', 'accepted', 'failed', 'rejected', 'completed'])('leverantörens ärendesida saknar tekniska ord i läget %s', async status => {
+  io.permissions = ['masterdata.write', 'switching.write', 'metering.write']; io.requestType = 'switch'; io.outbound = true
+  io.status = status; io.issue = 'PRODAT Z09 APERAK route'
+  const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ id: 'synthetic-request' }) }))
+  expect(html).toContain('Syntetisk kund')
+  expect(visibleTechnicalWords(html)).toEqual([])
+})
+it('superadmin har koderna i en hopfälld teknisk detalj, bolaget får den inte', async () => {
+  const html = async () => renderToStaticMarkup(await Page({ params: Promise.resolve({ id: 'synthetic-request' }) }))
+  expect(await html()).not.toContain('Teknisk detalj')
+  io.platform = true
+  expect(await html()).toMatch(/<details[^>]*><summary[^>]*>Teknisk detalj<\/summary>[^]*synthetic-request/)
 })

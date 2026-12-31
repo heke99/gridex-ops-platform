@@ -606,6 +606,11 @@ it.each([['after',[]],['after the rejection of',['z15_own_termination_rejected']
   expect((await getEdielMessageById(z18.id))!.status).toBe('sent')
  }
  expect(z18Count(f)).toBe(z18?1:0)
+ if(own==='after'){
+  // SIM-05: efter ett sänt Z18 gäller dess ärendereferens. En annan referens avslutar inte tillståndet.
+  const open=market(f,a.permissionId),strange=await receive(f,z15(f,a,false,{permissionStatus:'A75',permissionEndReason:'B80',transactionReference:'NOT-OUR-Z18'}),'PRODAT','Z15','PRODAT:Z15:V:26.A:r3')
+  await process(f,strange);expect(market(f,a.permissionId)).toEqual(open)
+ }
  const received=await receive(f,z15(f,a,false,{permissionStatus:'A75',permissionEndReason:'B80'}),'PRODAT','Z15','PRODAT:Z15:V:26.A:r3')
  await process(f,received);await ownAcks(f,received,profile)
  expect(market(f,a.permissionId).permission).toMatchObject({status:'ended',inbound_z15_message_id:received.id})

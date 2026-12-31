@@ -99,6 +99,16 @@ export default function GridOwnerAgreementForm({ companies, gridOwners, routes }
         </label>
 
         <label className="text-sm font-medium text-slate-800">
+          Avtalsnummer
+          <input name="external_agreement_number" className="mt-1 w-full rounded-2xl border border-slate-200 px-3 py-2 text-sm" />
+        </label>
+
+        <label className="text-sm font-medium text-slate-800">
+          Signeringsdag
+          <input name="signed_at" type="date" className="mt-1 w-full rounded-2xl border border-slate-200 px-3 py-2 text-sm" />
+        </label>
+
+        <label className="text-sm font-medium text-slate-800">
           Giltig från
           <input name="valid_from" type="date" className="mt-1 w-full rounded-2xl border border-slate-200 px-3 py-2 text-sm" />
         </label>

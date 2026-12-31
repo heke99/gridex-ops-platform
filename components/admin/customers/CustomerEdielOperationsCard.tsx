@@ -30,7 +30,7 @@ import {
 import type { CustomerEdielMessageRow } from '@/lib/ediel/customerData'
 import { EdielExecutionFailure } from '@/lib/ediel/core/failureDisposition'
 import { assertEdielTenantActor } from '@/lib/ediel/services/authorization'
-import { CHANGED_DETAILS_HREF, canGiveSwitchNotice, canSendChangedDetails, plainDirection, plainMessageName, switchNoticeLabel } from '@/lib/operations/switchNotice'
+import { canGiveSwitchNotice, plainDirection, plainMessageName, switchNoticeLabel } from '@/lib/operations/switchNotice'
 import { supplierSwitchRequestTypeLabel } from '@/components/admin/customers/SupplierSwitchBusinessView'
 import { formatStatusLabel } from '@/lib/ui/format'
 import { isUuid } from '@/lib/validation/uuid'
@@ -981,14 +981,6 @@ aperak_status: normalizeRecommendationAckStatus(
  {switchNoticeLabel(request.request_type)}
  </button>
  </PrepareZ03Form>
- ) : null}
- {canSendChangedDetails(request) ? (
- <Link
- href={CHANGED_DETAILS_HREF}
- className="rounded-2xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 "
- >
- Skicka ändrade uppgifter
- </Link>
  ) : null}
  </div>
  </article>

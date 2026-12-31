@@ -20,8 +20,13 @@ const reviewed = (graph: SeedGraph) => sha(sha('[' + [COMPANY.A, graph.value('te
   .map(value => JSON.stringify(value)).join(', ') + ']').digest(), 'initial').digest('hex')
 
 export const firstMailCompanyCases: Record<string, Case> = {
+  gridex_assign_first_send_owner_v1: { args: pick => ({ p_membership: pick('company_memberships'), p_confirm: true }) },
   gridex_review_first_mail_v1: { prepare: mail, args: pick => ({ p_channel: 'customer_email', p_id: pick('tenant_email_outbox') }) },
   gridex_confirm_first_mail_v1: { prepare: mail, args: (pick, graph) => ({ p_channel: 'customer_email', p_id: pick('tenant_email_outbox'),
+    p_binding: pick('gridex_first_z03.owner_bindings'), p_basis: reviewed(graph), p_confirm: true }) },
+  // Samma prövning som i bekräftelsen. Skillnaden är att mejlet också läggs i kön.
+  gridex_approve_first_mail_v1: { prepare: graph => `${mail(graph)}
+    update public.tenant_email_outbox set status='blocked_tenant_state',blocked_reason='first_mail_owner_consent_required'`, args: (pick, graph) => ({ p_channel: 'customer_email', p_id: pick('tenant_email_outbox'),
     p_binding: pick('gridex_first_z03.owner_bindings'), p_basis: reviewed(graph), p_confirm: true }) },
   gridex_first_mail_transport_v1: {
     prepare: graph => `${mail(graph)}

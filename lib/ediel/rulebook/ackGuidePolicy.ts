@@ -262,6 +262,8 @@ export function validateCanonicalAckGuide(input:{policy:CanonicalEdielPolicy;raw
  }
  const groups=segments.flatMap((t,index)=>t.tag==='ERC'?[segments.slice(index,segments.findIndex((next,nextIndex)=>nextIndex>index&&['ERC','UNT','UNZ'].includes(next.tag))<0?segments.length:segments.findIndex((next,nextIndex)=>nextIndex>index&&['ERC','UNT','UNZ'].includes(next.tag)))]:[])
  if(!groups.length)add('ACK_APERAK_ERROR_GROUP_MISSING','APERAK ska ha minst en egen ERC/FTX-grupp.','ERC/A902')
+ // Egna kvittenser skrivs exakt. I motpartens nekande text får stor och liten bokstav skilja.
+ const fold=(text:string)=>input.policy.direction==='inbound'?text.toLocaleLowerCase('sv-SE'):text
  const documentStatus=value(wire,bgm,1),functionCode=value(wire,bgm,3),ownDm:string[]=[],acknowledged:string[]=[]
  for(const group of groups){
   const erc=segmentComposite(group[0],1,wire.una),code=erc[0]??'',positive=code==='100'
@@ -274,11 +276,11 @@ export function validateCanonicalAckGuide(input:{policy:CanonicalEdielPolicy;raw
   else {
    if(!ref[0]||ref[0].length>constraints.fieldReferenceMax||ref[1]||ref[2]!=='260'||ref.slice(3).some(Boolean))add('ACK_APERAK_FIELD_REFERENCE_INVALID','Negativ ERC ska peka på sin egen source-kvalificerade felreferens.','FTX/A903/A904')
    if(!utilts&&['41','42'].includes(code)&&!CANONICAL_ACK_GUIDE_CONSTRAINTS.PRODAT.fieldLabels[ref[0]??''])add('ACK_PRODAT_FIELD_REFERENCE_UNKNOWN','A904 ska referera ett PRODAT-fältnummer.','FTX/A904')
-   if(!utilts&&code==='40'&&(!CANONICAL_ACK_GUIDE_CONSTRAINTS.PRODAT.applicationTexts[ref[0]??'']||!prodatApplicationTextAllowed(literal[0]??'',CANONICAL_ACK_GUIDE_CONSTRAINTS.PRODAT.applicationTexts[ref[0]??''])))add('ACK_PRODAT_APPLICATION_TEXT_INVALID','A903/A905 ska ange det föreskrivna PRODAT-applikationsfelet.','FTX/A903/A905')
+   if(!utilts&&code==='40'&&(!CANONICAL_ACK_GUIDE_CONSTRAINTS.PRODAT.applicationTexts[ref[0]??'']||!prodatApplicationTextAllowed(fold(literal[0]??''),fold(CANONICAL_ACK_GUIDE_CONSTRAINTS.PRODAT.applicationTexts[ref[0]??'']??''))))add('ACK_PRODAT_APPLICATION_TEXT_INVALID','A903/A905 ska ange det föreskrivna PRODAT-applikationsfelet.','FTX/A903/A905')
    const label=prodatAperakFieldWireLabel(ref[0]??'')
-   if(!utilts&&code==='41'&&label&&literal[0]!==`${label}${CANONICAL_ACK_GUIDE_CONSTRAINTS.PRODAT.missingSuffix}`&&!literal[0]?.startsWith(`${label}${CANONICAL_ACK_GUIDE_CONSTRAINTS.PRODAT.missingCustomerPrefix}`))add('ACK_PRODAT_MISSING_TEXT_INVALID','ERC41 ska använda det svenska fältnamnet och föreskriven beskrivning.','FTX/A905')
+   if(!utilts&&code==='41'&&label&&fold(literal[0]??'')!==fold(`${label}${CANONICAL_ACK_GUIDE_CONSTRAINTS.PRODAT.missingSuffix}`)&&!fold(literal[0]??'').startsWith(fold(`${label}${CANONICAL_ACK_GUIDE_CONSTRAINTS.PRODAT.missingCustomerPrefix}`)))add('ACK_PRODAT_MISSING_TEXT_INVALID','ERC41 ska använda det svenska fältnamnet och föreskriven beskrivning.','FTX/A905')
    const invalidPrefix=`${prodatAperakInvalidPrefix(ref[0]??'')??''} `
-   if(!utilts&&code==='42'&&label&&(!literal[0]?.startsWith(invalidPrefix)||literal[0].length<=invalidPrefix.length))add('ACK_PRODAT_INVALID_TEXT_INVALID','ERC42 ska använda det svenska fältnamnet och felaktigt mottaget innehåll.','FTX/A905')
+   if(!utilts&&code==='42'&&label&&(!fold(literal[0]??'').startsWith(fold(invalidPrefix))||(literal[0]??'').length<=invalidPrefix.length))add('ACK_PRODAT_INVALID_TEXT_INVALID','ERC42 ska använda det svenska fältnamnet och felaktigt mottaget innehåll.','FTX/A905')
    if(utilts&&code==='41'&&literal[0]!==CANONICAL_ACK_GUIDE_CONSTRAINTS.UTILTS.missingText)add('ACK_UTILTS_MISSING_TEXT_INVALID','ERC41 ska ange den föreskrivna beskrivningen.','FTX/A905')
    if(utilts&&code==='42'&&!new RegExp(CANONICAL_ACK_GUIDE_CONSTRAINTS.UTILTS.invalidTextPattern).test(literal[0]??''))add('ACK_UTILTS_INVALID_TEXT_INVALID','ERC42 ska beskriva det felaktiga mottagna innehållet.','FTX/A905')
   }

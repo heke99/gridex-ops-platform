@@ -1,9 +1,9 @@
 // A09 S2, only the actual syntax and service stages. No ACK port or database.
-import {it,expect,vi} from 'vitest'
+import {describe,it,expect,vi} from 'vitest'
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
 import { validateEdifactSyntax } from '@/lib/ediel/core/syntaxValidator'
 import { withActiveInboundServiceRejections } from '@/lib/ediel/core/inboundServiceChecks'
-import { findInterchangeReferenceReuse } from '@/lib/inbound-mail/interchangeReferenceReuse'
+import { findInterchangeReferenceReuse, InterchangeOrderUnprovenError } from '@/lib/inbound-mail/interchangeReferenceReuse'
 const io=vi.hoisted(()=>({from:vi.fn()}))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:io}))
 // Brevet har varken Message-ID eller kontrollsumma, så det kan inte visas vara en kopia av ett annat.
@@ -106,4 +106,41 @@ it('A09 holds both verified-mail decisions when neither time has a known source'
     await expect(findInterchangeReferenceReuse({inboundEmailMessageId:id,environment:'production',
       senderEdielId:'90001', interchangeReference:'ORIGINAL',requireSuccessfulRead:true})).rejects.toThrow('interchange_reception_unproven')
   }
+})
+
+describe('A09 flera filer med samma mottagningssekund', () => {
+  type Saved = { id: string; raw: string | null; created: number; received_at?: string }
+  // Databasens egen ordning: created_at och sedan id. Utan ordning lämnas raderna i omvänd ordning.
+  function saved(rows: Saved[]) {
+    io.from.mockImplementation(() => {
+      const filters: Record<string, string> = {}, order: string[] = []
+      let uncertain = false
+      const read = () => {
+        const list = rows.map(row => ({ received_at: '2026-10-01T08:00:00Z', ...row, received_at_source: 'imap_internal_date', raw_edifact_payload: row.raw }))
+          .filter(row => (!filters.id || row.id === filters.id) && (!filters.received_at || row.received_at === filters.received_at)).reverse()
+        if (order[0] === 'created_at') list.sort((a, b) => a.created - b.created || (order[1] === 'id' ? a.id.localeCompare(b.id) : 0))
+        if (order[0] === 'received_at') list.sort((a, b) => a.received_at.localeCompare(b.received_at))
+        return uncertain ? [] : list
+      }
+      return { select() { return this }, order(key: string) { order.push(key); return this }, or() { uncertain = true; return this },
+        eq(key: string, value: string) { filters[key] = value; return this },
+        async maybeSingle() { return alone(filters.id) }, async limit(n: number) { return { data: read().slice(0, n), error: null } },
+        async range(first: number, last: number) { return { data: read().slice(first, last + 1), error: null } } }
+    })
+  }
+  it.each([2, 3, 12])('lika innehåll: av %i filer är bara den först sparade originalet', async count => {
+    const rows = Array.from({ length: count }, (_, i) => ({ id: `fil-${String(i).padStart(2, '0')}`, raw: 'SAMMA', created: 5 }))
+    rows[1].created = 1
+    saved(rows)
+    for (const { id } of rows) expect((await check(id)).map(f => f.defectId), id).toEqual(id === 'fil-01' ? [] : ['A-UNB-DUBBLETT'])
+  })
+  it.each([['olika innehåll', 'ANNAN'], ['innehåll som inte går att läsa', null]] as const)('%s: ingen av dem godtas', async (_name, raw) => {
+    saved([{ id: 'one', raw: 'EN', created: 1 }, { id: 'two', raw, created: 2 }])
+    for (const id of ['one', 'two']) await expect(check(id)).rejects.toBeInstanceOf(InterchangeOrderUnprovenError)
+  })
+  it('en senare fil avvisas och olika sekund ordnas som förut', async () => {
+    saved([{ id: 'one', raw: 'EN', created: 2 }, { id: 'two', raw: 'ANNAN', created: 1, received_at: '2026-10-01T08:00:01Z' }])
+    expect(await check('one')).toEqual([])
+    expect(await check('two')).toMatchObject([{ defectId: 'A-UNB-DUBBLETT' }])
+  })
 })

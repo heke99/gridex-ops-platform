@@ -408,7 +408,7 @@ export async function sendOnlineContractSignatureRequest(input: {
       contract_name: contract.contract_name,
       contract_number: contract.contract_number ?? input.contractId,
       portal_url: url,
-      support_email: company.supportEmail ?? company.replyTo ?? args.p_recipient_email,
+      support_email: company.supportEmail ?? company.replyTo ?? '',
     }, { eventKey: SIGNATURE_EVENT_KEY });
     const version = template.updated_at || template.created_at;
     if (template.company_id !== input.companyId || template.is_active !== true || !version?.trim()) {
@@ -816,7 +816,7 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
     agreement_pdf_note:
       "En PDF med den frysta avtals-, pris-, juridik- och bevisinformationen bifogas detta mejl.",
     start_date: contractStartDateForEmail(receipt.starts_at),
-    support_email: company.supportEmail ?? company.replyTo ?? customerEmail,
+    support_email: company.supportEmail ?? company.replyTo ?? '',
     cancellation_deadline: cancellationDeadline,
     portal_url: company.portalUrl ?? getBaseAppUrl(),
   };

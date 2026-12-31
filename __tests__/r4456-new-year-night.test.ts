@@ -100,7 +100,8 @@ it('runs the scheduled December preparation, spot updates and twelve-month analy
     }
     // Månadssummor i svensk tid, färdiga körningar, sena utfall och prisindikationer.
     for (const name of ['20270120679650_metering_months_stockholm', '20270120679651_forecast_basis',
-      '20270120679653_analytics_completed_run_and_actuals', '20270120679655_price_preview_same_content']) await applyForwardMigration(stack.db(), name)
+      '20270120679653_analytics_completed_run_and_actuals', '20270120679655_price_preview_same_content',
+      '20270120679658_metering_request_sending', '20270120679659_spot_import_alarm']) await applyForwardMigration(stack.db(), name)
     // The schema capture omits private functions. Restore the original pricing calculation.
     const source = readFileSync('supabase/migrations/20260819070622_pr164_review_remediation_v2.sql', 'utf8')
     await stack

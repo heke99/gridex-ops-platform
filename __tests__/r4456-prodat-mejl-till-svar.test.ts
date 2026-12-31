@@ -37,14 +37,23 @@ const read = async (id: string) => (await answers(id)).map(answer => [answer.fam
   ? [answer.raw.match(/'BGM\+[^']*\+(\d+)'/)?.[1], ...answer.raw.split(/(?=ERC\+)/).slice(1).map(group =>
     `${group.match(/ERC\+(\d+)/)![1]}/${group.match(/FTX\+AAO\+\+(\d+)/)?.[1]}@${group.match(/RFF\+LI:([^']+)/)?.[1]?.split('-')[1]}`)] : []].join(' '))
 
-async function receive(input: MailWire, edit: (wire: string) => string = wire => wire) {
-  const own = company(input.code), before = await effects(), id = await mailIn(io.db, own, edit(mailWire(own, input)))
+async function receive(input: MailWire, edit: (wire: string) => string | Promise<string> = wire => wire) {
+  const own = company(input.code), before = await effects(), id = await mailIn(io.db, own, await edit(mailWire(own, input)))
   if (!id) throw Error('originalet_sparades_inte')
   const process = () => processInboundEdielMessage({ actorUserId: own.actor, edielMessageId: id })
   await process()
   expect(await effects()).toEqual(before)
   expect((await answers(id)).every(answer => answer.company_id === own.id)).toBe(true)
   return { id, process, own }
+}
+/** Bolagets egen sända Z13 med samma ärendereferenser. Utan den är svaret 42/226 (ACK-T26). */
+const asked = async (wire: string) => {
+  await io.db.transaction(async tx => {
+    await tx.exec('set local session_replication_role=replica')
+    await tx.query(`insert into ediel_messages(company_id,direction,message_standard,message_family,message_code,environment,status,raw_payload)
+      values($1,'outbound','edifact','PRODAT','Z13',$2,'sent',$3)`, [clientB.id, 'test', wire.match(/RFF\+LI:[^']+'/g)!.join('')])
+  })
+  return wire
 }
 const missing = (reason: string, extra: Partial<MailObject> = {}): MailObject => ({ reason, point: null, ...extra })
 
@@ -73,7 +82,7 @@ describe('registerindex som inte används (258) stoppar inte meddelandet', () =>
   }, 120_000)
 
   it.each(['1:1', '1:BAD'])('Z14N med flera rader behåller varje rads prövning när en rad saknar anläggning och har %s', async register => {
-    const { id } = await receive({ code: 'Z14', objects: [{ reason: 'Z96', point: null, register }, { reason: 'Z96', point: null }, { reason: 'Z96' }] })
+    const { id } = await receive({ code: 'Z14', objects: [{ reason: 'Z96', point: null, register }, { reason: 'Z96', point: null }, { reason: 'Z96' }] }, asked)
     expect(await read(id)).toEqual(['CONTRL positive'])
     const [facts] = await rows<{ objects: { objectId: string | null; disposition: string }[] }>(
       `select o.facts_text::jsonb->'objects' objects from gridex_received_sources.prodat_object_validation_facets o join gridex_received_sources.validation_assessments a on a.id=o.assessment_id where a.source_message_id=$1`, [id])

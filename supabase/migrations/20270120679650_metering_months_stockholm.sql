@@ -83,29 +83,4 @@ AS $function$
     and v.period_start>=(b.month_start::timestamp at time zone 'Europe/Stockholm')
     and v.period_start<((b.month_start+interval '1 month')::timestamp at time zone 'Europe/Stockholm'))
 $function$;
-
--- Bygg om månadssummorna från de mätvärden som finns. Första månaden tas i UTC så
--- att en gammal rad på fel sida om månadsskiftet också rättas. Tidigare månader
--- rörs inte. Inga mätvärden ändras eller tas bort.
-DO $rebuild$
-DECLARE
-  item record;
-  v_from date;
-BEGIN
-  FOR item IN
-    SELECT mv.company_id,
-      date_trunc('month',min(mv.period_start) AT TIME ZONE 'UTC')::date AS first_month,
-      date_trunc('month',max(mv.period_start) AT TIME ZONE 'Europe/Stockholm')::date AS last_month
-    FROM public.metering_values mv
-    WHERE mv.company_id IS NOT NULL AND mv.metering_point_id IS NOT NULL AND isfinite(mv.period_start)
-    GROUP BY mv.company_id ORDER BY mv.company_id
-  LOOP
-    v_from:=item.first_month;
-    WHILE v_from<=item.last_month LOOP
-      PERFORM public.gridex_rebuild_metering_monthly_consumption(item.company_id,v_from,
-        least(item.last_month,(v_from+interval '11 months')::date));
-      v_from:=(v_from+interval '12 months')::date;
-    END LOOP;
-  END LOOP;
-END $rebuild$;
 COMMIT;

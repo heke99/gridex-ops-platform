@@ -12,7 +12,7 @@ import {readInboundReceptionRequest} from '@/lib/ediel/inbound/receptions'
 import {evidenceHash,isEvidenceRecord,isEvidenceUuid} from '@/lib/ediel/utilts/durableSourceDiscovery'
 import {parseSourceReceiptInstant} from '@/lib/ediel/utilts/receivedSourceInventory'
 import {prodatRegisterGroups} from '@/lib/ediel/prodat/prodatRegisterGroups'
-import {prodatRegisterReadingMarket,prodatRegisterReadingState,prodatRegisterReadingSubtype} from '@/lib/ediel/prodat/prodatRegisterReadings'
+import {prodatRegisterReadingMarket,declaresNoReadings,prodatRegisterReadingState,prodatRegisterReadingSubtype} from '@/lib/ediel/prodat/prodatRegisterReadings'
 import {resolveCanonicalEdielPolicy,type CanonicalEdielPolicy,type ProdatDependentConditionFacts} from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 import type {RulebookFieldRule} from '@/lib/ediel/rulebook/fieldMatrix'
 import {stockholmBusinessDate} from './executionContext'
@@ -179,7 +179,8 @@ export function sourceProdatOwnRegisterReadingDeclarations(input:{
     return Object.freeze({meteringPointId:own.itemId!,identityAgency,
       // A qualified current C process supplies FALSE, never a promise from259.
       // The register validator records incoming forbidden259 as P119 ignored;
-      // original wire/birth/hash remain intact. L/LK keep their own true/null rule.
-      meterReadingsSentInUtilts:physical.subtype==='C'?false:!header259&&!malformed&&state.present&&!state.malformed&&state.value&&allowed?true:null})
+      // original wire/birth/hash remain intact. L/LK read their own 259: supplied is TRUE, absent is FALSE.
+      meterReadingsSentInUtilts:physical.subtype==='C'?false:!header259&&!malformed&&state.present&&!state.malformed&&state.value&&allowed?true
+        :!header259&&!malformed&&declaresNoReadings(siblings,physical.wire.una)?false:null})
   })
 }

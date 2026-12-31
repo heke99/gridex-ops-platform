@@ -1,6 +1,7 @@
 import 'server-only'
 import { z } from 'zod'
-import { tenantDb, unattributedDb, type TenantScopedDb } from '@/lib/supabase/tenantDb'
+import { readAdminNames } from '@/lib/admin/adminNames'
+import { unattributedDb, type TenantScopedDb } from '@/lib/supabase/tenantDb'
 import { digest } from './registryFileReview'
 
 const committed = z.object({
@@ -24,10 +25,6 @@ export async function readCommittedChanges(sourceSha256:string,companyId:string|
   const saved=committed.parse(data)
   if (saved.metadata.sourceSha256!==sourceSha256) throw Error('registry_commit_receipt_mismatch')
   // A missing name must never hide that the changes were saved.
-  if (!companyId) return {receipt:saved.id,savedAt:saved.created_at,savedBy:'en administratör (välj ett bolag för att se namnet)'}
-  // Unscoped: user_profiles has no company_id, and the platform administrator who
-  // saved the shared registry does not belong to the selected company.
-  const person=await tenantDb(companyId).unscoped().from('user_profiles').select('full_name,email').eq('id',saved.actor_user_id).maybeSingle()
-  const savedBy=person.error ? '' : person.data?.full_name?.trim() || person.data?.email?.trim() || ''
-  return {receipt:saved.id,savedAt:saved.created_at,savedBy:savedBy || 'Namnet kunde inte hämtas'}
+  const name=await readAdminNames([saved.actor_user_id],companyId)
+  return {receipt:saved.id,savedAt:saved.created_at,savedBy:name(saved.actor_user_id)}
 }

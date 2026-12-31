@@ -22,19 +22,7 @@ const PLATFORM_ONLY = [
  * Filer som ett annat spår äger. Färdiga rättningar är lämnade till ägaren. Talet är antalet texter
  * som återstår och får bara minska. Ta bort raden när filen är klar.
  */
-const REMAINING: Record<string, { owner: string; count: number }> = {
-  'app/admin/billing/page.tsx': { owner: 'A', count: 1 },
-  'app/admin/contracts/actions.ts': { owner: 'A', count: 1 },
-  'app/admin/customers/[id]/actions.part-2.ts': { owner: 'T', count: 1 },
-  'app/admin/customers/[id]/switch-actions.ts': { owner: 'A', count: 5 },
-  'app/admin/operations/grid-owner-requests/[id]/page.tsx': { owner: 'A', count: 7 },
-  'app/admin/operations/page.tsx': { owner: 'F', count: 3 },
-  'app/admin/operations/switches/[id]/page.tsx': { owner: 'A', count: 18 },
-  'app/admin/operations/switches/prepare-outbound-action.ts': { owner: 'A', count: 1 },
-  'components/admin/contracts/ContractOfferAdminForm.tsx': { owner: 'A', count: 2 },
-  'components/admin/customers/CustomerEdielOperationsCard.tsx': { owner: 'samordnaren', count: 61 },
-  'components/admin/customers/document-card/DocumentHistoryList.tsx': { owner: 'S', count: 3 },
-}
+const REMAINING: Record<string, { owner: string; count: number }> = {}
 
 /** Namnet på det som texten hamnar i, även genom villkor som `klar ? 'Klar' : 'Väntar'`. */
 function destination(node: ts.Node, file: ts.SourceFile): string | null {

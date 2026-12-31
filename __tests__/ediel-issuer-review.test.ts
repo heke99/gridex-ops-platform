@@ -54,13 +54,14 @@ describe('Jämförelse av rotcertifikat', () => {
       ...issuer, root: { ...root, source:'ldap://directory.example.invalid/cn=Expisoft Prov' },
       crlSources:['https://crl.example.invalid/Expisoft Prov'],
     }
-    for (const bad of [fingerprint, 'Expisoft', 'Steria AB', 'Utfärdarens kontrollblad', 'Expisoft ' + fingerprint,
+    for (const bad of [fingerprint, 'Expisoft', 'Steria AB', 'Expisofts AB', 'Sterias    ', 'Expisoftsen support 7', 'Utfärdarens kontrollblad', 'Expisoft ' + fingerprint,
       'Expisoft LDAP://directory.example.invalid/cn=Expisoft%20Prov',
       'https://crl.example.invalid/Expisoft%20Prov', 'Expisoft https://crl.example.invalid/Expisoft%20Prov',
       'Expisoft lösenord för leverans', 'Steria privat nyckel', 'Expisoft prov.p12']) {
       expect(issuerApproval(data, { ...comparison, source: bad })).toBeNull()
     }
-    for (const good of ['Expisoft originalleverans 2026-06-15', 'Steria support, ärende 700']) {
+    for (const good of ['Expisoft originalleverans 2026-06-15', 'Steria support, ärende 700',
+      'Expisofts support, ärende 701', 'Sterias kontrollblad 2026']) {
       expect(issuerApproval(data, { ...comparison, source: good })).toMatchObject({ source: good, confirmed: true })
     }
   })

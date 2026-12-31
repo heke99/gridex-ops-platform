@@ -35,7 +35,8 @@ it.skipIf(!localChromium)('pauses, continues past a lost answer and survives a r
     expect(steps).toEqual(['70101','70102','70103'])
     // Too early to try again. The receipt is read, nothing is started.
     await page.getByRole('button',{ name:'Försök igen med 1 mottagare' }).click()
-    await page.getByText('Vänta tre minuter och försök igen.').waitFor()
+    await page.getByText('Det är för tidigt att försöka igen.').waitFor()
+    await page.getByText(/kan kontrolleras igen från klockan \d\d:\d\d/).waitFor()
     expect(receipts).toEqual(['70101','70101'])
     await page.reload()
     await page.getByRole('button',{ name:'Förbered certifikatkontroll' }).click()

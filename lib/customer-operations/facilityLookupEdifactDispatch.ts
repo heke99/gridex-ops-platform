@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { createOutboundRequest } from '@/lib/cis/db'
 import { resolvePlatformGridOwnerByAnyId, verifiedIntakeGridOwners } from '@/lib/grid-owners/platformGridOwnerResolver'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { evaluateCustomerProcessRouteReadiness } from '@/lib/customer-operations/customerProcessRouteReadiness'
 import { emitCustomerOperationEvent } from '@/lib/customers/customerOperationEvents'
 import { resolveCanonicalOutboundContext } from '@/lib/ediel/core/kernel'
@@ -293,12 +294,12 @@ function matchesIntent(row: JsonRecord, binding: FacilityBinding, outboundId: st
 // returned identity again in case a competing attempt acquired the key.
 async function existingLookupIntent(binding: FacilityBinding, outboundId: string | null): Promise<string | null | false> {
   const expected = lookupIdentity(binding)
-  const { data, error } = await supabaseService.from('ediel_message_intents')
-    .select('id,companyId:company_id,environment,market,messageFamily:message_family,messageCode:message_code,businessProcess:business_process,direction,senderEdielId:sender_ediel_id,senderSubaddress:sender_subaddress,receiverEdielId:receiver_ediel_id,receiverSubaddress:receiver_subaddress,applicationReference:application_reference,routeProfileId:route_profile_id,communicationRouteId:communication_route_id,customerId:customer_id,customerSiteId:customer_site_id,gridOwnerInformationRequestId:grid_owner_information_request_id,operationId:operation_id,facilityId:facility_id,meteringPointId:metering_point_id,gridAreaCode:grid_area_code,idempotencyKey:idempotency_key,payload,edielMessageId:ediel_message_id,outboundRequestId:outbound_request_id,outboxStatus:outbox_status')
-    .eq('company_id', expected.companyId)
+  const { data, error } = await tenantSelect(expected.companyId, 'ediel_message_intents',
+    'id,companyId:company_id,environment,market,messageFamily:message_family,messageCode:message_code,businessProcess:business_process,direction,senderEdielId:sender_ediel_id,senderSubaddress:sender_subaddress,receiverEdielId:receiver_ediel_id,receiverSubaddress:receiver_subaddress,applicationReference:application_reference,routeProfileId:route_profile_id,communicationRouteId:communication_route_id,customerId:customer_id,customerSiteId:customer_site_id,gridOwnerInformationRequestId:grid_owner_information_request_id,operationId:operation_id,facilityId:facility_id,meteringPointId:metering_point_id,gridAreaCode:grid_area_code,idempotencyKey:idempotency_key,payload,edielMessageId:ediel_message_id,outboundRequestId:outbound_request_id,outboxStatus:outbox_status')
     .eq('environment', expected.environment)
     .eq('idempotency_key', expected.idempotencyKey)
     .limit(2)
+    .returns<JsonRecord[]>()
   if (error || !data || data.length > 1) return false
   if (!data.length) return null
   return matchesIntent(data[0], binding, outboundId) ? clean(data[0].id) : false

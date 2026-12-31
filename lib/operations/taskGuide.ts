@@ -7,6 +7,7 @@ export const PORTAL_WITHDRAWAL_TASK = 'portal_contract_withdrawal_review'
 // Task handling uses masterdata.write unless a dedicated decision owns the outcome.
 const labels: Readonly<Record<string, string>> = {
   [PORTAL_WITHDRAWAL_TASK]: 'Ånger via Mina sidor',
+  first_mail_approval: 'Första mejlet väntar på godkännande',
   waiting_new_business: 'Väntar på godkänt aktörstest',
   ediel_actor_test_watch: 'Aktörstest inte godkänt',
   ediel_response_risk: 'Hotad svarstid i Ediel',
@@ -67,6 +68,7 @@ export function taskTarget(task: Source): TaskTarget | null {
   if (type === 'ediel_actor_test_watch' || type === 'waiting_new_business') return link('/admin/ediel/anslutningsstatus', 'Kontrollera aktörstestet')
   if (type.startsWith('ediel_brp_loss_')) return link('/admin/ediel/brp-bortfall', 'Öppna balansansvar')
   if (type === 'grid_termination_notice' || type === 'assigned_supply_quarterly_info') return link('/admin/operations/lagkrav', 'Öppna lagkrav')
+  if (type === 'first_mail_approval') return link('/admin/operations/switches#forsta-mejlet', 'Visa mejlet')
   if (type.startsWith('last_resort_') || type === 'ediel_supply_reception') return null // Dedicated decision links on this task.
   if (type === 'ediel_contrl_after_resend' && isUuid(data?.outboxId) && isUuid(data?.sendAttemptId))
     return link(`/admin/ediel/outbox/${data.outboxId}/attempt/${data.sendAttemptId}#nekande-svar`, 'Avgör svaret')
@@ -89,5 +91,6 @@ export function taskResponsibility(type: string) {
   if (type === 'ediel_actor_test_watch') return 'Handläggare som får hantera kommunikation'
   if (type === 'ediel_supply_reception') return 'Handläggare som får ändra grunddata och hantera kommunikation'
   if (type.startsWith('last_resort_')) return 'Ansvarig handläggare i ärendet om sistahandsleverans'
+  if (type === 'first_mail_approval') return 'Bolagets utsedda ägare'
   return 'Handläggare som får ändra grunddata'
 }

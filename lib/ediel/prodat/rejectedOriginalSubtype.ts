@@ -1,5 +1,6 @@
 import { segmentComposite, segmentElementCount, segmentUntrimmedRaw, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { validateEdifactEnvelope } from '@/lib/ediel/core/edifactValidation'
+import { validateUnsmGrammar } from '@/lib/ediel/core/unsmGrammar'
 import { prodatLaterRegistersWithWrongSequence, prodatRegisterGroups } from '@/lib/ediel/prodat/prodatRegisterGroups'
 import { canonicalProdatProfiles } from '@/lib/ediel/rulebook/canonicalEdielFacade'
 import { isUnusedRegisterProblem } from '@/lib/ediel/prodat/unusedRegisterIndex'
@@ -27,6 +28,16 @@ export function rejectedOriginalSubtype(rawPayload: string | null | undefined): 
   const catalogue = canonicalProdatProfiles().find(profile => profile.messageCode === messageCode && profile.direction === 'portal_to_actor')
   if (!catalogue || code.length !== 1 || association.length !== 5 || association.slice(0, 4).join(':') !== 'PRODAT:D:97A:UN'
     || !association[4] || application.length !== 1 || application[0] !== catalogue.applicationReference) return null
+
+  // SIM-10: without any LIN (a broken segment name) the message fails the directory syntax and can only get a negative CONTRL.
+  // Nothing in it belongs to an installation, so its one valid subtype only names the rule edition.
+  if (!segments.some(token => token.tag === 'LIN') && !validateUnsmGrammar({ segments, una }, { direction: 'inbound' }).syntaxOk) {
+    const stated = new Set(segments.flatMap((token, index) => token.tag === 'CCI' && segmentComposite(token, 2, una)[0] === 'Z13'
+      ? [segments[index + 1]?.tag === 'CAV' ? segmentComposite(segments[index + 1], 1, una)[0] ?? '' : ''] : []))
+    const [reason] = stated
+    if (stated.size !== 1 || !catalogue.subtypeRules.some(rule => rule.transactionReasonCode === reason)) return null
+    return { messageCode, reason, applicationReference: application[0], association: association[4] }
+  }
 
   const grouping = prodatRegisterGroups(segments, una, messageCode)
   if (!grouping.groups.length || segments.indexOf(bgms[0]) > segments.indexOf(grouping.groups[0].segments[0])) return null

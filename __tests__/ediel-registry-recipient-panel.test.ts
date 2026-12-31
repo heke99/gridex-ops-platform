@@ -161,10 +161,16 @@ it('reads the receipt before an unknown answer can be tried again',async()=>{
     expect(label()).toBe('Försök igen med 1 mottagare')
     io.step.mockReset()
     await click()()
-    expect(html()).toContain('Vänta tre minuter')
+    expect(html()).toContain('för tidigt att försöka igen')
+    // 1 800 000 000 s is 09:00 in Stockholm. Seven minutes after the attempt started.
+    expect(html()).toContain('igen från klockan 09:07')
     expect(io.step).not.toHaveBeenCalled()
-    vi.setSystemTime(Date.now()+180_000)
-    for(const reply of [{...flags,status:'unavailable'},read(null,{companyId:'c2'}),read(null,{planId:'p2'}),read(null,{id:'70102'})]) {
+    vi.setSystemTime(1_800_000_000_000+7*60_000-1)
+    io.read.mockResolvedValue(read(null))
+    await click()()
+    expect(io.step).not.toHaveBeenCalled()
+    vi.setSystemTime(1_800_000_000_000+7*60_000)
+    for(const reply of [{...flags,status:'unavailable'},read(null,{id:'70102'})]) {
       io.read.mockResolvedValue(reply)
       await click()()
       expect(io.step).not.toHaveBeenCalled()
@@ -177,12 +183,97 @@ it('reads the receipt before an unknown answer can be tried again',async()=>{
     expect(html()).toContain('3 av 3 är klara och 0 behöver kontrolleras')
   } finally { vi.useRealTimers() }
 })
+it.each([
+  ['held','found'],['not_recorded','found'],['held','missing'],['held','unreadable'],
+])('reads the receipt again before a %s answer to a second attempt: %s',async(status,receipt)=>{
+  const start=1_800_000_000_000
+  vi.useFakeTimers({now:start,toFake:['Date']})
+  try {
+    await click()()
+    // Attempt A loses its answer. It is still running on the server.
+    io.step.mockRejectedValueOnce(Error('lost')).mockResolvedValueOnce(result(1)).mockResolvedValueOnce(result(2))
+    let savedAt=0
+    io.read.mockImplementation(async()=>receipt==='unreadable'&&Date.now()>start+440_000?{...flags,status:'unavailable'}
+      :read(savedAt?Date.now()-savedAt:null))
+    await click()()
+    // After three minutes no second attempt can start, so A cannot save during it.
+    vi.setSystemTime(start+180_000)
+    io.step.mockReset()
+    await click()()
+    expect(io.step).not.toHaveBeenCalled()
+    // Even if A saves while B runs, B's answer must not claim that nothing was saved.
+    vi.setSystemTime(start+430_000)
+    io.step.mockImplementationOnce(async()=>{
+      vi.setSystemTime(start+445_000)
+      if(receipt==='found') savedAt=start+440_000
+      return result(0,status)
+    })
+    await click()()
+    expect(io.step).toHaveBeenCalledTimes(1)
+    const screen=html()
+    if(receipt==='missing') expect(screen).toContain('Inget sparades')
+    else expect(screen).not.toContain('Inget sparades')
+    if(receipt==='found') expect(screen).toContain('3 av 3 är klara och 0 behöver kontrolleras')
+    if(receipt==='unreadable') expect(screen).toContain('inget säkert svar')
+  } finally { vi.useRealTimers() }
+})
+async function lost(start:number) {
+  vi.useFakeTimers({now:start,toFake:['Date']})
+  await click()()
+  io.step.mockRejectedValueOnce(Error('lost')).mockResolvedValueOnce(result(1)).mockResolvedValueOnce(result(2))
+  io.read.mockResolvedValue(read(null))
+  await click()()
+  expect(io.step).toHaveBeenCalledTimes(3)
+}
+it('explains why a lost recipient that has left the published list is not tried again',async()=>{
+  const start=1_800_000_000_000
+  try {
+    await lost(start)
+    vi.setSystemTime(start+430_000)
+    io.prepare.mockResolvedValue({...prepared,items:items.slice(1)})
+    await click()()
+    expect(io.step).toHaveBeenCalledTimes(3)
+    const screen=html()
+    expect(screen).toMatch(/70101.*finns inte längre i den publicerade listan och inget kvitto hittades/)
+    expect(screen).toContain('Kontrollera mottagaren i nästa genomgång')
+    expect(screen).not.toMatch(/<button|från klockan|för tidigt/)
+  } finally { vi.useRealTimers() }
+})
+it.each(['companyId','adminId','planId'])('asks for a reload, not a wait, if %s changed when only lost answers remain',async field=>{
+  const start=1_800_000_000_000
+  try {
+    await lost(start)
+    vi.setSystemTime(start+60_000)
+    io.read.mockResolvedValue(read(null,{[field]:'x2'}))
+    await click()()
+    const screen=html()
+    expect(screen).toContain('Ladda om sidan')
+    expect(screen).not.toMatch(/<button|från klockan|för tidigt/)
+    expect(io.step).toHaveBeenCalledTimes(3)
+  } finally { vi.useRealTimers() }
+})
+it('finds a receipt that attempt A saved after three minutes without starting attempt B',async()=>{
+  const start=1_800_000_000_000
+  vi.useFakeTimers({now:start,toFake:['Date']})
+  try {
+    await click()()
+    io.step.mockRejectedValueOnce(Error('lost')).mockResolvedValueOnce(result(1)).mockResolvedValueOnce(result(2))
+    io.read.mockResolvedValue(read(null))
+    await click()()
+    vi.setSystemTime(start+200_000)
+    io.read.mockResolvedValue(read(15_000))
+    await click()()
+    expect(io.step).toHaveBeenCalledTimes(3)
+    expect(html()).toContain('3 av 3 är klara och 0 behöver kontrolleras')
+  } finally { vi.useRealTimers() }
+})
 it('uses a found receipt instead of a new check',async()=>{
   await click()()
   io.step.mockRejectedValueOnce(Error('lost')).mockResolvedValueOnce(result(1)).mockResolvedValueOnce(result(2))
   io.read.mockResolvedValue(read(0))
   await click()()
   expect(html()).toContain('Kvittot visar att kopplingen sparades')
+  expect(html()).toContain('3 av 3 är klara och 0 behöver kontrolleras')
   expect(html()).not.toContain('<button')
   expect(io.step).toHaveBeenCalledTimes(3)
 })
@@ -314,7 +405,7 @@ it('continues after a reload, reads the receipt of a lost answer first and store
 })
 it('shows a lost answer after a reload without starting it, and trusts nothing from another scope',async()=>{
   const at=Date.now()-600_000
-  const saved={scope,at:Date.now(),done:['70103'],unknown:{'70101':at}}
+  const saved={scope,at:Date.now(),done:['70103'],unknown:{'70101':{first:at,last:at}}}
   storage(saved)
   await click()()
   expect(io.read.mock.calls).toEqual([['70101']])

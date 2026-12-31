@@ -344,6 +344,8 @@ export async function runManualGridOwnerFollowUpWatchdog(input: { limit?: number
     .select('id,company_id,customer_id,customer_site_id,grid_owner_id,site_address_hash,created_at,last_error_code,poa_id,request_type,status,channel,case_reference,sent_at,follow_up_count,next_follow_up_at,metadata,parsed_payload')
     .in('status', ['waiting_manual_response', 'manual_response_received'])
     .eq('channel', 'manual_email')
+    // Begäran om mätvärden har egna påminnelser utan kundens namn (lib/metering/mailRequest).
+    .neq('request_type', 'metering_values_request')
     .lt('follow_up_count', MAX_FOLLOW_UPS)
     .or(`next_follow_up_at.is.null,next_follow_up_at.lte.${now.toISOString()}`)
     .order('next_follow_up_at', { ascending: true, nullsFirst: true })

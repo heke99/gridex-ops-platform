@@ -160,14 +160,16 @@ function closedFields(schema, fields) {
     !schema.patternProperties && !schema.allOf && !schema.oneOf && !schema.anyOf && !schema.$ref
 }
 assert(
-  closedFields(choices, ['early_start_request', 'order_confirmation']),
+  closedFields(choices, ['early_start_request', 'order_confirmation', 'dynamic_price_consent']),
   'legacy consent fallback is still published',
 )
-const { early_start_request: early, order_confirmation: order } = choices.properties
+const { early_start_request: early, order_confirmation: order, dynamic_price_consent: dynamicPrice } = choices.properties
 const payment = order?.properties?.payment_obligation
 const receipt = order?.properties?.production_receipt_terms
 assert(
-  closedFields(early, ['requested', 'version']) && early.properties.requested?.const === true &&
+  closedFields(dynamicPrice, ['accepted', 'risk_information_version']) && dynamicPrice.required?.length === 2 && dynamicPrice.properties.accepted?.const === true &&
+    typeof dynamicPrice.properties.risk_information_version?.const === 'string' &&
+    closedFields(early, ['requested', 'version']) && early.properties.requested?.const === true &&
     closedFields(order, ['payment_obligation', 'production_receipt_terms']) &&
     order.required?.includes('payment_obligation') &&
     !order.required.includes('production_receipt_terms') &&

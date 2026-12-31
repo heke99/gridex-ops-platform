@@ -1,4 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantUpdate } from '@/lib/supabase/tenantQuery'
 import { monthEndExclusive, monthStart } from '@/lib/analytics/utils'
 import { actualKwhForPeriod, calculateMeteringPointForecast, resolveMissingBasisIssue } from '@/lib/forecasting/meteringPointForecast'
 import { buildCompanyMonthlyMetrics, hasCustomerAnalyticsData } from '@/lib/analytics/monthlyMetricsBuilder'
@@ -78,10 +79,7 @@ export async function createForecastRun(input: {
   const periodStart = monthStart(input.periodStart)
   const periodEnd = input.periodEnd ?? monthEndExclusive(periodStart)
   // A process that died cannot close its own run. Nothing runs this long.
-  const { error: staleError } = await supabaseService
-    .from('forecast_runs')
-    .update({ status: 'failed', updated_at: new Date().toISOString() })
-    .eq('company_id', input.companyId)
+  const { error: staleError } = await tenantUpdate(input.companyId, 'forecast_runs', { status: 'failed', updated_at: new Date().toISOString() })
     .eq('status', 'running')
     .lt('created_at', new Date(Date.now() - STALE_RUN_MS).toISOString())
   if (staleError) throw staleError
@@ -111,11 +109,8 @@ export async function generateForecastRunItems(input: ForecastItemsInput): Promi
   try {
     return await storeForecastRunItems(input)
   } catch (error) {
-    const { error: closeError } = await supabaseService
-      .from('forecast_runs')
-      .update({ status: 'failed', completed_at: null, updated_at: new Date().toISOString() })
+    const { error: closeError } = await tenantUpdate(input.companyId, 'forecast_runs', { status: 'failed', completed_at: null, updated_at: new Date().toISOString() })
       .eq('id', input.forecastRunId)
-      .eq('company_id', input.companyId)
     // The original failure is what the caller needs; a later run closes a stale row.
     if (closeError) console.error('[forecast] failed run could not be closed', { companyId: input.companyId, forecastRunId: input.forecastRunId })
     throw error
