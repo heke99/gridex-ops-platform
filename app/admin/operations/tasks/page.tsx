@@ -31,6 +31,7 @@ import { needsProductionCreditDecision, PRODUCTION_CREDIT_MESSAGES, PRODUCTION_C
 import ActorTestCase from './ActorTestCase'
 import TaskGuide from './TaskGuide'
 import { operationTaskLabel, PORTAL_WITHDRAWAL_TASK } from '@/lib/operations/taskGuide'
+import { plainStaffText } from '@/lib/ui/plainStaffText'
 import { isUuid } from '@/lib/validation/uuid'
 import ProductionReceiptButton from './ProductionReceiptButton'
 import { waitingProduction } from '@/lib/ediel/production/productionReceipt'
@@ -627,10 +628,10 @@ export default async function AdminOperationsTasksPage({
  </div>
 
  <div className="mt-3 text-sm font-semibold text-slate-900 ">
- {task.title}
+ {plainStaffText(task.title)}
  </div>
  <div className="mt-1 whitespace-pre-line text-sm text-slate-700 ">
- {task.description ?? '—'}
+ {plainStaffText(task.description) || '—'}
  </div>
 
  <div className="mt-3 grid gap-2 text-xs text-slate-700 sm:grid-cols-3">

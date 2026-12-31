@@ -137,13 +137,13 @@ function makeTgtRetryReference(switchRequestId: string): string {
 async function loadSwitchContext(switchRequestId: string) {
   const supabase = await makeServerClient()
   const switchRequest = await getSupplierSwitchRequestById(supabase, switchRequestId)
-  if (!switchRequest) throw new Error('Switch request hittades inte')
+  if (!switchRequest) throw new Error('Ärendet hittades inte')
 
   const site = await getCustomerSiteById(supabase, switchRequest.site_id)
-  if (!site) throw new Error('Anläggning saknas för switchärendet')
+  if (!site) throw new Error('Anläggningen saknas på ärendet')
 
   const meteringPoint = await getMeteringPointById(supabase, switchRequest.metering_point_id)
-  if (!meteringPoint) throw new Error('Mätpunkt saknas för switchärendet')
+  if (!meteringPoint) throw new Error('Mätpunkten saknas på ärendet')
 
   const gridOwner = switchRequest.grid_owner_id
     ? await getGridOwnerById(supabase, switchRequest.grid_owner_id, switchRequest.company_id ?? site.company_id)
@@ -172,7 +172,7 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
   const actorUserId = ensureActorUserId(params.actorUserId)
   const { supabase, switchRequest, site, meteringPoint, gridOwner } = await loadSwitchContext(params.switchRequestId)
   const companyId = switchRequest.company_id ?? site.company_id ?? null
-  if (!companyId) throw new Error('PRODAT Z03 stoppades: switchärendet och anläggningen saknar company_id.')
+  if (!companyId) throw new Error('Ärendet och anläggningen saknar bolag. Ingen anmälan har gjorts. Kontakta support.')
 
   const subtype = normalizeSwitchSubtype(switchRequest)
   const replacementError = (reason: string) => new Error(params.forceRegenerate && subtype === 'H'
@@ -205,7 +205,7 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
   const contractId =
     switchRequest.customer_contract_id
     ?? switchRequest.contract_id
-  if (!contractId) throw new Error('Ärendet saknar ett bestämt avtal. Inget Z03 har skapats.')
+  if (!contractId) throw new Error('Ärendet saknar ett bestämt avtal. Ingen anmälan har gjorts. Välj avtalet på ärendet och försök igen.')
 
   if (environment === 'production' && params.manualZ03 !== true) {
     await (await import('@/lib/ediel/production/firstZ03Consent')).requireZ03Automation(companyId, contractId)
@@ -215,11 +215,11 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
     p_contract_id: contractId,
   })
   if (switchGate.error) {
-    throw new Error(`PRODAT Z03 stoppades av canonical switch-gate: ${switchGate.error.message}`)
+    throw new Error('Avtalet, fullmakten eller anläggningen är inte klar för anmälan. Ingen anmälan har gjorts. Kontrollera uppgifterna i ärendet och försök igen.', { cause: switchGate.error })
   }
 
   if (switchRequest.contract_id != null && switchRequest.contract_id !== contractId) {
-    throw new Error('Ärendet pekar på två olika avtal. Inget Z03 har skapats.')
+    throw new Error('Ärendet pekar på två olika avtal. Ingen anmälan har gjorts. Välj rätt avtal och försök igen.')
   }
   const authorization = await switchAuthorization({
     companyId, siteId: site.id, governingId: (switchGate.data as { power_of_attorney_id?: unknown } | null)?.power_of_attorney_id,
