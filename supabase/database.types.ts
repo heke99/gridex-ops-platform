@@ -114584,6 +114584,28 @@ export type Database = {
         }
         Returns: Json
       }
+      ediel_register_recipient_candidates_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_evidence_sha256: string
+          p_receiver: string
+          p_route_id: string
+          p_verified: Json
+        }
+        Returns: Json
+      }
+      ediel_register_recipient_lookup_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_evidence_sha256: string
+          p_receiver: string
+          p_route_id: string
+          p_verified: Json
+        }
+        Returns: Json
+      }
       ediel_registry_dispatch_source_v1: {
         Args: {
           p_application_reference: string
@@ -114620,6 +114642,37 @@ export type Database = {
           p_receiver: string
           p_route_id: string
           p_snapshot: Json
+        }
+        Returns: Json
+      }
+      ediel_registry_recipient_lookup_projection_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_expected: Json
+          p_family: string
+          p_receiver: string
+          p_route_id: string
+          p_snapshot: Json
+        }
+        Returns: Json
+      }
+      ediel_registry_recipient_lookup_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_existing: string
+          p_receiver: string
+          p_route_id: string
+        }
+        Returns: Json
+      }
+      ediel_registry_recipient_preview_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_offset: number
+          p_plan_id: string
         }
         Returns: Json
       }

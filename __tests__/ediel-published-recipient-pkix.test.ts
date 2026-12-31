@@ -7,9 +7,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { comparePublishedRecipients } from '../lib/ediel/security/publishedRecipientEvidence'
-import { comparePublishedRecipientRoute, comparePublishedRecipientCandidates } from '../lib/ediel/security/publishedRecipientComparison'
+import { comparePublishedRecipientRoute, comparePublishedRecipientCandidates, comparePublishedRecipientLookup } from '../lib/ediel/security/publishedRecipientComparison'
 
-const { search, rpc } = vi.hoisted(() => ({ search: vi.fn(), rpc: vi.fn() }))
+const { search, rpc, guard } = vi.hoisted(() => ({ search: vi.fn(), rpc: vi.fn(), guard: vi.fn() }))
+vi.mock('@/lib/admin/guards',()=>({requirePlatformAdminActionAccess:guard}))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc } }))
 vi.mock('ldapts', () => ({
@@ -292,4 +293,84 @@ it('requires a complete ordered projected set and a PRODAT address before readin
   }
   expect(search).not.toHaveBeenCalled()
   expect(rpc).toHaveBeenCalledTimes(4)
+})
+function pairedFixture() {
+  const {scope,source}=fixture()
+  for(const entry of source.binding.recipients) {
+    entry.rowProof[5]=entry.rowProof[7]
+    entry.rowProof[6]=entry.rowProof[8]
+  }
+  const actor=randomUUID()
+  const {companyId,routeId,family,receiverEdielId,ownerId,planId,address,subaddress,routeSha256:wire}=scope
+  const projection={searchId:randomUUID(),fingerprints:source.binding.recipients.map(r=>r.fingerprintSha256),
+    method:'lookup-v1',metadataRepairs:[] as string[]}
+  const reviewed={companyId,routeId,family,receiverEdielId,ownerId,planId,address,subaddress,wire,actorId:source.binding.actorId}
+  const query={companyId,routeId,family,receiverEdielId}
+  const candidate={data:{projection,snapshot:source},error:null}
+  const match={data:{...flags,comparison:'matches'},error:null}
+  return {actor,query,candidate,match,reviewed,projection,source}
+}
+it('pins the exact inventory amendment set and lookup method even when no amendment was required',async()=>{
+  const {actor,query,candidate,match,projection,source}=pairedFixture()
+  const ordinary={data:{snapshot:source,projection:{searchId:projection.searchId,fingerprints:projection.fingerprints}},error:null}
+  const changed={data:{snapshot:source,projection:{...projection,metadataRepairs:[source.binding.recipients[0].id]}},error:null}
+  const plan=async (record:unknown,normal=false)=>{
+    rpc.mockResolvedValueOnce(record).mockResolvedValueOnce(record).mockResolvedValueOnce(match)
+    const result=await (normal?comparePublishedRecipientCandidates:comparePublishedRecipientLookup)(actor,query,phase)
+    if(result.status!=='compared') throw Error('missing proof')
+    return result.evidenceSha256
+  }
+  const initial=await plan(candidate)
+  expect(await plan(ordinary,true)).not.toBe(initial)
+  expect(await plan(changed)).not.toBe(initial)
+  rpc.mockResolvedValueOnce(changed)
+  expect(await comparePublishedRecipientLookup(actor,query,{phase:'recheck',expectedSha256:initial})).toEqual(held)
+})
+it('combines TR.15 with the actual PKIX proof and returns only a sanitized report',async()=>{
+  const {reviewPublishedRecipientBatch}=await import('../lib/ediel/security/publishedRecipientBatchReview')
+  const {actor,candidate,match,reviewed,source}=pairedFixture()
+  guard.mockResolvedValue({isAdmin:true,isPlatformAdmin:true,userId:actor,companyId:reviewed.companyId})
+  const {family,...binding}=reviewed
+  const response={searchId:randomUUID(),searchedAt:new Date(Date.now()-1000).toISOString(),
+    result:'found',certificates:[certs.v3.first,certs.v3.second].map(c=>c.raw.toString('base64'))}
+  const row={...reviewed,family,market:'EL',role:'Netowner',source:'verified' as const,
+    environment:'production',previousAddress:null,registration:'absent' as const}
+  const batch={companyId:row.companyId,planId:row.planId,routes:[row]}
+  const scope={...binding,roots:source.roots}
+  rpc.mockResolvedValueOnce({data:{scope,answer:{...response,search:false}},error:null})
+    .mockResolvedValueOnce({data:{scope,answer:response},error:null})
+    .mockResolvedValueOnce(candidate).mockResolvedValueOnce(candidate).mockResolvedValueOnce(match)
+  const report=await reviewPublishedRecipientBatch(batch)
+  expect(report).toMatchObject({...flags,status:'compared',total:1,held:0,compared:1,registered:false})
+  expect(search).toHaveBeenCalledOnce()
+  expect(rpc.mock.calls.map(([name])=>name)).toEqual([
+    'ediel_registry_recipient_lookup_v1','ediel_registry_recipient_lookup_v1',
+    ...Array(3).fill('ediel_registry_recipient_lookup_projection_v1'),
+  ])
+  for(const value of [mailbox,actor,reviewed.actorId,reviewed.wire,source.roots[0].rootSha256,response.searchId,
+    'BEGIN CERTIFICATE','evidenceSha256',fingerprint(certs.v3.first)]) expect(JSON.stringify(report)).not.toContain(value)
+})
+it.each(['inventory','route_mismatch','comparison'] as const)('reports a distinct %s hold without accepting the recipient',async reason=>{
+  const {reviewPublishedRecipientBatch}=await import('../lib/ediel/security/publishedRecipientBatchReview')
+  const {actor,candidate,reviewed,source}=pairedFixture()
+  guard.mockResolvedValue({isAdmin:true,isPlatformAdmin:true,userId:actor,companyId:reviewed.companyId})
+  const {family,...binding}=reviewed
+  const answer={searchId:randomUUID(),searchedAt:new Date(Date.now()-1000).toISOString(),
+    result:'found',certificates:[certs.v3.first,certs.v3.second].map(c=>c.raw.toString('base64'))}
+  const scope={...binding,roots:source.roots}
+  const row={...reviewed,family,market:'EL',role:'Netowner',source:'verified' as const,
+    environment:'production',previousAddress:null,registration:'absent' as const}
+  rpc.mockResolvedValueOnce({data:{scope,answer:{...answer,search:false}},error:null})
+    .mockResolvedValueOnce({data:{scope,answer},error:null})
+  if(reason==='comparison') {
+    directory(certs.v3.revoked)
+    rpc.mockResolvedValueOnce(candidate)
+  } else {
+    rpc.mockResolvedValueOnce({data:null,error:{code:reason==='route_mismatch'?'GX273':'GX274'}})
+  }
+  const report=await reviewPublishedRecipientBatch({companyId:row.companyId,planId:row.planId,routes:[row]})
+  expect(report).toMatchObject({...flags,status:'review',total:1,held:1,compared:0,registered:false})
+  expect(report.rows[0].reason).toBe(reason)
+  expect(rpc).toHaveBeenCalledTimes(3)
+  expect(search).toHaveBeenCalledTimes(reason==='comparison'?1:0)
 })

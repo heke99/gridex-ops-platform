@@ -1,0 +1,337 @@
+{
+ "changed": [
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION guard_registered_recipient_insert_v1()"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION project_recipient_lookup_v1(p_actor_user_id uuid, p_company_id uuid, p_route_id uuid, p_receiver text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION registration_list_end_v1(p_item jsonb, p_checked_at timestamp with time zone)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION require_registration_inventory_v1(p_actor_id uuid, p_receiver text, p_route_id uuid, p_address text, p_allow_missing boolean)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "CONSTRAINT",
+   "registry_recipient_registrations registry_recipient_registrations_evidence_sha256_key"
+  ],
+  [
+   "gridex_certificate_trust",
+   "CONSTRAINT",
+   "registry_recipient_registrations registry_recipient_registrations_pkey"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "guard_registered_recipient_insert_v1()"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "project_recipient_lookup_v1(uuid, uuid, uuid, text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "registration_list_end_v1(jsonb, timestamp with time zone)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "require_registration_inventory_v1(uuid, text, uuid, text, boolean)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ROW SECURITY",
+   "registry_recipient_registrations"
+  ],
+  [
+   "gridex_certificate_trust",
+   "TABLE",
+   "registry_recipient_registrations"
+  ],
+  [
+   "gridex_certificate_trust",
+   "TRIGGER",
+   "registry_recipient_registrations immutable_registration"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION batch_current_el_actor_source_v1(p_actor_id uuid, p_scope jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION batch_ediel_verify_registry_el_actor_v1(p_actor_user_id uuid, p_actor_id uuid, p_route_id uuid, p_scope jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION batch_ediel_verify_registry_grid_owner_v1(p_actor_user_id uuid, p_actor_id uuid, p_scope jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION batch_plan_route_tuple_v1(r public.platform_actor_routes)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION batch_plan_verified_grid_owner_family_v1(v public.actor_readiness_status, p_company_id uuid, p_family text)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION batch_plan_verified_grid_owner_group_v1(p_owner public.grid_owners)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION batch_require_el_route_v1(rid uuid, p_scope jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION batch_route_source_v1(rid uuid, p_scope jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION historical_identity_v1(rec jsonb, declaration jsonb, created_at timestamp with time zone, updated_at timestamp with time zone, imported_at timestamp with time zone)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION historical_owner_roles_v1(rec jsonb, extras jsonb, source_roles jsonb, claims integer)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION owner_xml_declarations_v1(p_source bytea)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION reviewed_owners_with_history_v1(p_actor_user_id uuid, p_ui_run_id uuid, p_apply boolean, p_preview_digest text)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "batch_current_el_actor_source_v1(uuid, jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "batch_ediel_verify_registry_el_actor_v1(uuid, uuid, uuid, jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "batch_ediel_verify_registry_grid_owner_v1(uuid, uuid, jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "batch_plan_route_tuple_v1(public.platform_actor_routes)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "batch_plan_verified_grid_owner_family_v1(public.actor_readiness_status, uuid, text)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "batch_plan_verified_grid_owner_group_v1(public.grid_owners)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "batch_require_el_route_v1(uuid, jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "batch_route_source_v1(uuid, jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "commit_registry_write_v1(uuid, uuid, jsonb, jsonb, text)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "electricity_effects_v1(jsonb, jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "historical_identity_v1(jsonb, jsonb, timestamp with time zone, timestamp with time zone, timestamp with time zone)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "historical_owner_roles_v1(jsonb, jsonb, jsonb, integer)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "owner_effects_v1(jsonb, jsonb, jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "owner_state_v1(jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "owner_xml_declarations_v1(bytea)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "require_write_binding_v1(bytea, jsonb, jsonb, text)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "retired_el_route_v1(public.platform_actor_routes)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "reviewed_owners_with_history_v1(uuid, uuid, boolean, text)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "verify_owner_outcomes_v1(uuid, uuid, text, jsonb)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_register_recipient_candidates_v1(p_actor_user_id uuid, p_company_id uuid, p_route_id uuid, p_receiver text, p_evidence_sha256 text, p_verified jsonb)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_register_recipient_lookup_v1(p_actor_user_id uuid, p_company_id uuid, p_route_id uuid, p_receiver text, p_evidence_sha256 text, p_verified jsonb)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_registry_recipient_lookup_projection_v1(p_actor_user_id uuid, p_company_id uuid, p_route_id uuid, p_receiver text, p_family text, p_snapshot jsonb, p_expected jsonb)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_registry_recipient_lookup_v1(p_actor_user_id uuid, p_company_id uuid, p_route_id uuid, p_receiver text, p_existing uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_registry_recipient_preview_v1(p_actor_user_id uuid, p_company_id uuid, p_plan_id uuid, p_offset integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_register_recipient_candidates_v1(uuid, uuid, uuid, text, text, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_register_recipient_lookup_v1(uuid, uuid, uuid, text, text, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_registry_recipient_candidates_v1(uuid, uuid, uuid, text, text, jsonb, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_registry_recipient_lookup_projection_v1(uuid, uuid, uuid, text, text, jsonb, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_registry_recipient_lookup_v1(uuid, uuid, uuid, text, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_registry_recipient_preview_v1(uuid, uuid, uuid, integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_refresh_actor_certificate_statuses(text)"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "ediel_certificates registry_recipient_insert_guard"
+  ]
+ ],
+ "modified": [
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "commit_registry_write_v1(uuid, uuid, jsonb, jsonb, text)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "electricity_effects_v1(jsonb, jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "owner_effects_v1(jsonb, jsonb, jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "owner_state_v1(jsonb)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "require_write_binding_v1(bytea, jsonb, jsonb, text)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "retired_el_route_v1(public.platform_actor_routes)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "verify_owner_outcomes_v1(uuid, uuid, text, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_registry_recipient_candidates_v1(uuid, uuid, uuid, text, text, jsonb, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_refresh_actor_certificate_statuses(text)"
+  ]
+ ],
+ "removed": []
+}

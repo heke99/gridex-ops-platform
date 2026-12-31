@@ -55,6 +55,9 @@ type Evidence = Pick<Scope, 'companyId'|'ownerId'|'planId'|'routeId'|'environmen
 // the same locks. Compare in a fresh transaction by calling 79260 with the
 // original scope (including family, address and subaddress) and p_expected.
 export type PublishedEvidencePort = {
+  // Internal use only after the final scope and time checks. Never returned to the browser.
+  collectProjectedLiveProof?(expectedSha256:string):void
+  collectVerifiedLists?(lists:Array<Decision & {crlPem:string;crlSha256:string}>):void
   readCurrent(scope:Readonly<Scope>):Promise<unknown>
   compareCurrent(scope:Readonly<Scope>, expected:Evidence):Promise<unknown>
 }
@@ -147,14 +150,19 @@ export async function comparePublishedRecipients(
       receiverEdielId:scope.receiverEdielId,environment:scope.environment,routeSha256:scope.routeSha256,
       binding,leaves,
     }
-    const proof=sha(JSON.stringify(['gridex/published-recipient/v1',source,leaves,issuers.map(i=>i.crlSha256),
-      ...(projection ? ['candidate',projection] : [])]))
+    const basis=['gridex/published-recipient/v1',source,leaves,issuers.map(i=>i.crlSha256)]
+    const proof=sha(JSON.stringify(projection ? [...basis,'candidate',projection] : basis))
     if (phase.phase==='recheck' && phase.expectedSha256!==proof) return held
     if (!isDeepStrictEqual(source,publishedRecipientSnapshot.parse(await port.readCurrent(scope)))) return held
     result.parse(await port.compareCurrent(scope,structuredClone(expected)))
     const now=Date.now()
     if (certificates.some((c,i)=>!current(c,now) || !rowCurrent(recipients[i],now)) ||
         issuers.some(i=>!current(i.ca,now) || !(i.from<=now && now<i.to))) return held
+    port.collectVerifiedLists?.(issuers.map(({decision,crlPem,crlSha256})=>({...decision,crlPem,crlSha256})))
+    // A successful 79270 registration must reproduce the exact snapshot in
+    // 79268. Only the candidate suffix (including any 79272 repairs) drops
+    // out. The caller must still check this digest against a fresh live read.
+    if (projection) port.collectProjectedLiveProof?.(sha(JSON.stringify(basis)))
     return {...flags,status:'compared',evidenceSha256:proof,count:leaves.length} as const
   } catch {
     return held

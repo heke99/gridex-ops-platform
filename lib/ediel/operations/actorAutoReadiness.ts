@@ -1,4 +1,4 @@
-import { checkedLookup, updateInventoryCertificate, InventoryRun, inventoryDate, inventoryStatus, matchesSharedCertificate, sharedCertificateColumns, type ExistingEdielCertificateRow } from '@/lib/ediel/certificates/inventoryStatus'
+import { checkedLookup, updateInventoryCertificate, InventoryRun, inventoryDate, inventoryStatus, matchesSharedCertificate, routeMetadata, sharedCertificateColumns, type ExistingEdielCertificateRow } from '@/lib/ediel/certificates/inventoryStatus'
 import { supabaseService } from '@/lib/supabase/service'
 import { fetchReceiverCertificatesFromExpisoft } from '@/lib/ediel/security/expisoftCertificateDirectory'
 import { refreshProductionRouteProfileReadiness } from '@/lib/ediel/routeProfileProductionReadiness'
@@ -192,7 +192,7 @@ async function syncExistingEdielCertificatesForRoutes(routes: CertificateLookupR
         rawCertificatePem: cert.public_certificate_pem,
         metadata: {
           copiedFromEdielCertificateId: cert.id,
-          routeId: route.route_id,
+          ...routeMetadata(route.route_id),
           ownerEdielId: cert.owner_ediel_id,
           source: 'existing_ediel_certificates_sync',
           crlStatus: cert.metadata?.crlStatus ?? cert.metadata?.crl_status ?? null,
@@ -303,7 +303,7 @@ async function syncCertificateLookupRoutes(runType: 'certificate_refresh' | 'man
           sourceUrl: lookup.ldapUrl,
           rawCertificatePem: cert.pem,
           metadata: {
-            routeId: route.route_id,
+            ...routeMetadata(route.route_id),
             lookupEmail: lookup.lookupEmail,
             fetchedFromLdap: lookup.fetchedFromLdap,
             throttled: lookup.throttled,
