@@ -853,4 +853,25 @@ describe('bolagets egen brevlåda', () => {
       expect((await open()).map(row => row.cause)).toEqual(['interchange_file_rejected'])
     } finally { for (const box of boxes) await s.seed(`update ediel_mailboxes set company_id=${box.company_id ? `'${box.company_id}'` : 'null'},is_shared_platform_mailbox=true,metadata='{"scope":"platform_shared"}' where id='${box.id}'`) }
   }, 240_000)
+
+  it('kan spårningsraden inte sparas behåller mejlet sitt bolag, och omkörningen ger raden och svaret', async () => {
+    const boxes = await s.rows<{ id: string; company_id: string | null }>('select id,company_id from ediel_mailboxes')
+    const trail = () => s.rows<{ old: string }>(`select old_values->>'company_id' as old from audit_logs where metadata->>'reason'='interchange_file_answered_by_address_owner' and entity_id in (select id::text from inbound_email_messages)`)
+    await s.seed(`update ediel_mailboxes set company_id='${AGENT}',is_shared_platform_mailbox=false,metadata='{}';
+      create function prov_stoppa_rad() returns trigger language plpgsql as $$begin if new.metadata->>'reason'='interchange_file_answered_by_address_owner' then raise exception 'prov_stopp'; end if; return new; end$$;
+      create trigger prov_stoppa_rad before insert on audit_logs for each row execute function prov_stoppa_rad()`)
+    try {
+      s.deliver(file([prodat('1', ADDRESS), wrongCount(prodat('2', ADDRESS))]))
+      await runMail(boxes[0].id)
+      expect((await files()).map(row => row.company_id)).toEqual([AGENT])
+      expect([await answers(), await trail()]).toEqual([[], []])
+      await s.seed('drop trigger prov_stoppa_rad on audit_logs')
+      for (const mail of await files()) await processInboundEmailMessage({ inboundEmailMessageId: mail.id, actorUserId: ACTOR })
+      expect(await trail()).toEqual([{ old: AGENT }])
+      expect(await answers()).toEqual([uci('4')])
+    } finally {
+      await s.seed('drop trigger if exists prov_stoppa_rad on audit_logs; drop function prov_stoppa_rad()')
+      for (const box of boxes) await s.seed(`update ediel_mailboxes set company_id=${box.company_id ? `'${box.company_id}'` : 'null'},is_shared_platform_mailbox=true,metadata='{"scope":"platform_shared"}' where id='${box.id}'`)
+    }
+  }, 240_000)
 })
