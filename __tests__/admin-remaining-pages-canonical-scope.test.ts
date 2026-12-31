@@ -58,7 +58,7 @@ vi.mock('@/lib/admin/guards', () => ({
     isPlatformAdmin: io.platform, companyId: io.companyId,
     permissions: ['billing_underlay.read', 'billing_underlay.export', 'metering.read', 'customers.read', 'communication.read', 'users.read', 'audit.read', 'contracts.read', 'pricing.write'],
   }),
-  requireAdminPageAccess: async () => guard(), requireAdminPageKeyAccess: async () => guard(),
+  requirePlatformAdminAccess: async () => guard(), requireAdminPageAccess: async () => guard(), requireAdminPageKeyAccess: async () => guard(),
   isPlatformAdminContext: () => io.platform,
 }))
 vi.mock('@/lib/tenant/scope', () => ({
