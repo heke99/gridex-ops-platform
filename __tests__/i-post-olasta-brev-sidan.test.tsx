@@ -31,6 +31,11 @@ it('visar antal, datum i svensk tid, avsändare och nästa försök, tätt eller
   expect(text).not.toContain('Ett fel registrerades')
   expect(text).not.toContain('Nummer i brevlådan')
 })
+it('ett brev från före ett byte av brevlåda visas först, utan löfte om nytt försök', async () => {
+  const text = await show(row([attempt(10), attempt(9, { uid: undefined, mailbox_fingerprint: undefined, uid_validity: undefined, lost_at: '2026-12-31T10:00:00Z' })]))
+  expect(text).toContain('2 brev gick inte att läsa.')
+  expect(text).toMatch(/natbolag\.example\. Brevlådan har bytts eller ställts om, och brevet är inte hittat där\..*Nästa försök/)
+})
 it('döljer avsändaren när bolaget har kunder med skyddade uppgifter, och när det inte går att avgöra', async () => {
   for (const answer of [async () => new Set(['kund']), async () => { throw new Error('nere') }]) {
     io.protected.mockImplementation(answer)

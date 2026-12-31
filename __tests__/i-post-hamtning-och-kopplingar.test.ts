@@ -6,7 +6,7 @@ import { createFakeDb } from './helpers/poaMailFakeDb'
 
 type Row = Record<string, unknown>
 const io = vi.hoisted(() => ({ db: null as unknown as ReturnType<typeof createFakeDb>, letters: [] as Row[], broken: new Set<number>(), fetched: [] as number[],
-  reads: [] as string[], usable: true, dropConnection: new Set<number>(), verified: true, retired: [] as string[], linked: false }))
+  reads: [] as string[], usable: true, dropConnection: new Set<number>(), verified: true, retired: [] as string[], linked: false, uidValidity: 7, headerWorks: false }))
 vi.mock('@/lib/inbound-mail/manualInboundRouting', async original => {
   const real = await original<typeof import('@/lib/inbound-mail/manualInboundRouting')>()
   // Bara proven för två samtidiga kanaler får en färdig koppling. Övriga prov kör den riktiga.
@@ -35,14 +35,16 @@ vi.mock('@/lib/inbound-mail/manualSenderVerification', () => ({ verifyManualMail
   signing_domain: 'natbolag.example', signed_headers: ['from', 'subject', 'in-reply-to', 'references'], verified_at: '2026-12-31T10:00:00Z' } : { status: 'unverified' } }))
 vi.mock('imapflow', async () => ({ ImapFlow: class extends (await import('node:events')).EventEmitter {
   usable = true
-  get mailbox() { return { uidValidity: BigInt(7), uidNext: Math.max(0, ...io.letters.map(letter => Number(letter.uid))) + 1 } }
+  get mailbox() { return { uidValidity: BigInt(io.uidValidity), uidNext: Math.max(0, ...io.letters.map(letter => Number(letter.uid))) + 1 } }
   async connect() {} async logout() {}
   async getMailboxLock() { return { release() {} } }
-  async search(query: { seen?: boolean; uid?: string }) {
+  async search(query: { seen?: boolean; uid?: string; header?: Record<string, string> }) {
+    if (query.header) return io.letters.filter(letter => (letter.envelope as Row).messageId === query.header!['message-id']).map(letter => letter.uid)
     if (query.seen === false) return io.letters.filter(letter => !letter.seen).map(letter => letter.uid)
     return io.letters.filter(letter => Number(letter.uid) >= Number(query.uid!.split(':')[0])).map(letter => letter.uid)
   }
-  async fetchOne(uid: string) {
+  async fetchOne(uid: string, query: { source?: boolean }) {
+    if (!query.source) { if (io.headerWorks) return io.letters.find(letter => String(letter.uid) === uid) ?? false; throw new Error('synthetic unreadable letter') }
     io.fetched.push(Number(uid))
     if (io.dropConnection.has(Number(uid))) { this.usable = false; throw new Error('connection closed') }
     if (io.broken.has(Number(uid))) throw new Error('synthetic unreadable letter')
@@ -53,6 +55,7 @@ vi.mock('imapflow', async () => ({ ImapFlow: class extends (await import('node:e
 
 import { ingestManualInboundEmail, type ManualInboundEmail } from '@/lib/inbound-mail/manualInboundIngestion'
 import { runManualInboundMailEngine } from '@/lib/inbound-mail/manualMailboxPoller'
+import { unreadManualLetters } from '@/lib/inbound-mail/unreadManualLetters'
 
 const start = new Date('2026-12-31T10:00:00Z')
 const raw = (uid: number, body = `Svar ${uid}`) => Buffer.from(`From: svar@natbolag.example\r\nSubject: Fraga ${uid}\r\nMessage-ID: <brev-${uid}@natbolag.example>\r\nContent-Type: text/plain\r\n\r\n${body}`)
@@ -64,7 +67,7 @@ const round = async (minutes = 5) => { vi.setSystemTime(new Date(Date.now() + mi
 
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(start); vi.stubEnv('MANUAL_MAIL_AI_ENABLED', '0')
-  io.letters = []; io.broken = new Set(); io.dropConnection = new Set(); io.fetched = []; io.reads = []; io.verified = true; io.retired = []; io.linked = false
+  io.letters = []; io.broken = new Set(); io.dropConnection = new Set(); io.fetched = []; io.reads = []; io.verified = true; io.retired = []; io.linked = false; io.uidValidity = 7; io.headerWorks = false
   io.db = createFakeDb({ manual_communication_mailboxes: [{ id: 'mailbox-1', company_id: null, environment: 'production', is_active: true, is_verified: true,
     imap_host: 'imap.example.test', imap_username: 'post@example.test', from_email: 'post@example.test', last_polled_at: null, poll_interval_minutes: 5, locked_at: null, metadata: {} }],
   manual_inbound_messages: [], inbound_operation_events: [], grid_owner_information_requests: [], grid_owner_contact_channels: [], platform_actor_contacts: [],
@@ -122,6 +125,46 @@ describe('OPS-048: ett brev i taget', () => {
     io.db.client.from = real
     await round()
     expect(JSON.stringify(mailbox().metadata)).not.toContain('svar@natbolag.example')
+  })
+  const missing = () => unreadManualLetters(mailbox() as never)
+  it.each([['numrerar om breven', () => { io.uidValidity = 8 }], ['får ny inställning', () => { mailbox().imap_username = 'ny@example.test' }]])('ett brev som saknas följer med när brevlådan %s, även när det är läst', async (_name, change) => {
+    await round()
+    io.headerWorks = true; io.letters = [letter(10)]; io.broken.add(10)
+    await round()
+    change(); Object.assign(io.letters[0], { uid: 3, seen: true }); io.broken = new Set([3])
+    await round()
+    expect(missing()).toEqual([expect.objectContaining({ lost: false, sender: 'svar@natbolag.example', receivedAt: start.toISOString(), attempts: 2 })])
+    io.broken.clear()
+    await round()
+    expect(stored().map(row => row.subject)).toEqual(['Fraga 10'])
+    expect(missing()).toEqual([]); expect(mailbox().last_error).toBeNull()
+  })
+  it('ett brev som inte finns efter bytet visas tills det hittas, och tas bort från listan när det har lästs in', async () => {
+    await round()
+    io.headerWorks = true; io.letters = [letter(10)]; io.broken.add(10)
+    await round()
+    const old = io.letters[0]
+    io.uidValidity = 8; io.letters = []
+    await round(); await round()
+    expect(missing()).toEqual([expect.objectContaining({ lost: true, sender: 'svar@natbolag.example', nextAttemptAt: null })])
+    expect(mailbox().last_error).toBe('Brev som inte kunde läsas in: 1. Från före ett byte av brevlåda: 1.')
+    io.letters = [{ ...old, uid: 4 }]
+    await round()
+    expect(stored()).toHaveLength(1); expect(missing()).toEqual([]); expect(mailbox().last_error).toBeNull()
+  })
+  it('en full lista stoppar inte omtagen, och det nya brevet väntar i stället för att tappas', async () => {
+    await round()
+    const scan = (mailbox().metadata as { manual_imap_scan: { uid_validity: string; mailbox_fingerprint: string } }).manual_imap_scan
+    mailbox().metadata = { manual_imap_scan: { ...scan, last_scanned_uid: 500 }, message_attempts: Object.fromEntries(Array.from({ length: 500 }, (_, index) => [`uid:${index + 1}`,
+      { attempts: 1, uid: index + 1, uid_validity: scan.uid_validity, mailbox_fingerprint: scan.mailbox_fingerprint, last_attempt_at: new Date(Date.now() - 60_000).toISOString() }])) }
+    io.letters = [...Array.from({ length: 500 }, (_, index) => ({ ...letter(index + 1), seen: true })), { ...letter(501), seen: true }, { ...letter(502), seen: true }]; io.broken.add(501)
+    const first = await round()
+    expect(first.ingested).toBeGreaterThan(5)
+    expect(io.fetched).not.toContain(502)
+    expect((mailbox().metadata as { manual_imap_scan: Row }).manual_imap_scan.last_scanned_uid).toBe(500)
+    io.broken.clear()
+    await round()
+    expect(stored().map(row => row.subject)).toEqual(expect.arrayContaining(['Fraga 501', 'Fraga 502']))
   })
   it('ger upp de täta omtagen efter fem försök men behåller brevet, visar det och prövar igen nästa dygn', async () => {
     await round()

@@ -5,7 +5,9 @@ export type MessageAttempt = {
   attempts: number; last_attempt_at: string; dead_lettered_at?: string; uid?: number | null
   uid_validity?: string; mailbox_fingerprint?: string
   /** Finns bara så länge brevet saknas i OPS, så att personalen kan hitta det. */
-  received_at?: string; sender?: string
+  received_at?: string; sender?: string; message_id?: string
+  /** Brevlådan byttes eller numrerades om medan brevet saknades. Hämtningen letar efter brevet med dess brev-id. */
+  lost_at?: string; searched_at?: string
 }
 export type MailboxScan = { version: 1; uid_validity: string; mailbox_fingerprint: string; last_scanned_uid: number }
 type Row = Record<string, unknown>
@@ -32,7 +34,11 @@ export function readMessageAttempts(metadata: unknown): Record<string, MessageAt
   return attempts
 }
 
-export type UnreadLetter = { number: number; receivedAt: string | null; sender: string | null; attempts: number; nextAttemptAt: string | null }
+/** Ett brev som saknas i OPS, i den nuvarande brevlådan eller sedan före ett byte. */
+export const stillMissing = (attempt: MessageAttempt, scan: Pick<MailboxScan, 'uid_validity' | 'mailbox_fingerprint'>) =>
+  Boolean(attempt.lost_at) || attemptInScan(attempt, scan) && validUid(attempt.uid)
+
+export type UnreadLetter = { key: string; lost: boolean; receivedAt: string | null; sender: string | null; attempts: number; nextAttemptAt: string | null }
 
 /** De brev som saknas just nu, äldst först. Nästa försök är null när ingen hämtning är planerad. */
 export function unreadManualLetters(mailbox: { metadata: unknown; is_active: boolean; is_verified: boolean; last_polled_at: string | null; poll_interval_minutes: number | null }): UnreadLetter[] {
@@ -42,17 +48,17 @@ export function unreadManualLetters(mailbox: { metadata: unknown; is_active: boo
   const interval = Number(mailbox.poll_interval_minutes)
   const lastPoll = Date.parse(mailbox.last_polled_at ?? '')
   const nextPoll = Number.isNaN(lastPoll) ? 0 : lastPoll + (interval > 0 ? interval : 5) * 60_000
-  return Object.values(readMessageAttempts(mailbox.metadata))
-    .filter(attempt => attemptInScan(attempt, current) && validUid(attempt.uid))
-    .sort((a, b) => a.uid! - b.uid!)
-    .map(attempt => {
+  return Object.entries(readMessageAttempts(mailbox.metadata))
+    .filter(([, attempt]) => stillMissing(attempt, current))
+    .sort(([, a], [, b]) => Number(Boolean(b.lost_at)) - Number(Boolean(a.lost_at)) || (a.uid ?? 0) - (b.uid ?? 0))
+    .map(([key, attempt]) => {
       const slow = attempt.dead_lettered_at ? Date.parse(attempt.last_attempt_at) + SLOW_RETRY_MS : 0
       const next = Math.max(nextPoll, Number.isNaN(slow) ? 0 : slow)
       return {
-        number: attempt.uid!, attempts: attempt.attempts,
+        key, lost: Boolean(attempt.lost_at), attempts: attempt.attempts,
         receivedAt: typeof attempt.received_at === 'string' && !Number.isNaN(Date.parse(attempt.received_at)) ? attempt.received_at : null,
         sender: typeof attempt.sender === 'string' && attempt.sender ? attempt.sender : null,
-        nextAttemptAt: mailbox.is_active && mailbox.is_verified ? new Date(next).toISOString() : null,
+        nextAttemptAt: !attempt.lost_at && mailbox.is_active && mailbox.is_verified ? new Date(next).toISOString() : null,
       }
     })
 }

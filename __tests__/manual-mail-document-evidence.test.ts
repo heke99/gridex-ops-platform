@@ -169,7 +169,7 @@ describe('immutable document evidence corpus', () => {
     if (result.ok) expect(result.catalog.map(entry => [entry.locator, entry.part, entry.text])).toEqual([['page:1', 0, lines[0]], ['page:1', 1, lines[1]]])
   })
 
-  it.each(['a'.repeat(2001), '1234 '.repeat(500)])('rejects an oversized complete paragraph instead of slicing it', text => {
+  it.each(['a'.repeat(2001), '1234 '.repeat(500), `Anläggnings-ID: 735999100000000001 ${'a'.repeat(1500)}\nAnläggnings-ID: 735999100000000002 ${'b'.repeat(600)}`])('rejects an oversized complete paragraph instead of slicing it', text => {
     expect(createManualMailSourceCorpus('', [{ ...units()[0], text }], manifest())).toMatchObject({ ok: false, reasons: ['document_source_paragraph_limit'] })
   })
 
