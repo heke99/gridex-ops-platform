@@ -384,7 +384,7 @@ it.each(pages)('öppnar %s', async (heading, load) => {
       [read, { p_actor_user_id: admin.userId, p_environment: 'production' }],
     ])
     expect(text).toContain('Utfärdare för Ediel')
-    expect(text).not.toContain('Det gick inte att läsa utfärdarbesluten')
+    expect(text).not.toContain('Det gick inte att läsa vilka utfärdare som är godkända')
     for (const issuer of ['Steria AB · EDIEL CA v2', 'Expisoft AB · EDIEL CA v3']) {
       expect(text).toContain(issuer + ' · Roten eller spärrlistan kunde inte kontrolleras. Inget nytt beslut kan fattas.')
     }

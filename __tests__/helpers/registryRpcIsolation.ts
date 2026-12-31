@@ -3,7 +3,7 @@ import { expect } from 'vitest'
 import { UNKNOWN_ID, outcomeKey, type IsolationProbe, type Outcome, type Signature } from './companyIsolationProbe'
 import { COMPANY, MEMBER, PLATFORM_ADMIN, fixedId, type Side, type RowOverrides, type Row } from './twoCompanySeedGraph'
 
-// The job is platform-wide. The other six entry points require the service
+// The job is platform-wide. The other seven entry points require the service
 // and a current platform administrator. Neither a member nor a company can
 // authorize the other company, even with its own valid receipt.
 const register = 'ediel_register_recipient_candidates_v1'
@@ -12,8 +12,9 @@ const project = 'ediel_registry_recipient_lookup_projection_v1'
 const bind = 'ediel_register_recipient_lookup_v1'
 const preview = 'ediel_registry_recipient_preview_v1'
 const single = 'ediel_registry_recipient_row_v1'
+const receipt = 'ediel_registry_recipient_receipt_v1'
 const refresh = 'gridex_refresh_actor_certificate_statuses'
-export const registryRpcs = [register, lookup, project, bind, preview, single, refresh]
+export const registryRpcs = [register, lookup, project, bind, preview, single, receipt, refresh]
 const receiver = '70101'
 const direction = (side: Side) => ({
   company: COMPANY[side], route: fixedId(side, 'recipient-route'), plan: fixedId(side, 'recipient-plan'),
@@ -24,7 +25,7 @@ function inputs(name: string, side: Side): Row {
   const q = direction(side)
   const base = { p_actor_user_id: PLATFORM_ADMIN, p_company_id: q.company }
   if (name === preview) return { ...base, p_plan_id: q.plan, p_offset: 8 }
-  if (name === single) return { ...base, p_receiver: receiver }
+  if (name === single || name === receipt) return { ...base, p_receiver: receiver }
   const scope = { ...base, p_route_id: q.route, p_receiver: receiver }
   if (name === lookup) return { ...scope, p_existing: q.search }
   if (name === project) return { ...scope, p_family: 'PRODAT', p_snapshot: null, p_expected: null }

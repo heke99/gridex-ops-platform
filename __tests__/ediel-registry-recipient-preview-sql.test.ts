@@ -104,6 +104,9 @@ beforeAll(async()=>{
     ${sql('79247_registry_published_route')}
     ${sql('79274_registry_recipient_preview')}
     ${sql('79801_registry_recipient_row')}
+    create table gridex_certificate_trust.registry_recipient_registrations(
+      receiver_ediel_id text,company_id uuid,plan_id uuid,recorded_at timestamptz);
+    ${sql('79800_registry_recipient_receipt')}
     insert into public.companies values ('${company}','active',true,false,'active',null,null,null);
     insert into public.platform_actor_routes values ('${route}','${actor}','70101','70101',null,'${mailbox}','SCH',null);
     insert into public.actor_electricity_scope_classification_v values ('${actor}','70101',true,true,false,false);
@@ -344,4 +347,28 @@ it('includes every other published recipient with the same actor, also blocked o
     values ('${id(60)}','${actor}','70112','70112'),('${id(61)}','${actor}','70999','70999'),('${id(62)}','${id(63)}','70103','70103')`)
   const full=[...(await pageOf()).rows,...(await pageOf(8)).rows]
   expect((await single())?.rows).toEqual([full[0],full[11]])
+})
+
+it('finds a receipt only for the same company, recipient and publication',async()=>{
+  const receipt=async(receiver='70101',org=company,user=admin,role='service_role')=>{
+    await db.exec('savepoint receipt;set local role '+role)
+    try {
+      const {rows}=await db.query<{r:Record<string,unknown>|null}>('select public.ediel_registry_recipient_receipt_v1($1,$2,$3) r',[user,org,receiver])
+      await db.exec('reset role;release savepoint receipt')
+      return rows[0].r
+    } catch(error) { await db.exec('rollback to savepoint receipt;release savepoint receipt'); throw error }
+  }
+  const none={companyId:company,planId:plan,receiverEdielId:'70101',ageMs:null}
+  await db.exec(`insert into gridex_certificate_trust.registry_recipient_registrations values
+    ('70101','${otherCompany}','${plan}',now()),('70102','${company}','${plan}',now()),('70101','${company}','${id(700)}',now())`)
+  expect(await receipt()).toEqual(none)
+  await db.exec(`insert into gridex_certificate_trust.registry_recipient_registrations values
+    ('70101','${company}','${plan}',now()-interval '1 day'),('70101','${company}','${plan}',now()-interval '5 seconds')`)
+  const age=(await receipt())?.ageMs as number
+  expect(age).toBeGreaterThanOrEqual(5000)
+  expect(age).toBeLessThan(120_000)
+  for(const role of ['anon','authenticated']) await expect(receipt('70101',company,admin,role)).rejects.toMatchObject({code:'42501'})
+  await expect(receipt('70101',company,id(777))).rejects.toMatchObject({code:'42501'})
+  expect(await receipt('7010')).toBeNull()
+  expect(await receipt('70101',id(777))).toBeNull()
 })
