@@ -9,9 +9,26 @@ const EVENT: Record<string, string> = {
   Z02: 'Nätägaren har svarat på en fråga om en anläggning.', Z04: 'Nätägaren har bekräftat en leverans eller ett byte.', Z05: 'Nätägaren meddelar att en leverans upphör.',
   Z06: 'Nätägaren har ändrat uppgifter om en anläggning.', Z10: 'Nätägaren har bytt mätare eller mätmetod.', Z14: 'Nätägaren har svarat på en begäran om mätvärden.', Z15: 'Nätägaren meddelar att ett uppdrag om mätvärden upphör.',
 }
-const REFUSAL: Record<string, { label: string; sent: string; code: string }> = {
-  point_unknown: { label: 'Vi känner inte igen anläggningen', sent: 'Anläggningen kan inte identifieras', code: 'APERAK ERC 40, FTX 105' },
+const REFUSAL: Record<string, { label: string; sent: string; family: string; error: string; detail: string }> = {
+  point_unknown: {
+    label: 'Vi känner inte igen anläggningen', sent: 'Anläggningen kan inte identifieras',
+    family: 'APERAK', error: '40', detail: '105',
+  },
 }
+
+export function RefusalSummary({ reason, isPlatformAdmin }: { reason: string; isPlatformAdmin: boolean }) {
+  const refusal = REFUSAL[reason]
+  return <>Nej. {refusal.sent}.
+    {isPlatformAdmin ? <details className="text-xs"><summary>Koder</summary>
+      <dl>
+        <dt>Typ av kvittens</dt><dd>{refusal.family}</dd>
+        <dt>Felkod</dt><dd>ERC {refusal.error}</dd>
+        <dt>Förklaring</dt><dd>FTX {refusal.detail}</dd>
+      </dl>
+    </details> : null}
+  </>
+}
+
 const button = 'inline-flex min-h-11 items-center rounded-2xl px-4 text-sm font-semibold disabled:opacity-50'
 const primary = `${button} bg-emerald-700 text-white hover:bg-emerald-800`, secondary = `${button} border border-slate-300 bg-white text-slate-800 hover:bg-slate-50`
 const card = 'rounded-2xl border border-slate-200 bg-white p-4'
@@ -119,8 +136,7 @@ export default function AnswerForm({ view, page, isPlatformAdmin, now }: { view:
         <p className="mt-1 text-sm">Skickas via Ediel till {receiver}, från {view.companyName}.</p>
         <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">{page.lines.map(line => {
           const [choice, value] = picked[line.line].split(':')
-          return <li key={line.line}>{line.point ?? `Rad ${line.line}`}: {choice === 'refuse' ? `Nej. ${REFUSAL[value].sent}.` : `Ja, godkänt för ${switchesFor(line).find(item => item.id === value)?.label ?? 'valt byte'}. Systemet prövar först att det stämmer. Stämmer det inte skickas inget.`}
-            {isPlatformAdmin && choice === 'refuse' ? <details className="text-xs"><summary>Koder</summary>{REFUSAL[value].code}</details> : null}</li>
+          return <li key={line.line}>{line.point ?? `Rad ${line.line}`}: {choice === 'refuse' ? <RefusalSummary reason={value} isPlatformAdmin={isPlatformAdmin} /> : `Ja, godkänt för ${switchesFor(line).find(item => item.id === value)?.label ?? 'valt byte'}. Systemet prövar först att det stämmer. Stämmer det inte skickas inget.`}</li>
         })}</ul>
         <p className="mt-2 text-sm">Ett skickat svar går inte att ändra.</p>
         <div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={pending} className={primary} onClick={() => run(() => sendAnswerAction(view.taskId, choices()))}>{pending ? 'Skickar' : 'Skicka svaret'}</button>

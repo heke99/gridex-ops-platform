@@ -246,3 +246,14 @@ describe('registered sender on the primary production route', () => {
     expect(result.passedChecks.filter(x => x.code === 'subaddress_known')).toHaveLength(1)
   })
 })
+
+it('PROD-47: läsvyn skapar inget underlag för ett nytt bolag', async () => {
+  await readiness([box])
+  db.rpc.mockClear()
+  const read = db.from.getMockImplementation()!
+  db.from.mockImplementation((table: string) => table === 'ediel_configuration_snapshots'
+    ? { ...read(table), maybeSingle: () => ({ data: null, error: null }) }
+    : read(table))
+  await expect(getCompanyProductionReadiness(owner, { readOnly: true })).rejects.toThrow('canonical_configuration_snapshot_missing')
+  expect(db.rpc).not.toHaveBeenCalledWith('canonical_capture_ediel_configuration_snapshot', expect.anything())
+})

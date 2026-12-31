@@ -1,3 +1,4 @@
+import { runProductionReadinessAction } from "@/app/admin/platform/actor-testing/actions";
 import { FirstZ03Consent } from "@/components/admin/go-live/FirstZ03Consent";
 import { FirstMailConsent } from "@/components/admin/go-live/FirstMailConsent";
 import { OwnerDecisionNotice } from "@/components/admin/go-live/OwnerDecisionNotice";
@@ -65,7 +66,7 @@ async function safeLoad<T>(
     return { ok: true, data: await loader() };
   } catch (error) {
     const code = loadErrorCode(error);
-    console.error(`[platform-go-live] ${label} failed`, { code });
+    if (code !== "canonical_configuration_snapshot_missing") console.error(`[platform-go-live] ${label} failed`, { code });
     return { ok: false, code };
   }
 }
@@ -112,7 +113,7 @@ export default async function PlatformGoLiveCompanyPage({
 
   const [readinessLoad, setupLoad, websiteLoad, evidenceLoad, optionsLoad, attestationLoad] = await Promise.all([
     safeLoad<ProductionReadinessResult>("production readiness", () =>
-      getCompanyProductionReadiness(companyId, { checkedBy: admin.userId }),
+      getCompanyProductionReadiness(companyId, { checkedBy: admin.userId, readOnly: true }),
     ),
     safeLoad<GoLiveSetupSummary | null>("setup summary", () =>
       getCompanyGoLiveSetupSummary(companyId),
@@ -126,7 +127,6 @@ export default async function PlatformGoLiveCompanyPage({
     safeLoad<ProductionActivationOptions>("production roles", () => readProductionActivationOptions(companyId, admin.userId)),
     safeLoad<ProductionAttestationView>("production attestation", () => readProductionAttestation(companyId, admin.userId)),
   ]);
-  // Läses efter kontrollen, som sparar ändrade uppgifter och kan spärra bolaget.
   const [blockLoad, firstZ03Load, firstMailLoad, ownerLoad, answerAlarmLoad] = await Promise.all([
     safeLoad<ProductionBlock>("production state", () => readProductionBlock(companyId)),
     safeLoad("first Z03", () => readFirstZ03Status(companyId)),
@@ -139,6 +139,7 @@ export default async function PlatformGoLiveCompanyPage({
   const firstContracts = firstZ03Load.ok && firstZ03Load.data.bindingId
     ? await safeLoad("first switch contracts", () => readFirstSwitchContracts(companyId)) : null;
 
+  const needsFirstCheck = !readinessLoad.ok && readinessLoad.code === "canonical_configuration_snapshot_missing";
   const readiness = readinessLoad.ok ? readinessLoad.data : null;
   const setupSummary = setupLoad.ok ? setupLoad.data : null;
   const websiteSummary = websiteLoad.ok ? websiteLoad.data : null;
@@ -233,10 +234,12 @@ export default async function PlatformGoLiveCompanyPage({
         <ProductionApprovalPanel companyId={companyId} readiness={readiness} options={options} block={blockLoad.ok ? blockLoad.data : null} />
         <FirstSendOwner companyId={companyId} view={ownerLoad.ok ? ownerLoad.data : null} />
         <AnswerAlarmRecipient companyId={companyId} view={answerAlarmLoad.ok ? answerAlarmLoad.data : null} />
-        <FirstZ03Consent companyId={companyId} status={firstZ03Load.ok && blockLoad.ok && readinessLoad.ok && summary.company.id === companyId ? firstZ03Load.data : null} contracts={firstContracts?.ok ? firstContracts.data : null} />
+        {needsFirstCheck && firstZ03Load.ok && blockLoad.ok && summary.company.id === companyId
+          ? <p>Den första anmälan kan inte godkännas här. Kör driftkontrollen för bolaget först.</p>
+          : <FirstZ03Consent companyId={companyId} status={firstZ03Load.ok && blockLoad.ok && readinessLoad.ok && summary.company.id === companyId ? firstZ03Load.data : null} contracts={firstContracts?.ok ? firstContracts.data : null} />}
         <FirstMailConsent companyId={companyId} view={firstMailLoad.ok ? firstMailLoad.data : null} />
         <AreasReminder company={companyId} />
-        {!readinessLoad.ok ? <LoadFailure title="Kontrollen kunde inte laddas" companyId={companyId} /> : null}
+        {!readinessLoad.ok && !needsFirstCheck ? <LoadFailure title="Kontrollen kunde inte laddas" companyId={companyId} /> : null}
 
         <ActorCompanyIdentityCard summary={summary} />
 
@@ -265,6 +268,16 @@ export default async function PlatformGoLiveCompanyPage({
             returnPath={`/admin/platform/go-live/${summary.company.id}`}
             canManageProduction
           />
+        ) : needsFirstCheck ? (
+          <form action={runProductionReadinessAction} className="rounded-2xl border border-slate-200 bg-white p-5">
+            <input type="hidden" name="company_id" value={companyId} />
+            <input type="hidden" name="redirect_to" value={`/admin/platform/go-live/${companyId}`} />
+            <h2 className="font-semibold">Driftkontrollen saknar sparat underlag</h2>
+            <p className="mt-2 text-sm">Kör kontrollen för att spara underlaget och resultatet i bolagets historik.</p>
+            <button type="submit" className="mt-3 rounded-xl bg-slate-950 px-3 py-2 text-sm font-semibold text-white">
+              Kör driftkontroll
+            </button>
+          </form>
         ) : (
           <LoadFailure title="Production readiness kunde inte laddas" companyId={companyId} />
         )}

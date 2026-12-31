@@ -1,3 +1,4 @@
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { OperationFailure } from '@/components/admin/OperationFailure'
 import { meterRequestPeriodMonth } from '@/lib/billing/meterRequestBillingPeriod'
 import { formatE66ImportProgress, readE66ImportProgress } from '@/lib/ediel/operations/e66ImportProgress'
@@ -53,10 +54,7 @@ type TimelineEntry = {
 
 function formatDateTime(value: string | null | undefined): string {
  if (!value) return '—'
- return new Intl.DateTimeFormat('sv-SE', {
- dateStyle: 'medium',
- timeStyle: 'short',
- }).format(new Date(value))
+ return formatSwedishTime(value, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 function tone(status: string): string {

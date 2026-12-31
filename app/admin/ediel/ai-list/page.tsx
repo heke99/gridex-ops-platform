@@ -1,4 +1,5 @@
 // app/admin/ediel/ai-list/page.tsx
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { undecidedMessages } from '@/components/admin/undecidedMessages'
 import Link from 'next/link'
 import { randomUUID } from 'node:crypto'
@@ -211,9 +212,7 @@ function SelectionControls({selection}: {selection: Awaited<ReturnType<typeof re
 
 function formatDate(value: string | null | undefined) {
  if (!value) return '—'
- const date = new Date(value)
- if (Number.isNaN(date.getTime())) return value
- return date.toLocaleString('sv-SE')
+ return formatSwedishTime(value)
 }
 
 function Pill({

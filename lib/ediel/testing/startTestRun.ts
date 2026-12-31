@@ -1,3 +1,5 @@
+import { findSupplierAgtRun } from '@/lib/ediel/rulebook/testCaseMatcher'
+import { getSupplierAgtUtiltsSetupPackage } from '@/lib/ediel/systemTestPackages'
 import { createEdielTestRun } from '@/lib/ediel/db'
 import { assertEdielEnvironmentGate } from '@/lib/ediel/testing/environmentGate'
 import { supabaseService } from '@/lib/supabase/service'
@@ -22,13 +24,17 @@ export async function startEdielTestRun(input: StartInput): Promise<EdielTestRun
   return startThroughGate({ ...input, environmentType }, () => createEdielTestRun({ ...input, environmentType }))
 }
 
-type GateInput = Pick<StartInput, 'companyId' | 'roleCode' | 'testSuite'> & Partial<Pick<StartInput, 'messageFamily' | 'environmentType'>>
+type GateInput = Pick<StartInput, 'companyId' | 'roleCode' | 'testSuite'> & Partial<Pick<StartInput, 'messageFamily' | 'environmentType' | 'testCaseCode' | 'setupPackage'>>
 
 /** Same gate, refusals and lock check for a caller that creates the run itself. */
 export async function startThroughGate(input: GateInput, create: () => Promise<EdielTestRunRow>): Promise<EdielTestRunRow> {
   const environmentType = input.environmentType ?? 'agt_test'
   if (environmentType === 'agt_test') {
+    const supplierCase = input.roleCode === 'supplier' && input.testCaseCode ? findSupplierAgtRun(input.testCaseCode) : null
+    const supplierPackage = supplierCase?.messageFamily === 'UTILTS' ? getSupplierAgtUtiltsSetupPackage(supplierCase.messageCode) : null
     await assertEdielEnvironmentGate({
+      testSuite: input.testSuite,
+      setupPackage: supplierPackage ?? input.setupPackage ?? input.testSuite,
       companyId: input.companyId,
       actorRole: input.roleCode,
       messageFamily: input.messageFamily ?? input.testSuite,

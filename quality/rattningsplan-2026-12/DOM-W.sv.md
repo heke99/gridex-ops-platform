@@ -27,7 +27,7 @@ Migreringarna 20270120679600–679604 måste vara körda innan koden driftsätts
 | PROD-108 | RÄTTAD | Mejlet säger "tidigast den". Text som bolaget själv har ändrat påverkas inte | ratta-w-portal |
 | PROD-74 | RÄTTAD i OPS, VÄNTAR WEBB | Kundsynken får provas igen med samma nyckel. Webbens del nedan | ratta-w-portal |
 | PROD-292 | RÄTTAD | Mina avtal använder samma start för visning och bindningstid. Faktisk start går före bekräftad, som går före planerad. Ett ogiltigt faktiskt datum ger ingen reservstart | portal-contract-binding-end, fyra röda före rättningen |
-| AVT-057 | VÄNTAR PÅ UNDERLAG | Den tidigare anteckningen anger bara avtalssidan och signeringen. Beskrivning av felet och förväntat utfall saknas | Fråga i [#1655](https://github.com/heke99/gridex-ops-platform/issues/1655#issuecomment-8266023829) |
+| AVT-057 | REDAN RÄTTAT, PROVAT | Sedan 9c1ecee0f används inte mottagarens adress som support. När adressen saknas utelämnas kontaktraden och mejlet kan skickas. | `application-contact-address`, `online-signing` och mallproven, med och utan kontaktuppgift |
 | PROD-253 | RÄTTAD | Redan i 2111cf3b6 använder `onlineSigning.ts` bolagets supportadress eller svarsadress. Saknas båda tar `templateRenderer.ts` bort kontaktmeningen i text och HTML | email-template-variable-contract, signature-email-dispatch, e01-k15-sender-reply-to |
 | PROD-142 | RÄTTAD | Redan i 2111cf3b6 räknar `lib/ops/health.ts` webbmeddelanden med oklar leverans. Läsfel får inte visas som frisk kö | history-cases-v |
 | PROD-88 | ÄGARBESLUT | Se nedan | |

@@ -65,6 +65,10 @@ const rpc = vi.fn((name: string, input: Record<string, unknown>) => {
     expect(input).toStrictEqual({ p_company_id: companyId })
     return { data: { companyId, choice: null, allowed: false, pending: false, bindingId: null }, status: 200, error: null }
   }
+  if (name === 'gridex_answer_alarm_recipient_view_v1') {
+    expect(input).toStrictEqual({ p_company: companyId })
+    return { data: { companyId, currentUserId: null, chosenUnavailable: false, owners: [], notSent: 0, candidates: [] }, status: 200, error: null }
+  }
   if (name === 'gridex_first_mail_overview_v1' || name === 'gridex_first_send_owner_view_v1') {
     expect(input).toStrictEqual({ p_company: companyId })
     return { data: name === 'gridex_first_mail_overview_v1' ? { ownerUserId: null, decisions: [] }
@@ -409,10 +413,12 @@ it.each(pages)('öppnar %s', async (heading, load) => {
     }
   }
   if (heading === 'Produktionssättning · Provbolag') {
+    expect(text).toContain('Kör driftkontroll')
+    expect(rpc.mock.calls.some(([name]) => name === 'canonical_capture_ediel_configuration_snapshot')).toBe(false)
     expect(rpc).toHaveBeenCalledWith('gridex_first_z03_status_v1', { p_company_id: companyId })
     expect(text).toContain('Den första anmälan kan inte godkännas här.')
     expect(text).not.toContain('Jag godkänner den första anmälan')
-    // De tre delarna på sidan läser rätt bolag och går att läsa.
+    expect(rpc).toHaveBeenCalledWith('gridex_answer_alarm_recipient_view_v1', { p_company: companyId })
     expect(rpc).toHaveBeenCalledWith('gridex_first_mail_overview_v1', { p_company: companyId })
     expect(rpc).toHaveBeenCalledWith('gridex_first_send_owner_view_v1', { p_company: companyId })
     expect(text).toContain('Ingen är utsedd.')

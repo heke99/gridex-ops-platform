@@ -1,3 +1,4 @@
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import {
  ACTIVE_SUPPLY_END_TASK_STATUSES, SUPPLY_END_REVIEW_READ, SUPPLY_END_TASK_CONFIRMATION_COPY,
  SUPPLY_END_TASK_REVIEW_COPY, SUPPLY_END_TASK_TYPE, finalInvoiceDeadline, SUPPLY_END_TASK_UNVERIFIED_COPY,
@@ -795,7 +796,7 @@ export default async function AdminOperationsTasksPage({
  </td>
 
  <td className="px-6 py-4 text-slate-700 ">
- {new Date(task.created_at).toLocaleString('sv-SE')}
+ {formatSwedishTime(task.created_at)}
  </td>
 
  <td className="px-6 py-4">

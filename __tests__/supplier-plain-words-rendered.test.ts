@@ -7,7 +7,20 @@ vi.mock('next/link', async () => { const React = await import('react'); return {
 vi.mock('@/components/admin/customers/lazyCustomerForms', () => ({ CustomerSwitchCreatePanel: () => null }))
 vi.mock('@/components/admin/customers/SwitchWithdrawalWarning', () => ({ default: () => null }))
 import CustomerSwitchOperationsCard from '@/components/admin/customers/CustomerSwitchOperationsCard'
-import { visibleTechnicalWords } from './helpers/visibleText'
+vi.mock('@/app/admin/operations/tasks/answerActions', () => ({}))
+import { RefusalSummary } from '@/app/admin/operations/tasks/AnswerForm'
+import { visibleTechnicalWords, visibleText } from './helpers/visibleText'
+
+it('SIM-74 visar nekandet med vanliga ord och reserverar kvittensens koder för plattformsadministratören', () => {
+  const confirmation = (isPlatformAdmin: boolean) => renderToStaticMarkup(createElement(RefusalSummary, { reason: 'point_unknown', isPlatformAdmin }))
+  const staff = confirmation(false)
+  expect(visibleText(staff).trim()).toBe('Nej. Anläggningen kan inte identifieras.')
+  expect(visibleTechnicalWords(staff)).toEqual([])
+  expect(staff).not.toMatch(/<details|ERC|FTX|40|105/)
+  const admin = confirmation(true)
+  expect(admin).toContain('<summary>Koder</summary>')
+  expect(visibleText(admin)).toMatch(/APERAK .*ERC 40 .*FTX 105/)
+})
 
 // Det här provet ritar upp kundkortets del om bytet med påhittad data, som i drift kan komma från databasen.
 const card = (message: string, status = 'submitted') => renderToStaticMarkup(createElement(CustomerSwitchOperationsCard, {

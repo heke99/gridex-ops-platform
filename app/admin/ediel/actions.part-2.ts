@@ -427,7 +427,7 @@ export async function createEdielAgtRunAction(formData: FormData) {
   if (!companyId) throw new Error("Välj bolag innan AGT-körningen skapas");
 
   const testSuite = suite === "PRODAT" || suite === "UTILTS" ? suite : /^UL/i.test(testCaseCode) ? "UTILTS" : "PRODAT";
-  await startThroughGate({ companyId, roleCode: "supplier", testSuite }, () => createEdielSupplierAgtRun({
+  await startThroughGate({ companyId, roleCode: "supplier", testSuite, testCaseCode }, () => createEdielSupplierAgtRun({
     actorUserId: context.userId,
     companyId,
     testCaseCode,

@@ -35,12 +35,13 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   from(table: string) {
     if (!(table in external.tables)) throw new Error(`unexpected_table:${table}`)
     const filters: Array<(row: Row) => boolean> = []
+    let offset = 0
     let maximum = Infinity
     let operation: 'insert' | 'update' | null = null
     let payload: Row = {}
     let executed = false
     let affected: Row[] = []
-    const read = () => external.tables[table].filter(row => filters.every(filter => filter(row))).slice(0, maximum)
+    const read = () => external.tables[table].filter(row => filters.every(filter => filter(row))).slice(offset, maximum)
     const execute = () => {
       if (!executed) {
         executed = true
@@ -83,6 +84,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
         return query
       },
       order() { return query },
+      range(from: number, to: number) { offset = from; maximum = to + 1; return query },
       limit(count: number) { maximum = count; return query },
       insert(value: Row) { operation = 'insert'; payload = value; return query },
       update(value: Row) { operation = 'update'; payload = value; return query },
@@ -220,6 +222,15 @@ function arrangeTestRun(changes: Row = {}) {
     receiver_message_subaddress: 'PRODAT', sender_ediel_id: 'synthetic-sender', smtp_to: portalEmail,
     certificate_environment: 'test', target_system: 'ediel_portalen_agt', mailbox: '',
   }]
+  external.tables.ediel_active_test_configurations = [{
+    id: 'config', company_id: companyId, actor_role: 'supplier', message_family: 'PRODAT', test_suite: 'PRODAT',
+    environment: 'test', environment_type: 'agt_test', status: 'active', setup_package: 'agt_ddq_prodat_l',
+    actor_profile_id: 'actor', route_profile_id: 'route', configuration_snapshot_id: 'snapshot',
+  }]
+  external.tables.ediel_actor_settings = [{
+    id: 'actor', company_id: companyId, environment: 'test', is_active: true, actor_ediel_id: 'synthetic-sender',
+  }]
+  external.tables.ediel_configuration_snapshots = [{ id: 'snapshot', company_id: companyId }]
   external.tables.ediel_agt_readiness = [{
     company_id: companyId, actor_role: 'supplier', message_family: 'PRODAT', needs_retest: false,
     test_resource_confirmed: true, ediel_portal_login_confirmed: true,
@@ -250,6 +261,7 @@ describe('test-run recipient preparation with actual AGT gates and persistence',
   it.each(['supplier', 'energy_service_company'])('checks ESCO evidence against the stored actor role %s', async actorRole => {
     arrangeTestRun()
     external.tables.ediel_agt_readiness[0].actor_role = 'esco'
+    external.tables.ediel_active_test_configurations[0].actor_role = 'energy_service_company'
     Object.assign(external.tables.ediel_test_runs[0], { role_code: 'esco', actor_role: actorRole })
     const { evaluateEdielEnvironmentGate } = await import('@/lib/ediel/testing/environmentGate')
     const result = await evaluateEdielEnvironmentGate({ companyId, actorRole: 'esco', messageFamily: 'PRODAT', environmentType: 'agt_test' })

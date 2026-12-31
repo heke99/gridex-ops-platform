@@ -47,6 +47,7 @@ export type GovernanceCount = {
 }
 
 export type GovernanceCompany = {
+  lifecycle_state_version?: number
   workspaceLegalCompanyId?: string | null
   id: string
   name: string
@@ -146,6 +147,7 @@ type CountFilter = {
 }
 
 type CompanyRow = {
+  lifecycle_state_version?: number
   workspace_owner?: string | null
   id: string
   name: string
@@ -381,6 +383,14 @@ export async function canSendSignatureForCompany(companyId: string): Promise<boo
   return data?.is_active === true && data.lifecycle_status === 'active' && data.suspended_at === null
 }
 
+/** Ett bolag behöver kunna förbereda aktörsprovet innan det har öppnats för drift. */
+export async function canPrepareActorTest(companyId: string): Promise<boolean> {
+  const { data, error } = await selectCompanyById(companyId, 'status,is_active,is_paused,suspended_at')
+  if (error) throw new Error('Det gick inte att kontrollera bolagets status.')
+  return !!data && (data.status === 'active' || data.status === 'onboarding')
+    && data.is_active === true && data.is_paused === false && data.suspended_at === null
+}
+
 export async function getCompanyById(companyId: string): Promise<CompanyRow | null> {
   const attempts = [COMPANY_FULL_SELECT, COMPANY_SAFE_SELECT, COMPANY_MINIMAL_SELECT]
   let lastError: unknown = null
@@ -494,6 +504,7 @@ export async function getCompanyGovernanceSummary(company: CompanyRow, counted?:
     slug: company.slug ?? null,
     org_number: company.org_number ?? null,
     workspaceLegalCompanyId: company.workspace_owner,
+    lifecycle_state_version: company.lifecycle_state_version,
     vat_number: company.vat_number ?? null,
     customer_number_prefix: company.customer_number_prefix ?? null,
     status: normalizeCompanyStatus(company.status),
@@ -569,7 +580,7 @@ async function unknownGovernanceSummary(company: CompanyRow): Promise<Governance
 const GOVERNANCE_SUMMARY_CONCURRENCY = 4
 
 export async function listCompanyGovernanceSummaries(): Promise<GovernanceCompanyListRow[]> {
-  const fields = 'id, name, legal_name, slug, org_number, vat_number, customer_number_prefix, status, status_reason, primary_contact_email, primary_contact_name, phone, website, customer_service_hours, billing_contact_email, billing_contact_phone, billing_address_line_1, billing_address_line_2, billing_postal_code, billing_city, billing_country_code, billing_terms_summary, support_email, address_line_1, address_line_2, postal_code, city, country_code, complaints_contact_name, complaints_email, complaints_phone, complaints_address_line_1, complaints_address_line_2, complaints_postal_code, complaints_city, complaints_country_code, complaints_description, data_protection_contact_name, data_protection_email, data_protection_phone, data_protection_address_line_1, data_protection_address_line_2, data_protection_postal_code, data_protection_city, data_protection_country_code, ediel_id, actor_role, sender_sub_address, ediel_mailbox, operating_environment, production_status, live_ediel_enabled, live_approved_at, live_blocked_reason, production_ediel_id, production_mailbox, production_application_reference, production_counterparty_ediel_id, branding, created_at, updated_at'
+  const fields = 'id, lifecycle_state_version, name, legal_name, slug, org_number, vat_number, customer_number_prefix, status, status_reason, primary_contact_email, primary_contact_name, phone, website, customer_service_hours, billing_contact_email, billing_contact_phone, billing_address_line_1, billing_address_line_2, billing_postal_code, billing_city, billing_country_code, billing_terms_summary, support_email, address_line_1, address_line_2, postal_code, city, country_code, complaints_contact_name, complaints_email, complaints_phone, complaints_address_line_1, complaints_address_line_2, complaints_postal_code, complaints_city, complaints_country_code, complaints_description, data_protection_contact_name, data_protection_email, data_protection_phone, data_protection_address_line_1, data_protection_address_line_2, data_protection_postal_code, data_protection_city, data_protection_country_code, ediel_id, actor_role, sender_sub_address, ediel_mailbox, operating_environment, production_status, live_ediel_enabled, live_approved_at, live_blocked_reason, production_ediel_id, production_mailbox, production_application_reference, production_counterparty_ediel_id, branding, created_at, updated_at'
   const read = (columns: string) => readAllRows<CompanyRow>((from, to) => supabaseService
     .from('companies')
     .select(columns)

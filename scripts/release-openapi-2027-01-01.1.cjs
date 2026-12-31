@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* eslint-disable @typescript-eslint/no-require-imports */
-// Stage the company signatory documentation before coordinated publication. Keep old documents immutable.
+// Stage company signatory, portal and archive documentation before coordinated publication. Keep old documents immutable.
 const fs = require('node:fs')
 const { releaseManifestSchemas, documentVersionedOpenApiHeaders } = require('./lib/openapi-release-schemas.cjs')
 
@@ -53,22 +53,67 @@ function bumpRelease(original, previous) {
   return spec
 }
 
-const name = 'website-integration-v1'
-const spec = bumpRelease(JSON.parse(fs.readFileSync(`docs/openapi/releases/${PREVIOUS[name]}/${name}.json`, 'utf8')), PREVIOUS[name])
-const { PowerOfAttorneyInput } = spec.components.schemas
-PowerOfAttorneyInput.properties.signerRole = {
-  type: 'string', minLength: 2, maxLength: 100,
-  description: 'For a company or association: the role of the person who signs, for example managing director. signerName is then the person, not the company.',
+function companySignatory(spec) {
+  const { PowerOfAttorneyInput } = spec.components.schemas
+  PowerOfAttorneyInput.properties.signerRole = {
+    type: 'string', minLength: 2, maxLength: 100,
+    description: 'For a company or association: the role of the person who signs, for example managing director. signerName is then the person, not the company.',
+  }
+  PowerOfAttorneyInput.properties.signerAuthorityConfirmed = {
+    type: 'boolean',
+    description: 'For a company or association: send true only when the person has actively checked a separate, unchecked box with the exact text "Jag har rätt att skriva under för företaget". Gridex stores the statement with the power of attorney. Without the role and this confirmation, staff must check the signatory first. The electricity company decides whether the statement is enough, and is responsible for that decision.',
+  }
 }
-PowerOfAttorneyInput.properties.signerAuthorityConfirmed = {
-  type: 'boolean',
-  description: 'For a company or association: send true only when the person has actively checked a separate, unchecked box with the exact text "Jag har rätt att skriva under för företaget". Gridex stores the statement with the power of attorney. Without the role and this confirmation, staff must check the signatory first. The electricity company decides whether the statement is enough, and is responsible for that decision.',
+
+const contractReference = {
+  type: ['string', 'null'], description: 'Public contract reference from the customer contract list, or null if no unique contract is available to this customer.',
 }
-Object.assign(spec.components.schemas, releaseManifestSchemas(VERSION, MINIMUM, { includeStaff: true, runtimeVersion: RUNTIME }))
-documentVersionedOpenApiHeaders(spec)
-const dir = `docs/openapi/releases/${VERSION}`
+
+function portalAgreements(spec) {
+  const schemas = spec.components.schemas
+  schemas.PortalDocument = { type: 'object', properties: { contract_reference: contractReference } }
+  schemas.PortalPowerOfAttorney = { type: 'object', properties: {
+    revoked_at: { type: ['string', 'null'], format: 'date-time', description: 'Recorded revocation instant, or null. The validity end and consent status retain their existing meanings.' },
+  } }
+  const documents = { type: 'array', items: { $ref: '#/components/schemas/PortalDocument' } }
+  const powers = { type: 'array', items: { $ref: '#/components/schemas/PortalPowerOfAttorney' } }
+  const extend = (path, method, data) => {
+    const response = spec.paths['/api/v1/customer/' + path][method].responses['200'].content['application/json']
+    if (response.schema.$ref !== '#/components/schemas/ClosedPortalResourceEnvelope') throw new Error('Unexpected portal envelope')
+    response.schema = { allOf: [response.schema, { type: 'object', properties: { data } }] }
+  }
+  extend('documents', 'get', documents)
+  extend('powers-of-attorney', 'get', powers)
+  extend('invoices/{id}', 'get', { type: 'object', properties: { documents } })
+  for (const method of ['get', 'post']) {
+    extend('portal-bundle', method, { type: 'object', properties: { documents, powers_of_attorney: powers } })
+  }
+}
+
+function archiveAgreements(spec) {
+  Object.assign(spec.components.schemas.CustomerPoaArchiveSummary.properties, {
+    contract_reference: contractReference,
+    facility_reference: { type: ['string', 'null'], description: 'Public reference from the customer facility list, or null if unavailable.' },
+    signed_scopes: { type: 'array', uniqueItems: true, items: { type: 'string', enum: ['facility_information_lookup', 'supplier_switch'] },
+      description: 'Recorded purposes at acceptance. An empty list conveys no authority. Check consent_status before relying on any consent.' },
+  })
+}
+
+const dir = 'docs/openapi/releases/' + VERSION
 fs.mkdirSync(dir, { recursive: true })
-const file = `${dir}/${name}.json`
-const content = JSON.stringify(spec, null, 2) + '\n'
-if (!fs.existsSync(file)) fs.writeFileSync(file, content, { flag: 'wx' })
-else if (fs.readFileSync(file, 'utf8') !== content) throw new Error('Release already exists with different content')
+for (const [name, prepare] of Object.entries({
+  'website-integration-v1': companySignatory,
+  'customer-portal-v1': portalAgreements,
+  'poa-archive-v1': archiveAgreements,
+})) {
+  const spec = bumpRelease(JSON.parse(fs.readFileSync(`docs/openapi/releases/${PREVIOUS[name]}/${name}.json`, 'utf8')), PREVIOUS[name])
+  prepare(spec)
+  if (name !== 'poa-archive-v1') {
+    Object.assign(spec.components.schemas, releaseManifestSchemas(VERSION, MINIMUM, { includeStaff: true, runtimeVersion: RUNTIME }))
+  }
+  documentVersionedOpenApiHeaders(spec)
+  const file = `${dir}/${name}.json`
+  const content = JSON.stringify(spec, null, 2) + '\n'
+  if (!fs.existsSync(file)) fs.writeFileSync(file, content, { flag: 'wx' })
+  else if (fs.readFileSync(file, 'utf8') !== content) throw new Error('Release already exists with different content')
+}

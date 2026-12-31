@@ -122,6 +122,7 @@ beforeAll(async () => {
       await applyForwardMigration(db, '20270120680051_first_send_owner_assignment.sql')
       await applyForwardMigration(db, '20270120680052_first_mail_never_stuck.sql')
     }
+    await applyForwardMigration(db, '20270120680370_company_form_replay.sql')
   })
   // Supabase Auth lägger inbjudans adress i minnets inkorg.
   // Övriga anrop går till den lokala nätbryggan.
@@ -175,10 +176,14 @@ beforeAll(async () => {
   stack.signIn(REGISTRAR)
   const { createCompanyAction } = await import('@/app/admin/companies/actions')
   expect(await guide()).not.toContain(name)
-  const result = await createCompanyAction({ ok: false, message: '' }, form({
-    name, org_number: '999993-1232', primary_contact_email: 'kontakt@prov.example.invalid', admin_email: users[0].email, admin_name: 'Provansvarig',
+  const create = (adminEmail: string) => createCompanyAction({ ok: false, message: '' }, form({
+    name, org_number: '999993-1232', primary_contact_email: 'kontakt@prov.example.invalid', admin_email: adminEmail, admin_name: 'Provansvarig',
+    provision_key: '21000000-0000-4000-8000-000000000022',
   }))
+  const result = await create(users[0].email)
   expect(result.ok, result.message).toBe(true)
+  expect(await create(users[0].email)).toMatchObject({ ok: false, message: expect.stringContaining('redan behandlats') })
+  expect(await create('annan@prov.example.invalid')).toMatchObject({ ok: false, message: expect.stringContaining('andra uppgifter') })
   company = (await guide()).match(/<option value="([a-f0-9-]+)">Nya Elbolaget<\/option>/)?.[1] ?? ''
   expect(company).toMatch(/^[a-f0-9-]{36}$/)
   for (const fn of boundary.after.splice(0)) await fn()
@@ -520,8 +525,11 @@ it('publicerar ett fast erbjudande för första kundens område', async () => {
 it('aktiverar bolaget genom bolagslistan', async () => {
   stack.signIn(APPROVER, company)
   const { setCompanyOperationalStatusAction } = await import('@/app/admin/companies/actions')
+  const list = await page((await import('@/app/admin/companies/page')).default({}))
+  const shown = list.match(/<form\b[^>]*>[^]*?<\/form>/g)?.find(item => item.includes('value="' + company + '"') && item.includes('name="next_status" value="active"'))
+  expect(shown).toBeTruthy()
   const active = await setCompanyOperationalStatusAction({ ok: false, message: '' }, form({
-    company_id: company, next_status: 'active', reason: 'Lokalt prov av anslutningen',
+    company_id: company, expected_version: field(shown!, 'expected_version'), next_status: 'active', reason: 'Lokalt prov av anslutningen',
   }))
   expect(active.ok, active.message).toBe(true)
   expect((await guide('Godkännande för drift')).includes('aktivera bolaget i bolagslistan')).toBe(false)
