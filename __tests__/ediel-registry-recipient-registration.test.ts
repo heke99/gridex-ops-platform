@@ -878,7 +878,7 @@ it('asks for a new check when the receipt no longer fits',async()=>{
 // Nätägaren har fått en ny bekräftad adress. Katalogens svar finns redan i sökloggen, så inget uppslag görs.
 const former='tidigare@example.invalid'
 const b64=(...list:X509Certificate[])=>JSON.stringify(list.map(c=>c.raw.toString('base64')))
-const answers=(...list:X509Certificate[])=>db.query('update gridex_certificate_trust.directory_searches set certificates=$1',[b64(...list)])
+const answers=(...list:X509Certificate[])=>db.query('update gridex_certificate_trust.directory_searches set certificates=$1 where id=$2',[b64(...list),id(51)])
 const quietly=async(sql:string)=>{await db.exec('set local session_replication_role=replica;'+sql+';set local session_replication_role=origin')}
 const hash=(c:X509Certificate)=>createHash('sha256').update(c.raw).digest('hex')
 function addressRpc() {
@@ -987,7 +987,7 @@ it('changes nothing without a fresh directory answer, another key or a super adm
   await expect(changeRecipientAddress(row)).rejects.toThrow('address_change_reviewer_required')
   await db.exec("update gridex_certificate_trust.directory_searches set requested_at=now()-interval '2 hours'")
   expect((await direct()).error).not.toBeNull()
-  await db.exec("update gridex_certificate_trust.directory_searches set requested_at=now()-interval '10 minutes',result='not_found',certificates='[]'")
+  await db.exec("update gridex_certificate_trust.directory_searches set requested_at=now()-interval '10 minutes',result='not_found',certificates='[]' where answered_by is null")
   expect((await direct()).error).not.toBeNull()
   expect(await shared()).toEqual(before)
   expect(await actions()).toEqual([])

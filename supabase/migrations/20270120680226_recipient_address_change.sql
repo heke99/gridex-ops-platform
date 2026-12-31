@@ -110,6 +110,7 @@ BEGIN
   CROSS JOIN LATERAL (SELECT lower(nullif(btrim(coalesce(c.metadata->>'lookupEmail',c.metadata->>'lookupMail')),'')) mail) m
   WHERE c.actor_id=hit.actor_id AND c.ediel_id=p_receiver AND c.environment='production' AND c.purpose='encryption'
    AND c.status IN ('valid','expires_soon') AND c.valid_from<=clock_timestamp() AND c.valid_to>clock_timestamp();
+ ELSE RETURN NULL;
  END IF;
  IF own.other IS NOT TRUE THEN RETURN NULL; END IF;
  RETURN jsonb_build_object('actorId',hit.actor_id,'routeId',hit.route_id,'address',hit.address,'subaddress',hit.subaddress,'key',encode(sha256(convert_to(
