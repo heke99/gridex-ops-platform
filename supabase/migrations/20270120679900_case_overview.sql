@@ -24,6 +24,18 @@ GRANT SELECT ON gridex_case_overview.resolutions TO authenticated, service_role;
 CREATE POLICY case_resolutions_company_read ON gridex_case_overview.resolutions FOR SELECT TO authenticated
   USING ((SELECT public.gridex_is_current_session_allowed()) AND ((SELECT public.gridex_user_is_platform_admin())
     OR company_id IN (SELECT public.gridex_user_company_ids())));
+-- Hindertabellen läses bara av servern. Därför prövas läsaren här, och svaret är bara ja eller nej.
+-- Samma krav som tabellens egna spärrar: giltig inloggning, rätt bolag och ingen kund som är dold för läsaren.
+-- Kunden läses från hindret, inte från kvittot, så att skyddet följer med när kunder slås ihop.
+CREATE FUNCTION gridex_case_overview.blocker_visible_v1(p_blocker_id uuid, p_company_id uuid) RETURNS boolean
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $$
+  SELECT EXISTS (SELECT FROM public.customer_blockers x WHERE x.id = p_blocker_id AND x.company_id = p_company_id
+    AND (SELECT public.gridex_is_current_session_allowed())
+    AND ((SELECT public.gridex_user_is_platform_admin()) OR x.company_id IN (SELECT public.gridex_user_company_ids()))
+    AND x.customer_id NOT IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1(false)))
+$$;
+REVOKE ALL ON FUNCTION gridex_case_overview.blocker_visible_v1(uuid, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION gridex_case_overview.blocker_visible_v1(uuid, uuid) TO authenticated;
 -- Kvittot syns bara för den som får läsa själva ärendet. En skyddad kunds ärende syns därför inte heller här (R19).
 CREATE POLICY protected_customer_select_guard ON gridex_case_overview.resolutions AS RESTRICTIVE FOR SELECT TO authenticated
   USING (CASE source
@@ -33,7 +45,7 @@ CREATE POLICY protected_customer_select_guard ON gridex_case_overview.resolution
     WHEN 'grid_owner_data_requests' THEN EXISTS (SELECT FROM public.grid_owner_data_requests x WHERE x.id = source_id AND x.company_id = resolutions.company_id)
     WHEN 'grid_owner_information_requests' THEN EXISTS (SELECT FROM public.grid_owner_information_requests x WHERE x.id = source_id AND x.company_id = resolutions.company_id)
     WHEN 'supplier_switch_requests' THEN EXISTS (SELECT FROM public.supplier_switch_requests x WHERE x.id = source_id AND x.company_id = resolutions.company_id)
-    WHEN 'customer_blockers' THEN EXISTS (SELECT FROM public.customer_blockers x WHERE x.id = source_id AND x.company_id = resolutions.company_id)
+    WHEN 'customer_blockers' THEN gridex_case_overview.blocker_visible_v1(source_id, company_id)
     ELSE false END);
 CREATE POLICY protected_customer_update_guard ON gridex_case_overview.resolutions AS RESTRICTIVE FOR UPDATE TO authenticated
   USING (CASE source
@@ -43,7 +55,7 @@ CREATE POLICY protected_customer_update_guard ON gridex_case_overview.resolution
     WHEN 'grid_owner_data_requests' THEN EXISTS (SELECT FROM public.grid_owner_data_requests x WHERE x.id = source_id AND x.company_id = resolutions.company_id)
     WHEN 'grid_owner_information_requests' THEN EXISTS (SELECT FROM public.grid_owner_information_requests x WHERE x.id = source_id AND x.company_id = resolutions.company_id)
     WHEN 'supplier_switch_requests' THEN EXISTS (SELECT FROM public.supplier_switch_requests x WHERE x.id = source_id AND x.company_id = resolutions.company_id)
-    WHEN 'customer_blockers' THEN EXISTS (SELECT FROM public.customer_blockers x WHERE x.id = source_id AND x.company_id = resolutions.company_id)
+    WHEN 'customer_blockers' THEN gridex_case_overview.blocker_visible_v1(source_id, company_id)
     ELSE false END) WITH CHECK (true);
 
 -- Lägen som alltid är avslutade, oavsett tabell. "rejected" och "failed" står inte här: ett nej eller ett fel är inte löst.
