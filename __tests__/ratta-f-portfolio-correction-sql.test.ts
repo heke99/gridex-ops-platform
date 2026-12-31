@@ -3,8 +3,9 @@
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterEach, expect, it } from 'vitest'
+import { PREVIOUS_CAPTURE, schemaBefore } from './helpers/forwardMigration'
 
-const schema = readFileSync('supabase/schema.sql', 'utf8')
+const schema = schemaBefore('20270120679405_portfolio_settlement_correction_order.sql', PREVIOUS_CAPTURE.ref)
 const cut = (start: string, end: string) => { const i = schema.indexOf(start); if (i < 0) throw new Error(start); return schema.slice(i, schema.indexOf(end, i) + end.length) }
 const NAME = 'public.gridex_create_portfolio_settlement_correction'
 const migration = readFileSync('supabase/migrations/20270120679405_portfolio_settlement_correction_order.sql', 'utf8')

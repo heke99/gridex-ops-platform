@@ -11,6 +11,7 @@ vi.mock('@/lib/supabase/service', async () => {
 })
 import { withInvoiceDisputes } from '@/lib/customer-portal/invoiceDisputes'
 import { portalInvoiceStatusLabel } from '@/lib/customer-portal/format'
+import { PREVIOUS_CAPTURE, schemaBefore } from './helpers/forwardMigration'
 
 beforeEach(() => { transport.mockReset(); vi.spyOn(console, 'warn').mockImplementation(() => undefined) })
 const invoices = [{ id: 'a', status: 'overdue' }, { id: 'b', status: 'overdue' }, { id: 'c', status: 'credited' }]
@@ -28,7 +29,7 @@ it('visar fakturorna som tidigare när tvistläget inte går att läsa', async (
 })
 
 it('betaltiden nollställs när fakturan åter är obetald, men inte vid kredit eller samma betalning', async () => {
-  const schema = readFileSync('supabase/schema.sql', 'utf8')
+  const schema = schemaBefore('20270120679406_reopened_invoice_clears_paid_at.sql', PREVIOUS_CAPTURE.ref)
   const table = (name: string) => { const i = schema.indexOf(`CREATE TABLE public.${name} (`); return schema.slice(i, schema.indexOf('\n);', i) + 3) }
   const db = new PGlite()
   await db.exec(`create table public.invoice_export_items(id uuid, company_id uuid, status_payload jsonb);`)

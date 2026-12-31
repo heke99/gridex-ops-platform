@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { captureBefore } from './helpers/forwardMigration'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
 
@@ -30,7 +31,7 @@ const usage = (n: number, companyId: string, entity: string, key = 'api.website_
    values ('${id(n)}', '${companyId}', 'website_customer_application', '${entity}', '${key}', true, '2026-12-0${n - 100}')`
 
 beforeAll(async () => {
-  db = await createFullCanonicalDatabase()
+  db = await createFullCanonicalDatabase(captureBefore('20270120679600_usage_application_billed_once'))
   await db.exec('alter role service_role bypassrls; grant usage on schema public, extensions, auth to service_role;')
   await seed(`${usage(101, company, 'A1')}; ${usage(102, company, 'A1')}; ${usage(103, other, 'A1')}; ${usage(104, company, 'A2')}`)
   await insertMigrationReferenceRows(db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog'])

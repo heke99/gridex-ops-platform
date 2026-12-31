@@ -1,9 +1,10 @@
+import { readFileSync } from 'node:fs'
 // masterplan: EL-06
 // AT-60 (SIM-13): en granskad nätägarkälla gäller så länge nätägarens innehåll är oförändrat, inte bara märkningen.
 import type { PGlite } from '@electric-sql/pglite'
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { applyForwardMigration } from './helpers/forwardMigration'
+import { captureBefore } from './helpers/forwardMigration'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 
 let db: PGlite
@@ -50,7 +51,7 @@ const publish = async (reasons: string[]) => {
 const seen: string[] = []
 let legacy: Source, current: Source, bi: Source
 beforeAll(async () => {
-  db = await createFullCanonicalDatabase()
+  db = await createFullCanonicalDatabase(captureBefore('20270120679361_network_registry_reimport_keeps_source'))
   const keys = ['communication.read','communication.write','customers.read','customers.write','contracts.read','contracts.write','ediel.network_registry.review'].map(k => `'${k}'`).join(',')
   await change(`insert into platform_market_actors(id,name,status,org_number) values (:n,'Synthetic grid','active','556677-1234');
     insert into platform_actor_identifiers(actor_id,identifier_type,identifier_value,is_verified) values (:n,'EdielId','54321',true),(:n,'OrgNo','5566771234',true);
@@ -67,7 +68,7 @@ beforeAll(async () => {
     insert into gridex_network_registry_sources.issuer_keys(id,company_id,environment,network_actor_id,registry_version,legal_authority_reference,legal_authority_hash,receipt_signing_key,valid_from,valid_to) values ('${key}','${company}','test',:n,'TEST-1','Synthetic authority','${digest(key)}',decode('${secret.toString('hex')}','hex'),'2020-01-01','2099-01-01');
     insert into gridex_network_registry_sources.representations(id,company_id,environment,issuer_key_id,network_actor_id,legal_authority_reference,legal_authority_hash,valid_from,valid_to) values ('${representation}','${company}','test','${key}',:n,'Synthetic representation','${digest(representation)}','2020-01-01','2099-01-01')`)
   legacy = await approved('1')
-  await applyForwardMigration(db, '20270120679361_network_registry_reimport_keeps_source')
+  await db.exec(readFileSync('supabase/migrations/20270120679361_network_registry_reimport_keeps_source.sql', 'utf8'))
   seen.push(await status(legacy)); await reimport(); seen.push(await status(legacy))
   current = await approved('2'); bi = await approved('1', 'bi_')
 }, 300000)

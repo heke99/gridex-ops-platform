@@ -59,6 +59,19 @@ export function isCaptured(file: string): boolean {
   return file.slice(0, 14) <= captured.slice(0, 14)
 }
 
+/** Den förra schemafångsten, som slutar med 20270120679277. */
+export const PREVIOUS_CAPTURE = { ref: 'dbd75bcc93d86151f03a0cd11f4d8f1e603d46e6', latest: '20270120679277' }
+
+/**
+ * Den fångst ett prov ska utgå från när det kör migreringens fil oförändrad och jämför före och efter.
+ * Ingår filen redan i den nuvarande fångsten är det den förra. Annars den nuvarande (undefined).
+ */
+export function captureBefore(file: string): string | undefined {
+  if (!isCaptured(`${file.replace(/\.sql$/, '')}_`)) return undefined
+  if (file.slice(0, 14) <= PREVIOUS_CAPTURE.latest) throw Error(`${file} finns redan i den förra fångsten`)
+  return PREVIOUS_CAPTURE.ref
+}
+
 /** supabase/schema.sql som den såg ut före filen: den tidigare bilden ur git när den nuvarande redan innehåller filen. */
 export function schemaBefore(file: string, captureRef: string): string {
   return isCaptured(file)
