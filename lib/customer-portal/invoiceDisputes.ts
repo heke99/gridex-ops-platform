@@ -11,12 +11,13 @@ export async function withInvoiceDisputes<Row extends { id: string; status: stri
   try {
     const { data: links, error } = await tenantSelect(companyId, 'customer_invoices', 'id,invoice_export_item_id,canonical_export_item_id').in('id', open)
     if (error) throw error
-    const itemByInvoice = new Map((links ?? []).map((row) => [row.id as string, (row.canonical_export_item_id ?? row.invoice_export_item_id) as string | null]))
+    const itemByInvoice = new Map(((links ?? []) as Array<{ id: string; invoice_export_item_id: string | null; canonical_export_item_id: string | null }>)
+      .map((row) => [row.id, row.canonical_export_item_id ?? row.invoice_export_item_id]))
     const itemIds = [...itemByInvoice.values()].filter((id): id is string => Boolean(id))
     if (itemIds.length === 0) return invoices
     const { data: items, error: itemError } = await tenantSelect(companyId, 'invoice_export_items', 'id').eq('provider_status', 'disputed').in('id', itemIds)
     if (itemError) throw itemError
-    const disputed = new Set((items ?? []).map((row) => row.id as string))
+    const disputed = new Set(((items ?? []) as Array<{ id: string }>).map((row) => row.id))
     return invoices.map((invoice) => disputed.has(itemByInvoice.get(invoice.id) ?? '') ? { ...invoice, disputed: true } : invoice)
   } catch {
     console.warn('[portal-invoices] dispute status unavailable')
