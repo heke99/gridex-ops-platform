@@ -1,11 +1,14 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { requestsFor } from '@/components/admin/CustomerPointPicker'
 import { searchCustomersAndPoints, type PickMode } from '@/lib/customers/pointSearch'
 import { memoryClient, memoryDatabase, type MemoryDatabase } from './fixtures/postgrest-memory'
 
+vi.mock('@/app/admin/customer-point-search', () => ({ searchCustomerPointsAction: vi.fn() }))
+
 const COMPANY = 'bolag-a', OTHER = 'bolag-b'
 let db: MemoryDatabase
-const search = (query: string, mode: PickMode = 'customer_or_point', protectedIds: string[] = []) =>
-  searchCustomersAndPoints(memoryClient(db), { companyId: COMPANY, query, mode, protectedIds: new Set(protectedIds) })
+const search = (query: string, mode: PickMode = 'customer_or_point', protectedIds: string[] = [], canReadCustomer = true) =>
+  searchCustomersAndPoints(memoryClient(db), { companyId: COMPANY, query, mode, protectedIds: new Set(protectedIds), canReadCustomer })
 
 beforeEach(() => {
   db = memoryDatabase()
@@ -40,10 +43,39 @@ describe('SIM-73: sök och välj i stället för interna id', () => {
     expect(option.label).toContain('Begränsade uppgifter')
     expect(option.label).not.toMatch(/Prov Ett|Provgatan/)
   })
+  it('visar inte en borttagen kund via anläggningen', async () => {
+    db.tables.customers[0].status = 'deleted'
+    for (const query of ['Prov Ett', 'ANL-1', '735999000000000001', 'Provgatan']) expect((await search(query)).options).toEqual([])
+    db.tables.customers[0].status = null
+    expect((await search('ANL-1')).options).toHaveLength(1)
+  })
+  it('visar bara anläggnings-id utan läsrätt till kunder', async () => {
+    const found = await search('735999000000000001', 'point', [], false)
+    expect(found.options).toMatchObject([{ meteringPointId: 'm1', label: '735999000000000001' }])
+    for (const query of ['Prov Ett', '1001', 'Provgatan']) expect((await search(query, 'customer_or_point', [], false)).options).toEqual([])
+    expect((await search('Prov', 'customer', [], false)).options).toEqual([])
+  })
+  it('säger till när en kund har fler än 200 anläggningar', async () => {
+    const sites = (count: number) => Array.from({ length: count }, (_, n) => ({ ...db.tables.customer_sites[0], id: `t${n}`, customer_id: 'k2', facility_id: null, street: 'Annan väg' }))
+    db.tables.metering_points = [{ ...db.tables.metering_points[0], site_id: 't0' }]
+    const original = db.tables.customer_sites
+    db.tables.customer_sites = [...original, ...sites(201)]
+    expect((await search('Prov Två', 'point')).more).toBe(true)
+    db.tables.customer_sites = [...original, ...sites(200)]
+    expect((await search('Prov Två', 'point')).more).toBe(false)
+  })
   it('säger till när fler träffar finns', async () => {
     db.tables.customers = Array.from({ length: 30 }, (_, n) => ({ ...db.tables.customers[0], id: `k${n}`, customer_number: `${2000 + n}` }))
     const result = await search('Prov', 'customer')
     expect(result.options).toHaveLength(25)
     expect(result.more).toBe(true)
+  })
+})
+
+describe('ett manuellt mätvärde kan kopplas till en begäran', () => {
+  const request = (id: string, customerId: string, siteId: string | null, meteringPointId: string | null) => ({ id, customerId, siteId, meteringPointId, label: id })
+  it('visar begäran för vald anläggning men inte för en annan anläggning eller kund', () => {
+    const options = [request('rätt', 'k1', 's1', 'm1'), request('hela kunden', 'k1', null, null), request('annan anläggning', 'k1', 's2', 'm2'), request('annan kund', 'k2', null, null)]
+    expect(requestsFor({ customerId: 'k1', siteId: 's1', meteringPointId: 'm1' }, options).map((item) => item.id)).toEqual(['rätt', 'hela kunden'])
   })
 })

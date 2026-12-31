@@ -89,7 +89,7 @@ function parseJsonRows(text: string): ParsedRow[] {
   const raw = JSON.parse(text) as unknown
 
   if (!Array.isArray(raw)) {
-    throw new Error('JSON-filen måste innehålla en array av objekt')
+    throw new Error('Filen måste innehålla en lista med rader')
   }
 
   return raw.map((entry) => {

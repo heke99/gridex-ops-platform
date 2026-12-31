@@ -119,7 +119,7 @@ describe('Inkommande byte i handläggarens ärende', () => {
       io.permission.mockResolvedValueOnce({ ...access, isPlatformAdmin: false })
       const form = new FormData()
       form.set('request_id', request.id)
-      const expected = access.userId === 'user' ? 'Switchärendet hittades inte' : 'Unauthorized'
+      const expected = access.userId === 'user' ? 'Leverantörsbytet hittades inte' : 'Unauthorized'
       await expect(validateSupplierSwitchBeforeProcessingAction(form)).rejects.toThrow(expected)
       expect(io.snapshot).not.toHaveBeenCalled()
       expect(io.tasks).not.toHaveBeenCalled()

@@ -168,7 +168,7 @@ export function nextActionLabel(params: {
   }
 
   if (validation.isReady === null && request.status === 'draft') {
-    return 'Kör validering först så systemet kan avgöra om switchen är redo.'
+    return 'Kör validering först så systemet kan avgöra om bytet är redo.'
   }
 
   if (!outboundRequest && ['queued', 'submitted', 'accepted'].includes(request.status)) {
@@ -188,7 +188,7 @@ export function nextActionLabel(params: {
   }
 
   if (outboundRequest?.status === 'acknowledged') {
-    return 'Switchen är kvitterad. Nästa steg är intern slutföring.'
+    return 'Bytet är kvitterat. Nästa steg är intern slutföring.'
   }
 
   return `Nästa steg enligt flödesstatus: ${lifecycleLabel}.`
@@ -231,13 +231,13 @@ export function customerJourneyHref(params: {
   if (lifecycleStage === 'blocked') {
     return {
       href: '/admin/operations/switches?stage=blocked',
-      label: 'Öppna blockerade switchar',
+      label: 'Öppna stoppade byten',
     }
   }
 
   return {
     href: `/admin/operations/switches/${requestId}`,
-    label: 'Öppna switch detail',
+    label: 'Öppna leverantörsbytet',
   }
 }
 
@@ -338,7 +338,7 @@ export function buildSiteLifecycleSummaries(params: {
             outboundRequest: outbound,
             readiness: null,
           })
-        : 'Inget switchärende finns ännu för denna anläggning.',
+        : 'Inget leverantörsbyte finns ännu för denna anläggning.',
     }
   })
 }
@@ -383,7 +383,7 @@ export function buildSwitchRecommendationSummary(params: {
           validation: latestValidation,
           lifecycleLabel: latestLifecycle.label,
         })
-      : 'Skapa ett nytt switchärende eller öppna kundens senaste ärende för att fortsätta.'
+      : 'Skapa ett nytt leverantörsbyte eller öppna kundens senaste ärende för att fortsätta.'
 
   const primaryWorkspace =
     latestRequest && latestLifecycle
@@ -393,7 +393,7 @@ export function buildSwitchRecommendationSummary(params: {
         })
       : {
           href: '/admin/operations/switches',
-          label: 'Öppna switchlistan',
+          label: 'Öppna leverantörsbyten',
         }
 
   const unresolvedCount = switchOutboundRequests.filter(

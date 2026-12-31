@@ -415,13 +415,17 @@ function customerSearchFilter(query: string): string | null {
   ] })
 }
 
+/** Läser bolagets rader. Utan bolag läses alla, och det får bara plattformens vyer göra. */
+function rowsOf(companyId: string | null, table: string, columns: string) {
+  return companyId ? tenantSelect(companyId, table, columns) : supabaseService.from(table).select(columns)
+}
+
 /** Kunder i bolaget vars anläggning, mätpunkt eller gatuadress matchar. Bara sökord med en siffra slås upp här. */
 async function customerIdsByFacility(companyId: string | null, query: string): Promise<Set<string>> {
   const found = new Set<string>()
   if (query.length < 3 || !/\d/.test(query)) return found
   const read = <Row>(table: 'customer_sites' | 'metering_points', columns: string, select: (query: CustomerQuery) => CustomerQuery, from: number, to: number) => {
-    const all = supabaseService.from(table).select(columns) as unknown as CustomerQuery
-    return select(companyId ? all.eq('company_id', companyId) : all).order('id').range(from, to) as PromiseLike<{ data: Row[] | null; error: unknown }>
+    return select(rowsOf(companyId, table, columns) as unknown as CustomerQuery).order('id').range(from, to) as PromiseLike<{ data: Row[] | null; error: unknown }>
   }
   const matching = (texts: string[]) => {
     const filter = databaseSearch(query, { texts })
@@ -529,8 +533,8 @@ async function hydrateDerivedCustomerData(rows: CustomerListRow[], companyId: st
   const siteContextPromise = (async () => {
     try {
       const sites = await readByIds<CustomerSiteCountRow>(customerIds, (ids, from, to) => {
-        const query = supabaseService.from('customer_sites').select('id, customer_id, status, grid_owner_id').in('customer_id', ids)
-        return (companyId ? query.eq('company_id', companyId) : query).order('id').range(from, to)
+        return rowsOf(companyId, 'customer_sites', 'id, customer_id, status, grid_owner_id').in('customer_id', ids)
+          .order('id').range(from, to) as unknown as PromiseLike<{ data: CustomerSiteCountRow[] | null; error: unknown }>
       })
       const customerIdBySiteId = new Map<string, string>()
       const siteIds: string[] = []

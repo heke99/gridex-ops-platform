@@ -500,10 +500,10 @@ export default async function CustomerContractsCard({
  <div>Erbjudandereferens: <span className="break-all font-mono">{valueOrDash(contract.offer_reference)}</span></div>
  <div>Publicerat erbjudande: <span className="break-all font-mono">{valueOrDash(contract.public_contract_offer_id)}</span></div>
  <div>Ångerfrist t.o.m.: {valueOrDash(withdrawalLastDayForDisplay(contract.withdrawal_deadline_at))}</div>
- <div>Signaturhash: <span className="break-all font-mono">{valueOrDash(contract.signature_snapshot_sha256)}</span></div>
+ <div>Signaturens kontrollsumma: <span className="break-all font-mono">{valueOrDash(contract.signature_snapshot_sha256)}</span></div>
  {archivedDocument ? (
  <>
- <div>PDF-hash: <span className="break-all font-mono">{archivedDocument.document_sha256}</span></div>
+ <div>Avtalsfilens kontrollsumma: <span className="break-all font-mono">{archivedDocument.document_sha256}</span></div>
  <div>Arkiverad: {archivedDocument.archived_at ? formatDateTime(archivedDocument.archived_at) : 'Saknas'}</div>
  </>
  ) : null}

@@ -72,6 +72,11 @@ function hasConflict(raw: Record<string, string>, keys: string[]): boolean {
   return new Set(keys.map((key) => raw[key]?.trim()).filter(Boolean)).size > 1
 }
 
+const CUSTOMER_COLUMNS = ['customer_id', 'kund_id', 'customerid']
+const METERING_POINT_COLUMNS = ['metering_point_id', 'meter_point_id', 'mätpunkt_id', 'anlaggningsid', 'anläggningsid']
+const SITE_COLUMNS = ['site_id', 'customer_site_id', 'anläggning_id']
+const REQUEST_COLUMNS = ['source_request_id', 'request_id']
+const GRID_OWNER_COLUMNS = ['grid_owner_id', 'nätägare_id', 'natagare_id']
 const YEAR_COLUMNS = ['underlay_year', 'year', 'år', 'period_year']
 const MONTH_COLUMNS = ['underlay_month', 'month', 'månad', 'period_month']
 const KWH_COLUMNS = ['total_kwh', 'kwh', 'consumption_kwh', 'förbrukning_kwh']
@@ -123,15 +128,16 @@ export function parseBillingUnderlayText(input: string): BillingImportParseResul
       raw[header] = cells[cellIndex] ?? ''
     })
 
-    const customerId = pick(raw, ['customer_id', 'kund_id', 'customerid'])
-    const meteringPointId = pick(raw, ['metering_point_id', 'meter_point_id', 'mätpunkt_id', 'anlaggningsid', 'anläggningsid'])
+    const customerId = pick(raw, CUSTOMER_COLUMNS)
+    const meteringPointId = pick(raw, METERING_POINT_COLUMNS)
     const underlayYear = intOrNull(pick(raw, YEAR_COLUMNS))
     const underlayMonth = intOrNull(pick(raw, MONTH_COLUMNS))
     const totalKwh = numberOrNull(pick(raw, KWH_COLUMNS))
     const totalSekExVat = numberOrNull(pick(raw, AMOUNT_COLUMNS))
     const rowIssues: BillingImportIssue[] = []
 
-    for (const [columns, label] of [[YEAR_COLUMNS, 'år'], [MONTH_COLUMNS, 'månad'], [KWH_COLUMNS, 'förbrukning'], [AMOUNT_COLUMNS, 'belopp']] as const) {
+    for (const [columns, label] of [[CUSTOMER_COLUMNS, 'kund'], [METERING_POINT_COLUMNS, 'mätpunkt'], [SITE_COLUMNS, 'anläggning'], [GRID_OWNER_COLUMNS, 'nätägare'], [REQUEST_COLUMNS, 'källärende'],
+      [YEAR_COLUMNS, 'år'], [MONTH_COLUMNS, 'månad'], [KWH_COLUMNS, 'förbrukning'], [AMOUNT_COLUMNS, 'belopp']] as const) {
       if (hasConflict(raw, columns)) rowIssues.push({
         code: 'column_conflict', severity: 'error', title: 'Olika värden för samma uppgift',
         description: `Rad ${line} har olika värden för ${label} i flera kolumner. Behåll bara en kolumn.`,
@@ -189,10 +195,10 @@ export function parseBillingUnderlayText(input: string): BillingImportParseResul
       rowNumber: line,
       raw,
       customerId,
-      siteId: pick(raw, ['site_id', 'customer_site_id', 'anläggning_id']),
+      siteId: pick(raw, SITE_COLUMNS),
       meteringPointId,
-      sourceRequestId: pick(raw, ['source_request_id', 'request_id']),
-      gridOwnerId: pick(raw, ['grid_owner_id', 'nätägare_id', 'natagare_id']),
+      sourceRequestId: pick(raw, REQUEST_COLUMNS),
+      gridOwnerId: pick(raw, GRID_OWNER_COLUMNS),
       underlayYear,
       underlayMonth,
       status: rowIssues.some((issue) => issue.severity === 'error') ? 'failed' : normalizeStatus(pick(raw, ['status'])),

@@ -1,6 +1,6 @@
 import { readAllRows } from '@/lib/db/completeRead'
 import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
-import { readCompanyCounts, type CompanyCounts } from '@/lib/platform/companyCounts'
+import { countError, isTimeLimit, readCompanyCounts, type CompanyCounts } from '@/lib/platform/companyCounts'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { getActiveCustomerCounts } from '@/lib/analytics/customerPortfolio'
 import { excludeSystemAccounts } from '@/lib/auth/systemAccounts'
@@ -11,37 +11,38 @@ export type TenantUsageStatsRow = {
   companyId: string
   companyName: string
   companyStatus: string | null
-  customers: number
+  /** null betyder att antalet inte kunde läsas. Det är aldrig samma sak som noll. */
+  customers: number | null
   activeCustomers: number
-  contracts: number
-  sites: number
-  meteringPoints: number
-  authorizations: number
-  infoRequests: number
-  meteringPermissions: number
-  meteringValues: number
-  supplierSwitches: number
-  edielMessages: number
-  prodat: number
-  utilts: number
-  contrl: number
-  aperak: number
-  billingUnderlays: number
-  billingExportRuns: number
-  partnerExports: number
-  authorizationScopes: number
-  powerOfAttorneys: number
-  customerBlockers: number
-  openCustomerCases: number
-  waitingInfoRequests: number
-  openSupplierSwitches: number
-  blockedBillingRows: number
-  users: number
-  activeUsers: number
+  contracts: number | null
+  sites: number | null
+  meteringPoints: number | null
+  authorizations: number | null
+  infoRequests: number | null
+  meteringPermissions: number | null
+  meteringValues: number | null
+  supplierSwitches: number | null
+  edielMessages: number | null
+  prodat: number | null
+  utilts: number | null
+  contrl: number | null
+  aperak: number | null
+  billingUnderlays: number | null
+  billingExportRuns: number | null
+  partnerExports: number | null
+  authorizationScopes: number | null
+  powerOfAttorneys: number | null
+  customerBlockers: number | null
+  openCustomerCases: number | null
+  waitingInfoRequests: number | null
+  openSupplierSwitches: number | null
+  blockedBillingRows: number | null
+  users: number | null
+  activeUsers: number | null
   // Older cached rows and existing consumers keep the numeric fields above.
   membershipCounts?: { total: number | null; active: number | null }
-  adminUsageEvents: number
-  billableUsageEvents: number
+  adminUsageEvents: number | null
+  billableUsageEvents: number | null
   lastActivityAt: string | null
 }
 
@@ -61,15 +62,16 @@ function isMissingRelationError(error: unknown): boolean {
   )
 }
 
-async function safeCount(table: string, filters: Array<{ column: string; value: string | number | boolean | null }> = []): Promise<number> {
+async function safeCount(table: string, filters: Array<{ column: string; value: string | number | boolean | null }> = []): Promise<number | null> {
   try {
     let query = supabaseService.from(table).select('id', { count: 'exact', head: true })
     for (const filter of filters) {
       query = filter.value === null ? query.is(filter.column, null) : query.eq(filter.column, filter.value)
     }
-    const { count, error } = await query
+    const { count, error, status } = await query
     if (error) {
       if (isMissingRelationError(error)) return 0
+      if (isTimeLimit(countError(error, status))) return null
       throw error
     }
     return count ?? 0
@@ -89,7 +91,7 @@ async function countMemberships(companyId: string, activeOnly = false): Promise<
 
   const { count, data, error } = await query
   if (error) {
-    if (error.code === '42P01' || error.code === '42703' || error.code === 'PGRST205') return null
+    if (error.code === '42P01' || error.code === '42703' || error.code === 'PGRST205' || isTimeLimit(error)) return null
     throw error
   }
   if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0 || !Array.isArray(data)) return null
@@ -170,13 +172,14 @@ async function listCompanies(requireOperationalScope = false): Promise<Array<{ i
   return data ?? []
 }
 
-async function operationalCount(table: string, companyId: string, status: string): Promise<number> {
-  const { count, error } = await supabaseService
+async function operationalCount(table: string, companyId: string, status: string): Promise<number | null> {
+  const { count, error, status: httpStatus } = await supabaseService
     .from(table)
     .select('id', { count: 'exact', head: true })
     .eq('company_id', companyId)
     .eq('status', status)
 
+  if (isTimeLimit(countError(error, httpStatus))) return null
   if (error) throw error
   // Optional statistical relations may fall back to zero; actionable work may
   // only report zero after a successful exact count.
@@ -191,23 +194,20 @@ async function operationalCount(table: string, companyId: string, status: string
 export async function listTenantOperationalUsageStats(): Promise<TenantOperationalUsageRow[]> {
   const companies = await listCompanies(true)
   const counted = await readCompanyCounts(companies.map((company) => company.id), 'operational')
-  if (counted) return companies.map((company) => {
-    const counts = counted.get(company.id)!
-    return {
-      companyId: company.id,
-      companyName: company.name ?? 'Bolag utan namn',
-      customerBlockers: counts.count('openBlockers'),
-      waitingInfoRequests: counts.count('waitingInfoRequests'),
-      blockedBillingRows: counts.count('blockedExportItems'),
-      lastActivityAt: latestActivity(counts),
-    }
-  })
-
   const rows: TenantOperationalUsageRow[] = []
   // Four companies at a time: at most 32 count/activity reads in flight.
   for (let start = 0; start < companies.length; start += 4) {
     rows.push(...await Promise.all(companies.slice(start, start + 4).map(async company => {
       const companyId = company.id
+      const counts = counted?.get(companyId)
+      if (counts) return {
+        companyId,
+        companyName: company.name ?? 'Bolag utan namn',
+        customerBlockers: counts.count('openBlockers'),
+        waitingInfoRequests: counts.count('waitingInfoRequests'),
+        blockedBillingRows: counts.count('blockedExportItems'),
+        lastActivityAt: latestActivity(counts),
+      }
       const [customerBlockers, waitingInfoRequests, blockedBillingRows,
         latestUsageAt, latestCustomerAt, latestContractAt, latestEdielAt, latestExportAt] = await Promise.all([
         operationalCount('customer_blockers', companyId, 'open'),
@@ -238,49 +238,46 @@ async function listTenantUsageStatsUncached(): Promise<TenantUsageStatsRow[]> {
   const activeCounts = await getActiveCustomerCounts(companies.map((company) => company.id))
 
   const counted = await readCompanyCounts(companies.map((company) => company.id), 'usage')
-  if (counted) return companies.map((company) => {
-    const counts = counted.get(company.id)!
-    return {
-      companyId: company.id,
-      companyName: company.name ?? 'Bolag utan namn',
-      companyStatus: company.status,
-      customers: counts.count('customers'),
-      activeCustomers: activeCounts.get(company.id)?.activeCustomers ?? 0,
-      contracts: counts.count('contracts'),
-      sites: counts.count('sites'),
-      meteringPoints: counts.count('meteringPoints'),
-      authorizations: counts.count('authorizationScopes'),
-      infoRequests: counts.count('infoRequests'),
-      meteringPermissions: counts.count('meteringPermissions'),
-      meteringValues: counts.count('meteringValues'),
-      supplierSwitches: counts.count('supplierSwitches'),
-      edielMessages: counts.count('edielMessages'),
-      prodat: counts.count('prodat'),
-      utilts: counts.count('utilts'),
-      contrl: counts.count('contrl'),
-      aperak: counts.count('aperak'),
-      billingUnderlays: counts.count('billingUnderlays'),
-      billingExportRuns: counts.count('exportRuns'),
-      partnerExports: counts.count('partnerExports'),
-      authorizationScopes: counts.count('authorizationScopes'),
-      powerOfAttorneys: counts.count('powersOfAttorney'),
-      customerBlockers: counts.count('openBlockers'),
-      openCustomerCases: counts.count('openTasks'),
-      waitingInfoRequests: counts.count('waitingInfoRequests'),
-      openSupplierSwitches: counts.count('waitingSupplierSwitches'),
-      blockedBillingRows: counts.count('blockedExportItems'),
-      users: counts.count('memberships'),
-      activeUsers: counts.count('activeMemberships'),
-      membershipCounts: { total: counts.count('memberships'), active: counts.count('activeMemberships') },
-      adminUsageEvents: counts.count('usageEvents'),
-      billableUsageEvents: counts.count('billableUsageEvents'),
-      lastActivityAt: latestActivity(counts),
-    }
-  })
-
-  // Äldre databas utan den samlade räkningen: högst fyra bolag åt gången.
-  return mapWithConcurrency(companies, 4, async (company) => {
+  // Äldre databas utan den samlade räkningen: och bolag som var för tunga för den: högst fyra bolag åt gången.
+  return mapWithConcurrency(companies, 4, async (company): Promise<TenantUsageStatsRow> => {
       const companyId = company.id
+      const counts = counted?.get(companyId)
+      if (counts) return {
+        companyId: company.id,
+        companyName: company.name ?? 'Bolag utan namn',
+        companyStatus: company.status,
+        customers: counts.count('customers'),
+        activeCustomers: activeCounts.get(company.id)?.activeCustomers ?? 0,
+        contracts: counts.count('contracts'),
+        sites: counts.count('sites'),
+        meteringPoints: counts.count('meteringPoints'),
+        authorizations: counts.count('authorizationScopes'),
+        infoRequests: counts.count('infoRequests'),
+        meteringPermissions: counts.count('meteringPermissions'),
+        meteringValues: counts.count('meteringValues'),
+        supplierSwitches: counts.count('supplierSwitches'),
+        edielMessages: counts.count('edielMessages'),
+        prodat: counts.count('prodat'),
+        utilts: counts.count('utilts'),
+        contrl: counts.count('contrl'),
+        aperak: counts.count('aperak'),
+        billingUnderlays: counts.count('billingUnderlays'),
+        billingExportRuns: counts.count('exportRuns'),
+        partnerExports: counts.count('partnerExports'),
+        authorizationScopes: counts.count('authorizationScopes'),
+        powerOfAttorneys: counts.count('powersOfAttorney'),
+        customerBlockers: counts.count('openBlockers'),
+        openCustomerCases: counts.count('openTasks'),
+        waitingInfoRequests: counts.count('waitingInfoRequests'),
+        openSupplierSwitches: counts.count('waitingSupplierSwitches'),
+        blockedBillingRows: counts.count('blockedExportItems'),
+        users: counts.count('memberships'),
+        activeUsers: counts.count('activeMemberships'),
+        membershipCounts: { total: counts.count('memberships'), active: counts.count('activeMemberships') },
+        adminUsageEvents: counts.count('usageEvents'),
+        billableUsageEvents: counts.count('billableUsageEvents'),
+        lastActivityAt: latestActivity(counts),
+      }
       const authorizationScopeCount = safeCount('authorization_scopes', [{ column: 'company_id', value: companyId }])
       const [
         customers,

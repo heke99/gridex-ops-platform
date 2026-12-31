@@ -1250,7 +1250,7 @@ export default async function AdminContractsPage({
           </section>
         ) : null}
         <details className="rounded-2xl border border-slate-200 bg-white p-4 xl:col-span-2">
-          <summary className="cursor-pointer text-sm font-semibold text-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">Om prisversion, juridik och snapshot</summary>
+          <summary className="cursor-pointer text-sm font-semibold text-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">Om prisversion, juridik och sparad avtalskopia</summary>
           <p className="mt-3 text-sm leading-6 text-slate-600">Kunden signerar en låst prisversion och ett juridiskt paket. Senare katalogändringar ändrar aldrig redan signerade kundvillkor. Saknas egna juridiska texter används Gridex standardpaket tills en egen version är publicerad.</p>
         </details>
 

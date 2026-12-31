@@ -63,12 +63,21 @@ export function memoryClient(db: MemoryDatabase) {
       const url = new URL(address)
       const name = url.pathname.split('/').at(-1)!
       db.requests.push(name)
-      const fail = (status: number, code: string, message: string) => Response.json({ code, message }, { status })
+      const fail = (status: number, code: string, message: string) =>
+        // Ett svar på HEAD har ingen text, så felkoden syns inte. Så är det också i driften.
+        init?.method === 'HEAD' ? new Response(null, { status }) : Response.json({ code, message }, { status })
+      const statusOf = (code: string) => code === '57014' ? 500 : 400
       if (address.length > MAX_URL) return fail(414, '414', 'URI Too Long')
-      if (db.errors[name]) return fail(400, db.errors[name].code, db.errors[name].message)
+      if (db.errors[name]) return fail(statusOf(db.errors[name].code), db.errors[name].code, db.errors[name].message)
       if (url.pathname.includes('/rpc/')) {
         if (!db.rpc[name]) return fail(404, 'PGRST202', 'function not found')
-        return Response.json(db.rpc[name](JSON.parse(String(init?.body ?? '{}'))))
+        try {
+          return Response.json(db.rpc[name](JSON.parse(String(init?.body ?? '{}'))))
+        } catch (error) {
+          const { code, message } = error as { code?: string; message: string }
+          if (!code) throw error
+          return fail(statusOf(code), code, message)
+        }
       }
       let rows = [...(db.tables[name] ?? [])]
       for (const [column, value] of url.searchParams) {

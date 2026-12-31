@@ -1,7 +1,7 @@
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import { afterEach, expect, it, vi } from 'vitest'
+import { describe, afterEach, expect, it, vi } from 'vitest'
 import WorkQueuePage from '@/app/admin/work-queue/page'
 
 const io = vi.hoisted(() => ({ platform: false, client: null as SupabaseClient | null }))
@@ -167,4 +167,30 @@ it.each([true, false])('only shows the task linked to the known company (mismatc
   expect(rows).toHaveLength(1)
   expect(rows[0]).toContain(direct ? summary.title : task.title)
   expect(rows[0]).toContain('href="/admin/operations/tasks?taskId=' + task.id + '"')
+})
+
+describe('uppgifter utan kund', () => {
+  const unsent = { ...task, id: id(30), customer_id: null, task_type: 'ediel_outbox_unsent', title: 'Ett meddelande har inte sänts' }
+
+  it.each([false, true])('visas bredvid kundens uppgifter och har en egen länk (plattform %s)', async platform => {
+    const { rows } = await render(platform, {
+      customers: [first], customer_operation_tasks: [task, unsent],
+      grid_owner_information_requests: [request, { ...request, id: id(31), operation_id: null, customer_id: null }],
+    })
+    expect(rows).toHaveLength(4)
+    const row = rows.find(row => row.includes(unsent.title))!
+    expect(row).toContain('Bolagets uppgift')
+    expect(row).toContain(`href="/admin/operations/tasks?taskId=${unsent.id}"`)
+    expect(row).not.toContain('/admin/customers/')
+    expect(rows.filter(row => row.includes('href="/admin/facility-requests"'))).toHaveLength(1)
+    expect(rows.find(row => row.includes(task.title))).toContain(first.full_name)
+  })
+
+  it('visar aldrig ett annat bolags uppgift eller en uppgift med okänd kund', async () => {
+    const { rows } = await render(false, {
+      customers: [first], customer_operation_tasks: [unsent, { ...unsent, id: id(32), company_id: companyB }, { ...task, id: id(33), customer_id: id(99) }],
+    })
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toContain(unsent.title)
+  })
 })
