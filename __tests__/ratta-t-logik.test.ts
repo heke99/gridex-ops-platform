@@ -191,6 +191,20 @@ describe('PROD-42: klockan mäts mot en yttre tid', () => {
   })
 })
 
+describe('PROD-42: driftkontrollens besked om klockan', () => {
+  it.each([['warning', 'warnings'], ['healthy', 'passedChecks'], ['critical', 'blockingIssues']] as const)('%s hamnar i %s', async (status, list) => {
+    h.tables.companies = [{ id: 'c', name: 'Bolaget', status: 'active' }]
+    vi.doMock('@/lib/ediel/operations/runtimeHealth', async (original) => ({ ...await original<object>(), getLatestSystemClockHealth: async () => ({ status }) }))
+    try {
+      const { getCompanyProductionReadiness } = await import('@/lib/ediel/productionReadiness')
+      const result = await getCompanyProductionReadiness('c', { readOnly: true })
+      const clock = [...result.warnings, ...result.passedChecks, ...result.blockingIssues].filter((item) => item.code.startsWith('time_sync'))
+      expect(clock).toHaveLength(1)
+      expect(result[list]).toContainEqual(clock[0])
+    } finally { vi.doUnmock('@/lib/ediel/operations/runtimeHealth') }
+  })
+})
+
 describe('PROD-269: gammalt plattformsval', () => {
   const id = (n: number) => `aa000000-0000-4000-8000-00000000000${n}`
   it('skickar värdet som visades och översätter krocken', async () => {
@@ -231,6 +245,34 @@ describe('webbplatsens nyckel', () => {
     await expect(run()).rejects.toThrow('avbrott')
     expect((await run()).credential).toBeNull()
     expect(client()).toMatchObject({ key_prefix: delivered, metadata: { primary: true, credential_delivery: 'delivered' } })
+  })
+  it('PROD-224: två samtidiga försök lämnar bara ut den nyckel som gäller', async () => {
+    h.offers.mockRejectedValueOnce(new Error('avbrott'))
+    await expect(run()).rejects.toThrow('avbrott')
+    let release = () => {}
+    const waiting = new Promise<void>((resolve) => { release = resolve })
+    let paused = () => {}
+    const reached = new Promise<void>((resolve) => { paused = resolve })
+    h.offers.mockImplementationOnce(async () => { paused(); await waiting; return [] })
+    const first = run(); await reached
+    const second = await run()
+    release()
+    expect((await first).credential).toBeNull()
+    expect(second.credential?.keyPrefix).toBe(client().key_prefix)
+    expect(client().metadata).toMatchObject({ credential_delivery: 'delivered' })
+  })
+  it('PROD-224: en nyckel som hinner lämnas ut byts inte av ett samtidigt försök', async () => {
+    h.offers.mockRejectedValueOnce(new Error('avbrott'))
+    await expect(run()).rejects.toThrow('avbrott')
+    const { supabaseService } = await import('@/lib/supabase/service') as unknown as { supabaseService: { from: (table: string) => { update: (value: Row) => unknown } } }
+    const from = supabaseService.from, live = client().key_prefix
+    supabaseService.from = (table) => {
+      const query = from(table), update = query.update
+      query.update = (value) => { if ('key_prefix' in value) client().metadata = { credential_delivery: 'delivered' }; return update(value) }
+      return query
+    }
+    expect((await run()).credential).toBeNull()
+    expect(client().key_prefix).toBe(live)
   })
   it('PROD-224: en äldre nyckel utan märkning antas vara i bruk', async () => {
     h.tables.integration_api_clients = [{ id: 'k', company_id: 'c', key_prefix: 'gammal', metadata: {} }]

@@ -19,7 +19,7 @@ Två fall saknar eget beteendeprov och är bara typkontrollerade: PROD-49 (ett b
 | PROD-34, PROD-06 | Startraden följer bolagets status. Aktiva bolag rättas en gång i migreringen. Gamla hinder och felkoder nollställs när bolaget blir aktivt. | 550, drift |
 | PROD-132 | Utgången eller återkallad inbjudan ger en ny. Ett pågående utskick dubbleras inte. Äldre öppna länkar till samma person och bolag slutar gälla, även med annan roll. Faller det steget görs det vid nästa försök. | `companyInvitationFlow.ts`, siffror |
 | PROD-289 | En utgången inbjudan visas som utgången och nekas med samma besked. | siffror |
-| PROD-98 | Ett befintligt kontos namn skrivs inte över. | siffror |
+| PROD-98 | Ett befintligt kontos namn skrivs inte över. Det gäller även ett inbjudet konto som aldrig loggat in. | siffror |
 | PROD-133, PROD-21 | Ett nytt konto får välja lösenord även när kvittot eller loggen inte kan sparas. | siffror |
 | PROD-49 | Valet att skapa en inbjudan utan mejl är borttaget ur kommandot, eftersom det aldrig gällde. | typkontroll |
 | PROD-262, PROD-05 | Saknat elområde larmar. Kontrollen löser bara sina egna larm. | 551, drift |
@@ -47,12 +47,12 @@ Två fall saknar eget beteendeprov och är bara typkontrollerade: PROD-49 (ett b
 | PROD-105 | Vyn säger vad som saknas i avsändaren. Databasens nekande översätts. Databasspärren finns kvar. | logik |
 | PROD-246 | Verifieringen nollställs bara när domän eller adress ändras. | logik |
 | PROD-247 | DNS-listan byts när posterna skiljer sig. | logik |
-| PROD-224 | En nyckel som aldrig visades ersätts vid nästa försök. En visad eller äldre nyckel rörs aldrig. | logik |
+| PROD-224 | En nyckel som aldrig visades ersätts vid nästa försök. En visad eller äldre nyckel rörs aldrig. Vid samtidiga försök lämnas bara den gällande nyckeln ut. | logik |
 | PROD-225 | Portaladressen sparas först när bolaget godkänts. | logik, `tenant-website-go-live-selection` |
 | PROD-320 | Avtal utan signeringsdag eller underlag gäller som förut men ger en tydlig varning. Registret visar en lista att fylla i. | logik, `grid-owner-agreements-page.test.ts` |
 | PROD-317 | Nyckeln släpps vid nekande. Samma fel fanns i `requestMeteringAccess.ts` och är rättat. | logik |
 | PROD-35 | Bara vald meddelandetyp märks klar. Båda märks när båda vägarna skapas. | `ratta-t-testforberedelse` |
-| PROD-42 | Klockan mäts mot en annan dators tid. Utan svar blir det en varning. Plattformens mätning gäller alla bolag. | logik |
+| PROD-42 | Klockan mäts mot en annan dators tid. Utan svar blir det en varning. Plattformens mätning gäller alla bolag. Driftkontrollen visar en osäker klocka som varning. | logik |
 | ONB-06, ONB-07, ONB-08, ONB-09, ONB-10, ONB-11, GDX-01 | Startlistan räknas om på ett ställe, i databasen, med rätt krav. Energitjänsteföretag prövas mot sin egen roll. | 557, siffror |
 
 ## Väntar

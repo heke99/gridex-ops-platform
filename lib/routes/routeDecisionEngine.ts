@@ -107,6 +107,9 @@ function isKnownTestEdielId(value: unknown): boolean {
   return isEdielPortalParty(text(value));
 }
 
+/** Avtalet gäller. Varningen är en uppgift att fylla i och skickar inte begäran till manuell granskning. */
+const AGREEMENT_EVIDENCE_WARNING = "grid_owner_agreement_evidence_missing";
+
 function addIssue(
   target: RouteDecisionIssue[],
   issue: Omit<RouteDecisionIssue, "severity"> & {
@@ -604,12 +607,11 @@ export async function decideCommunicationRoute(
       metadata: { agreementId: agreementDecision.agreement?.id },
     });
     if (agreementDecision.evidenceWarning) {
-      // Bara upplysning. En post i warnings skulle skicka begäran till manuell granskning.
-      addTrace(trace, {
-        step: "agreement_evidence",
-        status: "warning",
+      addIssue(warnings, {
+        code: AGREEMENT_EVIDENCE_WARNING,
         message: agreementDecision.evidenceWarning,
-        metadata: { agreementId: agreementDecision.agreement?.id },
+        severity: "warning",
+        source: "agreement_resolver",
       });
     }
   }
@@ -1141,7 +1143,7 @@ export async function decideCommunicationRoute(
   const decisionStatus =
     blockingReasons.length > 0
       ? "blocked"
-      : warnings.length > 0
+      : warnings.some((issue) => issue.code !== AGREEMENT_EVIDENCE_WARNING)
         ? "manual_review"
         : "send";
 

@@ -432,6 +432,7 @@ export async function provisionTenantWebsiteIntegration(
     if (row.client_created) {
       client = await markCredentialPending(client)
     } else if (undelivered) {
+      // Ett samtidigt försök kan ha bytt eller lämnat ut nyckeln. Då rörs den inte.
       const rotateResult = await supabaseService
         .from('integration_api_clients')
         .update({
@@ -443,8 +444,11 @@ export async function provisionTenantWebsiteIntegration(
         })
         .eq('id', row.api_client_id)
         .eq('company_id', input.companyId)
+        .eq('key_prefix', client.key_prefix)
+        .eq('metadata->>credential_delivery', 'pending')
+        .select('id')
       if (rotateResult.error) throw rotateResult.error
-      credential = { token: generated.token, keyPrefix: generated.keyPrefix }
+      if (rotateResult.data?.length) credential = { token: generated.token, keyPrefix: generated.keyPrefix }
       client = await loadClient(row.api_client_id)
     }
 
@@ -530,13 +534,23 @@ export async function provisionTenantWebsiteIntegration(
         ? null
         : readiness.blockers.map((blocker) => blocker.message).join(' ').slice(0, 500),
     })
-    const delivered = credential ? { metadata: credentialMetadata(await loadClient(row.api_client_id), 'delivered') } : {}
+    if (credential) {
+      // Nyckeln lämnas bara ut om den fortfarande gäller. Annars har ett samtidigt försök ersatt den.
+      const delivered = await supabaseService
+        .from('integration_api_clients')
+        .update({ metadata: credentialMetadata(await loadClient(row.api_client_id), 'delivered'), updated_at: new Date().toISOString() })
+        .eq('company_id', input.companyId)
+        .eq('id', row.api_client_id)
+        .eq('key_prefix', credential.keyPrefix)
+        .select('id')
+      if (delivered.error) throw delivered.error
+      if (!delivered.data?.length) credential = null
+    }
     const { error: clientReadyError } = await supabaseService
       .from('integration_api_clients')
       .update({
         launch_ready: launchReady,
         launch_blockers: readiness.blockers,
-        ...delivered,
         updated_at: new Date().toISOString(),
       })
       .eq('company_id', input.companyId)

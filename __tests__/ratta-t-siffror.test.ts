@@ -220,6 +220,17 @@ describe('inbjudan', () => {
     ])
   })
 
+  it('PROD-132: egen nyckel stänger äldre inbjudningar, och samma anrop igen stänger inte en nyare', async () => {
+    const send = (key: string, membershipRole: string, roleKey: string) => provisionCompanyInvitation({ companyId: c, email: EMAIL, fullName: 'Nytt Namn', actorUserId: ADMIN,
+      source: 'prov', idempotencyKey: key, membershipRole, roleKey })
+    const open = async () => (await rows<{ role_key: string }>(`select role_key from company_invitations where company_id=$1 and status='pending'`, [c])).map(row => row.role_key)
+    await send('nyckel-1', 'admin', 'company_admin')
+    await send('nyckel-2', 'support', 'customer_service_agent')
+    expect(await open()).toEqual(['customer_service_agent'])
+    await send('nyckel-1', 'admin', 'company_admin')
+    expect(await open()).toEqual(['customer_service_agent'])
+  })
+
   it('PROD-289: en utgången inbjudan visas som utgången och nekas med samma besked', async () => {
     const { invitationToken } = await invite()
     expect(await getCompanyInvitationByToken(invitationToken)).toMatchObject({ status: 'pending' })
@@ -236,6 +247,17 @@ describe('inbjudan', () => {
     await deliver(invitationToken)
     expect(await one('select full_name from user_profiles where id=$1', [STAFF])).toEqual({ full_name: 'Rätt Namn' })
     expect(h.profile.mock.calls[0][0]).not.toHaveProperty('fullName')
+  })
+
+  it('PROD-98: ett annat bolags inbjudan byter inte namn på ett inbjudet konto som aldrig loggat in', async () => {
+    const { invitationToken } = await invite()
+    h.found = { id: STAFF, email: EMAIL, invited_at: '2026-09-01' }
+    await deliver(invitationToken)
+    expect(await one('select full_name from user_profiles where id=$1', [STAFF])).toEqual({ full_name: 'Rätt Namn' })
+    await seed(db, `update user_profiles set full_name=null where id='${STAFF}'`)
+    await deliver(invitationToken)
+    expect(await one('select full_name from user_profiles where id=$1', [STAFF])).toEqual({ full_name: 'Annat Namn' })
+    await seed(db, `update user_profiles set full_name='Rätt Namn' where id='${STAFF}'`)
   })
 
   it('PROD-133 och PROD-21: ett nytt konto får välja lösenord även när kvittot och loggen inte kan sparas', async () => {

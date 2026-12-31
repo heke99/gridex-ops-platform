@@ -116,8 +116,13 @@ async function upsertInvitedUserProfile(input: {
   isNewAccount: boolean
 }) {
   const now = new Date().toISOString()
-  // Profilen delas av alla bolag. En inbjudan får bara namnge ett nytt konto.
-  const name = input.isNewAccount && input.fullName ? { fullName: input.fullName } : {}
+  // Profilen delas av alla bolag. En inbjudan får bara namnge ett nytt konto som saknar namn.
+  let name: { fullName?: string } = {}
+  if (input.isNewAccount && input.fullName) {
+    const current = await supabaseService.from('user_profiles').select('full_name').eq('id', input.user.id).maybeSingle()
+    if (current.error && !isIgnorableSchemaError(current.error)) throw current.error
+    if (!current.data?.full_name?.trim()) name = { fullName: input.fullName }
+  }
 
   await upsertAuthUserProfile({
     userId: input.user.id,
@@ -360,6 +365,18 @@ async function revokeReplacedInvitations(companyId: string, replaces: EarlierInv
   if (error) throw error
 }
 
+/** Anrop med egen nyckel kan vara en upprepning. Därför stängs bara inbjudningar som är äldre än den som svaret gäller. */
+async function revokeOlderInvitations(companyId: string, email: string, invitationId: string | null): Promise<void> {
+  if (!invitationId) return
+  const { data, error } = await tenantSelect(companyId, 'company_invitations', 'id, token, status, expires_at, idempotency_key, role_key')
+    .eq('email', email).order('created_at', { ascending: false }).limit(200)
+  if (error) throw error
+  const rows = (data ?? []) as unknown as EarlierInvitation[]
+  const current = rows.findIndex((row) => row.id === invitationId)
+  if (current < 0) return
+  await revokeReplacedInvitations(companyId, rows.slice(current + 1).filter((row) => REPLACEABLE_INVITATION_STATUSES.includes(row.status)))
+}
+
 export async function provisionCompanyInvitation(input: CompanyInviteInput): Promise<CompanyInviteProvisionResult> {
   const email = normalizeEmail(input.email)
   if (!email) throw new Error('E-post saknas.')
@@ -395,6 +412,7 @@ export async function provisionCompanyInvitation(input: CompanyInviteInput): Pro
   })
   if (error) throw error
   if (attempt) await revokeReplacedInvitations(input.companyId, attempt.replaces)
+  else await revokeOlderInvitations(input.companyId, email, (data as { invitation_id?: string | null } | null)?.invitation_id ?? null)
   // Provider delivery is owned exclusively by the leased provisioning worker.
   // Returning after the durable intent commits removes the race where the
   // request and cron worker could send competing, non-idempotent Auth emails.

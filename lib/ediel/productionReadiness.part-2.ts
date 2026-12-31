@@ -508,6 +508,13 @@ export async function getCompanyProductionReadiness(
       "Klocksynk kritisk",
       "Runtime/server time drift är kritisk och production-sändning ska stoppas.",
     );
+  else if (latestClockHealth.status !== "healthy")
+    warn(
+      "safety",
+      "time_sync_warning",
+      "Klockan är inte säkert kontrollerad",
+      "Den senaste kontrollen kunde inte bekräfta att klockan går rätt. Kör kontrollen igen under Driftstatus.",
+    );
   else
     pass(
       "safety",
