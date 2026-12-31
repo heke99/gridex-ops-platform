@@ -190,11 +190,12 @@ export async function syncVerifiedGridOwnerRoutes(input: Input = {}) {
   return result
 }
 
-const unmoved = z.object({ unmoved: z.array(z.object({ company: z.uuid(), family: z.enum(['PRODAT', 'UTILTS']), receiver: z.string(), reason: z.string() })) })
+const unmoved = z.object({ total: z.int().nonnegative(), unmoved: z.array(z.object({ company: z.uuid(), family: z.enum(['PRODAT', 'UTILTS']), receiver: z.string(), reason: z.string() })) })
 
-/** Nätägarna vars vägar ligger kvar på en adress som inte längre gäller, med skäl och antal bolag. Läser bara. */
+/** Hur många vägar som är kvar att öppna automatiskt, och nätägarna vars vägar ligger kvar på en adress som inte längre gäller,
+ * med skäl och antal bolag. Läser bara. */
 export async function readUnmovedGridOwnerRoutes() {
-  const { unmoved: items } = unmoved.parse(await rpc('ediel_verified_grid_owner_routes_v1', {
+  const { total: opening, unmoved: items } = unmoved.parse(await rpc('ediel_verified_grid_owner_routes_v1', {
     p_company_id: null, p_actor_user_id: null, p_capability_fingerprint: currentEdielCapabilityFingerprint(), p_limit: 1,
   }))
   const groups = new Map<string, { receiver: string; family: 'PRODAT' | 'UTILTS'; reason: string; companies: Set<string> }>()
@@ -202,7 +203,7 @@ export async function readUnmovedGridOwnerRoutes() {
     const key = [receiver, family, reason].join('|'), group = groups.get(key) ?? { receiver, family, reason, companies: new Set<string>() }
     groups.set(key, { ...group, companies: group.companies.add(company) })
   }
-  return [...groups.values()].map(({ companies, ...group }) => ({ ...group, companies: companies.size }))
+  return { opening, items: [...groups.values()].map(({ companies, ...group }) => ({ ...group, companies: companies.size })) }
 }
 
 // Ett överhoppat anrop kan ge ok: true vid en äldre schemaversion.

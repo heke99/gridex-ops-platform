@@ -233,6 +233,8 @@ export const WITHOUT_ID: Record<string, string> = {
   ...each('!Bara plattformens administratör får använda funktionen. En handläggare i bolaget nekas, även för det egna bolaget.',
     'ediel_attest_production_v1', 'ediel_withdraw_attestation_v1', 'ediel_production_attestation_view_v1', 'ediel_register_portal_status_v1',
     'ediel_registry_recipient_comparison_v1', 'ediel_registry_recipient_candidates_v1',
+    'ediel_certificate_route_reviews_v1', 'ediel_certificate_route_move_v1', 'ediel_issuer_crl_status_v1',
+    'ediel_recipient_address_changes_v1', 'ediel_recipient_address_change_v1',
     'ediel_save_portal_system_v1', 'ediel_new_business_overview_v1', 'gridex_metering_request_set_sending_v1'),
   ...each('Tjänstens egen läsning av godkännanden för de angivna bolagen.',
     'ediel_pending_production_attestations_v1', 'ediel_attested_actor_tests_v1'),

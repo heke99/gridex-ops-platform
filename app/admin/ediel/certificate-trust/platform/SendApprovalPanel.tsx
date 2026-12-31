@@ -71,8 +71,10 @@ export default async function SendApprovalPanel() {
     {held.length>0 && <details><summary className="cursor-pointer font-semibold">Visa vad som saknas ({held.length})</summary><Rows items={held}/></details>}
     {approved.length>0 && <details><summary className="cursor-pointer font-semibold">Visa redan godkända ({approved.length})</summary><Rows items={approved}/></details>}
     {unmoved===null && <p role="alert">Det gick inte att läsa vilka vägar som är stängda eller väntar på en ny adress. Läs in sidan igen.</p>}
-    {!!unmoved?.length && <details><summary className="cursor-pointer font-semibold">Visa vägar som är stängda eller väntar på en ny adress ({unmoved.length})</summary>
-      <ul className="mt-2 space-y-1">{unmoved.map((item,index)=><li key={index} className="break-words">
+    {!!unmoved?.opening && <p role="status">{unmoved.opening===1 ? 'En väg väntar' : `${unmoved.opening} vägar väntar`} på att öppnas. Systemet fortsätter
+      automatiskt var tionde minut tills alla som klarar kontrollen är öppna. Du behöver inte trycka igen.</p>}
+    {!!unmoved?.items.length && <details><summary className="cursor-pointer font-semibold">Visa vägar som är stängda eller väntar på en ny adress ({unmoved.items.length})</summary>
+      <ul className="mt-2 space-y-1">{unmoved.items.map((item,index)=><li key={index} className="break-words">
         {nameOf.get(item.receiver) ?? 'Namn saknas'} · Ediel-id {item.receiver} · {family[item.family]} · {item.companies} bolag
         <span className="block text-sm">{unmovedReason[item.reason] ?? unknown}</span>
       </li>)}</ul></details>}

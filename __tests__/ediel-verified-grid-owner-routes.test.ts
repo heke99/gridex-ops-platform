@@ -249,7 +249,7 @@ it('flyttar inte vägen när någon har stängt kvittensvägen, säger varför o
   expect(await sync()).toMatchObject({ opened: 0, failed: 0, held: 1, heldReasons: { reply_route_closed: 1 } })
   expect((await routesTo(1)).filter(row => row.registry === next)).toEqual([])
   const { readUnmovedGridOwnerRoutes } = await import('@/lib/ediel/verifiedGridOwnerRoutes')
-  expect(await readUnmovedGridOwnerRoutes()).toEqual([{ receiver: network(1).id, family: 'PRODAT', reason: 'reply_route_closed', companies: 1 }])
+  expect((await readUnmovedGridOwnerRoutes()).items).toEqual([{ receiver: network(1).id, family: 'PRODAT', reason: 'reply_route_closed', companies: 1 }])
   await reply(true)
   expect(await routesTo(1)).toEqual(before)
   // Att stänga en väg för hand är bolagets egen ändring. Bolaget stoppas och behöver ett nytt godkännande innan vägen flyttas.
@@ -258,7 +258,7 @@ it('flyttar inte vägen när någon har stängt kvittensvägen, säger varför o
   expect(await finish()).toMatchObject({ status: 'live' })
   await sync()
   expect((await routesTo(1)).filter(row => row.open).map(row => row.registry)).toEqual([next, next])
-  expect(await readUnmovedGridOwnerRoutes()).toEqual([])
+  expect((await readUnmovedGridOwnerRoutes()).items).toEqual([])
 }, 90_000)
 
 /** Som i produktion: en äldre registerrad utan marknad, med samma adress, och bolagets äldre väg till den.
@@ -320,11 +320,14 @@ it('flyttar alla vägar från äldre registerrader med samma adress när de nya 
   expect(await sync()).toMatchObject({ opened: 0, failed: 0, held: 2 * LARGE, heldReasons: { new_address_missing: 2 * missing.length, new_address_not_approved_for_sending: 2 * renewed.length } })
   expect(await open()).toHaveLength(2)
   await seed(db, `update platform_actor_routes set auto_send_allowed=true where ${later}`)
+  const { readUnmovedGridOwnerRoutes } = await import('@/lib/ediel/verifiedGridOwnerRoutes')
+  expect((await readUnmovedGridOwnerRoutes()).opening).toBe(3 * renewed.length)
   const started = Date.now()
   // Som i drift: det som inte hinns med tas i nästa körning.
   let result = await sync({ timeMs: 600_000 }), total = result.opened
   for (; result.remaining > 0 && result.opened > 0; total += result.opened) result = await sync({ timeMs: 600_000 })
   console.info(`[prov] ${total} vägar på ${Date.now() - started} ms`)
+  expect((await readUnmovedGridOwnerRoutes()).opening).toBe(0)
   // Två vägar per nätägare för det ena bolaget och en ny PRODAT-väg för det andra.
   expect(total).toBe(3 * renewed.length)
   expect(result).toMatchObject({ failed: 0, remaining: 0, held: 2 * missing.length, heldReasons: { new_address_missing: 2 * missing.length } })
@@ -2021,11 +2024,11 @@ if (process.env.OWNER_ROUTES_NATIVE) it('två sessioner öppnar samma väg en g�
   await one.query('begin')
   await one.query(`update ediel_route_profiles set is_enabled=false where company_id='${A.company}' and message_family='PRODAT' and environment='production' and is_enabled and receiver_ediel_id='${network(1).id}'`)
   await two.query('begin; set local role service_role')
-  const moved = two.query(...call).then(() => 'klar', (error: Error) => error.message)
+  const moved = two.query(...call)
   await waitsForLock(db, pid)
   await one.query('commit')
-  expect(await moved).not.toBe('klar')
-  await two.query('rollback')
+  expect((await moved).rows).toEqual([{ value: { status: 'held' } }])
+  await two.query('commit')
   expect(await run()).toMatchObject({ opened: 0, failed: 0 })
   expect((await routesTo(1)).filter(row => row.registry === second)).toEqual([])
   expect((await routesTo(1)).filter(row => row.open && row.family === 'PRODAT')).toEqual([])

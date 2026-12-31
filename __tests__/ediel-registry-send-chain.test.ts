@@ -50,7 +50,7 @@ function issuer(v: Version) {
     const list = (minutes: number) => { run('ca', '-config', 'ca.cnf', '-gencrl', '-crl_lastupdate', stamp(minutes), '-crl_nextupdate', stamp(1440), '-out', 'list'); return run('crl', '-in', 'list', '-outform', 'DER') }
     const clean = list(0), pem = (file: string) => new X509Certificate(readFileSync(join(cwd, file)))
     const root = pem('issuer.pem'), leaf = pem('leaf.pem'), next = pem('next.pem')
-    run('ca', '-config', 'ca.cnf', '-revoke', 'leaf.pem')
+    for (const name of ['leaf', 'next']) run('ca', '-config', 'ca.cnf', '-revoke', name + '.pem')
     return { dn: `cn=EDIEL CA ${v},o=${org},c=SE`, root, leaf, next, clean, revoked: list(0.1) }
   } finally { rmSync(cwd, { recursive: true, force: true }) }
 }
@@ -217,7 +217,7 @@ it('håller avtalsvägen stängd när adressen ändras utan godkänt certifikat,
   expect(await families()).toEqual([[A.company, 'UTILTS', moved]])
   expect(await sendDecision((await open())[0])).toMatchObject({ blockers: [], allowed: true })
   const { readUnmovedGridOwnerRoutes } = await import('@/lib/ediel/verifiedGridOwnerRoutes')
-  expect(await readUnmovedGridOwnerRoutes()).toEqual([{ receiver, family: 'PRODAT', reason: 'new_address_not_approved_for_sending', companies: 1 }])
+  expect((await readUnmovedGridOwnerRoutes()).items).toEqual([{ receiver, family: 'PRODAT', reason: 'new_address_not_approved_for_sending', companies: 1 }])
 
   await publish(file(address, 20))
   await night()
@@ -230,9 +230,34 @@ it('håller avtalsvägen stängd när adressen ändras utan godkänt certifikat,
   const { approveRouteProfileForProduction } = await import('@/lib/ediel/routeProfileProductionReadiness')
   expect(await approveRouteProfileForProduction({ routeProfileId: closed.id, actorUserId: APPROVER })).toMatchObject({ ready: true, blockers: [] })
   await expectOpen(address)
-  expect(await readUnmovedGridOwnerRoutes()).toEqual([])
+  expect((await readUnmovedGridOwnerRoutes()).items).toEqual([])
   const [prodat, utilts] = await open()
   expect(await sendDecision(prodat)).toEqual({ blockers: [], allowed: true, certificates: leaves('leaf') })
+  expect(await sendDecision(utilts)).toMatchObject({ blockers: [], allowed: true })
+}, 400_000)
+
+it('öppnar avtalsvägen till den nya adressen först när certifikatet är bytt, kontrollerat och godkänt på nytt', async () => {
+  await publish(file(moved, 10))
+  expect(await night()).toMatchObject({ ok: true, routeProfiles: { errors: [] } })
+  expect((await open()).filter(route => route.family === 'PRODAT')).toEqual([])
+  expect(states(await review())).toEqual([['PRODAT', 'certificate_address_changed'], ['UTILTS', 'ready']])
+  const { changeRecipientAddress, readAddressChanges } = await import('@/lib/ediel/security/recipientAddressChange')
+  const [change, ...more] = await readAddressChanges(APPROVER, A.company)
+  expect(more).toEqual([]); expect(change.receiverEdielId).toBe(receiver)
+  expect(await changeRecipientAddress(change)).toBe('changed')
+  // Bytet är varken en kontroll eller ett godkännande.
+  expect(states(await review())).toEqual([['PRODAT', 'registration_missing'], ['UTILTS', 'ready']])
+  await night()
+  expect((await open()).filter(route => route.family === 'PRODAT')).toEqual([])
+  expect(await register()).toMatchObject({ status: 'checked', id: receiver })
+  expect(states(await review())).toEqual([['PRODAT', 'ready'], ['UTILTS', 'ready']])
+  await night()
+  expect((await open()).filter(route => route.family === 'PRODAT')).toEqual([])
+  expect(await approveList()).toMatchObject({ status: 'approved', count: 2 })
+  expect(await night()).toMatchObject({ ok: true, gridOwnerRoutes: { failed: 0 } })
+  await expectOpen(moved)
+  const [prodat, utilts] = await open()
+  expect(await sendDecision(prodat)).toEqual({ blockers: [], allowed: true, certificates: leaves('next') })
   expect(await sendDecision(utilts)).toMatchObject({ blockers: [], allowed: true })
 }, 400_000)
 
