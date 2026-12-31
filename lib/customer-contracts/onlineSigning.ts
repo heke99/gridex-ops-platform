@@ -526,7 +526,8 @@ export async function archiveOnlineSignaturePoa(receipt: OnlinePoaReceipt, persi
     && (poa.revoked_at || ['revoked', 'expired', 'replaced', 'superseded'].includes(String(poa.status))
       || (typeof poa.expires_at === 'string' && Date.parse(poa.expires_at) <= Date.now()))) throw new PoaNoLongerValidError();
   // Bolaget kontrollerar undertecknaren först. Avtalet är signerat och bekräftas, men fullmakten får inte användas ännu.
-  if (poa?.status === 'pending_verification' && evidence.signature_request_id === receipt.request_id
+  // Gäller bara företagets undertecknare. En annan fullmakt som väntar på kontroll är ett fel här, som förut.
+  if (poa?.status === 'pending_verification' && asObject(asObject(poa.metadata).poa_verification).rule === 'company_signer_v1' && evidence.signature_request_id === receipt.request_id
     && evidence.signature_snapshot_sha256 === receipt.signature_snapshot_sha256) return null;
   if (!poa || poa.status !== 'signed' || poa.revoked_at
     || evidence.signature_request_id !== receipt.request_id

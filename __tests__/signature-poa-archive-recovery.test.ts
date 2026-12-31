@@ -96,6 +96,9 @@ describe('online POA private archive continuation',()=>{
   })
   it('väntar med arkivet tills bolaget har kontrollerat undertecknaren',async()=>{
     poa().status='pending_verification'
+    // En privatpersons fullmakt får aldrig vänta tyst här.
+    await expect(archiveOnlineSignaturePoa(receipt)).rejects.toThrow('poa_capture_original_binding_invalid')
+    Object.assign(poa().metadata as Row,{poa_verification:{rule:'company_signer_v1',status:'pending_verification'}})
     expect(await archiveOnlineSignaturePoa(receipt)).toBeNull()
     expect((await recoverPendingOnlineSignaturePoas()).results).toEqual([])
     expect(io.archives).toHaveLength(0);expect(io.completions).toHaveLength(0);expect(wake).not.toHaveBeenCalled();
