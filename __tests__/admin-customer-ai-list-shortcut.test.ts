@@ -23,6 +23,7 @@ const state = vi.hoisted(() => ({
   calls: [] as Array<{ companyId: string; actorUserId: string; permission: string }>,
 }))
 
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/admin/guards', () => ({
   requireAdminPageAccess: async () => ({
     companyId: state.companyId, permissions: state.permissions, userId: ids.actor, isPlatformAdmin: state.isPlatformAdmin,
@@ -120,7 +121,7 @@ describe('customer Ediel preparation shortcut', () => {
 
     const html = await render()
     expect(html).not.toContain('Förbered AI-lista')
-    expect(html).toContain('Ediel operations')
+    expect(html).toContain('Meddelanden till och från nätägaren')
     expect(state.calls).toHaveLength(1)
   })
 
@@ -154,7 +155,7 @@ describe('customer Ediel preparation shortcut', () => {
 
     const html = await render()
     expect(html).not.toContain('Förbered AI-lista')
-    expect(html).toContain('Öppna Ediel Live Center')
+    expect(html).toContain('Öppna alla meddelanden')
     expect(warn).toHaveBeenCalledExactlyOnceWith('Could not verify Ediel AI-list shortcut access')
   })
 })

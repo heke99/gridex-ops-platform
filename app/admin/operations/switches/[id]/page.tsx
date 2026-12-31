@@ -45,8 +45,6 @@ import {
  validateSupplierSwitchBeforeProcessingAction,
 } from '@/app/admin/operations/actions'
 import {
- prepareSwitchZ05Action,
- prepareSwitchZ09Action,
  sendEdielMessageAction,
 } from '@/app/admin/ediel/actions'
 import type { OutboundDispatchEventRow, OutboundRequestRow } from '@/lib/cis/types'
@@ -57,6 +55,10 @@ import type {
 import type { CustomerSiteRow, MeteringPointRow, GridOwnerRow } from '@/lib/masterdata/types'
 import { switchMessageColumns, type TimelineMessage } from '@/lib/ediel/sessionMessageColumns'
 import { formatStatusLabel } from '@/lib/ui/format'
+import RejectedSwitchPanel from '@/components/admin/operations/RejectedSwitchPanel'
+import { readSwitchRejection } from '@/lib/operations/rejectionReasons'
+import { switchRejectedByAck } from '@/lib/operations/types'
+import { CHANGED_DETAILS_HREF, canGiveSwitchNotice, canSendChangedDetails, plainDirection, plainMessageName, switchNoticeLabel } from '@/lib/operations/switchNotice'
 import SwitchFollowUp from '@/components/admin/operations/SwitchFollowUp'
 import { readMoveInWatch } from '@/lib/ediel/operations/moveInWatch'
 import SwitchT24Panel, { readSwitchT24Observation } from '@/components/admin/operations/SwitchT24Panel'
@@ -168,10 +170,6 @@ function gridOwnerName(owner: GridOwnerRow | null): string {
  return owner?.name ?? owner?.id ?? '—'
 }
 
-function edielTitle(message: TimelineMessage): string {
- return `${message.message_family} ${message.message_code}`
-}
-
 function edielOccurredAt(message: TimelineMessage): string {
  return (
  message.message_received_at ??
@@ -200,7 +198,7 @@ function buildTimeline(params: {
  params.request.created_at,
  source: 'switch_request',
  title: "Begäran om leverantörsbyte",
- description: `${params.request.request_type} · ${params.request.status}`,
+ description: `${supplierSwitchRequestTypeLabel(params.request.request_type)} · ${formatStatusLabel(params.request.status)}`,
  status: params.request.status,
  })
 
@@ -237,8 +235,8 @@ function buildTimeline(params: {
  id: `ediel:${message.id}`,
  occurredAt: edielOccurredAt(message),
  source: 'ediel_message',
- title: 'Ediel-meddelande',
- description: `${message.direction} · ${message.message_family} ${message.message_code} · ${message.status}`,
+ title: plainMessageName(message),
+ description: `${plainDirection(message.direction)} · ${formatStatusLabel(message.status)}`,
  status: message.status,
  })
  }
@@ -409,11 +407,11 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  const watch = await readMoveInWatch(request)
  const t24Panel = <>
    {watch && <section className="space-y-2 rounded-lg border border-sky-300 bg-sky-50 p-4 text-sm text-slate-950">
-     <h2 className="font-semibold">Inflyttning bevakas · Z03LK</h2>
-     <p>Positiv APERAK har kommit. Invänta Z04LK och kontrollera mejl från nätföretaget om bevakning eller avslag.</p>
+     <h2 className="font-semibold">Inflyttningen bevakas</h2>
+     <p>Nätägaren har tagit emot anmälan. Invänta nätägarens besked och läs mejl från nätägaren om bevakning eller avslag.</p>
      {watch.from && watch.until && <p>Ordinarie startintervall är {watch.from} till och med {watch.until}. Vid nyanslutning kan bevakningen pågå i upp till 14 månader från begärd start.</p>}
-     <p>{watch.status === 'cancel' ? 'Avtalet gäller inte längre. Hantera återkallelse med Z03C.'
-       : watch.status === 'review' ? 'Kontrollera avtalet manuellt. Om det inte längre gäller ska du hantera återkallelse med Z03C.'
+     <p>{watch.status === 'cancel' ? 'Avtalet gäller inte längre. Återta anmälan hos nätägaren.'
+       : watch.status === 'review' ? 'Kontrollera avtalet manuellt. Om det inte längre gäller ska du återta anmälan hos nätägaren.'
        : 'Avtalet är signerat eller aktivt. Följ upp att det fortsätter gälla under bevakningen.'}</p>
    </section>}
    <SwitchFollowUp originalId={request.outbound_z03_message_id ?? null} companyId={requestCompanyId} requestId={request.id} canRecord={access.permissions.includes('switching.write')} />
@@ -421,6 +419,12 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
    canRecord={access.permissions.includes('switching.write')} observed={await readSwitchT24Observation(requestCompanyId, request.id, hasOwnZ03)}
    timeline={hasOwnZ03 ? await readSwitchT24Timeline(requestCompanyId, request.id) : null} />
  </>
+
+ const rejectedPanel = requestCompanyId && switchRejectedByAck(request) ? <RejectedSwitchPanel switchRequestId={request.id}
+   reasons={await readSwitchRejection(requestCompanyId, request.id, request.outbound_z03_message_id ?? null)}
+   customerHref={customerHref} startDate={request.requested_start_date}
+   canResend={access.permissions.includes(MASTERDATA_PERMISSIONS.WRITE) && !request.paused_at && !request.lifecycle_blocked
+     && (await readWritableSwitchCompanyIds(supabase, [requestCompanyId])).has(requestCompanyId)} /> : null
 
  const [warningRequest] = await withEarlyStartEvidence([request])
  const invoiceePanel = <Z03InvoiceePanel request={request} saved={await readZ03InvoiceeForSwitch(requestCompanyId, request)} canSave={access.permissions.includes('switching.write')} />
@@ -465,7 +469,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
      canQueue={canQueue}
      preparation={preparation}
      recalculatedDate={preparation.initial && result?.plan?.change && result.plan.date !== request.requested_start_date ? result.plan.date : null}
-   /><div className="px-8 pb-8">{startPanel}{bilateralPanel}{invoiceePanel}{t24Panel}</div></>
+   /><div className="px-8 pb-8">{rejectedPanel}{startPanel}{bilateralPanel}{invoiceePanel}{t24Panel}</div></>
  }
 
  const outboundDispatchEvents = outboundRequest ? await listOutboundDispatchEventsByRequestIds([outboundRequest.id]) : []
@@ -487,9 +491,10 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
 
  const validationSummary = readValidationSnapshot(request.validation_snapshot)
 
- const z03Messages = edielMessages.filter((row) => row.message_code === 'Z03')
- const z05Messages = edielMessages.filter((row) => row.message_code === 'Z05')
- const z09Messages = edielMessages.filter((row) => row.message_code === 'Z09')
+ const noticeLabel = switchNoticeLabel(request.request_type)
+ const canGiveNotice = canGiveSwitchNotice(request, edielMessages)
+ const hasNotice = edielMessages.some((row) => row.direction === 'outbound' && row.message_code === 'Z03' && row.status !== 'cancelled')
+ const canSendChanges = canSendChangedDetails(request)
 
  return (
  <div className="min-h-screen">
@@ -501,7 +506,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
 
  <div className="space-y-6 p-8">
  <SwitchWithdrawalWarning request={warningRequest} />
-  {startPanel}{bilateralPanel}
+  {rejectedPanel}{startPanel}{bilateralPanel}
  {invoiceePanel}
  {t24Panel}
  <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm ">
@@ -515,7 +520,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  {lifecycle.label}
  </span>
  <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700 ">
- {request.request_type}
+ {supplierSwitchRequestTypeLabel(request.request_type)}
  </span>
  </div>
 
@@ -579,7 +584,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  <div className="mt-2 text-sm text-slate-700 ">
  {readiness
  ? readiness.isReady
- ? 'Inga aktiva blockers.'
+ ? 'Inget hindrar bytet.'
  : summarizeReadinessIssues(readiness)
  : 'Anläggning saknas eller kunde inte läsas.'}
  </div>
@@ -596,7 +601,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  </div>
  <div className="mt-2 text-sm text-slate-700 ">
  {validationSummary.validatedAt
- ? `${formatDateTime(validationSummary.validatedAt)} · ${validationSummary.issueCount} issues`
+ ? `${formatDateTime(validationSummary.validatedAt)} · ${validationSummary.issueCount} avvikelser`
  : 'Ingen kontroll har gjorts ännu.'}
  </div>
  </div>
@@ -681,10 +686,10 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  <div className="flex flex-wrap items-start justify-between gap-4">
  <div>
  <h2 className="text-lg font-semibold text-slate-950 ">
- Pre-processing validation
+ Kontroll före utskick
  </h2>
  <p className="mt-1 text-sm text-slate-700 ">
- Steg 7.11 kör en live-validering mot databasen, sparar validation_snapshot och loggar resultatet innan vidare processing.
+ Kontrollerar uppgifterna i ärendet och sparar resultatet innan ärendet går vidare.
  </p>
  </div>
 
@@ -692,15 +697,15 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  <input type="hidden" name="request_id" value={request.id} />
  <button className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white ">
  {request.status === 'draft'
- ? 'Validera och markera redo'
- : 'Kör om validering'}
+ ? 'Kontrollera och markera redo'
+ : 'Kontrollera igen'}
  </button>
  </form>
  </div>
 
  <div className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
  <div className="rounded-2xl bg-slate-50 px-4 py-3 text-sm ">
- <div className="text-slate-700 ">Validation state</div>
+ <div className="text-slate-700 ">Resultat</div>
  <div className="mt-1 font-medium text-slate-900 ">
  {validationSummary.isReady === null
  ? 'Inte körd ännu'
@@ -727,7 +732,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  </div>
 
  <div className="rounded-2xl bg-slate-50 px-4 py-3 text-sm ">
- <div className="text-slate-700 ">Snapshot mätpunkt</div>
+ <div className="text-slate-700 ">Kontrollerad mätpunkt</div>
  <div className="mt-1 font-medium text-slate-900 ">
  {validationSummary.matchedMeterPointId ?? '—'}
  </div>
@@ -737,13 +742,13 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  <div className="mt-5 grid gap-3 md:grid-cols-2">
  <div className="rounded-2xl border border-slate-200 p-4 ">
  <div className="text-sm font-semibold text-slate-900 ">
- Snapshotdetaljer
+ Kontrollerade uppgifter
  </div>
  <div className="mt-3 space-y-2 text-sm text-slate-700 ">
  <div>Anläggningsstatus: <span className="font-medium">{validationSummary.siteStatus ?? '—'}</span></div>
  <div>Prisområde: <span className="font-medium">{validationSummary.priceAreaCode ?? '—'}</span></div>
  <div>Fullmakt: <span className="font-medium">{validationSummary.latestPowerOfAttorneyStatus ?? '—'}</span></div>
- <div>Beredskap live nu: <span className="font-medium">{readiness ? (readiness.isReady ? 'Redo för hantering' : 'Kräver granskning') : '—'}</span></div>
+ <div>Just nu: <span className="font-medium">{readiness ? (readiness.isReady ? 'Redo för hantering' : 'Kräver granskning') : '—'}</span></div>
  </div>
  </div>
 
@@ -763,7 +768,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  </div>
  ) : (
  <div className="rounded-2xl bg-emerald-50 px-3 py-2 text-emerald-700 ">
- Inga aktiva blockerare. Ärendet kan gå vidare i hanteringsflödet.
+ Inget hindrar ärendet. Det kan gå vidare.
  </div>
  )}
  </div>
@@ -872,9 +877,9 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  </div>
 
  <div className="rounded-2xl bg-slate-50 px-4 py-3 text-sm ">
- <div className="text-slate-700 ">Route</div>
+ <div className="text-slate-700 ">Sändningsväg</div>
  <div className="mt-1 font-medium text-slate-900 ">
- {outboundRequest.communication_route_id ?? '—'}
+ {outboundRequest.communication_route_id ? 'Vald' : 'Saknas'}
  </div>
  </div>
 
@@ -929,59 +934,37 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  )}
  </div>
 
- <div className="rounded-3xl border border-emerald-200 bg-emerald-50/70 p-6 shadow-sm ">
+ {canGiveNotice || canSendChanges ? (
+ <section aria-label="Skicka till nätägaren" className="rounded-3xl border border-emerald-200 bg-emerald-50/70 p-6 shadow-sm ">
  <h2 className="text-lg font-semibold text-slate-950 ">
- Förbered meddelanden för leverantörsbytet
+ Skicka till nätägaren
  </h2>
- <p className="mt-2 text-sm text-slate-700 ">
- Meddelandet kopplas till det här bytet. Kontrollera uppgifterna innan du förbereder det.
- </p>
-
- <div className="mt-5 grid gap-4 md:grid-cols-3">
- <PrepareZ03Form className="rounded-2xl border border-slate-200 bg-white p-4 ">
+ {canGiveNotice ? (
+ <PrepareZ03Form className="mt-4">
  <input type="hidden" name="switchRequestId" value={request.id} />
  <input type="hidden" name="forceRegenerate" value="true" />
- <div className="text-sm font-semibold text-slate-900 ">Förbered Z03</div>
- <p className="mt-2 text-sm text-slate-700 ">
- Förbereder ett utgående PRODAT Z03 för det här bytet.
+ <p className="text-sm text-slate-700 ">
+ {hasNotice
+ ? 'Anmälan är skapad men inte skickad. Har uppgifterna ändrats kan du göra om den.'
+ : 'Kontrollera uppgifterna i ärendet innan du gör anmälan.'}
  </p>
- <div className="mt-3 text-xs text-slate-700 ">
- Befintliga Z03: {z03Messages.length}
- </div>
- <button className="mt-4 w-full rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white ">
- Förbered Z03
+ <button className="mt-4 rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white ">
+ {noticeLabel}
  </button>
  </PrepareZ03Form>
-
- <form action={prepareSwitchZ05Action} className="rounded-2xl border border-slate-200 bg-white p-4 ">
- <input type="hidden" name="switchRequestId" value={request.id} />
- <div className="text-sm font-semibold text-slate-900 ">Förbered Z05</div>
- <p className="mt-2 text-sm text-slate-700 ">
- Förbereder ett utgående PRODAT Z05 för det här bytet.
+ ) : null}
+ {canSendChanges ? (
+ <div className="mt-4">
+ <p className="text-sm text-slate-700 ">
+ Har kundens uppgifter ändrats? Nätägaren behöver få veta det.
  </p>
- <div className="mt-3 text-xs text-slate-700 ">
- Befintliga Z05: {z05Messages.length}
+ <Link href={CHANGED_DETAILS_HREF} className="mt-4 inline-block rounded-2xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 ">
+ Skicka ändrade uppgifter
+ </Link>
  </div>
- <button className="mt-4 w-full rounded-2xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 ">
- Förbered Z05
- </button>
- </form>
-
- <form action={prepareSwitchZ09Action} className="rounded-2xl border border-slate-200 bg-white p-4 ">
- <input type="hidden" name="switchRequestId" value={request.id} />
- <div className="text-sm font-semibold text-slate-900 ">Förbered Z09</div>
- <p className="mt-2 text-sm text-slate-700 ">
- Förbereder ett utgående PRODAT Z09 för det här bytet.
- </p>
- <div className="mt-3 text-xs text-slate-700 ">
- Befintliga Z09: {z09Messages.length}
- </div>
- <button className="mt-4 w-full rounded-2xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 ">
- Förbered Z09
- </button>
- </form>
- </div>
- </div>
+ ) : null}
+ </section>
+ ) : null}
 
  <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm ">
  <div className="flex items-center justify-between gap-4">
@@ -994,7 +977,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  <div className="mt-5 space-y-4">
  {edielMessages.length === 0 ? (
  <div className="rounded-2xl border border-dashed border-slate-300 px-4 py-8 text-center text-sm text-slate-700 ">
- Inga kopplade Ediel-meddelanden ännu.
+ Inga meddelanden ännu.
  </div>
  ) : (
  edielMessages.map((message) => (
@@ -1009,11 +992,11 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  {formatStatusLabel(message.status)}
  </span>
  <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700 ">
- {message.direction}
+ {plainDirection(message.direction)}
  </span>
  </div>
  <div className="mt-3 text-sm font-semibold text-slate-900 ">
- {edielTitle(message)}
+ {plainMessageName(message)}
  </div>
  <div className="mt-1 text-sm text-slate-700 ">
  Ref: {message.external_reference ?? '—'} · Version {message.message_version ?? '—'}
@@ -1058,7 +1041,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
 
  <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm ">
  <h2 className="text-lg font-semibold text-slate-950 ">
- Timeline
+ Tidslinje
  </h2>
 
  <div className="mt-5 space-y-3">

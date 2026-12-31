@@ -245,7 +245,7 @@ describe('sidan för avtalsoriginal', () => {
       await expect(reviewContractOriginalAction(decision(bad))).rejects.toThrow('contract_original_review_invalid')
     }
     expect(io.review).toHaveBeenCalledTimes(1)
-    expect(await page({},{error:'contract_check_dispute'})).toContain('Inget Z03 får skickas')
+    expect(await page({},{error:'contract_check_dispute'})).toContain('Ingen anmälan får skickas')
   })
   it.each([['contract_intake_independent_exact_hash_bound_review_required', 'Den som registrerade uppgiften får inte granska den.'], ['contract_intake_current_company_network_source_required', 'Nätägaren är inte styrkt']])('visar varför granskningen stoppades: %s', async (code, text) => {
     io.review.mockRejectedValue({ message: code })

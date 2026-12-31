@@ -1150,7 +1150,7 @@ it('visar varför handläggaren ännu inte kan förbereda Z03', async () => {
     const details = await summary()
     expect(details.includes(customerId)).toBe(true)
     expect(details.includes(pointId)).toBe(true)
-    const prepare = details.match(/<form\b[^>]*>[^]*?<\/form>/g)?.find(r => r.includes('Förbered Z03'))
+    const prepare = details.match(/<form\b[^>]*>[^]*?<\/form>/g)?.find(r => r.includes('Anmäl leverantörsbyte'))
     expect(prepare).toBeTruthy()
     const { prepareZ03WithReasonAction } = await import('@/app/admin/operations/switches/prepare-outbound-action')
     expect(field(prepare!, 'switchRequestId')).toBe(id)
@@ -1158,14 +1158,14 @@ it('visar varför handläggaren ännu inte kan förbereda Z03', async () => {
     // Platform administration cannot substitute for an accepted company membership.
     const denied = await request()
     expect(denied?.error).toContain('Du saknar behörighet för kontrollen.')
-    expect((await summary()).includes('Befintliga Z03: 0')).toBe(true)
+    expect((await summary()).includes('Kontrollera uppgifterna i ärendet innan du gör anmälan.')).toBe(true)
     stack.signIn(users[0].id, company)
     expect((await request())?.error).toContain('aktivt medlemskap och rätt behörighet')
     stack.signIn(users[2].id, company)
     const missing = await request()
     expect(missing?.error).toBe('En avvikelse behöver utredas. Kontrollera underlaget innan du försöker igen.')
     stack.signIn(REGISTRAR, company)
-    expect((await summary()).includes('Befintliga Z03: 0')).toBe(true)
+    expect((await summary()).includes('Kontrollera uppgifterna i ärendet innan du gör anmälan.')).toBe(true)
   } finally { storage.mockRestore() }
 }, 120000)
 
