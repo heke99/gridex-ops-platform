@@ -43,3 +43,16 @@ it('gives the DB01 step exactly the reviewed script', () => {
   const indented = readFileSync(script, 'utf8').split('\n').slice(0, -1).map(line => line && ' '.repeat(10) + line).join('\n')
   expect(readDb01Workflow()).toContain(`<<'PY'\n${indented}\n          PY\n`)
 })
+
+it('requires the same number of locked DB01 inputs in all three controls', () => {
+  const workflow = readFileSync(db01, 'utf8'), config = readFileSync('scripts/ediel-db01-current-native.config.ts', 'utf8')
+  const numbers = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].map(match => Number(match[1]))
+  const counts = [
+    ...numbers(workflow, /\blen\(required\) != (\d+)/g),
+    ...numbers(workflow, /\blen\(receipt\['required_input_paths'\]\)!=(\d+)/g),
+    ...numbers(workflow, /\blen\(set\(receipt\['required_input_paths'\]\)\)!=(\d+)/g),
+    ...numbers(config, /receipt\.required_input_paths\?\.length !== (\d+)/g),
+    ...numbers(config, /new Set\(receipt\.required_input_paths\)\.size !== (\d+)/g),
+  ]
+  expect(counts).toEqual([60, 60, 60, 60, 60])
+})
