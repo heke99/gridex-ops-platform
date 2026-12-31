@@ -161,6 +161,33 @@ export async function listDueContractConfirmations(limit: number) {
   }));
 }
 
+/** Bolagets bekräftelser som slutat försöka, för personalens lista. */
+export async function listFailedConfirmations(companyId: string) {
+  const failed = await tenantSelect(companyId, TABLE, "customer_contract_id,signature_request_id,updated_at").eq("state", "failed")
+    .order("updated_at", { ascending: false }).limit(200);
+  if (failed.error) throw failed.error;
+  const rows = (failed.data ?? []) as unknown as Array<{ customer_contract_id: string; signature_request_id: string; updated_at: string }>;
+  if (!rows.length) return [];
+  const contracts = await tenantSelect(companyId, "customer_contracts", "id,customer_id,contract_name,contract_number")
+    .in("id", rows.map((row) => row.customer_contract_id));
+  if (contracts.error) throw contracts.error;
+  const byId = new Map(((contracts.data ?? []) as unknown as Array<{ id: string; customer_id: string; contract_name: string | null; contract_number: string | null }>).map((row) => [row.id, row]));
+  return rows.flatMap((row) => {
+    const contract = byId.get(row.customer_contract_id);
+    return contract ? [{ contractId: contract.id, customerId: contract.customer_id, requestId: row.signature_request_id, failedAt: row.updated_at,
+      name: [contract.contract_name ?? "Elavtal", contract.contract_number].filter(Boolean).join(" · ") }] : [];
+  });
+}
+
+/** PROD-84: personalen startar om försöken. Mejlet har samma nyckel, så kunden får det aldrig två gånger. Falskt om det redan pågår. */
+export async function retryContractConfirmation(input: { companyId: string; contractId: string; requestId: string; actorUserId: string }): Promise<boolean> {
+  const { data, error } = await supabaseService.rpc("gridex_retry_contract_confirmation_v1" as never, {
+    p_company_id: input.companyId, p_contract_id: input.contractId, p_request_id: input.requestId, p_actor_user_id: input.actorUserId,
+  } as never);
+  if (error) throw error;
+  return (data as unknown) === true;
+}
+
 /** Kvitton som slutat försöka och vars signerade avtal fortfarande saknar PDF. */
 export async function listFailedConfirmationsWithoutDocument() {
   const { data, error } = await deliveries().eq("state", "failed").order("id", { ascending: true }).limit(1000);
