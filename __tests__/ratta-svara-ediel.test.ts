@@ -150,7 +150,8 @@ describe('bara svar som reglerna tillåter', () => {
     const choices = [{ line: 1, choice: 'refuse' as const, reason: 'point_unknown' }]
     const client = session(OWNER_A)
     expect((await client.rpc('gridex_choose_ediel_answer_v1', { p_task: task, p_choices: choices })).error).toBeNull()
-    expect((await answeredElsewhere(client, task, 'Ringde nätägaren kl 12.30.')).ok).toBe(true)
+    expect(await answeredElsewhere(client, task, 'Ringde nätägaren kl 12.30.')).toMatchObject({ ok: true, message: expect.stringContaining('anteckning är sparad') })
+    expect(await answeredElsewhere(client, task, 'Sen anteckning från en äldre flik.')).toMatchObject({ ok: false, message: expect.stringContaining('redan stängd') })
     const [stale, check] = await Promise.all([sendAnswer(client, task, choices), checkAnswerAgain(client, task),
       processInboundEdielMessage({ actorUserId: clientA.actor, edielMessageId: message })])
     expect(await replies(message)).toEqual([])

@@ -35,4 +35,4 @@ Kör `node_modules/.bin/vitest run --maxWorkers=1 grid-owner-answer ratta-svara-
 
 ## Kontrollsumma
 
-`20270120680140_answer_grid_owner.sql` sha256 `40f805d21ea8b78ac9fd2283f18d09033cb25ecec0a9ce544fb7d3795ddcac31`
+`20270120680140_answer_grid_owner.sql` sha256 `6e61b7ad4053e89f727f103b24c2fe9d63f43909cd72a861b2006aabdfef24cc`

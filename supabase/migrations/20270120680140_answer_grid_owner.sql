@@ -163,7 +163,7 @@ begin
   on conflict(company_id,message_id,line_no) do update set note=excluded.note,chosen_by=excluded.chosen_by,chosen_at=now();
  update public.customer_operation_tasks x set status='done',resolved_at=now(),updated_at=now(),updated_by=auth.uid() where x.id=t.id;
  perform gridex_ediel_answers.audit_v1(t,'ediel_answered_elsewhere','{}');
- return 'closed';
+ return 'saved';
 end $$;
 
 -- Ordinarie mottagning registrerar beviset i samma transaktion som leveransen.

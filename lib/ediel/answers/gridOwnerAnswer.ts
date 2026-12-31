@@ -187,6 +187,9 @@ export async function checkAnswerAgain(client: Client, taskId: string): Promise<
 }
 
 export async function answeredElsewhere(client: Client, taskId: string, note: string): Promise<AnswerOutcome> {
-  const { error } = await call(client, 'gridex_ediel_answered_elsewhere_v1', { p_task: taskId, p_note: note })
-  return error ? refused(error) : { ok: true, message: 'Uppgiften är stängd. Din anteckning är sparad.' }
+  const { data, error } = await call(client, 'gridex_ediel_answered_elsewhere_v1', { p_task: taskId, p_note: note })
+  if (error) return refused(error)
+  if (data === 'closed') return { ok: false, message: 'Uppgiften är redan stängd. Din nya anteckning sparades inte.' }
+  if (data !== 'saved') return { ok: false, message: 'Det gick inte att bekräfta att anteckningen sparades. Läs in sidan igen.' }
+  return { ok: true, message: 'Uppgiften är stängd. Din anteckning är sparad.' }
 }
