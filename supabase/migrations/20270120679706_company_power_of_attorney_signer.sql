@@ -3,7 +3,7 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
-CREATE FUNCTION pg_temp.patch_function(target regprocedure,edits text[]) RETURNS void LANGUAGE plpgsql AS $$
+CREATE OR REPLACE FUNCTION pg_temp.patch_function(target regprocedure,edits text[]) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE definition text:=replace(pg_get_functiondef(target),E'\r',''); edit text[];
 BEGIN
   FOREACH edit SLICE 1 IN ARRAY edits LOOP
@@ -157,4 +157,5 @@ end $$;
 REVOKE ALL ON FUNCTION public.gridex_refuse_company_signer_v1(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.gridex_refuse_company_signer_v1(uuid,uuid,uuid) TO service_role;
 
+DROP FUNCTION pg_temp.patch_function(regprocedure,text[]);
 COMMIT;
