@@ -18,7 +18,7 @@ vi.mock('@/lib/ediel/prodat', () => ({ allocateProdatSwitchWireReferences: io.al
 vi.mock('@/lib/ediel/flows/prodatSwitchCancellation', () => ({ prepareAndQueueSwitchCancellation: vi.fn() }))
 vi.mock('@/lib/ediel/intent/switchRenderGateway', () => ({ renderAndQueueNormalSwitch: io.gateway }))
 vi.mock('@/lib/ediel/db', () => ({ linkEdielMessage: vi.fn() }))
-vi.mock('@/lib/legal/authorizationChain', () => ({ resolveAuthorizationDocumentIdForPowerOfAttorney: vi.fn() }))
+vi.mock('@/lib/legal/authorizationChain', () => ({ resolveAuthorizationDocumentIdForPowerOfAttorney: async () => uid(12) }))
 vi.mock('@/lib/ediel/core/productionGuards', () => ({ isEdielPortalParty: () => false }))
 // Bolagets läge har egna prov i r4456-z03-production-environment. Här är bolaget i test.
 vi.mock('@/lib/ediel/flows/switchEnvironment', () => ({ resolveSwitchRuntimeEnvironment: async () => 'test' }))
@@ -108,7 +108,7 @@ beforeEach(() => {
     return query()
   })
   io.rpc.mockImplementation(async (name: string, args: Row) => {
-    if (name === 'gridex_assert_supplier_switch_ready') return { data: { ok: true }, error: null }
+    if (name === 'gridex_assert_supplier_switch_ready') return { data: { ok: true, power_of_attorney_id: uid(24) }, error: null }
     if (name === 'ediel_ensure_signed_contract_sources_v1') {
       const at = '2027-01-31T23:00:00.000Z'
       expect(args).toEqual({ p_company_id: uid(1), p_contract_id: uid(6), p_customer_id: uid(2), p_site_id: uid(3),
@@ -319,7 +319,7 @@ it.each([{ legacy: 'missing' }, { legacy: 'stale' }, { objectId: '73512345678901
     pointId: '735123456789012345', identityAgency: '9', legalActorId: uid(23), legalSenderId: '12345',
     legalReceiverId: '54321', requestedMethod: 'Z03', gridArea: 'TES', protectedContractHash: 'a'.repeat(64) }
   io.rpc.mockImplementation(async (name: string) => {
-    if (name === 'gridex_assert_supplier_switch_ready') return { data: { ok: true } }
+    if (name === 'gridex_assert_supplier_switch_ready') return { data: { ok: true, power_of_attorney_id: uid(24) } }
     if (name === 'ediel_qualify_bilateral_prodat_switch_preparation_v1') return { data: 'none' in change ? null : receipt }
     if (name === 'ediel_contract_metering_request_source_v1') return { data: basis }
     throw Error('Unexpected RPC')
