@@ -245,8 +245,12 @@ describe('ett bolag i produktion som saknar något stoppas, och inget skapas', (
 
   it('utan fullmakt eller färdigt avtal enligt databasens spärr', async () => {
     await live(A)
-    io.switchReady.mockResolvedValue({ data: null, error: { message: 'supplier_switch_not_ready' } })
-    await expect(prepare(A)).rejects.toThrow('supplier_switch_not_ready')
+    io.switchReady.mockResolvedValue({ data: null, error: { message: 'supplier_switch_not_ready', details: 'valid_power_of_attorney_missing' } })
+    // Handläggaren ser vad som saknas i vanliga ord. Databasens kod följer med som orsak till felet.
+    await expect(prepare(A)).rejects.toMatchObject({
+      message: 'Det saknas en giltig signerad fullmakt för avtalet och anläggningen. Ingen anmälan har gjorts. Rätta uppgifterna och försök igen.',
+      cause: { message: 'supplier_switch_not_ready' },
+    })
     expect(io.switchReady).toHaveBeenCalledExactlyOnceWith({ p_company_id: A.company, p_contract_id: A.contract })
     expect(await stored(A)).toEqual([])
   })
