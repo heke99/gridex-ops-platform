@@ -76,7 +76,11 @@ it('displays the SQL route fields with exact endpoint and explicit empty, null a
   const result=await previewElectricityChanges(admin,id)
   const detail=result.effects[0].fields.find(f=>f.label==='Meddelandevägar')?.after[0]
   for (const text of ['Adress inbox@example.invalid','Underadress Tomt fält','Verifierad Ja',
-    'Automatisk sändning Nej','Referens Ej angivet']) expect(detail).toContain(text)
+    'Automatisk sändning Nej','Referens Ej angivet','Status Behöver granskas','Källa Fil från Edielportalen',
+    'Miljö Produktion','Kommunikationssätt E-post','Marknad El']) expect(detail).toContain(text)
+  // The checksums are kept, but in their own folded field.
+  expect(detail).not.toMatch(/needs_review|xml_import|kontrollsumma|a{64}/)
+  expect(result.effects[0].fields.find(f=>f.label==='Kontrollsummor')?.after.join()).toContain('PRODAT inbox@example.invalid Adressens kontrollsumma '+'a'.repeat(64))
   arrange({...receipt,effects:[{...change,after:{...record,routes:[{...route,metadata:{hidden:'private'}}]}}]})
   await expect(previewElectricityChanges(admin,id)).rejects.toThrow('registry_effects_unconfirmed')
 })
@@ -100,6 +104,10 @@ it('shows only verified owner fields and distinguishes review from send rights',
   const detail=JSON.stringify(result.effects[0].fields)
   expect(detail).toContain('Kommunikationsadress prov@example.invalid')
   expect(detail).toContain('Underadress PRODAT Tomt fält')
+  expect(detail).toContain('Källa Fil från Edielportalen · Aktiv Ja · Livscykel Aktiv')
+  const main=result.effects[0].fields.find(f=>f.label==='Nätägare')
+  expect(JSON.stringify(main)).not.toMatch(/xml_import|a{64}/)
+  expect(result.effects[0].fields).toContainEqual({label:'Kontrollsummor',before:[],after:['Nätägarens väg '+'a'.repeat(64)]})
   expect(detail).toContain('Sändrätten kontrolleras separat.')
 })
 it.each([{}, {'70102':held}, {'70101':{...held,reason:'unknown'}}, {'70101':{...held,privateData:'hidden'}},
@@ -109,3 +117,15 @@ it.each([{}, {'70102':held}, {'70101':{...held,reason:'unknown'}}, {'70101':{...
     arrange(ownerReceipt(owners))
     await expect(previewElectricityChanges(admin,id)).rejects.toThrow('registry_effects_unconfirmed')
   })
+it('translates roles and codes but never a name, and shows a change that is only a checksum',async()=>{
+  const roles=[['grid_owner','xml_import',true,'EL']], aliases=[['system','xml_import',1,false]]
+  const before={...record,roles,aliases,markets:[['EL','b'.repeat(64)]]}
+  arrange({...receipt,effects:[{...change,after:{...before}}]})
+  const text=JSON.stringify((await previewElectricityChanges(admin,id)).effects[0].fields)
+  expect(text).toContain('Roll Nätägare · Källa Fil från Edielportalen · Aktiv Ja · Marknad El')
+  expect(text).toContain('Namn system · Källa Fil från Edielportalen')
+  expect(text).not.toMatch(/grid_owner|xml_import/)
+  arrange({...receipt,effects:[{...change,change:'changed',before,after:{...before,markets:[['EL','c'.repeat(64)]]}}]})
+  expect((await previewElectricityChanges(admin,id)).effects[0].fields).toEqual([
+    {label:'Kontrollsummor',before:['Källfil för El '+'b'.repeat(64)],after:['Källfil för El '+'c'.repeat(64)]}])
+})

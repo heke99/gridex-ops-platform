@@ -7,10 +7,10 @@ import { approveIssuerAction,revokeIssuerAction } from '@/app/admin/ediel/certif
 const {p12,inventory}=vi.hoisted(()=>({p12:vi.fn(),inventory:vi.fn()}))
 vi.mock('@/lib/ediel/security/issuerP12Evidence',()=>({readIssuerP12Evidence:p12}))
 vi.mock('@/lib/ediel/security/issuerInventoryProof',()=>({readV3InventoryProof:inventory}))
-const {access,rpc,all,one,reload}=vi.hoisted(()=>({access:vi.fn(),rpc:vi.fn(),all:vi.fn(),one:vi.fn(),reload:vi.fn()}))
+const {access,rpc,all,one,reload,from}=vi.hoisted(()=>({from:vi.fn(),access:vi.fn(),rpc:vi.fn(),all:vi.fn(),one:vi.fn(),reload:vi.fn()}))
 vi.mock('server-only',()=>({}))
 vi.mock('@/lib/admin/guards',()=>({requirePlatformAdminActionAccess:access,requirePlatformAdminAccess:access}))
-vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc}}))
+vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc,from}}))
 vi.mock('next/cache',()=>({revalidatePath:reload}))
 vi.mock('@/lib/ediel/security/issuerCandidates',()=>({readEdielIssuerCandidate:one,readEdielIssuerCandidates:all}))
 const actor='00000000-0000-4000-8000-000000000123'
@@ -76,7 +76,7 @@ describe('server-side Ediel issuer review',()=>{
     rpc.mockClear()
     access.mockResolvedValueOnce({userId:actor,roles:['platform_admin']}).mockResolvedValueOnce({userId:actor,roles:['company_admin']})
     expect(await approveIssuerAction(req)).toEqual({ok:false})
-    expect(await revokeIssuerAction({decisionId})).toEqual({ok:false})
+    expect(await revokeIssuerAction({decisionId,confirmed:true})).toEqual({ok:false})
     expect(rpc).not.toHaveBeenCalled()
     rpc.mockResolvedValueOnce({error:{message:'denied'}})
     expect(await approveIssuerAction(req)).toEqual({ok:false})
@@ -103,10 +103,14 @@ describe('server-side Ediel issuer review',()=>{
   it('allows immediate revocation against the stored root during directory failure',async()=>{
     rpc.mockImplementation(async(name:string,args:Record<string,string>)=>({data:name===list?[decision]:
       {...decision,revokedBy:actor,revokedAt:now,revocationReason:args.p_reason}}))
+    for(const input of [{decisionId},{decisionId,confirmed:false},{decisionId,confirmed:'true'}]) {
+      expect(await revokeIssuerAction(input)).toEqual({ok:false})
+    }
+    expect(rpc).not.toHaveBeenCalled()
     all.mockResolvedValue([{ok:false,version:'v3'}])
     expect((await platformIssuerOverview(actor))[0].previous[0].id).toBe(decisionId)
-    expect(await revokeIssuerAction({decisionId:actor})).toEqual({ok:false})
-    expect(await revokeIssuerAction({decisionId})).toEqual({ok:true})
+    expect(await revokeIssuerAction({decisionId:actor,confirmed:true})).toEqual({ok:false})
+    expect(await revokeIssuerAction({decisionId,confirmed:true})).toEqual({ok:true})
     expect(changes()).toEqual([[revoke,{p_actor_user_id:actor,p_decision_id:decisionId,p_environment:'production',
       p_version:'v3',p_root_sha256:ca.sha256,p_reason:expect.any(String)}]])
     expect(one).not.toHaveBeenCalled()
@@ -128,10 +132,38 @@ describe('platform issuer panel',()=>{
     rpc.mockResolvedValueOnce({data:[decision]})
     all.mockResolvedValueOnce([{ok:false,version:'v3'}])
     const html=renderToStaticMarkup(await IssuerPanel())
-    expect(html).toContain('Återkalla tilliten direkt')
+    expect(html).toContain('Återkalla utfärdaren för alla bolag')
     expect(html).toContain(decision.sourceReference)
     expect(html).not.toContain('Godkänn utfärdaren')
     expect(changes()).toHaveLength(0)
+  })
+})
+
+describe('names in saved decisions',()=>{
+  const company='00000000-0000-4000-8000-000000000789', other='00000000-0000-4000-8000-000000000999'
+  const revoked={...decision,verifiedBy:other,revokedBy:actor,revokedAt:now,revocationReason:'Stopp'}
+  const show=async(companyId:string|null,reply:unknown)=>{
+    access.mockResolvedValue({userId:actor,roles:['super_admin'],companyId})
+    rpc.mockResolvedValue({data:[revoked]})
+    const find=vi.fn().mockResolvedValue(reply)
+    from.mockReturnValue({select:()=>({in:find})})
+    const html=renderToStaticMarkup(await IssuerPanel())
+    expect(html).not.toMatch(new RegExp(actor+'|'+other))
+    return {html,find}
+  }
+  it('shows who decided and who revoked by name',async()=>{
+    const {html,find}=await show(company,{data:[{id:other,full_name:'Prov Granskare'},{id:actor,full_name:' ',email:'prov@example.invalid'}],error:null})
+    expect(html).toContain('fattades av Prov Granskare')
+    expect(html).toContain('Återkallad av prov@example.invalid')
+    expect(find).toHaveBeenCalledExactlyOnceWith('id',[other,actor])
+  })
+  it('keeps the decision visible without a name or a selected company',async()=>{
+    expect((await show(company,{data:null,error:{message:'private'}})).html).toContain('fattades av en administratör (namnet')
+    from.mockClear()
+    const {html}=await show(null,{data:[],error:null})
+    expect(html).toContain('välj ett bolag för att se namnet')
+    expect(html).toContain('Återkallad av dig')
+    expect(from).not.toHaveBeenCalled()
   })
 })
 
@@ -142,7 +174,7 @@ describe('platform superadmin in admin_users with no user_roles',()=>{
     expect(await approveIssuerAction(await request())).toEqual({ok:true})
     rpc.mockImplementation(async(name:string,args:Record<string,string>)=>({data:name===list?[decision]:
       {...decision,revokedBy:actor,revokedAt:now,revocationReason:args.p_reason}}))
-    expect(await revokeIssuerAction({decisionId})).toEqual({ok:true})
+    expect(await revokeIssuerAction({decisionId,confirmed:true})).toEqual({ok:true})
     expect(changes().map(([name])=>name)).toEqual([approve,revoke])
   })
   it.each([{roles:[]},{roles:['platform_admin']},{roles:['super_admin']}])('denies access after database refusal even with a platform session %#',async ({roles})=>{
@@ -153,7 +185,7 @@ describe('platform superadmin in admin_users with no user_roles',()=>{
     access.mockResolvedValue({userId:actor,roles,isPlatformAdmin:true})
     expect(renderToStaticMarkup(await IssuerPanel())).not.toContain('Godkänn utfärdaren')
     expect(await approveIssuerAction(req)).toEqual({ok:false})
-    expect(await revokeIssuerAction({decisionId})).toEqual({ok:false})
+    expect(await revokeIssuerAction({decisionId,confirmed:true})).toEqual({ok:false})
     expect(changes()).toHaveLength(0)
     expect(all).not.toHaveBeenCalled()
     expect(one).not.toHaveBeenCalled()
