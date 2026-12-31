@@ -55,6 +55,8 @@ export type Batch2CPeriodMotorResult = {
   gapsCreated: number
   outboundRequestsCreated: number
   casesCreated: number
+  /** Gaps that the engine could not ask for on its own. A person looks at them. */
+  gapsHeld: number
   notes: string[]
 }
 
@@ -156,7 +158,7 @@ async function reconcileMeteringPeriodGap(
   input: { companyId: string; actorUserId: string },
   gapId: string,
   mode: 'motor' | 'case_only',
-): Promise<{ requestCreated: boolean; caseCreated: boolean }> {
+): Promise<{ requestCreated: boolean; caseCreated: boolean; held: boolean }> {
   const db = supabaseService as unknown as {
     rpc(
       name: 'gridex_reconcile_metering_period_gap_v1',
@@ -178,7 +180,7 @@ async function reconcileMeteringPeriodGap(
     || (mode === 'case_only' && data.requestCreated)) {
     throw new Error('Mätvärdesluckans körkvitto är ogiltigt.')
   }
-  return { requestCreated: data.requestCreated, caseCreated: data.caseCreated }
+  return { requestCreated: data.requestCreated, caseCreated: data.caseCreated, held: data.outcome === 'held' }
 }
 
 async function reconcilePartnerExportCase(
@@ -254,6 +256,23 @@ export async function listBatch2CControlTowerSummary(companyId?: string | null):
   return (data ?? []) as Batch2CSummaryRow[]
 }
 
+/** Gaps that are already saved, so that a new run does not try to save each of them again. */
+async function readKnownGaps(companyId: string, pointIds: string[], months: string[]): Promise<Map<string, string>> {
+  const known = new Map<string, string>()
+  // At most 36 months, so a group of 25 points always fits in one answer.
+  for (let offset = 0; offset < pointIds.length; offset += 25) {
+    const { data, error } = await supabaseService
+      .from('metering_period_gaps')
+      .select('id,metering_point_id,period_month')
+      .eq('company_id', companyId)
+      .in('metering_point_id', pointIds.slice(offset, offset + 25))
+      .in('period_month', months)
+    if (error) throw error
+    for (const gap of data ?? []) known.set(`${gap.metering_point_id}|${gap.period_month}`, gap.id)
+  }
+  return known
+}
+
 export async function runBatch2CPeriodMotor(input: {
   companyId: string
   actorUserId: string
@@ -271,9 +290,13 @@ export async function runBatch2CPeriodMotor(input: {
   })
 
   let gapsCreated = 0
+  let gapsHeld = 0
+  let knownGapsHeld = 0
   let outboundRequestsCreated = 0
   let casesCreated = 0
 
+  const knownGaps = await readKnownGaps(input.companyId,
+    pointsWithGaps.filter(point => point.customer_id && point.site_id).map(point => point.point_id), periods.map(period => period.month))
   for (const point of pointsWithGaps) {
     const customerId = point.customer_id
     if (!customerId || !point.site_id) continue
@@ -282,47 +305,54 @@ export async function runBatch2CPeriodMotor(input: {
     for (const period of periods) {
       if (!missingMonths.has(period.start)) continue
 
-      const { data: newGap, error: gapError } = await supabaseService
-        .from('metering_period_gaps')
-        .upsert({
-          company_id: input.companyId,
-          customer_id: customerId,
-          site_id: point.site_id,
-          metering_point_id: point.point_id,
-          grid_owner_id: point.grid_owner_id,
-          period_month: period.month,
-          period_start: period.start,
-          period_end: period.end,
-          status: 'open',
-          severity: 'warning',
-          metadata: {
-            meterPointId: point.meter_point_id,
-            siteFacilityId: point.facility_id,
-            detectedBy: 'batch_2c_period_motor',
-          },
-          created_by: input.actorUserId,
-        }, { onConflict: 'company_id,metering_point_id,period_month', ignoreDuplicates: true })
-        .select('id')
-        .maybeSingle()
-
-      if (gapError) throw gapError
-      if (newGap) gapsCreated += 1
-
-      let gapId = newGap?.id
+      let gapId = knownGaps.get(`${point.point_id}|${period.month}`)
+      let created = false
       if (!gapId) {
-        const { data, error } = await supabaseService
+        const { data: newGap, error: gapError } = await supabaseService
           .from('metering_period_gaps')
+          .upsert({
+            company_id: input.companyId,
+            customer_id: customerId,
+            site_id: point.site_id,
+            metering_point_id: point.point_id,
+            grid_owner_id: point.grid_owner_id,
+            period_month: period.month,
+            period_start: period.start,
+            period_end: period.end,
+            status: 'open',
+            severity: 'warning',
+            metadata: {
+              meterPointId: point.meter_point_id,
+              siteFacilityId: point.facility_id,
+              detectedBy: 'batch_2c_period_motor',
+            },
+            created_by: input.actorUserId,
+          }, { onConflict: 'company_id,metering_point_id,period_month', ignoreDuplicates: true })
           .select('id')
-          .eq('company_id', input.companyId)
-          .eq('metering_point_id', point.point_id)
-          .eq('period_month', period.month)
-          .single()
-        if (error) throw error
-        gapId = data?.id
+          .maybeSingle()
+
+        if (gapError) throw gapError
+        if (newGap) gapsCreated += 1
+        created = Boolean(newGap)
+
+        gapId = newGap?.id
+        if (!gapId) {
+          const { data, error } = await supabaseService
+            .from('metering_period_gaps')
+            .select('id')
+            .eq('company_id', input.companyId)
+            .eq('metering_point_id', point.point_id)
+            .eq('period_month', period.month)
+            .single()
+          if (error) throw error
+          gapId = data?.id
+        }
       }
       if (!gapId) throw new Error('Mätvärdesluckan kunde inte läsas tillbaka.')
 
       const effect = await reconcileMeteringPeriodGap(input, gapId, 'motor')
+      if (effect.held) gapsHeld += 1
+      if (effect.held && !created) knownGapsHeld += 1
       if (effect.requestCreated) outboundRequestsCreated += 1
       if (effect.caseCreated) casesCreated += 1
     }
@@ -335,17 +365,18 @@ export async function runBatch2CPeriodMotor(input: {
     gapsCreated,
     outboundRequestsCreated,
     casesCreated,
-    notes: [],
+    gapsHeld,
+    notes: gapsHeld > 0 ? [`${gapsHeld} luckor kunde inte begäras automatiskt. Kontrollera deras begäran eller ärende.`] : [],
   }
 
   await insertAutomationRun({
     companyId: input.companyId,
     actorUserId: input.actorUserId,
     runType: 'batch_2c_period_motor',
-    status: gapsCreated > 0 ? 'completed_with_flags' : 'completed',
+    status: gapsCreated > 0 || gapsHeld > 0 ? 'completed_with_flags' : 'completed',
     requestsCreated: outboundRequestsCreated,
     casesCreated,
-    blockersFound: gapsCreated,
+    blockersFound: gapsCreated + knownGapsHeld,
     metadata: result,
   })
 

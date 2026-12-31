@@ -190,6 +190,21 @@ function cciCavMap(
   return result
 }
 
+/**
+ * The segments from each start up to the next one. The segments are read once,
+ * in the order that the file has them. A search through the whole file for
+ * each start took four times as long for twice as many messages.
+ */
+function segmentsFrom(segments: readonly EdifactTokenizedSegment[], starts: readonly EdifactTokenizedSegment[]): EdifactTokenizedSegment[][] {
+  const parts: EdifactTokenizedSegment[][] = starts.map(() => [])
+  let part = -1
+  for (const segment of segments) {
+    while (part + 1 < starts.length && segment.index >= starts[part + 1].index) part += 1
+    if (part >= 0) parts[part].push(segment)
+  }
+  return parts
+}
+
 function buildLineGroups(
   segments: readonly EdifactTokenizedSegment[],
   una: EdifactServiceStringAdvice,
@@ -200,11 +215,9 @@ function buildLineGroups(
     cciCavCodes: prodatCharacteristicCodes(group.effectiveSegments, una),
   }))
   const starts = segments.filter((segment) => segment.tag === 'LIN')
+  const groups = segmentsFrom(segments, starts)
   return starts.map((line, index) => {
-    const next = starts[index + 1]
-    const group = segments.filter((segment) =>
-      segment.index >= line.index && segment.index < (next?.index ?? Number.POSITIVE_INFINITY),
-    )
+    const group = groups[index]
     return {
       lineIndex: index,
       lineNumber: canonicalElement(line, 1),
@@ -219,12 +232,7 @@ function buildLineGroups(
 function messageSlices(segments: readonly EdifactTokenizedSegment[]): EdifactTokenizedSegment[][] {
   const starts = segments.filter((segment) => segment.tag === 'UNH')
   if (!starts.length) return [segments.slice()]
-  return starts.map((start, index) => {
-    const next = starts[index + 1]
-    return segments.filter((segment) =>
-      segment.index >= start.index && segment.index < (next?.index ?? Number.POSITIVE_INFINITY),
-    )
-  })
+  return segmentsFrom(segments, starts)
 }
 
 function scalarTokenSet(
