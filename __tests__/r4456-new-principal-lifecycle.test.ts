@@ -520,8 +520,11 @@ it('publicerar ett fast erbjudande för första kundens område', async () => {
 it('aktiverar bolaget genom bolagslistan', async () => {
   stack.signIn(APPROVER, company)
   const { setCompanyOperationalStatusAction } = await import('@/app/admin/companies/actions')
+  const list = await page((await import('@/app/admin/companies/page')).default({}))
+  const shown = list.match(/<form\b[^>]*>[^]*?<\/form>/g)?.find(item => item.includes('value="' + company + '"') && item.includes('name="next_status" value="active"'))
+  expect(shown).toBeTruthy()
   const active = await setCompanyOperationalStatusAction({ ok: false, message: '' }, form({
-    company_id: company, next_status: 'active', reason: 'Lokalt prov av anslutningen',
+    company_id: company, expected_version: field(shown!, 'expected_version'), next_status: 'active', reason: 'Lokalt prov av anslutningen',
   }))
   expect(active.ok, active.message).toBe(true)
   expect((await guide('Godkännande för drift')).includes('aktivera bolaget i bolagslistan')).toBe(false)

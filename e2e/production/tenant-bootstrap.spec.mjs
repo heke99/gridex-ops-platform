@@ -58,6 +58,13 @@ test('superadmin provisions a fresh synthetic tenant and real admin invitation i
     await page.locator('input[name="admin_name"]').fill('Gridex E2E Tenant Admin')
     await page.locator('input[name="admin_email"]').fill(tenantAdminEmail)
 
+    await page.locator('input[name="provision_key"]').evaluate(input => {
+      const flag = document.createElement('input')
+      flag.type = 'hidden'
+      flag.name = 'test_company'
+      flag.value = 'true'
+      input.form.append(flag)
+    })
     await page.getByRole('button', { name: 'Skapa bolag' }).click()
     await expect(page).toHaveURL(/\/admin\/companies\?success=/, { timeout: 45_000 })
     await expect(page.locator('body')).toContainText('Elhandelsbolaget skapades via canonical provisioning.')

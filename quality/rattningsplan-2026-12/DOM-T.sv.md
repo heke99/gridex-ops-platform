@@ -55,22 +55,27 @@ Två fall saknar eget beteendeprov och är bara typkontrollerade: PROD-49 (ett b
 | PROD-42 | Klockan mäts mot en annan dators tid. Utan svar blir det en varning. Plattformens mätning gäller alla bolag. Driftkontrollen visar en osäker klocka som varning. | logik |
 | ONB-06, ONB-07, ONB-08, ONB-09, ONB-10, ONB-11, GDX-01 | Startlistan räknas om på ett ställe, i databasen, med rätt krav. Energitjänsteföretag prövas mot sin egen roll. | 557, siffror |
 
+## Kö 2 på vågen 2111cf3b6
+
+| Id | Besked | Prov |
+|---|---|---|
+| PROD-29 | Rättat. Båda knapparna på kundkortet skickar bolag och jobb. Arbetaren hämtar enbart det jobbet och städar inga andra. | ko2-selected-job, ratta-t-drift |
+| PROD-47 | Driftsidan begär läsläge med inloggad administratör. Första läsningen utan tidigare sparat underlag följs upp separat. | platform-go-live-admin-flow, ediel-production-readiness-mailbox |
+| PROD-43 | Rättat. Det syntetiska provet skickar en dold markering. Bara plattformens administratör får skapa bolaget. | ko2-company. Inget skarpt prov kört. |
+| PROD-200 | Rättat. Statusformuläret behåller den visade versionen. Vid samtidiga ändringar uppmanas administratören att läsa in bolagslistan på nytt. | ko2-company, two-tenant-p3-admin-companies-page |
+| ONB-02 | Rättat. Administratören kan välja elhandlare eller energitjänsteföretag. | ko2-company, two-tenant-p3-admin-companies-page |
+| ONB-03 | Rättat. Nyckeln hör till formuläret och följer med vid upprepade försök, även för en separat arbetsyta. | ko2-company, two-tenant-p3-admin-companies-page |
+| ONB-05 | Vågen läste redan felen från båda stegen. Kontrollerar nu även svaret om arkivering och berättar om bolaget är arkiverat eller finns kvar. | company-organization-number-provisioning, ko2-company |
+| ONB-12 | Rättat. Bolagskortet använder databasens driftkontroll för rätt bolag. Läser inte in elhandlarkrav för enbart energitjänst. | company-detail-disabled-email-readiness |
+| PROD-165 | Redan rättat. En avstängd ägare får ingen knapp för återaktivering. | company-user-role-labels |
+| PROD-269 | Redan rättat. Den visade plattformen skickas med både vid byte och vid ny koppling. | history-cases-v |
+| GDX-14 | Rättat. Kontroll av aktivt bolag, giltig roll och meddelandetyp före registrering. Pågående anslutning tillåter förberedelse inför drift. | ko2-readiness, r4456-company-new-business-gate |
+
 ## Väntar
 
-| Id | Dom | Färdigt förslag |
+| Id | Dom | Underlag |
 |---|---|---|
-| PROD-29 | VÄNTAR A | Databasdelen är klar (553, drift). I `automation.part-3.ts`: lägg till `job?: { id: string; companyId: string }` i `processCustomerOperationJobs` och hämta då jobbet med `gridex_claim_customer_operation_job_v1(p_worker_id, p_company_id, p_job_id)`. Skicka sedan `job` från `customers/[id]/actions.part-2.ts` rad 737 och 793. |
-| PROD-47 | VÄNTAR A | Läsläget finns i `getCompanyProductionReadiness` och är provat (`ediel-production-readiness-mailbox`). I `go-live/[companyId]/page.tsx` rad 105: `{ checkedBy: admin.userId, readOnly: true }`. |
-| PROD-43 | VÄNTAR A | Spara `metadata.test_company = true` i `createCompanyAction` när provet skickar ett dolt fält, och låt bara plattformens administratör sätta det. Skicka sedan fältet från `tenant-bootstrap.spec.mjs`. |
-| PROD-52 | VÄNTAR A och V | Databasen stoppar redan status `deleted_test_only` när historik finns (`gridex_guard_company_disposable_status_v1`), så den delen FINNS EJ. Kvar: låt `safeCount` i `governance.ts` kasta vid läsfel, och kräv testmärkningen från PROD-43 i `deleteTestCompanyAction`. |
-| PROD-200 | VÄNTAR A och V | Lägg `expected_version` i formuläret i `companies/page.tsx`. Skicka det som förväntad version i `actions.ts` i stället för att läsa en färsk, och visa databasens konflikt. |
-| ONB-02 | VÄNTAR A | Lägg till rollval, elhandlare eller energitjänst, i skapandeformuläret. Skicka valt värde i stället för fast `electricity_supplier`. |
-| ONB-03 | VÄNTAR A | Skapa nyckeln när formuläret visas, skicka den som dolt fält och använd den i `tenant-provision:`. |
-| ONB-05 | VÄNTAR A | Läs `error` från båda uppdateringarna i städningen. Säg om bolaget arkiverades eller finns kvar. |
-| ONB-12 | VÄNTAR A | Ersätt `edielPrepared` i `companies/[id]/page.tsx` med svaret från `gridex_company_go_live_readiness`, samma som go-live-sidan. |
-| PROD-165 | VÄNTAR V | Visa inte Återaktivera när rollen är `owner` i `companies/[id]/users/page.tsx`. Databasen nekar den redan. |
-| PROD-269 | VÄNTAR V | Databasen (556) och åtgärden är klara och provade. Lägg till `<input type="hidden" name="expected_white_label_platform_id" value={company.white_label_platform_id ?? ''} />` i `white-labels/page.tsx`. Tills dess sparas som förut. |
-| GDX-14 | VÄNTAR G | Kontrollera på servern i `ediel/readiness/actions.ts` att bolaget är aktivt, att rollen finns i `tenant_actor_roles` och att meddelandetypen är känd. |
+| PROD-52 | VÄNTAR PÅ ÄGAREN | Radering undantagen från kö 2. Ta ställning till krav på testmärkning före eventuell hantering av felregistrerade bolag. |
 | PROD-15 | VÄNTAR G | Läs aktiv testkonfiguration i `environmentGate.ts` med samma villkor som `canonical_bind_test_run_active_configuration`. Visa hindret före start. |
 
 ## Ägarbeslut

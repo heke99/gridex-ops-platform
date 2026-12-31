@@ -110,7 +110,7 @@ export default async function PlatformGoLiveCompanyPage({
 
   const [readinessLoad, setupLoad, websiteLoad, evidenceLoad, optionsLoad, attestationLoad] = await Promise.all([
     safeLoad<ProductionReadinessResult>("production readiness", () =>
-      getCompanyProductionReadiness(companyId, { checkedBy: admin.userId }),
+      getCompanyProductionReadiness(companyId, { checkedBy: admin.userId, readOnly: true }),
     ),
     safeLoad<GoLiveSetupSummary | null>("setup summary", () =>
       getCompanyGoLiveSetupSummary(companyId),
@@ -124,7 +124,6 @@ export default async function PlatformGoLiveCompanyPage({
     safeLoad<ProductionActivationOptions>("production roles", () => readProductionActivationOptions(companyId, admin.userId)),
     safeLoad<ProductionAttestationView>("production attestation", () => readProductionAttestation(companyId, admin.userId)),
   ]);
-  // Läses efter kontrollen, som sparar ändrade uppgifter och kan spärra bolaget.
   const [blockLoad, firstZ03Load, firstMailLoad, ownerLoad] = await Promise.all([
     safeLoad<ProductionBlock>("production state", () => readProductionBlock(companyId)),
     safeLoad("first Z03", () => readFirstZ03Status(companyId)),
