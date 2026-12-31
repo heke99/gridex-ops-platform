@@ -1,7 +1,7 @@
 // r4456: 6.3, NY.54, TR.08
 // PRODAT, APERAK och övriga UTILTS besvaras före arbetet med E66-filerna, för alla bolag. Det som tiden inte
 // räcker till står först i nästa körning. PRODAT 27-A s. 15 och UTILTS 25-A-5 s. 101.
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const ports = vi.hoisted(() => ({
   insertFailure: vi.fn(),
@@ -313,4 +313,29 @@ it.each([
     expect(list).toHaveBeenCalledTimes(spent < 200_000 ? 1 : 0)
     expect(original).not.toHaveBeenCalled()
   } finally { list.mockRestore(); original.mockRestore(); vi.unstubAllEnvs() }
+})
+
+// E02, OPS-082: databasen tar högst 100 brevlådor per anrop.
+describe('fler brevlådor än databasen tar per anrop', () => {
+  it.each([[100, 1], [101, 2], [250, 3]])('%i brevlådor behandlas alla, i %i delar', async (count, parts) => {
+    const all = Array.from({ length: count }, (_, n) => id(1000 + n)), last = all[count - 1]
+    ports.mailboxes.mockResolvedValue(all.map(own => ({ id: own, environment: 'production' })))
+    const base = ports.rpc.getMockImplementation()!, seen = new Map<string, string[]>(), calls = new Map<string, number>()
+    let open = true
+    ports.rpc.mockImplementation(async (name: string, args: { p_mailboxes?: string[] }) => {
+      if (!args.p_mailboxes) return base(name, args)
+      if (args.p_mailboxes.length > 100) return { data: null, error: { message: 'e66_scheduler_scope_required' } }
+      seen.set(name, [...new Set([...(seen.get(name) ?? []), ...args.p_mailboxes])]); calls.set(name, (calls.get(name) ?? 0) + 1)
+      if (name !== 'gridex_prepare_e66_scheduler_v1') return base(name, args)
+      return { data: { scopes: open && args.p_mailboxes.includes(last) ? [{ companyId: A, mailboxId: last }] : [], ownedSources: [] }, error: null }
+    })
+    ports.diagnosticMessageIds.mockResolvedValue([])
+    ports.qualify.mockImplementation(async () => { open = false; return { state: 'idle' } })
+    const result = await runInboundEdielMailEngine({ actorUserId, environment: 'production', allowMissingMailboxConfig: true, createDiagnosticMessagesForUnresolved: true, resumeDurableE66: true })
+    expect(result.debug.autoProcessErrors).toEqual([])
+    expect(ports.qualify).toHaveBeenCalledWith(expect.objectContaining({ mailboxId: last }), expect.anything(), false, expect.anything())
+    expect(seen.size).toBeGreaterThanOrEqual(5)
+    for (const [name, mailboxes] of seen) expect([name, mailboxes.length]).toEqual([name, count])
+    expect(calls.get('gridex_set_e66_stop_v1')).toBe(parts)
+  })
 })
