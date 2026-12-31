@@ -217,7 +217,7 @@ beforeAll(() => {
   // Parse the actual workflow's declared input lists; do not synthesize a native
   // execution receipt or assert that an inventory/case ran in this fixture.
   const declarations = execFileSync('python3', ['-c', `import ast,json,pathlib,textwrap
-s=pathlib.Path('.github/workflows/ediel-db01-current-native.yml').read_text()
+s=__import__('runpy').run_path('scripts/ediel-db01/workflow_source.py')['read']()
 s=textwrap.dedent(s.split("python3 - <<'PY'\\n",1)[1].split('\\n          PY',1)[0])
 n={}
 for x in ast.parse(s).body:
@@ -423,7 +423,7 @@ it.each((['admission', 'qualification'] as const).flatMap(stage => changes.map(c
   'keeps workflow %s strict for %s across changed kernels and unchanged dependencies', (stage, change) => {
   const python = `import json,pathlib,subprocess,sys,textwrap
 receipt=json.loads(sys.stdin.read())
-workflow=pathlib.Path('.github/workflows/ediel-db01-current-native.yml').read_text()
+workflow=__import__('runpy').run_path('scripts/ediel-db01/workflow_source.py')['read']()
 stage=sys.argv[1]
 if stage=='admission':
  code=textwrap.dedent('          kernel_path ='+workflow.split('          kernel_path =',1)[1].split('          receipt =',1)[0])
@@ -575,7 +575,7 @@ it.each(['classification', 'current'] as const)('qualifies functions, ACLs and d
   currentReceipt.root_source.blobs['supabase/schema.sql'].sha256 = createHash('sha256').update(schema).digest('hex')
   writeFileSync(receiptPath, JSON.stringify(currentReceipt))
   const python = String.raw`import os,pathlib,subprocess,sys,textwrap
-s=pathlib.Path('.github/workflows/ediel-db01-current-native.yml').read_text()
+s=__import__('runpy').run_path('scripts/ediel-db01/workflow_source.py')['read']()
 s=s.split('cat > "$DB01_PRIVATE/qualify-current-guards.py" <<\'PY\'\n',1)[1].split('\n          PY',1)[0]
 e={}
 exec(textwrap.dedent(s).split('mode=sys.argv[1]',1)[0],e)
@@ -734,7 +734,7 @@ if guard_profile:
   error,calls,record=install([installed,settled])
   assert error is None and calls==['BEGIN;\n'+expected[guard_body].replace('CREATE FUNCTION ','CREATE OR REPLACE FUNCTION ',1)+'\nCOMMIT;\n']
   # The final qualification of the workflow accepts exactly this record.
-  workflow=pathlib.Path('.github/workflows/ediel-db01-current-native.yml').read_text()
+  workflow=__import__('runpy').run_path('scripts/ediel-db01/workflow_source.py')['read']()
   assert record=={'identity':list(guard_body),'before_sha256':e['sha'](captured[guard_body]),'sql_sha256':e['sha'](calls[0]),'exit_code':0,'status':'PASS',
    'source_sha':'0'*40,'source_schema_sha256':e['sha'](e['schema_source']),'after_sha256':e['sha'](expected[guard_body])}
   final=workflow.split("if declaration_guard_body!={",1)[1].split("}:",1)[0]
@@ -847,7 +847,7 @@ assert e['blocks']('\n--\n-- Name: t; Type: TABLE; Schema: s; Owner: -\n--\nCREA
 it('pins the ACK selector and exact Z04 UTC setting by schema among the 881 DB01 guard identities', {timeout: 180_000}, () => {
   if (!['de11cac777e8df22ac1ce409b3efb0641ef3ce030b37f65cf8c8ea34f4148773','b6a953dfa70ccba99c3db68a22d75bfd1e7ea9479aad6385ed0e308ffff33573','df15c43210d1b8a1ff195fa95a4e59e2823286723836accbb9460d7398369c3b','65c6e895b21c98225712936951e642fc374198e8044decad3db8475bf3cbf177','7a1ba30e395041b0e3a98c04703f16f1d644897c1eb111f4ba87d21c83c21fd6','23fa2488e4dda2f94e17e66542dfb505a1790d08afe3a4d20d84d35c6365b2f2','d29add1353ca888def181dad565ccd4aca97a2f65e84052b5bb22511a2800a83','06ac24eef732247727011b7ce40846effe4154097d86d16088a9844bc863b403','2093d5ace7318707cf6b2bb55d419f10ddc1e2df64efe7f2336ee4da17d86f7c','98e25eedb7b288f9bc6f39ffde566e2f92e9bb4dd5d223d0110d4386615437c7','5b9d8af4245cefe443c7c59529426ae73d202c0e8a49abf0f335f14dfbbe812e','7a50a3f93b5829e63be6111d905789d58ca49b1c6de7017e7a578dc87db2e72d','048dbcc96e6c13870298630ba34db8e1360c6fa6755e0475ae20eabd29c132f2','226892e62b20091b6d027d52f2184235217485b38b3d872804b2330701026131','b0f23940650a7bebc97944106e60c339f8ffbc74e843410f96fb40c3f577f404','3b8caacc6cb8392632c424c0d1a66c5d2f29e404e89dd8fa9740a4b0e5e88ba0','162c523ca597492fee615c5ea08a177cc1fbd21fadfa582de7611e8c0890f546','c34f39dfe3d5287866fa8e45f3d9e8a38eae46d383753c07681bbb2b36eef0aa','3f59de29ef803d344613edebbdfabf8732f677c60ad2d538f7e324ca1a996099','f2446e817a3a874499fede8d83125d00c77e40ca71352a8ac413beb2b41f13af','db8324cd2e13193c70597924a73a9bee5f34d92f5ca43ce15d9d1d809fbc29e8','8d67c98b513bdeed51109cf5b834e4bc6b3d051f7d772deda05166bc885c1d59','98d93f56c8b48a3b9a85f74c2e6e33dbaeb592e8dde12a56d2fafa8c91d77afb','efefef384713cd554fe9aa16d77847f8a5d5d36dba5fdc04398eb9702d645278','1dffd96ad3c83355c028d96a278b4d29868f1048358a6ef7888ac5d1e7df296c','86d9716aa012f5a66036a93bb2bdf9c6e2bf07902e876b82c3c474fce4c9a608','2c968466a09631f1a11c594559c2a10c8081cda97b31029baae26dcd5f9dac02','1017ed7259f95b859d273553ecd1975c8d8fde1541244898632a0ed2086ee5a6','6bcb65121da0f6729ab87a6826363676c8bc16ab0d653027d639fc7ab421e187','48916f2e01f52c4dbfa4a027cbf91600186b979ee182cd939e3db332d363b529','cb9c950e1fc3893a863efd362ee1671218264baad7715035e82402cb630cf821','e21ac3ce506587d9ce8350f20b6ae2937554fc14d810a9bbe5f7348585dae760','bc97c88b4a2ccf9efc934547f65753b97732ca54242d8707cba5671ceea8ec9b','ec059ee59735f9a256e24f27def4a6ea1cfd552d05d8ba748559725e08ce185a','3ebb69f051b878fd3d45e3e7b20358fc9b4485bad04f5d01c52cee138816f4f1','256f9fae66b7decdfe99bd392770494630334a45a45123da28674e727ba5b4c5','46c086d94180b53b83ad46d920c503869b7e1de05738d584d5df853b27b4ca84','2e273fc7401c7296eaad023466a3c4edd7f28b0916510704bdf8b859213f9106','183b555c69483d8da747449655af5e23978edb0baddef8f265345eed44f157f6','4582242cb72fd0f1edb7c71fc236ba315b2a5c62b840f57a31f46348bdfdba22','4bc4d653201774b6cd684f9a2f51d6cc04de232b194b6b8b56094c64f6795ae0','4961cff26a28008132981c78bf756b3a5b3f2d701ad54363c3194ad4bf38c40a','e884dd747ee22ee4d1fefa6b38ddfaa035350a9438bb4edff56c026d92661824','bc0f926db97bb62a140ace7080d0d4ab517957406f35d4b8c2a5df3591426716','8c8dd147022a954d01f7a859fb26c367917c2d4e29b40f662b76d1f130ab9734','a4c7c15e2e0bf3014a0e45ff73af11529c5a8418152db9ea72bddfa117c87912','e43a5f62630e37d7212d71ade8717a9db0216a690a0b7a9930c0a946a4d25e88','ebb5e8e39fcf23199928c75b9d4b5563ec86af5b0fadb8c6401073e5b4c0bb56','da526068250d9502b49818b704c99e21053a7ccce393416df9b27b886680c0db'].includes(currentFixtureSchemaSha)) return
   const python = String.raw`import hashlib,json,os,pathlib,re,subprocess,sys,tempfile,textwrap
-s=pathlib.Path('.github/workflows/ediel-db01-current-native.yml').read_text()
+s=__import__('runpy').run_path('scripts/ediel-db01/workflow_source.py')['read']()
 s=textwrap.dedent(s.split('cat > "$DB01_PRIVATE/qualify-current-guards.py" <<\'PY\'\n',1)[1].split('\n          PY',1)[0]).split('mode=sys.argv[1]',1)[0]
 def run(source):
  with tempfile.TemporaryDirectory() as d:
@@ -2395,7 +2395,7 @@ if with_collection15:
 it('pins the exact 9bf7c287 -> 836f2d95 guard-scope delta to two inspection-reader schema USAGE grants', {timeout: 60_000}, () => {
   if (!priceSeriesInspectionSchemas.includes(currentFixtureSchemaSha)) return
   const python = String.raw`import hashlib,json,os,pathlib,subprocess,sys,tempfile,textwrap
-s=pathlib.Path('.github/workflows/ediel-db01-current-native.yml').read_text()
+s=__import__('runpy').run_path('scripts/ediel-db01/workflow_source.py')['read']()
 s=textwrap.dedent(s.split('cat > "$DB01_PRIVATE/qualify-current-guards.py" <<\'PY\'\n',1)[1].split('\n          PY',1)[0]).split('mode=sys.argv[1]',1)[0]
 def run(source):
  with tempfile.TemporaryDirectory() as d:
@@ -2422,7 +2422,7 @@ for key,schema in zip(changed,['gridex_ediel_retention','public']):
 it('pins an empty 836f2d95 -> 800b91b2 guard-scope delta (20261203120000 is outside every guard identity)', {timeout: 60_000}, () => {
   if (!priceSeriesInspectionSchemas.includes(currentFixtureSchemaSha)) return
   const python = String.raw`import hashlib,json,os,pathlib,subprocess,sys,tempfile,textwrap
-s=pathlib.Path('.github/workflows/ediel-db01-current-native.yml').read_text()
+s=__import__('runpy').run_path('scripts/ediel-db01/workflow_source.py')['read']()
 s=textwrap.dedent(s.split('cat > "$DB01_PRIVATE/qualify-current-guards.py" <<\'PY\'\n',1)[1].split('\n          PY',1)[0]).split('mode=sys.argv[1]',1)[0]
 def run(source):
  with tempfile.TemporaryDirectory() as d:
@@ -2444,7 +2444,7 @@ assert all(old['expected'][tuple(x['identity'])]==new['expected'][tuple(x['ident
 it('pins an empty 800b91b2 -> 4a4a4050 guard-scope delta (P9 20261204100000 only narrows 18 non-guard table ACLs)', {timeout: 60_000}, () => {
   if (!priceSeriesInspectionSchemas.includes(currentFixtureSchemaSha)) return
   const python = String.raw`import hashlib,json,os,pathlib,subprocess,sys,tempfile,textwrap
-s=pathlib.Path('.github/workflows/ediel-db01-current-native.yml').read_text()
+s=__import__('runpy').run_path('scripts/ediel-db01/workflow_source.py')['read']()
 s=textwrap.dedent(s.split('cat > "$DB01_PRIVATE/qualify-current-guards.py" <<\'PY\'\n',1)[1].split('\n          PY',1)[0]).split('mode=sys.argv[1]',1)[0]
 def run(source):
  with tempfile.TemporaryDirectory() as d:
@@ -2470,7 +2470,7 @@ assert not sel.intersection(changed)
 it('pins an empty 4a4a4050 -> 52401c3f guard-scope delta (P11 20261204163000/163100 add only ten fresh-install legacy tables)', {timeout: 60_000}, () => {
   if (currentFixtureSchemaSha !== '52401c3f97f2180560001ef945c1b8c26fb5dd03d4318c73bd011db983d3a8ff') return
   const python = String.raw`import hashlib,json,os,pathlib,subprocess,sys,tempfile,textwrap
-s=pathlib.Path('.github/workflows/ediel-db01-current-native.yml').read_text()
+s=__import__('runpy').run_path('scripts/ediel-db01/workflow_source.py')['read']()
 s=textwrap.dedent(s.split('cat > "$DB01_PRIVATE/qualify-current-guards.py" <<\'PY\'\n',1)[1].split('\n          PY',1)[0]).split('mode=sys.argv[1]',1)[0]
 def run(source):
  with tempfile.TemporaryDirectory() as d:
@@ -2495,7 +2495,7 @@ assert not sel.intersection(changed)
 it('pins an empty 52401c3f -> f4b6432f guard-scope delta (PR #1289 retention purge 20261205100000..100300)', {timeout: 60_000}, () => {
   if (currentFixtureSchemaSha !== 'f4b6432f61c25e44c95c77b4e14990c8a2a2d72042d810b0a168c28b75c17a55') return
   const python = String.raw`import hashlib,json,os,pathlib,subprocess,sys,tempfile,textwrap
-s=pathlib.Path('.github/workflows/ediel-db01-current-native.yml').read_text()
+s=__import__('runpy').run_path('scripts/ediel-db01/workflow_source.py')['read']()
 s=textwrap.dedent(s.split('cat > "$DB01_PRIVATE/qualify-current-guards.py" <<\'PY\'\n',1)[1].split('\n          PY',1)[0]).split('mode=sys.argv[1]',1)[0]
 def run(source):
  with tempfile.TemporaryDirectory() as d:
@@ -2521,7 +2521,7 @@ assert not sel.intersection(changed)
 it('pins an empty f4b6432f -> c7756e00 guard-scope delta (PR #1291 audit19 forwards 20261206090000/090100)', {timeout: 60_000}, () => {
   if (currentFixtureSchemaSha !== 'c7756e00060211f86475fcb9215d357337d93fb1da98b31c6612674a9f120add') return
   const python = String.raw`import hashlib,json,os,pathlib,subprocess,sys,tempfile,textwrap
-s=pathlib.Path('.github/workflows/ediel-db01-current-native.yml').read_text()
+s=__import__('runpy').run_path('scripts/ediel-db01/workflow_source.py')['read']()
 s=textwrap.dedent(s.split('cat > "$DB01_PRIVATE/qualify-current-guards.py" <<\'PY\'\n',1)[1].split('\n          PY',1)[0]).split('mode=sys.argv[1]',1)[0]
 def run(source):
  with tempfile.TemporaryDirectory() as d:
@@ -2559,7 +2559,7 @@ it.each(['missing', 'failed', 'duplicate', 'substituted'] as const)('refuses dec
 it('pins an empty d7f592e7 -> 42bc6c41 guard-scope delta (PR #1295 20261207200000..200200)', {timeout: 60_000}, () => {
   if (currentFixtureSchemaSha !== '42bc6c41326eb3d8e49023493630d228f88360ca273de879c5347261f0adb6d0') return
   const python = String.raw`import hashlib,json,os,pathlib,subprocess,sys,tempfile,textwrap
-s=pathlib.Path('.github/workflows/ediel-db01-current-native.yml').read_text()
+s=__import__('runpy').run_path('scripts/ediel-db01/workflow_source.py')['read']()
 s=textwrap.dedent(s.split('cat > "$DB01_PRIVATE/qualify-current-guards.py" <<\'PY\'\n',1)[1].split('\n          PY',1)[0]).split('mode=sys.argv[1]',1)[0]
 def run(source):
  with tempfile.TemporaryDirectory() as d:
@@ -2599,7 +2599,7 @@ it.each((['admission', 'qualification'] as const).flatMap(stage =>
   'executes workflow runtime inventory %s with actual Git blobs for %s', (stage, change) => {
   const python = String.raw`import ast,hashlib,json,pathlib,re,subprocess,sys,textwrap
 receipt=json.loads(sys.stdin.read())
-workflow=pathlib.Path('.github/workflows/ediel-db01-current-native.yml').read_text()
+workflow=__import__('runpy').run_path('scripts/ediel-db01/workflow_source.py')['read']()
 stage,change=sys.argv[1:3]
 programs=[ast.parse(textwrap.dedent(x)) for x in re.findall(r"<<'PY'[^\n]*\n([\s\S]*?)\n {10}PY(?:\n|$)",workflow)]
 # Evaluate the actual runtime If and its refusal body, not a copied predicate.
@@ -2639,10 +2639,10 @@ except (RuntimeError,KeyError) as error:
     cwd: root, encoding: 'utf8', input: JSON.stringify(receipt), maxBuffer: 32 * 1024 * 1024,
   })) as {admitted: boolean; requiredCount: number; uniqueRequiredCount: number; actualGitBlobs: number}
   expect(observed.admitted).toBe(change === 'valid')
-  expect(observed.actualGitBlobs).toBeGreaterThan(59)
+  expect(observed.actualGitBlobs).toBeGreaterThan(60)
   if (change === 'valid') {
-    expect(observed.requiredCount).toBe(59)
-    expect(observed.uniqueRequiredCount).toBe(59)
+    expect(observed.requiredCount).toBe(60)
+    expect(observed.uniqueRequiredCount).toBe(60)
   }
 })
 
@@ -3189,7 +3189,7 @@ it.each((['freeze', 'qualification'] as const).flatMap(stage =>
   (['valid', 'missing', 'duplicate', 'extra', 'changed-input'] as const).map(change => [stage, change] as const)))(
   'executes separate current writer input guard %s for %s', (stage, change) => {
     const python = String.raw`import ast,json,pathlib,re,sys,textwrap
-stage,change=sys.argv[1:];s=pathlib.Path('.github/workflows/ediel-db01-current-native.yml').read_text()
+stage,change=sys.argv[1:];s=__import__('runpy').run_path('scripts/ediel-db01/workflow_source.py')['read']()
 programs=[ast.parse(textwrap.dedent(x)) for x in re.findall(r"python3 - <<'PY'[^\n]*\n(.*?)\n          PY",s,re.S)]
 initial=next(p for p in programs if any(isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='current_writer_inputs' for t in n.targets) for n in p.body))
 declaration=next(n for n in initial.body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='current_writer_inputs' for t in n.targets))

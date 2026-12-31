@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { readDb01Workflow } from './helpers/db01WorkflowSource'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
@@ -231,7 +232,7 @@ const post949Schema = 'a0f788f2517b919c91dc4c655565da04a456548a25692f0de7fb25bcd
 // execute the workflow, psql, a backend, or a native public creator.
 const harness = String.raw`
 import ast, hashlib, json, pathlib, re, sys, tempfile, textwrap
-case=json.loads(sys.argv[1]);lines=pathlib.Path('.github/workflows/ediel-db01-current-native.yml').read_text().splitlines()
+case=json.loads(sys.argv[1]);lines=__import__('runpy').run_path('scripts/ediel-db01/workflow_source.py')['read']().splitlines()
 start=next(i for i,line in enumerate(lines) if 'cat > "$DB01_PRIVATE/qualify-current-guards.py"' in line)+1
 end=next(i for i in range(start,len(lines)) if lines[i].strip()=='PY')
 tree=ast.parse(textwrap.dedent('\n'.join(lines[start:end])))
@@ -314,7 +315,7 @@ describe('DB01 prospective current write API observation', () => {
 const installHarness = String.raw`
 import ast, copy, hashlib, json, pathlib, re, sys, tempfile, textwrap, types
 case=json.loads(sys.argv[1]);actual_root=pathlib.Path.cwd()
-lines=(actual_root/'.github/workflows/ediel-db01-current-native.yml').read_text().splitlines()
+lines=__import__('runpy').run_path('scripts/ediel-db01/workflow_source.py')['read'](actual_root).splitlines()
 start=next(i for i,line in enumerate(lines) if 'cat > "$DB01_PRIVATE/qualify-current-guards.py"' in line)+1
 end=next(i for i in range(start,len(lines)) if lines[i].strip()=='PY')
 tree=ast.parse(textwrap.dedent('\n'.join(lines[start:end])))
@@ -605,7 +606,7 @@ describe('DB01 closed current write API source projection', () => {
 const contrlHarness = String.raw`
 import ast, copy, hashlib, json, pathlib, re, sys, tempfile, textwrap, types
 case=json.loads(sys.argv[1]);repo=pathlib.Path.cwd()
-lines=(repo/'.github/workflows/ediel-db01-current-native.yml').read_text().splitlines()
+lines=__import__('runpy').run_path('scripts/ediel-db01/workflow_source.py')['read'](repo).splitlines()
 start=next(i for i,line in enumerate(lines) if 'cat > "$DB01_PRIVATE/qualify-current-guards.py"' in line)+1
 end=next(i for i in range(start,len(lines)) if lines[i].strip()=='PY')
 tree=ast.parse(textwrap.dedent('\n'.join(lines[start:end])))
@@ -637,7 +638,7 @@ if case.get('metadataDrift'):after['metadata_sha256']='b'*64
 if case.get('oidDrift'):after['oid']='54321'
 runs=[];queries=[];events=[];forward_items=[];dependency_input_hashes=[]
 if case.get('phase'):
- source=(repo/'.github/workflows/ediel-db01-current-native.yml').read_text()
+ source=__import__('runpy').run_path('scripts/ediel-db01/workflow_source.py')['read'](repo)
  initial=ast.parse(textwrap.dedent(source.split("python3 - <<'PY'\n",1)[1].split('\n          PY',1)[0]))
  declaration=next(n for n in initial.body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='current_read_manifest' for t in n.targets))
  forward_items=ast.literal_eval(declaration.value)
@@ -775,7 +776,7 @@ describe('DB01 current CONTRL source installation on the historical qualified ca
     expect(result.receipt.current_contrl_source_install?.status).toBe('PASS')
   })
   it('installs the three bounded prefixes on the preceding capture with the exact ROOT table columns', async () => {
-    const workflow = readFileSync('.github/workflows/ediel-db01-current-native.yml', 'utf8')
+    const workflow = readDb01Workflow()
     const release = readFileSync('supabase/migrations/20261223340000_ediel_held_packaging_contrl_release.sql', 'utf8')
     const binding = readFileSync('supabase/migrations/20261223500000_customer_protected_identity_grid_binding.sql', 'utf8')
     const protection = readFileSync('supabase/migrations/20261226600000_protected_person_across_merged_cards.sql', 'utf8')
@@ -807,7 +808,7 @@ describe('DB01 current CONTRL source installation on the historical qualified ca
     // The workflow's own statement bounds and its own ordered guard statements.
     const plan = JSON.parse(execFileSync('python3', ['-c', String.raw`
 import hashlib,json,os,pathlib,tempfile,textwrap
-s=pathlib.Path('.github/workflows/ediel-db01-current-native.yml').read_text()
+s=__import__('runpy').run_path('scripts/ediel-db01/workflow_source.py')['read']()
 s=textwrap.dedent(s.split('cat > "$DB01_PRIVATE/qualify-current-guards.py" <<\'PY\'\n',1)[1].split('\n          PY',1)[0]).split('mode=sys.argv[1]',1)[0]
 source=pathlib.Path('supabase/schema.sql').read_bytes().decode()
 with tempfile.TemporaryDirectory() as d:
@@ -1145,7 +1146,7 @@ print(json.dumps({'reception':e['supply_reception_schema'],'basis':e['registered
   it('installs the readiness table and the wrong recipient guards on BASE56 itself with the exact ROOT columns, access and bodies', async () => {
     const plan = JSON.parse(execFileSync('python3', ['-c', String.raw`
 import hashlib,json,os,pathlib,tempfile,textwrap
-s=pathlib.Path('.github/workflows/ediel-db01-current-native.yml').read_text()
+s=__import__('runpy').run_path('scripts/ediel-db01/workflow_source.py')['read']()
 s=textwrap.dedent(s.split('cat > "$DB01_PRIVATE/qualify-current-guards.py" <<\'PY\'\n',1)[1].split('\n          PY',1)[0]).split('mode=sys.argv[1]',1)[0]
 source=pathlib.Path('supabase/schema.sql').read_bytes().decode()
 with tempfile.TemporaryDirectory() as d:
@@ -1248,7 +1249,7 @@ print(json.dumps({'recipient':e['wrong_recipient_schema'],'tables':tables,
     // The workflow's own cutter: the same table of statement bounds and the same slicing.
     const cut = JSON.parse(execFileSync('python3', ['-c', String.raw`
 import ast,hashlib,json,pathlib,textwrap
-source=pathlib.Path('.github/workflows/ediel-db01-current-native.yml').read_text()
+source=__import__('runpy').run_path('scripts/ediel-db01/workflow_source.py')['read']()
 lines=source.splitlines()
 start=next(i for i,line in enumerate(lines) if 'cat > "$DB01_PRIVATE/qualify-current-guards.py"' in line)+1
 end=next(i for i in range(start,len(lines)) if lines[i].strip()=='PY')
@@ -1287,7 +1288,7 @@ print(json.dumps(out))`], { encoding: 'utf8' })) as string[]
       for (const sql of cut) await before.exec(sql)
       for (const name of ['20270120280000_customer_disconnection_response_day', '20270120280001_customer_disconnection_silence']) {
         const sql = readFileSync(`supabase/migrations/${name}.sql`, 'utf8')
-        expect(readFileSync('.github/workflows/ediel-db01-current-native.yml', 'utf8')).toContain(`{'path': 'supabase/migrations/${name}.sql',\n            'sha256': '${createHash('sha256').update(sql).digest('hex')}'}`)
+        expect(readDb01Workflow()).toContain(`{'path': 'supabase/migrations/${name}.sql',\n            'sha256': '${createHash('sha256').update(sql).digest('hex')}'}`)
         await before.exec(sql)
       }
       // schema.sql is a dump: re-adding each check from its own deparsed text gives the same spelling as the dump.
@@ -1431,7 +1432,7 @@ print(json.dumps(out))`], { encoding: 'utf8' })) as string[]
 
 const contrlQualificationHarness = String.raw`
 import ast, copy, json, pathlib, re, sys, textwrap
-case=sys.argv[1];source=pathlib.Path('.github/workflows/ediel-db01-current-native.yml').read_text()
+case=sys.argv[1];source=__import__('runpy').run_path('scripts/ediel-db01/workflow_source.py')['read']()
 programs=[ast.parse(textwrap.dedent(x)) for x in re.findall(r"python3 - <<'PY'[^\n]*\n(.*?)\n          PY",source,re.S)]
 module=next(tree for tree in programs if any(isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='expected_historical' for t in n.targets) for n in tree.body))
 definitions=[n for n in module.body if isinstance(n,ast.FunctionDef) and n.name=='qualify_current_contrl_execution']
@@ -1489,7 +1490,7 @@ it.each(['valid', 'missing', 'failed', 'wrong-exit', 'wrong-head', 'wrong-schema
 it('preserves historical writer closures and pins the current qualified successor', { timeout: 165_000 }, () => {
   const python = String.raw`
 import ast, hashlib, json, pathlib, re, subprocess, sys, tempfile, textwrap
-repo=pathlib.Path.cwd();lines=(repo/'.github/workflows/ediel-db01-current-native.yml').read_text().splitlines()
+repo=pathlib.Path.cwd();lines=__import__('runpy').run_path('scripts/ediel-db01/workflow_source.py')['read'](repo).splitlines()
 start=next(i for i,line in enumerate(lines) if 'cat > "$DB01_PRIVATE/qualify-current-guards.py"' in line)+1
 end=next(i for i in range(start,len(lines)) if lines[i].strip()=='PY')
 tree=ast.parse(textwrap.dedent('\n'.join(lines[start:end])))
