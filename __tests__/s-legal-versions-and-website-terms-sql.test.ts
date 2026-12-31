@@ -92,7 +92,12 @@ it('godkänner bara den juridikprofil som granskaren såg', async () => {
 })
 
 describe('webbavtalets tider', () => {
-  const create = (terms: Record<string, unknown>) => one<{ contract: Record<string, unknown> }>('select gridex_create_website_customer_contract($1,$2)', [company, {
+  // Provet gäller avtalstiderna. Rader för pris och produkt utanför provet saknas, så främmande nycklar prövas inte.
+  const create = async (terms: Record<string, unknown>) => {
+    await db.exec('set session_replication_role=replica')
+    try { return await insertContract(terms) } finally { await db.exec('set session_replication_role=origin') }
+  }
+  const insertContract = (terms: Record<string, unknown>) => one<{ contract: Record<string, unknown> }>('select gridex_create_website_customer_contract($1,$2)', [company, {
     public_contract_offer_id: offer, offer_reference: 'prov-offer', customer_id: customer, price_option_reference: 'prov-option', contract_name: 'Prov', ...terms }])
   beforeAll(async () => {
     await db.exec(readFileSync('supabase/migrations/20270120679702_website_contract_terms_from_offer.sql', 'utf8'))
@@ -103,8 +108,10 @@ describe('webbavtalets tider', () => {
     await ask(`insert into price_plan_versions(id,company_id,price_plan_id,version_number,status,locked_at,snapshot_json,content_sha256) values($1,$2,$3,1,'published',now(),'{"a":1}','a')`, [planVersion, company, plan])
     await ask(`insert into public_contract_offers(id,company_id,publication_status,website_enabled,is_archived,public_name,product_code,contract_type,billing_model,customer_type,contract_publication_version_id,binding_months,notice_months,energy_direction)
       values($1,$2,'published',true,false,'Prov','prov','fixed','fixed','private',$3,12,1,'consumption')`, [offer, company, publication])
+    const bundle = await one<string>(`insert into legal_bundle_versions(company_id,contract_product_version_id,legal_mode,status,locked_at,unresolved_variables,rendered_snapshot,version_number,content_sha256)
+      values($1,$2,'ops_standard','published',now(),'{}','{"a":1}',1,'a') returning id`, [company, version])
     await ask(`insert into contract_publication_versions(id,contract_publication_id,legal_bundle_version_id,customer_type,channel,energy_direction,contract_product_version_id,price_plan_id,price_plan_version_id,legacy_public_contract_offer_id,offer_reference,status,locked_at,publication_snapshot,content_sha256,version_number)
-      values($1,gen_random_uuid(),gen_random_uuid(),'private','website','consumption',$2,$3,$4,$5,'prov-offer','published',now(),'{}','a',1)`, [publication, version, plan, planVersion, offer])
+      values($1,gen_random_uuid(),$6,'private','website','consumption',$2,$3,$4,$5,'prov-offer','published',now(),'{}','a',1)`, [publication, version, plan, planVersion, offer, bundle])
     await ask(`insert into contract_price_options(company_id,contract_product_version_id,price_plan_version_id,contract_publication_version_id,option_reference,option_code,customer_name,contract_type,binding_months,notice_months,auto_renew_enabled,status)
       values($1,$2,$3,$4,'prov-option','prov-option','Prov','fixed',24,3,false,'active')`, [company, version, planVersion, publication])
     await db.exec('set session_replication_role=origin')

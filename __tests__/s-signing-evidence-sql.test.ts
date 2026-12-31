@@ -14,17 +14,19 @@ async function seed(sql: string, args: unknown[] = []) {
 }
 const hex = () => (randomUUID() + randomUUID()).replaceAll('-', '')
 
+let facilities = 0
 async function agreement(status = 'pending_signature', endsOn: string | null = null) {
+  const facility = `735999${String(++facilities).padStart(12, '0')}`
   const customer = randomUUID(), site = randomUUID(), contract = randomUUID(), request = randomUUID(), price = randomUUID(), token = hex()
-  await seed(`insert into customers(id,company_id,customer_type,full_name,personal_number,email) values($1,$2,'private','Prov Person','199001019999','prov@example.invalid')`, [customer, company])
-  await seed(`insert into customer_sites(id,company_id,customer_id,site_name,status,street,postal_code,city,facility_id) values($1,$2,$3,'Prov','draft','Gamla gatan 1','11122','Provstad','735999000000000001')`, [site, company, customer])
-  await seed(`insert into contract_price_snapshots(id,company_id,contract_id,snapshot_json,snapshot_hash) values($1,$2,$3,'{"binding_months":12}','pris')`, [price, company, contract])
+  await seed(`insert into customers(id,company_id,customer_type,full_name,personal_number,email) values($1,$2,'private','Prov Person',$3,'prov@example.invalid')`, [customer, company, `prov-${customer}`])
+  await seed(`insert into customer_sites(id,company_id,customer_id,site_name,status,street,postal_code,city,facility_id) values($1,$2,$3,'Prov','draft','Gamla gatan 1','11122','Provstad',$4)`, [site, company, customer, facility])
+  await seed(`insert into contract_price_snapshots(id,company_id,contract_id,snapshot_json,snapshot_hash) values($1,$2,$3,'{"binding_months":12}',repeat('a',64))`, [price, company, contract])
   await seed(`insert into customer_contracts(id,company_id,customer_id,customer_site_id,site_id,status,source_type,contract_name,contract_type,ends_at,contract_price_snapshot_id,
       contract_publication_version_id,contract_product_version_id,price_plan_version_id,legal_bundle_version_id)
     values($1,$2,$3,$4,$4,$5,'catalog','Prov','fixed',$6,$7,$8,$9,$10,$11)`, [contract, company, customer, site, status, endsOn, price, publication, version, plan, bundle])
   await seed(`insert into customer_contract_signature_requests(id,company_id,customer_id,customer_contract_id,token_hash,expires_at,channel,recipient_email)
     values($1,$2,$3,$4,$5,now()+interval '1 day','internal','prov@example.invalid')`, [request, company, customer, contract, token])
-  return { customer, site, contract, request, token }
+  return { customer, site, facility, contract, request, token }
 }
 const receipt = (token: string) => one<Record<string, unknown>>('select gridex_get_customer_contract_signature_receipt_v1($1)', [token])
 const consent = (a: { customer: string; contract: string }, details: Record<string, unknown>) => ask(`select gridex_record_customer_legal_event_v1($1,'dynamic_price_consent',$2,null)`,
@@ -71,7 +73,7 @@ it('PROD-176 och AVT-061: beviset och avtalet har samma underlag om bolaget, och
   expect(row.bevis).toMatch(/^[0-9a-f]{64}$/)
   expect(row.bevis).toBe(row.avtal)
   expect(row.fullmakt).toMatchObject({ representative: { name: 'Prov El AB', organization_number: '5560000001' },
-    site: { street: 'Gamla gatan 1', city: 'Provstad', facility_id: '735999000000000001' } })
+    site: { street: 'Gamla gatan 1', city: 'Provstad', facility_id: a.facility } })
   expect(await one('select fullmakt_snapshot from powers_of_attorney where customer_contract_id=$1', [a.contract])).toEqual(row.fullmakt)
   // Äldre signerade avtal behåller sitt bevis oförändrat.
   expect((await evidence(before.contract)).fullmakt).not.toHaveProperty('representative')

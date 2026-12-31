@@ -348,7 +348,7 @@ it('sparar och granskar bolagets egna avtals- och kontaktuppgifter', async () =>
   const saved = await submit(saveCompanyProfileAction, profile)
   expect(saved.success, saved.error).toContain('komplett')
   stack.signIn(APPROVER, company)
-  const seen_profile = (await stack.db().query<{ sha: string }>('select source_company_snapshot_sha256 as sha from tenant_legal_profiles where company_id=$1', [company])).rows[0].sha
+  const seen_profile = (await stack.db().query<{ sha: string }>('select source_company_snapshot_sha256 as sha from public.tenant_legal_profiles where company_id=$1', [company])).rows[0].sha
   expect(await submit(reviewShownLegalProfileAction, { company_id: company, seen_profile })).toMatchObject({ success: expect.stringContaining('granskad') })
   expect((await guide('Bolagets inställningar')).includes('Betala inom 30 dagar.')).toBe(true)
 })

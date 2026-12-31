@@ -6,11 +6,11 @@ vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: () => { throw new Error('ingen databas') }, rpc: () => { throw new Error('ingen databas') } } }))
 vi.mock('@/lib/customer-numbers/customerNumbers', async load => ({ ...await load<object>(), reserveApplicationNumber: io.next }))
 vi.mock('@/lib/website/publicContracts', async load => ({ ...await load<object>(), resolvePublicContractOffer: async () => io.offer }))
-vi.mock('@/lib/website/applicationWorkflow', () => ({ ensureCustomerApplicationWorkflow: vi.fn(), transitionCustomerApplicationWorkflow: vi.fn() }))
+vi.mock('@/lib/website/applicationWorkflow', () => ({ ensureCustomerApplicationWorkflow: async () => null, transitionCustomerApplicationWorkflow: async () => null }))
 vi.mock('@/lib/website/customerApplicationCommunication', async load => ({ ...await load<object>(), loadExistingIdentity: async () => null }))
 vi.mock('@/lib/website/customerApplicationLegal', async load => ({ ...await load<object>(), assertWebsiteLegalAcceptances: async () => [] }))
 vi.mock('@/lib/website/customerApplicationPersistence', async load => ({ ...await load<object>(), loadIdempotentApplication: async () => null, loadEquivalentCommittedApplication: async () => null,
-  loadConflictingBusinessApplication: async () => null, reserveWebsiteApplicationIdempotency: async () => ({ acquired: true, application: { id: 'a' } }), markApplicationFailed: vi.fn() }))
+  loadConflictingBusinessApplication: async () => null, reserveWebsiteApplicationIdempotency: async () => ({ acquired: true, application: { id: 'a' } }), markApplicationFailed: async () => null }))
 import { processWebsiteCustomerApplication } from '@/lib/website/customerApplicationProcess'
 import { DYNAMIC_PRICE_RISK_VERSION } from '@/lib/customer-legal/dynamicPriceConsent'
 import { websiteSettlementForContract } from '@/lib/pricing/websiteSettlement'
