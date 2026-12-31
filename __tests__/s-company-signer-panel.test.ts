@@ -75,3 +75,17 @@ it('godkänner eller nekar bara en fullmakt som väntar i bolaget', async () => 
   expect(await run(refuseCompanySignerAction, { power_of_attorney_id: POA })).toContain('väntar inte längre')
   expect(io.verify).not.toHaveBeenCalled(); expect(io.rpc).not.toHaveBeenCalled()
 })
+
+it('döljer undertecknarens namn när kunden är skyddad, men inte för andra kunder', async () => {
+  const { maskProtectedCustomers } = await import('@/lib/customers/protectedCustomerMask')
+  const row = (customer: string) => ({ id: POA, customer_id: customer, signed_at: '2026-12-31T10:00:00Z', signer_name: 'Provkunden AB', fullmakt_snapshot: { company_signer: { name: 'Prov Tecknare', role: 'Vd' } } })
+  const hidden = '00000000-0000-4000-8000-000000000003', open = '00000000-0000-4000-8000-000000000004'
+  const mask = (customer: string) => maskProtectedCustomers([row(customer)], new Set([hidden]), { table: 'powers_of_attorney', page: true })
+  io.rows = mask(hidden)
+  const html = await panel()
+  expect(html).not.toContain('Prov Tecknare')
+  expect(html).not.toContain('Provkunden AB')
+  expect(html).toContain('Begränsade uppgifter')
+  io.rows = mask(open)
+  expect(await panel()).toContain('Prov Tecknare')
+})
