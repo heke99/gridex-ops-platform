@@ -78,12 +78,13 @@ const isPersonal = (key: string) => {
 const isNameOrText = (key: string) => FREE_TEXT.test(normal(key)) || /(name|label|namn|recipients?|kund|signer)$/.test(normal(key))
 
 /** On a page every hidden value carries the label: an empty field would invite somebody to fill it in. */
-type Hiding = { nameIsPersonal: boolean; page: boolean }
+type Hiding = { companySigner?: boolean; nameIsPersonal: boolean; page: boolean }
 
 function maskValue(value: unknown, key: string, hiding: Hiding): unknown {
   if (value === null || value === undefined || value === '') return value
+  if (hiding.companySigner && ['name', 'role'].includes(normal(key))) return RESTRICTED_CUSTOMER_LABEL
   if (Array.isArray(value)) return value.map(item => maskValue(item, key, hiding))
-  if (typeof value === 'object') return maskRow(value as Record<string, unknown>, { ...hiding, nameIsPersonal: normal(key) === 'companysigner' || !NAMED_THING.test(normal(key)) })
+  if (typeof value === 'object') return maskRow(value as Record<string, unknown>, { ...hiding, companySigner: normal(key) === 'companysigner', nameIsPersonal: normal(key) === 'companysigner' || !NAMED_THING.test(normal(key)) })
   if (normal(key) === 'protectedidentity' || POSITION.test(normal(key))) return null
   const personal = isPersonal(key) || (hiding.nameIsPersonal && normal(key) === 'name')
   if (typeof value !== 'string') return personal && typeof value === 'number' ? null : value

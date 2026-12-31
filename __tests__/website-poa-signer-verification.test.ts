@@ -203,6 +203,7 @@ describe('website onboarding stores an unverified fullmakt as pending_verificati
     expect(await run('accept_statement', stated)).toEqual({ reasons: ['signature_not_verified'],
       signer: { name: 'Syntetisk Undertecknare', role: 'Vd', statement: 'Jag har rätt att skriva under för företaget', stated_at: '2026-12-01T10:00:00.000Z', authority_mode: 'accept_statement' } })
     const check = ['signature_not_verified', 'signer_authority_unverified']
+    for (const signerRole of ['X', ' '.repeat(5), 'A'.repeat(101)]) expect(await run('accept_statement', { ...stated, signerRole })).toEqual({ reasons: check, signer: undefined })
     expect((await run('company_checks_first', stated)).reasons).toEqual(check)
     expect((await run(null, stated)).reasons).toEqual(check)
     expect(await run('accept_statement', { signerRole: 'Vd' })).toEqual({ reasons: check, signer: undefined })
@@ -278,4 +279,14 @@ describe('a pending_verification fullmakt does not unlock Z03', () => {
     expect(result.isReady).toBe(false)
     expect(result.issues.find(issue => issue.code === 'power_of_attorney_not_signed')?.description).toMatch(/verifier/)
   })
+})
+
+it('intyget är ett booleskt val i båda skrivsätten och kan aldrig ärvas från text', async () => {
+  const { normalizeStructuredPoa } = await import('@/lib/website/customerApplicationSchemas')
+  for (const key of ['signerAuthorityConfirmed','signer_authority_confirmed']) {
+    for (const value of [true, false, 'true', '1', 1]) {
+      const powerOfAttorney = ApplicationSchema.shape.powerOfAttorney.parse({ signerRole: 'Vd', [key]: value })
+      expect(normalizeStructuredPoa({ powerOfAttorney } as Parameters<typeof normalizeStructuredPoa>[0])?.signerAuthorityConfirmed).toBe(value === true)
+    }
+  }
 })

@@ -12,7 +12,11 @@ async function call(name: string, args: Record<string, unknown>): Promise<unknow
 }
 
 /** Sparar namn, roll och intyg på länken. Signeringen fryser dem sedan i samma underlag som avtalet. */
-export async function recordCompanySigner(input: { tokenHash: string; name: string; role: string }): Promise<void> {
+export async function confirmCurrentCompanySigner(tokenHash: string, organization: boolean,
+  signer?: { name: string; role: string; confirmed: boolean } | null): Promise<void> {
+  if (!organization) return
+  if (signer?.confirmed !== true) throw new Error('poa_authorized_business_signer_required')
+  const input = { tokenHash, name: signer.name, role: signer.role }
   await call('gridex_record_company_signer_v1', { p_token_hash: input.tokenHash, p_name: input.name, p_role: input.role, p_statement: COMPANY_SIGNER_STATEMENT })
 }
 
@@ -48,5 +52,8 @@ type SignerClaim = { signerName: string | null; signerRole?: string | null; sign
 /** Intyget från en ansökan på webben, i samma form som från signeringslänken. Tomt när roll eller intyg saknas. */
 export async function websiteCompanySigner(companyId: string, customerType: string | null | undefined, poa: SignerClaim, statedAt: string) {
   if (customerType !== 'business' || !poa?.signerName || !poa.signerRole || poa.signerAuthorityConfirmed !== true) return null
-  return { name: poa.signerName, role: poa.signerRole, statement: COMPANY_SIGNER_STATEMENT, stated_at: statedAt, authority_mode: await loadSignerAuthorityMode(companyId) }
+  const role = poa.signerRole.trim()
+  const length = Array.from(role).length
+  if (length < 2 || length > 100) return null
+  return { name: poa.signerName, role, statement: COMPANY_SIGNER_STATEMENT, stated_at: statedAt, authority_mode: await loadSignerAuthorityMode(companyId) }
 }

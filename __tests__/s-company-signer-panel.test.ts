@@ -78,14 +78,26 @@ it('godkänner eller nekar bara en fullmakt som väntar i bolaget', async () => 
 
 it('döljer undertecknarens namn när kunden är skyddad, men inte för andra kunder', async () => {
   const { maskProtectedCustomers } = await import('@/lib/customers/protectedCustomerMask')
-  const row = (customer: string) => ({ id: POA, customer_id: customer, signed_at: '2026-12-31T10:00:00Z', signer_name: 'Provkunden AB', fullmakt_snapshot: { company_signer: { name: 'Prov Tecknare', role: 'Vd' } } })
+  const row = (customer: string) => ({ id: POA, customer_id: customer, signed_at: '2026-12-31T10:00:00Z', signer_name: 'Provkunden AB', fullmakt_snapshot: { company_signer: { name: 'Prov Tecknare', role: 'Vd Provroll' } } })
   const hidden = '00000000-0000-4000-8000-000000000003', open = '00000000-0000-4000-8000-000000000004'
   const mask = (customer: string) => maskProtectedCustomers([row(customer)], new Set([hidden]), { table: 'powers_of_attorney', page: true })
   io.rows = mask(hidden)
   const html = await panel()
   expect(html).not.toContain('Prov Tecknare')
+  expect(html).not.toContain('Provroll')
   expect(html).not.toContain('Provkunden AB')
   expect(html).toContain('Begränsade uppgifter')
   io.rows = mask(open)
   expect(await panel()).toContain('Prov Tecknare')
+  expect(await panel()).toContain('Provroll')
+})
+
+it('ett nytt försök med samma länk kräver ett nytt intyg', async () => {
+  const { confirmCurrentCompanySigner } = await import('@/lib/customer-contracts/companySigner')
+  const claim = { name: 'Prov Person', role: 'Vd', confirmed: true }
+  await confirmCurrentCompanySigner('prov', true, claim)
+  await expect(confirmCurrentCompanySigner('prov', true, null)).rejects.toThrow('poa_authorized_business_signer_required')
+  await expect(confirmCurrentCompanySigner('prov', true, { ...claim, confirmed: false })).rejects.toThrow('poa_authorized_business_signer_required')
+  await confirmCurrentCompanySigner('privat', false, null)
+  expect(io.rpc).toHaveBeenCalledTimes(1)
 })

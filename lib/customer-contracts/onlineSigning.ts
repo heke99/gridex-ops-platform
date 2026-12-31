@@ -1,5 +1,5 @@
 import { requireReceiptPayment } from './receiptPayment';
-import { recordCompanySigner } from './companySigner';
+import { confirmCurrentCompanySigner } from './companySigner';
 import { queueProof, serverPolicy } from './signingOrigin';
 import { calculateEarliestSwitchStartDate } from '@/lib/operations/switchStartDate';
 import { requireSignatureContact } from './signatureContact';
@@ -930,8 +930,13 @@ export async function finalizeOnlineContractSignature(input: {
       today: new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm" }).format(new Date()),
     });
   }
-  if (pending && !pending.signed_at && input.powerOfAttorneyAccepted === true && input.companySigner?.confirmed) {
-    await recordCompanySigner({ tokenHash: hashOnlineSignatureToken(input.token), name: input.companySigner.name, role: input.companySigner.role });
+  if (pending && !pending.signed_at && input.powerOfAttorneyAccepted === true) {
+    // A previous attempt can have saved its statement without completing the signature.
+    const customer = await tenantSelect(pending.company_id, 'customers', 'customer_type').eq('id', pending.customer_id).maybeSingle();
+    if (customer.error) throw customer.error;
+    if (!customer.data) throw new Error('poa_product_scope_invalid');
+    await confirmCurrentCompanySigner(hashOnlineSignatureToken(input.token),
+      isOrganizationCustomer((customer.data as { customer_type: string | null }).customer_type), input.companySigner);
   }
   const earlyStart = await requestedEarlyStart(pending, input.earlyStartVersion).catch(() => null);
   const args = {
