@@ -16,7 +16,7 @@ const id=(n:number)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0')
 const userId=id(1),companyId=id(2),planId=id(3)
 const login={userId,companyId,isAdmin:true,isPlatformAdmin:true,roles:[]}
 const company={id:companyId,legal_name:'Bolag <script> AB',name:'Reservnamn',lifecycle_status:'active'}
-const auth='ediel_list_ca_root_decisions_v1',read='ediel_registry_recipient_preview_v1',issuers='ediel_issuer_crl_status_v1',routes='ediel_certificate_route_reviews_v1'
+const auth='ediel_list_ca_root_decisions_v1',read='ediel_registry_recipient_preview_v1',issuers='ediel_issuer_crl_status_v1',routes='ediel_certificate_route_reviews_v1',changed='ediel_recipient_address_changes_v1'
 const root='c'.repeat(64),stamp=Date.parse('2026-12-30T20:01:02.345Z')
 const selected=(n:number,inventory='candidate')=>({state:'selected',inventory,
   leaves:['candidate','refresh','unchecked'].includes(inventory)?2:0,
@@ -51,6 +51,7 @@ beforeEach(()=>{
     if(name===auth) return ok([{source:'private evidence'}])
     if(name===issuers) return ok(lists)
     if(name===routes) return ok(moves)
+    if(name===changed) return ok([])
     if(name===read) return ok(page(args.p_offset))
     throw Error('unapproved RPC')
   })
@@ -110,6 +111,7 @@ it('renders two redacted pages with their own Swedish reading times for the sele
     [auth,{p_actor_user_id:userId,p_environment:'production'}],
     issuerCall,
     routeCall,
+    [changed,routeCall[1]],
     [read,{p_actor_user_id:userId,p_company_id:companyId,p_plan_id:null,p_offset:0}],
     [read,{p_actor_user_id:userId,p_company_id:companyId,p_plan_id:planId,p_offset:8}],
   ])
@@ -132,7 +134,7 @@ it('distinguishes known, changed and unknown prior addresses without showing any
   const first=selected(1),second=selected(2)
   const rows=[{...first,route:{...first.route,previousAddress:first.route.address}},
     {...second,route:{...second.route,previousAddress:'old@example.invalid'}},selected(3)]
-  rpc.mockResolvedValueOnce(ok([])).mockResolvedValueOnce(ok(lists)).mockResolvedValueOnce(ok(moves)).mockResolvedValueOnce(ok({...page(0),hasPriorPublication:true,rootsDigest:null,rows,total:3}))
+  rpc.mockResolvedValueOnce(ok([])).mockResolvedValueOnce(ok(lists)).mockResolvedValueOnce(ok(moves)).mockResolvedValueOnce(ok([])).mockResolvedValueOnce(ok({...page(0),hasPriorPublication:true,rootsDigest:null,rows,total:3}))
   const html=await screen()
   for(const label of ['Samma adress','Ändrad adress','Tidigare adress okänd','kunde inte bekräfta någon godkänd utfärdare av certifikat']) {
     expect(html).toContain(label)
@@ -140,7 +142,7 @@ it('distinguishes known, changed and unknown prior addresses without showing any
   expect(html).not.toMatch(/första publiceringen|@/)
 })
 it('shows no partial rows, raw errors or zero totals on a failed second page',async()=>{
-  rpc.mockResolvedValueOnce(ok([])).mockResolvedValueOnce(ok(lists)).mockResolvedValueOnce(ok(moves)).mockResolvedValueOnce(ok(page(0))).mockRejectedValueOnce(Error('private'))
+  rpc.mockResolvedValueOnce(ok([])).mockResolvedValueOnce(ok(lists)).mockResolvedValueOnce(ok(moves)).mockResolvedValueOnce(ok([])).mockResolvedValueOnce(ok(page(0))).mockRejectedValueOnce(Error('private'))
   const html=await screen()
   expect(html).toContain('role="alert"')
   expect(html).not.toMatch(/70001|private|Resultat för|Möjliga kopplingar/)
@@ -152,4 +154,14 @@ it.each(['suspended','closing','closed',null])('rejects company lifecycle %s bef
   expect(html).not.toMatch(/Bolag &lt;script|70001/)
   expect(admin).not.toHaveBeenCalled()
   expect(rpc).toHaveBeenCalledOnce()
+})
+it('lists grid owners with a new address, without the address or internal ids, and says when it cannot',async()=>{
+  const normal=rpc.getMockImplementation()!
+  const answer=(value:unknown)=>rpc.mockImplementation((name:string,args:unknown)=>name===changed?Promise.resolve(value):normal(name,args))
+  answer(ok([{receiverEdielId:'80004',routeId:id(500),key:'f'.repeat(64)}]))
+  const html=await screen()
+  for(const label of ['Nätägare som har bytt adress (1)','Hämta nytt certifikat för 80004','den gamla adressen öppnas inte','Kör sedan certifikatkontrollen']) expect(html).toContain(label)
+  expect(html).not.toMatch(/@|00000000-0000-/)
+  answer({data:null,error:'private'})
+  expect(await screen()).toContain('Uppgifterna om nätägare med ny adress kunde inte läsas')
 })

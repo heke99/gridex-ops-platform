@@ -68,3 +68,18 @@ I grenen för flytt av gamla vägar rörs dessutom `supabase/migrations/20270120
 4. Inget larm kom innan det sista godkända certifikatet gick ut.
 
 Ingen av migreringarna var driftsatt när de ändrades.
+
+## När en nätägare byter adress
+
+Tidigare fastnade kontrollen för gott: de sparade certifikaten hörde till den gamla adressen, och den nattliga
+sökningen hoppade över nätägaren eftersom certifikaten fortfarande gällde.
+
+1. Den nya adressen måste först vara bekräftad i elregistret.
+2. Sidan för nätägarnas certifikat visar då nätägaren under "Nätägare som har bytt adress".
+3. Superadministratören hämtar certifikatet för den nya adressen. Den sparade uppsättningen blir exakt katalogens svar.
+   Certifikat som inte ingår arkiveras. Allt sparas i ett kvitto som inte kan ändras.
+4. Sedan krävs den vanliga kontrollen, ett nytt kvitto och ett nytt godkännande. Den gamla vägen öppnas aldrig.
+
+Finns en spärr, en oklar rad eller ett certifikat för den nuvarande adressen erbjuds inget byte. Ger katalogen inget svar ändras inget.
+Går adressen tillbaka återtas det arkiverade certifikatet, men bara om inget annat har stoppat det.
+Ändringen finns i `20270120680226_recipient_address_change.sql`.
