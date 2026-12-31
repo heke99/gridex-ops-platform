@@ -37,7 +37,7 @@ type Result = { ok: boolean }
 type Props = {
   issuer: IssuerReviewData
   approveAction?: (input: Approval) => Promise<Result>
-  revokeAction?: (input: { decisionId: string }) => Promise<Result>
+  revokeAction?: (input: { decisionId: string, confirmed: true }) => Promise<Result>
 }
 
 function digest(value: string) {
@@ -94,6 +94,8 @@ function Review({ issuer, approveAction, revokeAction }: Props) {
   const [fingerprint, setFingerprint] = useState('')
   const [source, setSource] = useState('')
   const [confirmed, setConfirmed] = useState(false)
+  const [revoking, setRevoking] = useState(false)
+  const [understood, setUnderstood] = useState(false)
   const [pending, startTransition] = useTransition()
   const [result, setResult] = useState<Result | null>(null)
   const reason = block(issuer)
@@ -131,10 +133,24 @@ function Review({ issuer, approveAction, revokeAction }: Props) {
       <p className="break-all">Oberoende källa · {decision.source}</p>
       {decision.revocation
         ? <p>Återkallad av {decision.revocation.revokedBy} den {stamp(decision.revocation.revokedAt)}.</p>
-        : revokeAction && !result?.ok && <button type="button" className={button + ' bg-red-800'}
-          disabled={pending} onClick={() => decide(() => revokeAction({ decisionId: decision.id }))}>
-          Återkalla tilliten direkt för alla bolag
-        </button>}
+        : revokeAction && !result?.ok && (!revoking
+          ? <button type="button" className={button + ' bg-red-800'} onClick={() => setRevoking(true)}>
+            Återkalla utfärdaren för alla bolag
+          </button>
+          : <div role="group" aria-label="Bekräfta återkallelsen" className="space-y-3 rounded border border-red-300 bg-red-50 p-4 text-red-950">
+            <p role="alert"><strong>Återkallelsen går inte att ångra.</strong> Den gäller direkt för alla bolag.
+              Samma rotcertifikat kan aldrig godkännas igen, och krypterade meddelanden som bygger på utfärdaren stoppas.</p>
+            <label className="block"><input type="checkbox" checked={understood} disabled={pending}
+              onChange={event => setUnderstood(event.target.checked)} />
+              {' '}Jag förstår att återkallelsen är slutgiltig.</label>
+            <div className="flex flex-wrap gap-3">
+              <button type="button" className={button + ' bg-red-800'} disabled={pending || !understood}
+                onClick={() => { if (understood) decide(() => revokeAction({ decisionId: decision.id, confirmed: true })) }}>
+                Återkalla slutgiltigt</button>
+              <button type="button" className={button + ' bg-slate-700'} disabled={pending}
+                onClick={() => { setRevoking(false); setUnderstood(false) }}>Avbryt</button>
+            </div>
+          </div>)}
     </div>}
     {!decision && !reason && approveAction && !result?.ok && <fieldset className="grid gap-3" disabled={pending}>
       <legend className="font-medium">{original ? 'Kontrollerad mot originalleveransen' : 'Jämför med utfärdarens oberoende uppgift'}</legend>

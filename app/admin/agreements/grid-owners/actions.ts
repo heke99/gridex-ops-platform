@@ -8,6 +8,7 @@ import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
 import { supabaseService } from '@/lib/supabase/service'
 import {
   archiveGridOwnerAccessAgreement,
+  completeGridOwnerAgreementEvidence,
   saveGridOwnerAccessAgreement,
 } from '@/lib/routes/gridOwnerAgreements'
 
@@ -222,6 +223,19 @@ export async function saveGridOwnerAgreementAction(formData: FormData) {
     },
   })
 
+  revalidatePath('/admin/agreements/grid-owners')
+}
+
+export async function completeGridOwnerAgreementEvidenceAction(formData: FormData) {
+  const admin = await requirePlatformAdminActionAccess()
+  const id = text(formData, 'id')
+  if (!id) throw new Error('Avtals-id saknas.')
+
+  await completeGridOwnerAgreementEvidence({
+    id, actorUserId: admin.userId,
+    signedAt: text(formData, 'signed_at') ?? '',
+    externalAgreementNumber: text(formData, 'external_agreement_number'),
+  })
   revalidatePath('/admin/agreements/grid-owners')
 }
 

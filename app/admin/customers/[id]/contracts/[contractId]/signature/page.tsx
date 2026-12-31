@@ -1,5 +1,6 @@
 import { signatureEmailBlocker } from '@/lib/customer-contracts/signatureEmailReadiness'
 import { protectedCustomerAccess } from '@/lib/customers/protectedIdentity'
+import { FIRST_MAIL_HOLD, firstMailApproverText } from '@/lib/email/firstMailApproval'
 import RestrictedCustomerNotice from '@/components/admin/customers/RestrictedCustomerNotice'
 import { SEND_CONTRACT_SIGNATURE_REQUIREMENT, SIGNATURE_COMPANY_NOT_OPERATIONAL } from './policy'
 import { canSendSignatureForCompany } from '@/lib/tenant/governance'
@@ -22,7 +23,7 @@ export const dynamic = 'force-dynamic'
 type SignatureRequestDelivery =
   | 'queued' | 'processing' | 'sent' | 'delivered' | 'failed'
   | 'delivery_uncertain' | 'cancelled' | 'blocked' | 'complained'
-  | 'unknown' | 'unavailable'
+  | 'unknown' | 'unavailable' | 'awaiting_approval'
 
 const signatureEvent = 'contract.signature_requested'
 type SignatureHistoryScope = { companyId: string; customerId: string; contractId: string }
@@ -34,6 +35,7 @@ type TransportStatus = {
   bounced_at?: string | null
   complained_at?: string | null
   failed_at?: string | null
+  blocked_reason?: string | null
 }
 
 function hasReceipt(row: TransportStatus, at: string | null | undefined) {
@@ -92,7 +94,7 @@ function deliveryOutcome(log: TransportStatus, queue: TransportStatus | undefine
     case 'cancelled':
       return queue.status
     case 'blocked_tenant_state':
-      return 'blocked'
+      return queue.blocked_reason === FIRST_MAIL_HOLD ? 'awaiting_approval' : 'blocked'
     default:
       return 'unknown'
   }
@@ -126,7 +128,7 @@ async function readSignatureRequestDelivery(scope: SignatureHistoryScope, reques
 
   const logIds = singleLogs.map(log => log.id)
   const queueResult = await supabaseService.from('tenant_email_outbox')
-    .select('communication_log_id,status,provider_message_id,sent_at', { count: 'exact' })
+    .select('communication_log_id,status,provider_message_id,sent_at,blocked_reason', { count: 'exact' })
     .eq('company_id', scope.companyId)
     .eq('customer_id', scope.customerId)
     .eq('email_type', signatureEvent)
@@ -154,6 +156,7 @@ const deliveryCopy: Record<SignatureRequestDelivery, { label: string; next?: str
   delivery_uncertain: { label: 'Osäker leverans', next: 'Be driftansvarig kontrollera utskicket innan en ny länk skapas.' },
   cancelled: { label: 'Avbrutet' },
   blocked: { label: 'Blockerat', next: 'Be driftansvarig kontrollera varför utskicket är blockerat.' },
+  awaiting_approval: { label: 'Väntar på godkännande', next: 'Mejlet har inte skickats. Bolagets första mejl måste godkännas av ägaren.' },
   complained: { label: 'Klagomål registrerat' },
   unknown: { label: 'Obekräftad leveransstatus', next: 'Kontrollera utskicket innan en ny länk skapas.' },
   unavailable: { label: 'Leveransstatus gick inte att läsa' },
@@ -218,6 +221,8 @@ export default async function ContractSignatureAdminPage({
 
   const history = requests ?? []
   const deliveries = await readSignatureRequestDelivery({ companyId, customerId, contractId }, history.map(request => request.id))
+  const approver = [...deliveries.values()].includes('awaiting_approval')
+    ? await firstMailApproverText(companyId).catch(() => 'Bolagets utsedda ägare kan godkänna mejlet under Byten och flyttar.') : null
   const canOpenDeliveryReview = isPlatformAdminContext(access)
   const historyPath = `/admin/customers/${customerId}/contracts/${contractId}/signature#signeringshistorik`
 
@@ -263,6 +268,12 @@ export default async function ContractSignatureAdminPage({
         <p className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-800">
           Följ mejlets aktuella leveransstatus i <a href="#signeringshistorik" className="font-medium underline">signeringshistoriken</a>.
         </p>
+      ) : null}
+      {approver ? (
+        <div role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+          <p className="font-semibold">Mejlet till kunden väntar på godkännande och har inte skickats.</p>
+          <p className="mt-1">{approver} <Link href="/admin/operations/switches#forsta-mejlet" className="font-medium underline">Visa mejlet</Link></p>
+        </div>
       ) : null}
       {query.notice ? (
         <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">

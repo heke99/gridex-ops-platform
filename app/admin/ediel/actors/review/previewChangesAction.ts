@@ -42,6 +42,6 @@ export async function previewChangesAction(form:FormData):Promise<PreviewState> 
     if (error instanceof Error && error.message === 'registry_legacy_file_decision_requires_review') {
       return { error:'Det finns ett äldre filbeslut för den här kopian. Det måste granskas separat innan du kan gå vidare.' }
     }
-    return { error:'Simuleringen kunde inte visas. Kontrollera filens datum och jämför med dagens register igen.' }
+    return { error:'Ändringarna kunde inte visas. Kontrollera filens datum och jämför med dagens register igen.' }
   }
 }

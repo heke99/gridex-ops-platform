@@ -14,7 +14,7 @@ const TEXT: Record<string, string> = {
   contract_check_evidence: 'Underlaget kan inte styrkas. Kontrollera rätt avtalsversion och dess original.',
   contract_check_permission: 'Du saknar behörighet för kontrollen. Kontakta bolagets administratör.',
   contract_check_scope: 'Kontrollera att bolaget, kunden, anläggningen och avtalet hör ihop.',
-  contract_check_review: 'En avvikelse behöver utredas. Kontrollera underlaget innan du försöker igen.',
+  contract_check_review: 'Kontrollen av avtalet kunde inte slutföras. Inget har skickats. Kontrollera att avtalet är signerat och fortfarande gäller, att nätägaren är godkänd och att du har behörighet för avtalskontroll. Försök sedan igen.',
   contract_check_dispute: 'Avtalets giltighet är tvistig. Ingen anmälan får skickas medan tvisten pågår.',
   first_z03_owner_consent_required: 'Ägaren måste godkänna bolagets första anmälan före kundstart. Öppna bolagets sida för driftstart.',
   registered_brp_missing: 'Bolaget saknar godkänd balansansvarig. Registrera bolagets balansansvarig för hela Sverige och få uppgiften godkänd.',

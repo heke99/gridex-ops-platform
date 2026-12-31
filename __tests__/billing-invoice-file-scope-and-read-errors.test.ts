@@ -178,3 +178,19 @@ describe('ärendet när månadskörningen nekas', () => {
     expect(failed).not.toContain('test internal details')
   })
 })
+
+it('tidigare fakturafiler syns även när bolaget inte längre skapar filer', async () => {
+  vi.clearAllMocks()
+  ports.rows.mockResolvedValue([])
+  const file = { id: 'file-1', billing_month: '2026-01', row_count: 3, total_inc_vat: 10, created_at: '2026-02-01T00:00:00Z', environment: 'test', artifact_archive_version: 2, provider: 'file_export' }
+  ports.fileHistory.mockResolvedValue([file] as never)
+  ports.providerSelection.mockResolvedValueOnce(null as never)
+  const html = await renderBillingFeedback({})
+  expect(html).toContain('Tidigare fakturafiler (1)')
+  expect(html).toContain('Bolaget skapar inte längre fakturafiler.')
+  expect(html).not.toContain('name="export_intent_v2"')
+  expect(html).not.toContain('Aktivera utskick under')
+  ports.fileHistory.mockResolvedValue([])
+  ports.providerSelection.mockResolvedValueOnce(null as never)
+  expect(await renderBillingFeedback({})).not.toContain('id="invoice-file-heading"')
+})

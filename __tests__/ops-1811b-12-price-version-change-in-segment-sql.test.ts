@@ -112,7 +112,7 @@ vi.mock('@/lib/tenant/governance', async (importOriginal) => ({
   requireCompanyOperationalForWrites: async (companyId: string) => { expect(companyId).toBe(C) },
 }))
 vi.mock('@/lib/metering/monthlyAutopilot', () => ({
-  runMeteringMarketDataAutopilot: async () => ({ review: 0, stopped: 0, requested: 0 }),
+  runMeteringMarketDataAutopilot: async () => ({ review: 0, stopped: 0, requested: 0, decisions: [] }),
 }))
 vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))
 vi.mock('@/lib/billing/invoiceReadiness', () => ({

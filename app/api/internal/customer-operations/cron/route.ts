@@ -18,6 +18,7 @@ import { processPendingExactAddressResolutions } from '@/lib/energy/pendingExact
 import { checkAckDeadlines } from '@/lib/ediel/sla/checkAckDeadlines'
 import { sweepEdielBusinessExpectations } from '@/lib/ediel/operations/businessExpectationSweep'
 import { runManualGridOwnerFollowUpWatchdog } from '@/lib/customer-operations/manualGridOwnerFollowUps'
+import { runMeteringMailSweep } from '@/lib/metering/mailRequest/worker'
 import { isUndeployedSchemaError } from '@/lib/customer-operations/optionalCronStep'
 import { runContractEndNotices } from '@/lib/customer-legal/contractEndNotices'
 import { releaseWaitingNewBusiness } from '@/lib/customer-contracts/releaseWaitingNewBusiness'
@@ -191,6 +192,9 @@ async function run(request: NextRequest) {
     limit: Math.min(requestedLimit, 25),
   }))
 
+  // Nekade och obesvarade begäranden om mätvärden: ärende, mejl, påminnelser och svar.
+  const meteringMailCases = await step('meteringMailCases', () => runMeteringMailSweep({ limit: Math.min(requestedLimit, 25) }))
+
   // Becoming the active electricity supplier is a market-state transition,
   // not an ACK transition. Run only with a verified automation actor; the
   // atomic RPC re-checks tenant, inbound Z04 and Stockholm effective date.
@@ -249,6 +253,7 @@ async function run(request: NextRequest) {
     productionFinalPayouts,
     productionSpecifications,
     manualGridOwnerFollowUps,
+    meteringMailCases,
     supplierSwitchActivations,
     automationUserConfig: {
       ok: automationUserConfig.ok,

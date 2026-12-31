@@ -14,6 +14,7 @@ const io = vi.hoisted(() => ({
   rpc: [] as Array<{ name: string; args: Row; prefer: string | null }>,
   portfolioTotals: {} as Record<string, number | null | undefined>,
   requireRead: vi.fn(),
+  leftPlatform: false,
 }))
 
 vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
@@ -55,6 +56,7 @@ vi.mock('@/lib/supabase/server', () => ({
           if (total !== null) headers.set('content-range', `${rows.length ? `0-${rows.length - 1}` : '*'}/${total}`)
           return Response.json(rows, { headers })
         }
+        if (io.leftPlatform && name.startsWith('gridex_customer_portfolio')) return Response.json({ code: '42501', message: 'Not allowed to read portfolio for this company' }, { status: 403 })
         if (name === 'gridex_customer_portfolio_summary') {
           return Response.json([{ month: '2026-11-01', active_customers: 11 }])
         }
@@ -144,6 +146,18 @@ describe('White-label portfolio selection and CSV', () => {
     ])
     expect(io.requireRead.mock.calls).toEqual([[{ anyOf: ['whitelabel.read'] }], [{ anyOf: ['whitelabel.read'] }]])
     expect(portfolioReads()).toEqual([])
+  })
+
+  it('PROD-310: explains why details are closed for a company that has left the platform', async () => {
+    io.platformCompanies[platformA] = [companyA]
+    io.leftPlatform = true
+    try {
+      const html = renderToStaticMarkup(await PortfolioPage({ searchParams: Promise.resolve({ platform: platformA, company: companyA, month: '2026-11' }) }))
+      expect(html).toContain('Solkraft har lämnat plattformen')
+      const response = await exportAs(userA, platformA, companyA)
+      expect(response.status).toBe(404)
+      expect(response.headers.get('content-disposition')).toBeNull()
+    } finally { io.leftPlatform = false }
   })
 
   it('shows an explicit recovery for a saved company that no longer appears in the overview', async () => {

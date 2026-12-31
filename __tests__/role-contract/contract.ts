@@ -53,6 +53,14 @@ export function isPlatformAdminRole(role: RoleKey): boolean {
 export type AccessRow = Readonly<Record<RoleKey, boolean>>
 
 /**
+ * Pages that sidan Ärenden (/admin/arenden) replaced in both menus. They still open by address and
+ * from the links on that page, so their guards and role rows below are proved like the menu pages.
+ */
+export const PAGES_REACHED_FROM_CASES = [
+  '/admin/customer-cases', '/admin/customer-info-requests', '/admin/facility-requests', '/admin/work-queue',
+] as const
+
+/**
  * One row of the matrix, in ROLE_COLUMNS order:
  *   BA AD DC DH KC KT SÄ PN PR PG EF EK LE WL TI PA
  * `x` = allowed, `.` = denied.
@@ -99,6 +107,7 @@ export const PAGE_GUARDS: Readonly<Record<string, PageGuard>> = {
   '/admin/agreements/grid-owners': platform,
   '/admin/analytics': pageKey('analytics.workspace'),
   '/admin/analytics/portfolio': pageKey('analytics.workspace'),
+  '/admin/arenden': pageKey('cases.overview'),
   '/admin/audit': pageKey('audit.log'),
   '/admin/billing': { kind: 'requirement', via: 'requirePermissionServer', requirement: { allOf: ['billing_underlay.read'] } },
   '/admin/billing/integrations': pageKey('billing.workspace'),
@@ -231,6 +240,7 @@ export const PAGE_KEY_ACCESS: Readonly<Record<AdminPageKey, AccessRow>> = {
   'customer.cases': row('x x x x x x x x x . x x x . . x'),
   // B14: drift (DC, DH) will answer customers in support cases.
   'support.cases': row('x x . . x x x . . . x . . . . x'),
+  'cases.overview': row('x x x x x x x x x . x x x . . x'),
   // B14: drift (DC, DH) will read contracts.
   'contracts.catalog': row('x x . . x x x . x x x x x . . x'),
   // B1/B13: publishing with four eyes; the market-sources page gets its own narrow path.
@@ -315,6 +325,7 @@ export const PAGE_PATH_ACCESS: Readonly<Record<string, AccessRow>> = {
   '/admin/agreements/grid-owners': row('. . . . . . . . . . . . . . . x'),
   '/admin/analytics': row('x x x x x x x x x x x x x x . x'),
   '/admin/analytics/portfolio': row('x x x x x x x x x x x x x x . x'),
+  '/admin/arenden': row('x x x x x x x x x . x x x . . x'),
   '/admin/audit': row('x x x . x . . x x x x x x x . x'),
   '/admin/billing': row('x x x x x x . x . . x x x . . x'),
   '/admin/billing/integrations': row('x x x x x x . x . . x x x . . x'),
@@ -427,7 +438,6 @@ export const PAGE_PATH_ACCESS: Readonly<Record<string, AccessRow>> = {
 
 export const COMPANY_MENU_ACCESS: Readonly<Record<string, AccessRow>> = {
   'dashboard': row('x x x x x x x x x x x x x x . x'), // B10: TI shut out (H26)
-  'work_queue': row('x x x x x x x x . . x x x . . x'),
   'lagkrav': row('x x x x x x x x . . x x x . . x'),
   'events': row('x x x x x x x x . . x x x . . x'),
   'customer_portfolio': row('x x x x x x x x x x x x x x . x'),
@@ -436,9 +446,7 @@ export const COMPANY_MENU_ACCESS: Readonly<Record<string, AccessRow>> = {
   'customer_applications': row('x x x x x x x x x . x x x . . x'),
   'customers.intake': row('x x x x x . x . . . . . . . . x'),
   'customers.protected': row('. . . . . . . . . . . . . . . x'),
-  'info_requests': row('x x x x x x x x x . x x x . . x'),
-  'facility_requests': row('x x x x x x x x . . x x x . . x'),
-  'customer_cases': row('x x . . x x x . . . x . . . . x'), // B14: DC, DH
+  'cases': row('x x x x x x x x x . x x x . . x'),
   'messages': row('x x x x x x x x . . x x x . . x'),
   'gdpr_erasure': row('x x x x x . . . . . . . . . . x'),
   'billing': row('x x x x x x . x . . x x x . . x'),

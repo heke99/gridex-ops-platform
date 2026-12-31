@@ -351,3 +351,8 @@ it('hämtar bara läsbara mätvärden till fakturaexporten för det valda bolage
   expect(io.searched.filter(([table]) => table.startsWith('metering_values')))
     .toEqual([['metering_values_list_readable_v1', 'metering_point_id', ['point-A']]])
 })
+
+it('ett annat bolags fakturaunderlag påverkar inte vad som saknas', async () => {
+  await bulkQueueMissingBillingUnderlaysAction(form())
+  expect(io.reads.find(row => row.table === 'billing_underlays')?.filters).toEqual([['underlay_year', 2026], ['underlay_month', 10], ['company_id', 'guard-A']])
+})

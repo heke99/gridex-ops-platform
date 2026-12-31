@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import {
-  getEdielSystemTestSettings, requireEdielSystemTestRuntimeContext, saveEdielSystemTestSettings,
+  getEdielSystemTestSettings, requireEdielSystemTestRuntimeContext, saveEdielSystemTestSettings, saveEdielSystemTestSettingsTogether,
 } from "@/lib/ediel/systemTestSettings";
 
 const { from, rpc } = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
@@ -134,4 +134,13 @@ it("switches settings and active configuration in one database call", async () =
 it("reports a refused switch", async () => {
   rpc.mockResolvedValue({ data: null, error: new Error("refused") });
   await expect(saveEdielSystemTestSettings({ ...scope, actorUserId: "operator", testPortalEdielId: "11111" })).rejects.toThrow("refused");
+});
+it("switches several packages in one call and reports a partial receipt", async () => {
+  const input = { ...scope, actorUserId: "operator", testPortalEdielId: "11111", routeProfileId: "route" };
+  rpc.mockResolvedValueOnce({ data: [1, 2].map(n => ({ system_test_settings_id: "s" + n, configuration_snapshot_id: "c" + n })), error: null });
+  await expect(saveEdielSystemTestSettingsTogether([input, input])).resolves.toHaveLength(2);
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("canonical_switch_ediel_test_settings_batch", { p_items: [1, 2].map(() => expect.objectContaining({
+    configuration_role: "supplier", settings: expect.objectContaining({ company_id: "A", route_profile_id: "route" }) })) });
+  rpc.mockResolvedValueOnce({ data: [{ system_test_settings_id: "s1" }], error: null });
+  await expect(saveEdielSystemTestSettingsTogether([input, input])).rejects.toThrow("bekräftas");
 });

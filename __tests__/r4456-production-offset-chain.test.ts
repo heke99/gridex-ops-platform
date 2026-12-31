@@ -16,7 +16,7 @@ vi.mock('@/lib/integrations/billing/capway/client', () => ({ CapwayApticClient: 
 const month = vi.hoisted(() => ({ prepared: [] as string[], blocked: 0 }))
 vi.mock('@/lib/production/compensationMonth', async original => ({ ...await original<typeof import('@/lib/production/compensationMonth')>(),
   prepareProductionMonth: async (input: { billingMonth: string }) => { month.prepared.push(input.billingMonth); return { receipts: [], blocked: month.blocked } } }))
-vi.mock('@/lib/metering/monthlyAutopilot', () => ({ runMeteringMarketDataAutopilot: async () => ({ review: 0, stopped: 0, requested: 0 }) }))
+vi.mock('@/lib/metering/monthlyAutopilot', () => ({ runMeteringMarketDataAutopilot: async () => ({ review: 0, stopped: 0, requested: 0, decisions: [] }) }))
 vi.mock('@/lib/billing/underlayEngine', () => ({ generateBillingUnderlaysForMonth: async () => ({ results: [], priceTimelineReviewContractIds: [] }) }))
 vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))
 

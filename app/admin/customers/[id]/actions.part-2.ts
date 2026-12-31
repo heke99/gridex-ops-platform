@@ -1,6 +1,6 @@
 // Extracted from actions.ts; keep public imports on the facade module.
 import { poaSignedAt } from "@/lib/customers/poaReadiness"
-import { resolveSwitchReadinessDate } from '@/lib/operations/switchStartIntent'
+import { requireContractForSwitch, resolveSwitchReadinessDate } from '@/lib/operations/switchStartIntent'
 import { revalidatePath } from "next/cache"
 import { randomUUID } from "node:crypto"
 import { after } from "next/server"
@@ -254,6 +254,7 @@ export async function createSupplierSwitchRequestAction(
   const requestedStartDate = normalizeDateOrNull(
     formValue(formData, "requested_start_date"),
   );
+  const contractId = normalizeUuidOrNull(formValue(formData, "contract_id"), "contract_id");
 
   if (!customerId || !siteId) {
     throw new Error("Customer ID eller site ID saknas");
@@ -306,9 +307,12 @@ export async function createSupplierSwitchRequestAction(
     site,
     meteringPoints,
     powersOfAttorney,
+    contractId: contractId ?? undefined,
   })
+  if (contractId) await requireContractForSwitch({ companyId, customerId, siteId, contractId,
+    pointId: siteReadiness.candidateMeteringPointId ?? "" });
   const readiness = await resolveSwitchReadinessDate(supabase, {
-    readiness: siteReadiness, companyId, customerId, siteId, normalSwitch: requestType === "switch",
+    readiness: siteReadiness, companyId, customerId, siteId, contractId, normalSwitch: requestType === "switch",
   });
 
   await syncOperationTasksFromReadiness(supabase, readiness, companyId);
@@ -352,7 +356,7 @@ export async function createSupplierSwitchRequestAction(
     ) ?? null;
 
   if (!meteringPoint) {
-    throw new Error("Kunde inte hitta kandidat-mätpunkt för switchärendet");
+    throw new Error("Kunde inte hitta en mätpunkt för leverantörsbytet");
   }
 
   const preflight = await actionPreflight({
@@ -488,6 +492,8 @@ export async function createSupplierSwitchRequestAction(
     meteringPoint,
     requestType,
     requestedStartDate,
+    contractId,
+    chosenStartDate: contractId ? requestedStartDate : null,
   });
 
   await insertAuditLog({

@@ -235,10 +235,12 @@ it('bevarar varje original och lämnar varje svar en gång efter avbrott', async
   expect(await rows(`select t.id from customer_operation_tasks t join inbound_email_messages m on m.id::text=t.metadata->>'inboundEmailMessageId' where m.imap_uid=$1
     union all select e.id from ediel_unresolved_items e join inbound_email_messages m on m.id=e.inbound_email_message_id where m.imap_uid=$1`, [fifth])).toEqual([])
 
-  // A09. Samma tid för två nya kuvert med samma referens ger ingen säker första mottagning.
+  // A09. Samma tid och samma referens men olika innehåll ger ingen säker första mottagning.
   time(5, 8)
   // Två olika mejl, alltså två överföringar. En kopia av samma mejl får ett svar (r4456-file-contrl-every-family).
-  const wire = z04(a), tied = inbox.deliver(wire), sibling = inbox.deliver(wire)
+  const wire = z04(a), changed = wire.replace(/(BGM\+Z04\+[^+']+)/, '$1X')
+  expect(changed).not.toBe(wire)
+  const tied = inbox.deliver(wire), sibling = inbox.deliver(changed)
   expect(await poll()).toMatchObject({ storedEmails: 2, processedJobs: 2 })
   await send(0)
   time(6, 8)
@@ -248,7 +250,7 @@ it('bevarar varje original och lämnar varje svar en gång efter avbrott', async
       join ediel_unresolved_items e on e.inbound_email_message_id=m.id
       where m.imap_uid >= $1 order by m.imap_uid`, [tied])).toEqual([tied, sibling].map(uid => ({
     uid, status: 'manual_review', review_owner: 'tenant_operations', match_status: 'interchange_reuse_review',
-    issue_type: 'ediel_response_risk', issue_status: 'open',
+    issue_type: 'inbound_mail_processing_blocked', issue_status: 'open',
   })))
   expect([...inbox.seen]).toEqual([first, second, third, fourth, fifth])
   expect(inbox.archived).toEqual([...inbox.seen])

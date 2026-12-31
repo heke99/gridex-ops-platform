@@ -6,6 +6,7 @@ const io = vi.hoisted(() => ({
   failSourceFor: null as string | null,
   failAckFor: null as string | null,
   failTimers: false,
+  failUpdateFor: null as string | null,
   updates: [] as Array<{ id: unknown; company: unknown }>,
   event: vi.fn(),
 }))
@@ -30,6 +31,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from(table: string
   }
   query.then = (resolve: (value: unknown) => unknown) => {
     if (table === 'ediel_sla_timers' && updating) {
+      if (filters.id === io.failUpdateFor) return resolve({ data: null, error: { message: 'row refused' } })
       io.updates.push({ id: filters.id, company: filters.company_id })
       return resolve({ data: [{ id: filters.id }], error: null })
     }
@@ -48,7 +50,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from(table: string
   return query
 } } }))
 
-beforeEach(() => { io.failSourceFor = null; io.failAckFor = null; io.failTimers = false; io.updates = []; io.event.mockReset(); io.event.mockResolvedValue(null) })
+beforeEach(() => { io.failSourceFor = null; io.failAckFor = null; io.failTimers = false; io.failUpdateFor = null; io.updates = []; io.event.mockReset(); io.event.mockResolvedValue(null) })
 
 describe('OPS-1711-29 ack deadline sweep row isolation', () => {
   it('reports a source read failure on its own row and still expires the later tenant', async () => {
@@ -63,6 +65,13 @@ describe('OPS-1711-29 ack deadline sweep row isolation', () => {
     const result = await checkAckDeadlines({ actorUserId: 'actor', now: '2026-09-30T13:00:00Z' })
     expect(io.updates).toEqual([{ id: 'timer-b', company: 'tenant-b' }])
     expect(result.readFailures).toEqual([{ timerId: 'timer-a', companyId: 'tenant-a', stage: 'acknowledgements', reason: 'ack read failed', retry: 'next_sweep' }])
+  })
+  it('PROD-227: a timer whose new status is refused does not stop the later tenant', async () => {
+    io.failUpdateFor = 'timer-a'
+    const result = await checkAckDeadlines({ actorUserId: 'actor', now: '2026-09-30T13:00:00Z' })
+    expect(io.updates).toEqual([{ id: 'timer-b', company: 'tenant-b' }])
+    expect(result).toMatchObject({ expired: 1, updated: 1 })
+    expect(result.readFailures).toEqual([{ timerId: 'timer-a', companyId: 'tenant-a', stage: 'status', reason: 'row refused', retry: 'next_sweep' }])
   })
   it('updates both timers and reports no failures when reads succeed', async () => {
     const result = await checkAckDeadlines({ actorUserId: 'actor', now: '2026-09-30T13:00:00Z' })

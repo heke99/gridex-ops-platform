@@ -55,8 +55,10 @@ export function inboundAckTimerCompletion(input: {
  * its own protocol 103 (duplicate) response, related to that original. It is
  * never the original's application outcome, so it completes nothing. Both the
  * physical FTX 103 and the duplicate owner's stored operation mark it. */
-function duplicateProtocolResponse(row: Row): boolean {
+function duplicateProtocolResponse(row: Row, sourceId: string): boolean {
   if (typeof row.source_operation_id === 'string' && row.source_operation_id.startsWith('ediel_duplicate103:')) return true
+  // SIM-12: a document that reuses an earlier BGM id is its own source. The ACK owner's 103 for it is its outcome.
+  if (typeof row.source_operation_id === 'string' && row.source_operation_id.startsWith(`ediel_ack:${sourceId}:APERAK:`)) return false
   try {
     const wire = tokenizeEdifact(row.raw_payload as string)
     return wire.segments.some(segment => segment.tag === 'FTX' && segmentComposite(segment, 1, wire.una)[0] === 'AAO'
@@ -93,7 +95,7 @@ function mirrorsSource(ack: ReturnType<typeof tokenizeEdifact>, source: ReturnTy
  * bytes or ambiguous scopes complete nothing. */
 function prodatAperakCompletion(source: Parameters<typeof inboundAckTimerCompletion>[0]['source'], application: readonly Row[]): 'resolved' | null {
   if (source.direction !== 'inbound' || !source.company_id) return null
-  const replies = application.filter(row => row.message_family === 'APERAK' && typeof row.raw_payload === 'string' && !duplicateProtocolResponse(row))
+  const replies = application.filter(row => row.message_family === 'APERAK' && typeof row.raw_payload === 'string' && !duplicateProtocolResponse(row, source.id))
     .map(row => ({ row, message: { id: String(row.id ?? ''), company_id: source.company_id, environment: source.environment,
       direction: 'outbound', message_family: 'APERAK', raw_payload: row.raw_payload as string } satisfies AckCorrelationMessage }))
   const actualSource = { id: source.id, company_id: source.company_id, environment: source.environment, direction: source.direction,

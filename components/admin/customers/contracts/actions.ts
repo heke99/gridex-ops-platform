@@ -1,6 +1,6 @@
 'use server'
 
-import { MIXED_INTERVALS, MIXED_INTERVAL_FIELD, MIXED_INTERVAL_REQUIRED_MESSAGE, type MixedInterval } from '@/lib/customer-contracts/mixedInterval'
+import { parseMixedInterval, MIXED_INTERVAL_FIELD, MIXED_INTERVAL_REQUIRED_MESSAGE, type MixedInterval } from '@/lib/customer-contracts/mixedInterval'
 import { catalogPricesOverridden, firstContractPricingError, validateContractPricing } from '@/lib/customer-contracts/pricingValidation'
 import { revalidatePath } from 'next/cache'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
@@ -21,7 +21,7 @@ import {
 } from '@/lib/customer-contracts/invoiceFeeRule'
 import { importSignedAgreementForContract } from '@/lib/customer-contracts/importSignedAgreement'
 import { STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE } from '@/lib/customer-legal/dynamicPriceConsent'
-import { dynamicPriceContractType, isDynamicPriceContract } from '@/lib/customer-legal/obligations'
+import { dynamicPriceContractType, isDynamicPriceContract, mixedPriceInterval } from '@/lib/customer-legal/obligations'
 import {
   SIGNED_AGREEMENT_IMPORTED_MESSAGE,
   SIGNED_AGREEMENT_IMPORT_FAILED_MESSAGE,
@@ -329,9 +329,7 @@ type ResolvedCreateSigningChoice = Extract<ResolvedSigningChoice, { ok: true }>
 /** Mixavtalets rörliga del: per månad, timme eller kvart. Null för övriga avtalstyper. */
 function mixedIntervalResolution(formData: FormData, saved?: CustomerContractRow['price_snapshot']): MixedInterval | null | 'missing' {
   if (parseContractType(formData.get('contract_type')) !== 'mixed') return null
-  const isInterval = (value: unknown): value is MixedInterval => MIXED_INTERVALS.some((interval) => interval.value === value)
-  const chosen = formData.has(MIXED_INTERVAL_FIELD) ? formData.get(MIXED_INTERVAL_FIELD) : saved?.interval_resolution
-  return isInterval(chosen) ? chosen : 'missing'
+  return (formData.has(MIXED_INTERVAL_FIELD) ? parseMixedInterval(formData.get(MIXED_INTERVAL_FIELD)) : mixedPriceInterval(saved)) ?? 'missing'
 }
 
 // G2-DYNPRIS-SAMTYCKE: importing an already signed hourly/quarter agreement
@@ -830,9 +828,13 @@ export async function createContractFromOfferAction(formData: FormData) {
       : frozenCatalogPriceComponents
   const hasFrozenOfferSnapshot =
     frozenBaseComponents.length > 0 || selectedPriceComponents.length > 0
+  // Mixavtalets rörliga del följer med till kundens avtal, oavsett var i avtalsmallen den står.
+  const offerInterval = offer.contract_type === 'mixed' ? mixedPriceInterval(offer.version_snapshot, offer.commercial_snapshot) : null
+  const intervalField = offerInterval ? { interval_resolution: offerInterval } : {}
   const priceSnapshot = resolvedSelection
     ? {
         ...offer.commercial_snapshot,
+        ...intervalField,
         snapshot_schema: 'gridex_contract_pricing_v6_selection',
         source: 'internal_customer_contract_selection',
         contract_type: offer.contract_type,
@@ -854,12 +856,14 @@ export async function createContractFromOfferAction(formData: FormData) {
     : hasFrozenOfferSnapshot
       ? {
           ...offer.commercial_snapshot,
+          ...intervalField,
           source: 'internal_customer_contract_catalog_snapshot',
           contract_type: offer.contract_type,
           base_price_components_snapshot: frozenBaseComponents,
           price_components_snapshot: selectedPriceComponents,
         }
       : buildPriceSnapshot({
+          intervalResolution: offerInterval,
           fixedPriceOrePerKwh: offer.fixed_price_ore_per_kwh,
           spotMarkupOrePerKwh: offer.spot_markup_ore_per_kwh,
           variableFeeOrePerKwh: offer.variable_fee_ore_per_kwh,

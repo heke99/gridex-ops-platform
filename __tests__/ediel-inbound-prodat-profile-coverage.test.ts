@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseInboundEmailContent } from '@/lib/inbound-mail/edielEmailParser'
+import { validateEdifactSyntax } from '@/lib/ediel/core/syntaxValidator'
 import { createInboundEdielMessage } from '@/lib/inbound-mail/inboundStatusUpdater'
 import { actor, company, inboundReceptionBoundary, mailId, newId, parseId } from './fixtures/inbound-reception-db'
 import { inboundProdatKinds, inboundProdatWire, registerCodes, type InboundProdatKind } from './fixtures/prodat-inbound-intake-wires'
@@ -209,6 +210,17 @@ describe('inbound PRODAT profile coverage', () => {
       expect(result.refusal).toBeNull()
       expect(result.stored).toEqual([{ company_id: company, raw_payload: raw, rule_profile_key: profileKey(item) }])
     }
+  })
+  // SIM-10: a broken segment name instead of LIN gave no original and therefore no answer.
+  it.each(inboundProdatKinds.map(item => [name(item), item] as const))('stores %s with a broken LIN segment name for its negative CONTRL', async (_name, item) => {
+    const raw = inboundProdatWire(item).replace('LIN+1', 'LINX1'), result = await receive(raw)
+    expect(validateEdifactSyntax({ raw_payload: raw, message_family: 'PRODAT', message_code: item.code, direction: 'inbound' } as never).ok).toBe(false)
+    expect(result.refusal).toBeNull()
+    expect(result.stored).toEqual([{ company_id: company, raw_payload: raw, rule_profile_key: profileKey(item) }])
+  })
+  it('gives no profile to a message without LIN whose subtypes differ', async () => {
+    const raw = inboundProdatWire(correct, ['Z22', 'Z23']).replaceAll('LIN+', 'LINX')
+    expect((await receive(raw)).stored).toEqual([])
   })
   it('stores a Z14N without installation and with a register index', async () => {
     const item = kind('Z14', 'N')

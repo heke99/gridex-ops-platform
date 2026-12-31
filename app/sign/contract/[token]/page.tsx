@@ -331,7 +331,7 @@ export default async function ContractSigningPage({
               <input type="hidden" name="token" value={token} />
               {receipt.switchStart && <input type="hidden" name="switch_start_basis" value={receipt.switchStart.basis} />}
               <input type="hidden" name="power_of_attorney_terms_version" value={ONLINE_POA_TERMS_VERSION} />
-              {isDynamicPriceContract(dynamicPriceContractType(receipt.contract_type, receipt.pricing_snapshot)) ? (
+              {isDynamicPriceContract(receipt.consent_contract_type ?? dynamicPriceContractType(receipt.contract_type, receipt.pricing_snapshot)) ? (
                 <fieldset className="mb-5 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm leading-6 text-amber-950">
                   <legend className="px-1 font-semibold">Avtal med dynamiskt elpris – risker</legend>
                   <input type="hidden" name="dynamic_price_risk_version" value={DYNAMIC_PRICE_RISK_VERSION} />

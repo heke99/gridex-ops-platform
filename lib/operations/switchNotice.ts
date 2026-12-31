@@ -18,14 +18,6 @@ export function canGiveSwitchNotice(request: Request, messages: Message[]): bool
       && (Boolean(message.message_sent_at) || !NOT_SENT.has(message.status)))
 }
 
-/** Ändrade uppgifter skickas bara för en leverans som nätägaren har bekräftat och som inte är stoppad. */
-export function canSendChangedDetails(request: Request): boolean {
-  return ['accepted', 'completed'].includes(request.status) && Boolean(request.confirmed_start_date || request.inbound_z04_message_id)
-    && !request.paused_at && !request.lifecycle_blocked
-}
-/** Ändringen har en egen sida med underlag och kontroll. Från bytesärendet går den inte att skapa. */
-export const CHANGED_DETAILS_HREF = '/admin/ediel/requested-customer-changes'
-
 const names: Record<string, string> = {
   Z03: 'Anmälan till nätägaren', Z04: 'Nätägarens svar på anmälan', Z05: 'Besked om att leveransen upphör',
   Z06: 'Ändrade uppgifter från nätägaren', Z09: 'Ändrade uppgifter till nätägaren', Z10: 'Ändrade mätaruppgifter från nätägaren',

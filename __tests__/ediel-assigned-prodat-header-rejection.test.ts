@@ -6,6 +6,10 @@ import {line,characteristic} from '@/__tests__/fixtures/prodat-register'
 import {parseEdifactPayload} from '@/lib/inbound-mail/edielEmailParser'
 import {evidenceHash} from '@/lib/ediel/utilts/durableSourceDiscovery'
 const io=vi.hoisted(()=>({rpc:vi.fn(),actor:vi.fn()}))
+// Bolagets egna fakta (SIM-12) hör inte till det här provet. De prövas i ediel-prodat-sender-runtime.test.ts och ediel-prodat-received-own-facts.test.ts.
+vi.mock('@/lib/ediel/prodat/receivedOwnFacts',()=>({receivedOwnFactIssues:async()=>[]}))
+// Exemplens ombud i UNB är registrerat för den juridiska avsändaren. Kravet prövas i ediel-prodat-sender-transport.test.ts.
+vi.mock('@/lib/ediel/prodat/receivedSenderTransport',async original=>({...await original<typeof import('@/lib/ediel/prodat/receivedSenderTransport')>(),receivedSenderTransportIssues:async()=>[]}))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:io.rpc}}))
 vi.mock('@/lib/ediel/services/authorization',()=>({assertEdielTenantActor:io.actor}))
 vi.mock('@/lib/ediel/mailReadiness',()=>({assertEdielSmtpReadiness:()=>({from:'configured@example.test',host:'smtp.example.test',port:465})}))

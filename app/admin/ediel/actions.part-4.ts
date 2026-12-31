@@ -6,13 +6,13 @@ import { resolveCertifiedUtiltsAckPlan } from '@/lib/ediel/rulebook/utiltsAckPol
 import { revalidatePath } from "next/cache"
 
 import { isPlatformAdminContext, requireAdminActionAccess, type GuardResult } from "@/lib/admin/guards"
-import { EDIEL_PERMISSION_KEYS, requireEdielCompanyWriteActionAccess, requireEdielSendActionAccess, requireEdielWriteActionAccess } from "@/lib/ediel/actionAccess"
+import { EDIEL_PERMISSION_KEYS, requireEdielSendActionAccess, requireEdielWriteActionAccess } from "@/lib/ediel/actionAccess"
 import { assertUserCanOperateCompany } from "@/lib/tenant/scope"
 import { createAckDraftForMessage, createNegativeUtiltsResponse, prepareAndQueueAiList, prepareAndQueueEdielZ03, prepareAndQueueEdielZ04, prepareAndQueueEdielZ05, prepareAndQueueEdielZ06, prepareAndQueueEdielZ09, prepareAndQueueEdielZ10, prepareAndQueueEdielZ13, prepareAndQueueEdielZ14, prepareAndQueueEdielZ15, prepareAndQueueEdielZ18, prepareAndQueueUtiltsE66, prepareAndQueueUtiltsE73, sendQueuedEdielMessage } from "@/lib/ediel/orchestrator"
 import type { AckFamily, EdielAperakApplicationError } from "@/lib/ediel/ack"
 
 import { registerInboundCanonicalMessage } from "@/lib/ediel/core/kernel"
-import { createEdielMessageEvent, createEdielTestRun, updateEdielMessageStatus } from "@/lib/ediel/db"
+import { createEdielMessageEvent, updateEdielMessageStatus } from "@/lib/ediel/db"
 import { runEdielSelfTest } from "@/lib/ediel/testing/selftest"
 import { buildInboundUtiltsMessageInput } from "@/lib/ediel/utilts"
 import { runUtiltsRuntimeForMessage, serializeUtiltsRuntimeUtiltsErrMessageText } from "@/lib/ediel/utiltsEngine"
@@ -1099,25 +1099,6 @@ export async function runEdielSelfTestAction(formData: FormData) {
     receiverEdielId: formString(formData.get("receiverEdielId")),
     mailbox: formString(formData.get("mailbox")),
     receiverEmail: formString(formData.get("receiverEmail")),
-  });
-
-  revalidateEdiel();
-}
-
-export async function createEdielTestRunAction(formData: FormData) {
-  const { context, companyId } = await requireEdielCompanyWriteActionAccess(formString(formData.get("companyId")));
-  if (!companyId) throw new Error("Välj bolag innan testkörningen skapas");
-
-  await createEdielTestRun({
-    actorUserId: context.userId,
-    companyId,
-    testSuite: parseEdielTestSuite(formData.get("testSuite")),
-    roleCode: parseEdielTestRoleCode(formData.get("roleCode")),
-    testCaseCode: formString(formData.get("testCaseCode")) ?? "",
-    title: formString(formData.get("title")),
-    approvalVersion: formString(formData.get("approvalVersion")),
-    notes: formString(formData.get("notes")),
-    status: "draft",
   });
 
   revalidateEdiel();

@@ -53,11 +53,11 @@ describe('skälet när Z03 stoppas', () => {
   })
 
   it('en egen svensk text visas som den är', async () => {
-    expect(await prepare(Error('Switch request hittades inte'))).toEqual({ error: 'Switch request hittades inte' })
+    expect(await prepare(Error('Ärendet hittades inte'))).toEqual({ error: 'Ärendet hittades inte' })
   })
 
   it.each([['ett databasfel', Object.assign(Error('relation "hemlig" does not exist'), { code: '42P01' })], ['en okänd kod', Error('customer_masterdata_source_held:okand_kod')], ['något annat än ett fel', 'sträng']])('%s loggas och visas utan tekniska uppgifter', async (_name, error) => {
-    expect(await prepare(error)).toEqual({ error: 'Utskicket kunde inte förberedas. Försök igen, eller kontakta drift om felet kvarstår.' })
+    expect(await prepare(error)).toEqual({ error: 'Anmälan kunde inte göras. Försök igen, eller kontakta support om felet är kvar.' })
     expect(io.trace).toHaveBeenCalledOnce()
   })
 
@@ -84,17 +84,20 @@ describe('skälet när Z03 stoppas', () => {
 
 describe('Förbered Z03 på kundkortet och i ärendet', () => {
   it.each([
-    [['production_send_locked'], 'Utskicket är låst för avsändarprofilen.'],
-    [['production_route_profile_not_ready'], 'Nätägarens rutt är inte klar för produktion.'],
+    [['production_send_locked'], 'Bolaget får inte skicka till nätägaren ännu.'],
+    [['production_route_profile_not_ready'], 'Kopplingen till nätägaren saknas eller är inte klar.'],
     [['production_send_locked', 'production_route_profile_not_ready', 'production_send_locked'],
-      'Utskicket är låst för avsändarprofilen. Nätägarens rutt är inte klar för produktion.'],
-    [['unknown_route_error'], 'Utskicket stoppades vid kontroll av rutten.'],
+      'Bolaget får inte skicka till nätägaren ännu. Kopplingen till nätägaren saknas eller är inte klar.'],
+    [['unknown_route_error'], 'Kopplingen till nätägaren kunde inte godkännas.'],
+    [['missing_route'], 'Kopplingen till nätägaren saknas.'],
+    [['ambiguous_route'], 'Det finns flera kopplingar till nätägaren, och systemet kan inte välja mellan dem.'],
+    [['missing_company_actor_setting'], 'Bolagets Ediel-id saknas.'],
   ] as const)('visar bara godkända besked för ruttfel %j', async (codes, summary) => {
     const blockingReasons = codes.map(code => ({ code, severity: 'blocking' as const, message: 'Intern uppgift' }))
     const error = new RouteDecisionBlockedError({ blockingReasons } as RouteDecisionOutput)
     io.z03.mockRejectedValueOnce(error)
     const result = await prepareZ03WithReasonAction(null, new FormData())
-    expect(result?.error).toBe(summary + ' Be plattformsansvarig kontrollera bolagets avsändarprofil och rutt till nätägaren.')
+    expect(result?.error).toBe(summary + ' Kontakta support, som kontrollerar bolagets koppling till nätägaren.')
     expect(io.trace).toHaveBeenCalledWith('supplier_switch_prepare_outbound', error)
   })
 
@@ -112,7 +115,7 @@ describe('Förbered Z03 på kundkortet och i ärendet', () => {
     expect(html()).not.toContain('role="alert"')
     io.z03.mockRejectedValue(Object.assign(Error('relation "hemlig" does not exist'), { code: '42P01' }))
     io.state = await prepareZ03WithReasonAction(null, new FormData())
-    expect(html()).toContain('Förbered Z03</button><p role="alert"')
+    expect(html()).toContain('Förbered Z03</button></fieldset><p role="alert"')
     expect(html()).not.toContain('hemlig')
   })
 })

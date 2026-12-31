@@ -1,25 +1,11 @@
-import { supabaseService } from '@/lib/supabase/service'
+import { listStoppedProvisioningJobs } from '@/lib/tenant/provisioningJobs'
 import { formatAdminDateTime } from '@/lib/ui/format'
 import { RequeueProvisioningJobForm } from './RequeueProvisioningJobForm'
 
-type Row = {
-  id: string
-  company_id: string
-  attempt_count: number
-  dead_letter_at: string | null
-  companies: { name: string | null } | Array<{ name: string | null }> | null
-}
-
-/** Startjobb för nya bolag som gett upp. Anroparen har redan prövat att läsaren är plattformens administratör. */
+/** Startjobb för nya bolag som gett upp. Läsningen kräver plattformens administratör. */
 export async function provisioningJobPanel() {
-  const { data, error } = await supabaseService
-    .from('company_provisioning_jobs')
-    .select('id,company_id,attempt_count,dead_letter_at,companies(name)')
-    .eq('status', 'dead_letter')
-    .order('dead_letter_at', { ascending: true })
-    .limit(50)
+  const { rows, error } = await listStoppedProvisioningJobs()
   if (error) return <p role="alert" className="text-sm text-red-900">Startjobb som gett upp kunde inte läsas.</p>
-  const rows = (data ?? []) as unknown as Row[]
   if (rows.length === 0) return null
   return (
     <section className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm">

@@ -57,6 +57,7 @@ vi.mock('@/lib/admin/guards', () => ({
   requireAdminPageAccess: async () => ({ userId: actor, email: 'operator@example.invalid' }),
   isPlatformAdminContext: () => io.platform,
   requirePlatformAdminActionAccess: async () => { if (!io.platform) throw new Error('Forbidden') },
+  requirePlatformAdminAccess: async () => { if (!io.platform) throw new Error('Forbidden') },
 }))
 vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminTenantReadScope: async () => ({ companyId: io.platform ? null : company }) }))
 vi.mock('@/lib/launch/readiness', () => ({ safeCount: async () => 0, humanizeLaunchError: () => '' }))

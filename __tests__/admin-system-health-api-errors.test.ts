@@ -21,6 +21,7 @@ const io = vi.hoisted(() => ({
 vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
 vi.mock('@/lib/admin/guards', () => ({
   isPlatformAdminContext: () => io.platform,
+  requirePlatformAdminAccess: async () => { if (!io.platform) throw new Error('Forbidden') },
   requireAdminPageAccess: async () => ({ email: 'operator@example.invalid' }),
 }))
 vi.mock('@/lib/tenant/adminScope', () => ({

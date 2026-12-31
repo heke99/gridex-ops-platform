@@ -383,22 +383,13 @@ async function getActiveTestActorSetting(
   return rows[0] ?? null;
 }
 
-// The whole switch is one database call. A failure leaves the previous settings
-// and the previous active configuration untouched.
-async function switchTestSettings(params: {
+type SettingsSwitch = {
   settings: Record<string, unknown>;
   configurationRole: string;
   reason: string;
-}): Promise<{ systemTestSettingsId: string; configurationSnapshotId: string | null }> {
-  const { data, error } = await supabaseService.rpc(
-    "canonical_switch_ediel_test_settings" as never,
-    {
-      p_settings: params.settings,
-      p_configuration_role: params.configurationRole,
-      p_reason: params.reason,
-    } as never,
-  );
-  if (error) throw error;
+};
+
+function switchResult(data: unknown) {
   const row = data as Record<string, unknown> | null;
   const systemTestSettingsId = clean(row?.system_test_settings_id);
   if (!systemTestSettingsId) {
@@ -407,12 +398,63 @@ async function switchTestSettings(params: {
   return {
     systemTestSettingsId,
     configurationSnapshotId: clean(row?.configuration_snapshot_id),
+    changed: row?.changed !== false,
   };
+}
+
+// The whole switch is one database call. A failure leaves the previous settings
+// and the previous active configuration untouched, also when several are switched.
+async function switchTestSettings(items: SettingsSwitch[]) {
+  if (items.length === 1) {
+    const { data, error } = await supabaseService.rpc(
+      "canonical_switch_ediel_test_settings" as never,
+      {
+        p_settings: items[0].settings,
+        p_configuration_role: items[0].configurationRole,
+        p_reason: items[0].reason,
+      } as never,
+    );
+    if (error) throw error;
+    return [switchResult(data)];
+  }
+  const { data, error } = await supabaseService.rpc(
+    "canonical_switch_ediel_test_settings_batch" as never,
+    {
+      p_items: items.map((item) => ({
+        settings: item.settings,
+        configuration_role: item.configurationRole,
+        reason: item.reason,
+      })),
+    } as never,
+  );
+  if (error) throw error;
+  const rows = data as unknown;
+  if (!Array.isArray(rows) || rows.length !== items.length) {
+    throw new Error("Alla testinställningar kunde inte bekräftas. Läs in sidan på nytt.");
+  }
+  return rows.map(switchResult);
 }
 
 export async function saveEdielSystemTestSettings(
   input: SaveEdielSystemTestSettingsInput,
 ): Promise<EdielSystemTestSettings> {
+  return (await saveEdielSystemTestSettingsTogether([input]))[0];
+}
+
+/** Several test packages for one company, switched in one transaction. */
+export async function saveEdielSystemTestSettingsTogether(
+  inputs: SaveEdielSystemTestSettingsInput[],
+): Promise<EdielSystemTestSettings[]> {
+  if (inputs.length === 0) throw new Error("Ingen testinställning angavs.");
+  const prepared: Awaited<ReturnType<typeof prepareSettings>>[] = [];
+  for (const input of inputs) prepared.push(await prepareSettings(input));
+  const switched = await switchTestSettings(prepared.map((item) => item.change));
+  const saved: EdielSystemTestSettings[] = [];
+  for (const [index, item] of prepared.entries()) saved.push(await item.finish(switched[index]));
+  return saved;
+}
+
+async function prepareSettings(input: SaveEdielSystemTestSettingsInput) {
   const companyId = clean(input.companyId);
   const portalEdielId = upper(input.testPortalEdielId);
   if (!companyId) {
@@ -519,70 +561,73 @@ export async function saveEdielSystemTestSettings(
   const configurationRole = databaseActorRole(actorRole);
   if (!configurationRole)
     throw new Error("Ogiltig Ediel-roll för aktiv testkonfiguration.");
-  const { systemTestSettingsId, configurationSnapshotId } =
-    await switchTestSettings({
-      settings: payload,
-      configurationRole,
-      reason: `system_test_profile:${suite}:${actorRole}:${messageFamily}:${setupPackage}`,
-    });
+  const change: SettingsSwitch = {
+    settings: payload,
+    configurationRole,
+    reason: `system_test_profile:${suite}:${actorRole}:${messageFamily}:${setupPackage}`,
+  };
 
-  await supabaseService
-    .from("audit_logs")
-    .insert({
-      company_id: companyId,
-      actor_user_id: input.actorUserId,
-      action: "ediel.system_test_settings.updated",
-      entity_type: "ediel_system_test_settings",
-      entity_id: systemTestSettingsId,
-      new_values: {
-        testSuite: suite,
-        actorRole,
-        actorProfileId,
-        messageFamily,
-        setupPackage,
-        environmentType,
-        testPortalCounterpartyId: portalCounterpartyId,
-        testBrpCounterpartyId: brpCounterpartyId,
-        routeProfileId,
-        transportProfileId: clean(input.transportProfileId),
-        applicationReference: upper(input.applicationReference),
-        configurationSnapshotId,
-        activationState:
-          configurationSnapshotId && routeProfileId ? "active" : "pending_route",
-      },
-      metadata: {
-        source: "ediel_system_test_settings",
-        multitenantRuntimeIdentity: true,
-      },
-    })
-    .then((result: { error?: { code?: string } | null }) => {
-      const auditError = result.error ?? null;
-      if (
-        auditError &&
-        auditError.code !== "42P01" &&
-        auditError.code !== "42703"
-      ) {
-        console.warn(
-          "Audit log kunde inte sparas för systemtestinställning",
-          auditError,
-        );
-      }
-    });
+  const finish = async ({ systemTestSettingsId, configurationSnapshotId, changed }: ReturnType<typeof switchResult>) => {
+    // Saving the same settings again changes nothing, so there is nothing to log.
+    if (changed) await supabaseService
+      .from("audit_logs")
+      .insert({
+        company_id: companyId,
+        actor_user_id: input.actorUserId,
+        action: "ediel.system_test_settings.updated",
+        entity_type: "ediel_system_test_settings",
+        entity_id: systemTestSettingsId,
+        new_values: {
+          testSuite: suite,
+          actorRole,
+          actorProfileId,
+          messageFamily,
+          setupPackage,
+          environmentType,
+          testPortalCounterpartyId: portalCounterpartyId,
+          testBrpCounterpartyId: brpCounterpartyId,
+          routeProfileId,
+          transportProfileId: clean(input.transportProfileId),
+          applicationReference: upper(input.applicationReference),
+          configurationSnapshotId,
+          activationState:
+            configurationSnapshotId && routeProfileId ? "active" : "pending_route",
+        },
+        metadata: {
+          source: "ediel_system_test_settings",
+          multitenantRuntimeIdentity: true,
+        },
+      })
+      .then((result: { error?: { code?: string } | null }) => {
+        const auditError = result.error ?? null;
+        if (
+          auditError &&
+          auditError.code !== "42P01" &&
+          auditError.code !== "42703"
+        ) {
+          console.warn(
+            "Audit log kunde inte sparas för systemtestinställning",
+            auditError,
+          );
+        }
+      });
 
-  const saved = await getEdielSystemTestSettings({
-    companyId,
-    testSuite: suite,
-    actorRole,
-    messageFamily,
-    setupPackage,
-    environmentType,
-  });
-  if (!saved) {
-    throw new Error(
-      "Systemtestinställningen sparades men kunde inte läsas tillbaka.",
-    );
-  }
-  return saved;
+    const saved = await getEdielSystemTestSettings({
+      companyId,
+      testSuite: suite,
+      actorRole,
+      messageFamily,
+      setupPackage,
+      environmentType,
+    });
+    if (!saved) {
+      throw new Error(
+        "Systemtestinställningen sparades men kunde inte läsas tillbaka.",
+      );
+    }
+    return saved;
+  };
+  return { change, finish };
 }
 
 export type EdielSystemTestRuntimeContext = {

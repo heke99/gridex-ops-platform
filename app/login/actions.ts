@@ -6,6 +6,7 @@ import {
   LOGIN_TEMPORARILY_UNAVAILABLE_MESSAGE,
   loginErrorMessage,
 } from '@/lib/auth/loginError'
+import { logLoginUnavailable } from '@/lib/auth/loginFailureLog'
 import { getSafeNextPath } from '@/lib/auth/urls'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { decidePostLoginPath, userHasStaffAccess } from '@/lib/auth/postLoginDestination'
@@ -32,7 +33,8 @@ export async function loginAction(formData: FormData) {
       const supabase = await createSupabaseServerClient()
       const result = await supabase.auth.signInWithPassword({ email, password })
       return { supabase, result }
-    } catch {
+    } catch (error) {
+      logLoginUnavailable(error)
       return null
     }
   })()
@@ -48,9 +50,11 @@ export async function loginAction(formData: FormData) {
   const { supabase, result: { data, error } } = authResult
 
   if (error) {
+    const message = loginErrorMessage(error)
+    if (message === LOGIN_TEMPORARILY_UNAVAILABLE_MESSAGE) logLoginUnavailable(error)
     redirect(
       `/login?error=${encodeURIComponent(
-        loginErrorMessage(error)
+        message
       )}&next=${encodeURIComponent(next)}`
     )
   }

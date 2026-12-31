@@ -264,6 +264,9 @@ export async function saveActorTestResultAction(formData: FormData) {
         idempotency_key: readIdempotencyKey(formData, `manual-attestation-request:${companyId}:${runId}:${testCase.key}:${evidenceReference}`),
       },
     })
+    if (error?.message?.includes('manual_attestation_request_already_exists')) {
+      throw new Error('Det finns redan en begäran med samma bevisreferens men en annan motivering. Den första begäran gäller.')
+    }
     if (error) throw error
     revalidateActorTestingViews(companyId)
     return

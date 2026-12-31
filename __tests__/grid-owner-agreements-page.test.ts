@@ -9,6 +9,8 @@ type Agreement = {
   valid_from: string | null
   valid_to: string | null
   updated_at: string
+  signed_at?: string | null
+  external_agreement_number?: string | null
 }
 
 const fixture = vi.hoisted(() => ({
@@ -23,7 +25,7 @@ const fixture = vi.hoisted(() => ({
 vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminAccess: fixture.authorize }))
 vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
 vi.mock('@/components/admin/agreements/GridOwnerAgreementForm', () => ({ default: () => null }))
-vi.mock('@/app/admin/agreements/grid-owners/actions', () => ({ archiveGridOwnerAgreementAction: async () => {} }))
+vi.mock('@/app/admin/agreements/grid-owners/actions', () => ({ archiveGridOwnerAgreementAction: async () => {}, completeGridOwnerAgreementEvidenceAction: async () => {} }))
 vi.mock('next/link', () => ({
   default: ({ href, children }: { href: string; children: string }) => createElement('a', { href }, children),
 }))
@@ -74,7 +76,7 @@ vi.mock('@/lib/supabase/service', async () => {
 })
 
 function agreement(id: string, status: string, options: Partial<Agreement> = {}): Agreement {
-  return { id, status, updated_at: '2026-12-12T10:00:00Z', valid_from: null, valid_to: null, ...options }
+  return { id, status, updated_at: '2026-12-12T10:00:00Z', valid_from: null, valid_to: null, signed_at: '2026-01-02', external_agreement_number: 'AVTAL-1', ...options }
 }
 
 async function render(page?: string | string[]) {
@@ -126,6 +128,22 @@ describe('platform grid owner agreements', () => {
     expect(html.split('</section>')[0]).toMatch(/>2<\/p>.*Aktiv status inom dagens giltighetsperiod/)
     expect(html).toContain('Gäller senare')
     expect(html).toContain('Giltighetstiden har gått ut')
+  })
+
+  it('PROD-320: lists current agreements to complete, wherever they are in the register', async () => {
+    fixture.agreements = [
+      ...Array.from({ length: 251 }, (_, i) => agreement(`draft-${i}`, 'draft')),
+      agreement('incomplete', 'active', { updated_at: '2026-11-30T08:00:00Z', signed_at: null }),
+      agreement('ended', 'active', { valid_to: '2026-12-11', signed_at: null }),
+      agreement('complete', 'active'),
+    ]
+    const html = await render()
+    const tasks = html.slice(html.indexOf('Att fylla i: 1 avtal')).split('</section>')[0]
+    expect(tasks).toContain('value="incomplete"')
+    expect(tasks).not.toMatch(/value="(ended|complete)"/)
+    expect(await render('2')).toContain('Signeringsdag eller underlag saknas')
+    fixture.agreements = [agreement('complete', 'active')]
+    expect(await render()).not.toContain('Att fylla i')
   })
 
   afterEach(() => vi.useRealTimers())

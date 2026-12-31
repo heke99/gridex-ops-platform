@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const { importDay } = vi.hoisted(() => ({ importDay: vi.fn() }))
 vi.mock('@/lib/pricing/spot/spotPriceImporter', () => ({ importSpotPricesForDay: importDay, rebuildSpotPreviews: async () => [] }))
 
+vi.mock('@/lib/pricing/spot/spotImportAlarm', () => ({ claimSpotImportAlarm: async () => true }))
+
 import { POST } from '@/app/api/cron/pricing/spot-prices/route'
 
 // API-39: invalid explicit parameters are client errors, import failures stay 5xx.
@@ -54,6 +56,6 @@ describe('spot price cron parameter validation', () => {
     importDay.mockRejectedValueOnce(new Error('synthetic provider outage'))
     const response = await POST(request('?calendar_date=2026-02-27'))
     expect(response.status).toBe(500)
-    expect(await response.json()).toMatchObject({ code: 'spot_price_preview_cron_failed' })
+    expect(await response.json()).toMatchObject({ ok: false, code: 'spot_price_import_incomplete', failed: [{ calendar_date: '2026-02-27', status: 'import_aborted' }] })
   })
 })

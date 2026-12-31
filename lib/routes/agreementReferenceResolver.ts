@@ -1,4 +1,4 @@
-import { findActiveGridOwnerAccessAgreement, type GridOwnerAccessAgreementRow } from '@/lib/routes/gridOwnerAgreements'
+import { findActiveGridOwnerAccessAgreement, hasAgreementEvidence, type GridOwnerAccessAgreementRow } from '@/lib/routes/gridOwnerAgreements'
 import type { RouteScope } from '@/lib/routes/routeDecisionTypes'
 
 export type AgreementReferenceDecision = {
@@ -12,6 +12,8 @@ export type AgreementReferenceDecision = {
   preferredMessageVersion: string | null
   referenceRequirements: Record<string, unknown>
   reasons: string[]
+  /** Avtalet gäller men uppgifter behöver fyllas i. Stoppar ingenting. */
+  evidenceWarning?: string | null
 }
 
 export async function resolveGridOwnerAgreementReference(params: {
@@ -67,9 +69,7 @@ export async function resolveGridOwnerAgreementReference(params: {
       preferredRouteId: null,
       preferredMessageVersion: null,
       referenceRequirements: {},
-      reasons: [result.unproven > 0
-        ? 'Nätägaravtalet saknar signeringsdag eller underlag. Fyll i signeringsdag och dokument eller avtalsnummer.'
-        : `Inget aktivt nätägaravtal hittades för ${params.routeScope}.`],
+      reasons: [`Inget aktivt nätägaravtal hittades för ${params.routeScope}.`],
     }
   }
 
@@ -100,6 +100,9 @@ export async function resolveGridOwnerAgreementReference(params: {
     preferredRouteId: agreement?.preferred_route_id ?? null,
     preferredMessageVersion: agreement?.preferred_message_version ?? null,
     referenceRequirements: agreement?.reference_requirements ?? {},
+    evidenceWarning: agreement && !hasAgreementEvidence(agreement)
+      ? 'Nätägaravtalet saknar signeringsdag eller underlag. Fyll i signeringsdag och avtalsnummer under Nätägaravtal.'
+      : null,
     reasons: agreement ? [`Aktivt nätägaravtal ${agreement.agreement_reference ?? agreement.id} hittades.`] : [],
   }
 }

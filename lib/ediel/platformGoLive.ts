@@ -497,7 +497,7 @@ export async function getCompanyGoLiveSetupSummary(
         .limit(10),
     readErrors),
     safeRows<DbRow>("ediel_route_profiles", async () =>
-      tenantSelect(companyId, "ediel_route_profiles", "id,company_id,environment,actor_setting_id,route_name,message_family,application_reference,receiver_source,dynamic_receiver_strategy,sender_ediel_id,sender_sub_address,sender_subaddress,receiver_ediel_id,receiver_sub_address,receiver_subaddress,receiver_message_subaddress,is_enabled,is_active,is_production_route,is_test_route,environment_type,certificate_environment,transport_environment,encryption_mode,allow_unencrypted_production,certificate_required,receiver_certificate_id,certificate_id,security_policy_status,metadata,updated_at")
+      tenantSelect(companyId, "ediel_route_profiles", "id,company_id,valid_from,valid_to,environment,actor_setting_id,route_name,message_family,application_reference,receiver_source,dynamic_receiver_strategy,sender_ediel_id,sender_sub_address,sender_subaddress,receiver_ediel_id,receiver_sub_address,receiver_subaddress,receiver_message_subaddress,is_enabled,is_active,is_production_route,is_test_route,environment_type,certificate_environment,transport_environment,encryption_mode,allow_unencrypted_production,certificate_required,receiver_certificate_id,certificate_id,security_policy_status,metadata,updated_at")
         .eq("environment", "production")
         .order("updated_at", { ascending: false })
         .limit(50),

@@ -99,6 +99,7 @@ import { createCustomerCaseFromFormAction, updateCustomerCaseStatusAction } from
 import { getAdminNavigationGroups } from '@/lib/admin/navigation'
 import { requireAdminAccess, requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { ROLE_PERMISSION_PROFILES } from '@/lib/admin/accessModel'
+import { canOpenAdminHref } from '@/lib/admin/hrefAccess'
 
 const expectedQueueReads = (companyId: string | null) => [
   { kind: 'cases', companyId, statuses: ['open', 'action_required', 'awaiting_external_response', 'billing_blocked', 'manual_follow_up'] },
@@ -131,12 +132,15 @@ describe('support case pages enforce effective case permissions through the real
     expect(html).not.toContain('Skapa supportärende')
     expect(html).not.toContain('name="status"')
     expect(io.reads).toEqual(expectedQueueReads('company-a'))
-    expect(navigation().flatMap((group) => group.items).map((item) => item.href)).toContain('/admin/customer-cases')
+    // Menyn går till Ärenden, som länkar vidare till supportärendena för den som får öppna dem.
+    expect(navigation().flatMap((group) => group.items).map((item) => item.href)).toContain('/admin/arenden')
+    expect(canOpenAdminHref({ permissions: io.permissions }, '/admin/customer-cases')).toBe(true)
   })
 
   it.each(['switching.read', 'customers.read', 'cases.write'])('denies %s-only staff before reading any support content', async (permission) => {
     io.permissions = [permission]
     expect(navigation().flatMap((group) => group.items).map((item) => item.href)).not.toContain('/admin/customer-cases')
+    expect(canOpenAdminHref({ permissions: io.permissions }, '/admin/customer-cases')).toBe(false)
     for (const read of [list, detail, file]) {
       await expect(read()).rejects.toThrow('REDIRECT /no-access')
     }

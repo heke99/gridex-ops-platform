@@ -1,4 +1,7 @@
+import type { Tables } from '@/supabase/database.types'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import type { GridOwnerInformationRequestInput, GridOwnerInformationRequestResult, PriceArea } from '@/lib/energy/types'
 import { normaliseGridAreaCode } from '@/lib/energy/resolver'
 import { evaluateGridOwnerBusinessApproval } from '@/lib/ediel/gridOwnerBusinessApproval'
@@ -31,11 +34,9 @@ export async function gridOwnerMatchesFacility(
 ): Promise<boolean> {
   let code = normaliseGridAreaCode(input.gridAreaCode)
   if (input.customerSiteId) {
-    const { data: site, error } = await supabaseService.from('customer_sites')
-      .select('id,company_id,customer_id,grid_owner_id,grid_owner_ediel_id,grid_area_code')
-      .eq('company_id', input.companyId)
+    const { data: site, error } = await tenantSelect(input.companyId, 'customer_sites', 'id,company_id,customer_id,grid_owner_id,grid_owner_ediel_id,grid_area_code')
       .eq('id', input.customerSiteId)
-      .maybeSingle()
+      .maybeSingle<Pick<Tables<'customer_sites'>, 'id' | 'company_id' | 'customer_id' | 'grid_owner_id' | 'grid_owner_ediel_id' | 'grid_area_code'>>()
     if (error || !site || site.company_id !== input.companyId || site.id !== input.customerSiteId ||
       (input.customerId && site.customer_id !== input.customerId) ||
       site.grid_owner_id !== ownerId ||
@@ -45,7 +46,8 @@ export async function gridOwnerMatchesFacility(
     code ??= siteCode
   }
   if (!code) return true
-  const { data, error, count } = await supabaseService.from('platform_grid_areas')
+  // Nätområden är plattformens gemensamma register och har ingen bolagskolumn.
+  const { data, error, count } = await tenantDb(input.companyId).unscoped().from('platform_grid_areas')
     .select('grid_area_code,grid_owner_id,valid_from,valid_to,is_active,platform_grid_owners(id,is_active,ops_grid_owner_id,ediel_id)', { count: 'exact' })
     .eq('grid_area_code', code)
     .eq('is_active', true)

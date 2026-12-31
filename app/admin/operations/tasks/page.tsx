@@ -31,6 +31,7 @@ import { needsProductionCreditDecision, PRODUCTION_CREDIT_MESSAGES, PRODUCTION_C
 import ActorTestCase from './ActorTestCase'
 import TaskGuide from './TaskGuide'
 import { operationTaskLabel, PORTAL_WITHDRAWAL_TASK } from '@/lib/operations/taskGuide'
+import { StaffText } from '@/components/admin/StaffText'
 import { isUuid } from '@/lib/validation/uuid'
 import ProductionReceiptButton from './ProductionReceiptButton'
 import { waitingProduction } from '@/lib/ediel/production/productionReceipt'
@@ -540,10 +541,10 @@ export default async function AdminOperationsTasksPage({
  </div>
 
  <div className="mt-3 text-sm font-semibold text-slate-900 ">
- {reviewCopy?.title ?? task.title}
+ {reviewCopy?.title ?? <StaffText value={task.title} technical={tenantScope.isPlatformAdmin} />}
  </div>
  <div className="mt-1 whitespace-pre-line text-sm text-slate-700 ">
- {reviewCopy?.description ?? task.description ?? '—'}
+ {reviewCopy?.description ?? <StaffText value={task.description} technical={tenantScope.isPlatformAdmin} />}
  </div>
  <FinalInvoiceDeadline task={task} />
  <TaskGuide task={task} withdrawals={withdrawals} access={{ permissions: context.permissions, isPlatformAdmin: tenantScope.isPlatformAdmin, userId: context.userId }} />
@@ -627,10 +628,10 @@ export default async function AdminOperationsTasksPage({
  </div>
 
  <div className="mt-3 text-sm font-semibold text-slate-900 ">
- {task.title}
+ <StaffText value={task.title} technical={tenantScope.isPlatformAdmin} />
  </div>
  <div className="mt-1 whitespace-pre-line text-sm text-slate-700 ">
- {task.description ?? '—'}
+ <StaffText value={task.description} technical={tenantScope.isPlatformAdmin} />
  </div>
 
  <div className="mt-3 grid gap-2 text-xs text-slate-700 sm:grid-cols-3">
@@ -726,7 +727,7 @@ export default async function AdminOperationsTasksPage({
  >
  <td className="px-6 py-4">
  <div className="font-medium text-slate-900 ">
- {reviewCopy?.title ?? task.title}
+ {reviewCopy?.title ?? <StaffText value={task.title} technical={tenantScope.isPlatformAdmin} />}
  </div>
  <div className="mt-1 flex flex-wrap items-center gap-2">
  <span className="text-xs text-slate-700 ">
@@ -739,7 +740,7 @@ export default async function AdminOperationsTasksPage({
  ) : null}
  </div>
  <div className="mt-2 whitespace-pre-line text-sm text-slate-700 ">
- {reviewCopy?.description ?? task.description ?? '—'}
+ {reviewCopy?.description ?? <StaffText value={task.description} technical={tenantScope.isPlatformAdmin} />}
  </div>
  <FinalInvoiceDeadline task={task} />
  <TaskGuide task={task} withdrawals={withdrawals} access={{ permissions: context.permissions, isPlatformAdmin: tenantScope.isPlatformAdmin, userId: context.userId }} />

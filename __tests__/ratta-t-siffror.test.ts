@@ -118,6 +118,7 @@ describe('portföljens siffror', () => {
 
 describe('plattformens historik', () => {
   it('PROD-310 och PROD-269: historiken stannar hos rätt plattform och ett gammalt formulär nekas', async () => {
+    expect(await one(`select kind from platform_table_classification where table_name='white_label_company_periods'`)).toEqual({ kind: 'tenant' })
     const first = id(), second = id(), c = await company()
     await seed(db, `insert into white_label_platforms(id,name) values ('${first}','Ett'),('${second}','Två')`)
     await db.query('update companies set white_label_platform_id=$2 where id=$1', [c, first])
@@ -129,8 +130,21 @@ describe('plattformens historik', () => {
     await assign(second, first)
     const seen = async (platform: string, m: string) => (await rows('select company_id from gridex_whitelabel_portfolio_overview($1,$2)', [platform, m])).length
     const now = (await one<{ m: string }>(`select date_trunc('month',now())::date::text m`)).m
+    await seed(db, `insert into company_monthly_metrics(company_id,month,portfolio_computed_at) values ('${c}','2026-02-01',now())`)
     expect([await seen(first, '2026-02-01'), await seen(second, '2026-02-01')]).toEqual([1, 0])
+    await seed(db, `delete from company_monthly_metrics where company_id='${c}'`)
     expect([await seen(first, now), await seen(second, now)]).toEqual([0, 1])
+    // Den tidigare plattformen ser bara det som sparades för dess egna månader, med dåvarande namn.
+    await seed(db, `update companies set name='Nytt namn',status='paused' where id='${c}';
+      insert into company_monthly_metrics(company_id,month,active_customers,portfolio_computed_at) values ('${c}','2026-02-01',7,now());
+      insert into customer_portfolio_forecast_snapshots(company_id,as_of_month,month,month_index,forecast_kwh) values ('${c}','2026-02-01','2026-02-01',1,50)`)
+    const row = (platform: string, m: string) => one(`select company_name n,company_status s,active_customers a,forecast_month_kwh f from gridex_whitelabel_portfolio_overview($1,$2)`, [platform, m])
+    const old = await row(first, '2026-02-01')
+    expect(old).toMatchObject({ s: 'active', a: 7 }); expect(old.n).not.toBe('Nytt namn'); expect(Number(old.f)).toBe(50)
+    await seed(db, `delete from customer_portfolio_forecast_snapshots where company_id='${c}'`)
+    expect(await row(first, '2026-02-01')).toMatchObject({ a: 7, f: null })
+    expect(await row(first, '2026-03-01')).toBeUndefined()
+    expect(await row(second, now)).toMatchObject({ n: 'Nytt namn', s: 'paused' })
     await signedIn(READER)
     await expect(assign(first, second)).rejects.toThrow('Only platform superadmins')
   })
@@ -182,6 +196,42 @@ describe('inbjudan', () => {
     expect((await list()).filter(({ status }) => status === 'pending')).toHaveLength(1)
   })
 
+  it('PROD-132: en gammal inbjudan stängs även när första försöket att stänga den föll', async () => {
+    await invite()
+    await seed(db, `update company_provisioning_jobs set status='completed' where company_id='${c}'`)
+    const from = h.service.from as (table: string) => object
+    h.service.from = ((table: string) => table === 'company_invitations'
+      ? new Proxy(from(table), { get: (target, key) => { if (key === 'update') throw new Error('avbrott'); const value = Reflect.get(target, key); return typeof value === 'function' ? value.bind(target) : value } })
+      : from(table)) as never
+    try { await expect(invite()).rejects.toThrow('avbrott') } finally { h.service.from = from }
+    expect((await list()).filter(({ status }) => status === 'pending')).toHaveLength(2)
+    await invite()
+    expect((await list()).map(({ status }) => status)).toEqual(['invitation_revoked', 'pending'])
+  })
+
+  it('PROD-132: en felaktig administratörsinbjudan lever inte kvar när rätt roll skickas, men andra personer berörs inte', async () => {
+    const base = { companyId: c, fullName: 'Annat Namn', actorUserId: ADMIN, source: 'prov' }
+    await provisionCompanyInvitation({ ...base, email: 'annan@person.test', membershipRole: 'support', roleKey: 'customer_service_agent' })
+    await provisionCompanyInvitation({ ...base, email: EMAIL, membershipRole: 'admin', roleKey: 'company_admin' })
+    await invite()
+    expect(await rows(`select email,role_key,status from company_invitations where company_id=$1 order by email,role_key`, [c])).toEqual([
+      { email: 'annan@person.test', role_key: 'customer_service_agent', status: 'pending' },
+      { email: EMAIL, role_key: 'company_admin', status: 'invitation_revoked' },
+      { email: EMAIL, role_key: 'customer_service_agent', status: 'pending' },
+    ])
+  })
+
+  it('PROD-132: egen nyckel stänger äldre inbjudningar, och samma anrop igen stänger inte en nyare', async () => {
+    const send = (key: string, membershipRole: string, roleKey: string) => provisionCompanyInvitation({ companyId: c, email: EMAIL, fullName: 'Nytt Namn', actorUserId: ADMIN,
+      source: 'prov', idempotencyKey: key, membershipRole, roleKey })
+    const open = async () => (await rows<{ role_key: string }>(`select role_key from company_invitations where company_id=$1 and status='pending'`, [c])).map(row => row.role_key)
+    await send('nyckel-1', 'admin', 'company_admin')
+    await send('nyckel-2', 'support', 'customer_service_agent')
+    expect(await open()).toEqual(['customer_service_agent'])
+    await send('nyckel-1', 'admin', 'company_admin')
+    expect(await open()).toEqual(['customer_service_agent'])
+  })
+
   it('PROD-289: en utgången inbjudan visas som utgången och nekas med samma besked', async () => {
     const { invitationToken } = await invite()
     expect(await getCompanyInvitationByToken(invitationToken)).toMatchObject({ status: 'pending' })
@@ -198,6 +248,17 @@ describe('inbjudan', () => {
     await deliver(invitationToken)
     expect(await one('select full_name from user_profiles where id=$1', [STAFF])).toEqual({ full_name: 'Rätt Namn' })
     expect(h.profile.mock.calls[0][0]).not.toHaveProperty('fullName')
+  })
+
+  it('PROD-98: ett annat bolags inbjudan byter inte namn på ett inbjudet konto som aldrig loggat in', async () => {
+    const { invitationToken } = await invite()
+    h.found = { id: STAFF, email: EMAIL, invited_at: '2026-09-01' }
+    await deliver(invitationToken)
+    expect(await one('select full_name from user_profiles where id=$1', [STAFF])).toEqual({ full_name: 'Rätt Namn' })
+    await seed(db, `update user_profiles set full_name=null where id='${STAFF}'`)
+    await deliver(invitationToken)
+    expect(await one('select full_name from user_profiles where id=$1', [STAFF])).toEqual({ full_name: 'Annat Namn' })
+    await seed(db, `update user_profiles set full_name='Rätt Namn' where id='${STAFF}'`)
   })
 
   it('PROD-133 och PROD-21: ett nytt konto får välja lösenord även när kvittot och loggen inte kan sparas', async () => {

@@ -61,6 +61,8 @@ export type SendEmailResult = {
 }
 
 export interface EmailProvider {
+  /** Kastar om leverantören inte kan anropas alls. Inget har då skickats. */
+  requireReady?(): void
   createDomain(domain: string): Promise<CreateDomainResult>
   findDomainByName(domain: string): Promise<VerifyDomainResult | null>
   verifyDomain(providerDomainId: string): Promise<VerifyDomainResult>

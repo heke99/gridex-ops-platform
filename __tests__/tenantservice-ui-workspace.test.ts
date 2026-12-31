@@ -17,7 +17,7 @@ describe('tenant workspace UI (P5)', () => {
     expect(titles.slice(0, 4)).toEqual(['Översikt', 'Kunder', 'Ärenden', 'Fakturering'])
     expect(titles).toContain('Inställningar')
     const cases = groups.find((group) => group.key === 'cases')
-    expect(cases?.items.map((item) => item.href)).toContain('/admin/customer-cases')
+    expect(cases?.items.map((item) => item.href)).toContain('/admin/arenden')
   })
 
   it('composer keeps reply, internal note and phone log as clearly separate modes and blocks double submit', () => {

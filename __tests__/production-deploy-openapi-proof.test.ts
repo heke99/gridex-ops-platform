@@ -113,9 +113,24 @@ exit 0
     expect(result.calls).toHaveLength(3)
   })
 
-  it.each(['', 'http://ops.example.test', 'https://ops.example.test/path'])('rejects %j before any proof', (origin) => {
-    const result = proveDomain(origin, 0)
+  const GUARD = 'Require the production origin before deploying'
+  const guard = (origin: string) => {
+    const step = steps.find((candidate) => candidate.name === GUARD)
+    expect(step?.run).toBeTypeOf('string')
+    const result = spawnSync('/bin/bash', ['-c', step!.run!], { encoding: 'utf8', timeout: 5000, env: { PATH: '', PRODUCTION_ORIGIN: origin, NODE_ENV: 'test' } })
+    return { status: result.status, output: result.stdout + result.stderr }
+  }
+
+  it.each(['', 'http://ops.example.test', 'https://ops.example.test/path'])('stops for %j before anything is deployed and says where to set it', (origin) => {
+    const names = steps.map((step) => step.name)
+    expect(names.indexOf(GUARD)).toBeGreaterThan(0)
+    expect(names.indexOf(GUARD)).toBeLessThan(names.indexOf(CREATE))
+    const result = guard(origin)
     expect(result.status).not.toBe(0)
-    expect(result.calls).toEqual([])
+    expect(result.output).toMatch(/EDIEL_RELEASE_RECEIPT_BASE_URL.*Settings, Secrets and variables, Actions, Variables/)
+  })
+
+  it.each(['https://ops.example.test', 'https://ops.example.test/'])('lets %j through', (origin) => {
+    expect(guard(origin).status).toBe(0)
   })
 })

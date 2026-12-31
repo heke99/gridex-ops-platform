@@ -8,6 +8,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { generateBillingUnderlaysForMonth } from '@/lib/billing/underlayEngine'
 import { reviewBrpDays } from './brpDayReview'
+import { countStoppedCustomers } from './stoppedCustomers'
 import { getBillingPeriodLock } from '@/lib/billing/invoiceReadiness'
 import { prepareInvoiceDraftsForReview } from '@/lib/billing/invoiceReviewPrepare'
 import { AutomationAlreadyRunningError, releaseAutomationLock } from '@/lib/automation/locks'
@@ -199,9 +200,8 @@ export async function runMonthlyBillingAutomationForCompany(input: { companyId: 
         // measurement check or underlay refresh failed during this run.
         const failedCustomers = new Set([...(metering.failedCustomerIds ?? []), ...(underlayResult.failedCustomerIds ?? [])])
         if (provider === null) {
-          const pending = metering.review + metering.stopped + metering.requested + production.blocked +
-            (olderProduction?.blocked ?? 0) + brp.blocked + failedCustomers.size +
-            (underlayResult.priceTimelineReviewContractIds?.length ?? 0) + (underlayResult.heldPoints?.length ?? 0) + underlayResult.results.filter(row => row.status !== 'ready_for_pricing').length
+          const pending = await countStoppedCustomers(input.companyId, metering, underlayResult, failedCustomers) +
+            production.blocked + (olderProduction?.blocked ?? 0) + brp.blocked
           const blockedIds = underlayResult.results.flatMap(row =>
             row.status === 'needs_review' && row.underlayId ? [row.underlayId] : [])
           if (blockedIds.length) {

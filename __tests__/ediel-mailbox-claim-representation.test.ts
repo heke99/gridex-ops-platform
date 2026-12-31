@@ -291,6 +291,28 @@ describe('shared Ediel mailbox bootstrap', () => {
     await expect(listConfiguredEdielMailboxes(options)).resolves.toEqual([])
   })
 
+  // E02, OPS-081: databasen lämnar högst 1 000 rader per svar.
+  const manyOwners = (total: number, conflictLast = false) => {
+    const rows = [shared, ...Array.from({ length: total - 1 }, (_, n) => ({
+      id: 'inactive-' + n, company_id: 'c' + n, environment, email_address: `b${n}@example.invalid`, imap_host: 'imap.example.invalid', imap_port: 993, username: 'b' + n,
+    }))]
+    if (conflictLast) rows[total - 1] = { ...shared, id: 'other', company_id: 'a', imap_port: 993 } as never
+    fetch.mockImplementationOnce(async () => Response.json([shared]))
+    fetch.mockImplementation(async input => {
+      const from = Number(params(input).get('offset') ?? 0), page = rows.slice(from, from + 1000)
+      return Response.json(page, { headers: { 'Content-Range': `${from}-${from + page.length - 1}/${total}` } })
+    })
+  }
+  it.each([999, 1000, 1001, 2500])('hämtar den aktiva brevlådan när ägarlistan har %i rader', async total => {
+    manyOwners(total)
+    await expect(listConfiguredEdielMailboxes(options)).resolves.toEqual([shared])
+  })
+
+  it('stoppar brevlådan när en annan ägare har samma adress på sista sidan', async () => {
+    manyOwners(1001, true)
+    await expect(listConfiguredEdielMailboxes(options)).resolves.toEqual([])
+  })
+
   it('holds shared polling on incomplete ownership results', async () => {
     fetch.mockImplementationOnce(async () => Response.json([shared]))
     fetch.mockImplementationOnce(async () => Response.json([shared], { headers: { 'Content-Range': '0-0/2' } }))
