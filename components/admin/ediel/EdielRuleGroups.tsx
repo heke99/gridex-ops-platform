@@ -1,5 +1,6 @@
 'use client'
 
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { edielFieldLabel } from '@/lib/admin/edielFieldLabels'
 import { useMemo, useState } from 'react'
 import { saveEdielMessageRuleAction } from '@/app/admin/ediel/settings/actions'
@@ -78,7 +79,7 @@ function formatDate(value: string | null | undefined) {
  if (!value) return '—'
  const date = new Date(value)
  if (Number.isNaN(date.getTime())) return value
- return date.toLocaleString('sv-SE')
+ return formatSwedishTime(date)
 }
 
 function Input({

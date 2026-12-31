@@ -121,6 +121,7 @@ const rpc = vi.fn((name: string, input: Record<string, unknown>) => {
     },
     canonical_capture_ediel_configuration_snapshot: { id: companyId, configuration_hash: 'a'.repeat(64) },
     gridex_company_go_live_readiness: null,
+    gridex_platform_company_counts_v1: {},
   }
   if (!Object.hasOwn(reads, name)) throw Error('Oväntad databasfunktion ' + name)
   const result = { data: reads[name], error: null }

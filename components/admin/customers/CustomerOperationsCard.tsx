@@ -1,5 +1,6 @@
 'use client'
 
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { useFormStatus } from 'react-dom'
 import type { CustomerSiteRow, MeteringPointRow } from '@/lib/masterdata/types'
 import type {
@@ -49,7 +50,7 @@ function SubmitButton({
 
 function formatDateTime(value: string | null): string {
  if (!value) return '—'
- return new Date(value).toLocaleString('sv-SE')
+ return formatSwedishTime(value)
 }
 
 function getLatestPowerOfAttorneyForSite(

@@ -327,7 +327,7 @@ export default async function AdminDashboardPage() {
  <div className="min-h-screen">
  <AdminHeader
  title="Driftöversikt"
- subtitle={isPlatformAdmin ? 'Samlad översikt för Ediel, kunder, fullmakter, drift, mätvärden, faktureringsunderlag och tenant-säkerhet.' : 'Samlad översikt över kunder, fullmakter, leverantörsbyten, mätvärden och fakturaunderlag.'}
+ subtitle={isPlatformAdmin ? 'Samlad översikt för Ediel, kunder, fullmakter, drift, mätvärden, faktureringsunderlag och åtskillnad mellan bolag.' : 'Samlad översikt över kunder, fullmakter, leverantörsbyten, mätvärden och fakturaunderlag.'}
  userEmail={context.email}
  workspaceName={isPlatformAdmin ? 'Gridex Platform' : companyScope.companyName}
  workspaceMode={isPlatformAdmin ? 'platform' : 'tenant'}
@@ -400,14 +400,14 @@ export default async function AdminDashboardPage() {
 {isPlatformAdmin ? (
  <WorkAreaCard
  eyebrow="Ediel Center"
- title="Liveflöde, kvittenser och route-hälsa"
- text="Följ PRODAT, UTILTS, CONTRL och APERAK. Ediel är högst prioriterat eftersom leverantörsbyten och mätvärden bygger på korrekt adressering."
+ title="Meddelanden, svar och kopplingar"
+ text="Följ meddelanden och svar till och från nätägarna."
  href="/admin/ediel"
  cta="Öppna Ediel Live Center"
  >
  <ActionLine label="Meddelanden totalt" value={ediel.totalMessages} tone="emerald" />
  <ActionLine label="Felade meddelanden" value={ediel.failedMessages} tone={ediel.failedMessages > 0 ? 'red' : 'emerald'} />
- <ActionLine label="Aktiva Ediel-routes" value={ediel.activeRoutes} tone={ediel.activeRoutes > 0 ? 'emerald' : 'amber'} />
+ <ActionLine label="Aktiva kopplingar" value={ediel.activeRoutes} tone={ediel.activeRoutes > 0 ? 'emerald' : 'amber'} />
  </WorkAreaCard>
 ) : (
 <WorkAreaCard
@@ -477,7 +477,7 @@ cta={canActOnWork ? 'Öppna åtgärder' : 'Visa listan'}
  <WorkAreaCard
  eyebrow="Plattform"
  title="Bolag, globala användare och styrning"
- text="Detta är en superadmin-yta. Här hanteras tenants, globala användare, roller och plattformsregler. Vanliga elbolag ser inte den här vägen."
+ text="Detta är en superadmin-yta. Här hanteras bolag, globala användare, roller och plattformsregler. Vanliga elbolag ser inte den här vägen."
  href="/admin/companies"
  cta="Öppna plattformens bolag"
  >
@@ -523,7 +523,7 @@ cta={canActOnWork ? 'Öppna åtgärder' : 'Visa listan'}
  <div className="mt-5 flex flex-wrap gap-3">
  {isPlatformAdmin ? (
  <Link href="/admin/ediel/settings" className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-black text-white shadow-sm transition hover:bg-emerald-800">
- Hantera tenantprofil
+ Hantera bolagets profil
  </Link>
  ) : canOpen('company.settings') ? (
  <Link href="/admin/company-settings" className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-black text-white shadow-sm transition hover:bg-emerald-800">
@@ -534,7 +534,7 @@ cta={canActOnWork ? 'Öppna åtgärder' : 'Visa listan'}
  <AdminActionsMenu label="Fler verktyg">
  {isPlatformAdmin ? (
  <Link href="/admin/ediel/routes" className="rounded-2xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-black text-slate-900 transition hover:bg-slate-50">
- Kontrollera routes
+ Kontrollera kopplingar
  </Link>
  ) : null}
  <Link href="/admin/controltower" className="rounded-2xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-black text-slate-900 transition hover:bg-slate-50">

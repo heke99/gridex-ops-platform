@@ -38,9 +38,9 @@ export default async function EdielRuleLogPage({ searchParams }: { searchParams:
       {isPlatformAdmin && <Link href={href(period, !allCompanies)} className="rounded border bg-white px-3 py-1 underline focus-visible:outline">{allCompanies ? 'Visa aktuellt bolag' : 'Visa alla bolag'}</Link>}
     </nav>
     {unavailable ? <p role="status">Mätningen kunde inte hämtas för ditt aktuella bolag och dina behörigheter.</p>
+      : result.truncated ? <p role="status">Perioden har för många mätningar för att räknas helt. Välj en kortare period.</p>
       : !result.summaries.length ? <p>Inga mätta regler i perioden.</p>
       : <div className="overflow-x-auto rounded-xl border bg-white">
-        {result.truncated && <p role="status" className="p-3 text-sm">Urvalet är begränsat; välj en kortare period för fullständiga tal.</p>}
         <table className="w-full text-left text-sm">
           <caption className="sr-only">Regler sorterade på andel skulle avvisa, senaste {period} dagarna{allCompanies ? ', alla bolag' : ''}</caption>
           <thead><tr className="border-b"><th scope="col" className="p-2">Regel</th><th scope="col" className="p-2">Bedömda</th><th scope="col" className="p-2">Skulle avvisa</th><th scope="col" className="p-2">Andel</th><th scope="col" className="p-2">Per motpart</th><th scope="col" className="p-2">Per felkod</th><th scope="col" className="p-2">Senaste meddelanden</th></tr></thead>

@@ -79,6 +79,8 @@ async function fixtureFetch(input: Parameters<typeof fetch>[0], init?: RequestIn
         ? `${offset}-${offset+selected.length-1}/${available.length}` : `*/${available.length}`} : {},
     })
   }
+  // En äldre databas saknar den samlade räkningen.
+  if(table==='gridex_platform_company_counts_v1') return Response.json({code:'PGRST202',message:'saknas'},{status:404})
   expect(companyId).not.toBeNull()
   const values=stats.get(companyId!)
   expect(values).toBeDefined()
@@ -142,7 +144,7 @@ it('includes the oldest company after 500 in totals and ranking before limiting 
   expect(card(html,'Misslyckade Ediel')).toBe('4')
   expect(html).toContain('Visar 250 av 501 bolag')
   expect(calls.filter(call=>call.table==='companies')).toHaveLength(3)
-  expect(calls).toHaveLength(501*7+3)
+  expect(calls).toHaveLength(501*7+3+1) // Ett försök att räkna alla bolag samlat.
 })
 
 it('shows a verified zero and no leading company even if Ediel alarms exist', async()=>{

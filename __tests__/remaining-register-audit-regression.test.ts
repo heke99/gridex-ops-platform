@@ -32,11 +32,12 @@ function query(table: string) {
         string,
         unknown
     ]> = [];
+    const searches: string[] = [];
     const orders: Array<[
         string,
         boolean
     ]> = [];
-    const result = () => { let rows = (io.tables[table] ?? []).filter(row => filters.every(([key, value]) => Array.isArray(value) ? value.includes(row[key]) : row[key] === value)); for (const [key, asc] of [...orders].reverse())
+    const result = () => { let rows = (io.tables[table] ?? []).filter(row => filters.every(([key, value]) => Array.isArray(value) ? value.includes(row[key]) : row[key] === value) && searches.every(search => [...search.matchAll(/([a-z_]+)\.ilike\."%([^"]*)%"/g)].some(([, column, text]) => String(row[column] ?? '').toLowerCase().includes(text.toLowerCase())))); for (const [key, asc] of [...orders].reverse())
         rows = [...rows].sort((a, b) => { const x = a[key], y = b[key]; return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x ?? '').localeCompare(String(y ?? ''))) * (asc ? 1 : -1); }); const count = rows.length; rows = rows.slice(start, Math.min(end + 1, start + io.cap)); if (columns !== '*')
         rows = rows.map(row => Object.fromEntries(columns.split(',').map(x => x.trim()).filter(x => x in row).map(x => [x, row[x]]))); io.calls.push({ table, filters, limit: end - start + 1 }); return { data: rows, error: io.failedTable === table ? { message: 'synthetic transport error' } : null, count: io.missingCount ? null : count };
     };
@@ -51,7 +52,7 @@ function query(table: string) {
         match: (scope: Record<string, unknown>) => { filters.push(...Object.entries(scope)); return q; },
         eq: (key: string, value: unknown) => { filters.push([key, value]); return q; }, in: (key: string, value: unknown[]) => { filters.push([key, value]); return q; }, order: (key: string, options?: {
             ascending?: boolean;
-        }) => { orders.push([key, options?.ascending !== false]); return q; }, limit: (limit: number) => { end = limit - 1; return q; }, range: (a: number, b: number) => { start = a; end = b; return q; }, or: () => q, neq: () => q, gt: () => q, gte: () => q, lt: () => q, lte: () => q, not: () => q, ilike: () => q, is: () => q,
+        }) => { orders.push([key, options?.ascending !== false]); return q; }, limit: (limit: number) => { end = limit - 1; return q; }, range: (a: number, b: number) => { start = a; end = b; return q; }, or: (search: string) => { if (search.includes('.ilike."%')) searches.push(search); return q; }, neq: () => q, gt: () => q, gte: () => q, lt: () => q, lte: () => q, not: () => q, ilike: () => q, is: () => q,
         single: async () => ({ ...result(), data: result().data[0] ?? null }), maybeSingle: async () => ({ ...result(), data: result().data[0] ?? null }), then: (resolve: (value: unknown) => unknown) => Promise.resolve(response()).then(resolve) };
     return q;
 }
@@ -144,7 +145,7 @@ it('keeps audit raw codes and IDs in the platform view only', async () => {
     expect(html).toContain('Kunduppgifter uppdaterade');
     expect(io.calls.at(-1)?.table).toBe('gridex_audit_business_v');
     const rawSearch = captureRender(await Page({ searchParams: Promise.resolve({ q: 'raw-internal-identity' }) }));
-    expect(rawSearch).toContain('Inga ändringar hittades');
+    expect(rawSearch).toContain('Inga händelser hittades');
     const businessSearch = captureRender(await Page({ searchParams: Promise.resolve({ q: 'kunduppgifter' }) }));
     expect(businessSearch).toContain('Kunduppgifter uppdaterade');
     io.platform = true;

@@ -60,7 +60,7 @@ export default async function ProducerMandatesPage({ searchParams }: { searchPar
   return (
     <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
       <h1 className="text-2xl font-semibold">{title}</h1>
-      <p>Registrera ett uppdrag från en elproducent och ansök om start eller avslut för inmatningspunkten. Ansökan handläggs manuellt med nätföretaget. Uppdraget ger ingen rätt att skicka Z13 eller Z18 och inget skickas härifrån.</p>
+      <p>Registrera ett uppdrag från en elproducent och ansök om start eller avslut för inmatningspunkten. Ansökan handläggs manuellt med nätföretaget. Uppdraget ger ingen rätt att begära mätvärden och inget skickas härifrån.</p>
       {params.error ? <p role="alert" className="text-red-700">{ruleReviewError(String(params.error))}</p> : null}
       {params.ok ? <p role="status">Sparat.</p> : null}
       {failed ? <p role="alert">Uppgifterna kunde inte läsas med aktuell bolagsbehörighet.</p> : null}

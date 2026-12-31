@@ -1,3 +1,4 @@
+import { databaseSearch, readByIds } from '@/lib/db/completeRead'
 import { isBillingPartner, protectedCustomerIds } from '@/lib/customers/protectedIdentity'
 import { isUnderlayWriteBusy, underlayWriteError } from '@/lib/billing/underlayPeriodOverlap'
 import { loadMeteringResolutionRequirements } from '@/lib/metering/contractMeteringResolution'
@@ -25,9 +26,7 @@ import {
   buildSitePayload,
   getCustomerExportContext,
   requireContextCompanyId,
-  matchesQuery,
   mergeJsonObjects,
-  normalizeQuery,
 } from './db-shared'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import {
@@ -83,29 +82,16 @@ export async function listAllGridOwnerDataRequests(options: {
     requestQuery = requestQuery.eq('company_id', options.companyId)
   }
 
+  const search = databaseSearch(options.query, {
+    ids: ['id', 'customer_id', 'site_id', 'metering_point_id', 'grid_owner_id'],
+    texts: ['request_scope', 'status', 'external_reference', 'notes', 'failure_reason'],
+  })
+  if (search) requestQuery = requestQuery.or(search)
+
   const { data, error } = await requestQuery.limit(options.limit ?? 200)
   if (error) throw error
 
-  const rows = (data ?? []) as GridOwnerDataRequestRow[]
-  const query = normalizeQuery(options.query)
-
-  return rows.filter((row) =>
-    matchesQuery(
-      [
-        row.id,
-        row.customer_id,
-        row.site_id,
-        row.metering_point_id,
-        row.grid_owner_id,
-        row.request_scope,
-        row.status,
-        row.external_reference,
-        row.notes,
-        row.failure_reason,
-      ],
-      query
-    )
-  )
+  return (data ?? []) as GridOwnerDataRequestRow[]
 }
 
 async function withGridOwnerRequestLinks(values: MeteringValueRow[]): Promise<MeteringValueRow[]> {
@@ -113,13 +99,16 @@ async function withGridOwnerRequestLinks(values: MeteringValueRow[]): Promise<Me
   const ids = rows.filter((row) => row.source_request_id !== null).map((row) => row.id)
   if (ids.length === 0) return rows
 
-  const { data, error } = await supabaseService.from('gridex_operator_meter_request_links_v1')
-    .select('id, company_id, customer_id, request_id').eq('source', 'meter_value').in('id', ids)
-  if (error) {
-    console.warn('[metering-values] Kunde inte verifiera ursprungsbegärans länk', error.code)
+  type Link = { id: string; company_id: string; customer_id: string; request_id: string }
+  let found: Link[]
+  try {
+    found = await readByIds<Link>(ids, (chunk) => supabaseService.from('gridex_operator_meter_request_links_v1')
+      .select('id, company_id, customer_id, request_id').eq('source', 'meter_value').in('id', chunk))
+  } catch (error) {
+    console.warn('[metering-values] Kunde inte verifiera ursprungsbegärans länk', (error as { code?: string }).code)
     return rows
   }
-  const links = new Map((data ?? []).map((row) => [row.id, row]))
+  const links = new Map(found.map((row) => [row.id, row]))
   return rows.map((row) => {
     const link = links.get(row.id)
     if (!link || link.company_id !== row.company_id || link.customer_id !== row.customer_id) return row
@@ -152,33 +141,31 @@ export async function listAllMeteringValues(options: {
   limit?: number
 } = {}): Promise<MeteringValueRow[]> {
   if (!options.companyId) return []
-  const { data, error } = await supabaseService
+  let query = supabaseService
     .from('metering_values_list_readable_v1')
     .select('*')
     .eq('company_id', options.companyId)
+
+  const search = databaseSearch(options.query, {
+    ids: ['id', 'customer_id', 'site_id', 'metering_point_id', 'grid_owner_id'],
+    texts: ['reading_type', 'quality_code', 'source_system'],
+  })
+  if (search) query = query.or(search)
+
+  const { data, error } = await query
     .order('read_at', { ascending: false })
     .limit(options.limit ?? 200)
 
   if (error) throw error
+  return withGridOwnerRequestLinks((data ?? []) as MeteringValueRow[])
+}
 
-  const rows = (data ?? []) as MeteringValueRow[]
-  const query = normalizeQuery(options.query)
-
-  return withGridOwnerRequestLinks(rows.filter((row) =>
-    matchesQuery(
-      [
-        row.id,
-        row.customer_id,
-        row.site_id,
-        row.metering_point_id,
-        row.grid_owner_id,
-        row.reading_type,
-        row.quality_code,
-        row.source_system,
-      ],
-      query
-    )
-  ))
+/** De underlag som visade exporter pekar på, oavsett hur gamla de är. */
+export async function listBillingUnderlaysByIds(ids: string[], companyId?: string | null): Promise<BillingUnderlayRow[]> {
+  return readByIds<BillingUnderlayRow>(ids, (chunk, from, to) => {
+    const query = supabaseService.from('billing_underlays').select('*').in('id', chunk)
+    return (companyId ? query.eq('company_id', companyId) : query).order('id', { ascending: true }).range(from, to)
+  })
 }
 
 export async function listBillingUnderlaysByCustomerId(
@@ -423,27 +410,16 @@ export async function listAllBillingUnderlays(options: {
     queryBuilder = queryBuilder.eq('company_id', options.companyId)
   }
 
+  const search = databaseSearch(options.query, {
+    ids: ['id', 'customer_id', 'site_id', 'metering_point_id', 'grid_owner_id'],
+    texts: ['status', 'source_system', 'failure_reason'],
+  })
+  if (search) queryBuilder = queryBuilder.or(search)
+
   const { data, error } = await queryBuilder.limit(options.limit ?? 200)
   if (error) throw error
 
-  const rows = (data ?? []) as BillingUnderlayRow[]
-  const query = normalizeQuery(options.query)
-
-  return rows.filter((row) =>
-    matchesQuery(
-      [
-        row.id,
-        row.customer_id,
-        row.site_id,
-        row.metering_point_id,
-        row.grid_owner_id,
-        row.status,
-        row.source_system,
-        row.failure_reason,
-      ],
-      query
-    )
-  )
+  return (data ?? []) as BillingUnderlayRow[]
 }
 
 export async function listAllPartnerExports(options: {
@@ -470,29 +446,16 @@ export async function listAllPartnerExports(options: {
     queryBuilder = queryBuilder.eq('company_id', options.companyId)
   }
 
+  const search = databaseSearch(options.query, {
+    ids: ['id', 'customer_id', 'site_id', 'metering_point_id', 'billing_underlay_id'],
+    texts: ['export_kind', 'status', 'target_system', 'external_reference', 'failure_reason'],
+  })
+  if (search) queryBuilder = queryBuilder.or(search)
+
   const { data, error } = await queryBuilder.limit(options.limit ?? 200)
   if (error) throw error
 
-  const rows = (data ?? []) as PartnerExportRow[]
-  const query = normalizeQuery(options.query)
-
-  return rows.filter((row) =>
-    matchesQuery(
-      [
-        row.id,
-        row.customer_id,
-        row.site_id,
-        row.metering_point_id,
-        row.billing_underlay_id,
-        row.export_kind,
-        row.status,
-        row.target_system,
-        row.external_reference,
-        row.failure_reason,
-      ],
-      query
-    )
-  )
+  return (data ?? []) as PartnerExportRow[]
 }
 
 export async function updateGridOwnerDataRequestBusiness(input: {

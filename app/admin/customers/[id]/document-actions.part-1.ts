@@ -266,7 +266,7 @@ export async function handleArchivedDocumentLinkedRecords(params: {
         outboundRequestId: row.id,
         status: 'cancelled',
         externalReference: row.external_reference,
-        failureReason: `Outbound stoppades eftersom dokument ${params.document.id} arkiverades. Orsak: ${params.reason}`,
+        failureReason: `Utskicket stoppades eftersom dokumentet arkiverades. Orsak: ${params.reason}`,
         responsePayload: nextPayload,
       })
       impact.cancelledOutboundIds.push(row.id)
@@ -297,7 +297,7 @@ export async function handleArchivedDocumentLinkedRecords(params: {
         requestId: row.id,
         status: 'failed',
         externalReference: row.external_reference,
-        failureReason: `Switchärendet stoppades eftersom dokument ${params.document.id} arkiverades. Orsak: ${params.reason}`,
+        failureReason: `Leverantörsbytet stoppades eftersom dokumentet arkiverades. Orsak: ${params.reason}`,
       })
 
       await updateSupplierSwitchValidationSnapshot(supabase, {
@@ -593,7 +593,7 @@ export async function ensureSwitchRequestAndOutboundFromDocument(params: {
 
   const site = await findCustomerSiteById(supabase, params.siteId)
   if (!site?.company_id || site.customer_id !== params.customerId || site.company_id !== params.document.company_id) {
-    throw new Error('Anläggningen hittades inte för switchskapande')
+    throw new Error('Anläggningen för leverantörsbytet hittades inte')
   }
 
   const [meteringPoints, powersOfAttorney] = await Promise.all([
@@ -736,7 +736,7 @@ export async function ensureSwitchRequestAndOutboundFromDocument(params: {
         switchRequestId: switchRequest.id,
         eventType: 'outbound_queued',
         eventStatus: outbound.status,
-        message: `Outbound ${outbound.id} köad direkt från dokumentuppladdning.`,
+        message: 'Utskicket lades i kö när dokumentet laddades upp.',
         payload: {
           outboundRequestId: outbound.id,
           authorizationDocumentId: params.document.id,
@@ -814,7 +814,7 @@ export async function resolveUploadAutomationDecision(params: {
     (shouldCreateGridOwnerRequests || shouldCreateSwitchRequest || shouldQueueSwitchOutbound)
   ) {
     blockedReasons.push(
-      'Automatiska request-/switch-steg hoppades över eftersom ingen anläggning valdes.'
+      'Begäran och leverantörsbyte skapades inte eftersom ingen anläggning valdes.'
     )
 
     return {
@@ -900,7 +900,7 @@ export async function resolveUploadAutomationDecision(params: {
       shouldCreateSwitchRequest = false
       shouldQueueSwitchOutbound = false
       blockedReasons.push(
-        'Supplier switch/outbound skapades inte eftersom anläggningen saknar mätpunkt.'
+        'Leverantörsbytet skapades inte eftersom anläggningen saknar mätpunkt.'
       )
     }
   }
@@ -914,7 +914,7 @@ export async function resolveUploadAutomationDecision(params: {
       shouldCreateSwitchRequest = false
       shouldQueueSwitchOutbound = false
       blockedReasons.push(
-        'Supplier switch/outbound stoppades eftersom komplett avtal inte skapade någon kopplad fullmakt.'
+        'Leverantörsbytet stoppades eftersom komplett avtal inte skapade någon kopplad fullmakt.'
       )
     }
   }
@@ -923,7 +923,7 @@ export async function resolveUploadAutomationDecision(params: {
     shouldCreateSwitchRequest = false
     shouldQueueSwitchOutbound = false
     blockedReasons.push(
-      'Supplier switch/outbound stoppades eftersom dokumentet inte markerades som signerat.'
+      'Leverantörsbytet stoppades eftersom dokumentet inte markerades som signerat.'
     )
   }
 

@@ -1,3 +1,4 @@
+import { readAllRows, readByIds } from '@/lib/db/completeRead'
 import { supabaseService } from '@/lib/supabase/service'
 import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 
@@ -18,7 +19,8 @@ export type ReconciliationCheckResult = {
 }
 
 const SAMPLE_LIMIT = 5
-const SCAN_LIMIT = 5000
+// Varje avtal och post ska kontrolleras. Nås gränsen blir kontrollen ett fel, aldrig ett delresultat.
+const READ_ALL = { pageSize: 1000, maxRows: 500_000 }
 
 function stringValue(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
@@ -51,15 +53,16 @@ async function checkContractsWithoutCustomerOrSite(context: CheckContext): Promi
     severity: 'critical' as const,
   }
   try {
-    let query = supabaseService
-      .from('customer_contracts')
-      .select('id,customer_id,customer_site_id,site_id')
-      .in('status', ACTIVE_CONTRACT_STATUSES)
-      .limit(SCAN_LIMIT)
-    if (context.companyId) query = query.eq('company_id', context.companyId)
-    const { data, error } = await query
-    if (error) throw error
-    const rows = (data ?? []) as Record<string, unknown>[]
+    const data = await readAllRows<Record<string, unknown>>((from, to) => {
+      const query = supabaseService
+        .from('customer_contracts')
+        .select('id,customer_id,customer_site_id,site_id')
+        .in('status', ACTIVE_CONTRACT_STATUSES)
+        .order('id')
+        .range(from, to)
+      return context.companyId ? query.eq('company_id', context.companyId) : query
+    }, READ_ALL)
+    const rows = data
     const broken = rows.filter((row) => !stringValue(row.customer_id) || (!stringValue(row.customer_site_id) && !stringValue(row.site_id)))
     return [{
       ...base,
@@ -86,35 +89,25 @@ async function checkActiveContractsMissingPriceAreaOrSnapshot(context: CheckCont
     severity: 'warning' as const,
   }
   try {
-    let query = supabaseService
-      .from('customer_contracts')
-      .select('id,customer_site_id,site_id')
-      .in('status', ACTIVE_CONTRACT_STATUSES)
-      .limit(SCAN_LIMIT)
-    if (context.companyId) query = query.eq('company_id', context.companyId)
-    const { data, error } = await query
-    if (error) throw error
-    const contracts = (data ?? []) as Record<string, unknown>[]
+    const data = await readAllRows<Record<string, unknown>>((from, to) => {
+      const query = supabaseService
+        .from('customer_contracts')
+        .select('id,customer_site_id,site_id')
+        .in('status', ACTIVE_CONTRACT_STATUSES)
+        .order('id')
+        .range(from, to)
+      return context.companyId ? query.eq('company_id', context.companyId) : query
+    }, READ_ALL)
+    const contracts = data
 
     const siteIds = Array.from(new Set(contracts
       .map((row) => stringValue(row.customer_site_id) ?? stringValue(row.site_id))
       .filter((value): value is string => Boolean(value))))
 
     const priceAreaBySite = new Map<string, string | null>()
-    for (let i = 0; i < siteIds.length; i += 500) {
-      const batch = siteIds.slice(i, i + 500)
-      const { data: sites, error: siteError } = await supabaseService
-        .from('customer_sites')
-        .select('id,price_area_code')
-        .in('id', batch)
-      if (siteError) {
-        if (missingSchema(siteError)) break
-        throw siteError
-      }
-      for (const site of (sites ?? []) as Record<string, unknown>[]) {
-        priceAreaBySite.set(String(site.id), stringValue(site.price_area_code))
-      }
-    }
+    const sites = await readByIds<{ id: string; price_area_code: unknown }>(siteIds, (ids, from, to) => supabaseService
+      .from('customer_sites').select('id,price_area_code').in('id', ids).order('id').range(from, to))
+    for (const site of sites) priceAreaBySite.set(String(site.id), stringValue(site.price_area_code))
 
     const missingPriceArea = contracts.filter((row) => {
       const siteId = stringValue(row.customer_site_id) ?? stringValue(row.site_id)
@@ -124,20 +117,12 @@ async function checkActiveContractsMissingPriceAreaOrSnapshot(context: CheckCont
 
     const contractIds = contracts.map((row) => String(row.id))
     const contractsWithSnapshot = new Set<string>()
-    for (let i = 0; i < contractIds.length; i += 500) {
-      const batch = contractIds.slice(i, i + 500)
-      const { data: snapshots, error: snapshotError } = await supabaseService
-        .from('contract_price_snapshots')
-        .select('contract_id')
-        .in('contract_id', batch)
-      if (snapshotError) {
-        if (missingSchema(snapshotError)) break
-        throw snapshotError
-      }
-      for (const snapshot of (snapshots ?? []) as Record<string, unknown>[]) {
-        const contractId = stringValue(snapshot.contract_id)
-        if (contractId) contractsWithSnapshot.add(contractId)
-      }
+    // Ett avtal kan ha många prisversioner. Alla läses så att inget avtal pekas ut felaktigt.
+    const snapshots = await readByIds<{ id: string; contract_id: unknown }>(contractIds, (ids, from, to) => supabaseService
+      .from('contract_price_snapshots').select('id,contract_id').in('contract_id', ids).order('id').range(from, to), READ_ALL)
+    for (const snapshot of snapshots) {
+      const contractId = stringValue(snapshot.contract_id)
+      if (contractId) contractsWithSnapshot.add(contractId)
     }
     const missingSnapshot = contracts.filter((row) => !contractsWithSnapshot.has(String(row.id)))
 
@@ -170,15 +155,16 @@ async function checkOpenSwitchesMissingPrerequisites(context: CheckContext): Pro
     severity: 'critical' as const,
   }
   try {
-    let query = supabaseService
-      .from('supplier_switch_requests')
-      .select('id,customer_site_id,site_id')
-      .in('status', OPEN_SWITCH_STATUSES)
-      .limit(SCAN_LIMIT)
-    if (context.companyId) query = query.eq('company_id', context.companyId)
-    const { data, error } = await query
-    if (error) throw error
-    const switches = (data ?? []) as Record<string, unknown>[]
+    const data = await readAllRows<Record<string, unknown>>((from, to) => {
+      const query = supabaseService
+        .from('supplier_switch_requests')
+        .select('id,customer_site_id,site_id')
+        .in('status', OPEN_SWITCH_STATUSES)
+        .order('id')
+        .range(from, to)
+      return context.companyId ? query.eq('company_id', context.companyId) : query
+    }, READ_ALL)
+    const switches = data
 
     const siteIds = Array.from(new Set(switches
       .map((row) => stringValue(row.customer_site_id) ?? stringValue(row.site_id))
@@ -186,25 +172,16 @@ async function checkOpenSwitchesMissingPrerequisites(context: CheckContext): Pro
 
     const gridOwnerBySite = new Map<string, string | null>()
     const sitesWithMeteringPoint = new Set<string>()
-    for (let i = 0; i < siteIds.length; i += 500) {
-      const batch = siteIds.slice(i, i + 500)
-      const [sites, meteringPoints] = await Promise.all([
-        supabaseService.from('customer_sites').select('id,grid_owner_id').in('id', batch),
-        supabaseService.from('metering_points').select('site_id').in('site_id', batch),
-      ])
-      if (sites.error) {
-        if (missingSchema(sites.error)) break
-        throw sites.error
-      }
-      for (const site of (sites.data ?? []) as Record<string, unknown>[]) {
-        gridOwnerBySite.set(String(site.id), stringValue(site.grid_owner_id))
-      }
-      if (!meteringPoints.error) {
-        for (const point of (meteringPoints.data ?? []) as Record<string, unknown>[]) {
-          const siteId = stringValue(point.site_id)
-          if (siteId) sitesWithMeteringPoint.add(siteId)
-        }
-      }
+    const [sites, meteringPoints] = await Promise.all([
+      readByIds<{ id: string; grid_owner_id: unknown }>(siteIds, (ids, from, to) => supabaseService
+        .from('customer_sites').select('id,grid_owner_id').in('id', ids).order('id').range(from, to)),
+      readByIds<{ id: string; site_id: unknown }>(siteIds, (ids, from, to) => supabaseService
+        .from('metering_points').select('id,site_id').in('site_id', ids).order('id').range(from, to)),
+    ])
+    for (const site of sites) gridOwnerBySite.set(String(site.id), stringValue(site.grid_owner_id))
+    for (const point of meteringPoints) {
+      const siteId = stringValue(point.site_id)
+      if (siteId) sitesWithMeteringPoint.add(siteId)
     }
 
     const broken = switches.filter((row) => {
@@ -305,16 +282,17 @@ async function checkSentItemsWithoutProviderGuid(context: CheckContext): Promise
     severity: 'critical' as const,
   }
   try {
-    let query = supabaseService
-      .from('invoice_export_items')
-      .select('id')
-      .eq('status', 'sent')
-      .is('provider_invoice_guid', null)
-      .limit(SCAN_LIMIT)
-    if (context.companyId) query = query.eq('company_id', context.companyId)
-    const { data, error } = await query
-    if (error) throw error
-    const rows = (data ?? []) as Record<string, unknown>[]
+    const data = await readAllRows<Record<string, unknown>>((from, to) => {
+      const query = supabaseService
+        .from('invoice_export_items')
+        .select('id')
+        .eq('status', 'sent')
+        .is('provider_invoice_guid', null)
+        .order('id')
+        .range(from, to)
+      return context.companyId ? query.eq('company_id', context.companyId) : query
+    }, READ_ALL)
+    const rows = data
     return [{
       ...base,
       count: rows.length,
@@ -334,16 +312,17 @@ async function checkDuplicateBillingPerContractPeriod(context: CheckContext): Pr
     severity: 'critical' as const,
   }
   try {
-    let query = supabaseService
-      .from('billing_underlays')
-      .select('id,contract_id,metering_point_id,underlay_year,underlay_month')
-      .order('created_at', { ascending: false })
-      .limit(SCAN_LIMIT)
-    if (context.companyId) query = query.eq('company_id', context.companyId)
-    const { data, error } = await query
-    if (error) throw error
+    const data = await readAllRows<Record<string, unknown>>((from, to) => {
+      const query = supabaseService
+        .from('billing_underlays')
+        .select('id,contract_id,metering_point_id,underlay_year,underlay_month')
+        .order('created_at', { ascending: false })
+        .order('id')
+        .range(from, to)
+      return context.companyId ? query.eq('company_id', context.companyId) : query
+    }, READ_ALL)
     const groups = new Map<string, string[]>()
-    for (const row of (data ?? []) as Record<string, unknown>[]) {
+    for (const row of data) {
       const anchor = stringValue(row.contract_id) ?? `mp:${stringValue(row.metering_point_id) ?? 'unknown'}`
       const key = `${anchor}:${numberValue(row.underlay_year)}-${numberValue(row.underlay_month)}`
       const ids = groups.get(key) ?? []
@@ -370,16 +349,17 @@ async function checkRetryQueueHealth(context: CheckContext): Promise<Reconciliat
     severity: 'warning' as const,
   }
   try {
-    let query = supabaseService
-      .from('invoice_export_items')
-      .select('id')
-      .eq('status', 'failed_retryable')
-      .lte('next_retry_at', new Date(Date.now() - 60 * 60 * 1000).toISOString())
-      .limit(SCAN_LIMIT)
-    if (context.companyId) query = query.eq('company_id', context.companyId)
-    const { data, error } = await query
-    if (error) throw error
-    const rows = (data ?? []) as Record<string, unknown>[]
+    const data = await readAllRows<Record<string, unknown>>((from, to) => {
+      const query = supabaseService
+        .from('invoice_export_items')
+        .select('id')
+        .eq('status', 'failed_retryable')
+        .lte('next_retry_at', new Date(Date.now() - 60 * 60 * 1000).toISOString())
+        .order('id')
+        .range(from, to)
+      return context.companyId ? query.eq('company_id', context.companyId) : query
+    }, READ_ALL)
+    const rows = data
     return [{
       ...base,
       count: rows.length,

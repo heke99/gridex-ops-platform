@@ -166,10 +166,10 @@ describe('annan uppsägning anmäls skriftligt samma dag', { timeout: 60_000 }, 
     expect(await receipt(taskId!)).toContain('Uppsägningen är en hävning')
     expect(await page()).not.toContain('name="content"')
     // Den som registrerade är enda personen med rätt att ändra uppgifterna här, men ingen får godkänna Z08H.
-    expect(await page()).toContain('Ingen i bolaget får godkänna underlaget till Z08H')
+    expect(await page()).toContain('Ingen i bolaget får godkänna underlaget till hävningen')
     expect(await page()).not.toContain('produktionsavtal')
     await seed(`insert into customer_contracts(id,company_id,customer_id,contract_name,energy_direction,status) values ('${id(33)}','${COMPANY}','${CUSTOMER}','Produktion','production','active')`)
-    try { expect(await page()).toContain('Kunden har också ett produktionsavtal. Z08H avslutar inte det.') } finally { await seed(`delete from customer_contracts where id = '${id(33)}'`) }
+    try { expect(await page()).toContain('Kunden har också ett produktionsavtal. Hävningen avslutar inte det.') } finally { await seed(`delete from customer_contracts where id = '${id(33)}'`) }
     await seed(`update customer_operation_tasks set metadata = metadata - 'termination_kind'`)
     expect(await receipt(taskId!)).toContain('saknar uppgift om den är en hävning')
     expect((await task()).status).toBe('open')

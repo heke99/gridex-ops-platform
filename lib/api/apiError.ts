@@ -41,6 +41,8 @@ const RETRYABLE_ERROR_CODES: ReadonlySet<string> = new Set([
       && Array.isArray(definition.routes) && definition.routes.includes('tenant_authenticated'))
     .map(([code]) => code),
   'idempotency_completion_uncertain',
+  // Det första anropet pågår. Samma anrop strax efter ger det färdiga svaret (SIM-24).
+  'idempotency_in_progress',
   'invoice_read_incomplete',
   'invoice_read_model_unavailable',
   'site_metering_points_read_incomplete',
@@ -52,6 +54,12 @@ const RETRYABLE_ERROR_CODES: ReadonlySet<string> = new Set([
 
 export function isRetryableApiErrorCode(code: string): boolean {
   return RETRYABLE_ERROR_CODES.has(code)
+}
+
+/** Sekunder att vänta innan samma anrop görs om, för fel som löser sig av sig själva. */
+export function retryAfterSecondsForBody(body: unknown): number | null {
+  const error = (body as { error?: { code?: unknown } } | null)?.error
+  return error?.code === 'idempotency_in_progress' ? 2 : null
 }
 
 function text(value: unknown): string | null {

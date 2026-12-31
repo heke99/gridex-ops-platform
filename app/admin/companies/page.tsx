@@ -1,3 +1,4 @@
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import Link from 'next/link'
 import CompanyCreateForm from './CompanyCreateForm'
 import { redirect } from 'next/navigation'
@@ -81,7 +82,7 @@ function formatDate(value: string | null | undefined) {
   if (!value) return '–'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
-  return date.toLocaleString('sv-SE')
+  return formatSwedishTime(date)
 }
 
 function StatusBadge({ status }: { status: CompanyOperationalStatus }) {
@@ -155,7 +156,7 @@ export default async function CompaniesPage({
   ])
 
   const pausedCount = companies.filter((company) => company.status === 'paused').length
-  const blockedCount = companies.filter((company) => !company.canHardDelete || company.missingEdielProfile || company.blockedBillingUnderlays > 0).length
+  const blockedCount = companies.filter((company) => !company.canHardDelete || company.missingEdielProfile || (company.blockedBillingUnderlays ?? 0) > 0).length
   const activeCount = companies.filter((company) => company.status === 'active' || company.status === 'onboarding').length
 
   return (
@@ -209,7 +210,7 @@ export default async function CompaniesPage({
               <div className="grid min-w-0 gap-4 2xl:grid-cols-2">
                 {companies.map((company) => {
                   const copy = getCompanyStatusCopy(company.status)
-                  const hasOperationalBlockers = company.missingEdielProfile || company.blockedBillingUnderlays > 0
+                  const hasOperationalBlockers = company.missingEdielProfile || (company.blockedBillingUnderlays ?? 0) > 0
                   const terminal = company.status === 'closed' || company.status === 'deleted_test_only'
                   const canRequestDeletion = canTransitionCompanyStatus(company.status, 'pending_deletion') && company.status !== 'pending_deletion'
                   const canDeleteTestOnly = company.canHardDelete && (
@@ -242,16 +243,18 @@ export default async function CompaniesPage({
                       </div>
 
                       <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                        <StatBox label="Användare" value={company.activeUsers} />
-                        <StatBox label="Kunder" value={company.customers} />
-                        <StatBox label="Avtalsprodukter" value={company.contractOffers} />
-                        <StatBox label="Publicerade" value={company.publishedContractOffers} />
-                        <StatBox label="Kundavtal" value={company.customerContracts} />
-                        <StatBox label="Ediel" value={company.edielMessages} />
-                        <StatBox label="Mätvärden" value={company.meteringValues} />
-                        <StatBox label="Exporter" value={company.partnerExports} />
+                        <StatBox label="Användare" value={company.activeUsers ?? 'Okänt'} />
+                        <StatBox label="Kunder" value={company.customers ?? 'Okänt'} />
+                        <StatBox label="Avtalsprodukter" value={company.contractOffers ?? 'Okänt'} />
+                        <StatBox label="Publicerade" value={company.publishedContractOffers ?? 'Okänt'} />
+                        <StatBox label="Kundavtal" value={company.customerContracts ?? 'Okänt'} />
+                        <StatBox label="Ediel" value={company.edielMessages ?? 'Okänt'} />
+                        <StatBox label="Mätvärden" value={company.meteringValues ?? 'Okänt'} />
+                        <StatBox label="Exporter" value={company.partnerExports ?? 'Okänt'} />
                         <StatBox label="Senaste" value={formatDate(company.latestAuditAt ?? company.latestEdielAt)} />
                       </div>
+
+                      {company.customers === null ? <p role="status" className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">Bolagets antal kunde inte läsas just nu. Ladda om sidan om en stund.</p> : null}
 
                       {company.status_reason ? (
                         <p className="mt-4 break-words rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
@@ -264,7 +267,7 @@ export default async function CompaniesPage({
                           <h4 className="text-sm font-semibold text-orange-950">Blockerare</h4>
                           <ul className="mt-2 space-y-1 text-sm text-orange-800">
                             {company.missingEdielProfile ? <li>Saknar aktiv Ediel-aktörsprofil.</li> : null}
-                            {company.blockedBillingUnderlays > 0 ? <li>{company.blockedBillingUnderlays} faktureringsunderlag kräver kontroll.</li> : null}
+                            {(company.blockedBillingUnderlays ?? 0) > 0 ? <li>{company.blockedBillingUnderlays} faktureringsunderlag kräver kontroll.</li> : null}
                             {company.deleteBlockers.length > 0 ? <li>{company.deleteBlockers.map((blocker) => `${blocker.label}: ${blocker.count}`).join(' · ')}</li> : null}
                           </ul>
                         </div>

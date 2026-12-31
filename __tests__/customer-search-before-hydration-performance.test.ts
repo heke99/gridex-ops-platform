@@ -24,7 +24,7 @@ describe('advanced customer registry filtering performance invariants', () => {
     expect(visibleRowsIndex).toBeGreaterThan(baseRowsIndex)
     expect(candidatesIndex).toBeGreaterThan(visibleRowsIndex)
     expect(hydrationIndex).toBeGreaterThan(candidatesIndex)
-    expect(fallback).toContain('matchesText(row, query) && matchesCustomerType(row, customerType)')
+    expect(fallback).toContain('(matchesText(row, query) || facilityCustomerIds.has(row.id)) && matchesCustomerType(row, customerType)')
   })
 
   it('keeps derived contract and operational flags after hydration', () => {

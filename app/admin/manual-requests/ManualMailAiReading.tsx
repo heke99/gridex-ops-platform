@@ -77,7 +77,7 @@ function AiReading({ raw, companyId, customerId, requestId }: MatchContext & { r
   return (
     <details className="max-w-md break-words">
       <summary className="cursor-pointer font-semibold text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900">AI-läsning: {labels[reading.outcome ?? ''] ?? 'Övrigt svar'}</summary>
-      <p className="mt-2 text-slate-600">Läsunderlag med källcitat. Servern validerar uppgifterna före automatisk tillämpning. AI väljer inte tenant eller kund och utför inga ändringar själv.</p>
+      <p className="mt-2 text-slate-600">Läsunderlag med källcitat. Servern validerar uppgifterna före automatisk tillämpning. AI väljer inte bolag eller kund och utför inga ändringar själv.</p>
       {reading.review_reasons?.length ? <ul className="mt-2 list-disc pl-5 text-amber-800">{reading.review_reasons.map(reason => <li key={reason}>{reviewLabels[reason]}</li>)}</ul> : null}
       {reading.review_reasons === undefined ? <p className="mt-2 text-amber-800">Äldre läsning saknar kontroll av villkor och osäkra uppgifter.</p> : null}
       {reading.outcome_quote ? <blockquote className="mt-2 whitespace-pre-wrap border-l-2 border-slate-300 pl-2 text-slate-600">{reading.outcome_quote}</blockquote> : null}

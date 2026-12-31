@@ -13,7 +13,7 @@ export function supplierTerminationRequirements(kind: string, disconnectionReque
 export function terminationReviewDayText(kind: string, supplyEndOn: string): string {
   if (kind !== 'rescission') return 'Prövningen av klagomål och tvist görs på uppsägningsdagen och gäller samma dag.'
   const day = rescissionActionDay(supplyEndOn)
-  return `Prövningen av klagomål och tvist görs på uppsägningsdagen och gäller åtgärdsdagen${day ? ` ${day}` : ''}, dygnet efter sista leveransdagen. Samma prövning räcker när Z08H köas och sänds samma dag.`
+  return `Prövningen av klagomål och tvist görs på uppsägningsdagen och gäller åtgärdsdagen${day ? ` ${day}` : ''}, dygnet efter sista leveransdagen. Samma prövning räcker när hävningen anmäls samma dag.`
 }
 
 export function SupplierTerminationKindFields({ className }: { className: string }) {
@@ -36,7 +36,7 @@ export function SupplierTerminationKindFields({ className }: { className: string
         <span className="text-slate-700">Slag av uppsägning</span>
         <select ref={kindRef} name="termination_kind" defaultValue="" onChange={(event) => setKind(event.target.value)} className={className}>
           <option value="">Välj slag</option>
-          <option value="rescission">Hävning (Z08H)</option>
+          <option value="rescission">Hävning</option>
           <option value="other">Annan uppsägning (skriftlig anmälan)</option>
         </select>
       </label>

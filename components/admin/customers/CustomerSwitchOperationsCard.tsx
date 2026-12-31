@@ -307,7 +307,7 @@ export default function CustomerSwitchOperationsCard({
  ...switchEvents.map((event) => ({
  id: `switch-event:${event.id}`,
  occurredAt: event.created_at,
- title: 'Switchhändelse',
+ title: 'Händelse i bytet',
  description: event.message ?? `${event.event_type} · ${event.event_status}`,
  tone: event.event_status,
  })),
@@ -414,7 +414,7 @@ export default function CustomerSwitchOperationsCard({
  {unresolvedOutbound.length}
  </div>
  <div className="mt-2 text-sm text-slate-700 ">
- Switchutskick där rutt eller transportkedja fortfarande saknas.
+ Utskick för leverantörsbyten där sändningsväg fortfarande saknas.
  </div>
  </div>
 
@@ -444,7 +444,7 @@ export default function CustomerSwitchOperationsCard({
 
  <SwitchRequestSection
  title="Senaste utskick"
- description="Snabb överblick av senaste utskick för switchflödena."
+ description="Snabb överblick av senaste utskick för leverantörsbyten."
  >
  <div className="rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 ">
  {latestDispatch ? (

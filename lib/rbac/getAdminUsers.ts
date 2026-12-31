@@ -1,3 +1,4 @@
+import { readAllRows, readByIds } from '@/lib/db/completeRead'
 import { supabaseService } from '@/lib/supabase/service'
 import { isSystemAccount, isSystemAccountId, withoutSystemAccounts } from '@/lib/auth/systemAccounts'
 import { resolveRoleKey } from '@/lib/rbac/roleKeys'
@@ -58,7 +59,6 @@ export type AdminUserListItem = {
 
 const AUTH_PAGE_SIZE = 1000
 const AUTH_MAX_PAGES = 25
-const QUERY_CHUNK_SIZE = 500
 
 function isIgnorableSchemaError(error: { code?: string | null; message?: string | null } | null | undefined) {
   if (!error) return false
@@ -77,14 +77,6 @@ function normalizeDateValue(value: string | null | undefined): number {
 
 function uniqueStrings(values: Array<string | null | undefined>): string[] {
   return Array.from(new Set(values.filter((value): value is string => typeof value === 'string' && value.length > 0)))
-}
-
-function chunk<T>(values: T[], size: number): T[][] {
-  const chunks: T[][] = []
-  for (let index = 0; index < values.length; index += size) {
-    chunks.push(values.slice(index, index + size))
-  }
-  return chunks
 }
 
 async function listAuthUsersPaginated(): Promise<ListedAuthUser[]> {
@@ -119,14 +111,13 @@ async function loadUserProfiles(): Promise<UserProfileRow[]> {
   let lastError: unknown = null
 
   for (const select of selectAttempts) {
-    const { data, error } = await supabaseService
-      .from('user_profiles')
-      .select(select)
-      .limit(5000)
-
-    if (!error) return (data ?? []) as unknown as UserProfileRow[]
-    if (!isIgnorableSchemaError(error)) throw error
-    lastError = error
+    try {
+      return await readAllRows<UserProfileRow>((from, to) => supabaseService
+        .from('user_profiles').select(select).order('id', { ascending: true }).range(from, to))
+    } catch (error) {
+      if (!isIgnorableSchemaError(error as { code?: string })) throw error
+      lastError = error
+    }
   }
 
   if (lastError) return []
@@ -146,29 +137,18 @@ async function loadActiveUserRoles(userIds: string[]): Promise<UserRoleRow[]> {
 
   let lastError: unknown = null
 
-  for (const select of selectAttempts) {
-    const rows: UserRoleRow[] = []
-    let selectWorked = true
-
-    for (const idChunk of chunk(ids, QUERY_CHUNK_SIZE)) {
-      const { data, error } = await supabaseService
-        .from('user_roles')
-        .select(select)
-        .in('user_id', idChunk)
-
-      if (error) {
-        if (isIgnorableSchemaError(error)) {
-          lastError = error
-          selectWorked = false
-          break
-        }
-        throw error
-      }
-
-      rows.push(...((data ?? []) as unknown as UserRoleRow[]))
+  for (const [index, select] of selectAttempts.entries()) {
+    try {
+      // En användare kan ha samma roll i flera bolag. Radens id ger en säker ordning. Den äldsta databasen kan sakna id.
+      return await readByIds<UserRoleRow>(ids, (chunk, from, to) => supabaseService
+        .from('user_roles').select(select).in('user_id', chunk)
+        .order('user_id', { ascending: true }).order('role_id', { ascending: true })
+        .order(index < selectAttempts.length - 1 ? 'id' : 'role_id', { ascending: true }).range(from, to),
+      { key: (row) => row })
+    } catch (error) {
+      if (!isIgnorableSchemaError(error as { code?: string })) throw error
+      lastError = error
     }
-
-    if (selectWorked) return rows
   }
 
   if (lastError) return []
@@ -181,20 +161,12 @@ async function loadRolesById(roleIds: string[]): Promise<Map<string, RoleLookupR
   const byId = new Map<string, RoleLookupRow>()
   if (ids.length === 0) return byId
 
-  for (const idChunk of chunk(ids, QUERY_CHUNK_SIZE)) {
-    const { data, error } = await supabaseService
-      .from('roles')
-      .select('id,key,name')
-      .in('id', idChunk)
-
-    if (error) {
-      if (isIgnorableSchemaError(error)) return byId
-      throw error
-    }
-
-    for (const role of ((data ?? []) as unknown as RoleLookupRow[])) {
-      if (role.id) byId.set(String(role.id), role)
-    }
+  try {
+    const roles = await readByIds<RoleLookupRow>(ids, (chunk, from, to) => supabaseService
+      .from('roles').select('id,key,name').in('id', chunk).order('id', { ascending: true }).range(from, to))
+    for (const role of roles) if (role.id) byId.set(String(role.id), role)
+  } catch (error) {
+    if (!isIgnorableSchemaError(error as { code?: string })) throw error
   }
 
   return byId

@@ -150,7 +150,7 @@ export default function CustomerSyncBoard({ result, limit = 10 }: Props) {
 
  <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
  <Kpi label="Kunder" value={summary.totalCustomers} hint="Kunder för valt bolag." />
- <Kpi label="Blockerade" value={summary.blocked} hint="Saknar kritisk data eller route." />
+ <Kpi label="Blockerade" value={summary.blocked} hint="Saknar viktiga uppgifter eller koppling till nätägaren." />
  <Kpi label="Redo för leverantörsbyte" value={summary.readyForSwitch} hint="Basdata, avtal och fullmakt finns." />
  <Kpi label="Aktiv men saknar mätvärden" value={summary.activeMissingMeterValues} hint="Behöver mätvärdes- eller billingflöde." />
  </div>

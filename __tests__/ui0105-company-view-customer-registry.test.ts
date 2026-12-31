@@ -19,10 +19,12 @@ const io = vi.hoisted(() => ({
   companyReads: [] as string[][],
   companyReadBehavior: 'normal' as 'normal' | 'error' | 'malformed',
   membershipMessage: null as string | null,
+  permissions: ['customers.read'],
+  contractReads: 0,
 }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/admin/guards', () => ({
-  requireAdminPageKeyAccess: async () => ({ userId: 'operator', email: 'operator@example.invalid', roles: [], permissions: ['customers.read'], isAdmin: true, isPlatformAdmin: io.platform, companyId: io.companyId }),
+  requireAdminPageKeyAccess: async () => ({ userId: 'operator', email: 'operator@example.invalid', roles: [], permissions: io.permissions, isAdmin: true, isPlatformAdmin: io.platform, companyId: io.companyId }),
   isPlatformAdminContext: (admin: { isPlatformAdmin?: boolean }) => admin.isPlatformAdmin === true,
 }))
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: (name: string) => name === 'gridex_admin_navigation_mode' && io.mode ? { value: io.mode } : undefined }) }))
@@ -63,7 +65,7 @@ vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () =
     }) }
   },
 }) }))
-vi.mock('@/lib/customer-contracts/db', () => ({ listLatestCustomerContractsByCustomerIds: async () => new Map() }))
+vi.mock('@/lib/customer-contracts/db', () => ({ listLatestCustomerContractsByCustomerIds: async () => { io.contractReads += 1; return new Map([['kund-1', { customer_id: 'kund-1', contract_name: 'Hemligt avtal', status: 'active', contract_type: 'fixed' }]]) } }))
 vi.mock('@/components/admin/customers/CustomerActionsMenu', () => ({ default: ({ children }: { children: React.ReactNode }) => React.createElement('div', null, children) }))
 vi.mock('next/link', () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => React.createElement('a', { href }, children) }))
 
@@ -78,6 +80,7 @@ async function registryCompany() {
 beforeEach(() => {
   io.platform = true; io.companyId = 'company-B'; io.mode = 'company'; io.listed = []
   io.rows = []; io.companyReads = []; io.companyReadBehavior = 'normal'; io.membershipMessage = null
+  io.permissions = ['customers.read']; io.contractReads = 0
   vi.stubGlobal('React', React)
 })
 
@@ -172,4 +175,16 @@ it('PROD-109: an empty global page needs no company lookup and still shows its s
   expect(io.companyReads).toEqual([])
   expect(html).toContain('Alla bolag')
   expect(html).not.toContain('Operativt Alfa')
+})
+
+it.each([[false, ['customers.read']], [true, ['customers.read', 'contracts.read']]])('PROD-86: visar avtal bara med rätt att läsa avtal (%s)', async (allowed, permissions) => {
+  io.platform = false; io.companyId = 'company-A'; io.permissions = permissions as string[]
+  io.rows = [syntheticCustomer('kund-1', 'company-A')]
+  const html = renderToStaticMarkup(await AdminCustomersPage({ searchParams: Promise.resolve({ contract: 'active', flag: 'multi_contract' }) } as Parameters<typeof AdminCustomersPage>[0]))
+  expect(html.includes('Kundnamn AB') || html.includes('Kim Exempel')).toBe(true)
+  expect(html.includes('Hemligt avtal')).toBe(allowed)
+  expect(html.includes('Aktiva avtal på sidan')).toBe(allowed)
+  expect(html.includes('name="contract"')).toBe(allowed)
+  expect(io.contractReads).toBe(allowed ? 1 : 0)
+  expect(io.listed[0]).toMatchObject(allowed ? { contractFilter: 'active', flag: 'multi_contract' } : { contractFilter: 'all', flag: 'all' })
 })

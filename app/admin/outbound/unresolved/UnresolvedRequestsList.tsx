@@ -63,17 +63,17 @@ export default function UnresolvedRequestsList({
  <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm ">
  <div className="border-b border-slate-200 px-6 py-5 ">
  <h2 className="text-lg font-semibold text-slate-950 ">
- Unresolved requests
+ Utskick som har fastnat
  </h2>
  <p className="mt-1 text-sm text-slate-700 ">
- Här ser du exakt varför en request är unresolved, vilka routes som finns och vilken sida du bör öppna härnäst.
+ Här ser du varför utskicket har fastnat och vad du ska göra.
  </p>
  </div>
 
  <div className="space-y-4 p-6">
  {requests.length === 0 ? (
  <div className="rounded-2xl border border-dashed border-slate-300 px-4 py-10 text-center text-sm text-slate-700 ">
- Inga unresolved requests just nu.
+ Inga utskick har fastnat.
  </div>
  ) : (
  requests.map((request) => {
@@ -99,7 +99,7 @@ export default function UnresolvedRequestsList({
  >
  <div className="flex flex-wrap items-center gap-2">
  <span className={`rounded-full px-3 py-1 text-xs font-semibold ${tone('unresolved')}`}>
- unresolved
+ Har fastnat
  </span>
  <span className={`rounded-full px-3 py-1 text-xs font-semibold ${tone(request.status)}`}>
  {formatStatusLabel(request.status)}
@@ -168,33 +168,33 @@ export default function UnresolvedRequestsList({
 
  <div className="rounded-2xl border border-slate-200 p-4 ">
  <div className="text-sm font-semibold text-slate-900 ">
- Route-bild
+ Kopplingar
  </div>
  <div className="mt-2 space-y-1 text-sm text-slate-700 ">
  <div>
- Aktiv scoped route:{' '}
+ Egen koppling:{' '}
  <span className="font-medium">
  {summary.scopedActiveRoute?.route_name ?? 'ingen'}
  </span>
  </div>
  <div>
- Aktiv global route:{' '}
+ Gemensam koppling:{' '}
  <span className="font-medium">
  {summary.globalActiveRoute?.route_name ?? 'ingen'}
  </span>
  </div>
  <div>
- Inaktiva matchningar:{' '}
+ Avstängda kopplingar:{' '}
  <span className="font-medium">
  {summary.inactiveRouteMatches.length}
  </span>
  </div>
  <div>
- Scope-träffar totalt:{' '}
+ Kopplingar totalt:{' '}
  <span className="font-medium">{summary.routeMatches.length}</span>
  </div>
  <div>
- Manuellt valbara routes:{' '}
+ Kopplingar att välja:{' '}
  <span className="font-medium">
  {summary.assignableRoutes.length}
  </span>
@@ -205,17 +205,17 @@ export default function UnresolvedRequestsList({
 
  <div className="rounded-2xl border border-slate-200 p-4 ">
  <div className="text-sm font-semibold text-slate-900 ">
- Källkontext
+ Källa
  </div>
  <div className="mt-2 space-y-2 text-sm text-slate-700 ">
  <div>
- Source type:{' '}
+ Källa:{' '}
  <span className="font-medium">
  {request.source_type ?? 'manual'}
  </span>
  </div>
  <div>
- Source id:{' '}
+ Källans id:{' '}
  <span className="font-medium">
  {request.source_id ?? '—'}
  </span>
@@ -234,7 +234,7 @@ export default function UnresolvedRequestsList({
  </div>
  {relatedSwitchRequest ? (
  <div>
- Switchstatus:{' '}
+ Bytets status:{' '}
  <span className="font-medium">
  {formatStatusLabel(relatedSwitchRequest.status)}
  </span>
@@ -242,7 +242,7 @@ export default function UnresolvedRequestsList({
  ) : null}
  {relatedDataRequest ? (
  <div>
- Data request-status:{' '}
+ Begärans status:{' '}
  <span className="font-medium">
  {formatStatusLabel(relatedDataRequest.status)}
  </span>
@@ -253,15 +253,15 @@ export default function UnresolvedRequestsList({
 
  <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 ">
  <div className="text-sm font-semibold text-slate-900 ">
- Välj route nu
+ Välj koppling
  </div>
  <p className="mt-2 text-sm text-slate-700 ">
- Om du redan vet vilken route som ska användas kan du koppla den direkt härifrån utan att lämna unresolved-sidan.
+ Vet du vilken koppling som ska användas kan du välja den här.
  </p>
 
  {summary.assignableRoutes.length === 0 ? (
  <div className="mt-3 rounded-2xl border border-dashed border-slate-300 px-4 py-4 text-sm text-slate-700 ">
- Inga aktiva routes att välja för detta scope ännu.
+ Det finns ingen koppling att välja ännu.
  </div>
  ) : (
  <form
@@ -278,18 +278,18 @@ export default function UnresolvedRequestsList({
  className="h-11 rounded-2xl border border-slate-300 bg-white px-3 text-sm text-slate-900 "
  >
  <option value="" disabled>
- Välj aktiv route
+ Välj koppling
  </option>
  {summary.assignableRoutes.map((route) => (
  <option key={route.id} value={route.id}>
  {route.route_name} • {route.route_type} •{' '}
- {route.grid_owner_id ?? 'global'}
+ {route.grid_owner_id ?? 'gemensam'}
  </option>
  ))}
  </select>
 
  <button className="rounded-2xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 ">
- Sätt route och fortsätt
+ Använd kopplingen
  </button>
  </form>
  )}
@@ -300,7 +300,7 @@ export default function UnresolvedRequestsList({
  <input type="hidden" name="outbound_request_id" value={request.id} />
  <input type="hidden" name="customer_id" value={request.customer_id} />
  <button className="rounded-2xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 ">
- Kör route-upplösning igen
+ Kontrollera kopplingen igen
  </button>
  </form>
 
@@ -323,7 +323,7 @@ export default function UnresolvedRequestsList({
  value="Manuellt avbruten från unresolved-sidan."
  />
  <button className="rounded-2xl border border-red-300 px-4 py-2 text-sm font-semibold text-red-700 ">
- Avbryt request
+ Avbryt utskicket
  </button>
  </form>
  </div>
@@ -340,23 +340,23 @@ export default function UnresolvedRequestsList({
  1. {primaryLink.label}
  </div>
  <p className="mt-1">
- Öppna den sida som bäst representerar källärendet bakom outbound-requesten.
+ Öppna den sida som bäst representerar ärendet som utskicket hör till.
  </p>
  </div>
  <div>
  <div className="font-medium text-slate-900 ">
- 2. Communication routes
+ 2. Kopplingar
  </div>
  <p className="mt-1">
- Gå hit om route saknas, är inaktiv eller måste läggas upp per nätägare eller som global fallback.
+ Gå hit om kopplingen saknas eller är avstängd.
  </p>
  </div>
  <div>
  <div className="font-medium text-slate-900 ">
- 3. Outbound queue
+ 3. Utskickskön
  </div>
  <p className="mt-1">
- När route är löst går du tillbaka hit eller till utskickskön för att följa utskicket vidare.
+ När kopplingen är vald följer du utskicket här.
  </p>
  </div>
  </div>
@@ -364,12 +364,12 @@ export default function UnresolvedRequestsList({
 
  <div className="rounded-2xl border border-slate-200 p-4 ">
  <div className="text-sm font-semibold text-slate-900 ">
- Matchande routes
+ Kopplingar som passar
  </div>
  <div className="mt-3 space-y-3">
  {summary.routeMatches.length === 0 ? (
  <div className="rounded-2xl bg-red-50 px-3 py-3 text-sm text-red-700 ">
- Inga routes finns alls för scope {request.request_type}.
+ Det finns ingen koppling för den här sortens utskick.
  </div>
  ) : (
  summary.routeMatches.slice(0, 8).map((route) => {
@@ -389,7 +389,7 @@ export default function UnresolvedRequestsList({
  route.is_active ? 'active' : 'inactive'
  )}`}
  >
- {route.is_active ? 'active' : 'inactive'}
+ {route.is_active ? 'påslagen' : 'avstängd'}
  </span>
  <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700 ">
  {route.route_type}
@@ -404,7 +404,7 @@ export default function UnresolvedRequestsList({
  {route.route_name}
  </div>
  <div className="mt-1 text-slate-700 ">
- Grid owner: {route.grid_owner_id ?? 'global'} · Target:{' '}
+ Grid owner: {route.grid_owner_id ?? 'gemensam'} · Target:{' '}
  {route.target_system}
  </div>
  </div>

@@ -395,7 +395,7 @@ export default function CustomerProfileCard({
  <textarea
  name="reason"
  rows={3}
- placeholder="Exempel: Kunden har anmält utflytt. Vänta på slutliga mätvärden och Z05LK från nätägare."
+ placeholder="Exempel: Kunden har anmält utflytt. Vänta på slutliga mätvärden och besked om avslut från nätägaren."
  disabled={isArchived}
  className="rounded-2xl border border-emerald-200 bg-white px-4 py-3 text-sm text-slate-950 disabled:cursor-not-allowed disabled:opacity-60 "
  />
@@ -406,7 +406,7 @@ export default function CustomerProfileCard({
  <label className="flex items-start gap-3 rounded-2xl border border-emerald-100 bg-white/80 px-4 py-3 text-sm text-slate-700 md:col-span-2">
  <input name="create_follow_up_task" type="checkbox" defaultChecked disabled={isArchived} className="mt-1 h-4 w-4 rounded border-emerald-300 text-emerald-700 disabled:cursor-not-allowed disabled:opacity-60" />
  <span>
- Skapa uppföljningsuppgift för att invänta nätägarens avslutsbekräftelse, Z05LK/UTILTS E66 där relevant och slutligt faktureringsunderlag.
+ Skapa uppföljningsuppgift för att invänta nätägarens besked om avslut, de sista mätvärdena och slutligt faktureringsunderlag.
  </span>
  </label>
 

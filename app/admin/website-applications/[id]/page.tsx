@@ -1,3 +1,4 @@
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import Link from 'next/link'
 import { canPresentCompanyOperationalAction } from '@/lib/admin/actionPresentation'
 import { notFound } from 'next/navigation'
@@ -85,10 +86,7 @@ function formatDate(value: string | null | undefined) {
   if (!value) return '—'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat('sv-SE', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(date)
+  return formatSwedishTime(date, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 function statusTone(status: string | null | undefined) {
@@ -511,7 +509,7 @@ export default async function WebsiteApplicationDetailPage({ params, searchParam
           <div className="space-y-2 text-right">
             <span className={`inline-flex rounded-full border px-4 py-2 text-sm font-semibold ${statusTone(item.status)}`}>{intakeStatusLabel(item.status)}</span>
             <p className="text-xs text-slate-500">{sourceBadgeLabel(item)} · {formatDate(item.created_at)}</p>
-            {isPlatformAdmin ? <p className="text-xs text-slate-500">Tenant: {item.companies?.name ?? item.company_id}</p> : null}
+            {isPlatformAdmin ? <p className="text-xs text-slate-500">Bolag: {item.companies?.name ?? item.company_id}</p> : null}
           </div>
         </div>
 
@@ -588,8 +586,8 @@ export default async function WebsiteApplicationDetailPage({ params, searchParam
         {isPlatformAdmin ? <RelatedRows title="Workflowhändelser" rows={chain.workflowEvents} showTechnicalDetails /> : null}
         {isPlatformAdmin ? <RelatedRows title="Workflowjobb" rows={chain.workflowJobs} showTechnicalDetails /> : null}
 
-          <JsonPanel title="Payload" value={item.raw_payload ?? item.payload} />
-          <JsonPanel title="Response payload" value={item.response_payload} />
+          <JsonPanel title="Uppgifter" value={item.raw_payload ?? item.payload} />
+          <JsonPanel title="Svar" value={item.response_payload} />
           {mirror ? <JsonPanel title="External intake-spegel" value={mirror} /> : null}
           </div>
         </details>

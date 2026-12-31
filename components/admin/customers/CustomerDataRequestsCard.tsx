@@ -1,3 +1,4 @@
+import { formatSwedishTime } from "@/lib/time/swedishTime"
 import Link from "next/link";
 import {
   createCustomerDataRequestPackageAction,
@@ -23,10 +24,7 @@ import { newInfoRequestHref } from "@/lib/onboarding/newInfoRequestHref";
 
 function formatDateTime(value: string | null | undefined): string {
   if (!value) return "—";
-  return new Intl.DateTimeFormat("sv-SE", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(value));
+  return formatSwedishTime(value, { dateStyle: "medium", timeStyle: "short" });
 }
 
 function simpleRequestLabel(value: string): string {
@@ -280,7 +278,7 @@ export default function CustomerDataRequestsCard({
               {poa?.explanation ?? "Fullmakt för vald anläggning och åtgärd behöver kontrolleras."}
             </p>}
             <p className="text-xs text-slate-600">
-              Den primära tenant-knappen finns på översikten. Här kan plattformsadmin starta eller felsöka samma kedja.
+              Bolagets knapp finns på översikten. Här kan plattformsadmin starta eller felsöka samma kedja.
             </p>
           </div>
         ) : null}

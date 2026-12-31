@@ -318,7 +318,7 @@ export async function uploadCustomerIntakeDocuments(params: {
       source: "customer_intake",
       source_actor_id: params.actorUserId,
       source_error_text: "Elnätsfaktura är uppladdad och ska granskas. Den kan föreslå anläggnings-ID, områdes-ID, nätägare och adress men verifierar inte leverantörsbyte.",
-      recommended_action: "Granska fakturan, fyll i saknade uppgifter och kör ny readiness-check innan leverantörsbyte.",
+      recommended_action: "Granska fakturan, fyll i saknade uppgifter och kontrollera igen innan leverantörsbyte.",
       metadata: {
         documentId: document.id,
         fileName: params.gridInvoiceFile.name || null,

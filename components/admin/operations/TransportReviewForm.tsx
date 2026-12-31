@@ -47,7 +47,7 @@ function Evidence() {
 
 const reviews = [
   { rule: 'TR.05', title: 'Avsändardomän', fields: <Tick name="spfPassed">Domänen klarade SPF-kontrollen.</Tick> },
-  { rule: 'TR.06', title: 'Byte av SMTP-adress', fields: <>
+  { rule: 'TR.06', title: 'Byte av e-postadress för Ediel', fields: <>
     <p>Meddela bytet minst 14 dagar i förväg och byt på en vardag.</p>
     <div className="grid gap-3 sm:grid-cols-2">
       <label>Datum för meddelande<input className={control} type="date" name="noticeDate" required /></label>
@@ -55,9 +55,9 @@ const reviews = [
     </div>
     <Tick name="bothAccepted">Båda adresserna tar emot meddelanden på bytesdagen.</Tick>
   </> },
-  { rule: 'TR.07', title: 'SMTP-adresser per aktör', fields: <>
-    <Tick name="prodatSingle">Aktören använder en enda adress för alla PRODAT.</Tick>
-    <Tick name="utiltsSingle">Aktören använder en enda adress för alla UTILTS.</Tick>
+  { rule: 'TR.07', title: 'E-postadresser per aktör', fields: <>
+    <Tick name="prodatSingle">Aktören använder en enda adress för alla kund- och bytesmeddelanden.</Tick>
+    <Tick name="utiltsSingle">Aktören använder en enda adress för alla mätvärden.</Tick>
     <Tick name="portalMatched">Adresserna stämmer med Edielportalen.</Tick>
   </> },
   { rule: 'TR.19', title: 'Dekryptering vid certifikatbyte', fields: <>

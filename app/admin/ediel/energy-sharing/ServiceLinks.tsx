@@ -16,7 +16,7 @@ const HOLD_LABELS: Record<string, string> = {
   energy_sharing_case_start_mismatch: 'Ärendet och uppdraget har olika startdatum. Rätta det som är fel.',
   energy_sharing_link_scope_mismatch: 'Uppdraget passar inte längre ärendet. Kontrollera kund, miljö och anläggning.',
   energy_sharing_start_outside_window: 'Starten är för tidig. Den får ligga högst tre år bakåt och varken före nätavtalets start eller före den 1 januari 2027. Rätta datumet i uppdraget.',
-  sharing_s19_required: 'Från den 1 april 2027 görs begäran på ett nytt sätt (Z13S). Den gamla begäran sänds inte.',
+  sharing_s19_required: 'Från den 1 april 2027 görs begäran på ett nytt sätt. Den gamla begäran sänds inte.',
   energy_sharing_activation_required: 'Energidelning är inte aktiverad för bolaget.',
   energy_sharing_quarter_metering_required: 'Uppdraget måste gälla mätvärden per kvart.',
   z13_repeat_within_21_days: 'Samma begäran har redan sänts och får inte upprepas inom 21 dagar.',
@@ -31,12 +31,12 @@ const Reasons = ({ codes }: { codes: string[] }) => codes.length
 /** Knappen visas när inget annat saknas. Servern prövar allt på nytt. */
 function NewRequest({ link, open }: { link: ServiceLinkOverview['links'][number]; open: boolean }) {
   if (!link.missing.includes('sharing_s19_required')) return null
-  if (!open) return <p>Den nya begäran (Z13S) kan göras från den 1 april 2027.</p>
+  if (!open) return <p>Den nya begäran om energidelning kan göras från den 1 april 2027.</p>
   if (link.missing.some((code) => code !== 'sharing_s19_required' && code !== 'energy_sharing_waiting_for_start_day')) return null
   return (
     <form action={createSModeRequestAction} className="mt-1">
       <input type="hidden" name="assignment_id" value={link.assignmentId} />
-      <button type="submit" className="rounded border px-3 py-1">Gör ny begäran (Z13S)</button>
+      <button type="submit" className="rounded border px-3 py-1">Gör ny begäran om energidelning</button>
       <p>Begäran sparas överst på sidan. Du kontrollerar den och lämnar den till utkorgen där.</p>
     </form>
   )
