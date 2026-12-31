@@ -73,6 +73,17 @@ afterEach(() => {
 })
 
 describe('market preview rebuild input', () => {
+  it('marks a rolling window with a missing day instead of filling it with an older one (OPS-143)', async () => {
+    const rows = Array.from({ length: 31 }, (_, i) => dailyOct(31 - i)).filter((row) => row.price_date !== '2026-10-17')
+    rows[rows.length - 1].average_sek_per_kwh = '350'
+    const { publications } = database(rows)
+    await rebuildMarketPreviews({ ...input, maxAgeMinutes: 15 })
+    expect(publications[2]).toMatchObject({ p_reference_period: 'rolling_30_days', p_period_start: '2026-10-02', p_requested_days: 30, p_included_days: 29, p_fallback_used: true })
+    expect(publications[2].p_price_sek_per_kwh as number).toBeLessThan(2)
+    // Ett obrutet fönster är oförändrat.
+    expect(publications[1]).toMatchObject({ p_reference_period: 'rolling_7_days', p_included_days: 7, p_fallback_used: false })
+  })
+
   it('reads qualified days once per rebuild, publishing the four duration-weighted windows in order', async () => {
     const rows = Array.from({ length: 31 }, (_, i) => dailyOct(31 - i))
     const { reads, publications } = database(rows)

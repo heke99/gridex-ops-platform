@@ -39,6 +39,7 @@ vi.mock('@/lib/cis/db', () => ({
   listAllGridOwnerDataRequests: async () => [],
   listAllMeteringValues: async () => [],
   listAllPartnerExports: async () => [],
+  listPartnerExportsForUnderlays: async () => [],
   listOutboundRequests: async () => [],
 }))
 vi.mock('@/app/admin/operations/control-actions', () => ({

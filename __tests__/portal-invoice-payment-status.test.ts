@@ -47,6 +47,14 @@ describe('OPS-1711-57 portal invoice payment label', () => {
     expect(html).not.toContain('>Att betala<')
     expect(html).toContain('>Fakturabelopp<')
   })
+  it('shows a disputed invoice as disputed, not as overdue or due for payment (PROD-121)', async () => {
+    const html = await render('overdue', 950, null, 'disputed')
+    expect(html).toContain('Bestridd')
+    expect(html).not.toContain('Förfallen')
+    expect(html).not.toContain('>Att betala<')
+    // En avslutad faktura visas som avslutad.
+    expect(await render('credited', 950, null, 'disputed')).not.toContain('Bestridd')
+  })
   it.each(['paid', 'credited', 'cancelled'])('keeps the neutral label for provider status %s', async (providerStatus) => {
     expect(await render('overdue', 950, null, providerStatus)).not.toContain('>Att betala<')
   })

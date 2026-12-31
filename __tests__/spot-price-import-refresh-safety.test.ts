@@ -21,7 +21,7 @@ vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
     from: (table: string) => {
       const b: Record<string, unknown> = {}
-      for (const key of ['select', 'eq', 'gte', 'lt', 'order']) b[key] = () => b
+      for (const key of ['select', 'eq', 'neq', 'in', 'gte', 'lt', 'order', 'delete']) b[key] = () => b
       b.maybeSingle = async () => ({ data: table === 'spot_price_daily_summaries' ? m.summary : null, error: null })
       b.then = (f: (value: unknown) => unknown) => Promise.resolve({ data: table === 'spot_price_intervals' ? m.stored : [], error: null }).then(f)
       b.upsert = async (rows: unknown) => {

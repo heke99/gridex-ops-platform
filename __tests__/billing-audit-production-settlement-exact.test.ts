@@ -79,7 +79,9 @@ describe("production settlement row net is exact (rounding policy)", () => {
     const finalized = finalizePricingPreview({ lines: [settlement.line], vatRate: settlement.vatRate });
     expect([finalized.totalExVat, finalized.vatAmount, finalized.totalIncVat]).toEqual([-1.01, -0.25, -1.26]);
     expect(() => settle(0, { compensation_sek_per_kwh: 1 })).toThrow();
-    expect(() => settle(1, { compensation_sek_per_kwh: 0 })).toThrow();
+    // Zero is a valid compensation (the floor for spot minus 2 öre); a negative one still needs its own consent.
+    expect(settle(1, { compensation_sek_per_kwh: 0 }).line.amountExVat).toBe(0);
+    expect(() => settle(1, { compensation_sek_per_kwh: -0.01 })).toThrow();
     expect(() => settle(1, { compensation_sek_per_kwh: 1, vat_rate: 150 })).toThrow();
   });
 });

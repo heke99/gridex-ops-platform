@@ -1234,7 +1234,7 @@ async function generateBillingUnderlaysOnce(
               "Avtalets låsta prissnapshot saknar aktiverad produktionsavräkning.",
             );
           }
-          if (compensationSek === null || compensationSek <= 0) {
+          if (compensationSek === null || compensationSek < 0) {
             warnings.push(
               "Avtalets låsta prissnapshot saknar giltig ersättning för producerad el.",
             );

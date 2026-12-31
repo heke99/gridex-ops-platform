@@ -446,6 +446,20 @@ export async function listAllBillingUnderlays(options: {
   )
 }
 
+/** Exporterna för just de här underlagen, oavsett hur många senare exporter bolaget har. */
+export async function listPartnerExportsForUnderlays(companyId: string | null, underlayIds: string[]): Promise<PartnerExportRow[]> {
+  const rows: PartnerExportRow[] = []
+  for (let index = 0; index < underlayIds.length; index += 50) {
+    let query = supabaseService.from('partner_exports').select('*')
+      .in('billing_underlay_id', underlayIds.slice(index, index + 50))
+    if (companyId) query = query.eq('company_id', companyId)
+    const { data, error } = await query.order('created_at', { ascending: false })
+    if (error) throw error
+    rows.push(...((data ?? []) as PartnerExportRow[]))
+  }
+  return rows
+}
+
 export async function listAllPartnerExports(options: {
   status?: string | null
   exportKind?: string | null

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import type { PriceArea } from '@/lib/pricing/types'
-import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
+import { addCalendarDays, currentStockholmCalendarDate } from '@/lib/time/stockholm'
 
 export type MarketPreviewReferencePeriod =
   | 'latest_complete_day'
@@ -81,7 +81,14 @@ function sourceRowsForPeriod(
   now: Date,
 ): DailyPreviewSourceRow[] {
   const limit = requestedDays(referencePeriod, now)
-  if (referencePeriod !== 'month_to_date') return rows.slice(0, limit)
+  if (referencePeriod !== 'month_to_date') {
+    // Fönstret är sammanhängande kalenderdygn. Saknas ett dygn blir fönstret ofullständigt och markeras så,
+    // i stället för att fyllas ut med ett äldre dygn.
+    const newest = rows[0]?.price_date
+    if (!newest) return []
+    const first = addCalendarDays(newest, 1 - limit)
+    return rows.filter((row) => row.price_date >= first).slice(0, limit)
+  }
   const month = currentStockholmCalendarDate(now).slice(0, 7)
   return rows.filter((row) => row.price_date.startsWith(month)).slice(0, limit)
 }

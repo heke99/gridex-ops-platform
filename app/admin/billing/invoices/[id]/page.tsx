@@ -1,3 +1,4 @@
+import { invoicePeriodLastDay } from '@/lib/billing/invoicePaymentPeriod'
 import { customerFileAccess } from '@/lib/customers/protectedIdentity'
 import RestrictedCustomerNotice from '@/components/admin/customers/RestrictedCustomerNotice'
 import Link from 'next/link'
@@ -319,7 +320,7 @@ export default async function InvoiceReviewDetailPage({ params, searchParams }: 
                   ['Största dygn', String(notes.maxDayKwh).replace('.', ',') + ' kWh'],
                   ...(notes.noReference ? [['Rimlighetskontroll','Ingen uppgift att pröva rimlighet mot']] : []),
                 ] : []),
-                ['Period', `${text(detail.underlay.billing_period_start) ?? '—'} – ${text(detail.underlay.billing_period_end) ?? '—'}`],
+                ['Period', `${text(detail.underlay.billing_period_start) ?? '—'} – ${invoicePeriodLastDay(text(detail.underlay.billing_period_end)) ?? '—'}`],
                 ['Avtalstyp', text(calculation.contract_type) ?? text(detail.contract.contract_type) ?? '—'],
                 ['Elområde', priceArea ?? '—'],
                 ...(isPlatformAdmin ? [
