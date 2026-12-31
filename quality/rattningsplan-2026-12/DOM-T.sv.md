@@ -2,12 +2,13 @@
 
 66 fall. RÄTTAD 52, VÄNTAR 13, ÄGARBESLUT 1, FINNS EJ 0 (en del av PROD-52 finns inte).
 
-RÄTTAD betyder att koden är ändrad på grenen och att ett prov visar det nya beteendet. Inget är driftsatt.
+RÄTTAD betyder att koden är ändrad på grenen och att ett prov visar det nya beteendet, med de två undantagen nedan. Inget är driftsatt.
 Prov: `drift` = `__tests__/ratta-t-drift.test.ts`, `siffror` = `__tests__/ratta-t-siffror.test.ts`, `logik` = `__tests__/ratta-t-logik.test.ts`.
 Migreringar skrivs med sina sista siffror, till exempel 550 = `20270120679550`.
 
-Läge: PRELIMINÄRT. `logik` är grönt. `drift` och `siffror` är inte gröna än, så rader som hänvisar till dem är ännu inte bevisade.
-
+Rött före: samma prov mot main utan migreringarna gav 48 fel. Grönt efter: alla prov för spår T går igenom.
+77 befintliga provfiler för de berörda delarna är körda. Typkontrollen är grön.
+Två fall saknar eget beteendeprov och är bara typkontrollerade: PROD-49 (ett borttaget val) och PROD-313 (en ändrad rubrik).
 
 ## Rättade
 
@@ -37,10 +38,10 @@ Läge: PRELIMINÄRT. `logik` är grönt. `drift` och `siffror` är inte gröna �
 | PROD-315 | En fullmakt räknas i de månader den gällde. | 555, siffror |
 | PROD-316, PROD-325 | Bara skickade mätvärdesbegäranden räknas, efter sin typ, lika i analys och portfölj. | 555, siffror |
 | PROD-310 | Bolagets plattform sparas med från och till. Historiken stannar där den hör hemma. | 556, siffror |
-| PROD-313 | Talet heter "Skapade fullmakter". | `whitelabel/portfolio/page.tsx` |
+| PROD-313 | Talet heter "Skapade fullmakter". | `whitelabel/portfolio/page.tsx`, bara typkontroll |
 | PROD-309 | Plattformsmedlem utan bolag kommer in på plattformens läsvyer. Bolagssidor och åtgärder nekas. V:s `lib/ediel/actorTesting.ts` utelämnar fortfarande läsrollen: lägg till `viewer` i `listWhiteLabelPlatformIdsForUser`. | logik |
 | PROD-235 | Läsfel ger "Otillgängligt", inte noll. | logik |
-| PROD-236 | Kontroller som inte kunde köras är gula och räknas för sig. | `system-health/page.tsx`, bara typkontroll |
+| PROD-236 | Kontroller som inte kunde köras är gula och räknas för sig. | `admin-system-health-dashboard` |
 | PROD-238 | En krasch lämnar ett kvitto med status "failed". | `ops-health-route` |
 | GDX-03 | Läsfel visas som läsfel. | logik |
 | PROD-105 | Vyn säger vad som saknas i avsändaren. Databasens nekande översätts. Databasspärren finns kvar. | logik |
@@ -50,7 +51,7 @@ Läge: PRELIMINÄRT. `logik` är grönt. `drift` och `siffror` är inte gröna �
 | PROD-225 | Portaladressen sparas först när bolaget godkänts. | logik, `tenant-website-go-live-selection` |
 | PROD-320 | Avtal utan signeringsdag och underlag gäller inte. Se "Att tänka på" nedan. | logik |
 | PROD-317 | Nyckeln släpps vid nekande. Samma fel fanns i `requestMeteringAccess.ts` och är rättat. | logik |
-| PROD-35 | Bara vald meddelandetyp märks klar. Båda märks när båda vägarna skapas. | `system-tests/actions.part-1.ts`, bara typkontroll |
+| PROD-35 | Bara vald meddelandetyp märks klar. Båda märks när båda vägarna skapas. | `ratta-t-testforberedelse` |
 | PROD-42 | Klockan mäts mot en annan dators tid. Utan svar blir det en varning. Plattformens mätning gäller alla bolag. | logik |
 | ONB-06, ONB-07, ONB-08, ONB-09, ONB-10, ONB-11, GDX-01 | Startlistan räknas om på ett ställe, i databasen, med rätt krav. Energitjänsteföretag prövas mot sin egen roll. | 557, siffror |
 
@@ -59,7 +60,7 @@ Läge: PRELIMINÄRT. `logik` är grönt. `drift` och `siffror` är inte gröna �
 | Id | Dom | Färdigt förslag |
 |---|---|---|
 | PROD-29 | VÄNTAR A | Databasdelen är klar (553, drift). I `automation.part-3.ts`: lägg till `job?: { id: string; companyId: string }` i `processCustomerOperationJobs` och hämta då jobbet med `gridex_claim_customer_operation_job_v1(p_worker_id, p_company_id, p_job_id)`. Skicka sedan `job` från `customers/[id]/actions.part-2.ts` rad 737 och 793. |
-| PROD-47 | VÄNTAR A | Läsläget finns i `getCompanyProductionReadiness`. I `go-live/[companyId]/page.tsx` rad 105: `{ checkedBy: admin.userId, readOnly: true }`. |
+| PROD-47 | VÄNTAR A | Läsläget finns i `getCompanyProductionReadiness` och är provat (`ediel-production-readiness-mailbox`). I `go-live/[companyId]/page.tsx` rad 105: `{ checkedBy: admin.userId, readOnly: true }`. |
 | PROD-43 | VÄNTAR A | Spara `metadata.test_company = true` i `createCompanyAction` när provet skickar ett dolt fält, och låt bara plattformens administratör sätta det. Skicka sedan fältet från `tenant-bootstrap.spec.mjs`. |
 | PROD-52 | VÄNTAR A och V | Databasen stoppar redan status `deleted_test_only` när historik finns (`gridex_guard_company_disposable_status_v1`), så den delen FINNS EJ. Kvar: låt `safeCount` i `governance.ts` kasta vid läsfel, och kräv testmärkningen från PROD-43 i `deleteTestCompanyAction`. |
 | PROD-200 | VÄNTAR A och V | Lägg `expected_version` i formuläret i `companies/page.tsx`. Skicka det som förväntad version i `actions.ts` i stället för att läsa en färsk, och visa databasens konflikt. |
@@ -80,6 +81,7 @@ Läge: PRELIMINÄRT. `logik` är grönt. `drift` och `siffror` är inte gröna �
 
 ## Att tänka på före driftsättning
 
+- PROD-111: en webbplatsnyckel utan slutfört installationskvitto stoppas av den befintliga spärren även vid återaktivering. Då faller hela bytet och bolaget är fortsatt pausat. Kontrollera kvittot innan ett sådant bolag slås på.
 - PROD-320: ett aktivt nätägaravtal utan signeringsdag och underlag slutar gälla för mätvärdesbegäran. Fyll i uppgifterna innan ändringen går ut.
 - PROD-224: nycklar som skapats före ändringen saknar märkning och antas vara i bruk. En förlorad äldre nyckel byts för hand som i dag.
 - PROD-310: tidigare plattformsbyten hämtas ur loggen. Saknas logg gäller dagens plattform bakåt.

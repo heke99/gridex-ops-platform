@@ -4,6 +4,7 @@
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { orgNumber, seedCaptureCatalogs } from './helpers/captureCatalogs'
 import { applyForwardMigration } from './helpers/forwardMigration'
 import { seed, uid } from './helpers/newBusinessGateDatabase'
 import { prepareServiceRole } from './helpers/pgliteServiceClient'
@@ -22,7 +23,7 @@ const one = async <T = Record<string, unknown>>(sql: string, params: unknown[] =
 async function company(status: string) {
   const company = id()
   await seed(db, `insert into companies(id,name,legal_name,org_number,status,lifecycle_status,is_active,external_tenant_reference,primary_contact_email)
-    values ('${company}','Bolag ${next}','Bolag ${next}','${String(5560000000 + next).replace(/(.{6})/, '$1-')}','${status}','${status === 'paused' ? 'suspended' : status}',${status === 'active'},'tenant_${String(next).padStart(36, '0')}','info@bolag.test')`)
+    values ('${company}','Bolag ${next}','Bolag ${next}','${orgNumber(next)}','${status}','${status === 'paused' ? 'suspended' : status}',${status === 'active'},'tenant_${String(next).padStart(36, '0')}','info@bolag.test')`)
   return company
 }
 const transition = async (company: string, target: string) => (await one<{ r: Record<string, unknown> }>(
@@ -35,9 +36,8 @@ beforeAll(async () => {
   await seed(db, `
     insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data) values ('${ADMIN}','admin@person.test',now(),'{}'),('${OWNER}','agare@person.test',now(),'{}'),('${PURGE}','system@person.test',null,'{"system_account":true}') on conflict (id) do nothing;
     insert into user_profiles(id,email,full_name,user_status) values ('${ADMIN}','admin@person.test','Admin','active'),('${OWNER}','agare@person.test','Ägare','active');
-    insert into admin_users(user_id,role,is_active) values ('${ADMIN}','super_admin',true);
-    -- Schemafilen saknar rader. Drift har en rad per tabell vars ändringar fångas.
-    insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_proc p on p.oid=t.tgfoid join pg_namespace n on n.oid=p.pronamespace where n.nspname='gridex_correction_process' and p.proname='capture_v1' on conflict do nothing`)
+    insert into admin_users(user_id,role,is_active) values ('${ADMIN}','super_admin',true)`)
+  await seedCaptureCatalogs(db)
 }, 300_000)
 afterAll(async () => { await db?.close() })
 
@@ -50,10 +50,11 @@ describe('PROD-111: pausat bolag kan återaktiveras', () => {
     create or replace function public.gridex_company_go_live_readiness(p_company_id uuid) returns jsonb language sql stable as $$ select '{"status":"ready"}'::jsonb $$;`))
 
   async function running() {
-    const c = await company('active'), assignment = id(), hook = id(), job = id()
+    const c = await company('active'), assignment = id(), hook = id(), job = id(), client = id(), receipt = id()
     await seed(db, `
       insert into company_memberships(company_id,user_id,role,role_key,membership_role,status,is_active) values ('${c}','${OWNER}','owner','owner','owner','active',true);
-      insert into integration_api_clients(company_id,name,status,key_prefix,secret_hash,launch_ready,profile_key,scopes) values ('${c}','Webb','active','p${next}','h${next}',true,'tenant_website',
+      insert into tenant_website_installation_receipts(id,company_id,api_client_id,idempotency_key,state,receipt_sha256,completed_at) values ('${receipt}','${c}','${client}','${receipt}','completed','${'a'.repeat(64)}',now());
+      insert into integration_api_clients(id,metadata,company_id,name,status,key_prefix,secret_hash,launch_ready,profile_key,scopes) values ('${client}','{"go_live_flow":"canonical_tenant_website_v2","provisioning_receipt_id":"${receipt}"}','${c}','Webb','active','p${next}','h${next}',true,'tenant_website',
         array['integration_context.read','website_contracts.read','website_contracts.diagnostics','website_energy_area.resolve','website_quotes.write','website_quotes.validate','website_applications.write','website_legal.read']);
       insert into tenant_contract_assignments(id,company_id,contract_product_version_id) values ('${assignment}','${c}','${id()}');
       insert into tenant_contract_channels(assignment_id,channel,status) values ('${assignment}','website','active');
@@ -79,7 +80,7 @@ describe('PROD-111: pausat bolag kan återaktiveras', () => {
   it('ett verkligt saknat krav stoppar fortfarande och allt förblir pausat', async () => {
     const { c, state } = await running()
     await transition(c, 'paused')
-    await seed(db, `update company_memberships set status='inactive' where company_id='${c}'`)
+    await seed(db, `update company_memberships set status='suspended',is_active=false where company_id='${c}'`)
     const result = await transition(c, 'active')
     expect(result).toMatchObject({ changed: false, code: 'tenant_not_operationally_ready' })
     expect((result.blocking_reasons as { code: string }[]).map(({ code }) => code)).toEqual(['tenant_missing_admin'])
@@ -88,7 +89,7 @@ describe('PROD-111: pausat bolag kan återaktiveras', () => {
 
   it('ett bolag under uppstart prövas som förut innan det blir aktivt', async () => {
     const { c, state } = await running()
-    await seed(db, `update companies set status='onboarding',is_active=false where id='${c}'`)
+    await seed(db, `update companies set status='onboarding',lifecycle_status='onboarding',is_active=false where id='${c}'`)
     expect(await transition(c, 'active')).toMatchObject({ changed: false, code: 'tenant_not_operationally_ready' })
     expect(await state()).toMatchObject({ status: 'onboarding', onboarding: 'in_progress' })
   })
@@ -141,8 +142,8 @@ describe('kontrollernas larm', () => {
     const c = await company('active')
     for (const [type, topic] of [['TENANT_PROVISIONING_STARTED', 'tenant.provisioning.started'], ['TENANT_LIFECYCLE_CHANGED', 'tenant.lifecycle.changed']]) {
       const event = id()
-      await db.query(`insert into canonical_domain_events(id,company_id,event_type,aggregate_type,aggregate_id,aggregate_version,idempotency_key,payload) values ($1,$2::uuid,$3,'company',$2::uuid,1,$1::text,'{}')`, [event, c, type])
-      await db.query(`insert into canonical_event_outbox(company_id,domain_event_id,topic,idempotency_key,payload) values ($1,$2::uuid,$3,$2::text,'{}')`, [c, event, topic])
+      await db.query(`insert into canonical_domain_events(id,company_id,event_type,aggregate_type,aggregate_id,aggregate_version,idempotency_key,payload) values ($1::uuid,$2::uuid,$3,'company',$2::uuid,1,($1::uuid)::text,'{}')`, [event, c, type])
+      await db.query(`insert into canonical_event_outbox(company_id,domain_event_id,topic,idempotency_key,payload) values ($1,$2::uuid,$3,($2::uuid)::text,'{}')`, [c, event, topic])
     }
     expect((await db.query(`select e.event_type from event_outbox o join domain_events e on e.id=o.domain_event_id where o.company_id=$1`, [c])).rows).toEqual([{ event_type: 'tenant.lifecycle.changed' }])
     expect(await one(`select count(*)::int n from domain_events where company_id=$1`, [c])).toEqual({ n: 2 })

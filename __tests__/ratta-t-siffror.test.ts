@@ -3,6 +3,8 @@
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { orgNumber, seedCaptureCatalogs } from './helpers/captureCatalogs'
+import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
 import { applyForwardMigration } from './helpers/forwardMigration'
 import { seed, uid } from './helpers/newBusinessGateDatabase'
 import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteServiceClient'
@@ -16,7 +18,7 @@ vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
     from: (...args: unknown[]) => (h.service.from as (...a: unknown[]) => unknown)(...args),
     rpc: (...args: unknown[]) => (h.service.rpc as (...a: unknown[]) => unknown)(...args),
-    auth: { signInWithOtp: h.otp, admin: { inviteUserByEmail: h.invite } },
+    auth: { signInWithOtp: h.otp, admin: { inviteUserByEmail: h.invite, getUserById: async (id: string) => ({ data: { user: { id, email: 'ny@person.test', email_confirmed_at: '2026-10-01', app_metadata: {} } }, error: null }) } },
   },
 }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({ auth: { getUser: async () => ({ data: { user: h.user }, error: null }) } }) }))
@@ -34,7 +36,7 @@ const one = async <T = Record<string, unknown>>(sql: string, params: unknown[] =
 async function company(extra = '') {
   const c = id()
   await seed(db, `insert into companies(id,name,legal_name,org_number,status,lifecycle_status,is_active,external_tenant_reference,primary_contact_email)
-    values ('${c}','Bolag ${next}','Bolag ${next}','${String(5560000000 + next).replace(/(.{6})/, '$1-')}','active','active',true,'tenant_${String(next).padStart(36, '0')}','info@bolag.test');${extra.replaceAll('$C', c)}`)
+    values ('${c}','Bolag ${next}','Bolag ${next}','${orgNumber(next)}','active','active',true,'tenant_${String(next).padStart(36, '0')}','info@bolag.test');${extra.replaceAll('$C', c)}`)
   return c
 }
 const signedIn = (user: string) => db.query(`select set_config('request.jwt.claims',$1,false), set_config('request.jwt.claim.sub',$2,false)`, [JSON.stringify({ sub: user, role: 'authenticated' }), user])
@@ -46,9 +48,10 @@ beforeAll(async () => {
   await seed(db, `
     insert into auth.users(id,email,email_confirmed_at) values ('${ADMIN}','admin@person.test',now()),('${READER}','lasare@person.test',now()),('${STAFF}','ny@person.test',now()) on conflict (id) do nothing;
     insert into user_profiles(id,email,full_name,user_status) values ('${ADMIN}','admin@person.test','Admin','active'),('${READER}','lasare@person.test','Läsare','active'),('${STAFF}','ny@person.test','Rätt Namn','active');
-    insert into admin_users(user_id,role,is_active) values ('${ADMIN}','super_admin',true);
-    -- Schemafilen saknar rader. Drift har en rad per tabell vars ändringar fångas.
-    insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_proc p on p.oid=t.tgfoid join pg_namespace n on n.oid=p.pronamespace where n.nspname='gridex_correction_process' and p.proname='capture_v1' on conflict do nothing`)
+    insert into admin_users(user_id,role,is_active) values ('${ADMIN}','super_admin',true)`)
+  await seedCaptureCatalogs(db)
+  await insertMigrationReferenceRows(db, ['public.canonical_tenant_access_role_mapping'])
+  await seed(db, `insert into roles(key,name) values ('customer_service_agent','Kundservice')`)
   for (const name of migrations) await applyForwardMigration(db, name)
 }, 300_000)
 afterAll(async () => { await db?.close() })
@@ -88,7 +91,7 @@ describe('portföljens siffror', () => {
       ${request(`'customer_masterdata','sent','2026-05-10','2026-05-10',null,null`)}
       insert into grid_owner_data_requests(id,company_id,customer_id,metering_point_id,request_scope,status,requested_at,sent_at,requested_period_start,requested_period_end,automation_origin,automation_key,request_payload)
       values ('${id()}','${c}','${id()}','${point}','meter_values','sent','2026-05-05','2026-05-05','2026-03-31','2026-04-30','metering_market_data_autopilot_v1','meter-values:${c}:${point}:2026-04',
-        '{"billing_month":"2026-04","time_zone":"Europe/Stockholm","requested_period_start":"2026-03-30T22:00:00.000Z","requested_period_end":"2026-04-30T22:00:00.000Z"}')`)
+        '{"billing_month":"2026-04","time_zone":"Europe/Stockholm","requested_period_start":"2026-03-31T22:00:00.000Z","requested_period_end":"2026-04-30T22:00:00.000Z"}')`)
     expect(await month(c, '2026-05-01')).toMatchObject({ total: 2, hist: 1, lop: 1 })
     expect(await month(c, '2026-06-01')).toMatchObject({ total: 1 })
     await db.query(`select gridex_rebuild_company_analytics_month($1,'2026-05-01')`, [c])

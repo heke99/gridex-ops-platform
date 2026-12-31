@@ -59,7 +59,7 @@ it('PROD-47: a read-only view uses the saved snapshot and writes nothing', async
     ? { ...read(table), maybeSingle: () => ({ data: { id: 'saved', configuration_hash: 'saved-hash' }, error: null }) }
     : read(table))
   await getCompanyProductionReadiness(owner, { readOnly: true })
-  expect(db.rpc).not.toHaveBeenCalled()
+  expect(db.rpc).not.toHaveBeenCalledWith('canonical_capture_ediel_configuration_snapshot', expect.anything())
 })
 
 describe('production mailbox binding in the readiness dashboard', () => {

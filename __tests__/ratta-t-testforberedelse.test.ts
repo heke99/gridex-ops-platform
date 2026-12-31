@@ -49,3 +49,7 @@ it('markerar bara den valda typen', async () => {
 it('markerar båda när båda vägarna skapas', async () => {
   expect(await prepare({ setupPackage: 'tgt_ddq_prodat_utilts', createBothRoutes: 'true' })).toEqual(['PRODAT', 'UTILTS'])
 })
+
+it('markerar inte en väg som inte skapas', async () => {
+  expect(await prepare({ setupPackage: 'tgt_dgi_utilts_u3', createBothRoutes: 'true' })).toEqual(['UTILTS'])
+})

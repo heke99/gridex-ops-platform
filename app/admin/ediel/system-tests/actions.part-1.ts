@@ -1009,7 +1009,7 @@ export async function saveSimpleSystemTestCompanySetupAction(
     });
 
     // Bara den del som paketet förbereder får markeras klar. Båda gäller när båda vägarna skapas.
-    const preparedFamilies = createBothRoutes
+    const preparedFamilies = createBothRoutes && messageFamily === "PRODAT"
       ? (["PRODAT", "UTILTS"] as const)
       : ([messageFamily] as const);
     for (const preparedFamily of preparedFamilies) {
