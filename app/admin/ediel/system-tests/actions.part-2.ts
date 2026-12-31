@@ -20,7 +20,7 @@ import { parseRulebookListPayload, parseRulebookMessage } from "@/lib/ediel/rule
 
 import { validateRulebookMessage } from "@/lib/ediel/rulebook/validator"
 
-import { attachEdielMessageToTestRun, createEdielMessageEvent, getEdielMessageById, listEdielTestRuns, updateEdielMessageStatus, updateEdielTestRunStatus } from "@/lib/ediel/db"
+import { attachEdielMessageToTestRun, createEdielMessageEvent, getEdielMessageById, listEdielTestRuns, updateEdielMessageStatus } from "@/lib/ediel/db"
 import { createAckDraftForMessage, sendQueuedEdielMessage } from "@/lib/ediel/orchestrator"
 import { runUtiltsRuntimeForMessage, serializeUtiltsRuntimeUtiltsErrMessageText } from "@/lib/ediel/utiltsEngine"
 import type { EdielAperakApplicationError, EdielAckScope } from "@/lib/ediel/ack"
@@ -102,11 +102,11 @@ export function formNumber(value: FormDataEntryValue | null): number | null {
 
 // The AGT cancellation path preserves links and evidence. A submitted case
 // code is never proof that the stored run belongs to ordinary TGT maintenance.
-async function requireTgtMaintenanceRun(testRunId: string | null) {
+async function requireTgtMaintenanceRun(testRunId: string | null, allowCancelled = false) {
   if (!testRunId) throw new Error("testRunId saknas");
   const run = await requireSystemTestRun(testRunId);
   if (run.id !== testRunId || run.environment !== "test" ||
-      !["draft","running"].includes(run.status) || run.completed_at || run.is_stale ||
+      !((["draft","running"].includes(run.status) && !run.completed_at) || (allowCancelled && run.status === "cancelled")) || run.is_stale ||
       !("environment_type" in run) || run.environment_type !== "tgt_test" ||
       !getEdielTgtTestCaseByCode(run.test_suite, run.role_code, run.test_case_code) ||
       isAgtSystemTestCase({ setupPackage: run.setup_package, roleCode: run.role_code,
@@ -991,28 +991,20 @@ export async function deleteSystemTestRunAction(formData: FormData) {
 
   if (!testRunId) throw new Error("testRunId saknas");
 
-  const run = await requireTgtMaintenanceRun(testRunId);
-  // End the run first. If that is refused, its links, steps and files stay in place.
-  await updateEdielTestRunStatus({
-    actorUserId: context.userId,
-    companyId: run.company_id,
-    testRunId,
-    status: "cancelled",
-    failureReason: reason,
-    completedAt: new Date().toISOString(),
-  });
-  await clearTestRows(run, "ediel_test_run_messages");
-  await clearTestRows(run, "ediel_test_run_steps");
-  await clearTestRows(run, "ediel_test_artifacts");
-
-  await auditSystemTestMaintenance({
-    companyId: run.company_id,
-    actorUserId: context.userId,
-    action: "ediel.system_test.cancel_and_clear_run",
-    testRunId,
-    reason,
-    payload: { testCaseCode: testCaseCode ?? null },
-  });
+  const run = await requireTgtMaintenanceRun(testRunId, true);
+  // One database transaction ends the run, clears its rows and writes the audit row.
+  const { error } = await supabaseService.rpc("canonical_cancel_and_clear_system_test_run" as never, {
+    p_company_id: run.company_id,
+    p_actor_user_id: context.userId,
+    p_test_run_id: run.id,
+    p_reason: reason,
+    p_test_case_code: testCaseCode ?? null,
+  } as never);
+  if (error) {
+    throw new Error((error as { message?: string }).message === "system_test_run_has_evidence"
+      ? "Körningen har sparade bevis eller intyg och kan inte rensas."
+      : "Körningen kunde inte rensas. Inget har ändrats.", { cause: error });
+  }
 
   revalidateSystemTests(testCaseCode);
 }

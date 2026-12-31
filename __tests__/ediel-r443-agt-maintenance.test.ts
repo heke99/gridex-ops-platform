@@ -3,13 +3,13 @@ vi.mock("server-only", () => ({}));
 const io = vi.hoisted(() => ({
   guard: vi.fn(), from: vi.fn(), run: vi.fn(), message: vi.fn(), links: vi.fn(), event: vi.fn(),
   current: {} as Record<string, unknown>, deletes: [] as { table: string; filters: Record<string, string> }[],
-  audit: vi.fn(), readMessage: vi.fn(),
+  audit: vi.fn(), rpc: vi.fn(), readMessage: vi.fn(),
 }));
 vi.mock("@/lib/admin/guards", () => ({ requirePlatformAdminActionAccess: io.guard }));
 vi.mock("@/lib/ediel/db", () => ({ updateEdielTestRunStatus: io.run, updateEdielMessageStatus: io.message,
   createEdielMessageEvent: io.event, getEdielMessageById: io.readMessage }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-vi.mock("@/lib/supabase/service", () => ({ supabaseService: { from: io.from } }));
+vi.mock("@/lib/supabase/service", () => ({ supabaseService: { from: io.from, rpc: io.rpc } }));
 
 import { deleteSystemTestRunAction, deleteSystemTestArtifactAction, softDeleteSystemTestMessageAction,
   unlinkSystemTestMessageAction } from "@/app/admin/ediel/system-tests/actions.part-2";
@@ -31,6 +31,7 @@ beforeEach(() => {
   io.readMessage.mockResolvedValue(message);
   io.links.mockReturnValue([{ id: "observed", test_run_id: "run" }]);
   io.audit.mockResolvedValue({ error: null });
+  io.rpc.mockResolvedValue({ data: {}, error: null });
   io.from.mockImplementation((table: string) => {
     const filters: Record<string, string> = {};
     let deleting = false;
@@ -49,7 +50,7 @@ beforeEach(() => {
 });
 function untouched() {
   expect(io.deletes).toEqual([]);
-  for (const effect of [io.run, io.message, io.event, io.audit]) expect(effect).not.toHaveBeenCalled();
+  for (const effect of [io.run, io.message, io.event, io.audit, io.rpc]) expect(effect).not.toHaveBeenCalled();
 }
 it.each([deleteSystemTestRunAction, deleteSystemTestArtifactAction, unlinkSystemTestMessageAction,
   softDeleteSystemTestMessageAction])("stops %s before the first effect even with a submitted TGT code", async action => {
@@ -78,18 +79,24 @@ it.each([{ company_id: "B" }, { direction: "inbound" }, { environment: "producti
     await expect(softDeleteSystemTestMessageAction(form())).rejects.toThrow();
     untouched();
   });
-it("retains scoped TGT cleanup and its audit", async () => {
+it.each(["running", "draft", "cancelled"])("ends and clears a %s TGT run in one database call", async status => {
+  io.current = { ...run, status, completed_at: status === "cancelled" ? "2026-12-01T10:00:00Z" : null };
   await deleteSystemTestRunAction(form());
-  expect(io.deletes).toEqual(["ediel_test_run_messages", "ediel_test_run_steps", "ediel_test_artifacts"].map(
-    table => ({ table, filters: { company_id: "A", test_run_id: "run" } })));
-  expect(io.run).toHaveBeenCalledWith(expect.objectContaining({ companyId: "A", testRunId: "run", status: "cancelled" }));
-  expect(io.audit).toHaveBeenCalledOnce();
-});
-it("keeps links, steps and files when the run cannot be ended", async () => {
-  io.run.mockRejectedValueOnce(new Error("refused"));
-  await expect(deleteSystemTestRunAction(form())).rejects.toThrow("refused");
+  expect(io.rpc).toHaveBeenCalledExactlyOnceWith("canonical_cancel_and_clear_system_test_run", expect.objectContaining({
+    p_company_id: "A", p_test_run_id: "run", p_actor_user_id: "admin", p_test_case_code: "1.2.1" }));
   expect(io.deletes).toEqual([]);
+  for (const separate of [io.run, io.audit]) expect(separate).not.toHaveBeenCalled();
 });
+it("reports a refused cleanup", async () => {
+  io.rpc.mockResolvedValueOnce({ data: null, error: { message: "system_test_run_has_evidence" } });
+  await expect(deleteSystemTestRunAction(form())).rejects.toThrow("bevis");
+});
+it.each([deleteSystemTestArtifactAction, unlinkSystemTestMessageAction, softDeleteSystemTestMessageAction])(
+  "keeps an ended run closed for the other maintenance actions", async action => {
+    io.current = { ...run, status: "cancelled" };
+    await expect(action(form())).rejects.toThrow("TGT");
+    untouched();
+  });
 it("binds individual artifacts to the verified run as well as company", async () => {
   await deleteSystemTestArtifactAction(form());
   expect(io.deletes).toEqual([{ table: "ediel_test_artifacts", filters: { company_id: "A", test_run_id: "run", id: "artifact" } }]);
@@ -126,7 +133,6 @@ it("keeps the original TGT link if the message changed before cancellation", asy
   expect(io.audit).not.toHaveBeenCalled();
 });
 it.each([
-  [deleteSystemTestRunAction, "cancel_and_clear_run", false],
   [deleteSystemTestArtifactAction, "delete_artifact", false],
   [unlinkSystemTestMessageAction, "unlink_message", true],
   [softDeleteSystemTestMessageAction, "soft_delete_message", true],
@@ -142,7 +148,7 @@ it.each([
   } else expect(io.event).not.toHaveBeenCalled();
 });
 
-it.each(["passed","cancelled","failed","completed"])("preserves %s run history",async status=>{
+it.each(["passed","failed","completed"])("preserves %s run history",async status=>{
   io.current={...run,status}
   await expect(deleteSystemTestRunAction(form())).rejects.toThrow()
   untouched()
