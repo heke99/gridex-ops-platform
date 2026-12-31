@@ -1,4 +1,3 @@
-import 'server-only'
 import { getCompanyEmailTemplate } from '@/lib/email/emailTemplates'
 import { requireSignatureContact } from './signatureContact'
 import { originMatches, serverPolicy } from './signingOrigin'

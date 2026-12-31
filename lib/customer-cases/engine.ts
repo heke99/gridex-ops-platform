@@ -3,7 +3,7 @@ import { tenantDb } from '@/lib/supabase/tenantDb'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import type { CustomerCaseRow, WithdrawalScenario } from './types'
 import { addCalendarDays, stockholmDateForInstant, stockholmDayEndUtc, stockholmLocalToUtc } from '@/lib/time/stockholm'
-import { withdrawalLastDay } from '@/lib/time/withdrawalDeadline'
+import { withdrawalLastDay, withdrawalLastDayForDisplay } from '@/lib/time/withdrawalDeadline'
 import {
   createLifecycleDecisionFromCase,
   pauseOpenSupplierSwitchesForLifecycleBlock,
@@ -19,6 +19,8 @@ export type WithdrawalAssessmentInput = {
   agreementChannel?: string | null
   isDistanceAgreement?: boolean | null
   withdrawalInformationSentAt?: string | null
+  /** Fristen som avtalet redan har. Den visas för kunden i PDF, mejl och på Mina sidor och gäller även här. */
+  contractDeadlineAt?: string | null
   withdrawalRequestedAt?: string | null
   deliveryStartAt?: string | null
   prodatSentAt?: string | null
@@ -82,7 +84,13 @@ export function assessWithdrawal(input: WithdrawalAssessmentInput): WithdrawalAs
   const deliveryStart = parseDate(input.deliveryStartAt)
   const prodatSentAt = parseDate(input.prodatSentAt)
   const distanceAgreement = Boolean(input.isDistanceAgreement) || isDistanceChannel(input.agreementChannel)
-  const deadline = isWithdrawal && distanceAgreement && infoDate ? stockholmWithdrawalDeadline(infoDate) : null
+  const storedDay = withdrawalLastDayForDisplay(input.contractDeadlineAt)
+  const stored = storedDay ? stockholmDayEndUtc(storedDay) : null
+  // Avtalets egen frist gäller. Bara ångerinformation som skickats senare kan förlänga den.
+  const computed = infoDate && (!stored || informationSentAt) ? stockholmWithdrawalDeadline(infoDate) : null
+  const deadline = isWithdrawal && distanceAgreement
+    ? stored && computed ? new Date(Math.max(stored.getTime(), computed.getTime())) : stored ?? computed
+    : null
   const withdrawalPossible = Boolean(isWithdrawal && distanceAgreement && deadline && requestedAt.getTime() <= deadline.getTime())
   // G2-Z03C-SPARR: återtaget (Z03C) skickas omedelbart; fristen (startdagen minus 4 för
   // Z03L, startdagen för Z03LK) gäller så långt som möjligt (TF-05, V22-C-09). Bytet kan

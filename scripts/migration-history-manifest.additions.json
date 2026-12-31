@@ -1062,6 +1062,7 @@
     "20270120679295_import_acceptance_version.sql": "693d7cf4185eaab4d3f39f187f18a6cbfcd22857a37d1223175415af7128fdde",
     "20270120679296_internal_offer_signature_lock.sql": "2a5f7581fcfba55c467d5066f6ca1262fc174f258aaffc5c9d0b3b6aa688b206",
     "20270120679297_hold_signed_contract_mail_revision.sql": "ce904d98e968b2a3232ba766b944a67bc754ed10e76ee2b5f992aa70780678b9",
-    "20270120679298_contract_mail_complaint_guard.sql": "d710c6bd67a7b82f0a174dd0127b1acf517ad3a800fff36efdbc01aa147de976"
+    "20270120679298_contract_mail_complaint_guard.sql": "d710c6bd67a7b82f0a174dd0127b1acf517ad3a800fff36efdbc01aa147de976",
+    "20270120679299_withdrawal_stops_switch.sql": "a4eac2017359ddb5092a8383c3935b84dc8452afdda2a3f4c4aa3fd698018f5e"
   }
 }

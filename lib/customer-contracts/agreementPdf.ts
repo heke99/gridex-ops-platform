@@ -1,4 +1,5 @@
 import type { EmailAttachment } from '@/lib/email/providers/types'
+import { withdrawalLastDayForDisplay } from '@/lib/time/withdrawalDeadline'
 
 export type AgreementPdfLegalVersion = {
   type: string
@@ -211,10 +212,12 @@ function agreementLines(input: AgreementPdfInput): PdfLine[] {
     addWrapped(lines, 'Pris enligt det publicerade erbjudande som accepterades när avtalet tecknades.')
   }
 
-  if (input.withdrawalDeadline) {
+  // Samma sista dag som i mejlet, på Mina sidor och i ärendet.
+  const lastWithdrawalDay = withdrawalLastDayForDisplay(input.withdrawalDeadline)
+  if (lastWithdrawalDay) {
     lines.push({ text: '' })
     lines.push({ text: 'ÅNGERRÄTT', style: 'heading' })
-    addWrapped(lines, `Din ångerfrist gäller till ${formatDateTime(input.withdrawalDeadline)}. Information om hur du använder ångerrätten finns i de villkor du accepterade.`)
+    addWrapped(lines, `Du kan ångra avtalet till och med ${lastWithdrawalDay}. Information om hur du använder ångerrätten finns i de villkor du accepterade.`)
   }
 
   lines.push({ text: '' })

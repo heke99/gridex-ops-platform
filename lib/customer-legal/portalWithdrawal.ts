@@ -4,6 +4,7 @@ import { readEarlyStartContracts } from '@/lib/customer-legal/earlyStartRequest'
 // dag följer samma svenska vardagskalender som avtalsvyn. Personalen fattar beslutet i det
 // befintliga ångerflödet; här registreras begäran per bolag med revisionslogg.
 import { randomUUID } from 'node:crypto'
+import { addCalendarDays } from '@/lib/time/stockholm'
 import { withdrawalLastDayForDisplay } from '@/lib/time/withdrawalDeadline'
 import { scopedSelect } from '@/lib/customer-legal/db'
 import { recordCustomerLegalEvent } from '@/lib/customer-legal/records'
@@ -14,8 +15,8 @@ const stockholmDay = (value: Date) => STOCKHOLM_DAY.format(value)
 
 type PortalReceipt = Omit<WithdrawalReceipt, 'withinDeadline'> & { withinDeadline: boolean | null }
 
-function portalReceipt(contractId: string, receivedOn: string, reference: string, deadline: string | null): PortalReceipt {
-  if (deadline) return withdrawalReceipt({ contractId, receivedOn, reference, lastWithdrawalDay: withdrawalLastDayForDisplay(deadline) })
+function portalReceipt(contractId: string, receivedOn: string, reference: string, lastWithdrawalDay: string | null): PortalReceipt {
+  if (lastWithdrawalDay) return withdrawalReceipt({ contractId, receivedOn, reference, lastWithdrawalDay })
   return {
     contractId, receivedOn, reference, withinDeadline: null,
     text: `Vi har tagit emot din begäran ${receivedOn} (kvitto ${reference}). Vi prövar den manuellt.`,
@@ -43,7 +44,8 @@ export async function submitPortalWithdrawal(input: {
   // withdrawal: an open request for the contract answers with its receipt.
   const existing = await openWithdrawalReceipt(input.companyId, contract)
   if (existing) return existing
-  const receipt = portalReceipt(contract.id, stockholmDay(now), `ANGER-${randomUUID().slice(0, 8).toUpperCase()}`, contract.withdrawal_deadline_at)
+  const lastWithdrawalDay = withdrawalLastDayForDisplay(contract.withdrawal_deadline_at) || null
+  const receipt = portalReceipt(contract.id, stockholmDay(now), `ANGER-${randomUUID().slice(0, 8).toUpperCase()}`, lastWithdrawalDay)
   try {
     await recordCustomerLegalEvent({
       companyId: input.companyId, kind: 'withdrawal_request', customerId: contract.customer_id, contractId: contract.id,
@@ -80,8 +82,12 @@ async function openWithdrawalReceipt(
   if (typeof open.details?.receiptReference !== 'string') {
     throw new Error('portal_withdrawal_already_registered')
   }
-  return portalReceipt(contract.id, String(open.occurred_on).slice(0, 10), open.details.receiptReference,
-    open.details.withinDeadline === null ? null : contract.withdrawal_deadline_at)
+  // Kvittot säger alltid det som sparades när begäran kom in, även om avtalets frist ändras senare.
+  const receivedOn = String(open.occurred_on).slice(0, 10)
+  const within = open.details.withinDeadline
+  return portalReceipt(contract.id, receivedOn, open.details.receiptReference,
+    within === undefined ? withdrawalLastDayForDisplay(contract.withdrawal_deadline_at) || null
+      : typeof within !== 'boolean' ? null : within ? receivedOn : addCalendarDays(receivedOn, -1))
 }
 
 const RECEIPT_REFERENCE = /^ANGER-[0-9A-F]{8}$/

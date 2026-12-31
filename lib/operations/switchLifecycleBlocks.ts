@@ -146,7 +146,9 @@ export async function createLifecycleDecisionFromCase(
   const decisionType = lifecycleDecisionTypeForCase(caseRow.case_type)
   if (!decisionType) return null
 
-  const scopeType = caseRow.metering_point_id
+  // Kundens ånger gäller bara det berörda avtalet, även när flera avtal delar mätpunkt.
+  const agreementOnly = caseRow.case_type === 'withdrawal' ? caseRow.customer_contract_id : null
+  const scopeType = agreementOnly ? 'contract' : caseRow.metering_point_id
     ? 'metering_point'
     : caseRow.site_id
       ? 'site'
@@ -154,6 +156,7 @@ export async function createLifecycleDecisionFromCase(
         ? 'contract'
         : 'customer'
   const scopeId =
+    agreementOnly ??
     caseRow.metering_point_id ??
     caseRow.site_id ??
     caseRow.customer_contract_id ??
@@ -395,6 +398,10 @@ export async function pauseOpenSupplierSwitchesForLifecycleBlock(
     customerCaseId?: string | null
   }
 ): Promise<{ paused: number; requestIds: string[] }> {
+  // Databasen stoppar avtalets osända byten när ångerärendet sparas och öppnar ett ärende om återtag
+  // för sända. Pausas ett sänt byte här går det inte att återta.
+  if (params.block.decisionType === 'withdrawal' && params.block.contractId) return { paused: 0, requestIds: [] }
+
   let query = supabase
     .from('supplier_switch_requests')
     .select('*')
@@ -429,7 +436,8 @@ export async function pauseOpenSupplierSwitchesForLifecycleBlock(
       paused_by: params.actorUserId,
       lifecycle_block_source: params.block.source,
       lifecycle_block_id: params.block.id,
-      lifecycle_blocked: true,
+      // Ett sänt byte som kunden har ångrat måste gå att återta.
+      lifecycle_blocked: !(params.block.decisionType === 'withdrawal' && nextStatus === 'cancellation_requested'),
       updated_by: params.actorUserId,
       updated_at: now,
     }
@@ -480,6 +488,7 @@ export function switchLifecycleBlockFromCase(caseRow: CustomerCaseRow): SwitchLi
     id: caseRow.id,
     companyId: caseRow.company_id,
     customerId: caseRow.customer_id,
+    contractId: caseRow.case_type === 'withdrawal' ? caseRow.customer_contract_id : null,
     siteId: caseRow.site_id,
     meteringPointId: caseRow.metering_point_id,
     decisionType,
