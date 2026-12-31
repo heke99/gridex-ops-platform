@@ -121,6 +121,7 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120679324_e66_receipts_after_period_known')
   await applyForwardMigration(stack.db(), '20270120679325_e66_mail_closed_when_rejected')
   await applyForwardMigration(stack.db(), '20270120679326_e66_rejected_reply_to_own_request')
+  await applyForwardMigration(stack.db(), '20270120679327_e66_one_case_for_rejected_reply')
   // Provets klocka går före den riktiga: starttiden läggs före provets första fil.
   await stack.db().exec(`insert into gridex_e66_intake.reply_transport_start(started_at) values ('2026-12-01') on conflict (only_row) do update set started_at=excluded.started_at`)
   for (const c of productionForm.checks.filter((row) =>
@@ -885,7 +886,9 @@ it.each(['anvisningsfel 42', 'E50 före slut', 'E50 utanför leverans', 'E10 ok�
   }
   expect(await requestState(request.id)).toMatchObject({ status: 'sent', received: false, hours: 0 })
   const item = { status: 'open', request: request.id, rejected: [ide(raw)],
-    text: 'Mätvärdena i svaret på vår begäran kunde inte godkännas och är inte sparade. Kontrollera om de behöver begäras igen.' }
+    text: kind === 'E10 okänd punkt'
+      ? 'Filen anger en begäran om mätvärden som gäller en annan mätpunkt eller kund. Mätvärdena kunde inte godkännas och är inte sparade. Kontrollera om de behöver begäras igen.'
+      : 'Mätvärdena i svaret på vår begäran kunde inte godkännas och är inte sparade. Kontrollera om de behöver begäras igen.' }
   expect(await rejectedRequest(payload)).toEqual([item])
   expect(await mailState(payload)).toEqual({ job: 'done', mail: 'processed' })
   await again(payload)
