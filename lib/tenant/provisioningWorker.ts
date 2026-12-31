@@ -48,6 +48,13 @@ type ReadinessEvaluator = (
   options: { checkedBy: null; persist: true },
 ) => Promise<{ status: string; configurationSnapshot: { id: string } }>
 
+/** Databasens fel är inte alltid ett Error. Detaljerna kan innehålla uppgifter ur raden och sparas därför inte. */
+function failureText(error: unknown): string {
+  const { message, code } = (error && typeof error === 'object' ? error : { message: error }) as { message?: unknown; code?: unknown }
+  const parts = [message, code].filter((part): part is string => typeof part === 'string' && part.trim() !== '')
+  return error instanceof Error && error.message ? error.message : parts.join(' · ') || 'Okänt fel'
+}
+
 async function processEdielReadinessRevalidation(
   job: ClaimedProvisioningJob,
   getCompanyProductionReadiness: ReadinessEvaluator,
@@ -77,7 +84,7 @@ async function processEdielReadinessRevalidation(
       superseded: readiness.configurationSnapshot.id !== job.idempotency_key,
     }
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
+    const message = failureText(error)
     await complete({
       job,
       succeeded: false,
@@ -165,7 +172,7 @@ async function processInvitationJob(job: ClaimedProvisioningJob) {
     await complete({ job, succeeded: true })
     return { outcome: 'completed' as const }
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
+    const message = failureText(error)
     await complete({
       job,
       succeeded: false,
