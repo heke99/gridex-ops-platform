@@ -141,6 +141,11 @@ export function checkedLookup(lookup: import('../security/expisoftCertificateDir
     !!cert?.certificateId && !!cert.fingerprintSha256 && !!cert.pem
 }
 
+/** A lookup without a route omits the key, so that the saved route is kept. */
+export function routeMetadata(routeId: string | null | undefined): { routeId?: string } {
+  return routeId ? { routeId } : {}
+}
+
 function metadataRecord(value: unknown): value is Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
   const prototype = Object.getPrototypeOf(value)
@@ -151,8 +156,11 @@ function identityConflict(previous: Record<string, unknown>, incoming: Record<st
   if (!metadataRecord(previous) || !metadataRecord(incoming)) return 'metadata_conflict'
   // Distinguish an omitted key from explicit null or undefined, which would
   // erase the saved route when the merged object is serialized for Postgres.
+  // A stored null means that an earlier owner lookup had no route. It is not a
+  // route to protect, and must not hold the certificate forever.
   const routes = [previous, incoming].flatMap(record =>
-    ['routeId', 'route_id'].filter(key => Object.hasOwn(record, key)).map(key => record[key]))
+    ['routeId', 'route_id'].filter(key => Object.hasOwn(record, key) && (record === incoming || record[key] !== null))
+      .map(key => record[key]))
   if (routes.some(id => typeof id !== 'string' || !id || id.trim() !== id) || new Set(routes).size > 1) {
     return 'route_conflict'
   }

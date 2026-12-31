@@ -1,4 +1,4 @@
-import { checkedLookup, updateInventoryCertificate, InventoryRun, inventoryDate, inventoryStatus, matchesSharedCertificate, sharedCertificateColumns, type ExistingEdielCertificateRow } from '@/lib/ediel/certificates/inventoryStatus'
+import { checkedLookup, updateInventoryCertificate, InventoryRun, inventoryDate, inventoryStatus, matchesSharedCertificate, routeMetadata, sharedCertificateColumns, type ExistingEdielCertificateRow } from '@/lib/ediel/certificates/inventoryStatus'
 import { supabaseService } from '@/lib/supabase/service'
 import { fetchReceiverCertificatesFromExpisoft } from '@/lib/ediel/security/expisoftCertificateDirectory'
 
@@ -275,6 +275,7 @@ async function upsertPlatformActorCertificate(run: InventoryRun, input: {
   source: string
   sourceUrl: string | null
   metadata: Record<string, unknown>
+  lookupAddress?: { email: string; companyOwned: boolean }
 }) {
   const fingerprint = clean(input.fingerprintSha256)?.toUpperCase()
   if (!fingerprint) return 'skipped' as const
@@ -288,6 +289,13 @@ async function upsertPlatformActorCertificate(run: InventoryRun, input: {
     .eq('fingerprint_sha256', fingerprint)
     .maybeSingle()
   if (existing.error && !isMissingSchema(existing.error)) throw existing.error
+
+  // The register is shared by all companies. An address from one company's own
+  // grid owner card is only compared with a recorded address, never added.
+  const recorded = existing.data?.metadata as Record<string, unknown> | null | undefined
+  const metadata = input.lookupAddress &&
+    (!input.lookupAddress.companyOwned || recorded?.lookupEmail != null || recorded?.lookupMail != null)
+    ? { ...input.metadata, lookupEmail: input.lookupAddress.email } : input.metadata
 
   const payload = {
     actor_id: input.actorId,
@@ -305,7 +313,7 @@ async function upsertPlatformActorCertificate(run: InventoryRun, input: {
     source: input.source,
     source_url: input.sourceUrl,
     raw_certificate_pem: input.pem,
-    metadata: input.metadata,
+    metadata,
     last_checked_at: new Date().toISOString(),
     next_check_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
     updated_at: new Date().toISOString(),
@@ -580,7 +588,7 @@ async function syncExistingEdielCertificatesForRoutes(routes: RefreshRoute[], ru
         sourceUrl: null,
         metadata: {
           copiedFromEdielCertificateId: cert.id,
-          routeId: route.route_id,
+          ...routeMetadata(route.route_id),
           ownerEdielId: cert.owner_ediel_id,
           source: 'existing_ediel_certificates_sync',
           crlStatus: cert.metadata?.crlStatus ?? cert.metadata?.crl_status ?? null,
@@ -645,7 +653,7 @@ async function syncDirectoryCacheForRoutes(routes: RefreshRoute[], run: Inventor
         sourceUrl: null,
         metadata: {
           source: 'directory_cache_sync',
-          routeId: route.route_id,
+          ...routeMetadata(route.route_id),
           ownerEdielId: route.ediel_id,
         },
       })
@@ -774,13 +782,14 @@ async function syncLiveLookupForRoutes(input: {
           sourceUrl: null,
           metadata: {
             source: 'manual_or_scheduled_expisoft_lookup',
-            lookupEmail: lookup.lookupEmail,
             triggeredBy: input.triggeredBy,
             fetchedFromLdap: lookup.fetchedFromLdap,
             throttled: lookup.throttled,
-            routeId: route.route_id,
+            ...routeMetadata(route.route_id),
             ownerEdielId: route.ediel_id,
           },
+          lookupAddress: { email: lookup.lookupEmail,
+            companyOwned: ['grid_owner_communication_email', 'grid_owner_email'].includes(route.source) },
         }).catch(error => {
           run.observe(route, cert.fingerprintSha256, 'invalid')
           throw error

@@ -60,6 +60,11 @@ it.each(['new',null,undefined,'',' old ',' ',false,0,{},[]])(
     expect(row).toEqual(original)
     expect(update).not.toHaveBeenCalled()
   })
+it.each([{},{routeId:'new'}])('does not hold a row stored before without any route %j',async metadata=>{
+  const {db,run,update}=fixture()
+  expect(await updateInventoryCertificate(db,run,{...row,metadata:{lookupEmail:address,routeId:null}},{...payload,metadata})).toBe(true)
+  expect(update).toHaveBeenCalledWith({...payload,metadata:{lookupEmail:address,routeId:null,...metadata}})
+})
 it.each([{route_id:'new'},{route_id:null},{route_id:undefined},{routeId:'old',route_id:'new'}])(
   'holds conflicting route aliases %j before attempting a write',async metadata=>{
     const {db,run,update}=fixture()
