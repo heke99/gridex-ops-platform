@@ -29,7 +29,7 @@ beforeAll(async () => {
   }
   for (const migration of ['20261229000000_ediel_production_direction_and_consumption_link','20261229100000_ediel_production_company_settings','20261229400000_ediel_customer_vat_status','20270120390000_production_compensation','20270120390001_production_term_notice','20270120390002_production_term_selection','20270120390003_production_daily_mandate','20270120390004_production_vat_delivery_order','20270120390005_production_daily_registration','20270120390006_production_market_end',
     '20270120679288_signed_contract_source_check','20270120679291_production_receipt_terms_evidence','20270120679292_production_negative_spot_proof',
-    '20270120679905_production_market_day','20270120679906_negative_spot_market_day']) await applyForwardMigration(db, migration)
+    '20270120680502_production_market_day','20270120680503_negative_spot_market_day']) await applyForwardMigration(db, migration)
   // Company 1 is the registered supplier. The other companies require their actual mandates.
   await db.exec(`create or replace function gridex_production_settings.own_delivery_v1(c uuid,point uuid,d date,lo timestamptz,hi timestamptz)
     returns boolean language sql as $f$ select c='${id(1)}'::uuid $f$`)

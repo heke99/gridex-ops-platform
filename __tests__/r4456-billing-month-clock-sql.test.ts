@@ -20,7 +20,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: async (name: 
 } } }))
 import { loadBillingMonthFrames } from '@/lib/billing/civilMonthAuthority'
 
-const migration = 'supabase/migrations/20270120679903_billing_month_same_clock_after_end.sql'
+const migration = 'supabase/migrations/20270120680500_billing_month_same_clock_after_end.sql'
 const [A, B, customer, point] = Array.from({ length: 4 }, () => randomUUID())
 let db: PGlite
 const rows = async <T>(sql: string, args: unknown[] = []) => (await db.query<T>(sql, args)).rows

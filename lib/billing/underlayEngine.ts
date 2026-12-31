@@ -1,7 +1,7 @@
 import { isSharedBillingFailure, leaveBillingReview } from "./monthlyReview";
 import { paginatedRows, readReconciliationPages } from '@/lib/billing/underlayPages'
 import { withBillingLease } from "./monthLease";
-import {loadBillingCivilMonthAuthority} from './civilMonthAuthority'
+import {loadBillingMonthFrames} from './civilMonthAuthority'
 import { trackPreliminaryBilling } from "@/lib/customer-legal/preliminaryBilling";
 import { supabaseService } from "@/lib/supabase/service";
 import { tenantDb } from "@/lib/supabase/tenantDb";
@@ -10,7 +10,7 @@ import { normalizePriceComponent } from "@/lib/pricing/snapshotComponents";
 import { normalizePricingUnitForComponent } from "@/lib/pricing/unitConversion";
 import { assertBillingPeriodOpen, getBillingPeriodLock } from "@/lib/billing/invoiceReadiness";
 import { assertPlatformSchemaReady } from "@/lib/platform/schemaReadiness";
-import { stockholmMonthBounds } from "@/lib/time/stockholm";
+import { stockholmDateForInstant, stockholmMonthBounds } from "@/lib/time/stockholm";
 import { evaluateBillingGate } from "@/lib/billing/billingGate";
 import { loadQualifiedBillingValues } from './sourceBasis';
 import { refreshPlannedCloseEvidence } from '@/lib/billing/plannedCloseEvidence'
@@ -25,7 +25,7 @@ import { ensureHistoricalMeteringRequest } from "@/lib/billing/historyRequest";
 import { checkHistoryNeedsInParts, historyNeedResult, holdRefusedHistoryNeeds } from "@/lib/billing/underlayHistoryNeed";
 import { storeUnderlayGenerationReceipt, type UnderlayGenerationRow } from "@/lib/billing/underlayGenerationReceipt";
 import { newestDeliveries, readValueVersions } from "@/lib/billing/newestDeliveries";
-import { directionMismatchWarnings, heldUnderlayScope, inHeldScope, underlayWriteError, type HeldUnderlayPoint } from "@/lib/billing/underlayPeriodOverlap";
+import { directionMismatchWarnings, heldUnderlayScope, inHeldScope, isUnderlayDataRefusal, underlayWriteError, type HeldUnderlayPoint } from "@/lib/billing/underlayPeriodOverlap";
 import { isUuid } from "@/lib/validation/uuid";
 import { canonicalFixedBaseRate, estimateStepMs, isCanonicalZeroInvoiceFeeOnly, planPriceWindows, type PriceWindow } from "./underlayPriceWindows";
 import { UnderlaySnapshotError, compactE66SourceMetadata, conflictedPriceContract, isPriceTimelineConflict, refusedPriceBasisContract } from "./underlayStoreIssues";
@@ -36,7 +36,6 @@ import {
   instantMicros,
   localDateBoundary,
   object,
-  ongoingReceivedSupplyStart,
   plannedMarketWindow,
   quantityKwh,
   segmentBounds,
@@ -524,6 +523,10 @@ function canReviewRow(error: unknown): boolean {
     error.message !== "billing_underlay_batch_result_count_mismatch";
 }
 
+/** An underlay is stored by Swedish calendar date. The database refuses a part within one day. */
+const withinOneSwedishDay = (part: { start: string; end: string }) =>
+  stockholmDateForInstant(part.start) === stockholmDateForInstant(part.end);
+
 /** A locked estimate can be reviewed after final values arrive. The financial
  * correction owner must bind the original invoice before either leg is made. */
 async function reviewLockedEstimateReconciliations(input: {
@@ -769,15 +772,19 @@ async function generateBillingUnderlaysOnce(
       (!customerScope || text(row.customer_id) === customerScope) &&
       (!meteringPointScope || text(row.metering_point_id) === meteringPointScope),
   );
-  const receivedPeriods = periods.filter((period) => ongoingReceivedSupplyStart(period) !== null);
-  const civilPeriods = normalTime.start === bounds.start && normalTime.end === bounds.end
-    ? new Set<string>()
-    : await loadBillingCivilMonthAuthority(input.companyId, input.billingMonth, receivedPeriods);
-  const receivedPeriodIds = new Set(receivedPeriods.map((period) => String(period.id)));
-  for (const period of periods) {
-    if (plannedMarketWindow(period)) receivedPeriodIds.add(String(period.id));
-  }
-  const hasReceivedPeriods = receivedPeriodIds.size > 0;
+  const frames = await loadBillingMonthFrames(input.companyId, input.billingMonth, periods);
+  const hasReceivedPeriods = frames.received.size > 0;
+  // The hour between the two midnights belongs to a supply's last month when
+  // the supply ends in it. Read it there, and don't report it as unknown later.
+  const valueFrames = new Map(periods.filter((period) => frames.received.has(String(period.id))).map((period) => {
+    const frame = frames.frameOf(period);
+    const own = segmentBounds(period, bounds.start, bounds.end, frame);
+    const billed = Date.parse(own.end) > Date.parse(own.start);
+    return [String(period.id), {
+      start: !billed && Date.parse(frame.start) < Date.parse(normalTime.start) ? normalTime.start : frame.start,
+      end: billed && Date.parse(own.end) > Date.parse(frame.end) ? own.end : frame.end,
+    }] as const;
+  }));
   const allValues = await loadNormalizedValues(
     input.companyId,
     hasReceivedPeriods ? new Date(Math.min(Date.parse(bounds.start), Date.parse(normalTime.start))).toISOString() : bounds.start,
@@ -790,7 +797,7 @@ async function generateBillingUnderlaysOnce(
     if (meteringPointScope && text(row.metering_point_id) !== meteringPointScope) return false;
     const periodId = String(row.supply_period_id);
     if (separate.has(periodId) && row.direction === "production") return false;
-    const frame = receivedPeriodIds.has(periodId) && !civilPeriods.has(periodId) ? normalTime : bounds;
+    const frame = valueFrames.get(periodId) ?? bounds;
     return Date.parse(String(row.period_start)) < Date.parse(frame.end) &&
       Date.parse(String(row.period_end)) > Date.parse(frame.start);
   });
@@ -836,7 +843,7 @@ async function generateBillingUnderlaysOnce(
     // one supply while the other is stored. Read and write failures still abort.
     const manualSnapshot = input.intentKey && !customerScope && meteringPointId === meteringPointScope &&
       error instanceof UnderlaySnapshotError;
-    if (!manualSnapshot && (!input.automationRun || !canReviewRow(error))) throw error;
+    if (!manualSnapshot && (!input.automationRun || !(canReviewRow(error) || isUnderlayDataRefusal(error)))) throw error;
     if (failedPeriods.has(periodId)) return;
     failedPeriods.add(periodId);
     const source = (valuesByMeter.get(meteringPointId) ?? []).filter(value =>
@@ -859,7 +866,7 @@ async function generateBillingUnderlaysOnce(
     const overlappingPeriods = meterPeriods
       .map((period) => ({
         period,
-        ...segmentBounds(period, bounds.start, bounds.end, civilPeriods.has(String(period.id)) ? bounds : normalTime),
+        ...segmentBounds(period, bounds.start, bounds.end, frames.frameOf(period)),
       }))
       .filter((entry) => {
         const start = instantMicros(entry.start);
@@ -921,6 +928,16 @@ async function generateBillingUnderlaysOnce(
 
       const period = entry.period;
       const customerId = text(period.customer_id);
+      if (withinOneSwedishDay(entry)) {
+        const rest = (valuesByMeter.get(meteringPointId) ?? []).filter(row =>
+          text(row.supply_period_id) === text(period.id) && clipMeteringRowToSegment(row, entry.start, entry.end));
+        for (const row of rest) coveredValueIds.add(String(row.id));
+        const message = `Leveransens sista timme hör till ${input.billingMonth} men är kortare än ett dygn och kan inte faktureras automatiskt. Granska leveransperiod ${period.id}.`;
+        if (customerId) await leaveBillingReview(input.companyId, { customerId, meteringPointId }, message, input.createdBy);
+        results.push({ underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values",
+          sourceRows: rest.length, warnings: [message] });
+        return;
+      }
       const contractId = text(period.contract_id);
       const contract = await loadContract(input.companyId, contractId);
       const authority = contractId && customerId
@@ -965,6 +982,8 @@ async function generateBillingUnderlaysOnce(
         if (windows.some(({ snapshot }) => !snapshot || !isEnergyOnlySnapshot(snapshot, verifiedTimeline)) ||
             text(contract?.energy_direction) !== "consumption") {
           blocker = "billing_price_version_period_charges_require_review: Prisbytet behöver granskas innan periodavgifter eller annan avräkning beräknas.";
+        } else if (windows.some(withinOneSwedishDay)) {
+          blocker = "billing_price_version_period_within_day: Prisbytet ligger så nära månadens gräns att en del är kortare än ett dygn. Det behöver granskas.";
         } else if (scopedValues.length === 0 ||
             scopedValues.some((row) => normalizeEnergyDirection(row) !== "consumption") ||
             windows.some((window) => {
@@ -1601,7 +1620,7 @@ async function generateBillingUnderlaysOnce(
     key: input.intentKey, companyId: input.companyId, actorUserId: input.createdBy, billingMonth: input.billingMonth,
     scope: { customerId: customerScope, meteringPointId: meteringPointScope },
   } : null;
-  if (intent) results.splice(0, results.length, ...await checkHistoryNeedsInParts(intent, results, civilPeriods));
+  if (intent) results.splice(0, results.length, ...await checkHistoryNeedsInParts(intent, results, frames.civil));
   const confirmedIds = new Set<string>();
   for (const batch of batches) {
     // A previous price segment of the same supply period may already be planned.
@@ -1744,7 +1763,7 @@ async function generateBillingUnderlaysOnce(
         if (!contractId || !eligibleStores.some(({ underlay }) =>
           underlay.contract_id === contractId && object(underlay.payload).contract_price_timeline,
         )) {
-          if (!input.automationRun || !canReviewRow(error)) throw underlayWriteError(error);
+          if (!input.automationRun || !(canReviewRow(error) || isUnderlayDataRefusal(error))) throw underlayWriteError(error);
           // The write is atomic per point. Do not retry an uncertain receipt
           // or report any of its segments as saved in this pass.
           for (const { underlay } of eligibleStores) await reviewFailure(underlay, error);

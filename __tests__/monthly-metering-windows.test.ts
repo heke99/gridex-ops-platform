@@ -8,7 +8,6 @@ const io = vi.hoisted(() => ({
   rows: {} as Record<string, Record<string, unknown>[]>,
 }))
 vi.mock('@/lib/billing/underlayEngine', () => ({ loadSupplyPeriods: io.periods }))
-vi.mock('@/lib/billing/civilMonthAuthority', () => ({ loadBillingCivilMonthAuthority: io.civil }))
 vi.mock('@/lib/customers/dataTasks', () => ({ createCustomerDataTask: io.task }))
 vi.mock('@/lib/cis/db', () => ({ createGridOwnerDataRequest: io.request }))
 vi.mock('@/lib/cis/edielAutomation', () => ({ ensureAndPrepareUtiltsFromDataRequest: io.prepare }))
@@ -17,7 +16,15 @@ vi.mock('@/lib/metering/requestSettings', () => ({ automaticMeteringRequestsEnab
 vi.mock('@/lib/metering/mailRequest/store', () => ({ hasOpenMeteringCase: io.openCase }))
 vi.mock('@/lib/ediel/flows/shared', () => ({ resolveOutboundRuntimeEnvironment: async () => 'production' }))
 vi.mock('@/lib/ediel/utilts/e73LocationReview', () => ({ staffE73Document: io.document }))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from(table: string) {
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { async rpc(name: string, args: { p_period_ids: string[] }) {
+  // Inga sparade underlag har satt någon månadsgräns.
+  if (name === 'gridex_read_billing_month_edges_v1') return { data: [], error: null }
+  if (name !== 'gridex_read_billing_civil_month_authority_v1') throw new Error(name)
+  const civil: Set<string> = await io.civil()
+  const periods: Array<Record<string, unknown>> = await io.periods()
+  return { data: periods.filter(row => civil.has(String(row.id)) && args.p_period_ids.includes(String(row.id)))
+    .map(row => ({ period_id: row.id, market_start_at: row.market_start_at, source_message_id: row.source_message_id })), error: null }
+}, from(table: string) {
   let data = io.rows[table]
   if (!data) throw new Error(table)
   return {

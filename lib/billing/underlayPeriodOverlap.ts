@@ -79,3 +79,11 @@ export function directionMismatchWarnings(contractDirection: string | null | und
   return contractDirection === 'production' && energyDirection !== 'production'
     ? ['energy_direction_mismatch: Avtalet avser produktion men mätvärdena är sparade som förbrukning. Kontrollera mätpunktens riktning.'] : []
 }
+
+/** Databasen nekade just det här underlagets uppgifter, och inget sparades. Då granskas mätpunkten i
+ *  stället för att bolagets körning stoppas. Fel bolag, behörighet och oväntade fel stoppar fortfarande. */
+export function isUnderlayDataRefusal(error: unknown): boolean {
+  const { code, message } = (error ?? {}) as WriteError
+  return ['22023', '23503', '23514', 'P0001'].includes(String(code)) && typeof message === 'string' &&
+    /^billing_underlay_[a-z_]+$/.test(message) && !/tenant|_intent_|batch_result_count_mismatch/.test(message)
+}

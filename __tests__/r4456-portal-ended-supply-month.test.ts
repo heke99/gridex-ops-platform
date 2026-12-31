@@ -40,7 +40,7 @@ async function months(customer: string, own = company): Promise<Month[]> {
 }
 beforeAll(async () => {
   db = await createFullCanonicalDatabase()
-  for (const file of ['20270120679903_billing_month_same_clock_after_end', '20270120679904_portal_month_same_clock_after_end']) {
+  for (const file of ['20270120680500_billing_month_same_clock_after_end', '20270120680501_portal_month_same_clock_after_end']) {
     await db.exec(readFileSync(`supabase/migrations/${file}.sql`, 'utf8'))
   }
   await db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid=t.tgrelid

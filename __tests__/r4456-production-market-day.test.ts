@@ -13,7 +13,7 @@ beforeAll(async () => {
   db = await createFullCanonicalDatabase()
   for (const file of ['20270120679288_signed_contract_source_check', '20270120679291_production_receipt_terms_evidence',
     '20270120679292_production_negative_spot_proof']) await applyForwardMigration(db, file)
-  for (const file of ['20270120679905_production_market_day', '20270120679906_negative_spot_market_day']) {
+  for (const file of ['20270120680502_production_market_day', '20270120680503_negative_spot_market_day']) {
     await db.exec(readFileSync(`supabase/migrations/${file}.sql`, 'utf8'))
   }
   // Själva underskriften provas i production-negative-spot-only. Här provas bara tiden.

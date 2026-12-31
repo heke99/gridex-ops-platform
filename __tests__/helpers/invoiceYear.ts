@@ -20,6 +20,7 @@ export async function setupYear() {
     '20270120170000_metering_permission_locks',
     '20270120170001_metering_locked_reads',
     '20270120578001_consumption_day_review',
+    '20270120680500_billing_month_same_clock_after_end', '20270120680501_portal_month_same_clock_after_end',
   ]) await applyForwardMigration(db,migration)
   await applyProductionOffset(db)
   for (const file of ['20261001012305_ediel_customer_record_class_retention.sql','20261001071000_ediel_invoice_file_copy_class_retention.sql']) {

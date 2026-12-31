@@ -1,6 +1,6 @@
 -- r4456: 21.4, PM.10, NY.63
 -- Mina sidor visar samma månad som fakturaunderlaget även efter ett bekräftat slut.
--- Följer 20270120679903. Leveransens start och slut ändras inte.
+-- Följer 20270120680500. Leveransens start och slut ändras inte.
 BEGIN;
 SET LOCAL check_function_bodies=on;
 SET LOCAL lock_timeout='5s';

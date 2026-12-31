@@ -7,21 +7,30 @@ import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { heldUnderlayPoints } from '@/lib/billing/underlayGenerationResult'
 import * as fixture from './helpers/billingUnderlayFixture'
+import { applyForwardMigration } from './helpers/forwardMigration'
 
-const io = vi.hoisted(() => ({ db: null as unknown as PGlite }))
+const io = vi.hoisted(() => ({ db: null as unknown as PGlite, tasks: [] as Array<{ customerId: string; meteringPointId: string | null; description: string }> }))
+vi.mock('@/lib/customers/dataTasks', async (original) => ({ ...await original<object>(), createCustomerDataTask: async (task: (typeof io.tasks)[number]) => { io.tasks.push(task) } }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', async () => {
   const { createClient } = await import('@supabase/supabase-js')
   const { committedServiceFetch } = await import('./helpers/committedServiceBridge')
   const rpc = committedServiceFetch(() => io.db)
   return { supabaseService: createClient('https://synthetic.example.test', 'synthetic-service-key', { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
-    global: { fetch: (input, init) => (String(input).includes('/rpc/') ? rpc(input, init) : read(String(input), init)) } }) }
+    global: { fetch: (input, init) => (/\/rpc\/gridex_read_billing_(month_edges|civil_month_authority)_v1$/.test(String(input)) ? table(String(input), init) : String(input).includes('/rpc/') ? rpc(input, init) : read(String(input), init)) } }) }
 })
 vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))
 vi.mock('@/lib/billing/invoiceReadiness', () => ({ assertBillingPeriodOpen: async () => undefined, getBillingPeriodLock: async () => null }))
 vi.mock('@/lib/billing/consumptionEstimate', () => ({ companyEstimatesMissingConsumption: async () => false, estimateMissingConsumption: async () => null, missingWindows: () => [] }))
 
 const OPERATORS: Record<string, string> = { eq: '=', neq: '<>', lt: '<', lte: '<=', gt: '>', gte: '>=' }
+/** Funktioner som svarar med rader. */
+async function table(input: string, init?: RequestInit): Promise<Response> {
+  const args = JSON.parse(String(init?.body)) as { p_company_id: string; p_month: string; p_period_ids: string[] }
+  return Response.json(await fixture.service(`select coalesce(jsonb_agg(to_jsonb(x)), '[]') r from public.${input.split('/rpc/')[1]}(p_company_id => $1, p_month => $2, p_period_ids => $3) x`,
+    [args.p_company_id, args.p_month, args.p_period_ids]))
+}
+
 /** PostgREST-läsning med kolumnens egen typ, så att tider och datum jämförs som i databasen. */
 async function read(input: string, init?: RequestInit): Promise<Response> {
   const url = new URL(input), table = url.pathname.replace('/rest/v1/', '')
@@ -61,6 +70,7 @@ const snapshot = { snapshot_schema: 'gridex_contract_pricing_v7_signed_receipt',
 beforeAll(async () => {
   await fixture.bootUnderlayDatabase()
   io.db = fixture.db
+  for (const file of ['20270120680500_billing_month_same_clock_after_end', '20270120680501_portal_month_same_clock_after_end']) await applyForwardMigration(fixture.db, file)
   await seed('delete from public.customer_supply_periods where id = $1', [fixture.next.supply])
   await seed('insert into public.customers(id, company_id, customer_number) values ($1, $2, $3)', [other.id, A, other.id])
   await seed('insert into public.customer_sites(id, company_id, customer_id) values ($1, $2, $3)', [other.site, A, other.id])
@@ -72,7 +82,7 @@ beforeAll(async () => {
   await seed(`update public.contract_price_snapshots set snapshot_json = $1, pricing_model = 'spot', snapshot_schema_version = 'gridex_contract_pricing_v7_signed_receipt', base_price_components_snapshot = '[{"source_type":"spot","weight_percent":100}]' where company_id = $2`, [JSON.stringify(snapshot), A])
 }, 180_000)
 afterAll(fixture.closeUnderlayDatabase)
-beforeEach(async () => { await fixture.resetUnderlays(); await seed(`update public.metering_points set measurement_type = 'consumption'`) })
+beforeEach(async () => { io.tasks.length = 0; await fixture.resetUnderlays(); await seed(`update public.metering_points set measurement_type = 'consumption'`) })
 
 const run = async () => {
   // Mätvärdenas faktureringsspärr har egna prov; källans kvalificering är utbytt i fixturen.
@@ -172,4 +182,93 @@ it('återstart efter avbrott på andra mätpunkten sparar exakt ett underlag per
   expect(restarted.results.map(row => row.underlayId)).toContain(first.id)
   expect(await live()).toHaveLength(2)
   expect(await billed()).toBe(1200)
+}, LIMIT)
+
+const automate = async (billingMonth = '2026-11') => {
+  await seed(`update public.normalized_metering_values set billing_gate_snapshot = '{"status":"eligible"}'`)
+  const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
+  return generateBillingUnderlaysForMonth({ companyId: A, billingMonth, createdBy: fixture.ACTOR, automationRun: { id: uuid(911), lockToken: uuid(912) } })
+}
+/** Databasen nekar en enda mätpunkt med det angivna felet. */
+async function refusing<T>(message: string, code: string, work: () => Promise<T>): Promise<T> {
+  await fixture.db.exec(`create function public.ft_probe() returns trigger language plpgsql as $f$ begin
+      if new.metering_point_id = '${own.point}' then raise exception '${message}' using errcode = '${code}'; end if; return new; end $f$;
+    create trigger ft_probe before insert on public.billing_underlays for each row execute function public.ft_probe()`)
+  try { return await work() } finally { await fixture.db.exec('drop trigger ft_probe on public.billing_underlays; drop function public.ft_probe()') }
+}
+
+it('en kund vars uppgifter databasen nekar blir ett ärende, och bolagets andra kund får sitt underlag', async () => {
+  await receive(whole(500))
+  await receive(whole(700), { who: other })
+  const result = await refusing('billing_underlay_invalid_segment', '22023', () => automate())
+  expect(result).toMatchObject({ readyForPricing: 1, needsReview: 1, failedCustomerIds: [own.id] })
+  expect(await live()).toMatchObject([{ kwh: 700 }])
+  expect(io.tasks).toMatchObject([{ customerId: own.id, meteringPointId: own.point }])
+  // När felet är rättat får kunden sitt underlag, och den andra faktureras inte igen.
+  expect(await automate()).toMatchObject({ readyForPricing: 2, needsReview: 0 })
+  expect(await billed()).toBe(1200)
+}, LIMIT)
+
+it.each([
+  ['billing_underlay_customer_tenant_mismatch', '23503'], ['billing_underlay_invalid_segment', '42501'], ['något annat', '23514'],
+])('motprov: %s (%s) stoppar fortfarande hela körningen', async (message, code) => {
+  await receive(whole(500))
+  await expect(refusing(message, code, () => automate())).rejects.toMatchObject({ code })
+  expect(await live()).toEqual([])
+  expect(io.tasks).toEqual([])
+}, LIMIT)
+
+it('motprov: en körning som en person har startat sparar allt eller inget', async () => {
+  await receive(whole(500))
+  await receive(whole(700), { who: other })
+  await expect(refusing('billing_underlay_invalid_segment', '22023', run)).rejects.toMatchObject({ code: '22023' })
+  expect(await live()).toEqual([])
+}, LIMIT)
+
+const HOUR = 3_600_000
+const hourly = (from: string, until: string) => Array.from({ length: (Date.parse(until) - Date.parse(from)) / HOUR }, (_, i) => ({
+  from: new Date(Date.parse(from) + i * HOUR).toISOString(), until: new Date(Date.parse(from) + (i + 1) * HOUR).toISOString(), kwh: 1 }))
+/** Bekräftad leverans maj 2027 och framåt, för en eller två kunder på var sin mätpunkt.
+ *  Beviset för slutet (Z04 och Z05) är utbytt här och provas i r4456-former-customer-invoice. Tiderna prövas som i drift. */
+async function summer(end: string | null, who = own) {
+  await fixture.db.exec(`create or replace function gridex_billing_source.ordinary_ended_supply_v1(period public.customer_supply_periods, contract public.customer_contracts, start_at timestamptz, end_at timestamptz)
+    returns boolean language sql stable as $f$ select period.status = 'ended' and period.market_start_at <= start_at and end_at <= period.market_end_at $f$`)
+  await seed(`update public.customer_supply_periods set status = $2, source = 'ediel_qualified_source', source_process = 'supplier_switch_confirmation', source_message_id = gen_random_uuid(),
+    start_date = '2027-05-01', actual_start_date = '2027-05-01', market_start_at = '2027-05-01 00:00+01', market_end_at = $3::timestamptz, end_date = ($3::timestamptz at time zone interval '+01:00')::date,
+    source_end_message_id = case when $3::timestamptz is null then null else gen_random_uuid() end where id = $1`, [who.supply, end ? 'ended' : 'active', end])
+}
+const restore = () => seed(`update public.customer_supply_periods set status = 'active', source = 'manual', source_process = null, source_message_id = null, source_end_message_id = null,
+  start_date = '2026-01-01', actual_start_date = null, market_start_at = null, market_end_at = null, end_date = null where id = any($1)`, [[own.supply, other.supply]])
+
+it.each(['2027-07-01T00:00:00+01:00', '2027-07-10T00:00:00+01:00'])('slut %s: varje timme faktureras en gång och den andra kunden stoppas inte', async (end) => {
+  try {
+    await summer(end)
+    await summer(null, other)
+    await receive(hourly('2027-04-30T23:00:00Z', end))
+    await receive(hourly('2027-04-30T23:00:00Z', '2027-07-31T23:00:00Z'), { who: other })
+    for (const month of ['2027-05', '2027-06', '2027-07']) expect((await automate(month)).results.filter((row) => row.status !== 'ready_for_pricing'), month).toEqual([])
+    const items = await rows<{ point: string; hours: number; starts: number }>(`select u.metering_point_id point, count(*)::int hours, count(distinct i.period_start)::int starts
+      from public.billing_underlays u join public.billing_underlay_items i on i.billing_underlay_id = u.id where u.status = 'validated' group by 1`)
+    const expected = (until: string) => (Date.parse(until) - Date.parse('2027-04-30T23:00:00Z')) / HOUR
+    expect(items.find((row) => row.point === own.point)).toMatchObject({ hours: expected(end), starts: expected(end) })
+    expect(items.find((row) => row.point === other.point)).toMatchObject({ hours: expected('2027-07-31T23:00:00Z'), starts: expected('2027-07-31T23:00:00Z') })
+    expect(io.tasks).toEqual([])
+  } finally { await restore() }
+}, 120_000)
+
+it('en timme som blir över efter en redan sparad kalendermånad blir ett ärende, och det sparade ändras inte', async () => {
+  try {
+    await summer('2027-07-01T00:00:00+01:00')
+    await receive(hourly('2027-05-31T22:00:00Z', '2027-06-30T23:00:00Z'))
+    const id = uuid(0x777)
+    await seed(`insert into public.billing_underlays(id, company_id, customer_id, metering_point_id, supply_period_id, underlay_year, underlay_month, billing_period_start, billing_period_end, status, energy_direction, total_kwh, payload)
+      values ($1, $2, $3, $4, $5, 2027, 6, '2027-06-01', '2027-07-01', 'validated', 'consumption', 720, '{"billing_period_start_instant":"2027-05-31T22:00:00Z","billing_period_end_instant":"2027-06-30T22:00:00Z"}')`,
+    [id, A, own.id, own.point, own.supply])
+    const before = await underlay(id)
+    // Den andra kunden saknar mätvärden för månaden och granskas av det skälet.
+    const { results } = await automate('2027-07')
+    expect(results.map((row) => row.warnings.join(' ')).filter((text) => text.includes(own.supply) || text.includes('entydig'))).toEqual([expect.stringContaining('kortare än ett dygn')])
+    expect(io.tasks).toMatchObject([{ customerId: own.id, description: expect.stringContaining('kortare än ett dygn') }])
+    expect(await underlay(id)).toEqual(before)
+  } finally { await restore() }
 }, LIMIT)
