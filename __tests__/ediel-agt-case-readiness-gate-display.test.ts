@@ -37,3 +37,13 @@ it('shows a fixed pending notice without disclosing mailbox details', async () =
   expect(text(tree)).toContain('Synka igen')
   expect(text(await page())).not.toContain('Synka igen')
 })
+
+it.each([['draft', 'Utkast'], ['running', 'Pågår']])('visar körningen på svenska vid %s', async (status, label) => {
+  existingRun()
+  const [run] = await io.runs()
+  io.runs.mockResolvedValue([{ ...run, status }])
+  const html = renderToStaticMarkup(await page())
+  expect(html).toContain(label)
+  expect(html).not.toContain('run ' + status)
+  expect(html).not.toContain('>' + status + '<')
+})

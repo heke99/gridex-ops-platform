@@ -1,3 +1,4 @@
+import { statusText } from "@/app/admin/ediel/agt/statusText";
 import { getSupplierAgtUtiltsSetupPackage } from "@/lib/ediel/systemTestPackages";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -154,14 +155,14 @@ function MessageSummary({ message }: { message: EdielMessageRow }) {
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge tone={statusTone(message.status)}>{message.status}</Badge>
-        <Badge tone="slate">{message.direction}</Badge>
+        <Badge tone={statusTone(message.status)}>{statusText(message.status)}</Badge>
+        <Badge tone="slate">{message.direction === "inbound" ? "Inkommande" : "Utgående"}</Badge>
         <Badge tone="emerald">
           {message.message_family} {message.message_code}
         </Badge>
         {message.ack_outcome ? (
           <Badge tone={message.ack_outcome === "positive" ? "emerald" : "red"}>
-            {message.ack_outcome}
+            {message.ack_outcome === "positive" ? "Positivt svar" : "Negativt svar"}
           </Badge>
         ) : null}
       </div>
@@ -234,7 +235,7 @@ function LinkedTimeline({
           </p>
         </div>
         <Badge tone={run ? statusTone(run.status) : "slate"}>
-          {run ? `run ${run.status}` : "ingen testkörning"}
+          {run ? statusText(run.status) : "ingen testkörning"}
         </Badge>
       </div>
 
@@ -547,10 +548,10 @@ export default async function AgtCasePage({
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-4">
           <div className="text-xs font-semibold uppercase tracking-wide text-slate-700">
-            Run
+            Testkörning
           </div>
           <div className="mt-1 text-sm font-semibold text-slate-950">
-            {run ? run.status : "ingen aktiv testkörning"}
+            {run ? statusText(run.status) : "ingen aktiv testkörning"}
           </div>
           <div className="mt-1 text-xs text-slate-700">
             {run ? formatDate(run.created_at) : "skapa testkörningen först"}

@@ -107,7 +107,9 @@ async function activatedSupply(startDate: string, activate = true): Promise<{ f:
     vi.spyOn(nodemailer, 'createTransport').mockImplementation((() => ({ sendMail: async () => ({ accepted: [email], rejected: [], messageId: `<synthetic-${randomUUID()}@example.invalid>`, response: '250 synthetic' }) })) as unknown as typeof nodemailer.createTransport)
   } })
   const smtp = assertEdielSmtpReadiness()
-  const mail = await seedOriginalMailboxNative(sql, literal, { companyId: f.companyId, environment: 'test', raw: buildCancellationProspectiveZ04(f), receivedAt: new Date().toISOString(), smtpFrom: smtp.from })
+  const receivedAt = new Date()
+  const mail = await seedOriginalMailboxNative(sql, literal, { companyId: f.companyId, environment: 'test',
+    raw: buildCancellationProspectiveZ04(f, receivedAt), receivedAt: receivedAt.toISOString(), smtpFrom: smtp.from })
   const ackRoute = randomUUID(), ackProfile = randomUUID()
   sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,grid_owner_id,environment_type,target_system,is_active,target_email)
     VALUES(${literal(ackRoute)},${literal(f.companyId)},'Synthetic switch ACK route','ediel_ack',${literal(f.gridId)},'bilateral_test','ediel',true,'recipient@example.invalid');

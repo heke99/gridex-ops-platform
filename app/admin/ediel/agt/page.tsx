@@ -1,3 +1,4 @@
+import { statusText } from "@/app/admin/ediel/agt/statusText";
 import { getSupplierAgtUtiltsSetupPackage } from "@/lib/ediel/systemTestPackages";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -620,7 +621,7 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
                     </div>
                   </div>
                   <Badge tone={caseTone(hasRun)}>
-                    {hasRun ? `run ${activeRun?.status}` : "ej skapad"}
+                    {activeRun ? statusText(activeRun.status) : "ej skapad"}
                   </Badge>
                 </div>
                 <p className="mt-3 text-sm leading-6 text-slate-700">
@@ -631,7 +632,7 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
                     {isEdielAgtRunApprovalVersion(otherRun.approval_version)
                       ? "Körning från automatiskt aktörstest"
                       : `Tidigare körning, version ${otherRun.approval_version ?? "okänd"}`}
-                    {`: ${otherRun.status}, ${otherRun.created_at.slice(0, 10)}`}
+                    {`: ${statusText(otherRun.status)}, ${otherRun.created_at.slice(0, 10)}`}
                   </p>
                 ) : null}
 
