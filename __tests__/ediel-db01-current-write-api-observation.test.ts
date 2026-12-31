@@ -208,6 +208,9 @@ const changed52938920582 = JSON.parse(readFileSync('__tests__/fixtures/db01-capt
 // Capture 52965694655 through 20270120679277.
 const captured52965694655Schema = 'da526068250d9502b49818b704c99e21053a7ccce393416df9b27b886680c0db'
 const changed52965694655 = JSON.parse(readFileSync('__tests__/fixtures/db01-capture-da526068-changed-objects.json', 'utf8')) as { changed: string[][]; modified: string[][]; removed: string[][] }
+// Capture 53017183898: collection 16 (20270120679278 to 20270120680052).
+const captured53017183898Schema = '1835e67e98c41a8cf08773de8090ca8076d384a3eb1f96d19e2a11dee8f2bec3'
+const changed53017183898 = JSON.parse(readFileSync('__tests__/fixtures/db01-capture-1835e67e-changed-objects.json', 'utf8')) as { changed: string[][]; modified: string[][]; removed: string[][] }
 const changed52036754023 = JSON.parse(readFileSync('__tests__/fixtures/db01-capture-2e273fc7-changed-objects.json', 'utf8')) as { changed: string[][]; modified: string[][]; removed: string[][] }
 const changed51641992666 = JSON.parse(readFileSync('__tests__/fixtures/db01-capture-e21ac3ce-changed-objects.json', 'utf8')) as { changed: string[][]; modified: string[][]; removed: string[][] }
 const changed51625818591 = JSON.parse(readFileSync('__tests__/fixtures/db01-capture-6bcb6512-changed-objects.json', 'utf8')) as { changed: string[][]; modified: string[][]; removed: string[][] }
@@ -453,7 +456,7 @@ describe('DB01 closed current write API source projection', () => {
   it('installs the same successor for the combined delivery capture 3f59de29', () => {
     expect(installProbe({ builder: true, schema: capturedCombinedDeliverySchema }).sql).toBe(installProbe({ builder: true, schema: capturedValueConstraintsSchema }).sql)
   })
-  it.each([capturedValueConstraintsSchema, capturedCombinedDeliverySchema, captured51156461620Schema, captured51200425407Schema, captured51223054102Schema, captured51225262559Schema, captured51534254639Schema, captured51547749540Schema, captured51556392815Schema, captured51578143885Schema, captured51586895434Schema, captured51625818591Schema, captured51641968002Schema, captured51671183104Schema, captured51641992666Schema, captured51672469814Schema, captured51711458254Schema, captured51717850457Schema, captured51791206983Schema, captured51807160921Schema, captured52036754023Schema, captured52077850103Schema, captured52190356851Schema, captured52201621635Schema, captured52358759823Schema, captured52636457940Schema, captured52643390486Schema, captured52795150073Schema, captured52837121660Schema, captured52844561775Schema, captured52938920582Schema, captured52965694655Schema])('qualifies capture %s only when the successor body is the installed one', (schema) => {
+  it.each([capturedValueConstraintsSchema, capturedCombinedDeliverySchema, captured51156461620Schema, captured51200425407Schema, captured51223054102Schema, captured51225262559Schema, captured51534254639Schema, captured51547749540Schema, captured51556392815Schema, captured51578143885Schema, captured51586895434Schema, captured51625818591Schema, captured51641968002Schema, captured51671183104Schema, captured51641992666Schema, captured51672469814Schema, captured51711458254Schema, captured51717850457Schema, captured51791206983Schema, captured51807160921Schema, captured52036754023Schema, captured52077850103Schema, captured52190356851Schema, captured52201621635Schema, captured52358759823Schema, captured52636457940Schema, captured52643390486Schema, captured52795150073Schema, captured52837121660Schema, captured52844561775Schema, captured52938920582Schema, captured52965694655Schema, captured53017183898Schema])('qualifies capture %s only when the successor body is the installed one', (schema) => {
     const result = installProbe({ schema })
     expect(result.error).toBeNull()
     expect(result.receipt.current_write_api_projection).toMatchObject({ status: 'PASS', native_or_approval_credit: false, source_schema_sha256: schema })
@@ -835,12 +838,19 @@ if e['collection15_schema']:
     for a,b in bounds:
       assert text.count(a)==1
       i=text.index(a);tables.append(text[i:text.index(b,i)])
+altered=[]
+if e['collection16_schema']:
+  # The bounded table changes which the workflow installs in the guard transaction itself.
+  for name,a,b in [('20270120679287_company_brp_national.sql', 'ALTER TABLE gridex_brp_changes.registry_grounds\n', '\n\n-- Den godkända raden'), ('20270120679300_e66_single_series_rejection.sql', 'ALTER TABLE gridex_e66_intake.registration_rejections\n', '\n\n-- The reply says exactly')]:
+    text=(pathlib.Path('supabase/migrations')/name).read_text()
+    assert hashlib.sha256(text.encode()).hexdigest()==e['current_guard_donors'][name] and text.count(a)==1
+    i=text.index(a);altered.append(text[i:text.index(b,i)])
 # The ROOT body of the declaration guard is a step of its own, after the forward that creates the function (ediel-db01-forward-order.test.ts).
 root_body=[e['expected'][e['declaration_guard_function']].replace('CREATE FUNCTION ','CREATE OR REPLACE FUNCTION ',1)] if e['corrected_sources_schema'] else []
 assert not any('.reject_overlapping_declaration_v1(' in g for g in e['current_guard_replacements']())
-print(json.dumps({'reception':e['supply_reception_schema'],'basis':e['registered_basis_schema'],'recipient':e['wrong_recipient_schema'],'corrected':e['corrected_sources_schema'],'replies':e['reply_routes_schema'],'collection11':e['collection11_schema'],'collection12':e['collection12_schema'],'collection13':e['collection13_schema'],'collection14':e['collection14_schema'],'collection15':e['collection15_schema'],
+print(json.dumps({'reception':e['supply_reception_schema'],'basis':e['registered_basis_schema'],'recipient':e['wrong_recipient_schema'],'corrected':e['corrected_sources_schema'],'replies':e['reply_routes_schema'],'collection11':e['collection11_schema'],'collection12':e['collection12_schema'],'collection13':e['collection13_schema'],'collection14':e['collection14_schema'],'collection15':e['collection15_schema'],'collection16':e['collection16_schema'],'altered':altered,
   # The rule register exists in this capture. Its last edition is complete in itself.
-  'edition':pathlib.Path('supabase/migrations/20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient.sql').read_text(),'tables':tables,'guards':e['current_guard_replacements']()+root_body}))`], { encoding: 'utf8', maxBuffer: 32 << 20 })) as { reception: boolean; basis: boolean; recipient: boolean; corrected: boolean; replies: boolean; collection11: boolean; collection12: boolean; collection13: boolean; collection14: boolean; collection15: boolean; edition: string; tables: string[]; guards: string[] }
+  'edition':pathlib.Path('supabase/migrations/20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient.sql').read_text(),'tables':tables,'guards':e['current_guard_replacements']()+root_body}))`], { encoding: 'utf8', maxBuffer: 32 << 20 })) as { reception: boolean; basis: boolean; recipient: boolean; corrected: boolean; replies: boolean; collection11: boolean; collection12: boolean; collection13: boolean; collection14: boolean; collection15: boolean; collection16: boolean; altered: string[]; edition: string; tables: string[]; guards: string[] }
     if (!plan.reception) return
     const tables = ['gridex_received_sources.supply_reception_receipts', ...(plan.basis ? ['public.customer_contract_events',
       'gridex_brp_changes.registry_grounds', 'gridex_brp_changes.registry_registrations', 'gridex_brp_changes.registry_registration_reviews',
@@ -1069,6 +1079,17 @@ print(json.dumps({'reception':e['supply_reception_schema'],'basis':e['registered
         'gridex_utilts_issuer.require_first_effect_v1', 'public.gridex_ediel_accepted_transport_projection_v1',
         'public.gridex_ediel_smode_case_points_v1', 'public.gridex_ediel_smode_effective_v1',
         'public.gridex_ediel_smode_minute_v1', 'public.gridex_ediel_smode_now_v1',
+      ] : []),
+      ...(plan.collection16 ? [
+        'gridex_brp_changes.match_national_source_v1', 'gridex_brp_changes.national_ground_v1',
+        'gridex_brp_changes.registered_market_actor_v1', 'gridex_brp_changes.supply_registry_basis_v1',
+        'gridex_brp_sources.candidate_v1', 'gridex_brp_sources.require_source_v1',
+        'gridex_contract_source_intake.bound_v1', 'gridex_contract_source_intake.check_v1',
+        'gridex_contract_source_intake.facts_v1', 'gridex_contract_source_intake.single_gap_v1',
+        'gridex_ediel_header_negative_birth.create_utilts_missing_bgm_v1', 'gridex_ediel_header_negative_birth.is_bound_v1',
+        'gridex_network_registry_sources.claims_v1', 'gridex_network_registry_sources.network_content_v1',
+        'gridex_protected_customers.is_protected_v1', 'gridex_protected_customers.person_v1',
+        'public.gridex_luhn_valid', 'public.gridex_supplier_switch_power_of_attorney_v1',
       ] : [])]
     const [before, root] = [await createFullCanonicalDatabase('5e1589d087d1c9b7272aff842d26d8d0adfc18a7'), await createFullCanonicalDatabase()]
     // The export has no owners. The retention owner owns this function, and its public_content_v1, in every real database.
@@ -1114,6 +1135,7 @@ print(json.dumps({'reception':e['supply_reception_schema'],'basis':e['registered
         await before.exec('ROLLBACK')
         await before.exec(recipients)
       }
+      for (const sql of plan.altered) await before.exec(sql)
       await before.exec(['BEGIN;', ...plan.guards, 'COMMIT;'].join('\n'))
       // schema.sql is a dump: re-adding each check from its own deparsed text gives the same spelling as the dump.
       const checks = (await before.query(`SELECT conrelid::regclass::text AS target, quote_ident(conname) AS name, pg_get_constraintdef(oid) AS definition FROM pg_constraint
@@ -1140,7 +1162,7 @@ print(json.dumps({'reception':e['supply_reception_schema'],'basis':e['registered
       expect(current.filter(isWithdrawal)).toHaveLength(plan.collection15 ? 1 : 0)
       expect(installed).toEqual(current.filter((row) => !isGate(row) && !isIndex(row) && !isWithdrawal(row)))
       // Count every signature, including the additional overloads of names already checked.
-      expect(installed.filter((row) => row.kind === 'guard')).toHaveLength(plan.collection15 ? 292 : plan.collection14 ? 237 : plan.collection13 ? 230 : plan.collection12 ? 189 : plan.collection11 ? 146 : plan.replies ? 64 : plan.corrected ? 59 : plan.recipient ? 43 : plan.basis ? 35 : 11)
+      expect(installed.filter((row) => row.kind === 'guard')).toHaveLength(plan.collection16 ? 310 : plan.collection15 ? 292 : plan.collection14 ? 237 : plan.collection13 ? 230 : plan.collection12 ? 189 : plan.collection11 ? 146 : plan.replies ? 64 : plan.corrected ? 59 : plan.recipient ? 43 : plan.basis ? 35 : 11)
     } finally { await before.close(); await root.close() }
   }, 240_000)
   it('installs the readiness table and the wrong recipient guards on BASE56 itself with the exact ROOT columns, access and bodies', async () => {
@@ -1181,9 +1203,9 @@ if e['collection11_schema']:
   # installs every one of them. Here they are left out, and the bodies which they share with the earlier scope are the current ones.
   at=lambda text:next(i for i,g in enumerate(guards) if text in g.split(' AS $')[0])
   # Collection 12 releases guide_applies_v1 and brings its own functions after the earlier ones: 80-1 and 36.
-  first,last=(at('gridex_bilateral_prodat.scope_v1('),at('public.gridex_ediel_accepted_transport_projection_v1(' if e['collection15_schema'] else 'gridex_utilts_issuer.read_v1(' if e['collection14_schema'] else 'gridex_utilts_binding.wire_tokens_v1(' if e['collection13_schema'] else 'public.resolve_canonical_ediel_rule_pack(')) if e['collection12_schema'] else (at('gridex_bilateral_prodat.guide_applies_v1('),at('gridex_utilts_binding.stored_contract_v1('))
+  first,last=(at('gridex_bilateral_prodat.scope_v1('),at('gridex_network_registry_sources.claims_v1(' if e['collection16_schema'] else 'public.gridex_ediel_accepted_transport_projection_v1(' if e['collection15_schema'] else 'gridex_utilts_issuer.read_v1(' if e['collection14_schema'] else 'gridex_utilts_binding.wire_tokens_v1(' if e['collection13_schema'] else 'public.resolve_canonical_ediel_rule_pack(')) if e['collection12_schema'] else (at('gridex_bilateral_prodat.guide_applies_v1('),at('gridex_utilts_binding.stored_contract_v1('))
   acl=next(i for i,g in enumerate(guards) if g.startswith('REVOKE ALL ON FUNCTION public.gridex_z13_prior_purposes_v1('))
-  assert start<first<last<acl and last-first+1==(209 if e['collection15_schema'] else 156 if e['collection14_schema'] else 153 if e['collection13_schema'] else 115 if e['collection12_schema'] else 80)
+  assert start<first<last<acl and last-first+1==(225 if e['collection16_schema'] else 209 if e['collection15_schema'] else 156 if e['collection14_schema'] else 153 if e['collection13_schema'] else 115 if e['collection12_schema'] else 80)
   guards=guards[:first]+guards[last+1:acl]+root_body
 # The guards of both captures which exist in BASE56 or need nothing else than these tables.
 scope=['gridex_unattributed_intake','gridex_ediel_common_header','gridex_ediel_retention_owner','gridex_customer_masterdata','gridex_switch_cancellations','contract_copy_preparation_intact_v1','history_closed_locally_v1']
@@ -1398,7 +1420,7 @@ print(json.dumps(out))`], { encoding: 'utf8' })) as string[]
       active_generated_outputs_origin?: {raw_output_sha256?: Record<string, string>}
     }
     const schemaSha256 = createHash('sha256').update(capture).digest('hex')
-    expect(schemaSha256).toBe(captured52965694655Schema)
+    expect(schemaSha256).toBe(captured53017183898Schema)
     expect(schemaSha256).toBe(manifest.active_generated_outputs_origin?.raw_output_sha256?.['schema.sql'])
     expect(schemaSha256).not.toBe(db01ContrlSchemaSha256)
     expect(contrlProbe({}, capture, schemaSha256)).toMatchObject({
@@ -1603,6 +1625,7 @@ def captures():
   'bab8cb3dde2f7bd469d9b5b5ec0a40f58bf93d6a',
   '866a649a819d23eec3d0041da6f802ba04d71ed0',
   '48bbe48b21c77e36469447982b1d6af92c80b6e7',
+  'dbd75bcc93d86151f03a0cd11f4d8f1e603d46e6',
  ):
   if revision=='historical':yield historical
   elif revision=='current':yield current
@@ -1624,9 +1647,9 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
    for key,body in catalog.items():
     if prior.get(key)==body:catalog[key]=prior[key]
   results.append({'schema':sha(source),'definitions':observation['canonical_function_definitions'],'names':names,'acl':acl,'catalog':catalog})
- old_result, post949_result, frozen_result, current_result, previous_result, billneg_result, invoice_result, customer_sync_result, classification_read_result, findings_result, matched_e66_result, mixed_e66_result, session_ack_result, ac0048c2_result, role_profile, followup, rc, p9, p11, p12, p13, p14, portal, fiscal, sysactor, wipe, term, batch, credit, b1319, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16, s17, s18, s19, s20, s21, s22, s23, s24, s25, s26, s27, s28, s29, s30, s31, s32, s33, s34, s35, s36, s37, s38, s39, s40, s41, s42, s43, s44, s45, s46, s47, s48, s49, s50, s51, s52, s53, s54, s55, s56, s57, s58, s59, s60, s61, s62, s63, s64, s65, s66, s67, s68=results
+ old_result, post949_result, frozen_result, current_result, previous_result, billneg_result, invoice_result, customer_sync_result, classification_read_result, findings_result, matched_e66_result, mixed_e66_result, session_ack_result, ac0048c2_result, role_profile, followup, rc, p9, p11, p12, p13, p14, portal, fiscal, sysactor, wipe, term, batch, credit, b1319, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16, s17, s18, s19, s20, s21, s22, s23, s24, s25, s26, s27, s28, s29, s30, s31, s32, s33, s34, s35, s36, s37, s38, s39, s40, s41, s42, s43, s44, s45, s46, s47, s48, s49, s50, s51, s52, s53, s54, s55, s56, s57, s58, s59, s60, s61, s62, s63, s64, s65, s66, s67, s68, s69=results
  successor=ac0048c2_result
- del results[-90:]
+ del results[-91:]
  def revoke_api_truncate(body):
   # 20261214100000: anon/authenticated keep every table privilege except TRUNCATE; other grantees are untouched.
   full='SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE'
@@ -2352,6 +2375,15 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
    's68WriterUnchanged':s68['names']==s67['names'] and s68['acl']==s67['acl'] and s68['definitions']==s67['definitions'],
    's68WriterProfileCheck':{'canonical':sha(json.dumps(s68['definitions'],sort_keys=True,separators=(',',':')))==namespace['current_write_api_schema_profile'](s68['schema'])['canonical_definitions_sha256'],
      'delta':{k:v for k,v in namespace['current_write_api_schema_profile'](s68['schema']).items() if namespace['current_write_api_schema_profile'](s67['schema']).get(k)!=v}},
+   's69Schema':s69['schema'],
+   's69ChangedList':changed_objects(s68,s69),
+   's69Modified':[key for key in changed_objects(s68,s69) if tuple(key) in s68['catalog'] and tuple(key) in s69['catalog']],
+   's69Removed':[key for key in changed_objects(s68,s69) if tuple(key) not in s69['catalog']],
+   's69WriterNamesAdded':[sorted(set(s69['names'])-set(s68['names'])),sorted(set(s68['names'])-set(s69['names'])),len(s69['names'])],
+   's69WriterAclChanged':[list(k) for k in sorted(set(s69['acl'])|set(s68['acl'])) if s69['acl'].get(k)!=s68['acl'].get(k)],
+   's69WriterDefinitionsChanged':sorted(list(d['identity']) for d in s69['definitions'] if d not in s68['definitions']),
+   's69WriterProfileCheck':{'canonical':sha(json.dumps(s69['definitions'],sort_keys=True,separators=(',',':')))==namespace['current_write_api_schema_profile'](s69['schema'])['canonical_definitions_sha256'],
+     'delta':{k:v for k,v in namespace['current_write_api_schema_profile'](s69['schema']).items() if namespace['current_write_api_schema_profile'](s68['schema']).get(k)!=v}},
    's27Schema':s27['schema'],
    's27ChangedList':changed_objects(s26,s27),
    's27Modified':[key for key in changed_objects(s26,s27) if tuple(key) in s26['catalog']],
@@ -2406,7 +2438,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     input: JSON.stringify([readPr1266SchemaCapture(), contrlFixtureSchema]), encoding: 'utf8', timeout: 150_000,
   }))
   expect(result).toEqual({
-    schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema, capturedT3017RestoreSchema, capturedFollowupSchema, capturedRcFollowupSchema, capturedP9GrantRevocationSchema, capturedP11LegacyTablesSchema, capturedP11OnP9Schema, capturedRetentionPurgeC30Schema, capturedRetentionPurgeSchema, capturedAudit19UnregSchema, capturedP4AuditSchema, capturedPortalRetentionSchema, capturedRetentionFiscalYearSchema, capturedSysActorSchema, capturedTestWipeSchema, capturedTerm0105Schema, capturedSchemaBatchSchema, capturedCreditSchema, capturedBatch1319Schema, capturedS1BatchSchema, capturedS2TrainSchema, capturedS3PreCorrectionSchema, capturedS3PreGuardSchema, capturedS3PreAckSchema, capturedS3TrainSchema, capturedS4TrainSchema, capturedS4RestSchema, capturedS4ProtSchema, capturedS8RestSchema, capturedS8WithdrawalSchema, capturedS8SplitScopeSchema, capturedReleaseReceiptSchema, capturedCrlProposalSchema, capturedHeldE66SweepAlarmSchema, capturedRevokeTruncateSchema, capturedEdi07CrlAdminSchema, capturedAvtalslankPreparationSchema, capturedTerminationFirstNoticeSchema, capturedWorkspaceSchema, capturedNoticeCalendarSchema, capturedInitialInviteSchema, capturedDb176Schema, capturedAckValiditySchema, capturedK06Schema, capturedDirectionCoverageSchema, capturedWatchSupplySchema, capturedMixedWatchSchema, capturedE66SeparateSchema, capturedApprovalSchema, capturedAgtScopeSchema, capturedE73MonthSchema, capturedBindingSchema, capturedR15Schema, capturedNoticePrecisionSchema, capturedE33SettlementSchema, capturedT26G03Schema, capturedConvergenceSchema, capturedTerminationNoticeReceivedSchema, capturedNoticeReceivedGuardSchema, capturedValueConstraintsSchema, capturedCombinedDeliverySchema, captured51156461620Schema, captured51200425407Schema, captured51223054102Schema, captured51225262559Schema, captured51534254639Schema, captured51547749540Schema, captured51556392815Schema, captured51578143885Schema, captured51586895434Schema, captured51625818591Schema, captured51641968002Schema, captured51671183104Schema, captured51641992666Schema, captured51672469814Schema, captured51711458254Schema, captured51717850457Schema, captured51791206983Schema, captured51807160921Schema, captured52036754023Schema, captured52077850103Schema, captured52190356851Schema, captured52201621635Schema, captured52358759823Schema, captured52636457940Schema, captured52643390486Schema, captured52795150073Schema, captured52837121660Schema, captured52844561775Schema, captured52938920582Schema, captured52965694655Schema],
+    schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema, capturedT3017RestoreSchema, capturedFollowupSchema, capturedRcFollowupSchema, capturedP9GrantRevocationSchema, capturedP11LegacyTablesSchema, capturedP11OnP9Schema, capturedRetentionPurgeC30Schema, capturedRetentionPurgeSchema, capturedAudit19UnregSchema, capturedP4AuditSchema, capturedPortalRetentionSchema, capturedRetentionFiscalYearSchema, capturedSysActorSchema, capturedTestWipeSchema, capturedTerm0105Schema, capturedSchemaBatchSchema, capturedCreditSchema, capturedBatch1319Schema, capturedS1BatchSchema, capturedS2TrainSchema, capturedS3PreCorrectionSchema, capturedS3PreGuardSchema, capturedS3PreAckSchema, capturedS3TrainSchema, capturedS4TrainSchema, capturedS4RestSchema, capturedS4ProtSchema, capturedS8RestSchema, capturedS8WithdrawalSchema, capturedS8SplitScopeSchema, capturedReleaseReceiptSchema, capturedCrlProposalSchema, capturedHeldE66SweepAlarmSchema, capturedRevokeTruncateSchema, capturedEdi07CrlAdminSchema, capturedAvtalslankPreparationSchema, capturedTerminationFirstNoticeSchema, capturedWorkspaceSchema, capturedNoticeCalendarSchema, capturedInitialInviteSchema, capturedDb176Schema, capturedAckValiditySchema, capturedK06Schema, capturedDirectionCoverageSchema, capturedWatchSupplySchema, capturedMixedWatchSchema, capturedE66SeparateSchema, capturedApprovalSchema, capturedAgtScopeSchema, capturedE73MonthSchema, capturedBindingSchema, capturedR15Schema, capturedNoticePrecisionSchema, capturedE33SettlementSchema, capturedT26G03Schema, capturedConvergenceSchema, capturedTerminationNoticeReceivedSchema, capturedNoticeReceivedGuardSchema, capturedValueConstraintsSchema, capturedCombinedDeliverySchema, captured51156461620Schema, captured51200425407Schema, captured51223054102Schema, captured51225262559Schema, captured51534254639Schema, captured51547749540Schema, captured51556392815Schema, captured51578143885Schema, captured51586895434Schema, captured51625818591Schema, captured51641968002Schema, captured51671183104Schema, captured51641992666Schema, captured51672469814Schema, captured51711458254Schema, captured51717850457Schema, captured51791206983Schema, captured51807160921Schema, captured52036754023Schema, captured52077850103Schema, captured52190356851Schema, captured52201621635Schema, captured52358759823Schema, captured52636457940Schema, captured52643390486Schema, captured52795150073Schema, captured52837121660Schema, captured52844561775Schema, captured52938920582Schema, captured52965694655Schema, captured53017183898Schema],
     oldSchema: 'bf4370087bed7d9ed8ff754a9c3468443b60d05442f7f9b85d42dc77a0f5538b',
     post949Schema,
     historicalSchema: currentSchema,
@@ -4616,6 +4648,69 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     s68Removed: changed52965694655.removed,
     s68WriterUnchanged: true,
     s68WriterProfileCheck: { canonical: true, delta: {} },
+    // Capture 53017183898: collection 16 (20270120679278 to 20270120680052).
+    s69Schema: captured53017183898Schema,
+    s69ChangedList: changed53017183898.changed,
+    s69Modified: changed53017183898.modified,
+    s69Removed: changed53017183898.removed,
+    s69WriterNamesAdded: [[
+      'gridex_brp_changes.match_national_source_v1',
+      'gridex_brp_changes.national_ground_v1',
+      'gridex_brp_changes.registered_market_actor_v1',
+      'gridex_brp_changes.supply_registry_basis_v1',
+      'gridex_contract_source_intake.bound_v1',
+      'gridex_contract_source_intake.check_v1',
+      'gridex_contract_source_intake.facts_v1',
+      'gridex_contract_source_intake.single_gap_v1',
+      'gridex_network_registry_sources.network_content_v1',
+      'gridex_protected_customers.is_protected_v1',
+      'gridex_protected_customers.person_v1',
+      'public.gridex_luhn_valid',
+    ], [], 350],
+    s69WriterAclChanged: [
+      ['gridex_brp_changes', 'ACL', 'FUNCTION match_national_source_v1(c uuid, env text, point uuid, ct uuid, period uuid, p_at timestamp with time zone, source jsonb)'],
+      ['gridex_brp_changes', 'ACL', 'FUNCTION national_ground_v1(g gridex_brp_changes.registry_grounds, grid text, at timestamp with time zone)'],
+      ['gridex_brp_changes', 'ACL', 'FUNCTION registered_market_actor_v1(p_ediel_id text, p_role text)'],
+      ['gridex_brp_changes', 'ACL', 'FUNCTION supply_registry_basis_v1(c uuid, env text, point uuid, period uuid, network text, grid text, brp text, p_at timestamp with time zone)'],
+      ['gridex_contract_source_intake', 'ACL', 'FUNCTION bound_v1(ct public.customer_contracts, method text)'],
+      ['gridex_contract_source_intake', 'ACL', 'FUNCTION check_v1(ct public.customer_contracts, facts jsonb)'],
+      ['gridex_contract_source_intake', 'ACL', 'FUNCTION facts_v1(ct public.customer_contracts)'],
+      ['gridex_contract_source_intake', 'ACL', 'FUNCTION single_gap_v1(a gridex_contract_source_intake.artifacts)'],
+      ['gridex_network_registry_sources', 'ACL', 'FUNCTION network_content_v1(network_id uuid, identifier_id uuid, role_id uuid, p jsonb)'],
+      ['gridex_protected_customers', 'ACL', 'FUNCTION is_protected_v1(p_company_id uuid, p_customer_id uuid)'],
+      ['gridex_protected_customers', 'ACL', 'FUNCTION person_v1(p_flagged boolean)'],
+      ['public', 'ACL', 'FUNCTION gridex_luhn_valid(p_value text)'],
+    ],
+    s69WriterDefinitionsChanged: [
+      ['gridex_brp_changes', 'FUNCTION', 'match_national_source_v1(uuid, text, uuid, uuid, uuid, timestamp with time zone, jsonb)'],
+      ['gridex_brp_changes', 'FUNCTION', 'national_ground_v1(gridex_brp_changes.registry_grounds, text, timestamp with time zone)'],
+      ['gridex_brp_changes', 'FUNCTION', 'registered_brp_v1(uuid, text, text, text, text, timestamp with time zone)'],
+      ['gridex_brp_changes', 'FUNCTION', 'registered_ground_v1(uuid, text, text, text, timestamp with time zone)'],
+      ['gridex_brp_changes', 'FUNCTION', 'registered_market_actor_v1(text, text)'],
+      ['gridex_brp_changes', 'FUNCTION', 'supply_network_v1(uuid, text, text, text)'],
+      ['gridex_brp_changes', 'FUNCTION', 'supply_registry_basis_v1(uuid, text, uuid, uuid, text, text, text, timestamp with time zone)'],
+      ['gridex_brp_declaration_intake', 'FUNCTION', 'scope_v1(uuid, text, uuid, uuid, text, text)'],
+      ['gridex_brp_sources', 'FUNCTION', 'candidate_v1(jsonb, timestamp with time zone, uuid, text, uuid, uuid, uuid, timestamp with time zone, jsonb, uuid)'],
+      ['gridex_brp_sources', 'FUNCTION', 'registry_basis_v1(uuid, text, text, text, text, timestamp with time zone, uuid)'],
+      ['gridex_brp_sources', 'FUNCTION', 'require_source_v1(uuid, uuid, uuid, text, text, uuid, uuid, uuid, timestamp with time zone, uuid)'],
+      ['gridex_contract_source_intake', 'FUNCTION', 'bound_v1(public.customer_contracts, text)'],
+      ['gridex_contract_source_intake', 'FUNCTION', 'check_v1(public.customer_contracts, jsonb)'],
+      ['gridex_contract_source_intake', 'FUNCTION', 'current_v1(uuid, text, uuid)'],
+      ['gridex_contract_source_intake', 'FUNCTION', 'facts_v1(public.customer_contracts)'],
+      ['gridex_contract_source_intake', 'FUNCTION', 'single_gap_v1(gridex_contract_source_intake.artifacts)'],
+      ['gridex_ediel_header_negative_birth', 'FUNCTION', 'classify_utilts_missing_bgm_v1(text)'],
+      ['gridex_ediel_header_negative_birth', 'FUNCTION', 'is_bound_v1(public.ediel_messages, boolean)'],
+      ['gridex_network_registry_sources', 'FUNCTION', 'claims_v1(uuid, jsonb)'],
+      ['gridex_network_registry_sources', 'FUNCTION', 'network_content_v1(uuid, uuid, uuid, jsonb)'],
+      ['gridex_protected_customers', 'FUNCTION', 'is_protected_v1(uuid, uuid)'],
+      ['gridex_protected_customers', 'FUNCTION', 'person_v1(boolean)'],
+      ['public', 'FUNCTION', 'gridex_luhn_valid(text)'],
+    ],
+    // The preimage is projected row by row from the 337 observed rows of the preceding profile, see the workflow profile.
+    s69WriterProfileCheck: { canonical: true, delta: { function_count: 350,
+      canonical_definitions_sha256: 'bd4a99f7a296ba65651a90743fc4cad56a5e0b0358221da9dfd1f8e680877ddd',
+      before_catalog_sha256: '74e8d049c8e0547f67ca02fd9e38aa71075793023dc57d6044a9089533170ada',
+    } },
     s21WriterNamesAndAclUnchanged: true,
     s21OnlySelectorBodyChanged: true,
     baselineRowsPins: ['96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8',
