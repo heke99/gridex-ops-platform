@@ -72,6 +72,8 @@ beforeAll(async () => {
   await applyForwardMigration(db, EXITS)
   await applyForwardMigration(db, '20270120657001_production_invoice_offset')
   await applyForwardMigration(db, '20270120676301_void_any_unsent_invoice_draft')
+  await applyForwardMigration(db, '20270120679400_correction_task_on_finalized_underlay')
+  await applyForwardMigration(db, '20270120680000_estimated_consumption_billing')
   await seed('update auth.users set email_confirmed_at = now()')
   await seed(`insert into public.user_profiles(id, email, user_status) values ($1::uuid, 'staff@example.test', 'active') on conflict (id) do update set user_status = 'active'`, [ACTOR])
   await seed(`insert into public.company_memberships(company_id, user_id, membership_role, role, role_key, status, is_active) values ($1, $2, 'operations', 'member', 'operations', 'active', true) on conflict (company_id, user_id) do update set membership_role = excluded.membership_role, role = excluded.role, role_key = excluded.role_key`, [A, ACTOR])
