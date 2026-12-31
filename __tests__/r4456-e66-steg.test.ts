@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { recountEdifactUnt } from './helpers/recountEdifactUnt'
 import { hourlyDayWire } from './helpers/agentMeterDay'
 import { NETWORK, gridex } from './helpers/supplyReceptionStack'
+import { provenGridOwner } from './helpers/provenGridOwner'
 import { productionForm } from './helpers/r443ProductionForm'
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { smtpEnvironment } from './helpers/supplyReceptionStack'
@@ -2049,7 +2050,8 @@ it.each([['fel nätägare', 'E55'], ['okänd punkt', 'E10']] as const)('SIM-33: 
   const payload = file(raw)
   if (code === 'E55') await stack.db().exec(`set session_replication_role=replica;
     with other as (insert into grid_owners(id,company_id,name,owner_code,ediel_id) values (gen_random_uuid(),'${c.id}','Annan nätägare','ANNAN','77777') returning id)
-      update metering_points set grid_owner_id=(select id from other) where id='${a.id}';set session_replication_role=origin`)
+      update metering_points set grid_owner_id=(select id from other) where id='${a.id}';set session_replication_role=origin;
+    ${provenGridOwner({ company: c.id, customer: account.customer, point: a.id, external: a.external, sender: '77777', actor: c.actor, start: '2026-11-01' })}`)
   send(payload)
   expect(await run(4)).toBe('[]')
   expect(await status(payload)).toMatchObject({ phase: 'registration_rejected' })

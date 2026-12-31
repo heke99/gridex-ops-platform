@@ -80,7 +80,7 @@ beforeEach(() => {
     if (name === 'gridex_open_e66_not_stored_case_v1') return Promise.resolve({ data: false, error: null })
     // SIM-01, SIM-03: egna prov i r4456-e66-series-basis. Här är avsändaren och leveransen rätt.
     if (name === 'gridex_read_e66_series_basis_v1') return Promise.resolve({ error: null, data: (args.p_series as { transactionId: string }[])
-      .map(({ transactionId }) => ({ transactionId, foreignSender: false, outsideSupply: false })) })
+      .map(({ transactionId }) => ({ transactionId, sender: null, supply: null })) })
     return Promise.resolve({ data: null, error: { message: 'unavailable' } })
   })
   io.timers.mockResolvedValue({error:null})

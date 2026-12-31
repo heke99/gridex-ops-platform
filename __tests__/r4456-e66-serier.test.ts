@@ -5,6 +5,7 @@ import { s02PlanningFixture } from './helpers/utiltsS02PlanningFixture'
 import { randomUUID } from 'node:crypto'
 import { recountEdifactUnt } from './helpers/recountEdifactUnt'
 import { hourlyDayWire } from './helpers/agentMeterDay'
+import { provenGridOwner } from './helpers/provenGridOwner'
 import { NETWORK, gridex } from './helpers/supplyReceptionStack'
 import { productionForm } from './helpers/r443ProductionForm'
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
@@ -77,7 +78,7 @@ vi.mock('@/lib/ediel/utilts/quantityPrecision', async (importOriginal) => {
   } }
 })
 const stack = createNativeRestStack()
-const chain = agentChain(stack, { start: '2026-11-14', end: '2026-11-16' })
+const chain = agentChain(stack, { start: '2026-11-14', end: '2026-11-16', settlement: 'Z32' })
 beforeAll(async () => {
   for (const [k, v] of Object.entries(smtpEnvironment)) vi.stubEnv(k, v)
   let installed = Date.parse('2026-11-20T08:00:00Z')
@@ -422,12 +423,114 @@ it('en serie, godkänd: CONTRL och positivt APERAK köas en gång, CONTRL först
   await again(payload)
 }, 300000)
 
+const otherOwner = (id: string) => `insert into grid_owners(id,company_id,name,owner_code,ediel_id) values ('${id}','${c.id}','Annan nätägare','A${id.slice(0, 6)}','77777')`
+const proof = (point: Point, sender = NETWORK, change: Partial<Parameters<typeof provenGridOwner>[0]> = {}) => provenGridOwner({
+  company: c.id, customer: account.customer, point: point.id, external: point.external, sender, actor: c.actor, start: '2026-11-01', ...change })
+const seeded = (sql: string) => stack.db().exec(`set session_replication_role=replica;${sql};set session_replication_role=origin`)
+
+// SIM-01 och SIM-03: ett nej skickas bara när avvikelsen är styrkt. Annars väntar filen med ett ärende.
+it.each<[string, string, (point: Point, wire: string) => Promise<string>]>([
+  ['nätägaren finns bara i kundens egen uppgift', 'e66_sender_unclear', async (point, w) => {
+    const owner = randomUUID()
+    await seeded(`${otherOwner(owner)};update metering_points set grid_owner_id='${owner}' where id='${point.id}'`)
+    return w
+  }],
+  ['ny nätägare har skrivit om anläggningen före registerändringen', 'e66_sender_unclear', async (point, w) => {
+    const owner = randomUUID(), other = { ...point, id: randomUUID() }
+    await seeded(`${otherOwner(owner)};update metering_points set grid_owner_id='${owner}' where id='${point.id}';${proof(point, '77777')};${proof(other)}`)
+    return w
+  }],
+  ['slutet är bara planerat', 'e66_supply_unclear', async (point, w) => {
+    await seeded(proof(point, NETWORK, { end: '2026-11-10', ended: 'planned' }))
+    return w
+  }],
+  ['ett byte utan startdatum väntar', 'e66_supply_unclear', async (point, w) => {
+    await seeded(`${proof(point, NETWORK, { end: '2026-11-10', ended: 'confirmed' })};set session_replication_role=replica;
+      insert into supplier_switch_requests(incoming_supplier_name,company_id,customer_id,site_id,metering_point_id,status,request_type)
+        values ('Påhittad','${c.id}','${account.customer}','${account.site}','${point.id}','submitted','switch')`)
+    return w
+  }],
+])('oklart: %s: ärende, inget svar om värdena och inget sparat', async (_name, cause, seed) => {
+  const [point] = await points(1), payload = await seed(point, wire(point.external))
+  send(payload)
+  expect(await run(4)).toBe('[]')
+  await expectAnswers(payload)
+  expect(await cases(payload)).toEqual([expect.objectContaining({ status: 'open', reason: 'e66_delivery_failed', cause })])
+  expect(await state(payload)).toMatchObject({ phase: 'qualification' })
+  expect(await values(point.id)).toEqual([])
+  expect(await rows('select id from metering_values where metering_point_id=$1', [point.id])).toEqual([])
+  // Slutet blir bekräftat: filen får sitt svar och ärendet stängs.
+  if (cause === 'e66_supply_unclear') {
+    await seeded(`update customer_supply_periods set actual_end_date=end_date where metering_point_id='${point.id}';
+      update supplier_switch_requests set status='failed' where metering_point_id='${point.id}'`)
+    await expire(payload)
+    expect(await run(4)).toBe('[]')
+    await expectAnswers(payload, functional(payload, 'E50'))
+    expect((await cases(payload)).map(item => item.status)).toEqual(['resolved'])
+  }
+}, 300000)
+
+it('avsändaren har GLN i stället för Ediel-id: anvisningens fel i huvudet, aldrig E55, och inget sparat', async () => {
+  const [point] = await points(1)
+  await seeded(proof(point))
+  const payload = wire(point.external).replace(`NAD+MS+${NETWORK}:SVK:260`, 'NAD+MS+7300009000003::9')
+  send(payload)
+  expect(await run(4)).toBe('[]')
+  await expectAnswers(payload, { ide: null, family: APERAK, outcome: 'negative', codes: ['42'], queued: 1 })
+  expect(await rows('select id from metering_values where metering_point_id=$1', [point.id])).toEqual([])
+}, 300000)
+
+it('styrkt: nätägaren har bekräftat start och slut (Z04 och Z05): E50 efter slutet, och ett rättat värde för tiden före sparas', async () => {
+  const late = wire(account.point, ++level, 20), own = single()
+  for (const payload of [late, own]) send(payload)
+  expect(await run(6)).toBe('[]')
+  await expectAnswers(late, functional(late, 'E50'))
+  await expectAnswers(own, positive(own))
+  expect(await values(account.pointId)).toEqual(expect.arrayContaining([expect.objectContaining({ customer_id: account.customer })]))
+}, 300000)
+
+it('underlaget ändras mellan sparat nej och svar: ett synligt ärende, och filen tar inte nya försök av sig själv', async () => {
+  const [point] = await points(1), owner = randomUUID(), payload = wire(point.external)
+  await seeded(`${otherOwner(owner)};update metering_points set grid_owner_id='${owner}' where id='${point.id}';${proof(point, '77777')}`)
+  // Svaret avbryts efter att avvisningen har sparats.
+  await stack.db().exec(`create trigger prov_avbrott before insert on ediel_messages for each row when (new.message_family='UTILTS_ERR') execute function public.prov_avbrott()`)
+  send(payload)
+  try { expect(await run(1)).toContain('interrupted_test_step') } finally { await stack.db().exec('drop trigger prov_avbrott on ediel_messages') }
+  expect(await rows(`select r.completed_at is not null done from gridex_e66_intake.registration_rejections r join ediel_messages m on m.id=r.source_id where m.raw_payload=$1`, [payload])).toEqual([{ done: false }])
+  // Avvikelsen är inte längre styrkt.
+  await seeded(`update metering_points set grid_owner_id='${c.grid}' where id='${point.id}'`)
+  await expire(payload)
+  expect(await run(2)).toBe('[]')
+  await expectAnswers(payload)
+  const open = async () => (await cases(payload)).filter(item => item.status === 'open')
+  expect(await open()).toEqual([expect.objectContaining({ reason: 'e66_delivery_failed', cause: 'e66_rejection_basis_changed' })])
+  expect(await rows('select id from metering_values where metering_point_id=$1', [point.id])).toEqual([])
+  expect(await rows(`select w.ready_at='infinity' parked,w.lease_token from gridex_e66_intake.work w join ediel_messages m on m.id=w.source_id where m.raw_payload=$1`, [payload])).toEqual([{ parked: true, lease_token: null }])
+  // Uppgifterna rättas tillbaka och filen prövas om: det sparade beslutet får sitt svar.
+  await seeded(`update metering_points set grid_owner_id='${owner}' where id='${point.id}'`)
+  await expire(payload)
+  expect(await run(2)).toBe('[]')
+  await expectAnswers(payload, functional(payload, 'E55'))
+  expect(await open()).toEqual([])
+}, 300000)
+
+it('en godkänd serie och en oklar i samma fil: hela filen väntar', async () => {
+  const [a, b] = await points(2), payload = file(wire(a.external), wire(b.external, 5, 15))
+  await seeded(proof(b, NETWORK, { end: '2026-11-10', ended: 'planned' }))
+  send(payload)
+  expect(await run(3)).toBe('[]')
+  await expectAnswers(payload)
+  expect(await cases(payload)).toEqual([expect.objectContaining({ cause: 'e66_supply_unclear' })])
+  for (const point of [a, b]) expect(await values(point.id)).toEqual([])
+}, 300000)
+
 it('en ensam serie med fel får sitt svar: registrerad före slutet, fel nätägare och utanför leveranstiden', async () => {
   const [foreign, later] = await points(2), owner = randomUUID()
   const wrongOnes: Array<[string, string]> = [[early(single()), 'E50'], [wire(foreign.external), 'E55'], [wire(later.external, 5), 'E50']]
   await stack.db().exec(`set session_replication_role=replica;
-    insert into grid_owners(id,company_id,name,owner_code,ediel_id) values ('${owner}','${c.id}','Annan nätägare','ANNAN','77777');
+    ${otherOwner(owner)};
     update metering_points set grid_owner_id='${owner}' where id='${foreign.id}';
+    ${proof(foreign, '77777')};set session_replication_role=replica;
     insert into customer_supply_periods(company_id,customer_id,metering_point_id,start_date,status)
       values ('${c.id}','${account.customer}','${later.id}','2026-11-16','active');
     set session_replication_role=origin`)
@@ -439,6 +542,71 @@ it('en ensam serie med fel får sitt svar: registrerad före slutet, fel nätäg
     await again(payload)
   }
   for (const point of [foreign, later]) expect(await values(point.id)).toEqual([])
+}, 300000)
+
+it('två dygn i en timserie för en dygnsavräknad anläggning avvisas ur det bekräftade bytet i databasen, ett dygn i taget sparas', async () => {
+  // Z32 står i det mottagna och bekräftade Z04 för anläggningen. Inget är ersatt i läsningen.
+  await rows(`insert into gridex_received_sources.epoch(singleton,opened_at) values(true,'2026-01-01') on conflict do nothing`)
+  const two = wire(account.point, ++level, 14, ++level), one = single()
+  for (const payload of [two, one]) send(payload)
+  expect(await run(6)).toBe('[]')
+  await expectAnswers(two, functional(two, 'E50'))
+  await expectAnswers(one, positive(one))
+  expect(await rows(`select distinct r.rejection->'codes' codes from gridex_e66_intake.registration_rejections r join ediel_messages m on m.id=r.source_id where m.raw_payload=$1`, [two])).toEqual([{ codes: ['E50'] }])
+}, 300000)
+
+it('fel roll i filens referens: ett bolag som bara är leverantör svarar med CONTRL och APERAK 42 för fält 311, och en rätt fil efter fungerar', async () => {
+  await rows(`insert into ediel_route_profiles select (jsonb_populate_record(p,jsonb_build_object('id',gen_random_uuid(),'application_reference','23-DGI-E66-T'))).* from ediel_route_profiles p
+    where application_reference='23-DDQ-E66-T'`)
+  vi.setSystemTime(new Date('2026-12-31T10:00:00+01:00'))
+  const wrong = single().replaceAll('23-DDQ-E66-T', '23-DGI-E66-T')
+  expect(wrong).toContain("NAD+DDQ'")
+  send(wrong)
+  expect(await run(4)).toBe('[]')
+  await expectAnswers(wrong, { ide: null, family: APERAK, outcome: 'negative', codes: ['42'], queued: 1 })
+  expect((await rows<{ raw: string }>(`select a.raw_payload raw from ediel_messages a join ediel_messages m on m.id=a.related_message_id where m.raw_payload=$1 and a.message_family='APERAK'`, [wrong]))[0].raw).toContain('311')
+  const right = single()
+  send(right)
+  expect(await run(4)).toBe('[]')
+  await expectAnswers(right, positive(right))
+}, 300000)
+
+it('gränserna för nätägaren och leveransen, fråga för fråga', async () => {
+  const ask = async (sql: string) => (await rows<{ x: string | null }>(`select ${sql} x`))[0].x
+  const sender = (id: string | null, point: Point, from = '2026-11-14', until = '2026-11-15') => ask(
+    `gridex_e66_intake.sender_basis_v1('${c.id}',${id ? `'${id}'` : 'null'},'${point.id}','${from}T00:00+01','${until}T00:00+01')`)
+  const [own, unproven, moved, summer] = await points(4), owner = randomUUID(), actor = randomUUID()
+  await seeded(`${proof(own)};${proof(moved)};set session_replication_role=replica;${otherOwner(owner)};
+    update metering_points set grid_owner_id='${owner}' where id='${moved.id}'`)
+  // Styrkt nätägare. En främmande avsändare får nej, okänt id gör det inte.
+  expect([await sender(NETWORK, own), await sender('88888', own), await sender(null, own)]).toEqual([null, 'foreign', 'unclear'])
+  // Utan mottaget meddelande från nätägaren är registret bara en uppgift.
+  expect([await sender(NETWORK, unproven), await sender('88888', unproven)]).toEqual([null, 'unclear'])
+  // Nätägaren har bytts i registret: båda får skicka, en tredje är oklar.
+  expect([await sender('77777', moved), await sender(NETWORK, moved), await sender('88888', moved)]).toEqual([null, null, 'unclear'])
+  // Samma nätägare med ett andra id, som bara gäller från och med den 15 november.
+  await seeded(`insert into platform_actor_identifiers(actor_id,identifier_type,identifier_value,source,is_verified,valid_from)
+    values ('${actor}','EdielId','${NETWORK}','prov',true,null),('${actor}','EdielId','99999','prov',true,'2026-11-15')`)
+  try {
+    expect([await sender('99999', own), await sender('99999', own, '2026-11-15', '2026-11-16')]).toEqual(['unclear', null])
+    await seeded(`update platform_actor_identifiers set valid_from=null,valid_to='2026-11-13' where actor_id='${actor}' and identifier_value='99999'`)
+    expect([await sender('99999', own), await sender('99999', own, '2026-11-13', '2026-11-14')]).toEqual(['unclear', null])
+  } finally { await seeded(`delete from platform_actor_identifiers where actor_id='${actor}'`) }
+  const legal = (raw: string) => ask(`gridex_e66_intake.legal_ediel_id_v1($a$${raw}$a$,'MS')`), raw = wire(own.external)
+  expect(await legal(raw)).toBe(NETWORK)
+  for (const id of ['7300009000003::9', '21X000000001:EIC:305']) expect(await legal(raw.replace(`${NETWORK}:SVK:260`, id))).toBeNull()
+
+  // Sista dygnet slutar klockan 24 svensk normaltid, också på sommaren.
+  for (const [end, next, after] of [['2026-06-30', '2026-07-01', '2026-07-02'], ['2026-10-24', '2026-10-25', '2026-10-26'], ['2026-10-31', '2026-11-01', '2026-11-02']]) {
+    await seeded(`delete from customer_supply_periods where metering_point_id='${summer.id}';${proof(summer, NETWORK, { start: '2026-06-01', end, ended: 'confirmed' })}`)
+    const supply = (from: string, until: string) => ask(`gridex_e66_intake.supply_basis_v1('${c.id}','${summer.id}','${from}T00:00+01','${until}T00:00+01')`)
+    expect([end, await supply(end, next), await supply(next, after)]).toEqual([end, null, 'outside'])
+    // Bara planerat: dygnet efter är oklart. Verkligt slut senare: samma dygn hör till leveransen.
+    await seeded(`update customer_supply_periods set actual_end_date=null where metering_point_id='${summer.id}'`)
+    expect([await supply(end, next), await supply(next, after), await supply('2026-05-01', '2026-05-02')]).toEqual([null, 'unclear', 'outside'])
+    await seeded(`update customer_supply_periods set actual_end_date='${next}' where metering_point_id='${summer.id}'`)
+    expect(await supply(next, after)).toBeNull()
+  }
 }, 300000)
 
 it('en godkänd och en avvisad enligt anvisningen (42)', async () => {
