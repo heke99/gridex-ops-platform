@@ -1,0 +1,44 @@
+{
+ "fall": "UTL-06-KVART4",
+ "kord": "2026-12-31T12:43:59.517Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "fyra decimaler: UTILTS-ERR E51",
+   "facit": "E51",
+   "utfall": [
+    [
+     "CONTRL",
+     "1"
+    ],
+    [
+     "UTILTS",
+     "ERR",
+     "E01::260+41+E51::260"
+    ]
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "svar": [
+   [
+    "CONTRL",
+    "1"
+   ],
+   [
+    "UTILTS",
+    "ERR",
+    "E01::260+41+E51::260"
+   ]
+  ],
+  "varden": {
+   "antal": 0,
+   "sista": null,
+   "summa": null,
+   "forsta": null,
+   "aktuella": 0
+  },
+  "uppgifter": []
+ }
+}

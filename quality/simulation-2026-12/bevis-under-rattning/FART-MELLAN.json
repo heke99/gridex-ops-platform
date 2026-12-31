@@ -1,0 +1,68 @@
+{
+ "fall": "FART-MELLAN",
+ "kord": "2026-12-31T11:47:49.081Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "alla värden lagrade",
+   "facit": 672,
+   "utfall": 672,
+   "ok": true
+  },
+  {
+   "kontroll": "alla svar",
+   "facit": 2,
+   "utfall": 2,
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "sekunder": 60.624,
+  "tider": [
+   [
+    60.5,
+    672,
+    2
+   ]
+  ],
+  "svar": [
+   "CONTRL 1",
+   "APERAK 312+APE+9 100 /OK"
+  ],
+  "varden": {
+   "antal": 672,
+   "sista": "2026-11-07T23:00:00+00:00",
+   "summa": 387.51,
+   "forsta": "2026-10-31T23:00:00+00:00",
+   "aktuella": 672
+  },
+  "uppgifter": [
+   {
+    "title": "Ediel: meddelandet har inte sänts",
+    "status": "open",
+    "priority": "urgent",
+    "task_type": "ediel_outbox_unsent",
+    "description": "Sändningen misslyckades och försöks inte igen av sig själv. Läs felet på raden i utkorgen, rätta orsaken och köa meddelandet på nytt."
+   }
+  ],
+  "spar": [
+   {
+    "k": "audit",
+    "n": 1454
+   },
+   {
+    "k": "kvitto",
+    "n": 672
+   },
+   {
+    "k": "serier",
+    "n": 1
+   }
+  ],
+  "summa": [
+   {
+    "h": "0443472fd220ec4fde5a113e7580fab6"
+   }
+  ]
+ }
+}

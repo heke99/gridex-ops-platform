@@ -1,0 +1,75 @@
+{
+ "fall": "AT-12",
+ "kord": "2026-12-31T14:36:09.686Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "utan mandat: ingen effekt",
+   "facit": [
+    [
+     "sent"
+    ],
+    []
+   ],
+   "utfall": [
+    [
+     "prepared"
+    ],
+    []
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "utan mandat: ärende",
+   "facit": "ärende",
+   "utfall": null,
+   "ok": true
+  },
+  {
+   "kontroll": "utan mandat: negativt APERAK",
+   "facit": "negativt APERAK",
+   "utfall": [],
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "utanMandat": {
+   "svar": [],
+   "fel": [
+    "2bbb161e-2ed4-4691-97ea-cf9315afef4e: prodat_sender_transport_unavailable"
+   ],
+   "olosta": [
+    {
+     "reason": "Filen stoppades och innehållet har inte behandlats. Fel: UNB/0020 har redan tagits emot från samma avsändare i samma miljö. Filens svar är köat och sänds automatiskt: negativ CONTRL.",
+     "status": "open",
+     "severity": "critical",
+     "company_id": null,
+     "issue_type": "inbound_mail_processing_blocked"
+    },
+    {
+     "reason": "Filen stoppades och innehållet har inte behandlats. Fel: UNB/0020 har redan tagits emot från samma avsändare i samma miljö. Filens svar är köat och sänds automatiskt: negativ CONTRL.",
+     "status": "open",
+     "severity": "critical",
+     "company_id": null,
+     "issue_type": "inbound_mail_processing_blocked"
+    },
+    {
+     "reason": "Filen stoppades och innehållet har inte behandlats. Fel: UNB/0020 har redan tagits emot från samma avsändare i samma miljö. Filens svar är köat och sänds automatiskt: negativ CONTRL.",
+     "status": "open",
+     "severity": "critical",
+     "company_id": null,
+     "issue_type": "inbound_mail_processing_blocked"
+    }
+   ]
+  },
+  "uppgifter": [
+   {
+    "title": "Svara på PRODAT Z04 (test)",
+    "status": "open",
+    "priority": "high",
+    "task_type": "ediel_answer_review",
+    "description": "PRODAT Z04 med referens Z04284CE7CCE44A479. Syntaxkvittensen (CONTRL) är inte skickad. Behandla meddelandet igen. 1 anläggning har inget svar. Rad 1. Avgör svaret för varje rad. Svaret ska vara sänt senast 2026-12-31 16:05 svensk tid. Uppgi"
+   }
+  ]
+ }
+}

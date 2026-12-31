@@ -1,0 +1,103 @@
+{
+ "fall": "AT-08",
+ "kord": "2026-12-31T12:49:35.273Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "okänd anläggning: CONTRL 1",
+   "facit": [
+    "CONTRL",
+    "1"
+   ],
+   "utfall": [
+    "CONTRL",
+    "1"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "negativt APERAK",
+   "facit": "34",
+   "utfall": [
+    [
+     "CONTRL",
+     "1"
+    ]
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "ingen leverans",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "lage": {
+   "byten": [
+    {
+     "status": "prepared"
+    }
+   ],
+   "perioder": 0,
+   "jobb": [
+    {
+     "fel": null,
+     "status": "manual_review"
+    }
+   ],
+   "medd": [
+    {
+     "id": "ff1c0d3d-675c-40f9-90ec-d52906c9e590",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40190:ZZ+60168:ZZ+261231:1349+D983CE4C56",
+     "status": "sent",
+     "direction": "outbound",
+     "created_at": "2026-12-31T12:49:10.315905+00:00",
+     "ack_outcome": null,
+     "message_code": "Z03",
+     "message_family": "PRODAT",
+     "external_reference": "Z03D208924E340D4F849DAE31BA8D1D3CDE"
+    },
+    {
+     "id": "02f1dc0e-ef80-4571-8d0c-4ed31055b6c4",
+     "ra": "UNA:+.? '\r\nUNB+UNOC:3+60168:ZZ+40190:ZZ+261231:1349+N7FDBDE8",
+     "status": "validated",
+     "direction": "inbound",
+     "created_at": "2026-12-31T12:49:17.877927+00:00",
+     "ack_outcome": null,
+     "message_code": "Z04",
+     "message_family": "PRODAT",
+     "external_reference": "Z04767374B6EC37411"
+    },
+    {
+     "id": "2a8d28b5-b57b-4ff5-a0a1-0a11a3d14dc2",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40190:ZZ+60168:ZZ+261231:1349+53F911C799",
+     "status": "sent",
+     "direction": "outbound",
+     "created_at": "2026-12-31T12:49:24.246062+00:00",
+     "ack_outcome": "positive",
+     "message_code": "CONTRL",
+     "message_family": "CONTRL",
+     "external_reference": null
+    }
+   ],
+   "uppgifter": [
+    {
+     "title": "Svara på PRODAT Z04 (test)",
+     "status": "open",
+     "priority": "high",
+     "task_type": "ediel_answer_review",
+     "description": "PRODAT Z04 med referens Z04767374B6EC37411. 1 anläggning har inget svar. Rad 1. Avgör svaret för varje rad. Svaret ska vara sänt senast 2026-12-31 14:19 svensk tid. Uppgiften stängs när alla rader har ett svar."
+    }
+   ]
+  },
+  "ut": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40190:ZZ+60168:ZZ+261231:1349+53F911C7996DE4++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N7FDBDE8C42F84+60168:ZZ+40190:ZZ+1'UNT+3+1'UNZ+1+53F911C7996DE4'"
+   }
+  ]
+ }
+}

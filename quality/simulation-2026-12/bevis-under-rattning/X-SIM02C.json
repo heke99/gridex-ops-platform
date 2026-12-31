@@ -1,0 +1,74 @@
+{
+ "fall": "X-SIM02C",
+ "kord": "2026-12-31T18:05:41.002Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "svar",
+   "facit": [
+    "CONTRL 1",
+    "APERAK ++27 40 110/Okänd eller ogiltig avsändare"
+   ],
+   "utfall": [
+    "CONTRL 1",
+    "APERAK ++27 40 110/Okänd eller ogiltig avsändare"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "ingen kunduppgift i svaret",
+   "facit": false,
+   "utfall": false,
+   "ok": true
+  },
+  {
+   "kontroll": "ingen effekt",
+   "facit": [
+    [
+     "prepared"
+    ],
+    []
+   ],
+   "utfall": [
+    [
+     "prepared"
+    ],
+    []
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "fore": [
+   "prepared"
+  ],
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40364:ZZ+88001:ZZ+261231:1905+4AFB7EEABDDBBA++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N892AB15BE6584+88001:ZZ+40364:ZZ+1'UNT+3+1'UNZ+1+4AFB7EEABDDBBA'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40364:ZZ+88001:ZZ+261231:1905+E4617ADD9D388A++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++27'DTM+137:202612311905:203'DTM+178:202612311905:203'RFF+ACW:Z040C1D5168420E4DA'NAD+FR+40364:160:SVK+++++++SE'NAD+DO+99999:160:SVK+++++++SE'ERC+40::260'FTX+AAO++110::260+Okänd eller ogiltig avsändare'UNT+10+1'UNZ+1+E4617ADD9D388A'"
+   }
+  ],
+  "fel": [],
+  "ra": [
+   "UNA:+.? 'UNB+UNOC:3+40364:ZZ+88001:ZZ+261231:1905+4AFB7EEABDDBBA++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N892AB15BE6584+88001:ZZ+40364:ZZ+1'UNT+3+1'UNZ+1+4AFB7EEABDDBBA'",
+   "UNA:+.? 'UNB+UNOC:3+40364:ZZ+88001:ZZ+261231:1905+E4617ADD9D388A++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++27'DTM+137:202612311905:203'DTM+178:202612311905:203'RFF+ACW:Z040C1D5168420E4DA'NAD+FR+40364:160:SVK+++++++SE'NAD+DO+99999:160:SVK+++++++SE'ERC+40::260'FTX+AAO++110::260+Okänd eller ogiltig avsändare'UNT+10+1'UNZ+1+E4617ADD9D388A'"
+  ],
+  "uppgifter": [],
+  "arenden": [
+   {
+    "title": "Avsändaren finns inte i aktörsregistret",
+    "status": "open",
+    "issue_type": "PRODAT_SENDER_TRANSPORT_MANDATE_MISSING"
+   }
+  ],
+  "handelser": [
+   "Canonical Ediel Runtime Engine kördes för inbound-meddelandet. {\"batch\": \"2.5B\", \"family\": \"PRODAT\", \"issueCount\": 1, \"messageCode\": \"Z04\", \"sourceRules\": [\"CANONICAL_RUNTIME_3_0_POLICY\", \"CANONICAL_EDIEL_POLICY\", \"PRODAT_26A_POLICY_FIELD_VALIDATOR\", \"PRODAT_DEPENDENT_CONDITION_ENGINE\", \"RULE_PACK_EVIDENCE:prodat_z04_supplier_switch_confirmation:17f05b4f0d9b7eefc72cb88dd424e22b7c57537c341140d1227d237b2a6c2830\"], \"processGroup\": \"supplier_switch\", \"responsePla"
+  ]
+ }
+}

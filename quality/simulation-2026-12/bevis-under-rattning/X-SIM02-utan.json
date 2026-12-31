@@ -1,0 +1,67 @@
+{
+ "fall": "X-SIM02-utan",
+ "kord": "2026-12-31T10:52:39.880Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "effekt",
+   "facit": [
+    [
+     "prepared"
+    ],
+    []
+   ],
+   "utfall": [
+    [
+     "prepared"
+    ],
+    []
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "handläggning",
+   "facit": 1,
+   "utfall": 1,
+   "ok": true
+  },
+  {
+   "kontroll": "svar",
+   "facit": [
+    "CONTRL 1",
+    "APERAK ++34 40 110/Okänd eller ogiltig avsändare"
+   ],
+   "utfall": [
+    "CONTRL 1",
+    "APERAK ++34 40 110/Okänd eller ogiltig avsändare"
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "fore": [
+   "prepared"
+  ],
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40027:ZZ+88001:ZZ+261231:1152+B8865626B092FB++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NB14F9EC4FB274+88001:ZZ+40027:ZZ+1'UNT+3+1'UNZ+1+B8865626B092FB'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40027:ZZ+88001:ZZ+261231:1152+3BB7DB7D29661F++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202612311152:203'DTM+178:202612311152:203'RFF+ACW:Z044E13618FF16747C'NAD+FR+40027:160:SVK+++++++SE'NAD+DO+60027:160:SVK+++++++SE'ERC+40::260'FTX+AAO++110::260+Okänd eller ogiltig avsändare'RFF+Z07:735123456789143970'RFF+LI:LI7A48122632D74B61971EF7E7DB4CA10A'UNT+12+1'UNZ+1+3BB7DB7D29661F'"
+   }
+  ],
+  "ra": [
+   "UNA:+.? 'UNB+UNOC:3+40027:ZZ+88001:ZZ+261231:1152+B8865626B092FB++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NB14F9EC4FB274+88001:ZZ+40027:ZZ+1'UNT+3+1'UNZ+1+B8865626B092FB'",
+   "UNA:+.? 'UNB+UNOC:3+40027:ZZ+88001:ZZ+261231:1152+3BB7DB7D29661F++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202612311152:203'DTM+178:202612311152:203'RFF+ACW:Z044E13618FF16747C'NAD+FR+40027:160:SVK+++++++SE'NAD+DO+60027:160:SVK+++++++SE'ERC+40::260'FTX+AAO++110::260+Okänd eller ogiltig avsändare'RFF+Z07:735123456789143970'RFF+LI:LI7A48122632D74B61971EF7E7DB4CA10A'UNT+12+1'UNZ+1+3BB7DB7D29661F'"
+  ],
+  "fel": [],
+  "uppgifter": [],
+  "handelser": [
+   "Canonical Ediel Runtime Engine kördes för inbound-meddelandet. {\"batch\": \"2.5B\", \"family\": \"PRODAT\", \"issueCount\": 1, \"messageCode\": \"Z04\", \"sourceRules\": [\"CANONICAL_RUNTIME_3_0_POLICY\", \"CANONICAL_EDIEL_POLICY\", \"PRODAT_26A_POLICY_FIELD_VALIDATOR\", \"PRODAT_DEPENDENT_CONDITION_ENGINE\", \"RULE_PACK_EVIDENCE:prodat_z04_supplier_switch_confirmation:17f05b4f0d9b7ee"
+  ]
+ }
+}

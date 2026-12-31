@@ -1,0 +1,69 @@
+{
+ "fall": "AT-66",
+ "kord": "2026-12-31T12:19:19.426Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "ett saknat värde: positivt APERAK",
+   "facit": "positivt APERAK",
+   "utfall": [
+    "CONTRL 1",
+    "UTILTS ERR E01::260+41+E87::260"
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "senare komplett dygn: 24 värden",
+   "facit": [
+    {
+     "n": 24,
+     "s": 24,
+     "saknas": 0
+    }
+   ],
+   "utfall": [
+    {
+     "n": 24,
+     "s": 24,
+     "saknas": 0
+    }
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "saknat": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40146:ZZ+60124:ZZ+261231:1317+55220BCD8DC82D++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N11196221644F4+60124:ZZ+40146:ZZ+1'UNT+3+1'UNZ+1+55220BCD8DC82D'"
+   },
+   {
+    "typ": "UTILTS",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40146:ZZ+60124:ZZ+261231:1317+4200D864611308++23-DDQ-E66-T++1++1'UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+ERR::260+UTI0379CDBE6C87479E9B77961C734783AE+9+AB'DTM+137:202612311317:203'DTM+735:?+0100:406'MKS+23+E02::260'NAD+MS+40146:SVK:260'NAD+MR+60124:SVK:260'NAD+DDQ'IDE+24+ERR1A8F009B77A345BDA3F8BCCFEDEB7A97'LOC+172+735123456789526575::9'LOC+239+TES:SVK:260'DTM+324:202612100000202612110000:719'STS+7++E23::260'STS+E01::260+41+E87::260'RFF+TN:NTXC14E50B93A6B4EC'RFF+E66:NE66458E20D4BB3C47'UNT+17+1'UNZ+1+4200D864611308'"
+   }
+  ],
+  "felet": [],
+  "efterSaknat": [
+   {
+    "n": 0,
+    "s": null,
+    "saknas": 0
+   }
+  ],
+  "uppgifter": [],
+  "senare": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40146:ZZ+60124:ZZ+261231:1317+6B139BF8CFEA59++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NB6EC2D51AB2B4+60124:ZZ+40146:ZZ+1'UNT+3+1'UNZ+1+6B139BF8CFEA59'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40146:ZZ+60124:ZZ+261231:1319+853331CCE19F2C++23-DDQ-E66-T++1++1'UNH+1+APERAK:D:04A:UN:E5SE5A'BGM+312+APEA02F3DC6EAE54BAEBA0FC2B8CFD02507+9'DTM+137:202612311319:203'DTM+735:?+0100:406'DOC+E66::260+NE661F56FEE60B8443'NAD+MS+40146:SVK:260'NAD+MR+60124:SVK:260'NAD+DDQ'ERC+100::260'FTX+AAO+++OK'RFF+DM:APE7F2E64BB931C41C1AF6E63C8F46549B4'RFF+ACW:NTX7681C74602C741E'UNT+13+1'UNZ+1+853331CCE19F2C'"
+   }
+  ]
+ }
+}

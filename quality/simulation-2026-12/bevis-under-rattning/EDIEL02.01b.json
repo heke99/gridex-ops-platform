@@ -1,0 +1,129 @@
+{
+ "fall": "EDIEL02.01b",
+ "kord": "2026-12-31T14:06:21.246Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "samma fil två gånger innan någon behandlas: en bekräftad leverans",
+   "facit": 1,
+   "utfall": 1,
+   "ok": true
+  },
+  {
+   "kontroll": "CONTRL och positivt APERAK sänds",
+   "facit": "båda",
+   "utfall": [
+    [
+     "CONTRL",
+     "1"
+    ],
+    [
+     "CONTRL",
+     "4"
+    ],
+    [
+     "APERAK",
+     "++34",
+     "100",
+     "/OK"
+    ]
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "lage": {
+   "byten": [
+    {
+     "status": "accepted"
+    }
+   ],
+   "perioder": 1,
+   "jobb": [
+    {
+     "fel": null,
+     "status": "done"
+    },
+    {
+     "fel": null,
+     "status": "manual_review"
+    }
+   ],
+   "medd": [
+    {
+     "id": "8f84bf08-d5ff-4bd8-9ecf-3aeb1e344de4",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40387:ZZ+60364:ZZ+261231:1505+582EAC3197",
+     "status": "sent",
+     "direction": "outbound",
+     "created_at": "2026-12-31T14:05:26.758389+00:00",
+     "ack_outcome": null,
+     "message_code": "Z03",
+     "message_family": "PRODAT",
+     "external_reference": "Z0334436A2FCA1742FEB4CBB992D4EFEB14"
+    },
+    {
+     "id": "37882fba-e538-45d2-a140-405d1cef6d2a",
+     "ra": "UNA:+.? '\r\nUNB+UNOC:3+60364:ZZ+40387:ZZ+261231:1505+N0368213",
+     "status": "parsed",
+     "direction": "inbound",
+     "created_at": "2026-12-31T14:05:33.482541+00:00",
+     "ack_outcome": null,
+     "message_code": "Z04",
+     "message_family": "PRODAT",
+     "external_reference": "Z04DA67BB80F74C4BC"
+    },
+    {
+     "id": "6d25cf2e-f83d-4a26-b4fd-3811b11bb534",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40387:ZZ+60364:ZZ+261231:1505+GXCE8B2534",
+     "status": "sent",
+     "direction": "outbound",
+     "created_at": "2026-12-31T14:05:34.126284+00:00",
+     "ack_outcome": "negative",
+     "message_code": "CONTRL",
+     "message_family": "CONTRL",
+     "external_reference": null
+    },
+    {
+     "id": "a9900799-7c28-4e5f-9a09-193bb6a22068",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40387:ZZ+60364:ZZ+261231:1505+D16C9308D4",
+     "status": "sent",
+     "direction": "outbound",
+     "created_at": "2026-12-31T14:05:40.510922+00:00",
+     "ack_outcome": "positive",
+     "message_code": "CONTRL",
+     "message_family": "CONTRL",
+     "external_reference": null
+    },
+    {
+     "id": "17008703-1aab-4975-98e7-0166e17720ac",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40387:ZZ+60364:ZZ+261231:1505+F234F71D69",
+     "status": "sent",
+     "direction": "outbound",
+     "created_at": "2026-12-31T14:05:41.726935+00:00",
+     "ack_outcome": "positive",
+     "message_code": "APERAK",
+     "message_family": "APERAK",
+     "external_reference": ""
+    }
+   ],
+   "uppgifter": []
+  },
+  "ut": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40387:ZZ+60364:ZZ+261231:1505+D16C9308D47495++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N0368213478AA4+60364:ZZ+40387:ZZ+1'UNT+3+1'UNZ+1+D16C9308D47495'"
+   },
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40387:ZZ+60364:ZZ+261231:1505+GXCE8B253471B8++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N0368213478AA4+60364:ZZ+40387:ZZ+4'UNT+3+1'UNZ+1+GXCE8B253471B8'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40387:ZZ+60364:ZZ+261231:1505+F234F71D697997++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202612311505:203'DTM+178:202612311505:203'RFF+ACW:Z04DA67BB80F74C4BC'NAD+FR+40387:160:SVK+++++++SE'NAD+DO+60364:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789895190'RFF+LI:LI4C44FCA7A67F40C6B68FFB8ED1F91642'UNT+12+1'UNZ+1+F234F71D697997'"
+   }
+  ]
+ }
+}

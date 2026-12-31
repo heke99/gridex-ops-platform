@@ -1,0 +1,75 @@
+{
+ "fall": "AT-17b",
+ "kord": "2026-12-31T16:04:08.009Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "första",
+   "facit": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "utfall": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "AT-17 samma BGM-id i ny överföring: ERC 40 och 103",
+   "facit": "40/103",
+   "utfall": [
+    "CONTRL 1",
+    "APERAK ++34 40 103/Dubblett av meddelandet"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "ingen ny effekt",
+   "facit": "[[{\"status\":\"accepted\"}],[{\"id\":\"6c7ee495-7043-4a48-a5e5-19a3c290ce98\",\"status\":\"confirmed_by_grid_owner\",\"end_date\":null,\"start_date\":\"2027-01-20\",\"market_end_at\":null,\"market_start_at\":\"2027-01-19T23:00:00+00:00\"}]]",
+   "utfall": "[[{\"status\":\"accepted\"}],[{\"id\":\"6c7ee495-7043-4a48-a5e5-19a3c290ce98\",\"status\":\"confirmed_by_grid_owner\",\"end_date\":null,\"start_date\":\"2027-01-20\",\"market_end_at\":null,\"market_start_at\":\"2027-01-19T23:00:00+00:00\"}]]",
+   "ok": true
+  },
+  {
+   "kontroll": "EDIEL02.02 samma referens, annat innehåll: CONTRL 4 och ingen effekt",
+   "facit": [
+    [
+     "CONTRL 4"
+    ],
+    true
+   ],
+   "utfall": [
+    [
+     "CONTRL 4"
+    ],
+    true
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "igen": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+41035:ZZ+61012:ZZ+261231:1703+3A996B639E40D6++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NE0D7CE5A03064+61012:ZZ+41035:ZZ+1'UNT+3+1'UNZ+1+3A996B639E40D6'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+41035:ZZ+61012:ZZ+261231:1703+FEA3F061A1D73B++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202612311703:203'DTM+178:202612311703:203'RFF+ACW:Z04840F31B10A26439'NAD+FR+41035:160:SVK+++++++SE'NAD+DO+61012:160:SVK+++++++SE'ERC+40::260'FTX+AAO++103::260+Dubblett av meddelandet'RFF+Z07:735123456789324690'RFF+LI:LIDE23B47EE1754C7CB96768D66DFF27F2'UNT+12+1'UNZ+1+FEA3F061A1D73B'"
+   }
+  ],
+  "andrat": {
+   "svar": [
+    {
+     "typ": "CONTRL",
+     "app": "23-DDQ-PRODAT",
+     "ra": "UNA:+.? 'UNB+UNOC:3+41035:ZZ+61012:ZZ+261231:1704+GXC7B125BEF9B5++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NE0D7CE5A03064+61012:ZZ+41035:ZZ+4'UNT+3+1'UNZ+1+GXC7B125BEF9B5'"
+    }
+   ],
+   "olosta": []
+  },
+  "uppgifter": []
+ }
+}

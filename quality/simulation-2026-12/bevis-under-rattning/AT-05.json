@@ -1,0 +1,78 @@
+{
+ "fall": "AT-05",
+ "kord": "2026-12-31T13:44:14.431Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "ett CONTRL och ett positivt APERAK per meddelande",
+   "facit": [
+    "CONTRL1",
+    "APERAK ++34 100 /OK",
+    "APERAK ++34 100 /OK"
+   ],
+   "utfall": [
+    "CONTRL1",
+    "APERAK ++34 100 /OK",
+    "APERAK ++34 100 /OK"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "APERAK pekar på var sitt meddelande",
+   "facit": [
+    "Z048F40BF8C940E4F8",
+    "Z049D9985426B804EB"
+   ],
+   "utfall": [
+    "Z048F40BF8C940E4F8",
+    "Z049D9985426B804EB"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "två perioder bekräftade",
+   "facit": [
+    "confirmed_by_grid_owner",
+    "confirmed_by_grid_owner"
+   ],
+   "utfall": [
+    "confirmed_by_grid_owner",
+    "confirmed_by_grid_owner"
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "ra": "UNA:+.? '\r\nUNB+UNOC:3+60345:ZZ+40368:ZZ+261231:1444+N4E4D78C0989E4++23-DDQ-PRODAT++1++1'\r\nUNH+1+PRODAT:D:97A:UN:E2SE6A'\r\nBGM+Z04+Z049D9985426B804EB+9+AB'\r\nDTM+137:202612311444:203'\r\nDTM+ZZZ:1:805'\r\nNAD+FR+60345:160:SVK+++++++SE'\r\nNAD+DO+40368:160:SVK+++++++SE'\r\nLIN+1++735123456789789208:::9'\r\nDTM+92:202701200000:203'\r\nDTM+354:15:806'\r\nQTY+31:11087:KWH'\r\nCCI++Z02'\r\nCAV+:::1'\r\nCCI++Z04'\r\nCAV+Z04'\r\nCCI++Z05'\r\nCAV+:::6'\r\nCCI++Z07'\r\nCAV+Z12'\r\nCCI++Z12'\r\nCAV+:::D'\r\nCCI++Z13'\r\nCAV+Z22'\r\nCCI++Z14'\r\nCAV+:::L639Q'\r\nCCI++Z15'\r\nCAV+Z32'\r\nCCI++Z16'\r\nCAV+:::901'\r\nRFF+MG:38230'\r\nRFF+LI:LI0E3A76721389424A94FA45B1BA2B5D0F'\r\nRFF+Z05:TES'\r\nNAD+UD+198112189876:SE2:260++Synthetic Own Customer+Testgatan 1+Teststad++12345+SE'\r\nNAD+IT+735123456789789208::9+++Testgatan 1+Teststad++12345+SE'\r\nNAD+Z02+99876:160:SVK'\r\nUNT+35+1'\r\nUNH+2+PRODAT:D:97A:UN:E2SE6A'\r\nBGM+Z04+Z048F40BF8C940E4F8+9+AB'\r\nDTM+137:202612311444:203'\r\nDTM+ZZZ:1:805'\r\nNAD+FR+60345:160:SVK+++++++SE'\r\nNAD+DO+40368:160:SVK+++++++SE'\r\nLIN+1++735123456789315650:::9'\r\nDTM+92:202701200000:203'\r\nDTM+354:15:806'\r\nQTY+31:11087:KWH'\r\nCCI++Z02'\r\nCAV+:::1'\r\nCCI++Z04'\r\nCAV+Z04'\r\nCCI++Z05'\r\nCAV+:::6'\r\nCCI++Z07'\r\nCAV+Z12'\r\nCCI++Z12'\r\nCAV+:::D'\r\nCCI++Z13'\r\nCAV+Z22'\r\nCCI++Z14'\r\nCAV+:::L639Q'\r\nCCI++Z15'\r\nCAV+Z32'\r\nCCI++Z16'\r\nCAV+:::901'\r\nRFF+MG:38230'\r\nRFF+LI:LI008D707C1CDC4810B4A98531DCC367FD'\r\nRFF+Z05:TES'\r\nNAD+UD+198112189876:SE2:260++Synthetic Own Customer+Testgatan 1+Teststad++12345+SE'\r\nNAD+IT+735123456789315650::9+++Testgatan 1+Teststad++12345+SE'\r\nNAD+Z02+99876:160:SVK'\r\nUNT+35+2'\r\nUNZ+2+N4E4D78C0989E4'",
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40368:ZZ+60345:ZZ+261231:1444+DF5399B9768769++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N4E4D78C0989E4+60345:ZZ+40368:ZZ+1'UNT+3+1'UNZ+1+DF5399B9768769'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40368:ZZ+60345:ZZ+261231:1444+D5BC7BED5743EC++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202612311444:203'DTM+178:202612311444:203'RFF+ACW:Z048F40BF8C940E4F8'NAD+FR+40368:160:SVK+++++++SE'NAD+DO+60345:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789315650'RFF+LI:LI008D707C1CDC4810B4A98531DCC367FD'UNT+12+1'UNZ+1+D5BC7BED5743EC'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40368:ZZ+60345:ZZ+261231:1444+2E373C2ECC5DA9++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202612311444:203'DTM+178:202612311444:203'RFF+ACW:Z049D9985426B804EB'NAD+FR+40368:160:SVK+++++++SE'NAD+DO+60345:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789789208'RFF+LI:LI0E3A76721389424A94FA45B1BA2B5D0F'UNT+12+1'UNZ+1+2E373C2ECC5DA9'"
+   }
+  ],
+  "fel": [],
+  "lage": [
+   {
+    "p": "6bf2d4e0-69e9-45ad-ad5e-99883b726f1f",
+    "status": "accepted",
+    "perioder": 1
+   },
+   {
+    "p": "2c023ba4-5928-4e68-af2c-7c8ff61c3917",
+    "status": "accepted",
+    "perioder": 1
+   }
+  ]
+ }
+}

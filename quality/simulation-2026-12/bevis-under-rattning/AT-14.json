@@ -1,0 +1,299 @@
+{
+ "fall": "AT-14",
+ "kord": "2026-12-31T13:23:05.107Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "ett brev till nätägaren",
+   "facit": 1,
+   "utfall": 1,
+   "ok": true
+  },
+  {
+   "kontroll": "typ och utgåva",
+   "facit": [
+    "PRODAT",
+    "D",
+    "97A",
+    "UN",
+    "E2SE6A"
+   ],
+   "utfall": [
+    "PRODAT",
+    "D",
+    "97A",
+    "UN",
+    "E2SE6A"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "BGM",
+   "facit": [
+    [
+     "Z03"
+    ],
+    [
+     "9"
+    ],
+    [
+     "AB"
+    ]
+   ],
+   "utfall": [
+    [
+     "Z03"
+    ],
+    [
+     "9"
+    ],
+    [
+     "AB"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "normaltid",
+   "facit": [
+    "ZZZ",
+    "1",
+    "805"
+   ],
+   "utfall": [
+    "ZZZ",
+    "1",
+    "805"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "eget och nätföretagets id",
+   "facit": [
+    "40251",
+    "60229"
+   ],
+   "utfall": [
+    "40251",
+    "60229"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "anläggning",
+   "facit": [
+    "735123456789599425",
+    "",
+    "",
+    "9"
+   ],
+   "utfall": [
+    "735123456789599425",
+    "",
+    "",
+    "9"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "startdag kl. 00.00",
+   "facit": [
+    "92",
+    "202701200000",
+    "203"
+   ],
+   "utfall": [
+    "92",
+    "202701200000",
+    "203"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "orsak Z22",
+   "facit": "Z22",
+   "utfall": "Z22",
+   "ok": true
+  },
+  {
+   "kontroll": "mätmetod Z03 eller Z04",
+   "facit": "Z03|Z04",
+   "utfall": "Z04",
+   "ok": true
+  },
+  {
+   "kontroll": "ärendereferens",
+   "facit": "RFF+LI finns",
+   "utfall": "LI3F51E6E500894F828BE5FAFFBB24281C",
+   "ok": true
+  },
+  {
+   "kontroll": "nätområde",
+   "facit": "TES",
+   "utfall": "TES",
+   "ok": true
+  },
+  {
+   "kontroll": "avtal/fullmakt",
+   "facit": "RFF+ANJ finns",
+   "utfall": "POA90EF050D558B",
+   "ok": true
+  },
+  {
+   "kontroll": "kund: id, namn, gata, ort, postnr, land",
+   "facit": [
+    [
+     "198112189876",
+     "SE2",
+     "260"
+    ],
+    [
+     "Synthetic Own Customer"
+    ],
+    [
+     "Testgatan 1"
+    ],
+    [
+     "Teststad"
+    ],
+    [
+     "123 45"
+    ],
+    [
+     "SE"
+    ]
+   ],
+   "utfall": [
+    [
+     "198112189876",
+     "SE2",
+     "260"
+    ],
+    [
+     "Synthetic Own Customer"
+    ],
+    [
+     "Testgatan 1"
+    ],
+    [
+     "Teststad"
+    ],
+    [
+     "123 45"
+    ],
+    [
+     "SE"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "balansansvarig",
+   "facit": "99876",
+   "utfall": "99876",
+   "ok": true
+  },
+  {
+   "kontroll": "UNT antal segment",
+   "facit": 18,
+   "utfall": 18,
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "korning": {
+   "runId": "feffa02c-f072-49a4-95d9-8631acff826d",
+   "remainingReady": 0,
+   "claimed": 10,
+   "processed": 10,
+   "sent": 1,
+   "repaired": 0,
+   "failed": 9,
+   "blocked": 0,
+   "deliveryUncertain": 0,
+   "staleDeliveryUncertain": 0,
+   "results": [
+    {
+     "id": "b9eae3ff-a8e7-4797-bf02-e9b0e5e99146",
+     "status": "failed",
+     "messageId": null,
+     "error": "42501: ediel_accepted_projection_actor_forbidden"
+    },
+    {
+     "id": "18e1169d-12f9-42c3-8c9b-6c2103e0c62b",
+     "status": "failed",
+     "messageId": null,
+     "error": "42501: ediel_accepted_projection_actor_forbidden"
+    },
+    {
+     "id": "2a23e619-6e0c-44ef-9503-142a0651c6f1",
+     "status": "failed",
+     "messageId": null,
+     "error": "42501: ediel_accepted_projection_actor_forbidden"
+    },
+    {
+     "id": "cacc62ed-0db6-4bca-813b-3a208fbc0765",
+     "status": "failed",
+     "messageId": null,
+     "error": "42501: ediel_accepted_projection_actor_forbidden"
+    },
+    {
+     "id": "bd2c1188-f8d4-4c8d-b317-c0522864e0fa",
+     "status": "failed",
+     "messageId": null,
+     "error": "42501: ediel_accepted_projection_actor_forbidden"
+    },
+    {
+     "id": "5346688d-1923-463f-b1d6-9d74121696fd",
+     "status": "failed",
+     "messageId": null,
+     "error": "42501: ediel_accepted_projection_actor_forbidden"
+    },
+    {
+     "id": "a5847b62-d5a5-47a0-b5e0-aefbc17c22d8",
+     "status": "sent",
+     "messageId": "<86229948-1ae2-80bd-e6e0-ea89b85f7516@example.invalid>",
+     "delivery": "new_acceptance"
+    },
+    {
+     "id": "ed3a815e-9b0a-4251-8069-7bc6243daa73",
+     "status": "failed",
+     "messageId": null,
+     "error": "42501: ediel_accepted_projection_actor_forbidden"
+    },
+    {
+     "id": "8d2d7709-cc59-43b8-b82f-39db676bbef6",
+     "status": "failed",
+     "messageId": null,
+     "error": "42501: ediel_accepted_projection_actor_forbidden"
+    },
+    {
+     "id": "14d4d396-186f-428f-9a2d-5371b62e6a9f",
+     "status": "failed",
+     "messageId": null,
+     "error": "42501: ediel_accepted_projection_actor_forbidden"
+    }
+   ],
+   "stoppedBy": "queue_empty",
+   "batches": 1
+  },
+  "utkorg": [
+   {
+    "fel": null,
+    "status": "sent"
+   }
+  ],
+  "brev": [
+   {
+    "typ": "PRODAT",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40251:ZZ+60229:ZZ+261231:1423+6F38114346660F++23-DDQ-PRODAT++1++1'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z03+Z035253BE14F27640C6A4E61BF85FE669C5+9+AB'DTM+137:202612311423:203'DTM+ZZZ:1:805'NAD+FR+40251:160:SVK+++++++SE'NAD+DO+60229:160:SVK+++++++SE'LIN+1++735123456789599425:::9'DTM+92:202701200000:203'CCI++Z04'CAV+Z04'CCI++Z13'CAV+Z22'RFF+LI:LI3F51E6E500894F828BE5FAFFBB24281C'RFF+Z05:TES'RFF+ANJ:POA90EF050D558B'NAD+UD+198112189876:SE2:260++Synthetic Own Customer+Testgatan 1+Teststad++123 45+SE'NAD+Z02+99876:160:SVK'UNT+18+1'UNZ+1+6F38114346660F'"
+   }
+  ],
+  "anm": "Postnumret 123 45 är startdatans skrivsätt.",
+  "arende": {
+   "status": "prepared",
+   "requested_start_date": "2027-01-20"
+  }
+ }
+}

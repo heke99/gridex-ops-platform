@@ -1,0 +1,103 @@
+{
+ "fall": "AT-05b",
+ "kord": "2026-12-31T12:57:30.634Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "ett CONTRL och ett positivt APERAK per meddelande",
+   "facit": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK",
+    "APERAK ++34 100 /OK"
+   ],
+   "utfall": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK",
+    "APERAK ++34 100 /OK"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "APERAK pekar på var sitt meddelande",
+   "facit": [
+    "Z046D8A52AFB5134EB",
+    "Z04FA4F71EE61524B3"
+   ],
+   "utfall": [
+    "Z046D8A52AFB5134EB",
+    "Z04FA4F71EE61524B3"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "två perioder",
+   "facit": [
+    "confirmed_by_grid_owner",
+    "confirmed_by_grid_owner"
+   ],
+   "utfall": [
+    "confirmed_by_grid_owner",
+    "confirmed_by_grid_owner"
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40195:ZZ+60173:ZZ+261231:1357+B57E1FD9FABA62++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N78BC224447D94+60173:ZZ+40195:ZZ+1'UNT+3+1'UNZ+1+B57E1FD9FABA62'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40195:ZZ+60173:ZZ+261231:1357+DF9C5B9749AF6B++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202612311357:203'DTM+178:202612311357:203'RFF+ACW:Z04FA4F71EE61524B3'NAD+FR+40195:160:SVK+++++++SE'NAD+DO+60173:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789543442'RFF+LI:LIFE5D6B01CAE342D7AEAE88F8BA8D337C'UNT+12+1'UNZ+1+DF9C5B9749AF6B'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40195:ZZ+60173:ZZ+261231:1357+C65BB4D558BC57++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202612311357:203'DTM+178:202612311357:203'RFF+ACW:Z046D8A52AFB5134EB'NAD+FR+40195:160:SVK+++++++SE'NAD+DO+60173:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789673828'RFF+LI:LI4F79DD47E8104312B588081F381C6C12'UNT+12+1'UNZ+1+C65BB4D558BC57'"
+   }
+  ],
+  "fel": [],
+  "medd": [
+   {
+    "status": "sent",
+    "direction": "outbound",
+    "message_code": "Z03"
+   },
+   {
+    "status": "sent",
+    "direction": "outbound",
+    "message_code": "Z03"
+   },
+   {
+    "status": "parsed",
+    "direction": "inbound",
+    "message_code": "Z04"
+   },
+   {
+    "status": "parsed",
+    "direction": "inbound",
+    "message_code": "Z04"
+   },
+   {
+    "status": "sent",
+    "direction": "outbound",
+    "message_code": "CONTRL"
+   },
+   {
+    "status": "sent",
+    "direction": "outbound",
+    "message_code": "APERAK"
+   },
+   {
+    "status": "sent",
+    "direction": "outbound",
+    "message_code": "APERAK"
+   }
+  ],
+  "uppgifter": []
+ }
+}

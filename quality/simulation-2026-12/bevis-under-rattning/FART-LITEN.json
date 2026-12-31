@@ -1,0 +1,60 @@
+{
+ "fall": "FART-LITEN",
+ "kord": "2026-12-31T11:16:42.700Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "alla värden lagrade",
+   "facit": 96,
+   "utfall": 96,
+   "ok": true
+  },
+  {
+   "kontroll": "alla svar",
+   "facit": 2,
+   "utfall": 2,
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "sekunder": 13.891,
+  "tider": [
+   [
+    13.8,
+    96,
+    2
+   ]
+  ],
+  "svar": [
+   "CONTRL 1",
+   "APERAK 312+APE+9 100 /OK"
+  ],
+  "varden": {
+   "antal": 96,
+   "sista": "2026-11-01T23:00:00+00:00",
+   "summa": 56.16,
+   "forsta": "2026-10-31T23:00:00+00:00",
+   "aktuella": 96
+  },
+  "uppgifter": [],
+  "spar": [
+   {
+    "k": "audit",
+    "n": 307
+   },
+   {
+    "k": "kvitto",
+    "n": 96
+   },
+   {
+    "k": "serier",
+    "n": 1
+   }
+  ],
+  "summa": [
+   {
+    "h": "70c2da112d80ad91f12932feba051f11"
+   }
+  ]
+ }
+}

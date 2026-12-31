@@ -1,0 +1,287 @@
+{
+ "fall": "AT-01",
+ "kord": "2026-12-31T13:23:15.085Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "antal CONTRL",
+   "facit": 1,
+   "utfall": 1,
+   "ok": true
+  },
+  {
+   "kontroll": "UCI",
+   "facit": [
+    [
+     "NF85CD2331A1D4"
+    ],
+    [
+     "60229",
+     "ZZ"
+    ],
+    [
+     "40251",
+     "ZZ"
+    ],
+    [
+     "1"
+    ]
+   ],
+   "utfall": [
+    [
+     "NF85CD2331A1D4"
+    ],
+    [
+     "60229",
+     "ZZ"
+    ],
+    [
+     "40251",
+     "ZZ"
+    ],
+    [
+     "1"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "CONTRL-kuvert",
+   "facit": [
+    [
+     "40251",
+     "ZZ"
+    ],
+    [
+     "60229",
+     "ZZ"
+    ],
+    [
+     "23-DDQ-PRODAT"
+    ]
+   ],
+   "utfall": [
+    [
+     "40251",
+     "ZZ"
+    ],
+    [
+     "60229",
+     "ZZ"
+    ],
+    [
+     "23-DDQ-PRODAT"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "UNB 0031 utelämnas",
+   "facit": "",
+   "utfall": "",
+   "ok": true
+  },
+  {
+   "kontroll": "ett positivt APERAK",
+   "facit": [
+    [
+     "100",
+     "",
+     "260"
+    ]
+   ],
+   "utfall": [
+    [
+     "100",
+     "",
+     "260"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "APERAK pekar på Z04",
+   "facit": [
+    [
+     "ACW",
+     "Z04028E9FD850F743D"
+    ],
+    [
+     "Z07",
+     "735123456789599425"
+    ],
+    [
+     "LI",
+     "LI3F51E6E500894F828BE5FAFFBB24281C"
+    ]
+   ],
+   "utfall": [
+    [
+     "ACW",
+     "Z04028E9FD850F743D"
+    ],
+    [
+     "Z07",
+     "735123456789599425"
+    ],
+    [
+     "LI",
+     "LI3F51E6E500894F828BE5FAFFBB24281C"
+    ]
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "z04": "UNA:+.? '\r\nUNB+UNOC:3+60229:ZZ+40251:ZZ+261231:1423+NF85CD2331A1D4++23-DDQ-PRODAT++1++1'\r\nUNH+1+PRODAT:D:97A:UN:E2SE6A'\r\nBGM+Z04+Z04028E9FD850F743D+9+AB'\r\nDTM+137:202612311423:203'\r\nDTM+ZZZ:1:805'\r\nNAD+FR+60229:160:SVK+++++++SE'\r\nNAD+DO+40251:160:SVK+++++++SE'\r\nLIN+1++735123456789599425:::9'\r\nDTM+92:202701200000:203'\r\nDTM+354:15:806'\r\nQTY+31:11087:KWH'\r\nCCI++Z02'\r\nCAV+:::1'\r\nCCI++Z04'\r\nCAV+Z04'\r\nCCI++Z05'\r\nCAV+:::6'\r\nCCI++Z07'\r\nCAV+Z12'\r\nCCI++Z12'\r\nCAV+:::D'\r\nCCI++Z13'\r\nCAV+Z22'\r\nCCI++Z14'\r\nCAV+:::L639Q'\r\nCCI++Z15'\r\nCAV+Z32'\r\nCCI++Z16'\r\nCAV+:::901'\r\nRFF+MG:38230'\r\nRFF+LI:LI3F51E6E500894F828BE5FAFFBB24281C'\r\nRFF+Z05:TES'\r\nNAD+UD+198112189876:SE2:260++Synthetic Own Customer+Testgatan 1+Teststad++12345+SE'\r\nNAD+IT+735123456789599425::9+++Testgatan 1+Teststad++12345+SE'\r\nNAD+Z02+99876:160:SVK'\r\nUNT+35+1'\r\nUNZ+1+NF85CD2331A1D4'",
+  "motor": {
+   "motor": {
+    "workerId": "inbound-mail-engine-2026-12-31T13:23:05.751Z",
+    "startedAt": "2026-12-31T13:23:05.751Z",
+    "finishedAt": "2026-12-31T13:23:13.174Z",
+    "mailboxesChecked": 1,
+    "configuredMailboxes": 1,
+    "dueMailboxes": 1,
+    "skippedLockedMailboxes": 0,
+    "skippedNotDueMailboxes": 0,
+    "fetchedMessages": 1,
+    "storedEmails": 1,
+    "dedupedEmails": 0,
+    "processedJobs": 1,
+    "failedJobs": 0,
+    "overdueTasks": {
+     "ackOverdue": 0,
+     "z04Overdue": 0,
+     "z14Overdue": 0,
+     "z04Failed": 0,
+     "unavailable": [],
+     "deferred": [],
+     "failedWrites": 0
+    },
+    "inboundEmailMessageIds": [
+     "3321c7fc-05e0-4a7f-a967-ea762c8856ca"
+    ],
+    "edielMessageIds": [
+     "6bf34945-9721-4650-b8e3-6aeca07e15b7"
+    ],
+    "debug": {
+     "configuredMailboxes": [
+      {
+       "mailboxId": "c78b8849-4cee-498b-8a0d-67e565a7a5b3",
+       "mailboxName": "Synthetic native IMAPS mailbox",
+       "companyId": "da5e9fa6-922d-45a4-ad48-bdb1cf5ad187",
+       "environment": "test",
+       "lastPolledAt": null,
+       "lockedAt": null,
+       "pollIntervalMinutes": 5
+      }
+     ],
+     "dueMailboxes": [
+      {
+       "mailboxId": "c78b8849-4cee-498b-8a0d-67e565a7a5b3",
+       "mailboxName": "Synthetic native IMAPS mailbox",
+       "companyId": "da5e9fa6-922d-45a4-ad48-bdb1cf5ad187",
+       "environment": "test",
+       "lastPolledAt": null,
+       "lockedAt": null,
+       "pollIntervalMinutes": 5
+      }
+     ],
+     "skippedLocked": [],
+     "skippedNotDue": [],
+     "messagesFetched": 1,
+     "messagesStored": 1,
+     "jobsProcessed": 1,
+     "customerOperationJobs": {
+      "claimed": 11,
+      "completed": 0,
+      "needsReview": 6,
+      "failed": 0,
+      "statusNotPersisted": 0,
+      "followUpEventFailures": 0,
+      "exhaustedTerminalized": 0,
+      "errors": [
+       "a18ee4e1-d6ce-42fc-875a-74eb6eda7b16: supplier_switch_worker_scope_forbidden",
+       "853a373c-f7b4-4555-b2f5-56bec62983b4: supplier_switch_worker_scope_forbidden",
+       "0a176a6e-1d2f-4818-b9d8-7ce8cf280c92: supplier_switch_worker_scope_forbidden",
+       "c96f26ad-e14f-4a9e-a983-3ff376aa805b: supplier_switch_worker_scope_forbidden",
+       "4046c78b-5ad2-43dc-b80f-e19bf95ee247: supplier_switch_worker_scope_forbidden"
+      ]
+     },
+     "errorsByMailbox": [],
+     "configurationError": null,
+     "autoProcessedEdielMessages": 1,
+     "autoProcessErrors": []
+    },
+    "results": [
+     {
+      "outcome": "complete",
+      "mailboxId": "c78b8849-4cee-498b-8a0d-67e565a7a5b3",
+      "mailboxName": "Synthetic native IMAPS mailbox",
+      "environment": "test",
+      "fetched": 1,
+      "unseenFetched": 1,
+      "seenRecentFetched": 0,
+      "searchedSeenRecentSince": null,
+      "folder": "INBOX",
+      "stored": 1,
+      "deduped": 0,
+      "skippedLocked": false,
+      "inboundEmailMessageIds": [
+       "3321c7fc-05e0-4a7f-a967-ea762c8856ca"
+      ],
+      "dedupedInboundEmailMessageIds": [],
+      "processed": 0,
+      "errors": []
+     }
+    ]
+   },
+   "utkorg": {
+    "runId": "ad6c3e28-efe0-4bfa-a332-12d99c6e13ba",
+    "remainingReady": 0,
+    "claimed": 2,
+    "processed": 2,
+    "sent": 2,
+    "repaired": 0,
+    "failed": 0,
+    "blocked": 0,
+    "deliveryUncertain": 0,
+    "staleDeliveryUncertain": 0,
+    "results": [
+     {
+      "id": "0b74b527-ded6-4124-b676-17624ca4541f",
+      "status": "sent",
+      "messageId": "<a5ac528c-1ac3-dff3-0e65-8a4e35a0fc66@example.invalid>",
+      "delivery": "new_acceptance"
+     },
+     {
+      "id": "64b441cb-455b-403b-8c3e-f6c67325fb1c",
+      "status": "sent",
+      "messageId": "<8c7a3244-6628-d24f-ca1b-0f1953873cca@example.invalid>",
+      "delivery": "new_acceptance"
+     }
+    ],
+    "stoppedBy": "queue_empty",
+    "batches": 1
+   }
+  },
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40251:ZZ+60229:ZZ+261231:1423+5AA8CB9E9F76B2++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NF85CD2331A1D4+60229:ZZ+40251:ZZ+1'UNT+3+1'UNZ+1+5AA8CB9E9F76B2'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40251:ZZ+60229:ZZ+261231:1423+69ED97430934D6++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202612311423:203'DTM+178:202612311423:203'RFF+ACW:Z04028E9FD850F743D'NAD+FR+40251:160:SVK+++++++SE'NAD+DO+60229:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789599425'RFF+LI:LI3F51E6E500894F828BE5FAFFBB24281C'UNT+12+1'UNZ+1+69ED97430934D6'"
+   }
+  ],
+  "jobb": [
+   {
+    "fel": null,
+    "status": "done"
+   }
+  ]
+ }
+}

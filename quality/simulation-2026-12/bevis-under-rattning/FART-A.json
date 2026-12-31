@@ -1,0 +1,60 @@
+{
+ "fall": "FART-A",
+ "kord": "2026-12-31T13:08:10.169Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "alla värden lagrade",
+   "facit": 2880,
+   "utfall": 2880,
+   "ok": true
+  },
+  {
+   "kontroll": "alla svar",
+   "facit": 2,
+   "utfall": 2,
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "sekunder": 99.986,
+  "tider": [
+   [
+    99.9,
+    2880,
+    2
+   ]
+  ],
+  "svar": [
+   "CONTRL 1",
+   "APERAK 312+APE+9 100 /OK"
+  ],
+  "varden": {
+   "antal": 2880,
+   "sista": "2026-11-30T23:00:00+00:00",
+   "summa": 1661.02,
+   "forsta": "2026-10-31T23:00:00+00:00",
+   "aktuella": 2880
+  },
+  "uppgifter": [],
+  "spar": [
+   {
+    "k": "audit",
+    "n": 5875
+   },
+   {
+    "k": "kvitto",
+    "n": 2880
+   },
+   {
+    "k": "serier",
+    "n": 1
+   }
+  ],
+  "summa": [
+   {
+    "h": "f89f79caf6394724cc91b1e4b4fe69cb"
+   }
+  ]
+ }
+}

@@ -1,0 +1,62 @@
+{
+ "fall": "M1-ROLL",
+ "kord": "2026-12-31T17:02:17.888Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "leverantör, 23-DGI med NAD+DDQ: CONTRL 1 och 42/311",
+   "facit": [
+    [
+     "CONTRL",
+     "1"
+    ],
+    [
+     "APERAK",
+     "42",
+     "311"
+    ]
+   ],
+   "utfall": [
+    [
+     "CONTRL",
+     "1"
+    ],
+    [
+     "APERAK",
+     "42",
+     "311"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "inget lagras",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "rätt roll (motprov): positivt",
+   "facit": "positivt APERAK",
+   "utfall": [
+    "CONTRL 1",
+    "APERAK 312+APE872904FC6CC04C36A5C4287ACD2F0ACA+9 100 /OK"
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DGI-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40113:ZZ+60112:ZZ+261231:1801+9B6FF3C855A14D++23-DGI-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N35D94FA8038B4+60112:ZZ+40113:ZZ+1'UNT+3+1'UNZ+1+9B6FF3C855A14D'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DGI-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40113:ZZ+60112:ZZ+261231:1801+B451B5E1BE7EFF++23-DGI-E66-T++1++1'UNH+1+APERAK:D:04A:UN:E5SE5A'BGM+313+APE56ABB9263B06466889D3C1368F0CDBAA+9'DTM+137:202612311801:203'DTM+735:?+0100:406'DOC+E66::260+NE66AF577D14F9BD43'NAD+MS+40113:SVK:260'NAD+MR+60112:SVK:260'NAD+DDQ'ERC+42::260'FTX+AAO++311::260+INCORRECT DATA 23-DGI-E66-T'RFF+DM:APED2895EE6FA7A4032A9585343B99674EC'UNT+12+1'UNZ+1+B451B5E1BE7EFF'"
+   }
+  ]
+ }
+}

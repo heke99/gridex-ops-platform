@@ -1,0 +1,89 @@
+{
+ "fall": "M1-N10-OMR",
+ "kord": "2026-12-31T17:03:03.394Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "CONTRL 1, därefter UTILTS-ERR E01+41+E55",
+   "facit": [
+    "CONTRL1",
+    "UTILTS E01::260+41+E55::260"
+   ],
+   "utfall": [
+    "CONTRL1",
+    "UTILTS E01::260+41+E55::260"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "inget värde lagras",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "fel": [],
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40114:ZZ+60114:ZZ+261231:1802+9F2FF09D31A215++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N0803526CCF8A4+60114:ZZ+40114:ZZ+1'UNT+3+1'UNZ+1+9F2FF09D31A215'"
+   },
+   {
+    "typ": "UTILTS",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40114:ZZ+60114:ZZ+261231:1802+B1346A21A5A4BD++23-DDQ-E66-T++1++1'UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+ERR::260+UTI93DB9021E30F497F804DD18497A4CB4C+9+AB'DTM+137:202612311802:203'DTM+735:?+0100:406'MKS+23+E02::260'NAD+MS+40114:SVK:260'NAD+MR+60114:SVK:260'NAD+DDQ'IDE+24+ERR58BEA54EA210497E92CF10ECEC59C278'LOC+172+735123456789917717::9'LOC+239+TES:SVK:260'DTM+324:202612280000202612290000:719'STS+7++E23::260'STS+E01::260+41+E55::260'RFF+TN:NTX0F2D256AC312476'RFF+E66:NE6683E5D80933AC42'UNT+17+1'UNZ+1+B1346A21A5A4BD'"
+   }
+  ],
+  "handelser": [
+   {
+    "m": "UTILTS E66 mottagen.",
+    "r": null,
+    "event_type": "inbound_mail_processed"
+   },
+   {
+    "m": "SLA-timers prepared for inbound Ediel automation.",
+    "r": null,
+    "event_type": "manual_note"
+   },
+   {
+    "m": "Ediel message länkat till processobjekt.",
+    "r": null,
+    "event_type": "linked"
+   },
+   {
+    "m": "Status uppdaterad till parsed.",
+    "r": null,
+    "event_type": "parsed"
+   },
+   {
+    "m": "UTILTS_ERR-kvittens skapad via canonical kernel; inte skickad.",
+    "r": null,
+    "event_type": "created"
+   },
+   {
+    "m": "Status uppdaterad till validated.",
+    "r": null,
+    "event_type": "validated"
+   },
+   {
+    "m": "Mätvärdena avvisades. Nätägaren har fått svar och inget har sparats.",
+    "r": "UTILTS_E66_SERIES_REJECTED",
+    "event_type": "validated"
+   }
+  ],
+  "uppgifter": [],
+  "granskning": [],
+  "perioder": [
+   {
+    "id": "a534c980-1d03-49a4-b4e9-b44ae0afddca",
+    "status": "active",
+    "end_date": null,
+    "start_date": "2026-11-01",
+    "market_end_at": null,
+    "market_start_at": "2026-10-31T23:00:00+00:00"
+   }
+  ]
+ }
+}

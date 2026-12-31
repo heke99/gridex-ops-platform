@@ -1,0 +1,161 @@
+{
+ "fall": "AT-07",
+ "kord": "2026-12-31T11:22:01.801Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "utan radbrytningar: CONTRL 1",
+   "facit": [
+    [
+     "CONTRL",
+     "1"
+    ]
+   ],
+   "utfall": [
+    [
+     "CONTRL",
+     "1"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "utan radbrytningar: negativt APERAK 42 fält 208",
+   "facit": [
+    [
+     "42",
+     "208"
+    ]
+   ],
+   "utfall": [
+    [
+     "42",
+     "208"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "utan radbrytningar: obunden handläggningspost",
+   "facit": [
+    null
+   ],
+   "utfall": [
+    null
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "med radbrytningar: CONTRL 1",
+   "facit": [
+    [
+     "CONTRL",
+     "1"
+    ]
+   ],
+   "utfall": [
+    [
+     "CONTRL",
+     "1"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "med radbrytningar: negativt APERAK 42 fält 208",
+   "facit": [
+    [
+     "42",
+     "208"
+    ]
+   ],
+   "utfall": [
+    [
+     "42",
+     "208"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "med radbrytningar: obunden handläggningspost",
+   "facit": [
+    null
+   ],
+   "utfall": [
+    null
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "ingen effekt i bolaget",
+   "facit": [],
+   "utfall": [],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "utan radbrytningar": {
+   "svar": [
+    {
+     "typ": "CONTRL",
+     "app": "23-DDQ-PRODAT",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40061:ZZ+60048:ZZ+261231:1221+50F71454C58EE8++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N48A70666E22A4+60048:ZZ+40061:ZZ+1'UNT+3+1'UNZ+1+50F71454C58EE8'"
+    },
+    {
+     "typ": "APERAK",
+     "app": "23-DDQ-PRODAT",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40061:ZZ+60048:ZZ+261231:1221+AF6F09DD701FA9++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++27'DTM+137:202612311221:203'DTM+178:202612311221:203'RFF+ACW:Z04A9F640DCC9EB4D5'NAD+FR+39999:160:SVK+++++++SE'NAD+DO+60048:160:SVK+++++++SE'ERC+42::260'FTX+AAO++208::260+Felaktigt Mottagare (Ediel-ID) 39999'UNT+10+1'UNZ+1+AF6F09DD701FA9'"
+    }
+   ],
+   "olosta": [
+    {
+     "reason": "Underrätta avsändaren genast. Färdig text: \"Ert PRODAT-meddelande med referens N48A70666E22A4 kom till oss 2026-12-31 kl. 12.21. Mottagaren i meddelandet är 39999, som inte finns hos oss. Vi svarar med negativt APERAK, använder inte innehållet och sänder det inte vidare. Sänd meddelandet till rätt mottagare.\"",
+     "status": "open",
+     "severity": "critical",
+     "company_id": null,
+     "issue_type": "ediel_wrong_recipient_notice"
+    }
+   ],
+   "handelser": [
+    {
+     "m": "Inbound Ediel-mail blockerades innan affärsuppdatering eftersom tenant inte kunde lösas säkert."
+    },
+    {
+     "m": "Tekniskt original behålls i skyddad staging utan juridisk tenant eller affärseffekt."
+    }
+   ]
+  },
+  "med radbrytningar": {
+   "svar": [
+    {
+     "typ": "CONTRL",
+     "app": "23-DDQ-PRODAT",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40061:ZZ+60048:ZZ+261231:1221+8B0E752A7DCF37++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+NAFE7A16E162F4+60048:ZZ+40061:ZZ+1'UNT+3+1'UNZ+1+8B0E752A7DCF37'"
+    },
+    {
+     "typ": "APERAK",
+     "app": "23-DDQ-PRODAT",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40061:ZZ+60048:ZZ+261231:1221+C9FEBEF9FC1DFD++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++27'DTM+137:202612311221:203'DTM+178:202612311221:203'RFF+ACW:Z0488B9BDF9D4DE49E'NAD+FR+39999:160:SVK+++++++SE'NAD+DO+60048:160:SVK+++++++SE'ERC+42::260'FTX+AAO++208::260+Felaktigt Mottagare (Ediel-ID) 39999'UNT+10+1'UNZ+1+C9FEBEF9FC1DFD'"
+    }
+   ],
+   "olosta": [
+    {
+     "reason": "Underrätta avsändaren genast. Färdig text: \"Ert PRODAT-meddelande med referens NAFE7A16E162F4 kom till oss 2026-12-31 kl. 12.21. Mottagaren i meddelandet är 39999, som inte finns hos oss. Vi svarar med negativt APERAK, använder inte innehållet och sänder det inte vidare. Sänd meddelandet till rätt mottagare.\"",
+     "status": "open",
+     "severity": "critical",
+     "company_id": null,
+     "issue_type": "ediel_wrong_recipient_notice"
+    }
+   ],
+   "handelser": [
+    {
+     "m": "Inbound Ediel-mail blockerades innan affärsuppdatering eftersom tenant inte kunde lösas säkert."
+    },
+    {
+     "m": "Tekniskt original behålls i skyddad staging utan juridisk tenant eller affärseffekt."
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,63 @@
+{
+ "fall": "N10",
+ "kord": "2026-12-31T18:15:50.998Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "CONTRL 1, därefter UTILTS-ERR E01+41+E55",
+   "facit": [
+    "CONTRL1",
+    "UTILTS E01::260+41+E55::260"
+   ],
+   "utfall": [
+    "CONTRL1"
+   ],
+   "ok": false
+  },
+  {
+   "kontroll": "inget värde lagras",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "fel": [],
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-E66-T",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40389:ZZ+60389:ZZ+261231:1915+9F8B09B247334C++23-DDQ-E66-T++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N230467645C614+60389:ZZ+40389:ZZ+1'UNT+3+1'UNZ+1+9F8B09B247334C'"
+   }
+  ],
+  "handelser": [
+   {
+    "m": "UTILTS E66 mottagen.",
+    "r": null,
+    "event_type": "inbound_mail_processed"
+   },
+   {
+    "m": "SLA-timers prepared for inbound Ediel automation.",
+    "r": null,
+    "event_type": "manual_note"
+   },
+   {
+    "m": "Ediel message länkat till processobjekt.",
+    "r": null,
+    "event_type": "linked"
+   }
+  ],
+  "uppgifter": [],
+  "granskning": [],
+  "perioder": [
+   {
+    "id": "94a8a156-9e13-4690-a941-1b720e231c29",
+    "status": "active",
+    "end_date": null,
+    "start_date": "2026-11-01",
+    "market_end_at": null,
+    "market_start_at": "2026-10-31T23:00:00+00:00"
+   }
+  ]
+ }
+}

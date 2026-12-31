@@ -1,0 +1,153 @@
+{
+ "fall": "AT-60",
+ "kord": "2026-12-31T14:22:57.155Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "Z05: positivt APERAK",
+   "facit": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "utfall": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "slutdatum",
+   "facit": "2027-01-20",
+   "utfall": "2027-01-20",
+   "ok": true
+  },
+  {
+   "kontroll": "Z05C: positivt APERAK",
+   "facit": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "utfall": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "leveransen kvarstår",
+   "facit": null,
+   "utfall": null,
+   "ok": true
+  },
+  {
+   "kontroll": "nytt Z05: positivt APERAK",
+   "facit": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "utfall": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "det nya slutdatumet gäller",
+   "facit": "2027-02-04",
+   "utfall": "2027-02-04",
+   "ok": true
+  },
+  {
+   "kontroll": "AT-55 Z10 med samma mätare: 42/224",
+   "facit": "42/224",
+   "utfall": [
+    "CONTRL 1",
+    "APERAK ++34 42 224/Felaktigt Mätarnummer 38230"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "Z10 med ny mätare: positivt APERAK",
+   "facit": [
+    "CONTRL 1",
+    "APERAK ++34 100 /OK"
+   ],
+   "utfall": [
+    "CONTRL 1"
+   ],
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "forsta": {
+   "byte": [
+    "completed"
+   ],
+   "per": [
+    [
+     "ending",
+     "2026-12-01",
+     "2027-01-20"
+    ]
+   ]
+  },
+  "z05c": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40471:ZZ+60448:ZZ+261231:1521+6CE7E75F5EE40C++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N133B199806864+60448:ZZ+40471:ZZ+1'UNT+3+1'UNZ+1+6CE7E75F5EE40C'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40471:ZZ+60448:ZZ+261231:1521+283DD52DF03F81++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202612311521:203'DTM+178:202612311521:203'RFF+ACW:Z05EA83DF98148A42E'NAD+FR+40471:160:SVK+++++++SE'NAD+DO+60448:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789073215'RFF+LI:NAT427332E3510'UNT+12+1'UNZ+1+283DD52DF03F81'"
+   }
+  ],
+  "felC": [],
+  "efterC": {
+   "byte": [
+    "completed"
+   ],
+   "per": [
+    [
+     "active",
+     "2026-12-01",
+     null
+    ]
+   ]
+  },
+  "nytt": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40471:ZZ+60448:ZZ+261231:1521+47407B80C8B036++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N83AE2E7EB2064+60448:ZZ+40471:ZZ+1'UNT+3+1'UNZ+1+47407B80C8B036'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40471:ZZ+60448:ZZ+261231:1521+3CD5D981B08B4F++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202612311521:203'DTM+178:202612311521:203'RFF+ACW:Z057BEBF0DD1D77494'NAD+FR+40471:160:SVK+++++++SE'NAD+DO+60448:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789073215'RFF+LI:NAT57A725631DA'UNT+12+1'UNZ+1+3CD5D981B08B4F'"
+   }
+  ],
+  "felN": [],
+  "uppgifter": [],
+  "z10": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40471:ZZ+60448:ZZ+261231:1522+2A25AA44EFA283++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N613C8EBEE53D4+60448:ZZ+40471:ZZ+1'UNT+3+1'UNZ+1+2A25AA44EFA283'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40471:ZZ+60448:ZZ+261231:1522+6E2C19A672F660++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202612311522:203'DTM+178:202612311521:203'RFF+ACW:Z10C23F7D4E170D4CF'NAD+FR+40471:160:SVK+++++++SE'NAD+DO+60448:160:SVK+++++++SE'ERC+42::260'FTX+AAO++224::260+Felaktigt Mätarnummer 38230'RFF+Z07:735123456789073215'RFF+LI:NATC64023123BF'UNT+12+1'UNZ+1+6E2C19A672F660'"
+   }
+  ],
+  "z10ok": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40471:ZZ+60448:ZZ+261231:1522+EE7AAD41DE5045++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N28054AD486444+60448:ZZ+40471:ZZ+1'UNT+3+1'UNZ+1+EE7AAD41DE5045'"
+   }
+  ]
+ }
+}

@@ -1,0 +1,165 @@
+{
+ "fall": "X-SIM02B-saknas",
+ "kord": "2026-12-31T18:04:43.759Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "bara CONTRL, inget APERAK",
+   "facit": [
+    "CONTRL 1"
+   ],
+   "utfall": [
+    "CONTRL 1"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "ingen effekt",
+   "facit": [
+    [
+     "prepared"
+    ],
+    []
+   ],
+   "utfall": [
+    [
+     "prepared"
+    ],
+    []
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "ett öppet ärende",
+   "facit": [
+    [
+     "PRODAT_SENDER_TRANSPORT_UNDECIDED",
+     "open"
+    ]
+   ],
+   "utfall": [
+    [
+     "PRODAT_SENDER_TRANSPORT_UNDECIDED",
+     "open"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "uppgiften nämner ombudet",
+   "facit": [
+    {
+     "ok": true
+    }
+   ],
+   "utfall": [
+    {
+     "ok": true
+    }
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "manuellt ja: inget svar och ingen effekt",
+   "facit": [
+    [],
+    [
+     "prepared"
+    ],
+    []
+   ],
+   "utfall": [
+    [],
+    [
+     "prepared"
+    ],
+    []
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "nu positivt svar",
+   "facit": [
+    "APERAK ++34 100 /OK"
+   ],
+   "utfall": [
+    "APERAK ++34 100 /OK"
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "nu effekt",
+   "facit": [
+    [
+     "accepted"
+    ],
+    [
+     "confirmed_by_grid_owner"
+    ]
+   ],
+   "utfall": [
+    [
+     "accepted"
+    ],
+    [
+     "confirmed_by_grid_owner"
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "ärendet stängt",
+   "facit": [
+    "resolved"
+   ],
+   "utfall": [
+    "resolved"
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "fore": [
+   "prepared"
+  ],
+  "svar": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40360:ZZ+88001:ZZ+261231:1904+B7998AAE320144++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N753AFD676B5B4+88001:ZZ+40360:ZZ+1'UNT+3+1'UNZ+1+B7998AAE320144'"
+   }
+  ],
+  "fel": [],
+  "uppgifter": [
+   {
+    "title": "Svara på PRODAT Z04 (test)",
+    "status": "open",
+    "priority": "high",
+    "task_type": "ediel_answer_review",
+    "description": "PRODAT Z04 med referens Z04E59B13542C0F446. 1 anläggning har inget svar. Rad 1. Avsändarens ombud 88001 är inte godkänt för 60359. Inget är ändrat. Kontrollera uppdraget, godkänn ombudet i aktörsregistret och kör sedan om meddelandet. Svare"
+   }
+  ],
+  "svarstid": [
+   {
+    "tid": "00:29:55.391701",
+    "title": "Svara på PRODAT Z04 (test)",
+    "due_at": "2026-12-31T18:34:28+00:00",
+    "status": "open"
+   }
+  ],
+  "manuellt": "ediel_existing_ack_original_read_unavailable",
+  "manuelltUtkast": [
+   {
+    "ut": "sent",
+    "status": "sent",
+    "message_family": "CONTRL"
+   }
+  ],
+  "efter": [
+   {
+    "title": "Svara på PRODAT Z04 (test)",
+    "status": "done"
+   }
+  ]
+ }
+}

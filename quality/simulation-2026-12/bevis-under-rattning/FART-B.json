@@ -1,0 +1,89 @@
+{
+ "fall": "FART-B",
+ "kord": "2026-12-31T12:56:34.846Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "alla värden lagrade",
+   "facit": 2880,
+   "utfall": 2880,
+   "ok": true
+  },
+  {
+   "kontroll": "alla svar",
+   "facit": 31,
+   "utfall": 31,
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "sekunder": 212.723,
+  "tider": [
+   [
+    212.6,
+    2880,
+    31
+   ]
+  ],
+  "svar": [
+   "CONTRL 1",
+   "APERAK 312+APE+9 100 /OK",
+   "APERAK 312+APE+9 100 /OK",
+   "APERAK 312+APE+9 100 /OK",
+   "APERAK 312+APE+9 100 /OK",
+   "APERAK 312+APE+9 100 /OK",
+   "APERAK 312+APE+9 100 /OK",
+   "APERAK 312+APE+9 100 /OK",
+   "APERAK 312+APE+9 100 /OK",
+   "APERAK 312+APE+9 100 /OK",
+   "APERAK 312+APE+9 100 /OK",
+   "APERAK 312+APE+9 100 /OK",
+   "APERAK 312+APE+9 100 /OK",
+   "APERAK 312+APE+9 100 /OK",
+   "APERAK 312+APE+9 100 /OK",
+   "APERAK 312+APE+9 100 /OK",
+   "APERAK 312+APE+9 100 /OK",
+   "APERAK 312+APE+9 100 /OK",
+   "APERAK 312+APE+9 100 /OK",
+   "APERAK 312+APE+9 100 /OK",
+   "APERAK 312+APE+9 100 /OK",
+   "APERAK 312+APE+9 100 /OK",
+   "APERAK 312+APE+9 100 /OK",
+   "APERAK 312+APE+9 100 /OK",
+   "APERAK 312+APE+9 100 /OK",
+   "APERAK 312+APE+9 100 /OK",
+   "APERAK 312+APE+9 100 /OK",
+   "APERAK 312+APE+9 100 /OK",
+   "APERAK 312+APE+9 100 /OK",
+   "APERAK 312+APE+9 100 /OK",
+   "APERAK 312+APE+9 100 /OK"
+  ],
+  "varden": {
+   "antal": 2880,
+   "sista": "2026-11-30T23:00:00+00:00",
+   "summa": 1684.8,
+   "forsta": "2026-10-31T23:00:00+00:00",
+   "aktuella": 2880
+  },
+  "uppgifter": [],
+  "spar": [
+   {
+    "k": "audit",
+    "n": 6019
+   },
+   {
+    "k": "kvitto",
+    "n": 2880
+   },
+   {
+    "k": "serier",
+    "n": 30
+   }
+  ],
+  "summa": [
+   {
+    "h": "33ed5806d45f0db78c041118fee89ae7"
+   }
+  ]
+ }
+}
