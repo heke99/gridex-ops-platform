@@ -119,6 +119,7 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120679323_e66_correction_after_customer_change')
   await applyForwardMigration(stack.db(), '20270120679324_e66_receipts_after_period_known')
   await applyForwardMigration(stack.db(), '20270120679325_e66_mail_closed_when_rejected')
+  await applyForwardMigration(stack.db(), '20270120679326_e66_rejected_reply_to_own_request')
   // Provets klocka går före den riktiga: starttiden läggs före provets första fil.
   await stack.db().exec(`insert into gridex_e66_intake.reply_transport_start(started_at) values ('2026-12-01') on conflict (only_row) do update set started_at=excluded.started_at`)
   for (const c of productionForm.checks.filter((row) =>
@@ -663,6 +664,77 @@ it('svar på egen begäran med en serie köas som andra svar', async () => {
   send(payload)
   expect(await run(8)).toBe('[]')
   await expectAnswers(payload, positive(payload))
+}, 300000)
+
+// SIM-33: ett ensamt avvisat svar på vår egen begäran lämnar begäran obesvarad. Någon måste få veta det.
+const mailState = async (payload: string) => (await rows(`select j.status job,i.processing_status mail
+  from ediel_messages m join inbound_email_messages i on i.id=m.inbound_email_message_id join inbound_processing_jobs j on j.inbound_email_message_id=i.id
+  where m.raw_payload=$1`, [payload]))[0]
+const rejectedRequest = (payload: string) => rows(`select i.status,i.extracted_identifiers->>'dataRequestId' request,i.extracted_identifiers->'rejectedSeries' rejected,i.reason text
+  from ediel_unresolved_items i join ediel_messages m on m.id=i.source_message_id
+  where m.raw_payload=$1 and i.company_id=$2 and i.extracted_identifiers->>'reason'='e66_request_series_rejected'`, [payload, c.id])
+it.each(['anvisningsfel 42', 'E50 före slut', 'E50 utanför leverans', 'E10 okänd punkt', 'fel i formatet'] as const)(
+  'SIM-33: en ensam avvisad serie som svarar på egen begäran får ett ärende, %s', async kind => {
+  const [a] = await points(1), request = await ownRequest(a, '20261114', '20261115')
+  if (kind === 'E50 utanför leverans') await stack.db().exec(`set session_replication_role=replica;
+    insert into customer_supply_periods(company_id,customer_id,metering_point_id,start_date,status) values ('${c.id}','${account.customer}','${a.id}','2026-11-16','active');
+    set session_replication_role=origin`)
+  const plain = wire(kind === 'E10 okänd punkt' ? newId() : a.external)
+  const raw = reply(request.reference, kind === 'anvisningsfel 42' ? wrong(plain) : kind === 'E50 före slut' ? early(plain) : plain)
+  const payload = kind === 'fel i formatet' ? raw.replace(/UNT\+\d+/, 'UNT+999') : raw
+  send(payload)
+  expect(await run(4)).toBe('[]')
+  if (kind === 'fel i formatet') expect(await state(payload)).toMatchObject({ phase: 'technical_rejected' })
+  else {
+    expect(await state(payload)).toMatchObject({ phase: 'registration_rejected' })
+    await expectAnswers(payload, kind === 'anvisningsfel 42' ? guide(raw) : functional(raw, kind === 'E10 okänd punkt' ? 'E10' : 'E50'))
+  }
+  expect(await requestState(request.id)).toMatchObject({ status: 'sent', received: false, hours: 0 })
+  const item = { status: 'open', request: request.id, rejected: [ide(raw)],
+    text: 'Mätvärdena i svaret på vår begäran kunde inte godkännas och är inte sparade. Kontrollera om de behöver begäras igen.' }
+  expect(await rejectedRequest(payload)).toEqual([item])
+  expect(await mailState(payload)).toEqual({ job: 'done', mail: 'processed' })
+  await again(payload)
+  expect(await rejectedRequest(payload)).toEqual([item])
+  // Saknas ärendet stängs inte mejlet, vare sig filen är länkad till begäran eller bara nämner den.
+  const [{ source }] = await rows<{ source: string }>('select id source from ediel_messages where raw_payload=$1', [payload])
+  for (const [change, closed] of [['select 1', true],
+    [`delete from ediel_unresolved_items where source_message_id='${source}'`, false],
+    [`update ediel_messages set grid_owner_data_request_id=null where id='${source}';delete from ediel_unresolved_items where source_message_id='${source}'`, false],
+    [`update ediel_messages set grid_owner_data_request_id='${request.id}' where id='${source}';delete from ediel_unresolved_items where source_message_id='${source}'`, false]] as const) {
+    try {
+      await stack.db().exec(`begin;set local session_replication_role=replica;update inbound_email_messages set processing_status='manual_review',match_status='missing'
+        where id=(select mail_id from gridex_e66_intake.work where source_id='${source}');${change}`)
+      expect(await rows('select gridex_e66_intake.close_finished_mail_v1($1) closed', [source]), change).toEqual([{ closed }])
+    } finally { await stack.db().exec('rollback') }
+  }
+}, 300000)
+
+it('SIM-33: en avvisad serie med en referens som inte är vår får inget ärende om begäran', async () => {
+  const [a] = await points(1), payload = reply('E73OKAND0000009', early(wire(a.external)))
+  send(payload)
+  expect(await run(4)).toBe('[]')
+  expect(await rejectedRequest(payload)).toEqual([])
+  expect(await mailState(payload)).toEqual({ job: 'done', mail: 'processed' })
+}, 300000)
+
+// En fil med flera mätvärdesmeddelanden stoppas före allt annat. Mejlet är inte klart, så det får inte stängas.
+it.each(['i samma fil', 'som två bilagor'] as const)('SIM-33: ett mejl med två E66 %s sparar inget och står kvar för granskning', async how => {
+  const [a, b] = await points(2), one = wire(a.external), two = wire(b.external)
+  if (how === 'i samma fil') {
+    const second = two.slice(two.indexOf('UNH+'), two.indexOf('UNZ+')).replace('UNH+1+', 'UNH+2+').replace(/UNT\+(\d+)\+1/, 'UNT+$1+2')
+    send(one.replace(/UNZ\+1\+/, second + 'UNZ+2+'))
+  } else {
+    const id = randomUUID(), part = (raw: string, name: string) => [`--${id}`, `Content-Type: application/edifact; name="${name}"`,
+      `Content-Disposition: attachment; filename="${name}"`, '', raw].join('\r\n')
+    inbox.sources.push({ uid: ++serial, source: Buffer.from(['From: sender@example.invalid', 'To: configured@example.invalid', `Message-ID: <${id}@example.invalid>`,
+      'MIME-Version: 1.0', `Content-Type: multipart/mixed; boundary="${id}"`, '', part(one, 'a.edi'), part(two, 'b.edi'), `--${id}--`].join('\r\n')) })
+  }
+  await run(4)
+  expect(await rows(`select i.processing_status mail,j.status job,(select count(*)::int from ediel_messages m where m.inbound_email_message_id=i.id) stored
+    from inbound_email_messages i join inbound_processing_jobs j on j.inbound_email_message_id=i.id order by i.created_at desc limit 1`))
+    .toEqual([{ mail: 'manual_review', job: 'manual_review', stored: 0 }])
+  for (const point of [a, b]) expect(await values(point.id)).toEqual([])
 }, 300000)
 
 // PV.08, med stöd av UTILTS-anvisningen s. 41, 86 och 101: värdena tas emot och avvikelsen syns internt.
