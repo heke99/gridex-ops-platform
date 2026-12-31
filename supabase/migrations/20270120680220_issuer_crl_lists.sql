@@ -11,7 +11,8 @@ SET LOCAL check_function_bodies=on;
 CREATE TABLE gridex_certificate_trust.issuer_crl_snapshots (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  decision_id uuid NOT NULL REFERENCES gridex_certificate_trust.ca_root_decisions(id),
- crl_pem text NOT NULL CHECK(octet_length(crl_pem) BETWEEN 1 AND 1048576),
+ -- Samma gräns som platform_public_pem_v1. Hämtningens gräns i crlFetch.ts ryms i den.
+ crl_pem text NOT NULL CHECK(octet_length(crl_pem) BETWEEN 1 AND 5592406),
  crl_sha256 text NOT NULL CHECK(crl_sha256 ~ '^[0-9a-f]{64}$'),
  this_update timestamptz NOT NULL, next_update timestamptz NOT NULL,
  fetched_at timestamptz NOT NULL, recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -101,7 +102,7 @@ BEGIN
  IF NOT FOUND THEN RAISE EXCEPTION 'ediel_crl_issuer_not_approved'; END IF;
  IF encode(sha256(convert_to(p_pem,'UTF8')),'hex') IS DISTINCT FROM p_sha256
  THEN RAISE EXCEPTION 'ediel_crl_snapshot_hash_mismatch'; END IF;
- IF (octet_length(p_pem)<=1048576 AND gridex_certificate_trust.platform_public_pem_v1(p_pem,true)
+ IF (gridex_certificate_trust.platform_public_pem_v1(p_pem,true)
    AND p_this_update<=p_fetched_at AND p_fetched_at<p_next_update AND p_fetched_at<=clock_timestamp()+interval '1 minute'
    AND gridex_certificate_trust.platform_crl_start_v1(p_pem)=p_this_update
    AND gridex_certificate_trust.registration_list_end_v1(jsonb_build_object('decisionId',d.id,'version',d.version,

@@ -30,3 +30,14 @@ Samma funktion prövar även den nya källans lista vid varje sändning. Databas
 Det befintliga jobbet hämtar utfärdarnas listor senast 24 timmar efter den senaste lyckade kontrollen, och som tidigare från tre minuter före listans slut (SV.15). En oförändrad lista är inget fel. En misslyckad förtida hämtning provas igen efter en timme. Den sparade listan används under tiden.
 
 Anvisningen s. 45 säger: "Om giltig CRL ej är inom marginaltiden, dvs CRL är ej på väg att gå ut, skall sökning i katalogen ej ske." Den dagliga hämtningen är en egen driftregel som går längre än så, men bara för en lista som gäller längre än ett dygn. En vanlig lista gäller i 24 timmar enligt A.3.5 och hämtas då redan enligt SV.15.
+
+## Certifikat som byts ut
+
+| Läge | Utfall |
+|---|---|
+| Ett godkänt certifikat har gått ut, ett annat godkänt gäller | Det utgångna faller bort. Sändningen fortsätter med det andra. |
+| Ett nytt certifikat har tillkommit | De godkända används vidare. Det nya används först efter en ny kontroll och ett nytt godkännande. |
+| Ett certifikat är spärrat, borttaget eller ändrat före sitt slut | Stopp, som tidigare. |
+| Det sista godkända certifikatet går ut inom 14 dagar | Driften får ett larm, och ett till om det går ut. |
+
+Tiden 14 dagar är den befintliga inställningen `critical_days_before_expiry` på certifikatet.

@@ -204,6 +204,62 @@ it('stops at once when a fetched list revokes the certificate', async () => {
   expect(await read()).toBeNull()
   expect(await evidence()).toEqual({ status: 'held', reason: 'certificate_revoked' })
 })
+const ends = (v: Version, when: string) => seed(db, `update ediel_certificates set valid_to=${when},certificate_valid_to=${when} where id='${leafIds[v]}'`)
+const certificateAlarms = () => db.query<{ kind: string; certificate_id: string }>(`select kind,certificate_id from gridex_certificate_trust.certificate_alarms_v1()`).then(r => r.rows)
+/** Ett certifikat som har kommit till efter kontrollen. Roten används som ett främmande certifikat. */
+const added = (over = '{}') => seed(db, `insert into ediel_certificates select (jsonb_populate_record(null::ediel_certificates,to_jsonb(c)||jsonb_build_object('id','${id(91)}',
+  'certificate_fingerprint','${sha(certs.v3.root.raw)}','fingerprint_sha256','${sha(certs.v3.root.raw)}','thumbprint_sha256',null,'public_certificate_pem',$x$${certs.v3.root}$x$)||'${over}')).*
+  from ediel_certificates c where id='${leafIds.v3}'`)
+it('drops an approved certificate that has run out and keeps the other in use', async () => {
+  await approved()
+  await ends('v2', `now()-interval '1 minute'`)
+  const authority = (await read())!
+  expect(authority).toMatchObject({ registrationId: receipt, recipientCertificateIds: [leafIds.v3], recipientFingerprints: [sha(certs.v3.leaf.raw)] })
+  expect(authority.recipientRoutes![0].recipientCertificateIds).toEqual([leafIds.v3])
+  expect(authority.anchors).toHaveLength(1)
+  expect(await verifyEdielCertificateTrust({ scope: { companyId: A, environment: 'production', receiverEdielId: receiver },
+    leafPem: certs.v3.leaf.toString(), authority })).toMatchObject({ verified: true })
+  // Roten och raden för det utgångna certifikatet behövs inte längre.
+  await seed(db, `insert into gridex_certificate_trust.ca_root_revocations(decision_id,verified_by,reason) values('${roots.v2}','${ADMIN}','prov');
+    update ediel_certificates set status='archived' where id='${leafIds.v2}'`)
+  expect(await read()).not.toBeNull()
+  await ends('v3', `now()-interval '1 second'`)
+  expect(await read()).toBeNull()
+})
+it('never uses an added certificate, and lets neither it nor a newer receipt stop the approved ones', async () => {
+  await approved()
+  await added()
+  expect((await read())!.recipientCertificateIds).toEqual([leafIds.v2, leafIds.v3])
+  expect(await evidence()).toEqual({ status: 'held', reason: 'registration_missing' })
+  await seed(db, `insert into gridex_certificate_trust.registry_recipient_registrations select (jsonb_populate_record(null::gridex_certificate_trust.registry_recipient_registrations,
+    to_jsonb(r)||jsonb_build_object('id','${id(41)}','plan_id','${id(73)}','search_id','${id(74)}','evidence_sha256',repeat('4',64),'recorded_at',now()+interval '1 second',
+    'leaves',r.leaves||jsonb_build_array(jsonb_build_object('id','${id(91)}','fingerprintSha256','${sha(certs.v3.root.raw)}','decisionId','${roots.v3}','version','v3','rootSha256','${sha(certs.v3.root.raw)}'))))).*
+    from gridex_certificate_trust.registry_recipient_registrations r where id='${receipt}'`)
+  expect(await read()).toMatchObject({ registrationId: receipt, recipientCertificateIds: [leafIds.v2, leafIds.v3] })
+  // När de godkända har gått ut tar det nya inte över.
+  for (const v of versions) await ends(v, `now()-interval '1 minute'`)
+  expect(await read()).toBeNull()
+})
+it('still stops when an added certificate is blocked or an approved row is changed', async () => {
+  await approved()
+  await seed(db, `update ediel_certificates set message_type='Z03' where id='${leafIds.v2}'`)
+  expect(await read()).toBeNull()
+  await seed(db, `update ediel_certificates set message_type='PRODAT' where id='${leafIds.v2}'`)
+  expect(await read()).not.toBeNull()
+  await added('{"status":"revoked"}')
+  expect(await read()).toBeNull()
+})
+it('warns before the last approved certificate runs out, and again when it has', async () => {
+  await approved()
+  await ends('v2', `now()+interval '1 day'`)
+  await ends('v3', `now()+interval '15 days'`)
+  expect(await certificateAlarms()).toEqual([])
+  await ends('v3', `now()+interval '14 days'`)
+  expect(await certificateAlarms()).toEqual([{ kind: 'certificate_recipient_expiring', certificate_id: leafIds.v3 }])
+  await ends('v3', `now()-interval '1 minute'`)
+  await ends('v2', `now()-interval '1 day'`)
+  expect(await certificateAlarms()).toEqual([{ kind: 'certificate_recipient_expired', certificate_id: leafIds.v3 }])
+})
 it('keeps the company\'s own stop for that company alone', async () => {
   await approved()
   await seed(db, `insert into ediel_certificates select (jsonb_populate_record(null::ediel_certificates,to_jsonb(c)||'{"id":"${id(90)}","company_id":"${A}","scope":"company_specific","status":"suspended"}')).*
