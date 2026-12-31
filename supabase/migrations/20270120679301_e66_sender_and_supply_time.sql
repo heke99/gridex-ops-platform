@@ -49,15 +49,20 @@ LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
     WHEN EXISTS(SELECT FROM proof WHERE id=p_sender) OR EXISTS(SELECT FROM known WHERE valid) THEN NULL
     WHEN EXISTS(SELECT FROM known) THEN 'unclear'
     WHEN (SELECT registered FROM point)=p_sender THEN NULL
-    -- The grid owner in the register can be the customer's own statement. It counts as
-    -- proof only together with the grid owner's messages, and when nothing says that the grid has a new owner.
+    -- The grid owner in the register can be the customer's own statement. It counts as proof only together
+    -- with the grid owner's messages and a grid area that belongs to the same grid owner for the whole period.
+    -- A missing fact is no proof. A PRODAT from the sender about the point, also through its agent (NAD+FR),
+    -- can mean that the grid has a new owner.
     WHEN EXISTS(SELECT FROM proof WHERE id IS NOT NULL) AND NOT EXISTS(SELECT FROM proof WHERE id IS NULL)
       AND (SELECT registered FROM point) IN (SELECT id FROM proof)
-      AND NOT EXISTS(SELECT FROM public.ediel_messages m WHERE m.company_id=p_company
-        AND (m.direction,m.message_family,m.sender_ediel_id)=('inbound','PRODAT',p_sender)
-        AND EXISTS(SELECT FROM point,unnest(point.ids) own WHERE own<>'' AND position(own IN m.raw_payload)>0))
-      AND NOT EXISTS(SELECT FROM public.platform_grid_areas a JOIN public.platform_grid_owners g ON g.id=a.grid_owner_id
-        WHERE a.is_active AND btrim(g.ediel_id)=p_sender AND a.grid_area_code=(SELECT grid_area_code FROM point)) THEN 'foreign'
+      AND EXISTS(SELECT FROM point JOIN public.platform_grid_areas a ON a.grid_area_code=point.grid_area_code
+        JOIN public.platform_grid_owners g ON g.id=a.grid_owner_id
+        WHERE a.is_active AND g.is_active AND btrim(g.ediel_id)=point.registered
+          AND (a.valid_from IS NULL OR a.valid_from::timestamp AT TIME ZONE INTERVAL '+01:00'<=p_start)
+          AND (a.valid_to IS NULL OR (a.valid_to+1)::timestamp AT TIME ZONE INTERVAL '+01:00'>=p_end))
+      AND NOT EXISTS(SELECT FROM public.ediel_messages m WHERE m.company_id=p_company AND (m.direction,m.message_family)=('inbound','PRODAT')
+        AND EXISTS(SELECT FROM point,unnest(point.ids) own WHERE own<>'' AND position(own IN m.raw_payload)>0)
+        AND (m.sender_ediel_id=p_sender OR CASE WHEN position(p_sender IN m.raw_payload)>0 THEN gridex_e66_intake.legal_ediel_id_v1(m.raw_payload,'FR')=p_sender END)) THEN 'foreign'
     ELSE 'unclear' END
 $$;
 

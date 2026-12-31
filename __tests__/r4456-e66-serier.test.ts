@@ -427,6 +427,7 @@ it('en serie, godkänd: CONTRL och positivt APERAK köas en gång, CONTRL först
 const otherOwner = (id: string) => `insert into grid_owners(id,company_id,name,owner_code,ediel_id) values ('${id}','${c.id}','Annan nätägare','A${id.slice(0, 6)}','77777')`
 const proof = (point: Point, sender = NETWORK, change: Partial<Parameters<typeof provenGridOwner>[0]> = {}) => provenGridOwner({
   company: c.id, customer: account.customer, point: point.id, external: point.external, sender, actor: c.actor, start: '2026-11-01', ...change })
+const area = () => 'P' + randomUUID().slice(0, 8)
 const seeded = (sql: string) => stack.db().exec(`set session_replication_role=replica;${sql};set session_replication_role=origin`)
 
 // SIM-01 och SIM-03: ett nej skickas bara när avvikelsen är styrkt. Annars väntar filen med ett ärende.
@@ -441,6 +442,18 @@ it.each<[string, string, (point: Point, wire: string) => Promise<string>]>([
     await seeded(`${otherOwner(owner)};update metering_points set grid_owner_id='${owner}' where id='${point.id}';${proof(point, '77777')};${proof(other)}`)
     return w
   }],
+  ['ny nätägare har skrivit genom sitt ombud före registerändringen', 'e66_sender_unclear', async (point, w) => {
+    const owner = randomUUID(), other = { ...point, id: randomUUID() }
+    await seeded(`${otherOwner(owner)};update metering_points set grid_owner_id='${owner}' where id='${point.id}';${proof(point, '77777', { area: area() })};${proof(other, '66666')};set session_replication_role=replica;
+      update ediel_messages set raw_payload=replace(raw_payload,'NAD+FR+66666','NAD+FR+${NETWORK}') where id=(select source_message_id from customer_supply_periods where metering_point_id='${other.id}')`)
+    return w
+  }],
+  ...([['anläggningen saknar nätområde', 'null'], ['nätområdet är okänt', "'OKÄNT'"]] as const).map(([name, code]): [string, string, (point: Point, wire: string) => Promise<string>] =>
+    [`ny nätägare utan besked, och ${name}`, 'e66_sender_unclear', async (point, w) => {
+      const owner = randomUUID()
+      await seeded(`${otherOwner(owner)};update metering_points set grid_owner_id='${owner}',grid_area_code=${code} where id='${point.id}';${proof(point, '77777')}`)
+      return w
+    }]),
   ['slutet är bara planerat', 'e66_supply_unclear', async (point, w) => {
     await seeded(proof(point, NETWORK, { end: '2026-11-10', ended: 'planned' }))
     return w
@@ -471,14 +484,19 @@ it.each<[string, string, (point: Point, wire: string) => Promise<string>]>([
   }
 }, 300000)
 
-it('avsändaren har GLN i stället för Ediel-id: anvisningens fel i huvudet, aldrig E55, och inget sparat', async () => {
-  const [point] = await points(1)
-  await seeded(proof(point))
-  const payload = wire(point.external).replace(`NAD+MS+${NETWORK}:SVK:260`, 'NAD+MS+7300009000003::9')
-  send(payload)
-  expect(await run(4)).toBe('[]')
-  await expectAnswers(payload, { ide: null, family: APERAK, outcome: 'negative', codes: ['42'], queued: 1 })
-  expect(await rows('select id from metering_values where metering_point_id=$1', [point.id])).toEqual([])
+it('avsändaren har GLN i stället för Ediel-id: giltigt GLN ger ett ärende och fel kontrollsiffra ger 42, aldrig E55, och inget sparat', async () => {
+  for (const [gln, valid] of [['7300009000005', true], ['7300009000003', false]] as const) {
+    const [point] = await points(1)
+    await seeded(proof(point, NETWORK, { area: area() }))
+    const payload = wire(point.external).replace(`NAD+MS+${NETWORK}:SVK:260`, `NAD+MS+${gln}::9`)
+    send(payload)
+    expect(await run(4)).toBe('[]')
+    await expectAnswers(payload, ...valid ? [] : [{ ide: null, family: APERAK, outcome: 'negative', codes: ['42'], queued: 1 }])
+    if (valid) expect(await rows(`select i.issue_type,i.status from ediel_manual_review_items i join ediel_messages m on m.id=i.ediel_message_id where m.raw_payload=$1 and i.issue_type='UTILTS_ISSUER_IDENTITY_BASIS_UNAVAILABLE'`, [payload]))
+      .toEqual([{ issue_type: 'UTILTS_ISSUER_IDENTITY_BASIS_UNAVAILABLE', status: 'open' }])
+    expect(await rows('select id from metering_values where metering_point_id=$1', [point.id])).toEqual([])
+    await parkAll()
+  }
 }, 300000)
 
 it('styrkt: nätägaren har bekräftat start och slut (Z04 och Z05): E50 efter slutet, och ett rättat värde för tiden före sparas', async () => {
@@ -492,7 +510,7 @@ it('styrkt: nätägaren har bekräftat start och slut (Z04 och Z05): E50 efter s
 
 it('underlaget ändras mellan sparat nej och svar: ett synligt ärende, och filen tar inte nya försök av sig själv', async () => {
   const [point] = await points(1), owner = randomUUID(), payload = wire(point.external)
-  await seeded(`${otherOwner(owner)};update metering_points set grid_owner_id='${owner}' where id='${point.id}';${proof(point, '77777')}`)
+  await seeded(`${otherOwner(owner)};update metering_points set grid_owner_id='${owner}' where id='${point.id}';${proof(point, '77777', { area: area() })}`)
   // Svaret avbryts efter att avvisningen har sparats.
   await stack.db().exec(`create trigger prov_avbrott before insert on ediel_messages for each row when (new.message_family='UTILTS_ERR') execute function public.prov_avbrott()`)
   send(payload)
@@ -531,7 +549,7 @@ it('en ensam serie med fel får sitt svar: registrerad före slutet, fel nätäg
   await stack.db().exec(`set session_replication_role=replica;
     ${otherOwner(owner)};
     update metering_points set grid_owner_id='${owner}' where id='${foreign.id}';
-    ${proof(foreign, '77777')};set session_replication_role=replica;
+    ${proof(foreign, '77777', { area: area() })};set session_replication_role=replica;
     insert into customer_supply_periods(company_id,customer_id,metering_point_id,start_date,status)
       values ('${c.id}','${account.customer}','${later.id}','2026-11-16','active');
     set session_replication_role=origin`)
@@ -577,10 +595,18 @@ it('gränserna för nätägaren och leveransen, fråga för fråga', async () =>
   const sender = (id: string | null, point: Point, from = '2026-11-14', until = '2026-11-15') => ask(
     `gridex_e66_intake.sender_basis_v1('${c.id}',${id ? `'${id}'` : 'null'},'${point.id}','${from}T00:00+01','${until}T00:00+01')`)
   const [own, unproven, moved, summer] = await points(4), owner = randomUUID(), actor = randomUUID()
-  await seeded(`${proof(own)};${proof(moved)};set session_replication_role=replica;${otherOwner(owner)};
+  await seeded(`${proof(own, NETWORK, { area: area() })};${proof(moved, NETWORK, { area: area() })};set session_replication_role=replica;${otherOwner(owner)};
     update metering_points set grid_owner_id='${owner}' where id='${moved.id}'`)
   // Styrkt nätägare. En främmande avsändare får nej, okänt id gör det inte.
   expect([await sender(NETWORK, own), await sender('88888', own), await sender(null, own)]).toEqual([null, 'foreign', 'unclear'])
+  // Nätområdet ska gälla nu och peka på just den registrerade nätägaren.
+  const ownArea = `(select grid_area_code from metering_points where id='${own.id}')`
+  for (const change of ['is_active=false', "valid_to='2026-11-01'", "valid_from='2026-12-01'", 'grid_owner_id=null']) {
+    await seeded(`create temp table before_change as select * from platform_grid_areas where grid_area_code=${ownArea};update platform_grid_areas set ${change} where grid_area_code=${ownArea}`)
+    expect([change, await sender('88888', own)]).toEqual([change, 'unclear'])
+    await seeded(`delete from platform_grid_areas where grid_area_code=${ownArea};insert into platform_grid_areas select * from before_change;drop table before_change`)
+  }
+  expect(await sender('88888', own)).toBe('foreign')
   // Utan mottaget meddelande från nätägaren är registret bara en uppgift.
   expect([await sender(NETWORK, unproven), await sender('88888', unproven)]).toEqual([null, 'unclear'])
   // Nätägaren har bytts i registret: båda får skicka, en tredje är oklar.
