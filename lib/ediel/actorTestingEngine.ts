@@ -2,12 +2,12 @@ import { matchesSupplierAgtSetupPackage } from '@/lib/ediel/systemTestPackages'
 import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInventory'
 import { instantMicros } from '@/lib/time/instantMicros'
 import { Buffer } from 'node:buffer'
+import { startEdielTestRun } from '@/lib/ediel/testing/startTestRun'
 import { supabaseService } from '@/lib/supabase/service'
 import { projectCanonicalActorTestState } from '@/lib/ediel/actorTestProjection'
 import {
   attachEdielMessageToTestRun,
   createEdielMessageEvent,
-  createEdielTestRun,
   listEdielTestRunMessages,
   listEdielMessagesByIds,
 } from '@/lib/ediel/db'
@@ -207,9 +207,9 @@ async function findOrCreateActorTestRun(params: ActorRunSelection, existingOnly 
   if (params.explicitTestRunId !== undefined &&
       (!data || data.id !== params.explicitTestRunId || data.approval_version !== definition.approvalVersion)) return null
   // A run born after receipt cannot own that original. Only an explicit
-  // start or a user-requested result sync may create a run.
+  // start may create a run; a result sync only reads what is already there.
   if (!data && existingOnly) return null
-  const run = data ?? await createEdielTestRun({
+  const run = data ?? await startEdielTestRun({
     actorUserId: params.actorUserId,
     companyId: params.companyId,
     approvalVersion: `AGT 2026A · ${params.testCase.label}`,
@@ -799,7 +799,10 @@ export async function syncActorTestResultFromExistingMessages(params: {
 }): Promise<{ result: ActorTestResultRow | null; status: ActorTestStatus; portalStatus: string; createdAckMessages: EdielMessageRow[] }> {
   const testCase = getActorTestCase(params.testKey)
   if (!testCase) throw new Error('Okänt aktörstest.')
-  const run = await findOrCreateActorTestRun({ actorUserId: params.actorUserId, companyId: params.companyId, testCase })
+  const run = await findOrCreateActorTestRun({ actorUserId: params.actorUserId, companyId: params.companyId, testCase }, true)
+  if (!run) {
+    return { result: null, status: 'not_started', portalStatus: 'Ingen pågående körning. Tidigare sparade resultat ligger kvar.', createdAckMessages: [] }
+  }
   const source = actorSource(await currentRunMessages(params.companyId, run), testCase)
 
   let createdAckMessages: EdielMessageRow[] = []

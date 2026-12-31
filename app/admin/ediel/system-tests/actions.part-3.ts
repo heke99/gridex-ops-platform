@@ -19,7 +19,8 @@ import { preflightEdielPayload } from "@/lib/ediel/core/messageBuilder"
 import { validateRulebookMessage } from "@/lib/ediel/rulebook/validator"
 import { parseStructuredTestData } from "@/lib/ediel/rulebook/testDataImport"
 import { attachRulebookArtifact, runRulebookRegression, type RulebookRegressionScope } from "@/lib/ediel/rulebook/testRunner"
-import { createEdielTestRun, getEdielMessageById, listEdielTestRuns, updateEdielMessageStatus } from "@/lib/ediel/db"
+import { startEdielTestRun } from "@/lib/ediel/testing/startTestRun"
+import { getEdielMessageById, listEdielTestRuns, updateEdielMessageStatus } from "@/lib/ediel/db"
 import { pollAndIngestEdielMailbox } from "@/lib/ediel/orchestrator"
 
 
@@ -108,7 +109,7 @@ export async function pollAndSyncTgtSystemTestMailboxAction(
     if (activeRun) {
       targetRunId = activeRun.id;
     } else {
-      const createdRun = await createEdielTestRun({
+      const createdRun = await startEdielTestRun({
         actorUserId: context.userId,
         testSuite: definition.suite,
         roleCode: definition.roleCode,

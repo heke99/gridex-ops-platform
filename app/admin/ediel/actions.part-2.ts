@@ -20,7 +20,7 @@ import { pollAndIngestEdielMailbox, sendQueuedEdielMessage } from "@/lib/ediel/o
 
 
 
-import { attachEdielMessageToTestRun, createEdielMessageEvent, createEdielTestRun, getEdielMessageById, listEdielTestRuns, updateEdielTestRunStatus } from "@/lib/ediel/db"
+import { attachEdielMessageToTestRun, createEdielMessageEvent, getEdielMessageById, listEdielTestRuns, updateEdielTestRunStatus } from "@/lib/ediel/db"
 import { isHeldDgiE66PendingApproval, withHeldDgiE66Claim } from "@/lib/ediel/services/heldDgiE66Reprocess"
 
 
@@ -62,6 +62,7 @@ import { assertCompanyLiveEdielForOutbound } from "@/lib/tenant/liveAccess"
 import { createEdielSupplierAgtOutboundCommand, createEdielSupplierAgtRun } from "@/lib/ediel/testing/agtEngine"
 
 import { agtImportProfile } from "./agt/importProfile"
+import { startEdielTestRun } from "@/lib/ediel/testing/startTestRun"
 import { getEdielSystemTestSettings, getEdielSystemTestRuntimeContext, requireEdielSystemTestRuntimeContext } from "@/lib/ediel/systemTestSettings"
 import { isAgtSystemTestCase } from "@/lib/ediel/systemTestPackages"
 import { syncActorTestingForMessage } from "@/lib/ediel/actorTestingEngine"
@@ -558,8 +559,11 @@ export async function createEdielTgtRunFromTemplateAction(formData: FormData) {
   }
 
   await requireCompanyOperationalForWrites(companyId);
-  const systemTestSettings = await getEdielSystemTestSettings({ companyId, testSuite: runtimeSuite });
-  const runtimeContext = await getEdielSystemTestRuntimeContext({ companyId, testSuite: runtimeSuite, actorRole: roleCode });
+  const systemTestSettings = await getEdielSystemTestSettings({ companyId, testSuite: runtimeSuite,
+    // AGT has one setting per message family and package.
+    ...(isAgtRuntime ? { actorRole: roleCode, messageFamily: testSuite, environmentType } : {}) });
+  const runtimeContext = await getEdielSystemTestRuntimeContext({ companyId, testSuite: runtimeSuite, actorRole: roleCode,
+    ...(isAgtRuntime ? { messageFamily: testSuite, environmentType } : {}) });
   if (!runtimeContext) {
     const query = new URLSearchParams({ companyId, startStatus: "missing_test_profile" });
     redirect(`/admin/ediel/system-tests/cases/${encodeURIComponent(testCaseCode)}?${query}`);
@@ -577,7 +581,7 @@ export async function createEdielTgtRunFromTemplateAction(formData: FormData) {
     redirect(`/admin/ediel/system-tests/cases/${encodeURIComponent(definition.testCaseCode)}?${query}`)
   }
 
-  const testRun = await createEdielTestRun({
+  const testRun = await startEdielTestRun({
     actorUserId: context.userId,
     companyId,
     testSuite: definition.suite,

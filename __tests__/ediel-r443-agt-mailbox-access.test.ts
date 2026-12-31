@@ -12,6 +12,7 @@ vi.mock("@/lib/tenant/scope", () => ({ getOperationalCompanyScope: async () => (
 vi.mock("@/lib/ediel/ack", () => ({ buildContrlDraft: () => ({}), buildAperakDraft: () => ({}) }));
 vi.mock("@/lib/ediel/core/kernel", () => ({ createCanonicalAckMessage: io.ack }));
 vi.mock("@/lib/ediel/inbound/businessAckMessages", () => ({ listBusinessAckMessagesForSource: io.existing }));
+vi.mock('@/lib/ediel/testing/startTestRun', () => ({ startEdielTestRun: io.create }))
 vi.mock("@/lib/ediel/db", () => ({ getEdielMessageById: io.source, attachEdielMessageToTestRun: io.attach,
   createEdielMessageEvent: io.event, listEdielTestRuns: io.runs, createEdielTestRun: io.create }));
 vi.mock("@/lib/ediel/testing/agtRuntime", () => ({ getEdielAgtSupplierRuntime: io.runtime }));

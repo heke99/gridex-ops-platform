@@ -17,12 +17,12 @@ import { canonicalProdatProfileForMessage } from '@/lib/ediel/rulebook/canonical
 import { tgtCanonicalDraftRouteRequest } from '@/lib/ediel/testing/tgtCanonicalDraftRoute'
 import { bindSourceQualifiedPositiveFixtureDraft, resolveSourceQualifiedPositiveFixtureDraft } from '@/lib/ediel/testing/positiveFixtureAuthority'
 import { resolveCanonicalActorContext } from '@/lib/ediel/core/actorRegistry'
+import { startEdielTestRun } from '@/lib/ediel/testing/startTestRun'
 import { getEdielAgtSupplierRuntime } from '@/lib/ediel/testing/agtRuntime'
 import { supabaseService } from '@/lib/supabase/service'
 import {
   attachEdielMessageToTestRun,
   createEdielMessageEvent,
-  createEdielTestRun,
   getEdielMessageById,
   listEdielTestRuns,
 } from '@/lib/ediel/db'
@@ -291,7 +291,7 @@ export async function createEdielSupplierAgtRun(params: {
     )
   }
 
-  return createEdielTestRun({
+  return startEdielTestRun({
     actorUserId: params.actorUserId,
     companyId: params.companyId,
     approvalVersion: `${agtApprovalVersion()} · ${readiness.actor.actorName} · ${readiness.actor.actorEdielId}`,

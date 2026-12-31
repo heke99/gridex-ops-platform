@@ -992,9 +992,7 @@ export async function deleteSystemTestRunAction(formData: FormData) {
   if (!testRunId) throw new Error("testRunId saknas");
 
   const run = await requireTgtMaintenanceRun(testRunId);
-  await clearTestRows(run, "ediel_test_run_messages");
-  await clearTestRows(run, "ediel_test_run_steps");
-  await clearTestRows(run, "ediel_test_artifacts");
+  // End the run first. If that is refused, its links, steps and files stay in place.
   await updateEdielTestRunStatus({
     actorUserId: context.userId,
     companyId: run.company_id,
@@ -1003,6 +1001,9 @@ export async function deleteSystemTestRunAction(formData: FormData) {
     failureReason: reason,
     completedAt: new Date().toISOString(),
   });
+  await clearTestRows(run, "ediel_test_run_messages");
+  await clearTestRows(run, "ediel_test_run_steps");
+  await clearTestRows(run, "ediel_test_artifacts");
 
   await auditSystemTestMaintenance({
     companyId: run.company_id,

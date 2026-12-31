@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { EdielMessageRow } from '@/lib/ediel/types'
-import { syncActorTestingForMessage, syncActorTestResultFromExistingMessages } from '@/lib/ediel/actorTestingEngine'
+import { runActorTestAutomation, syncActorTestingForMessage, syncActorTestResultFromExistingMessages } from '@/lib/ediel/actorTestingEngine'
 const port = vi.hoisted(() => ({
   create: vi.fn(),
   respond: vi.fn(),
@@ -14,6 +14,7 @@ const port = vi.hoisted(() => ({
 vi.mock('@/lib/tenant/scope', () => ({ isMissingRelationError: () => false }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: port.rpc, from: port.from } }))
 vi.mock('@/lib/ediel/testing/agtEngine', () => ({ createEdielSupplierAgtResponsesForInbound: port.respond }))
+vi.mock('@/lib/ediel/testing/startTestRun', () => ({ startEdielTestRun: port.create }))
 vi.mock('@/lib/ediel/db', () => ({
   createEdielTestRun: port.create,
   attachEdielMessageToTestRun: port.attach,
@@ -271,8 +272,13 @@ it('starts clean when only an obsolete machine edition exists', async () => {
   results = [{ company_id: 'A', test_key: 'L2', ediel_test_run_id: 'old', raw_payload: 'prior original' }]
   port.create.mockResolvedValue(currentRun())
   given([])
-  const outcome = await syncActorTestResultFromExistingMessages(input)
-  expect(outcome.status).toBe('running')
+  // Uppdatering av resultat startar aldrig ett test. Det gör bara den som väljer att starta.
+  await expect(syncActorTestResultFromExistingMessages(input)).resolves.toMatchObject({ result: null, status: 'not_started' })
+  expect(port.create).not.toHaveBeenCalled()
+  expect(port.rpc).not.toHaveBeenCalled()
+  port.create.mockImplementation(async () => { candidates = [currentRun()]; return currentRun() })
+  const outcome = await runActorTestAutomation(input)
+  expect(outcome.syncedStatus).toBe('running')
   expect(port.create).toHaveBeenCalledOnce()
   expect(port.links).toHaveBeenCalledWith({ companyId: 'A', testRunId: 'run' })
   expect(port.attach).not.toHaveBeenCalled()
@@ -387,7 +393,7 @@ it('rejects a newly returned S02 snapshot for UL1 before reading evidence', asyn
   caseCode = 'UL1'
   candidates = []
   port.create.mockResolvedValue({ ...currentRun(), setup_package: 'agt_ddq_utilts_s02' })
-  await expect(syncActorTestResultFromExistingMessages({ ...input, testKey: caseCode }))
+  await expect(runActorTestAutomation({ ...input, testKey: caseCode }))
     .rejects.toThrow('agt_run_scope_mismatch')
   expect(port.create).toHaveBeenCalledOnce()
   expect(port.links).not.toHaveBeenCalled()

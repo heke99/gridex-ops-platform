@@ -844,6 +844,7 @@ export default async function SystemTestCasePage({
     companyId: selectedCompanyId,
     testSuite: runtimeSuiteForCase,
     actorRole: testCase.roleCode,
+    ...(runtimeSuiteForCase === "AGT" ? { messageFamily: testCase.suite } : {}),
   });
 
   const [runs, messages] = await Promise.all([

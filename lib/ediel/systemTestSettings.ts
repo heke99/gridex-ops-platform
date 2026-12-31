@@ -383,88 +383,31 @@ async function getActiveTestActorSetting(
   return rows[0] ?? null;
 }
 
-async function captureRoleScopedSnapshot(params: {
-  companyId: string;
-  actorUserId: string;
-  actorProfileId: string;
-  routeProfileId: string;
+// The whole switch is one database call. A failure leaves the previous settings
+// and the previous active configuration untouched.
+async function switchTestSettings(params: {
+  settings: Record<string, unknown>;
+  configurationRole: string;
   reason: string;
-}): Promise<string> {
+}): Promise<{ systemTestSettingsId: string; configurationSnapshotId: string | null }> {
   const { data, error } = await supabaseService.rpc(
-    "canonical_capture_ediel_test_configuration_snapshot",
+    "canonical_switch_ediel_test_settings" as never,
     {
-      p_company_id: params.companyId,
-      p_actor_user_id: params.actorUserId,
-      p_actor_profile_id: params.actorProfileId,
-      p_route_profile_id: params.routeProfileId,
+      p_settings: params.settings,
+      p_configuration_role: params.configurationRole,
       p_reason: params.reason,
-    },
+    } as never,
   );
   if (error) throw error;
-
-  const row = Array.isArray(data) ? data[0] : data;
-  const snapshotId = clean(
-    row && typeof row === "object"
-      ? (row as Record<string, unknown>).id
-      : null,
-  );
-  if (!snapshotId) {
-    throw new Error(
-      "Kunde inte fånga rollscopad Ediel-konfigurationssnapshot.",
-    );
+  const row = data as Record<string, unknown> | null;
+  const systemTestSettingsId = clean(row?.system_test_settings_id);
+  if (!systemTestSettingsId) {
+    throw new Error("Systemtestinställningen saknar id efter sparning.");
   }
-  return snapshotId;
-}
-
-async function activateCanonicalTestConfiguration(params: {
-  companyId: string;
-  actorUserId: string;
-  actorRole: "supplier" | "esco";
-  messageFamily: string;
-  setupPackage: string;
-  environmentType: string;
-  configurationSnapshotId: string;
-  actorProfileId: string;
-  routeProfileId: string;
-  systemTestSettingsId: string;
-}) {
-  const dbRole = databaseActorRole(params.actorRole);
-  if (!dbRole)
-    throw new Error("Ogiltig Ediel-roll för aktiv testkonfiguration.");
-
-  const deactivate = await supabaseService
-    .from("ediel_active_test_configurations")
-    .update({ status: "inactive", updated_at: new Date().toISOString() })
-    .eq("company_id", params.companyId)
-    .eq("environment", "test")
-    .eq("environment_type", params.environmentType)
-    .eq("test_suite", params.messageFamily)
-    .eq("actor_role", dbRole)
-    .eq("message_family", params.messageFamily)
-    .eq("setup_package", params.setupPackage)
-    .eq("status", "active");
-  if (deactivate.error && !isMissingRelationError(deactivate.error)) {
-    throw deactivate.error;
-  }
-
-  const { error } = await supabaseService
-    .from("ediel_active_test_configurations")
-    .insert({
-      company_id: params.companyId,
-      environment: "test",
-      environment_type: params.environmentType,
-      test_suite: params.messageFamily,
-      actor_role: dbRole,
-      message_family: params.messageFamily,
-      setup_package: params.setupPackage,
-      configuration_snapshot_id: params.configurationSnapshotId,
-      actor_profile_id: params.actorProfileId,
-      route_profile_id: params.routeProfileId,
-      system_test_settings_id: params.systemTestSettingsId,
-      status: "active",
-      created_by: params.actorUserId,
-    });
-  if (error) throw error;
+  return {
+    systemTestSettingsId,
+    configurationSnapshotId: clean(row?.configuration_snapshot_id),
+  };
 }
 
 export async function saveEdielSystemTestSettings(
@@ -526,23 +469,6 @@ export async function saveEdielSystemTestSettings(
   const brpCounterpartyId = brp ? await saveTestCounterparty(brp) : null;
   const routeProfileId = clean(input.routeProfileId);
 
-  const deactivate = await supabaseService
-    .from("ediel_system_test_settings")
-    .update({
-      is_active: false,
-      updated_by: input.actorUserId,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("company_id", companyId)
-    .eq("environment", "test")
-    .eq("test_suite", suite)
-    .eq("actor_role", actorRole)
-    .eq("message_family", messageFamily)
-    .eq("setup_package", setupPackage)
-    .eq("environment_type", environmentType)
-    .eq("is_active", true);
-  if (deactivate.error) throw deactivate.error;
-
   const activationState = routeProfileId ? "ready_to_activate" : "pending_route";
   const rowMetadata = {
     ...(input.metadata ?? {}),
@@ -590,43 +516,15 @@ export async function saveEdielSystemTestSettings(
     updated_by: input.actorUserId,
   };
 
-  const { data: inserted, error } = await supabaseService
-    .from("ediel_system_test_settings")
-    .insert(payload)
-    .select("id")
-    .single();
-  if (error) throw error;
-
-  const systemTestSettingsId = clean(
-    (inserted as { id?: string | null } | null)?.id,
-  );
-  if (!systemTestSettingsId) {
-    throw new Error("Systemtestinställningen saknar id efter insert.");
-  }
-
-  let configurationSnapshotId: string | null = null;
-  if (routeProfileId && input.isActive !== false) {
-    configurationSnapshotId = await captureRoleScopedSnapshot({
-      companyId,
-      actorUserId: input.actorUserId,
-      actorProfileId,
-      routeProfileId,
+  const configurationRole = databaseActorRole(actorRole);
+  if (!configurationRole)
+    throw new Error("Ogiltig Ediel-roll för aktiv testkonfiguration.");
+  const { systemTestSettingsId, configurationSnapshotId } =
+    await switchTestSettings({
+      settings: payload,
+      configurationRole,
       reason: `system_test_profile:${suite}:${actorRole}:${messageFamily}:${setupPackage}`,
     });
-
-    await activateCanonicalTestConfiguration({
-      companyId,
-      actorUserId: input.actorUserId,
-      actorRole,
-      messageFamily,
-      setupPackage,
-      environmentType,
-      configurationSnapshotId,
-      actorProfileId,
-      routeProfileId,
-      systemTestSettingsId,
-    });
-  }
 
   await supabaseService
     .from("audit_logs")

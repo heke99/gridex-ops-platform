@@ -6,7 +6,7 @@ import { listEdielTestRuns } from "@/lib/ediel/db";
 import { getEdielAgtSupplierRuntime } from "@/lib/ediel/testing/agtRuntime";
 import { evaluateEdielEnvironmentGate } from "@/lib/ediel/testing/environmentGate";
 import { getEdielSystemTestSettings } from "@/lib/ediel/systemTestSettings";
-import { EDIEL_AGT_SUPPLIER_2026A_CASES } from "@/lib/ediel/testing/agtRegistry";
+import { EDIEL_AGT_SUPPLIER_2026A_CASES, isEdielAgtRunApprovalVersion } from "@/lib/ediel/testing/agtRegistry";
 import {
   createAgtSupplierTestRunAction,
   createAgtSupplierOutboundCommandAction,
@@ -202,7 +202,6 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
   const supplierAgtRuns = testRuns.filter(
     (run) =>
       run.role_code === "supplier" &&
-      run.approval_version === "2026A" &&
       EDIEL_AGT_SUPPLIER_2026A_CASES.some(
         (testCase) =>
           testCase.suite === run.test_suite &&
@@ -582,6 +581,14 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
           {EDIEL_AGT_SUPPLIER_2026A_CASES.map((testCase) => {
             const activeRun = supplierAgtRuns.find(
               (run) =>
+                run.approval_version === testCase.approvalVersion &&
+                run.test_suite === testCase.suite &&
+                run.test_case_code === testCase.testCaseCode,
+            );
+            // Runs from the automatic actor test and older editions are shown, but not reused here.
+            const otherRun = supplierAgtRuns.find(
+              (run) =>
+                run.approval_version !== testCase.approvalVersion &&
                 run.test_suite === testCase.suite &&
                 run.test_case_code === testCase.testCaseCode,
             );
@@ -609,6 +616,14 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
                 <p className="mt-3 text-sm leading-6 text-slate-700">
                   {notesText(testCase.notes)}
                 </p>
+                {otherRun ? (
+                  <p className="mt-2 text-xs text-slate-600">
+                    {isEdielAgtRunApprovalVersion(otherRun.approval_version)
+                      ? "Körning från automatiskt aktörstest"
+                      : `Tidigare körning, version ${otherRun.approval_version ?? "okänd"}`}
+                    {`: ${otherRun.status}, ${otherRun.created_at.slice(0, 10)}`}
+                  </p>
+                ) : null}
 
                 {actorToPortal ? (
                   <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs leading-5 text-emerald-900">

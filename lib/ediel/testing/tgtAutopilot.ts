@@ -670,6 +670,7 @@ export async function createMockPortalMessageForNextStep(params: {
     companyId: evaluation.testRun.company_id,
     testSuite: runtimeSuite,
     actorRole: evaluation.definition.roleCode,
+    ...(runtimeSuite === 'AGT' ? { messageFamily: evaluation.definition.suite } : {}),
   });
 
   const message = await createEdielMessage(

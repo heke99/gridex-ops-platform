@@ -6,6 +6,7 @@ import {
   EDIEL_AGT_TGT_SYSTEM_SUPPLIER_ID,
   getEdielAgtRouteName,
 } from '@/lib/ediel/testing/agtRegistry'
+import { SUPPLIER_AGT_UTILTS_PACKAGES } from '@/lib/ediel/systemTestPackages'
 import { getEdielSystemTestSettings, type EdielSystemTestSettings } from '@/lib/ediel/systemTestSettings'
 
 type CommunicationRouteLite = {
@@ -90,11 +91,39 @@ async function getActiveTestSupplierActor(companyId?: string | null): Promise<Ed
   return rows[0] ?? null
 }
 
+const ROUTE_COLUMNS = 'id,company_id,route_name,is_active,route_scope,route_type,target_system,target_email,endpoint,supported_payload_version,notes,updated_at'
+
+// The database binds a run to the route in the active settings, so the check reads the same one.
+// Settings saved before a route was chosen fall back to the route's canonical name.
+async function loadFamilyRoute(family: 'PRODAT' | 'UTILTS', settings: EdielSystemTestSettings | null, companyId?: string | null): Promise<EdielAgtRouteRuntime> {
+  if (settings?.routeProfileId && companyId) {
+    const { data: profile, error } = await supabaseService
+      .from('ediel_route_profiles')
+      .select('*')
+      .eq('company_id', companyId)
+      .eq('id', settings.routeProfileId)
+      .maybeSingle()
+    if (error) throw error
+    const bound = profile as EdielRouteProfileRow | null
+    if (!bound?.communication_route_id) return { family, route: null, profile: bound }
+    const { data: route, error: routeError } = await supabaseService
+      .from('communication_routes')
+      .select(ROUTE_COLUMNS)
+      .eq('company_id', companyId)
+      .eq('id', bound.communication_route_id)
+      .maybeSingle()
+    if (routeError) throw routeError
+    return { family, route: route as CommunicationRouteLite | null, profile: bound }
+  }
+  const route = await getRouteByName(getEdielAgtRouteName(family), companyId)
+  return { family, route, profile: await getRouteProfile(route?.id ?? null, companyId) }
+}
+
 async function getRouteByName(routeName: string, companyId?: string | null): Promise<CommunicationRouteLite | null> {
   if (!companyId) return null
   const { data, error } = await supabaseService
     .from('communication_routes')
-    .select('id,company_id,route_name,is_active,route_scope,route_type,target_system,target_email,endpoint,supported_payload_version,notes,updated_at')
+    .select(ROUTE_COLUMNS)
     .eq('company_id', companyId)
     .eq('route_name', routeName)
     .limit(2)
@@ -379,30 +408,33 @@ function validateRoute(runtime: EdielAgtRouteRuntime, actor: EdielActorSettingsR
 
 export async function getEdielAgtSupplierRuntime(companyId?: string | null): Promise<EdielAgtSupplierRuntime> {
   const actor = await getActiveTestSupplierActor(companyId)
-  const systemTestSettings = await getEdielSystemTestSettings({
-    companyId,
-    testSuite: 'AGT',
-    actorRole: 'supplier',
-    messageFamily: 'PRODAT',
-    setupPackage: 'agt_ddq_prodat_l',
-    environmentType: 'agt_test',
+  const settingsFor = (messageFamily: 'PRODAT' | 'UTILTS', setupPackage: string) => getEdielSystemTestSettings({
+    companyId, testSuite: 'AGT', actorRole: 'supplier', messageFamily, setupPackage, environmentType: 'agt_test',
   })
-  const [prodatRoute, utiltsRoute] = await Promise.all([
-    getRouteByName(getEdielAgtRouteName('PRODAT'), companyId),
-    getRouteByName(getEdielAgtRouteName('UTILTS'), companyId),
+  const [systemTestSettings, ...utiltsSettings] = await Promise.all([
+    settingsFor('PRODAT', 'agt_ddq_prodat_l'),
+    ...SUPPLIER_AGT_UTILTS_PACKAGES.map((setupPackage) => settingsFor('UTILTS', setupPackage)),
   ])
-  const [prodatProfile, utiltsProfile] = await Promise.all([
-    getRouteProfile(prodatRoute?.id ?? null, companyId),
-    getRouteProfile(utiltsRoute?.id ?? null, companyId),
+  const savedUtilts = utiltsSettings.find((settings) => settings !== null) ?? null
+  const [prodat, utilts] = await Promise.all([
+    loadFamilyRoute('PRODAT', systemTestSettings, companyId),
+    loadFamilyRoute('UTILTS', savedUtilts, companyId),
   ])
-
-  const prodat = { family: 'PRODAT' as const, route: prodatRoute, profile: prodatProfile }
-  const utilts = { family: 'UTILTS' as const, route: utiltsRoute, profile: utiltsProfile }
   const issues = [
     ...validateActor(actor),
     ...validateRoute(prodat, actor, systemTestSettings, companyId),
-    ...validateRoute(utilts, actor, systemTestSettings, companyId),
+    // Without its own settings the UTILTS route can only be compared with the same portal.
+    ...validateRoute(utilts, actor, savedUtilts ?? systemTestSettings, companyId),
   ]
+  if (utiltsSettings.some((settings) => settings === null)) {
+    // PRODAT cases can still run. The database refuses UTILTS runs until the settings exist.
+    issues.push({
+      severity: 'warning',
+      code: 'agt_utilts_settings_missing',
+      title: 'Testinställning för mätvärdesfallen saknas',
+      description: 'Spara testinställningarna igen. Mätvärdesfallen kan inte starta förrän de har egna inställningar.',
+    })
+  }
 
   return {
     actor,

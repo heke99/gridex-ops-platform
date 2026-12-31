@@ -1123,7 +1123,10 @@ async function captureCurrentEdielConfigurationSnapshot(companyId: string, actor
 }
 
 export async function createEdielTestRun(
-  input: CreateEdielTestRunInput
+  input: CreateEdielTestRunInput & {
+    /** Active actor-test runs of the same case, cancelled in the same transaction as the new one is created. */
+    replaces?: { runs: Array<{ id: string; status: string; snapshotId: string }>; reason: string }
+  }
 ): Promise<EdielTestRunRow> {
   const companyId = requireCompanyId(input.companyId, 'create_ediel_test_run')
   const supplierCase = findSupplierAgtRun(input.testCaseCode)
@@ -1198,11 +1201,17 @@ export async function createEdielTestRun(
     production_like: input.productionLike ?? false,
   })
 
-  let result = await supabaseService
-    .from('ediel_test_runs')
-    .insert(extendedPayload)
-    .select('*')
-    .single()
+  let result = input.replaces?.runs.length
+    ? await supabaseService.rpc('canonical_replace_agt_test_run' as never, {
+        p_run: extendedPayload,
+        p_replaced: input.replaces.runs.map((run) => ({ id: run.id, status: run.status, configuration_snapshot_id: run.snapshotId })),
+        p_reason: input.replaces.reason,
+      } as never).single()
+    : await supabaseService
+        .from('ediel_test_runs')
+        .insert(extendedPayload)
+        .select('*')
+        .single()
 
   if (!supplierCase && result.error && isSchemaCompatibilityError(result.error)) {
     result = await supabaseService

@@ -85,6 +85,11 @@ it("retains scoped TGT cleanup and its audit", async () => {
   expect(io.run).toHaveBeenCalledWith(expect.objectContaining({ companyId: "A", testRunId: "run", status: "cancelled" }));
   expect(io.audit).toHaveBeenCalledOnce();
 });
+it("keeps links, steps and files when the run cannot be ended", async () => {
+  io.run.mockRejectedValueOnce(new Error("refused"));
+  await expect(deleteSystemTestRunAction(form())).rejects.toThrow("refused");
+  expect(io.deletes).toEqual([]);
+});
 it("binds individual artifacts to the verified run as well as company", async () => {
   await deleteSystemTestArtifactAction(form());
   expect(io.deletes).toEqual([{ table: "ediel_test_artifacts", filters: { company_id: "A", test_run_id: "run", id: "artifact" } }]);
