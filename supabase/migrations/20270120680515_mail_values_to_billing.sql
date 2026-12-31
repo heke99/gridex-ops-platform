@@ -127,7 +127,9 @@ BEGIN
   INSERT INTO gridex_billing_source.mail_source_receipts(proposal_id,company_id,case_id,inbound_message_id,mime_part,file_sha256,rows_sha256,sender_sha256,automatic,final,decided_by)
   SELECT p.id,p_company_id,c.id,p.inbound_message_id,p.mime_part,p.file_sha256,gridex_billing_source.mail_rows_sha256_v1(p.value_rows),
    (SELECT encode(sha256(convert_to(lower(btrim(x.from_email)),'UTF8')),'hex') FROM public.manual_inbound_messages x WHERE x.id=p.inbound_message_id),v_auto,
-   NOT EXISTS(SELECT FROM jsonb_array_elements(p.issues) i WHERE i->>'text' LIKE '%beräknade eller preliminära%'),p_actor_user_id;
+   NOT EXISTS(SELECT FROM jsonb_array_elements(p.issues) i WHERE i->>'text' LIKE '%beräknade eller preliminära%')
+   AND EXISTS(SELECT FROM public.manual_inbound_messages msg WHERE msg.id=p.inbound_message_id
+     AND coalesce(msg.body_text,'') !~* '(prelimin|uppskatt|estimer|beräkn)'),p_actor_user_id;
   FOR v_row IN SELECT value FROM jsonb_array_elements(p.value_rows) WITH ORDINALITY ORDER BY ordinality LOOP
     v_ordinal := v_ordinal + 1;
     v_start := (v_row ->> 'start')::timestamptz; v_end := (v_row ->> 'end')::timestamptz;
@@ -207,7 +209,7 @@ BEGIN
  IF NOT EXISTS(SELECT FROM public.grid_owner_information_requests q WHERE (q.company_id,q.id)=(c.company_id,c.information_request_id) AND lower(btrim(q.recipient_email))=v_from)
   OR NOT EXISTS(SELECT FROM public.grid_owner_manual_contact_candidates_v1 k WHERE k.grid_owner_id=c.grid_owner_id AND k.channel_type='facility_information_request' AND k.is_enabled AND k.is_verified
    AND k.is_technical_address IS FALSE AND (k.company_id IS NULL OR k.company_id=c.company_id) AND lower(btrim(k.email))=v_from) THEN RETURN 'Svaret kom från en annan adress än nätägarens kontrollerade adress.'; END IF;
- IF i.body_text~*'(prelimin|uppskatt|estimer)' THEN RETURN 'Mejlets text nämner preliminära eller uppskattade värden.'; END IF;
+ IF i.body_text~*'(prelimin|uppskatt|estimer|beräkn)' THEN RETURN 'Mejlet nämner preliminära, beräknade eller uppskattade värden. Be nätägaren om slutliga värden.'; END IF;
  -- Originalfilen är oförändrad och är den enda filen som behöver tolkas.
  IF NOT EXISTS(SELECT FROM jsonb_array_elements(CASE WHEN jsonb_typeof(i.attachments)='array' THEN i.attachments ELSE '[]' END) a WHERE a->>'sha256'=p.file_sha256 AND a->>'mimePart' IS NOT DISTINCT FROM p.mime_part::text
    AND a->>'sourceRole'='attachment' AND encode(sha256(decode(a->>'contentBase64','base64')),'hex')=p.file_sha256) THEN RETURN 'Originalfilen stämmer inte med det som lästes.'; END IF;
@@ -298,6 +300,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
  SELECT q.kwh FROM (
   SELECT a.annual_kwh AS kwh,CASE a.source WHEN 'grid_owner' THEN 1 WHEN 'contract' THEN 2 ELSE 3 END AS rank,a.created_at AS at FROM gridex_billing_source.annual_consumption_statements a
    WHERE (a.company_id,a.customer_id,a.metering_point_id)=(p_company_id,p_customer_id,p_metering_point_id) AND a.source<>'template'
+    AND ((a.source_message_id IS NULL AND (a.source<>'grid_owner' OR a.created_by IS NOT NULL))
+      OR (a.source_message_id IS NOT NULL AND a.source='grid_owner' AND gridex_billing_source.verified_annual_source_v1(
+        a.company_id,a.customer_id,a.metering_point_id,a.source_message_id,a.annual_kwh)))
   UNION ALL SELECT m.estimated_annual_consumption_kwh,4,NULL FROM public.metering_points m WHERE (m.company_id,m.id,m.customer_id)=(p_company_id,p_metering_point_id,p_customer_id)
   UNION ALL SELECT x.annual_consumption_kwh,5,NULL FROM public.metering_points m JOIN public.customer_sites x ON x.id=coalesce(m.customer_site_id,m.site_id) AND x.company_id=m.company_id AND x.customer_id=p_customer_id
    WHERE (m.company_id,m.id)=(p_company_id,p_metering_point_id)
@@ -332,9 +337,9 @@ SELECT pg_temp.mail_patch('gridex_billing_source.open_correction_task_v1(public.
 SELECT pg_temp.mail_patch('public.gridex_read_correctable_estimates_v1(uuid,text,uuid,uuid,uuid)',ARRAY[
  ARRAY[$a$u.source_system IN ('consumption_estimate','normalized_metering_values+consumption_estimate')$a$,
   $b$(u.source_system IN ('consumption_estimate','normalized_metering_values+consumption_estimate')
-    -- Ett underlag med mejlvärden rättas först när något av dem har ersatts.
+    -- När även Ediel ingår måste en ersatt rad från endera källan utlösa rättelse.
     OR (b.source_basis ? 'mail' AND EXISTS(SELECT FROM jsonb_array_elements(b.source_basis->'values') e JOIN public.normalized_metering_values n ON n.id=(e->>'normalizedValueId')::uuid AND n.company_id=u.company_id
-     WHERE e->>'sourceKind'='mejl' AND n.revision_status<>'current')))$b$]]);
+     WHERE n.revision_status<>'current')))$b$]]);
 -- Kundens fakturarad och medarbetarens ärende ska säga rätt sak om vad som rättas.
 SELECT pg_temp.mail_patch('public.gridex_read_estimate_corrections_for_underlay_v1(uuid,uuid)',ARRAY[
  ARRAY[$a$'partlyApplied',q.applied<>0,$a$,$b$'measured',EXISTS(SELECT FROM gridex_billing_source.underlay_bindings w WHERE (w.company_id,w.underlay_id)=(o.company_id,o.id) AND NOT w.source_basis ? 'estimate'),'partlyApplied',q.applied<>0,$b$]]);

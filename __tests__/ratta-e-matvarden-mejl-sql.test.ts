@@ -663,6 +663,41 @@ describe('automatiskt godkännande och fakturaunderlag', () => {
     expect(row.action_text).toMatch(new RegExp(`^Värdena gick inte att godkänna automatiskt\\..*(${reason})`))
     expect([(await proposal()).status, (await values()).map(value => value.source)]).toEqual(['forslag', before.map(value => value.source)])
   })
+  it.each(['Preliminära värden', 'Beräknade värden', 'Uppskattade värden'])('enbart i brödtexten: %s kan inte bli fakturerbara efter granskning', async body => {
+    await mailed(); await reply(361, month, { ...one, body }); await sweep()
+    expect((await proposal()).status).toBe('forslag')
+    await approve(handler); await sweep()
+    const [value] = await values()
+    expect([value.status, (await basis(value.id)).reason]).toEqual(['pending_match', 'mail_source_not_final'])
+  })
+  it('öppen nivåavvikelse i en inläst fil håller även uppskattningen för samma kund', async () => {
+    await mailed()
+    await reply(364, csv('@;2026-11-01;2026-11-30;81240\r\n'), one); await sweep()
+    expect((await theCase()).action_text).toContain('Kontrollera att nivån är rimlig')
+    const result = await readRpc<{ state: string }>('gridex_read_estimate_basis_v1', { p_company_id: A, p_customer_id: customer, p_metering_point_id: point, p_start: START, p_end: END })
+    expect(result.state).toBe('mail_review')
+    expect(await values()).toEqual([])
+  })
+  it('en oprövad årsuppgift får inte ge mejlvärden en rimlig nivå', async () => {
+    await mailed(null)
+    await seed(`insert into gridex_billing_source.annual_consumption_statements(company_id,customer_id,metering_point_id,source,annual_kwh,source_message_id)
+        values ('${A}','${customer}','${point}','grid_owner',44000,gen_random_uuid())`)
+    try {
+      await reply(362, csv('@;2026-11-01;2026-11-30;3600\r\n'), one); await sweep()
+      expect((await theCase()).action_text).toContain('inga tidigare värden')
+      expect(await values()).toEqual([])
+    } finally { await seed('delete from gridex_billing_source.annual_consumption_statements') }
+  })
+  it('en ny kunds årsuppgift får inte användas för den tidigare kunden', async () => {
+    await mailed()
+    await seed(`update public.metering_points set customer_id=gen_random_uuid() where id='${point}'`)
+    try {
+      await reply(363, month, one); await sweep()
+      expect((await proposal()).issues.some(issue => issue.text.includes('inga tidigare värden'))).toBe(true)
+      expect((await theCase()).action_text).toContain('inga tidigare värden')
+      expect(await values()).toEqual([])
+    } finally { await seed(`update public.metering_points set customer_id='${customer}' where id='${point}'`) }
+  })
   it('flera filer i svaret avgörs av en person', async () => {
     await mailed(); await reply(303, month, one); await reply(304, csv('@;2026-11-01;2026-11-30;700\r\n'), one); await sweep()
     expect((await theCase()).action_text).toContain('flera filer')
@@ -727,7 +762,7 @@ describe('automatiskt godkännande och fakturaunderlag', () => {
     expect(await rows(`select 1 from public.customer_operation_tasks`)).toEqual([])
     expect(await correctable()).toMatchObject([{ underlayId: original, billedKwh: '812.4' }])
   })
-  it('mejlmånad, faktura, senare Ediel-värde och rättelserad på nästa faktura med de riktiga motorerna', async () => {
+  it.each([false, true])('mejlmånad, faktura, senare Ediel-värde och rättelserad på nästa faktura med de riktiga motorerna (blandat underlag %s)', async mixed => {
     const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
     const { createBillingExportRun } = await import('@/lib/billing/exportCenter')
     /** Underlag, låst pris och fakturautkast som i månadskörningen. */
@@ -740,9 +775,6 @@ describe('automatiskt godkännande och fakturaunderlag', () => {
       const lines = await rows<{ type: string; text: string; ex: number }>(`select l.line_type as type, l.description as text, l.amount_ex_vat::float ex from public.pricing_preview_lines l join public.pricing_runs r on r.id = l.pricing_run_id where r.billing_underlay_id = $1 and r.status = 'locked' order by l.sort_order`, [invoice.underlay])
       return { invoice, lines }
     }
-    await mailed(); await reply(314, month, one); await sweep()
-    const november = await bill('2026-11')
-    expect(november.invoice).toMatchObject({ ex: 812.4, inc: 1015.5 })
     // Ediel-värdenas egen kvalificering prövas i egna prov och är ersatt här. Mejlvärdena går genom den riktiga funktionen.
     await db.exec(`alter function gridex_billing_source.bases_v1(uuid, uuid[], boolean, boolean) rename to bases_real_v1;
       create function gridex_billing_source.bases_v1(p_company uuid, p_values uuid[], p_precision boolean, p_capture boolean) returns jsonb language sql as $f$
@@ -751,10 +783,24 @@ describe('automatiskt godkännande och fakturaunderlag', () => {
             'normalizedValueId', n.id, 'sourceMessageId', n.source_message_id, 'quantityType', '136', 'quantityKwh', gridex_utilts_binding.canonical_decimal_v2(n.quantity_kwh::text))) end order by v.i), '[]')
         from unnest(p_values) with ordinality v(id, i) join public.normalized_metering_values n on n.id = v.id $f$`)
     try {
-    await edielValue(57, START, END, 800); await edielValue(58, END, '2026-12-31T23:00:00+00:00', 500)
-    const { updateMeterValueBillingReadiness } = await import('@/lib/billing/meterValueBillingMatcher')
-    for (const value of await rows<{ id: string; s: Date; e: Date; m: string }>(`select id, period_start s, period_end e, source_ediel_message_id m from public.metering_values where is_current`))
-      expect(await updateMeterValueBillingReadiness({ meterValue: { id: value.id, company_id: A, metering_point_id: point, period_start: new Date(value.s).toISOString(), period_end: new Date(value.e).toISOString(), source_ediel_message_id: value.m, canonical_dedupe_key: null, source_transaction_reference: null } })).toBe('billable')
+    const checkValues = async () => {
+      const { updateMeterValueBillingReadiness } = await import('@/lib/billing/meterValueBillingMatcher')
+      for (const value of await rows<{ id: string; s: Date; e: Date; m: string }>(`select id, period_start s, period_end e, source_ediel_message_id m from public.metering_values where is_current`))
+        expect(await updateMeterValueBillingReadiness({ meterValue: { id: value.id, company_id: A, metering_point_id: point, period_start: new Date(value.s).toISOString(), period_end: new Date(value.e).toISOString(), source_ediel_message_id: value.m, canonical_dedupe_key: null, source_transaction_reference: null } })).toBe('billable')
+    }
+    const split = '2026-11-10T23:00:00+00:00'
+    await mailed()
+    if (mixed) {
+      await edielValue(56, split, END, 512.4)
+      await reply(315, csv('@;2026-11-01;2026-11-10;300\r\n'), one)
+      await sweep(); await approve(handler); await sweep(); await checkValues()
+    } else { await reply(314, month, one); await sweep() }
+    const november = await bill('2026-11')
+    expect(november.invoice).toMatchObject({ ex: 812.4, inc: 1015.5 })
+    if (mixed) expect((await source(november.invoice.underlay)).values).toHaveLength(2)
+    await edielValue(57, mixed ? split : START, END, mixed ? 500 : 800)
+    await edielValue(58, END, '2026-12-31T23:00:00+00:00', 500)
+    await checkValues()
     const december = await bill('2026-12')
     expect(december.lines.map(line => line.ex)).toEqual([500, -12.4])
     expect(december.lines[1].text.replace(/−/g, '-')).toBe('Rättelse för november 2026: fakturerad 812,4 kWh, verklig 800 kWh, skillnad -12,4 kWh')

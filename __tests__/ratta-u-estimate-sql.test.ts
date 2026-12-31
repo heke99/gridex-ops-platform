@@ -1,6 +1,7 @@
+import { annualProdatEvidence } from './helpers/annualProdatEvidence'
 // Uppskattad förbrukning i databasen: vad som får sparas, och att varje period rättas en gång per ny värdeversion.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { A, ACTOR, B, LIMIT, NOVEMBER, bootUnderlayDatabase, closeUnderlayDatabase, daily, day, db, deliver, one, own, resetUnderlays, rows, seed, service, tasks, uuid, type Row } from './helpers/billingUnderlayFixture'
+import { A, ACTOR, B, LIMIT, NOVEMBER, bootUnderlayDatabase, closeUnderlayDatabase, daily, day, db, deliver, next, one, own, resetUnderlays, rows, seed, service, tasks, uuid, type Row } from './helpers/billingUnderlayFixture'
 import { applyForwardMigration } from './helpers/forwardMigration'
 
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
@@ -101,7 +102,7 @@ describe('förutsättningar', () => {
     await seed(`insert into gridex_billing_source.annual_consumption_statements(company_id, customer_id, metering_point_id, source, annual_kwh) values ($1, $2, $3, 'template', 30000)`, [A, own.id, own.point])
     expect(await save(estimate(part, { basis: { annualKwh: 30000 } }))).toBeTruthy()
     // Nätägarens uppgift går före.
-    await seed(`insert into gridex_billing_source.annual_consumption_statements(company_id, customer_id, metering_point_id, source, annual_kwh) values ($1, $2, $3, 'grid_owner', 44000)`, [A, own.id, own.point])
+    await seed(`insert into gridex_billing_source.annual_consumption_statements(company_id, customer_id, metering_point_id, source, annual_kwh, created_by) values ($1, $2, $3, 'grid_owner', 44000, $4)`, [A, own.id, own.point, ACTOR])
     expect(await basis()).toMatchObject({ annual: { source: 'grid_owner', annualKwh: 44000 } })
   }, LIMIT)
 
@@ -400,3 +401,145 @@ describe('rättelse', () => {
     try { await expect(store(id, part)).rejects.toThrow('billing_underlay_actor_forbidden') } finally { await seed(`update public.company_memberships set is_active = true where company_id = $1 and user_id = $2`, [A, ACTOR]) }
   }, LIMIT)
 })
+
+describe('U: kontroller vid källa, bindning och visning', () => {
+  const point = '735999000000000017'
+  const saveAnnual = (message: string, value = 44000, company = A) =>
+    service<string>('select public.gridex_save_annual_consumption_v1($1,$2,$3,\'grid_owner\',$4,null,null,$5) r', [company, own.id, own.point, value, message])
+  const source = async (n: number, environment: string, sender = '12345') => {
+    const message = uuid(0xb0000 + n), mail = uuid(0xc0000 + n)
+    const raw = `UNA:+.? 'UNB+UNOC:3+${sender}:14+54321:14+261201:1200+R${n}++23-DDQ-PRODAT'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z02+E${n}+9+AB'NAD+FR+${sender}:160:SVK'LIN+1++${point}:::9'QTY+31:44000:KWH'UNT+6+1'UNZ+1+R${n}'`
+    await seed(`insert into public.ediel_messages(id,company_id,customer_id,metering_point_id,direction,message_family,message_standard,message_code,environment,raw_payload,inbound_email_message_id,message_received_at)
+      values ($1,$2,$3,$4,'inbound','PRODAT','edifact','Z02',$5,$6,$7,'2026-10-25')`, [message,A,own.id,own.point,environment,raw,mail])
+    return message
+  }
+  it.each(['test','production'])('företag utan historik får inte 44 000 från ett oprövat meddelande i %s', async environment => {
+    await seed("update public.customers set customer_type='business' where id=$1", [own.id])
+    const message = await source(environment === 'test' ? 1 : 2, environment)
+    await expect(saveAnnual(message)).rejects.toThrow('annual_consumption_message_unverified')
+    await seed("insert into gridex_billing_source.annual_consumption_statements(company_id,customer_id,metering_point_id,source,annual_kwh,source_message_id) values($1,$2,$3,'grid_owner',44000,$4)", [A,own.id,own.point,message])
+    expect(await basis()).toMatchObject({ customerType: 'business', annual: null })
+    await expect(save(estimate(slots(1,30,1), { source: 'grid_owner', basis: { annualKwh: 44000 } }))).rejects.toThrow('estimate_annual_basis_required')
+  }, LIMIT)
+
+  it('godkänd mottagning styrker årsvärdet enbart för rätt bolag, kund och anläggning', async () => {
+    await seed("update public.customers set customer_type='business' where id=$1", [own.id])
+    const message = await source(3,'production')
+    await seed(annualProdatEvidence('e.id=$1'), [message])
+    await expect(saveAnnual(message,44001)).rejects.toThrow('annual_consumption_message_unverified')
+    await expect(saveAnnual(message,44000,B)).rejects.toThrow('estimate_point_not_found')
+    await expect(service("select public.gridex_save_annual_consumption_v1($1,$2,$3,'grid_owner',44000,null,null,$4) r",
+      [A,next.id,own.point,message])).rejects.toThrow('annual_consumption_message_not_found')
+    const statementId = await saveAnnual(message)
+    expect(await saveAnnual(message)).toBe(statementId)
+    expect(await basis()).toMatchObject({ customerType: 'business', annual: { source: 'grid_owner', annualKwh: 44000, statementId } })
+    await seed("delete from gridex_ediel_inbound_receptions.receptions where source_message_id=$1", [message])
+    expect(await basis()).toMatchObject({ annual: null })
+  }, LIMIT)
+
+  it.each(['test','aktörsprov','avslag','saknar mottagning'])('inget årsvärde trots bedömd PRODAT vid %s', async variant => {
+    const n = 4 + ['test','aktörsprov','avslag','saknar mottagning'].indexOf(variant)
+    const message = await source(n, variant === 'test' ? 'test' : 'production', variant === 'aktörsprov' ? '91100' : '12345')
+    await seed(annualProdatEvidence('e.id=$1', variant !== 'avslag'), [message])
+    if (variant === 'saknar mottagning') await seed("delete from gridex_ediel_inbound_receptions.receptions where source_message_id=$1", [message])
+    await expect(saveAnnual(message)).rejects.toThrow('annual_consumption_message_unverified')
+  }, LIMIT)
+
+  it.each([[2,3],[3,2]])('januari bunden, två månader förberedda: efter månad %i nekas månad %i vid bindningen', async (first, last) => {
+    const prepare = async (month: number) => {
+      const start = day(1, month), end = month === 3 ? '2026-03-31T22:00:00.000Z' : day(1, month + 1)
+      const part = [{ period_start: start, period_end: end, quantity_kwh: 12 }]
+      const id = await save(estimate(part, { periodStart: start, periodEnd: end }))
+      return () => store(id, part, { underlay_month: month, billing_period_start: start, billing_period_end: end,
+        payload: { estimate: { id }, billing_period_start_instant: start, billing_period_end_instant: end } })
+    }
+    await (await prepare(1))()
+    const feb = await prepare(2), mar = await prepare(3)
+    const accepted = first === 2 ? feb : mar, refused = last === 3 ? mar : feb
+    const id = await accepted()
+    expect(await accepted()).toBe(id)
+    await expect(refused()).rejects.toThrow('billing_underlay_estimate_limit_reached')
+    expect(await rows('select underlay_month from public.billing_underlays where company_id=$1 order by 1',[A])).toEqual([{ underlay_month: 1 }, { underlay_month: first }])
+    const state = await service<Row>('select public.gridex_read_estimate_basis_v1($1,$2,$3,$4,$5) r', [A,own.id,own.point,day(1,last),day(2,last)])
+    expect(state).toMatchObject({ state: 'limit_reached' })
+    expect(await rows("select customer_id from public.customer_operation_tasks where task_type='metering_estimate_limit_reached'")).toEqual([{ customer_id: own.id }])
+  }, LIMIT)
+
+  it('skyddad kund får varken namn eller anläggning i påminnelsen eller tidigare uppskattningar', async () => {
+    await seed("update public.customers set full_name='Skyddad kund prov' where id=$1",[own.id])
+    const part = slots(1,30,10)
+    await store(await save(estimate(part)), part)
+    await seed('update public.grid_owner_data_requests set sent_at=null')
+    expect(await basis()).toMatchObject({ state: 'waiting_reminder' })
+    const list = (company = A) => service<{ missing: Row[]; estimates: Row[] }>('select public.gridex_list_consumption_estimates_v1($1) r',[company])
+    expect(await list()).toMatchObject({ missing: [{ customerName: 'Skyddad kund prov', meteringPoint: point }], estimates: [{ customerName: 'Skyddad kund prov', meteringPoint: point }] })
+    await seed("insert into public.customer_protected_identities(company_id,customer_id,protection_class,evidence_reference,evidence_date,registered_by) values ($1,$2,'population_registration','PROV','2026-12-01',$3)",[A,own.id,ACTOR])
+    try {
+      const result = await list()
+      for (const entry of [result.missing, result.estimates]) {
+        expect(entry).toMatchObject([{ customerName: 'Begränsade uppgifter', meteringPoint: '—' }])
+        expect(JSON.stringify(entry)).not.toContain('Skyddad kund prov')
+        expect(JSON.stringify(entry)).not.toContain(point)
+      }
+      expect(await list(B)).toEqual({ missing: [], estimates: [] })
+    } finally { await seed('delete from public.customer_protected_identities where customer_id=$1',[own.id]) }
+  }, LIMIT)
+
+  it.each(['annan kund','för tidigt','annan period','test','ouppklarat','studs','fel bolag','rätt kund och tid'])('mejlad begäran kräver samma kund och utskick efter periodens slut: %s', async variant => {
+    await seed('update public.grid_owner_data_requests set sent_at=null')
+    const who = variant === 'annan kund' ? next : own
+    const id = uuid(0xd0000), request = uuid(0xd0001), mail = uuid(0xd0002)
+    const sentAt = variant === 'för tidigt' ? day(15) : day(2,12)
+    await seed(`insert into public.metering_request_cases(id,company_id,customer_id,metering_point_id,data_request_id,environment,period_start,period_end,resolution,information_request_id)
+      values($1,$2,$3,$4,$5,$6,$7,$8,'month',$9)`,[id,A,who.id,who.point,who.request,variant === 'test' ? 'test' : 'production',
+      variant === 'annan period' ? day(1,10) : NOVEMBER[0],variant === 'annan period' ? NOVEMBER[0] : NOVEMBER[1],request])
+    await seed(`insert into public.manual_email_outbox(id,company_id,request_id,to_email,actual_recipient_email,external_delivery,subject,idempotency_key,status,sent_at,delivery_status,recipient_resolution)
+      values ($1,$2,$3,'prov@example.test','prov@example.test',true,'Prov','prov','sent',$4,$5,jsonb_build_object('metering_case_id',$6::text))`,
+      [mail,variant === 'fel bolag' ? B : A,request,sentAt,variant === 'studs' ? 'bounced' : 'sent',id])
+    await seed(`insert into public.metering_request_case_events(company_id,case_id,source_key,step,message,occurred_at) values($1,$2,$3,'mejlat','Prov',$4)`,
+      [A,id,variant === 'ouppklarat' ? 'inget_mejlsvar:' + mail : 'mejlat:' + mail,sentAt])
+    try {
+      expect(await basis()).toMatchObject({ state: variant === 'rätt kund och tid' ? 'ready' : 'waiting_reminder' })
+    } finally {
+      await seed('delete from public.manual_email_outbox where id=$1',[mail])
+      await seed('delete from public.metering_request_case_events where case_id=$1',[id])
+      await seed('delete from public.metering_request_cases where id=$1',[id])
+    }
+  }, LIMIT)
+})
+
+it('E2: skickat mejl räcker som påminnelse men öppet filsvar stoppar även sparande och bindning', async () => {
+  const caseId = uuid(0x1761), infoId = uuid(0x1762), mailId = uuid(0x1763)
+  await seed('update public.grid_owner_data_requests set sent_at=null')
+  await seed("update public.customers set customer_type='business' where id=$1", [own.id])
+  await seed(`insert into gridex_billing_source.annual_consumption_statements(company_id,customer_id,metering_point_id,source,annual_kwh)
+    values ($1,$2,$3,'contract',36000)`, [A,own.id,own.point])
+  await seed(`insert into public.metering_request_cases(id,company_id,customer_id,metering_point_id,data_request_id,environment,period_start,period_end,resolution,status,step,information_request_id)
+    values ($1,$2,$3,$4,$5,'production',$6,$7,'month','vantar_pa_svar','mejlat',$8)`, [caseId,A,own.id,own.point,own.request,...NOVEMBER,infoId])
+  await seed(`insert into public.manual_email_outbox(id,company_id,request_id,to_email,actual_recipient_email,external_delivery,subject,status,sent_at,recipient_resolution,idempotency_key)
+    values ($1,$2,$3,'grid@example.invalid','grid@example.invalid',true,'Mätvärden','sent','2026-12-05',jsonb_build_object('metering_case_id',$4::text),'prov-mejl-1763')`,
+  [mailId,A,infoId,caseId])
+  await seed(`insert into public.metering_request_case_events(company_id,case_id,source_key,step,message,occurred_at)
+    values ($1,$2,'mejlat:'||$3::text,'mejlat','Mätvärden','2026-12-05')`, [A,caseId,mailId])
+  const part = slots(1,30,10), input = estimate(part, { source: 'contract', basis: { annualKwh: 36000 } })
+  expect(await basis()).toMatchObject({ state: 'ready' })
+  const id = await save(input)
+  // Arbetaren har sparat förslaget men ännu inte hunnit flytta ärendet till granskning.
+  await seed(`insert into public.metering_mail_proposals(company_id,case_id,inbound_message_id,file_sha256,rows_hash,issues)
+    values ($1,$2,$3,repeat('a',64),repeat('b',64),'[{"text":"Fel nivå"}]')`, [A,caseId,uuid(0x1764)])
+  expect(await basis()).toMatchObject({ state: 'mail_review' })
+  await expect(save(input)).rejects.toThrow('estimate_mail_review')
+  await expect(store(id,part)).rejects.toThrow('billing_underlay_estimate_mail_review')
+  expect(await rows('select id from public.billing_underlays')).toEqual([])
+  await seed("update public.metering_request_cases set status='behover_atgard',step='granska',action_code='granska_varden' where id=$1", [caseId])
+  // Andra miljöer, kunder och angränsande tidsfönster påverkar inte kundens uppskattning.
+  await seed("update public.metering_request_cases set environment='test' where id=$1", [caseId])
+  expect(await basis()).toMatchObject({ state: 'waiting_reminder' })
+  await seed("update public.metering_request_cases set environment='production',customer_id=$2 where id=$1", [caseId,next.id])
+  expect(await basis()).toMatchObject({ state: 'waiting_reminder' })
+  await seed("update public.metering_request_cases set customer_id=$2,period_start=$3,period_end=$4 where id=$1", [caseId,own.id,NOVEMBER[1],day(2,12)])
+  expect(await basis()).toMatchObject({ state: 'waiting_reminder' })
+  await seed("update public.metering_request_cases set period_start=$2,period_end=$3,status='lost',step='klart',resolved_at=now() where id=$1", [caseId,...NOVEMBER])
+  expect(await basis()).toMatchObject({ state: 'ready' })
+  expect(await store(id,part)).toBeTruthy()
+}, LIMIT)

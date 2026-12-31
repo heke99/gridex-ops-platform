@@ -190,23 +190,23 @@ async function readReplies(row: CaseRow): Promise<CaseRow> {
   return current
 }
 
-async function facilityIds(row: CaseRow): Promise<{ ids: string[]; gridArea: string | null; production: boolean; annual: number }> {
-  const { data, error } = await tenantSelect(row.company_id, 'metering_points', 'metering_point_id,meter_point_id,ediel_metering_point_id,grid_area_code,product_direction,measurement_type,estimated_annual_consumption_kwh').eq('id', row.metering_point_id).maybeSingle()
+async function facilityIds(row: CaseRow): Promise<{ ids: string[]; gridArea: string | null; production: boolean }> {
+  const { data, error } = await tenantSelect(row.company_id, 'metering_points', 'metering_point_id,meter_point_id,ediel_metering_point_id,grid_area_code,product_direction,measurement_type').eq('id', row.metering_point_id).maybeSingle()
   if (error) throw error
   const point = record(data)
   return { ids: [...new Set([point.ediel_metering_point_id, point.meter_point_id, point.metering_point_id].map(text).filter((id): id is string => Boolean(id)))], gridArea: text(point.grid_area_code),
-    production: (point.product_direction ?? point.measurement_type) === 'production', annual: Number(point.estimated_annual_consumption_kwh ?? 0) }
+    production: (point.product_direction ?? point.measurement_type) === 'production' }
 }
 
 /** Vad anläggningen brukar ligga på, så att en orimlig nivå syns innan någon godkänner. */
-async function usualLevel(row: CaseRow, point: { production: boolean; annual: number }): Promise<Level> {
+async function usualLevel(row: CaseRow, point: { production: boolean }): Promise<Level> {
   const months = await meteringMailRpc<Array<{ meteringPointId: string; source: string; kwh: string; from: string; to: string }>>('gridex_metering_mail_value_sources_v1', { p_company_id: row.company_id, p_customer_id: row.customer_id })
   const start = Date.parse(row.period_start), end = Date.parse(row.period_end)
   const earlier = months.filter(month => month.meteringPointId === row.metering_point_id && month.source !== 'mejl' && (Date.parse(month.to) <= start || Date.parse(month.from) >= end))
   const days = earlier.reduce((sum, month) => sum + (Date.parse(month.to) - Date.parse(month.from)) / 86_400_000, 0)
   if (days >= 7) return { perDay: earlier.reduce((sum, month) => sum + Number(month.kwh), 0) / days, from: 'values' }
   if (point.production) return null
-  const annual = Number(await optionalMeteringMailRpc<number | string>('gridex_metering_mail_annual_v1', { p_company_id: row.company_id, p_customer_id: row.customer_id, p_metering_point_id: row.metering_point_id }) ?? point.annual)
+  const annual = Number(await optionalMeteringMailRpc<number | string>('gridex_metering_mail_annual_v1', { p_company_id: row.company_id, p_customer_id: row.customer_id, p_metering_point_id: row.metering_point_id }) ?? 0)
   return annual > 0 ? { perDay: annual / 365, from: 'annual' } : null
 }
 

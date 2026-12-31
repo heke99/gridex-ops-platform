@@ -1,5 +1,6 @@
 // Fallen för provet av bolagsgränsen. Argument med samma namn betyder samma sak i nästan alla
 // funktioner och får sitt värde ur ARGUMENTS. Avvikelser och JSON-kommandon står i CASES.
+import { annualProdatEvidence } from './annualProdatEvidence'
 import { readFileSync } from 'node:fs'
 import { firstZ03CompanyCases } from './firstZ03CompanyCases'
 import { firstMailCompanyCases } from './firstMailCompanyCases'
@@ -103,6 +104,16 @@ const estimatePoint = `delete from gridex_billing_source.estimate_settings; ${bo
   update public.ediel_messages e set customer_id=c.id,metering_point_id=m.id from public.customers c,public.metering_points m where c.company_id=e.company_id and m.company_id=e.company_id;
   update public.customer_operation_tasks t set customer_id=c.id,metering_point_id=m.id,task_type='metering_reminder_required',status='done',metadata='{"estimateKey":"2026-11"}'
     from public.customers c,public.metering_points m where c.company_id=t.company_id and m.company_id=t.company_id`
+const annualSource = `${estimatePoint};
+  delete from gridex_received_sources.prodat_application_facets;
+  delete from gridex_received_sources.validation_assessments;
+  delete from gridex_received_sources.sources;
+  delete from gridex_ediel_inbound_receptions.receptions;
+  update public.ediel_messages e set direction='inbound',message_family='PRODAT',message_standard='edifact',message_code='Z02',environment='production',
+    raw_payload='UNB+UNOC:3+12345:14+54321:14+261201:1200+R1''UNH+1+PRODAT:D:97A:UN:E2SE6A''BGM+Z02+E1+9+AB''LIN+1++'||m.metering_point_id||':::9''QTY+31:9600:KWH''UNT+5+1''UNZ+1+R1''',
+    inbound_email_message_id=gen_random_uuid(),message_received_at='2026-10-25',failure_reason=null
+    from public.metering_points m where e.metering_point_id=m.id and e.company_id=m.company_id;
+  ${annualProdatEvidence("e.message_code='Z02'")}`
 /** Ett låst fakturaunderlag med uppskattad förbrukning i varje bolag. */
 export const estimatedInvoice = `${both('public.billing_underlays', "status='validated',source_system='consumption_estimate',billing_block_reason=null,underlay_year=2026,underlay_month=11,payload='{}'")};
   delete from gridex_billing_source.underlay_bindings; insert into gridex_billing_source.underlay_bindings(underlay_id,company_id,source_basis,source_basis_hash,exact_total_kwh)
@@ -822,7 +833,7 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_store_billing_underlay: { prepare: () => FINANCE_CATALOG, args: pick => ({ p_underlay: { customer_id: pick('customers'), metering_point_id: pick('metering_points'), billing_period_start: '2026-11-30T23:00:00Z', billing_period_end: '2026-12-31T23:00:00Z', underlay_year: 2026, underlay_month: 12, energy_direction: 'consumption', status: 'pending', readiness_status: 'blocked' }, p_items: [] }) },
   gridex_edit_unsigned_customer_contract_v1: { args: () => ({ p_edit_id: LOCK }) },
   gridex_save_estimate_settings_v1: { prepare: () => 'delete from gridex_billing_source.estimate_settings', args: () => ({ p_expected_revision: 0, p_settings: { privateAnnualKwh: 6000, privateApartmentAnnualKwh: 2000, businessAnnualKwh: 20000, maxConsecutiveMonths: 2, waitDays: 10 } }) },
-  gridex_save_annual_consumption_v1: { prepare: () => estimatePoint, args: pick => ({ p_source: 'grid_owner', p_annual_kwh: 9600, p_source_message_id: pick('ediel_messages') }) },
+  gridex_save_annual_consumption_v1: { prepare: () => annualSource, args: pick => ({ p_source: 'grid_owner', p_annual_kwh: 9600, p_source_message_id: pick('ediel_messages') }) },
   gridex_read_estimate_basis_v1: { prepare: () => estimatePoint, args: () => estimateMonth },
   gridex_request_annual_consumption_v1: { prepare: () => estimatePoint, args: () => ({ p_billing_month: '2026-11' }) },
   gridex_save_consumption_estimate_v1: { prepare: () => estimatePoint, args: pick => ({ p_estimate: { customerId: pick('customers'), meteringPointId: pick('metering_points'), supplyPeriodId: pick('customer_supply_periods'), contractId: pick('customer_contracts'),

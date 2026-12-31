@@ -124,7 +124,7 @@ Det här blir alltid ett ärende:
 
 Migreringen `20270120680515_mail_values_to_billing.sql` ändrar funktioner från spår U (`20270120680510`) och måste köras efter den. Numret ligger därför utanför spår E:s nummerserie.
 
-Kontrollsumma (sha256): `ace403b866183169cb262bcddc34dd222c72ed6191a86f3f15f4cf115abe73b5`
+Kontrollsumma (sha256): `b8bfc0c819a77fcd7146ca9098875ef2595e01fb18b453d1f51bef714bf6ba98`
 
 ## Ägarbeslut
 
@@ -135,3 +135,5 @@ Inga öppna. Mejl slås på för varje bolag av superadmin.
 `__tests__/ratta-e-matvarden-mejl.test.ts` (orsaker, mejltext, filer) och `__tests__/ratta-e-matvarden-mejl-sql.test.ts` (hela kedjan mot hela schemat med den riktiga mejlkön och en låtsad mejltjänst).
 
 Lokalt omprov med PGlite och syntetiska data. November med 2 880 kvartsvärden om 0,25 kWh gav ett underlag om 720 kWh, med spår till alla rader och utan dubbletter efter ytterligare en körning. Det separata rättelseprovet gav en minskning med 12,4 kWh på nästa faktura. `metering-mail-tenant-invariants` återläser tabellklassningen och kör SQL-kontrollen. De fyra RPC-fallen och fullständighetsproven ligger i `r4456-rpc-company-isolation`.
+
+Efter granskningen gäller samma försiktighet med värden märkta i mejltexten som i filen, även vid manuell bekräftelse. Årsuppgifter kontrolleras för samma kund och enligt U:s krav på källa. På ett blandat underlag räcker en rättad Ediel-rad för att skillnaden ska prövas på nästa faktura.

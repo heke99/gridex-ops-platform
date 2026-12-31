@@ -1,16 +1,16 @@
 // Uppskattad förbrukning: handräknade belopp, delmånad, månad med byte till vintertid och kund utan historik.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const ports = vi.hoisted(() => ({ rpc: vi.fn(), estimate: vi.fn(), request: vi.fn(), price: vi.fn() }))
+const ports = vi.hoisted(() => ({ rpc: vi.fn(), parse: vi.fn(), messages: [] as Record<string, unknown>[], estimate: vi.fn(), request: vi.fn(), price: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => {
   const query: Record<string, unknown> = {}
   for (const name of ['select', 'eq', 'is', 'order']) query[name] = () => query
   query.maybeSingle = async () => ({ data: { metering_point_id: 'EAN' }, error: null })
-  query.limit = async () => ({ data: [], error: null })
+  query.limit = async () => ({ data: ports.messages, error: null })
   return { supabaseService: { rpc: ports.rpc, from: () => query } }
 })
 vi.mock('@/lib/onboarding/infoRequests', () => ({ createCustomerInfoRequest: ports.request }))
-vi.mock('@/lib/ediel/inboundCases', () => ({ parseInboundProdatBusinessData: vi.fn() }))
+vi.mock('@/lib/ediel/inboundCases', () => ({ parseInboundProdatBusinessData: ports.parse }))
 vi.mock('@/lib/pricing/engine', () => ({ calculatePricingPreviewForUnderlay: ports.price }))
 vi.mock('@/lib/billing/consumptionEstimate', async (original) => {
   const actual = await original<typeof import('@/lib/billing/consumptionEstimate')>()
@@ -95,10 +95,31 @@ describe('kund utan historik', () => {
   let basis: Record<string, unknown>
   beforeEach(() => {
     vi.clearAllMocks()
+    ports.messages = []
     basis = { state: 'ready', customerType: 'private', annual: null, templateKwh: 5000, settings: { revision: 1, templatesApproved: true } }
     ports.rpc.mockImplementation(async (name: string) => ({ error: null, data: name === 'gridex_read_estimate_basis_v1' ? basis : 'sparad' }))
   })
   const calls = () => ports.rpc.mock.calls.map(([name]) => name)
+
+  it.each([true, false])('företag hoppar över prov och oprövad PRODAT, äldre verifierad finns: %s', async verified => {
+    const candidate = { environment: 'production', raw_payload: 'PRODAT' }
+    ports.messages = [{ ...candidate, id: 'test', environment: 'test' },
+      { ...candidate, id: 'aktörsprov', raw_payload: "UNB+UNOC:3+91100:14+54321:14+261201:1200+R1'" },
+      { ...candidate, id: 'oprövad' }, ...(verified ? [{ ...candidate, id: 'verifierad' }] : [])]
+    ports.parse.mockReturnValue({ site: { facilityId: 'EAN', annualEnergyKwh: 44000 } })
+    basis.customerType = 'business'
+    ports.rpc.mockImplementation(async (name: string, args: Record<string, string>) => {
+      if (name === 'gridex_save_annual_consumption_v1') {
+        if (args.p_source_message_id !== 'verifierad') return { error: { code: '23514', message: 'annual_consumption_message_unverified' } }
+        basis.annual = { source: 'grid_owner', annualKwh: 44000, statementId: 'verifierad' }
+      }
+      return { data: name === 'gridex_read_estimate_basis_v1' ? basis : 'sparad' }
+    })
+    expect(await prepareConsumptionEstimate(input)).toMatchObject(verified
+      ? { kind: 'ready', estimate: { source: 'grid_owner', annualKwh: 44000 } } : { kind: 'annual_missing' })
+    expect(ports.rpc.mock.calls.filter(([name]) => name === 'gridex_save_annual_consumption_v1')
+      .map(([, args]) => args.p_source_message_id)).toEqual(verified ? ['oprövad', 'verifierad'] : ['oprövad'])
+  })
 
   it('privatperson: schablonen används och årsförbrukningen begärs', async () => {
     const outcome = await prepareConsumptionEstimate(input)
@@ -148,6 +169,7 @@ describe('riktiga värden kommer', () => {
     billedKwh: '300', pricingRunId: 'p', valueKey: null as string | null, lines: [line(300)] }
   it('en kunds fel stoppar inte nästa kunds rättelse, men ett gemensamt fel stoppar', async () => {
     vi.clearAllMocks()
+    ports.messages = []
     const two = [{ ...original, valueKey: null }, { ...original, valueKey: null, underlayId: 'u2', customerId: 'k2' }], saved: unknown[] = []
     let code = '22P02'
     ports.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
@@ -174,6 +196,7 @@ describe('riktiga värden kommer', () => {
 
   it('sparar skillnaden en gång per värdeversion, och inget medan värden saknas', async () => {
     vi.clearAllMocks()
+    ports.messages = []
     const saved: Array<Record<string, unknown>> = []
     ports.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
       if (name === 'gridex_save_estimate_correction_v1') { saved.push(args); original.valueKey = args.p_value_key as string }
