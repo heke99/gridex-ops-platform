@@ -186,7 +186,7 @@ describe('sparade formulär häver inte Under test', () => {
   it('förberedelsen av ett systemtest lämnar Under test kvar', async () => {
     await changeAddress()
     io.actor = PLATFORM_ADMIN
-    const saved = await saveSimpleSystemTestCompanySetupAction(form({ companyId: CLIENT_A, actorRole: 'supplier', setupPackage: 'custom', edielId: '11001', mailbox: 'test@bolag.test' })).catch((error: Error) => error.message)
+    const saved = await saveSimpleSystemTestCompanySetupAction(form({ companyId: CLIENT_A, actorRole: 'supplier', setupPackage: 'tgt_ddq_prodat_utilts', encryptionMode: 'none', edielId: '11001', mailbox: 'test@bolag.test' })).catch((error: Error) => error.message)
     expect(saved).toContain('/admin/ediel/system-tests')
     expect(await rows(`select readiness_snapshot->>'source' source, needs_retest from ediel_agt_readiness where company_id='${CLIENT_A}' and message_family='PRODAT'`))
       .toEqual([{ source: 'admin_ediel_system_tests_simple_setup', needs_retest: true }])

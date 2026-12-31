@@ -56,7 +56,7 @@ export default async function PlatformLegalReadinessPage() {
           </div>
           <div className="rounded-3xl border border-red-200 bg-red-50 p-5 shadow-sm">
             <p className="text-xs font-black uppercase tracking-[0.18em] text-red-700">Misslyckade ansökningar (senaste)</p>
-            <p className="mt-2 text-3xl font-black text-red-950">{failed.total}</p>
+            <p className="mt-2 text-3xl font-black text-red-950">{failed.available ? failed.total : 'Kunde inte läsas'}</p>
           </div>
         </section>
 
@@ -110,7 +110,9 @@ export default async function PlatformLegalReadinessPage() {
           <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
             <h2 className="text-lg font-black text-slate-950">Misslyckade ansökningar per felkod</h2>
             <div className="mt-4 divide-y divide-slate-100">
-              {failed.byErrorCode.length === 0 ? (
+              {!failed.available ? (
+                <p role="alert" className="text-sm font-semibold text-red-800">Ansökningarna kunde inte läsas. Läs in sidan igen.</p>
+              ) : failed.byErrorCode.length === 0 ? (
                 <p className="text-sm font-semibold text-slate-600">Inga misslyckade ansökningar i urvalet.</p>
               ) : null}
               {failed.byErrorCode.map((group) => (
@@ -124,7 +126,9 @@ export default async function PlatformLegalReadinessPage() {
           <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
             <h2 className="text-lg font-black text-slate-950">Misslyckade ansökningar per felsteg</h2>
             <div className="mt-4 divide-y divide-slate-100">
-              {failed.byErrorStage.length === 0 ? (
+              {!failed.available ? (
+                <p role="alert" className="text-sm font-semibold text-red-800">Ansökningarna kunde inte läsas. Läs in sidan igen.</p>
+              ) : failed.byErrorStage.length === 0 ? (
                 <p className="text-sm font-semibold text-slate-600">Inga misslyckade ansökningar i urvalet.</p>
               ) : null}
               {failed.byErrorStage.map((group) => (

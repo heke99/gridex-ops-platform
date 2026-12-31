@@ -82,6 +82,23 @@ function filterByValidityDate<T extends { or(filters: string): T }>(query: T, da
     .or(`valid_to.is.null,valid_to.gte.${date}`)
 }
 
+/** Status och datum räcker inte. Avtalet ska vara undertecknat och gå att visa upp. */
+export function hasAgreementEvidence(
+  agreement: Pick<GridOwnerAccessAgreementRow, 'signed_at' | 'document_id' | 'document_path' | 'external_agreement_number'>,
+  atDate = currentStockholmCalendarDate()
+): boolean {
+  const signed = normalizeText(agreement.signed_at)
+  if (!signed) return false
+  const signedAt = new Date(signed)
+  if (Number.isNaN(signedAt.getTime()) || stockholmDay(signedAt) > atDate) return false
+  return [agreement.document_id, agreement.document_path, agreement.external_agreement_number]
+    .some((value) => normalizeText(value) !== null)
+}
+
+function stockholmDay(instant: Date): string {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm' }).format(instant)
+}
+
 export function isAgreementActiveForDate(
   agreement: Pick<GridOwnerAccessAgreementRow, 'status' | 'valid_from' | 'valid_to'>,
   atDate = currentStockholmCalendarDate()
@@ -191,6 +208,8 @@ export async function findActiveGridOwnerAccessAgreement(options: {
   status: 'none' | 'single' | 'multiple'
   agreement: GridOwnerAccessAgreementRow | null
   matches: GridOwnerAccessAgreementRow[]
+  /** Aktiva avtal som inte räknas för att signeringsdag eller underlag saknas. */
+  unproven: number
 }> {
   const atDate = options.atDate ?? currentStockholmCalendarDate()
   const rows = await listGridOwnerAccessAgreements({
@@ -202,11 +221,13 @@ export async function findActiveGridOwnerAccessAgreement(options: {
     limit: 50,
   })
 
-  const active = rows.filter((row) => isAgreementActiveForDate(row, atDate))
+  const current = rows.filter((row) => isAgreementActiveForDate(row, atDate))
+  const active = current.filter((row) => hasAgreementEvidence(row, atDate))
+  const unproven = current.length - active.length
 
-  if (active.length === 0) return { status: 'none', agreement: null, matches: [] }
-  if (active.length > 1) return { status: 'multiple', agreement: null, matches: active }
-  return { status: 'single', agreement: active[0], matches: active }
+  if (active.length === 0) return { status: 'none', agreement: null, matches: [], unproven }
+  if (active.length > 1) return { status: 'multiple', agreement: null, matches: active, unproven }
+  return { status: 'single', agreement: active[0], matches: active, unproven }
 }
 
 export async function saveGridOwnerAccessAgreement(

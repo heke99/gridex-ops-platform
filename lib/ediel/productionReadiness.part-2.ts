@@ -26,6 +26,8 @@ export async function getCompanyProductionReadiness(
   options: {
     checkedBy?: string | null;
     persist?: boolean;
+    /** Visning: läser senast sparade underlag och skriver ingenting. */
+    readOnly?: boolean;
   } = {},
 ): Promise<ProductionReadinessResult> {
   const company = await getCompany(companyId);
@@ -88,12 +90,18 @@ export async function getCompanyProductionReadiness(
     };
   }
 
-  const { data: snapshotData, error: snapshotError } = await supabaseService.rpc(
+  const { data: snapshotData, error: snapshotError } = options.readOnly
+    ? await supabaseService.from('ediel_configuration_snapshots')
+      .select('id,configuration_hash').eq('company_id', companyId)
+      .order('snapshot_version', { ascending: false }).limit(1).maybeSingle()
+    : await supabaseService.rpc(
     'canonical_capture_ediel_configuration_snapshot',
     { p_company_id: companyId, p_actor_user_id: options.checkedBy ?? null, p_reason: 'production_readiness_evaluated' }
   )
   if (snapshotError) throw snapshotError
   const configurationSnapshot = snapshotData as unknown as { id?: string; configuration_hash?: string } | null
+  // Ett nytt bolag har inget sparat underlag ännu. Första utvärderingen skapar det.
+  if (options.readOnly && !configurationSnapshot) return getCompanyProductionReadiness(companyId, { ...options, readOnly: false })
   if (!configurationSnapshot?.id || !configurationSnapshot.configuration_hash) {
     throw new Error('canonical_configuration_snapshot_missing')
   }

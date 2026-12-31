@@ -22,6 +22,7 @@ vi.mock('@/lib/admin/guards', () => ({
     isAdmin: true, isPlatformAdmin: io.platform, companyId: io.companyId,
   }),
   isPlatformAdminContext: (admin: { isPlatformAdmin?: boolean }) => admin.isPlatformAdmin === true,
+  isWhiteLabelOnlyMember: async () => false,
 }))
 vi.mock('@/lib/tenant/scope', () => ({
   getOperationalCompanyScope: io.legacy,

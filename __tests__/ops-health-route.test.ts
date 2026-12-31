@@ -79,6 +79,17 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs())
 
 describe('OPS health HTTP contract', () => {
+  it('PROD-238: en körning som faller lämnar ett kvitto med status failed', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      rpc.mockRejectedValue(new Error('databasen svarar inte'))
+      const response = await GET(request())
+      const receipts = log.mock.calls.map(([line]) => String(line)).filter(line => line.includes('ops_health_run')).map(line => JSON.parse(line))
+      expect(receipts).toEqual([expect.objectContaining({ status: 'failed', http_status: response.status, code: 'ops_health_failed' })])
+      expect(JSON.stringify(receipts)).not.toContain('databasen svarar inte')
+    } finally { log.mockRestore() }
+  })
+
   it('returns validated current RPC data for the authenticated cron GET', async () => {
     const rows = healthyRows('v5')
     rpc.mockResolvedValueOnce({ data: rows, error: null })

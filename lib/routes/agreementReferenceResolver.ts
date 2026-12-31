@@ -67,7 +67,9 @@ export async function resolveGridOwnerAgreementReference(params: {
       preferredRouteId: null,
       preferredMessageVersion: null,
       referenceRequirements: {},
-      reasons: [`Inget aktivt nätägaravtal hittades för ${params.routeScope}.`],
+      reasons: [result.unproven > 0
+        ? 'Nätägaravtalet saknar signeringsdag eller underlag. Fyll i signeringsdag och dokument eller avtalsnummer.'
+        : `Inget aktivt nätägaravtal hittades för ${params.routeScope}.`],
     }
   }
 
