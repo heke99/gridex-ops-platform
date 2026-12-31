@@ -21,11 +21,11 @@ const issuer = { v2: 'EDIEL CA v2 (Steria)', v3: 'EDIEL CA v3 (Expisoft)' } as c
 /** A plain sentence for the superadmin. operations: what whoever runs the system needs to know. */
 type Reason = { text: string; operations?: string }
 const reasons: Record<string, Reason> = {
-  crl_host_not_allowed: { text: 'Systemet får inte hämta från utfärdarens katalog ännu. Driften behöver öppna för den.',
+  crl_host_not_allowed: { text: 'Systemet får inte hämta från utfärdarens katalog ännu. Be driftansvarig att ge systemet åtkomst.',
     operations: 'Lägg till sodir01.expisoft.se i inställningen EDIEL_CRL_ALLOWED_HOSTS.' },
   crl_fetch_failed: { text: 'Utfärdarens katalog svarade inte, eller lämnade ingen spärrlista. Prova igen. Kontakta driften om felet är kvar.',
     operations: 'Kontrollera anslutningen till sodir01.expisoft.se port 389 (LDAP).' },
-  crl_ca_not_bound: { text: 'Den godkända utfärdaren stämmer inte med adressen till spärrlistan. Kontrollera utfärdarbeslutet.' },
+  crl_ca_not_bound: { text: 'Den godkända utfärdaren stämmer inte med adressen till spärrlistan. Kontrollera vilken utfärdare som är godkänd.' },
   crl_too_large: { text: 'Spärrlistan är större än vad systemet tar emot. Kontakta driften.', operations: 'Gränsen är 4 miljoner byte.' },
   crl_parse_failed: { text: 'Spärrlistan gick inte att läsa. Prova igen senare.' },
   crl_signature_invalid: { text: 'Spärrlistans underskrift kommer inte från den godkända utfärdaren. Listan används inte. Kontakta driften.' },
@@ -52,9 +52,9 @@ export async function readIssuerLists(actorUserId: string): Promise<IssuerListVi
   return { ready, lists: lists.map(list => ({
     version: list.version, issuer: issuer[list.version], current: list.current, fetchedAt: list.fetchedAt, checkedAt: list.checkedAt, nextUpdate: list.nextUpdate,
     failedAt: list.failedAt, operations: list.approved && list.failureCode ? issuerListReason(list.failureCode).operations ?? null : null,
-    problem: !list.approved ? 'Utfärdaren är inte godkänd, eller så är godkännandet återkallat.'
+    problem: !list.approved ? 'Utfärdaren saknar ett giltigt godkännande.'
       : [list.failureCode && issuerListReason(list.failureCode).text,
-        list.nextUpdate && !list.current ? 'Listan har gått ut. Krypterade meddelanden sänds vidare med den, men en ny lista behövs.'
+        list.nextUpdate && !list.current ? 'Listan har gått ut. Systemet använder den fortfarande när det skickar krypterade meddelanden. Hämta en ny lista.'
           : list.failureCode && list.current ? 'Den sparade listan gäller fortfarande och används.' : null].filter(Boolean).join(' ')
       || (list.current ? null
       : 'Listan har inte hämtats ännu.'),
@@ -70,7 +70,7 @@ export async function fetchIssuerLists(port: CrlLdapPort = ldaptsCrlPort): Promi
   const wanted = new Map((await store.listSources()).map(source => [source.sourceId, source]))
   return Promise.all(lists.map(async ({ version, sourceId }): Promise<IssuerListFetch> => {
     const source = sourceId ? wanted.get(sourceId) : undefined
-    if (!source) return { version, ok: false, message: 'Utfärdaren är inte godkänd, eller så är godkännandet återkallat.' }
+    if (!source) return { version, ok: false, message: 'Utfärdaren saknar ett giltigt godkännande.' }
     const failed = async (code: Parameters<typeof store.recordFailure>[1]) => {
       await store.recordFailure(source.sourceId, code, new Date().toISOString()).catch(() => undefined)
       const { text, operations } = issuerListReason(code)

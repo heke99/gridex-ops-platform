@@ -442,7 +442,7 @@ async function evaluateNetworkRequest(
     return held('sender_mismatch', 'Kontrollera bolagets eget Ediel-id och eventuellt ombud.')
   }
 
-  const problem = () => held('registry_route_not_verified', 'Kontrollera den aktuella EL-källan, nätägaren och bolagets koppling till den.')
+  const problem = () => held('registry_route_not_verified', 'Kontrollera nätägarens adress i det senaste registret för el och se att bolaget använder rätt väg till nätägaren.')
   // Registret svarar med ett eget fel när vägen inte längre gäller, till exempel när nätägaren har bytt adress.
   // Det är ett besked om just den här vägen och får inte avbryta kontrollen av alla andra.
   const source = await requireRegistryDispatchSource({
