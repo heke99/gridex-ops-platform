@@ -7,8 +7,15 @@ import type { CustomerPointOption, PickMode } from '@/lib/customers/pointSearch'
 type Field = 'customerId' | 'siteId' | 'meteringPointId' | 'gridOwnerId'
 const LABELS: Record<PickMode, string> = { customer: 'Sök kund', customer_or_point: 'Sök kund eller anläggning', point: 'Sök anläggning' }
 
+export type PickRequest = { id: string; customerId: string; siteId: string | null; meteringPointId: string | null; label: string }
+
 /** Sök och välj. Formuläret får de id som behövs i dolda fält. */
-export default function CustomerPointPicker({ mode, fields }: { mode: PickMode; fields: Partial<Record<Field, string>> }) {
+export default function CustomerPointPicker({ mode, fields, requests }: {
+  mode: PickMode
+  fields: Partial<Record<Field, string>>
+  /** Begäran som posten kan kopplas till. Bara den valda kundens begäran går att välja. */
+  requests?: { name: string; label: string; options: PickRequest[] }
+}) {
   const id = useId()
   const [query, setQuery] = useState('')
   const [options, setOptions] = useState<CustomerPointOption[]>([])
@@ -16,6 +23,10 @@ export default function CustomerPointPicker({ mode, fields }: { mode: PickMode; 
   const [selected, setSelected] = useState('')
   const [pending, start] = useTransition()
   const option = options.find((item) => item.key === selected)
+
+  const matching = option ? (requests?.options ?? []).filter((item) => item.customerId === option.customerId
+    && (!item.siteId || !option.siteId || item.siteId === option.siteId)
+    && (!item.meteringPointId || !option.meteringPointId || item.meteringPointId === option.meteringPointId)) : []
 
   const search = () => start(async () => {
     setSelected('')
@@ -49,6 +60,15 @@ export default function CustomerPointPicker({ mode, fields }: { mode: PickMode; 
         {options.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
       </select>
       <p id={`${id}-message`} role="status" className="text-sm text-slate-600">{message}</p>
+      {requests && option ? (
+        <label className="grid gap-1 text-sm font-semibold text-slate-800">
+          {requests.label}
+          <select key={option.key} name={requests.name} defaultValue="" className="h-11 w-full min-w-0 rounded-2xl border border-slate-300 bg-white px-4 text-sm font-normal">
+            <option value="">{matching.length ? 'Ingen begäran' : 'Ingen begäran finns för anläggningen'}</option>
+            {matching.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+          </select>
+        </label>
+      ) : null}
       {(Object.entries(fields) as Array<[Field, string]>).map(([field, name]) => (
         <input key={name} type="hidden" name={name} value={option?.[field] ?? ''} />
       ))}

@@ -1,4 +1,5 @@
-import CustomerPointPicker from "@/components/admin/CustomerPointPicker"
+import CustomerPointPicker, { type PickRequest } from "@/components/admin/CustomerPointPicker"
+import { formatSwedishTime } from "@/lib/time/swedishTime"
 import AdminDisclosurePanel from "@/components/admin/ui/AdminDisclosurePanel"
 import AdminActionsMenu from "@/components/admin/ui/AdminActionsMenu"
 // app/admin/metering/_components.tsx
@@ -280,7 +281,16 @@ export function MeteringRequestsSection({
  )
 }
 
-export function MeteringIngestForm() {
+function requestOption(request: GridOwnerDataRequestRow): PickRequest {
+ const day = (value: string | null) => value ? formatSwedishTime(value, { dateStyle: 'short' }) : null
+ const period = [day(request.requested_period_start), day(request.requested_period_end)].filter(Boolean).join(' till ')
+ return {
+ id: request.id, customerId: request.customer_id, siteId: request.site_id, meteringPointId: request.metering_point_id,
+ label: [`Begärd ${day(request.requested_at)}`, period && `period ${period}`, formatStatusLabel(request.status)].filter(Boolean).join(' · '),
+ }
+}
+
+export function MeteringIngestForm({ requests }: { requests: GridOwnerDataRequestRow[] }) {
  return (
  <form
  action={ingestMeteringValueAction}
@@ -292,7 +302,7 @@ export function MeteringIngestForm() {
  </p>
 
  <div className="mt-4 grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2 [&_input]:min-w-0 [&_input]:w-full [&_select]:min-w-0 [&_select]:w-full">
- <div className="md:col-span-2"><CustomerPointPicker mode="point" fields={{ customerId: 'customer_id', siteId: 'site_id', meteringPointId: 'metering_point_id', gridOwnerId: 'grid_owner_id' }} /></div>
+ <div className="md:col-span-2"><CustomerPointPicker mode="point" fields={{ customerId: 'customer_id', siteId: 'site_id', meteringPointId: 'metering_point_id', gridOwnerId: 'grid_owner_id' }} requests={{ name: 'source_request_id', label: 'Hör till begäran (valfritt)', options: requests.map(requestOption) }} /></div>
 
  <select name="reading_type" aria-label="Mätvärdestyp" defaultValue="consumption" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm">
  <option value="consumption">Förbrukning</option>

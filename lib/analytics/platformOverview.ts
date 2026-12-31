@@ -64,11 +64,14 @@ export async function readPlatformOverview(month = monthStart()) {
   if (companies === null) return null
   // Display the usual newest companies first. The page ranks open deviations separately.
   companies.sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? '') || a.id.localeCompare(b.id))
-  const counted = await readCompanyCounts(companies.map(company => company.id), 'overview').catch(() => null)
-  if (counted) {
-    const metrics = await readMonthlyMetrics(companies.map(company => company.id), month).catch(() => null)
-    return companies.map(company => {
-      const { count } = counted.get(company.id)!
+  // Bara en databas utan räkningen (null) går vidare till den äldre läsningen. Andra fel gör översikten oläsbar.
+  const counted = await readCompanyCounts(companies.map(company => company.id), 'overview').catch(() => undefined)
+  if (counted === undefined) return null
+  const metrics = counted && await readMonthlyMetrics(companies.map(company => company.id), month).catch(() => null)
+  return mapWithConcurrency(companies, 8, async company => {
+    const counts = counted?.get(company.id)
+    if (counts) {
+      const { count } = counts
       const metric = metrics?.get(company.id)
       return {
         companyId: company.id,
@@ -84,10 +87,8 @@ export async function readPlatformOverview(month = monthStart()) {
         forecastKwh: nullableNumber(metric?.forecast_kwh),
         actualKwh: nullableNumber(metric?.actual_kwh),
       }
-    })
-  }
-  // Den samlade räkningen saknas eller misslyckades: läs bolag för bolag, där ett fel visas som okänt.
-  return mapWithConcurrency(companies, 8, async company => {
+    }
+    // Äldre databas, eller ett bolag som var för tungt. Ett fel visas då som okänt.
     const [failedEdiel, unresolvedEdiel, openIssues, customers, meteringPoints, customerBlockers, metric] = await Promise.all([
       platformAnalyticsCount('ediel_messages', company.id, ['failed', 'error', 'rejected', 'blocked']),
       platformAnalyticsCount('ediel_messages', company.id, ['pending', 'queued', 'received', 'manual_review']),

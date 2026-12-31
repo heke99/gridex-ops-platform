@@ -667,7 +667,8 @@ async function readSharedSetup(companyIds: string[]): Promise<Map<string, Compan
       .select(`company_id,${ROUTE_PROFILE_COLUMNS}`).in('company_id', ids).in('environment', ['test', 'production'])
       .order('updated_at', { ascending: false }).order('id').range(from, to)),
   ])
-  return new Map(companyIds.map((id) => [id, {
+  // Ett bolag som var för tungt för den samlade räkningen läses för sig.
+  return new Map(companyIds.filter((id) => counts.has(id)).map((id) => [id, {
     counts: counts.get(id)!,
     brpRows: brpRows.filter((row) => row.company_id === id),
     routes: routes.filter((row) => row.company_id === id),
@@ -832,13 +833,14 @@ export async function listActorTestingSummaries(options: {
   companyIds?: string[]
   whiteLabelPlatformId?: string | null
 }): Promise<ActorTestingSummary[]> {
-  const { data, error } = await queryActorTestingCompanies((columns) => {
+  const companies = await readAllRows<ActorTestingCompanyRow>((from, to) => queryActorTestingCompanies((columns) => {
     let query = supabaseService
       .from('companies')
       .select(columns)
       .neq('status', 'deleted_test_only')
       .order('created_at', { ascending: false })
-      .limit(1000)
+      .order('id', { ascending: true })
+      .range(from, to)
 
     if (options.companyIds && options.companyIds.length > 0) {
       query = query.in('id', options.companyIds)
@@ -849,10 +851,7 @@ export async function listActorTestingSummaries(options: {
     }
 
     return query
-  })
-  if (error) throw error
-
-  const companies = (data ?? []) as unknown as ActorTestingCompanyRow[]
+  }))
   const results = await listResultsForCompanies(companies.map((company) => company.id))
   const resultsByCompany = new Map<string, ActorTestResultRow[]>()
   for (const result of results) {

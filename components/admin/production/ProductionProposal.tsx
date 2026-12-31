@@ -4,6 +4,13 @@ import { useActionState, useState } from 'react'
 import Link from 'next/link'
 import { reviewProductionProposal, type Target, type State } from './proposalActions'
 
+const NAMES: Record<string, string> = {
+  Z03L:'Anmälan om leverantörsbyte', Z03LK:'Anmälan om inflyttning', Z03C:'Återtag av anmälan',
+  Z09B:'Byte av balansansvarig', Z09D:'Ändrade uppgifter om produktionen', Z04D:'nätägarens anmälan', Z05L:'Besked om avslut', Z05C:'Återtag av avslut',
+}
+/** Förslaget sparas med sin kod. Personalen ser vad koden betyder. */
+const plain=(text:string)=>text.replace(/Z\d{2}[A-Z]{0,2}/g,code=>NAMES[code]??'Meddelande till nätägaren')
+
 export default function ProductionProposal({target}:{target:Target}) {
   const [state,action,busy]=useActionState(reviewProductionProposal.bind(null,target),{} as State)
   const [kind,choose]=useState('')
@@ -45,7 +52,7 @@ export default function ProductionProposal({target}:{target:Target}) {
     <p role="status">{busy?'Kontrollerar underlaget…':dirty?'Beräkna om efter ändringen.':state.status}</p>
     {!dirty&&state.messageId&&<Link className="font-medium underline" href={`/admin/ediel/messages/${state.messageId}`} prefetch={false}>Öppna meddelandet</Link>}
     {!dirty&&proposal&&<div className="space-y-2 rounded-lg bg-white p-3">
-      <p className="font-semibold">{proposal.code} · {proposal.date}</p><p>{proposal.reason}</p>
+      <p className="font-semibold">{plain(proposal.code)} · {proposal.date}</p><p>{plain(proposal.reason)}</p>
       {proposal.brp&&<p>Balansansvarig {proposal.brp}</p>}
       {proposal.deadline&&<p>Sista dag {proposal.deadline}</p>}
       {proposal.task&&<p className="font-semibold text-amber-900">{proposal.task}</p>}

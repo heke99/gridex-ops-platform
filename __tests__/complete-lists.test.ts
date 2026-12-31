@@ -23,6 +23,9 @@ import { listCustomersPage } from '@/lib/customers/getCustomers'
 import { readContractRegisterPage } from '@/lib/customer-contracts/register'
 import { listCompanyGovernanceSummaries } from '@/lib/tenant/governance'
 import { listDuplicateCustomerGroups } from '@/lib/customers/duplicates'
+import { readCompanyCounts } from '@/lib/platform/companyCounts'
+import { readPlatformOverview } from '@/lib/analytics/platformOverview'
+import { listActorTestingSummaries } from '@/lib/ediel/actorTesting'
 import { readPoaRegister } from '@/lib/customers/poaRegister'
 import { runProductionConsistencyChecks } from '@/lib/ops/reconciliation'
 
@@ -144,7 +147,9 @@ describe('OPS-007: bolagsöversikten', () => {
   it('kallar aldrig ett bolag raderbart när antalet inte kan läsas', async () => {
     db.tables.companies = db.tables.companies.slice(0, 1)
     db.errors.customer_contracts = { code: '57014', message: 'timeout' }
-    await expect(listCompanyGovernanceSummaries()).rejects.toMatchObject({ code: '57014' })
+    expect(await listCompanyGovernanceSummaries()).toMatchObject([{ customers: null, customerContracts: null, missingEdielProfile: null, canHardDelete: false }])
+    db.errors.customer_contracts = { code: '42501', message: 'nekad' }
+    await expect(listCompanyGovernanceSummaries()).rejects.toBeTruthy()
   })
 })
 
@@ -194,3 +199,41 @@ it('OPS-062: fullmaktsregistret kan filtreras på bolag 1 001', async () => {
   const register = await readPoaRegister(memoryClient(db), { isPlatformAdmin: true, companyId: null } as Parameters<typeof readPoaRegister>[1], {})
   expect(register.companies).toHaveLength(1001)
 })
+
+describe('ett tungt bolag fäller inte de andra', () => {
+  const heavy = id(12, 7)
+  const company = (index: number) => ({ id: id(12, index), name: `Bolag ${index}`, status: 'active', created_at: at(index) })
+  const counts = (code?: string) => (args: Record<string, unknown>) => {
+    const ids = args.p_company_ids as string[]
+    if (code && ids.includes(heavy)) throw { code, message: 'avbruten' }
+    return Object.fromEntries(ids.map(value => [value, { customers: 4 }]))
+  }
+  it('halverar gruppen och lämnar bara det tunga bolaget utan antal', async () => {
+    db.rpc.gridex_platform_company_counts_v1 = counts('57014')
+    const ids = many(60, index => id(12, index))
+    const read = (await readCompanyCounts(ids, 'overview'))!
+    expect(ids.filter(value => !read.has(value))).toEqual([heavy])
+    expect(read.get(ids[59])!.count('customers')).toBe(4)
+    db.rpc.gridex_platform_company_counts_v1 = counts('42501')
+    await expect(readCompanyCounts(ids, 'overview')).rejects.toMatchObject({ code: '42501' })
+  })
+  it('översikten visar okänt för det tunga bolaget och läsbart för de andra', async () => {
+    db.tables.companies = many(9, company)
+    db.errors.customers = { code: '57014', message: 'avbruten' }
+    db.rpc.gridex_platform_company_counts_v1 = counts('57014')
+    const rows = (await readPlatformOverview('2026-12'))!
+    expect(rows.find(row => row.companyId === heavy)!.customers).toBeNull()
+    expect(rows.filter(row => row.customers === 4)).toHaveLength(8)
+  })
+  it('översikten döljer inget annat fel bakom den äldre läsningen', async () => {
+    db.tables.companies = many(9, company)
+    db.rpc.gridex_platform_company_counts_v1 = counts('42501')
+    expect(await readPlatformOverview('2026-12')).toBeNull()
+  })
+})
+
+it('aktörstesten läser fler än tusen bolag', async () => {
+  db.tables.companies = many(1101, index => ({ id: id(12, index), name: `Bolag ${index}`, status: 'active', created_at: at(index) }))
+  db.rpc.gridex_platform_company_counts_v1 = () => ({})
+  expect(await listActorTestingSummaries({ scope: 'platform' })).toHaveLength(1101)
+}, 60_000)

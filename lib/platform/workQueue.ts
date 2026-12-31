@@ -147,7 +147,22 @@ function usageItems(row: TenantOperationalUsageRow): PlatformWorkQueueItem[] {
   const companyName = row.companyName
   const updatedAt = row.lastActivityAt ?? null
 
-  if (row.customerBlockers > 0) {
+  if ([row.customerBlockers, row.waitingInfoRequests, row.blockedBillingRows].includes(null)) {
+    items.push({
+      id: `usage-unknown-${row.companyId}`,
+      type: 'usage',
+      companyId: row.companyId,
+      companyName,
+      title: 'Bolagets uppgifter kunde inte räknas',
+      description: 'Läsningen tog för lång tid. Det kan finnas uppgifter som inte visas här.',
+      status: 'warning',
+      nextAction: 'Öppna bolaget och kontrollera arbetskön.',
+      href: `/admin/companies/${row.companyId}`,
+      updatedAt,
+    })
+  }
+
+  if (row.customerBlockers !== null && row.customerBlockers > 0) {
     items.push({
       id: `usage-blockers-${row.companyId}`,
       type: 'usage',
@@ -163,7 +178,7 @@ function usageItems(row: TenantOperationalUsageRow): PlatformWorkQueueItem[] {
     })
   }
 
-  if (row.waitingInfoRequests > 0) {
+  if (row.waitingInfoRequests !== null && row.waitingInfoRequests > 0) {
     items.push({
       id: `usage-info-requests-${row.companyId}`,
       type: 'usage',
@@ -179,7 +194,7 @@ function usageItems(row: TenantOperationalUsageRow): PlatformWorkQueueItem[] {
     })
   }
 
-  if (row.blockedBillingRows > 0) {
+  if (row.blockedBillingRows !== null && row.blockedBillingRows > 0) {
     items.push({
       id: `usage-billing-blocked-${row.companyId}`,
       type: 'billing',

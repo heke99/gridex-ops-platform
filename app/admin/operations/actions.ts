@@ -249,13 +249,13 @@ export async function updateSupplierSwitchStatusFromAdminAction(
   const failureReason = formValue(formData, 'failure_reason')?.trim() || null
   const externalReference = formValue(formData, 'external_reference')?.trim() || null
 
-  if (!requestId) throw new Error('Switch request ID saknas')
-  if (!isManualSwitchStatusSelection(status)) throw new Error('Välj en giltig manuell switchstatus.')
+  if (!requestId) throw new Error('Leverantörsbytet saknas. Öppna det igen från listan.')
+  if (!isManualSwitchStatusSelection(status)) throw new Error('Välj en giltig status för leverantörsbytet.')
   const reloadMessage = 'Ladda om ärendet och kontrollera aktuell status innan du sparar.'
   if (!canEditManualSwitchStatus(expectedStatus) || !expectedUpdatedAt) throw new Error(reloadMessage)
 
   const current = await getSupplierSwitchRequestById(supabase, requestId)
-  if (!current?.company_id) throw new Error('Switchärendet hittades inte för bolaget.')
+  if (!current?.company_id) throw new Error('Leverantörsbytet hittades inte för bolaget.')
   if (current.status !== expectedStatus || current.updated_at !== expectedUpdatedAt) throw new Error(reloadMessage)
 
   const { data, error } = await supabase.rpc('gridex_update_manual_supplier_switch_status_v1', {
@@ -307,19 +307,19 @@ export async function validateSupplierSwitchBeforeProcessingAction(
   const requestId = formValue(formData, 'request_id') ?? ''
 
   if (!requestId) {
-    throw new Error('Switch request ID saknas')
+    throw new Error('Leverantörsbytet saknas. Öppna det igen från listan.')
   }
 
   const request = await getSupplierSwitchRequestById(supabase, requestId)
 
   if (!request || (scope.companyId && request.company_id !== scope.companyId)) {
-    throw new Error('Switchärendet hittades inte')
+    throw new Error('Leverantörsbytet hittades inte')
   }
 
   const site = await findCustomerSiteById(supabase, request.site_id)
 
   if (!site) {
-    throw new Error('Anläggningen för switchärendet hittades inte')
+    throw new Error('Anläggningen för leverantörsbytet hittades inte')
   }
 
   const normal = isNormalSwitchRequest(request)
@@ -389,7 +389,7 @@ export async function validateSupplierSwitchBeforeProcessingAction(
       event: {
         eventType: 'validation_passed',
         eventStatus: 'ready_for_processing',
-        message: 'Validering godkänd. Ärendet flyttades från draft till queued och är redo för processing.',
+        message: 'Validering godkänd. Bytet är inte längre ett utkast utan ligger i kö och är redo att behandlas.',
         payload: validationSnapshot,
       },
     })
@@ -448,7 +448,7 @@ export async function finalizeSupplierSwitchExecutionAction(
   const requestId = formValue(formData, 'request_id') ?? ''
 
   if (!requestId) {
-    throw new Error('Switch request ID saknas')
+    throw new Error('Leverantörsbytet saknas. Öppna det igen från listan.')
   }
 
   const result = await finalizeSupplierSwitchExecution(supabase, {

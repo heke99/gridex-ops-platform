@@ -1,3 +1,4 @@
+import { formatStatusLabel } from '@/lib/ui/format'
 //components/admin/customers/contracts/helpers.ts
 import { formatSwedishTime } from "@/lib/time/swedishTime"
 import { getContractLifecycleSummary } from "@/lib/customer-contracts/lifecycle";
@@ -367,7 +368,7 @@ export function getContractUiRecommendations(
       id: "switch-supplier",
       title: "Följ upp leverantörsbyte",
       description:
-        "Detta avtal är markerat som kund byter leverantör. Kontrollera att switchflödet finns och följs upp i operationsdelen.",
+        "Detta avtal är markerat som kund byter leverantör. Kontrollera att leverantörsbytet finns och följs upp.",
       href: `${baseCustomerHref}?tab=switch-operations#switch-operations`,
       ctaLabel: "Gå till leverantörsbyte",
       tone: "warning",
@@ -558,16 +559,16 @@ export function getContractOpsStatus(
     opsContext.outboundRequests,
   );
 
-  let switchSummary = "Ingen switch hittad";
+  let switchSummary = "Inget leverantörsbyte hittades";
   if (relevantSwitchRequests.length > 0) {
     const latest = relevantSwitchRequests[0];
-    switchSummary = `Switch finns (${latest.request_type} • ${latest.status})`;
+    switchSummary = `Leverantörsbyte finns (${formatStatusLabel(latest.status)})`;
   }
 
-  let outboundSummary = "Ingen outbound hittad";
+  let outboundSummary = "Inget utskick hittades";
   if (relevantOutboundRequests.length > 0) {
     const latest = relevantOutboundRequests[0];
-    outboundSummary = `Outbound finns (${latest.status} • ${latest.channel_type})`;
+    outboundSummary = `Utskick finns (${formatStatusLabel(latest.status)})`;
   }
 
   return {
@@ -609,21 +610,21 @@ export function getContractEditQuickActions(
     if (ops.relevantSwitchRequests.length === 0) {
       actions.push({
         id: "switch-missing",
-        title: "Switch saknas",
+        title: "Leverantörsbyte saknas",
         description:
-          "Avtalet är markerat som leverantörsbyte men inget switchärende hittades ännu för anläggningen.",
+          "Avtalet är markerat som leverantörsbyte men inget byte har skapats för anläggningen.",
         href: `${baseCustomerHref}?tab=switch-operations#switch-operations`,
-        label: "Skapa / granska switch",
+        label: "Skapa eller granska bytet",
         tone: "danger",
       });
     } else if (ops.relevantOutboundRequests.length === 0) {
       const latestSwitch = ops.relevantSwitchRequests[0];
       actions.push({
         id: "switch-exists-no-outbound",
-        title: "Switch finns men outbound saknas",
-        description: `Switchärende finns redan (${latestSwitch.status}) men inget outbound hittades ännu.`,
+        title: "Bytet finns men har inte skickats",
+        description: `Leverantörsbytet har status ${formatStatusLabel(latestSwitch.status)} men inget utskick finns ännu.`,
         href: `${baseCustomerHref}?tab=switch-operations#switch-operations`,
-        label: "Följ upp switch",
+        label: "Följ upp bytet",
         tone: "warning",
       });
     } else {
@@ -639,13 +640,13 @@ export function getContractEditQuickActions(
         id: "switch-with-outbound",
         title:
           latestOutbound.status === "failed"
-            ? "Switch outbound har fallerat"
+            ? "Anmälan om bytet misslyckades"
             : latestOutbound.status === "acknowledged"
-              ? "Switch outbound är kvitterad"
-              : "Switch outbound pågår",
-        description: `Senaste outbound är ${latestOutbound.status} via ${latestOutbound.channel_type}.`,
+              ? "Anmälan om bytet är kvitterad"
+              : "Anmälan om bytet pågår",
+        description: `Senaste utskicket har status ${formatStatusLabel(latestOutbound.status)}.`,
         href: `${baseCustomerHref}?tab=switch-operations#switch-operations`,
-        label: "Öppna switchstatus",
+        label: "Öppna leverantörsbytet",
         tone,
       });
     }
@@ -657,9 +658,9 @@ export function getContractEditQuickActions(
         id: "move-out-missing",
         title: "Utflytt markerad men inget ärende hittat",
         description:
-          "Avtalet är markerat som move out men inget relevant switch-/operationsärende hittades ännu.",
+          "Avtalet är markerat som utflytt men inget ärende har skapats.",
         href: `${baseCustomerHref}?tab=switch-operations#switch-operations`,
-        label: "Öppna operations",
+        label: "Öppna ärenden",
         tone: "danger",
       });
     } else {

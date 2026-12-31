@@ -133,7 +133,7 @@ function invalidProductionRow(row: NormalizedValueRow): boolean {
 
 /**
  * Tid som varje register täcker när flera register mäter samtidigt, så att det ena inte gömmer
- * en lucka i det andra. Register som avlöser varandra, till exempel vid mätarbyte, räknas ihop.
+ * en lucka i det andra. Register som avlöser varandra, vid mätarbyte eller mellan dag och natt, räknas ihop.
  */
 function parallelRegisterCoverage(intervals: Array<{ register: string | null; start: number; end: number }>, from: number): number[] {
   const registers = new Map<string, typeof intervals>()
@@ -141,9 +141,16 @@ function parallelRegisterCoverage(intervals: Array<{ register: string | null; st
     if (interval.register === null) return []
     registers.set(interval.register, [...registers.get(interval.register) ?? [], interval])
   }
-  const parallel = [...registers.values()].map(rows => ({ rows, first: rows[0].start, last: Math.max(...rows.map(row => row.end)) }))
-    .filter((own, _index, all) => all.some(other => other !== own && other.first < own.last && own.first < other.last))
-  return parallel.map(({ rows }) => {
+  const parallel = new Set<string>()
+  const open: typeof intervals = []
+  for (const interval of [...intervals].sort((a, b) => a.start - b.start)) {
+    // Bara intervall som ännu pågår kan överlappa det nya.
+    for (let index = open.length - 1; index >= 0; index -= 1) if (open[index].end <= interval.start) open.splice(index, 1)
+    for (const other of open) if (other.register !== interval.register) parallel.add(other.register!).add(interval.register!)
+    open.push(interval)
+  }
+  return [...parallel].map((register) => {
+    const rows = registers.get(register)!
     let covered = 0
     let cursor = from
     for (const { start, end } of rows) if (end > cursor) { covered += end - Math.max(start, cursor); cursor = end }

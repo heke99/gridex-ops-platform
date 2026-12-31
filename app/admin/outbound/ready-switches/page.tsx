@@ -63,8 +63,8 @@ export default async function ReadySwitchesPage() {
  return (
  <div className="min-h-screen">
  <AdminHeader
- title="Bulk: redo för byte"
- subtitle="Köa externa leverantörsbytesrequests i bulk för switchärenden som är klara att skickas vidare. Du kan även köa enskilda ärenden manuellt."
+ title="Byten som är redo att skickas"
+ subtitle="Lägg flera leverantörsbyten i kö på en gång när de är klara att skickas. Du kan också lägga ett i taget."
  userEmail={context.email}
  />
 
@@ -73,7 +73,7 @@ export default async function ReadySwitchesPage() {
  <div className="grid gap-4 md:grid-cols-3">
  <div className="rounded-2xl bg-slate-50 px-4 py-4 ">
  <div className="text-sm text-slate-700 ">
- Aktiva switchärenden
+ Pågående leverantörsbyten
  </div>
  <div className="mt-2 text-2xl font-semibold text-slate-950 ">
  {readyRequests.length}
@@ -138,7 +138,7 @@ export default async function ReadySwitchesPage() {
  Startdatum
  </th>
  <th className="px-6 py-4 font-semibold text-slate-700 ">
- Outbound
+ Utskick
  </th>
  <th className="px-6 py-4 font-semibold text-slate-700 ">
  Manuell

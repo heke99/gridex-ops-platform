@@ -29,8 +29,8 @@ export default function MessageContentRetentionWorkspace({companyId,permissions}
   const read=latestRead.current+=1;setRecord(null)
   const next=await call(`/${encodeURIComponent(id)}`) as BlobRetentionDecision
   if(read!==latestRead.current)return
-  if(next.decisionId!==id)throw Error('Svaret gäller ett annat beslut. Läs beslutet igen.')
-  setRecord(next);setDecisionId(id)
+  if(next.decisionId.toLowerCase()!==id.toLowerCase())throw Error('Svaret gäller ett annat beslut. Läs beslutet igen.')
+  setRecord(next);setDecisionId(next.decisionId)
  }
  async function submit(event:FormEvent<HTMLFormElement>){
   event.preventDefault();const form=new FormData(event.currentTarget)

@@ -119,7 +119,7 @@ export default async function MissingBillingUnderlaysPage({
  <div className="min-h-screen">
  <AdminHeader
  title="Bulk: saknade billing-underlag"
- subtitle="Identifiera mätpunkter som saknar billing-underlag för vald månad och köa outbound utan dubbletter."
+ subtitle="Identifiera mätpunkter som saknar faktureringsunderlag för vald månad och lägg begäran i kö utan dubbletter."
  userEmail={context.email}
  />
 
