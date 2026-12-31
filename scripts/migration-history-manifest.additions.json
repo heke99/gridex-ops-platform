@@ -1074,6 +1074,8 @@
     "20270120679404_publish_chosen_default_price_option.sql": "c864a14441ffa842712fea9b6d0b5ad6c61d099b0bb6f7bdbb266d8e0de158dd",
     "20270120679405_portfolio_settlement_correction_order.sql": "e833f09134a1dff073f035423d6a0c201acf8b18766d79c4325ce2a7e0bc0b83",
     "20270120679406_reopened_invoice_clears_paid_at.sql": "4644566ecb3fd99d1726c98bc086ab501ee38eccc76bc44e29a13c057313c444",
-    "20270120679407_interrupted_provider_events_stop.sql": "41daf9fa9865e27b7fc5183359aaa3d8ee0248b9d99778be58cd3c205cd81d5b"
+    "20270120679407_interrupted_provider_events_stop.sql": "41daf9fa9865e27b7fc5183359aaa3d8ee0248b9d99778be58cd3c205cd81d5b",
+    "20270120679450_platform_company_counts.sql": "cc47e4d5979768bf36fe2a44a9d496f13d2ac8c17e52ef38536b1fb7f88c94a4",
+    "20270120679451_inbound_review_overdue_and_prefix_lock.sql": "1e2f752281c9bd167254e0bed3c1b950ba89a8ac963e19d2e6f0aa65fcef355c"
   }
 }
