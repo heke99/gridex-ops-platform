@@ -833,6 +833,6 @@ export const CASES: Record<string, Case | Case[]> = {
       insert into public.portfolio_settlement_permission_grants(user_id,permission,company_id,granted_by,reason,valid_from)
         values ('${MEMBER.A}','portfolio_settlement.correct','${COMPANY.A}','${PLATFORM_ADMIN}','Prov','2026-01-01')` },
   gridex_materialize_publication_price_options_v1: { args: pick => ({ p_publication_version_id: pick('contract_publication_versions') }) },
-  gridex_update_company_and_rebuild_legal_profile: { args: () => ({ p_input: { org_number: '5560360793' }, p_mark_reviewed: false }) },
+  gridex_update_company_and_rebuild_legal_profile: { args: pick => ({ p_company_id: pick('companies'), p_input: { org_number: '5560360793' }, p_mark_reviewed: false }) },
   gridex_platform_company_counts_v1: { args: () => ({ p_view: 'usage', p_excluded_user_ids: [] }) },
 }
