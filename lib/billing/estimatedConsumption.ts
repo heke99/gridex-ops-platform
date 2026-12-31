@@ -68,7 +68,7 @@ async function rememberGridOwnerAnnual(input: { companyId: string; customerId: s
     let annualKwh: number | null = null
     try {
       const { site } = parseInboundProdatBusinessData(message as unknown as Parameters<typeof parseInboundProdatBusinessData>[0])
-      if (site.facilityId === facility) annualKwh = site.annualEnergyKwh
+      if (site.facilityId === facility) annualKwh = typeof site.annualEnergyKwh === 'number' ? site.annualEnergyKwh : null
     } catch { continue }
     if (annualKwh === null || !(annualKwh > 0)) continue
     await estimateRpc('gridex_save_annual_consumption_v1', {

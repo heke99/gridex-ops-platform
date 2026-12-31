@@ -154,7 +154,7 @@ export default function CustomerBillingMeteringCard({
     underlaysByPeriod.set(period, rows)
   }
   const estimatedPeriods = [...underlaysByPeriod].filter(([, rows]) => rows.some((row) =>
-    row.status !== 'cancelled' && ['consumption_estimate', 'normalized_metering_values+consumption_estimate'].includes(row.source_system),
+    ['consumption_estimate', 'normalized_metering_values+consumption_estimate'].includes(row.source_system),
   )).map(([period]) => period).sort().slice(-3)
   const latestPeriod = [...underlaysByPeriod.keys()].sort().at(-1) ?? null
   const currentRows = latestPeriod ? underlaysByPeriod.get(latestPeriod) ?? [] : []

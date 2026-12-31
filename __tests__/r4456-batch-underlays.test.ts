@@ -5,6 +5,8 @@ import { prepareInvoiceDraftsForReview } from '@/lib/billing/invoiceReviewPrepar
 
 type Row = Record<string,unknown>
 const io = vi.hoisted(() => ({ task:vi.fn(), rpc:vi.fn(), lock:vi.fn(), capture:vi.fn() }))
+// Rättelsen av fakturerade uppskattningar har egna prov (ratta-u-estimate-calculation och ratta-u-estimate-sql).
+vi.mock('@/lib/billing/estimateCorrections', () => ({ saveEstimateCorrections: async () => [] }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/ediel/retention/financeCopyRetention',()=>({requireInvoiceSourceCopiesAvailable:async()=>{}}))
 vi.mock('@/lib/events/domainEvents',()=>({emitDomainEvent:async()=>{}}))
