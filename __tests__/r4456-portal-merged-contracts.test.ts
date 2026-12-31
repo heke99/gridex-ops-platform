@@ -20,6 +20,7 @@ it('bevarar läsning och ägarens ånger genom två genomförda sammanslagningar
  await applyForwardMigration(db,'20270110110000_merge_signed.sql')
  await applyForwardMigration(db,'20270110165000_merged_read_ids.sql')
  await applyForwardMigration(db,'20270110167000_merge_pending_contracts.sql')
+ await applyForwardMigration(db,'20270120680001_contract_notice_days')
  const next=uid(850), primary=uid(851), own=uid(852)
  io.user=A.reviewer
  await seed(db,`

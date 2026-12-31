@@ -59,6 +59,8 @@ it('kunden signerar dagarna: de fryses i prisbilden, och ett avtal med månader 
   try {
     await prepareSigning(signing)
     await applyForwardMigration(signing, '20270120680001_contract_notice_days')
+    await plant(signing, `insert into public.company_email_settings(company_id,sender_email,sender_name,domain,verification_status,sender_mode,is_active) values('${CLIENT_A}','info@example.invalid','Test','example.invalid','verified','verified_domain',true);
+      insert into public.company_email_templates(company_id,template_key,name,subject,body_html,body_text) values('${CLIENT_A}','contract.confirmation_sent','Test','Test','<p>Test</p>','Test')`)
     const frozen = async (n: number, days: number | null, months: number | null) => {
       const t = await seedSignable(signing, n, CLIENT_A, { status: 'draft' })
       await plant(signing, `delete from customer_contract_signature_requests where id='${t.request}';
@@ -96,7 +98,7 @@ it('formuläret tar månader eller dagar, inte båda', () => {
 
 it('avtals-PDF, kund-API och fakturans underlag visar dagarna', () => {
   expect([noticePeriodText({ notice_days: 14 }), noticePeriodText({ notice_days: 1 }), noticePeriodText({ notice_months: 1 }), noticePeriodText({ notice_months: 3 }), noticePeriodText({})]).toEqual(['14 dagar', '1 dag', '1 månad', '3 månader', null])
-  const pdf = (extra: object) => buildAgreementPdfBuffer({ companyName: 'B', customerName: 'K', customerNumber: '1', contractNumber: '2', contractName: 'A', signedAt: '2027-01-01T00:00:00Z', legalVersions: [], ...extra } as never).toString('latin1')
+  const pdf = (extra: object) => buildAgreementPdfBuffer({ companyName: 'B', customerName: 'K', customerNumber: '1', contractNumber: '2', contractName: 'A', signedAt: '2027-01-01T00:00:00Z', legalVersions: [], ...extra } as never).toString('latin1').replace(/\\([0-7]{3})/g, (_, code: string) => String.fromCharCode(parseInt(code, 8)))
   expect(pdf({ noticeDays: 14 })).toContain('Uppsägningstid: 14 dagar')
   expect(pdf({ noticeMonths: 3 })).toContain('Uppsägningstid: 3 månader')
   expect(publicPortalContract('c', { id: 'a', notice_days: 14 })).toMatchObject({ notice_days: 14, notice_months: null })
