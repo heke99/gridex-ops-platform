@@ -189,8 +189,12 @@ describe('förutsättningar', () => {
     // November stannade och har inget underlag. December är ändå stoppad.
     expect(await next(12)).toMatchObject({ state: 'limit_reached', months: 2 })
     expect(await rows(`select metadata->>'billingMonth' m, status from public.customer_operation_tasks where task_type = 'metering_estimate_limit_reached' order by 1`)).toEqual([{ m: '2026-11', status: 'open' }, { m: '2026-12', status: 'open' }])
-    // Riktiga värden för den senaste månaden bryter serien.
+    // Ett sparat underlag som väntar på mätvärden bryter inte serien.
     await seed(`update gridex_billing_source.underlay_bindings set source_basis = source_basis - 'estimate' where underlay_id = $1`, [first.id])
+    await seed('update public.billing_underlays set missing_values_count = 1 where id = $1', [first.id])
+    expect(await next(12)).toMatchObject({ state: 'ready', monthsBefore: 1 })
+    // Riktiga värden för den senaste månaden bryter serien.
+    await seed('update public.billing_underlays set missing_values_count = 0 where id = $1', [first.id])
     expect(await next(12)).toMatchObject({ state: 'ready', monthsBefore: 0 })
   }, LIMIT)
 })
