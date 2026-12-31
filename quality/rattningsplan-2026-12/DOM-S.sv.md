@@ -3,7 +3,7 @@
 Underlag: 64 fall. 61 rättade, 1 finns inte, 2 väntar.
 Inga frågor till ägaren är öppna. Proven ligger i `__tests__/`.
 
-Migreringarna 20270120679700–679705 måste köras före koden. Annars nekar databasen
+Migreringarna 20270120679700–679705 och 679708 måste köras före koden, 679708 efter paket A:s 679299. Annars nekar databasen
 de nya uppgifterna i samtycken och villkorsändringar.
 
 ## Provläge

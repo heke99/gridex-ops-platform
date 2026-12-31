@@ -94,7 +94,7 @@ it.each(cases)('timme, signeringslänk, %s: samtycket krävs på sidan och i dat
   const t = await agreement(values('hourly')), receipt = await loadOnlineSignatureReceipt(t.token)
   expect(isDynamicPriceContract(receipt.consent_contract_type)).toBe(true)
   await expect(signOnline(db, t)).rejects.toThrow('dynamic_price_consent_required')
-  await ensureDynamicPriceConsentForSigning({ companyId: CLIENT_A, customerId: t.customer, contractId: t.contract, contractType: receipt.consent_contract_type, accepted: true,
+  await ensureDynamicPriceConsentForSigning({ companyId: CLIENT_A, customerId: t.customer, contractId: t.contract, contractType: receipt.consent_contract_type ?? null, accepted: true,
     riskInformationVersion: DYNAMIC_PRICE_RISK_VERSION, today: '2026-12-31', basis: { signatureRequestId: receipt.request_id, pricingSnapshotSha256: receipt.pricing_snapshot_sha256 } })
   await signOnline(db, t)
   expect(await status(t)).toBe('signed')

@@ -91,6 +91,18 @@ it('PROD-159: kvittot säger om avtalet kan signeras', async () => {
   await seed(`update companies set suspended_at=null where id=$1`, [company])
 })
 
+it('den personliga länken visar bara kundens eget avtal och slutar gälla när den återkallas, även efter signering', async () => {
+  const mine = await agreement(), neighbour = await agreement()
+  await sign(mine.token)
+  expect(await receipt(mine.token)).toMatchObject({ company_id: company, customer_id: mine.customer, contract_id: mine.contract, signed_at: expect.anything() })
+  expect(JSON.stringify(await receipt(mine.token))).not.toContain(neighbour.contract)
+  await expect(receipt(hex())).rejects.toThrow('signature_link_not_found')
+  await seed('update customer_contract_signature_requests set customer_contract_id=$2 where id=$1', [mine.request, neighbour.contract])
+  await expect(receipt(mine.token)).rejects.toThrow('signature_exact_locked_chain_invalid')
+  await seed('update customer_contract_signature_requests set customer_contract_id=$2,revoked_at=now() where id=$1', [mine.request, mine.contract])
+  await expect(receipt(mine.token)).rejects.toThrow('signature_link_revoked')
+})
+
 it('PROD-183: jobbet släpps först när fullmakt och avtal är arkiverade', async () => {
   const a = await agreement()
   await sign(a.token)
