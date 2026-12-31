@@ -1,5 +1,6 @@
 // Fallen för provet av bolagsgränsen. Argument med samma namn betyder samma sak i nästan alla
 // funktioner och får sitt värde ur ARGUMENTS. Avvikelser och JSON-kommandon står i CASES.
+import { gridOwnerAnswerCompanyCases } from './gridOwnerAnswerCompanyCases'
 import { readFileSync } from 'node:fs'
 import { firstZ03CompanyCases } from './firstZ03CompanyCases'
 import { firstMailCompanyCases } from './firstMailCompanyCases'
@@ -321,6 +322,7 @@ const websiteOffer = (graph: SeedGraph) => (['A', 'B'] as const).map(side => {
 }).join(';')
 
 export const CASES: Record<string, Case | Case[]> = {
+  ...gridOwnerAnswerCompanyCases,
   gridex_finalize_supplier_switch_v1: { args: pick => ({ p_request_id: pick('supplier_switch_requests') }) },
   gridex_create_website_customer_contract: {
     args: (pick, graph) => ({ p_contract_payload: { public_contract_offer_id: pick('public_contract_offers'), offer_reference: 'PROV-A', customer_id: pick('customers'), site_id: pick('customer_sites'),

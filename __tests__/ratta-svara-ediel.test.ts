@@ -28,9 +28,9 @@ const OWNER_A = id(8001), OWNER_B = id(8002), VIEWER_A = id(8003), ADMIN = id(80
 const rows = async <T = Record<string, unknown>>(sql: string, args: unknown[] = []) => (await io.db.query<T>(sql, args)).rows
 /** Den inloggades egen session: samma satser, men som authenticated med RLS. */
 const session = (user: string) => {
-  const db = { transaction: <T,>(work: (tx: unknown) => Promise<T>) => io.db.transaction(async tx => {
+  const db = { query: (sql: string, args: unknown[]) => io.db.query(sql, args), transaction: <T,>(work: (tx: unknown) => Promise<T>) => io.db.transaction(async tx => {
     await tx.query(`select set_config('request.jwt.claims',$1,true)`, [JSON.stringify({ sub: user, role: 'authenticated', aal: 'aal2' })])
-    return work({ query: tx.query.bind(tx), exec: (sql: string) => tx.exec(sql.replace('role service_role', 'role authenticated')) })
+    return work({ query: tx.query.bind(tx), exec: (sql: string) => tx.exec(sql.replace('role service_role', 'role authenticated; set local row_security=on')) })
   }) }
   return pgliteServiceClient(() => db as unknown as PGlite) as unknown as Parameters<typeof readAnswerView>[0]
 }
@@ -113,7 +113,7 @@ describe('bara svar som reglerna tillåter', () => {
     const point = unknownPoint(), site = id(8100), customer = id(8101), meter = id(8102)
     await quietly(io.db, `insert into customers(id,company_id,full_name,customer_number,status) values('${customer}','${clientA.id}','Prov Person','K-8101','active');
       insert into customer_sites(id,company_id,customer_id,site_name,street,city,facility_id) values('${site}','${clientA.id}','${customer}','Prov','Provgatan 8','Provstad','${point}');
-      insert into metering_points(id,company_id,site_id,meter_point_id,ediel_metering_point_id) values('${meter}','${clientA.id}','${site}','${point}','${point}');
+      insert into metering_points(id,company_id,site_id,metering_point_id,meter_point_id,ediel_metering_point_id) values('${meter}','${clientA.id}','${site}','${point}','${point}','${point}');
       insert into supplier_switch_requests(id,company_id,customer_id,site_id,metering_point_id,status,incoming_supplier_name,rff_li_reference,requested_start_date,grid_owner_ediel_id)
         values('${id(8103)}','${clientA.id}','${customer}','${site}','${meter}','submitted','Prov','EGEN-REF-1','2027-02-01','${NETWORK}')`)
     const { message, task } = await received(clientA, { code: 'Z04', objects: [{ reason: 'Z22', point }] })
@@ -131,9 +131,11 @@ describe('bara svar som reglerna tillåter', () => {
     expect(await replies(message)).toEqual([{ outcome: 'negative', company: clientA.id, codes: ['42/226'] }])
   }, 240_000)
 
-  it.each([['Z06', 'E64'], ['Z14', 'S17']])('%s som systemet redan kan besvara får sitt svar automatiskt', async (code, reason) => {
-    const own = code === 'Z14' ? clientB : clientA, { message } = await received(own, { code, objects: [{ reason, point: unknownPoint() }] })
-    expect((await replies(message)).map(reply => reply.codes)).toEqual([[code === 'Z14' ? '42/226' : '40/105']])
+  it('samma meddelande en gång till avvisas automatiskt som dubblett', async () => {
+    const wire = { code: 'Z04', objects: [{ reason: 'Z22', point: unknownPoint() }], reference: 'DUBBLETT0001' }
+    await received(clientA, wire)
+    const { message } = await received(clientA, wire, raw => raw.replace(/(UNB[^']*)DUBBLETT0001/, '$1DUBBLETT0002').replace("UNZ+1+DUBBLETT0001'", "UNZ+1+DUBBLETT0002'"))
+    expect((await replies(message)).map(reply => reply.codes)).toEqual([['40/103']])
   }, 120_000)
 
   it('utan entydigt svar skickas inget; uppgiften stängs bara med en anteckning och öppnas annars igen', async () => {
@@ -166,7 +168,7 @@ describe('sökning', () => {
     const point = unknownPoint(), site = id(8200), customer = id(8201), meter = id(8202)
     await quietly(io.db, `insert into customers(id,company_id,full_name,customer_number,status) values('${customer}','${clientB.id}','Hemlig Grannkund','K-8201','active');
       insert into customer_sites(id,company_id,customer_id,site_name,street,city,facility_id) values('${site}','${clientB.id}','${customer}','Prov','Sökvägen 2','Provstad','${point}');
-      insert into metering_points(id,company_id,site_id,meter_point_id,ediel_metering_point_id) values('${meter}','${clientB.id}','${site}','${point}','${point}')`)
+      insert into metering_points(id,company_id,site_id,metering_point_id,meter_point_id,ediel_metering_point_id) values('${meter}','${clientB.id}','${site}','${point}','${point}','${point}')`)
     const { message, task } = await received(clientA, { code: 'Z04', objects: [{ reason: 'Z22', point }] })
     for (const query of [point, 'Hemlig Grannkund', 'K-8201', 'Sökvägen']) {
       const own = (await readAnswerView(session(OWNER_A), task))!

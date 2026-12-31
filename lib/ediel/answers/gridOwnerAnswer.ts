@@ -32,14 +32,14 @@ const OPEN_SWITCHES = ['queued', 'submitted', 'accepted', 'completed', 'cancella
 const text = (value: unknown) => typeof value === 'string' && value.trim() ? value.trim() : null
 const rows = async (read: PromiseLike<{ data: unknown; error: unknown }>): Promise<Row[]> => {
   const { data, error } = await read
-  if (error || !Array.isArray(data)) throw new Error('ediel_answer_read_failed')
+  if (error || !Array.isArray(data)) throw new Error('ediel_answer_read_failed', { cause: error })
   return data as Row[]
 }
 
 export async function readAnswerView(client: Client, taskId: string): Promise<AnswerView | null> {
   if (!isUuid(taskId)) return null
   const { data, error } = await client.rpc('gridex_ediel_answer_view_v1' as never, { p_task: taskId } as never)
-  if (error) throw new Error('ediel_answer_view_unavailable')
+  if (error) throw new Error('ediel_answer_view_unavailable', { cause: error })
   const view = data as unknown as AnswerView | null
   if (view && (view.taskId !== taskId || !Array.isArray(view.openLines))) throw new Error('ediel_answer_view_unavailable')
   return view
