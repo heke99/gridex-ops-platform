@@ -301,6 +301,8 @@ it('keeps sending with the previous list after its time, with an alarm at once, 
   // now() är transaktionens start. Larmet prövas därför med listans sparade tid flyttad bakåt.
   await saved('v3', `this_update=now()-interval '1 hour',next_update=now()-interval '1 second'`)
   expect(await alarms()).toEqual(['crl_overdue'])
+  // Påminnelsen följer driftens inställning, som är 24 timmar från början.
+  await seed(db, `insert into ops_alarm_mail_settings(recipient_email,sending_company_id,updated_by) values('drift@example.invalid','${A}','${ADMIN}')`)
   await saved('v3', `this_update=now()-interval '27 hours',next_update=now()-interval '25 hours'`)
   expect(await alarms()).toEqual(['crl_overdue_reminder'])
   // Det ordinarie hämtjobbet tar samma källor. En källa utan svar slår inte ut listan.
