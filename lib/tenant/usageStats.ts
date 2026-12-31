@@ -146,7 +146,11 @@ async function listCompanies(requireOperationalScope = false): Promise<Array<{ i
     .select('id, name, status')
     .order('created_at', { ascending: false })
     .order('id', { ascending: true })
-    .range(from, to), { key: (row) => row })
+    .range(from, to), { key: (row) => row }).catch((error: unknown) => {
+    // Ett oläsbart svar avvisas med samma felkod som en ogiltig rad nedan.
+    if (requireOperationalScope && error instanceof Error && !('code' in error)) return null
+    throw error
+  })
 
   if (requireOperationalScope) {
     const ids = new Set<string>()
@@ -163,7 +167,7 @@ async function listCompanies(requireOperationalScope = false): Promise<Array<{ i
       throw Object.assign(new Error('Current company inventory is unavailable'), { code: 'TENANT_OPERATIONAL_COMPANIES_UNAVAILABLE' })
     }
   }
-  return data
+  return data ?? []
 }
 
 async function operationalCount(table: string, companyId: string, status: string): Promise<number> {

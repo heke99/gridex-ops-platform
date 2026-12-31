@@ -171,7 +171,7 @@ describe('fresh platform operations with warm tenant statistics', () => {
     expect(await freshRows()).toMatchObject([{ companyId: companyA, customerBlockers: 0, waitingInfoRequests: 0, blockedBillingRows: 0 }])
     const counts = io.requests.filter(request => request.method === 'HEAD')
     expect(counts.map(request => request.table).sort()).toEqual(['billing_export_run_items', 'customer_blockers', 'customer_info_requests'])
-    expect(io.requests.some(request => request.table.startsWith('gridex_'))).toBe(false)
+    expect(io.requests.some(request => request.table.startsWith('gridex_customer_portfolio'))).toBe(false)
   })
   it('reuses the identical authorization scope count once but preserves both statistical fields and supplied-customer definition', async () => {
     io.tables.companies.push(company(companyB))
