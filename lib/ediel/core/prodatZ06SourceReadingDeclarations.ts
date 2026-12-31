@@ -1,13 +1,14 @@
 import type {EdielMessageRow} from '@/lib/ediel/types'
 import type {CanonicalEdielPolicy,ProdatDependentConditionFacts} from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 import {prodatRegisterGroups} from '@/lib/ediel/prodat/prodatRegisterGroups'
-import {prodatRegisterReadingMarket,prodatRegisterReadingState,prodatRegisterReadingSubtype} from '@/lib/ediel/prodat/prodatRegisterReadings'
+import {declaresNoReadings,prodatRegisterReadingMarket,prodatRegisterReadingState,prodatRegisterReadingSubtype} from '@/lib/ediel/prodat/prodatRegisterReadings'
 import {tokenizeEdifact,segmentComposite} from './edifactTokenizer'
 
 /** P26.A r3 p18-20: in a received grid-owner Z06F/Z06G, each object's own
  * supplied first-register 259 declares that its readings follow in UTILTS.
  * This is an incoming declaration only, never register inventory or evidence
- * that a UTILTS message was received. Absence or a malformed value is unknown. */
+ * that a UTILTS message was received. Complete absence declares that none
+ * follow (P26.A p66). A malformed or misplaced value is unknown. */
 export function sourceProdatZ06ReadingDeclarations(input:{message:EdielMessageRow;policy:CanonicalEdielPolicy}):ProdatDependentConditionFacts['registerObjects']|null{
  const {message,policy}=input
  if(message.direction!=='inbound'||message.message_code!=='Z06'||!message.raw_payload||policy.family!=='PRODAT'||policy.code!=='Z06'
@@ -30,6 +31,7 @@ export function sourceProdatZ06ReadingDeclarations(input:{message:EdielMessageRo
   const own=prodatRegisterReadingSubtype('Z06',group.segments,wire.una)===policy.subtype
   const invalid=siblings.some(row=>!row.validRegisterChain||prodatRegisterReadingState('259',row.segments,wire.una).malformed)
   return {meteringPointId:group.itemId!,identityAgency:group.identityAgency as '9'|'89',
-   meterReadingsSentInUtilts:own&&!invalid&&state.present&&!state.malformed&&state.value?true:null}
+   meterReadingsSentInUtilts:own&&!invalid&&state.present&&!state.malformed&&state.value?true
+    :own&&!invalid&&declaresNoReadings(siblings,wire.una)?false:null}
  })
 }

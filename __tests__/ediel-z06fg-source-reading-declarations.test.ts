@@ -37,18 +37,19 @@ it.each(['F','G'] as const)('received Z06%s without a stored root fact declares 
   expect(sourceProdatZ06ReadingDeclarations({message,policy:decision.policy!})).toEqual([{meteringPointId:OWNER.external,identityAgency:'9',meterReadingsSentInUtilts:true}])
 })
 
-it('received Z06F without its own 259 stays an undetermined held header; no root or invented declaration fills it',()=>{
+// P26.A §2.6 s.66: endast om räkneverkskod anges kommer mätarställningar i UTILTS (SIM-09, EL-27).
+it('received Z06F without its own 259 declares that no readings follow and is accepted',()=>{
   const message=received('F',raw=>units(raw.replace(OWN259,''),-2))
   const {decision,header:h,reasons}=header(message)
-  expect(h).toBe('held');expect(reasons).toContain('PRODAT_DEPENDENT_CONDITION_UNDETERMINED')
-  expect(sourceProdatZ06ReadingDeclarations({message,policy:decision.policy!})).toEqual([{meteringPointId:OWNER.external,identityAgency:'9',meterReadingsSentInUtilts:null}])
+  expect(h).toBe('accepted');expect(reasons).toEqual([])
+  expect(sourceProdatZ06ReadingDeclarations({message,policy:decision.policy!})).toEqual([{meteringPointId:OWNER.external,identityAgency:'9',meterReadingsSentInUtilts:false}])
 })
 
 it('received Z06G without its own 259 needs no declaration: 259 is voluntary in Z06G (P26.A p19)',()=>{
   const message=received('G',raw=>units(raw.replace(OWN259,''),-2))
   const {decision,header:h,reasons}=header(message)
   expect(h).toBe('accepted');expect(reasons).toEqual([])
-  expect(sourceProdatZ06ReadingDeclarations({message,policy:decision.policy!})).toEqual([{meteringPointId:OWNER.external,identityAgency:'9',meterReadingsSentInUtilts:null}])
+  expect(sourceProdatZ06ReadingDeclarations({message,policy:decision.policy!})).toEqual([{meteringPointId:OWNER.external,identityAgency:'9',meterReadingsSentInUtilts:false}])
 })
 
 it('a header-level 259 belongs to no object and cannot declare one',()=>{

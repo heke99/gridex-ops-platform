@@ -385,7 +385,6 @@ it('Z15V never ends another tenant permission or a DDQ supply relation',async()=
 
 it.each([
  ['S18 reason on a V permission',{},["CCI++Z13'CAV+S17","CCI++Z13'CAV+S18"]],
- ['foreign LI correlation',{transactionReference:'NO-PRIOR-LI'},null],
  ['foreign Z09 permission id',{permissionId:'NO-PRIOR-PERMISSION'},null],
  ['foreign object',{meterPointId:'735999260731000014'},null],
 ] as const)('Z15V with %s does not end the permission and gets no positive APERAK',async(_name,change,swap)=>{
@@ -396,6 +395,17 @@ it.each([
  const after=market(f,a.permissionId)
  expect(after.permission.status).toBe('active');expect(after.sites).toEqual(before.sites);expect(after.grants).toEqual(before.grants)
  expect(positiveAperaks(f,source)).toBe(0)
+})
+
+// SIM-05: ES-24, P Bil. 4 s. 125. Z15 bär samma ärendereferens som ett EVENTUELLT Z18. Utan eget Z18 är nätägarens
+// referens ny, och tillståndets id avgör. Med ett sänt Z18 krävs dess referens (provas i z15c-z18v).
+it('Z15V with the grid owner own new case reference and no Z18 ends exactly the permission named by its id',async()=>{
+ const a=await activeV(),{f}=a,other=await activeV(),otherBefore=market(other.f,other.permissionId)
+ const source=await receive(f,z15v(a,{transactionReference:'NO-PRIOR-LI'}),'Z15',V15_PROFILE)
+ await processed(f,source)
+ expect(market(f,a.permissionId).permission).toMatchObject({status:'ended',inbound_z15_message_id:source.id})
+ expect(positiveAperaks(f,source)).toBe(1)
+ expect(market(other.f,other.permissionId)).toEqual(otherBefore)
 })
 
 it('Z15V in the outbound direction or from the ESCO role itself is never executed',async()=>{

@@ -208,6 +208,8 @@ function coordinator() {
     withAnswerReview: async (input: object, work: (params: object) => unknown) => work({ ...input, message: structuredClone(tables.ediel_messages.find(row => row.id === own.source)) }),
     noteFailedAnswer: () => undefined, noCaseWhenAllAreRejected: () => (error: unknown) => { throw error },
     // Z04A and Z04D notices do not concern a Z02, and this Z02 has its own rule profile.
+    // Ombudet i UNB är registrerat här. Kravet prövas i ediel-prodat-sender-transport.test.ts.
+    reviewMissingSenderTransport: async () => undefined,
     settleSupplyNotice: async () => undefined, isStoredWithSubtypeProblem: () => false,
     createEdielMessageEvent: async () => undefined, ACTIVE_EDIEL_MESSAGE_FAMILIES: ['PRODAT'], isActiveEdielMessageFamily: () => true,
   })

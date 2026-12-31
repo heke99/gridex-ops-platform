@@ -1,5 +1,7 @@
 import {describe,it,expect,vi} from 'vitest'
 const io=vi.hoisted(()=>({rpc:vi.fn()}))
+// Exemplens ombud i UNB är registrerat för den juridiska avsändaren. Kravet prövas i ediel-prodat-sender-transport.test.ts.
+vi.mock('@/lib/ediel/prodat/receivedSenderTransport',async original=>({...await original<typeof import('@/lib/ediel/prodat/receivedSenderTransport')>(),receivedSenderTransportIssues:async()=>[]}))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:io}))
 import {recordReceivedSourceValidation,takeReceivedSourceOwnerSeed} from '@/lib/ediel/core/receivedSourceValidationLedger'
 import {deathRaw,deathBody,deathSelection} from './fixtures/prodat-death-status'
