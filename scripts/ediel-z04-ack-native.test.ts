@@ -157,6 +157,7 @@ for (const variant of ['missing-own-quantity','gas-unit-on-electric-register','w
     expect(first.outbox.map(row=>[row.company,row.source,row.status])).toEqual([[ids.company,ids.source,'queued']])
     // SIM-09: an omitted 259 is a known answer (no readings follow), so nothing is held any longer. The complete but
     // unmatched message is therefore put before a person, once, and still changes no switch and no supply.
+    // No APERAK is sent for such a message, before or now. SIM-12 is open: this proves nothing about the 30-minute reply time.
     expect([first.cases,first.switches,first.supply]).toEqual([1,0,0])
     expect(sql(`SELECT jsonb_agg(jsonb_build_array(company_id,status)) FROM public.ediel_inbound_cases WHERE ediel_message_id=${literal(ids.source)}`)).toEqual([[ids.company,'pending_review']])
     if(greyHeader)expectStoredGreyNote(sql(`SELECT validation_report FROM public.ediel_messages WHERE id=${literal(ids.source)} AND company_id=${literal(ids.company)}`),'204')
