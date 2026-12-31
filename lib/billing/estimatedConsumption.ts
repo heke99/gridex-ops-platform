@@ -1,6 +1,7 @@
 // Uppskattad förbrukning när nätägarens mätvärden saknas. Databasen avgör om fristen är ute, om nätägaren är
 // påmind och varifrån årsförbrukningen kommer; här räknas timmarna fram och sparas med metod och underlag.
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import { parseInboundProdatBusinessData } from '@/lib/ediel/inboundCases'
 import { createCustomerInfoRequest } from '@/lib/onboarding/infoRequests'
 import { estimateMissingConsumption, type ConsumptionEstimate, type TimeWindow } from './consumptionEstimate'
@@ -52,16 +53,18 @@ export const ESTIMATE_METHOD_LABELS: Record<ConsumptionEstimate['method'], strin
 
 /** Nätägarens senaste uppgift om årsförbrukning för kunden och anläggningen, om den finns i ett mottaget meddelande. */
 async function rememberGridOwnerAnnual(input: { companyId: string; customerId: string; meteringPointId: string }) {
+  const db = tenantDb(input.companyId)
+  type Query = ReturnType<ReturnType<typeof supabaseService.from>['select']>
   const [point, messages] = await Promise.all([
-    supabaseService.from('metering_points').select('metering_point_id').eq('company_id', input.companyId).eq('id', input.meteringPointId).maybeSingle(),
-    supabaseService.from('ediel_messages').select('*').eq('company_id', input.companyId).eq('customer_id', input.customerId)
+    (db.from('metering_points').select('metering_point_id') as Query).eq('id', input.meteringPointId).maybeSingle(),
+    (db.from('ediel_messages').select('*') as Query).eq('customer_id', input.customerId)
       .eq('metering_point_id', input.meteringPointId).eq('direction', 'inbound').eq('message_family', 'PRODAT').is('failure_reason', null)
       .order('created_at', { ascending: false }).limit(10),
   ])
   if (point.error) throw point.error
   if (messages.error) throw messages.error
-  const facility = point.data?.metering_point_id
-  for (const message of messages.data ?? []) {
+  const facility = (point.data as { metering_point_id?: string } | null)?.metering_point_id
+  for (const message of (messages.data ?? []) as unknown as Array<{ id: string }>) {
     let annualKwh: number | null = null
     try {
       const { site } = parseInboundProdatBusinessData(message as unknown as Parameters<typeof parseInboundProdatBusinessData>[0])
