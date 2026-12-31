@@ -204,4 +204,14 @@ describe('rättelse', () => {
       expect(allowed).toBe(false)
     }
   }, LIMIT)
+
+  it('tabellerna är stängda och varje unik nyckel börjar med bolaget', async () => {
+    const names = ['estimate_settings', 'annual_consumption_statements', 'consumption_estimates', 'estimate_corrections', 'estimate_correction_applications']
+    const tables = await rows<{ rls: boolean; open: boolean }>(`select c.relrowsecurity and c.relforcerowsecurity rls, exists (select from unnest(array['anon','authenticated','service_role']) r
+      where has_table_privilege(r, c.oid, 'SELECT, INSERT, UPDATE, DELETE')) open from pg_class c where c.relnamespace = 'gridex_billing_source'::regnamespace and c.relname = any($1)`, [names])
+    expect(tables).toEqual(names.map(() => ({ rls: true, open: false })))
+    const keys = await rows<{ first: string }>(`select distinct pg_get_indexdef(x.indexrelid, 1, true) first from pg_index x join pg_class c on c.oid = x.indrelid
+      where c.relnamespace = 'gridex_billing_source'::regnamespace and c.relname = any($1) and x.indisunique and not (x.indisprimary and x.indnatts = 1)`, [names])
+    expect(keys).toEqual([{ first: 'company_id' }])
+  }, LIMIT)
 })

@@ -64,7 +64,7 @@ CREATE TABLE gridex_billing_source.estimate_corrections (
  basis jsonb NOT NULL,
  created_by uuid,
  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
- UNIQUE (original_underlay_id,revision)
+ UNIQUE (company_id,original_underlay_id,revision)
 );
 
 CREATE TABLE gridex_billing_source.estimate_correction_applications (
@@ -76,7 +76,7 @@ CREATE TABLE gridex_billing_source.estimate_correction_applications (
  vat_rate numeric NOT NULL,
  amount_ex_vat numeric NOT NULL,
  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
- UNIQUE (pricing_run_id,original_underlay_id,vat_rate)
+ UNIQUE (company_id,pricing_run_id,original_underlay_id,vat_rate)
 );
 CREATE INDEX estimate_correction_applications_original_idx ON gridex_billing_source.estimate_correction_applications(company_id,original_underlay_id);
 
