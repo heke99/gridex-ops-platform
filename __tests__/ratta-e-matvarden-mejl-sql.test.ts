@@ -134,7 +134,7 @@ afterAll(async () => { await db?.close() })
 beforeEach(async () => {
   state.sent.length = 0
   await seed(`
-    delete from gridex_billing_source.mail_value_receipts; delete from gridex_billing_source.mail_source_receipts; delete from gridex_billing_source.annual_consumption_statements; delete from public.metering_mail_deferrals; delete from public.normalized_metering_values; delete from public.metering_value_sources; delete from public.grid_owner_data_requests where id::text like 'f5550000%';
+    update public.metering_points set estimated_annual_consumption_kwh = null; delete from gridex_billing_source.mail_value_receipts; delete from gridex_billing_source.mail_source_receipts; delete from gridex_billing_source.annual_consumption_statements; delete from public.metering_mail_deferrals; delete from public.normalized_metering_values; delete from public.metering_value_sources; delete from public.grid_owner_data_requests where id::text like 'f5550000%';
     delete from public.metering_mail_value_differences; delete from public.metering_mail_proposals; delete from public.metering_request_case_events; delete from public.metering_request_cases; delete from public.metering_mail_settings;
     delete from public.manual_email_outbox; delete from public.manual_inbound_messages; delete from public.grid_owner_information_requests; delete from public.customer_data_tasks; delete from public.normalized_metering_values; delete from public.metering_values;
     delete from public.ediel_unresolved_items; delete from public.ediel_messages; delete from public.grid_owner_data_requests; delete from public.grid_owner_contact_channels; delete from public.customer_cases;
@@ -401,6 +401,12 @@ describe('bolag som bara gör interna utkast', () => {
   })
 })
 
+const snapshot = id(70), version = id(71), plan = id(72)
+const CONTRACT_WITH_PRICE = `update public.customer_contracts set metering_point_id = '${point}', starts_at = '2026-01-01', contract_price_snapshot_id = '${snapshot}', price_area_used = 'SE3', termination_reason = null, status = 'active'`
+beforeAll(() => seed(`
+  insert into public.price_plan_versions(id, company_id, price_plan_id, version_number, status, locked_at, content_sha256) values ('${version}', '${A}', '${plan}', 1, 'active', now(), repeat('a', 64));
+  insert into public.contract_price_snapshots(id, company_id, customer_id, contract_id, price_plan_version_id, snapshot_json, snapshot_hash, valid_from, source) values ('${snapshot}', '${A}', '${customer}', '${contract}', '${version}', '{"price_area":"SE3"}', repeat('a', 64), '2026-01-01', 'signature_prepare')`))
+
 describe('hela kedjan genom de riktiga rutterna', () => {
   const call = (path: string, method: 'GET' | 'POST') => new NextRequest(`https://ops.example${path}`, { method, headers: { authorization: 'Bearer hemlig-i-prov' } })
   const cron = async () => {
@@ -426,6 +432,14 @@ describe('hela kedjan genom de riktiga rutterna', () => {
     await answer(csv(hours)); await cron()
     expect(await theCase(), JSON.stringify(await rows('select processing_state, correlation_evidence from public.manual_inbound_messages')).slice(0, 1500)).toMatchObject({ step: 'granska', action_code: 'granska_varden' })
     expect((await proposal()).value_rows).toHaveLength(720)
+  })
+  it('månadens värde från nätägaren går från nej till fakturerbart helt utan en person', async () => {
+    await seed(`update public.metering_points set estimated_annual_consumption_kwh = 9600; ${CONTRACT_WITH_PRICE}`)
+    await turnOn(); await refuse(TECHNICAL); await cron(); await outbox(); await cron()
+    await answer(csv(MONTH)); await cron()
+    expect(await theCase()).toMatchObject({ status: 'lost', step: 'klart' })
+    expect(await rows('select source_system, billing_status from public.metering_values')).toEqual([{ source_system: 'mejl', billing_status: 'billable' }])
+    await cron(); await outbox(); expect(state.sent).toHaveLength(1)
   })
   it('en fil om en annan anläggning ger inget förslag', async () => {
     await turnOn(); await refuse(TECHNICAL); await cron(); await outbox(); await cron()
@@ -540,7 +554,7 @@ describe('hela kedjan genom de riktiga rutterna', () => {
 })
 
 describe('automatiskt godkännande och fakturaunderlag', () => {
-  const FROM = 'matvarden@example.test', snapshot = id(70), version = id(71), plan = id(72)
+  const FROM = 'matvarden@example.test'
   const mailed = async (annual: number | null = 9600) => {
     await seed(`update public.metering_points set estimated_annual_consumption_kwh = ${annual}`)
     await turnOn(); await refuse(TECHNICAL); await sweep(); await send(); await sweep()
@@ -563,13 +577,10 @@ describe('automatiskt godkännande och fakturaunderlag', () => {
     await seed(`insert into public.pricing_runs(id, company_id, billing_underlay_id, customer_id, status) values ('${id(n)}', '${A}', '${id_}', '${customer}', 'success')`)
     await db.query(`update public.pricing_runs set status = 'locked' where id = $1`, [id(n)])
   }
-  beforeAll(() => seed(`
-    insert into public.price_plan_versions(id, company_id, price_plan_id, version_number, status, locked_at, content_sha256) values ('${version}', '${A}', '${plan}', 1, 'active', now(), repeat('a', 64));
-    insert into public.contract_price_snapshots(id, company_id, customer_id, contract_id, price_plan_version_id, snapshot_json, snapshot_hash, valid_from, source) values ('${snapshot}', '${A}', '${customer}', '${contract}', '${version}', '{"price_area":"SE3"}', repeat('a', 64), '2026-01-01', 'signature_prepare')`))
   beforeEach(() => seed(`
     delete from gridex_billing_source.estimate_corrections; delete from gridex_billing_source.correction_journal; delete from gridex_billing_source.underlay_bindings; delete from public.billing_underlay_items; delete from public.billing_underlay_events; delete from public.billing_underlays; delete from public.pricing_runs; delete from public.customer_operation_tasks;
     update public.metering_points set estimated_annual_consumption_kwh = null, product_direction = null;
-    update public.customer_contracts set metering_point_id = '${point}', starts_at = '2026-01-01', contract_price_snapshot_id = '${snapshot}', price_area_used = 'SE3', termination_reason = null, status = 'active'`))
+    ${CONTRACT_WITH_PRICE}`))
 
   it('när allt stämmer sparas värdena utan granskning och går till fakturaunderlaget med spår till fil och mejl', async () => {
     await mailed(); await reply(300, csv(MONTH), { from: FROM }); await sweep()
@@ -582,6 +593,10 @@ describe('automatiskt godkännande och fakturaunderlag', () => {
     expect(await rows('select status, readiness_status, total_kwh::float kwh from public.billing_underlays')).toEqual([{ status: 'validated', readiness_status: 'ready', kwh: 812.4 }])
     expect(await rows(`select 1 from public.ediel_unresolved_items`)).toEqual([])
     // En ny genomgång ändrar inget.
+    // Den riktiga månadskörningen tar med värdet.
+    const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
+    const run = await generateBillingUnderlaysForMonth({ companyId: A, billingMonth: '2026-11', createdBy: null })
+    expect(run.results).toMatchObject([{ status: 'ready_for_pricing', sourceRows: 1, warnings: [] }])
     await sweep(); expect(await values()).toEqual([value]); expect(await underlay()).toBe(bound)
   })
   it('hela kedjan med timvärden går igenom utan en person', async () => {
@@ -589,9 +604,7 @@ describe('automatiskt godkännande och fakturaunderlag', () => {
     await mailed()
     const stamp = (at: number) => new Date(at + 3_600_000).toISOString().slice(0, 16).replace('T', ' '), first = Date.parse(START)
     await reply(301, csv(Array.from({ length: 720 }, (_, hour) => `@;${stamp(first + hour * 3_600_000)};${stamp(first + (hour + 1) * 3_600_000)};1,1\r\n`).join('')), { from: FROM, held: ['document_text_limit', 'manual_reply_structure_incomplete'] })
-    const original = db.query.bind(db), spent = new Map<string, number>(); (db as { query: unknown }).query = async (q: string, p: unknown[]) => { const t = performance.now(); try { return await original(q, p) } finally { const k = q.slice(0, 90); spent.set(k, (spent.get(k) ?? 0) + performance.now() - t) } }
     await sweep()
-    console.log([...spent].sort((a, b) => b[1] - a[1]).slice(0, 8))
     expect((await theCase()).status).toBe('lost')
     const stored = await values()
     expect([stored.length, stored.every(value => value.status === 'billable')]).toEqual([720, true])
@@ -668,6 +681,14 @@ describe('automatiskt godkännande och fakturaunderlag', () => {
     const p = await proposal()
     await expect(meteringMailRpc('gridex_metering_mail_auto_approve_v1', { p_company_id: B, p_proposal_id: p.id, p_rows_hash: p.rows_hash })).rejects.toThrow(/not_found/)
     await expect(meteringMailRpc('gridex_approve_metering_mail_proposal_v1', { p_company_id: A, p_proposal_id: p.id, p_actor_user_id: null, p_rows_hash: p.rows_hash })).rejects.toThrow(/forbidden/)
+  })
+  it('ett värde som stoppas av avtalet får ett ärende och följer med när avtalet är rättat', async () => {
+    await mailed(); await seed('update public.customer_contracts set metering_point_id = null, price_area_used = null'); await reply(313, month, one); await sweep()
+    expect(await values()).toMatchObject([{ status: 'blocked' }])
+    expect(await rows(`select status from public.ediel_unresolved_items where issue_type = 'billing_gate_blocked'`)).toEqual([{ status: 'open' }])
+    await seed(CONTRACT_WITH_PRICE); await sweep(); expect(await values()).toMatchObject([{ status: 'blocked' }])
+    await seed(`update public.normalized_metering_values set billing_gate_evaluated_at = now() - interval '2 days'`); await sweep()
+    expect(await values()).toMatchObject([{ status: 'billable', gate: 'eligible' }])
   })
   it('kommer Ediel-värden efter fakturan rättas skillnaden på nästa faktura, utan ärende', async () => {
     await mailed(); await reply(310, month, one); await sweep()

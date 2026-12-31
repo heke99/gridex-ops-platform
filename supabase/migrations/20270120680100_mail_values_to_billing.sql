@@ -99,6 +99,11 @@ SELECT pg_temp.mail_patch('gridex_billing_source.bases_v1(uuid,uuid[],boolean,bo
  ARRAY[$a$   IF p_precision AND basis->'qualified' IS NOT DISTINCT FROM 'true'::jsonb THEN$a$,
   $b$   IF p_precision AND basis->'qualified' IS NOT DISTINCT FROM 'true'::jsonb AND basis->>'sourceKind' IS DISTINCT FROM 'mejl' THEN$b$]]);
 
+-- Raden i underlaget pekar på kvittot i stället för ett Ediel-meddelande. Alla andra källor kräver meddelandet som förut.
+SELECT pg_temp.mail_patch('public.gridex_billing_underlay_item_gate_guard()',ARRAY[
+ ARRAY[$a$if n.source_message_id is null or n.source_metering_value_id is null$a$,
+  $b$if (n.source_message_id is null and not exists (select from gridex_billing_source.mail_value_receipts v where v.metering_value_id=n.source_metering_value_id and v.company_id=n.company_id)) or n.source_metering_value_id is null$b$]]);
+
 -- Godkännande -----------------------------------------------------------------------------------------
 
 -- Allt eller inget. Används av både den automatiska prövningen och av personen som granskar en avvikelse.
@@ -173,7 +178,7 @@ BEGIN
 END $$;
 
 CREATE OR REPLACE FUNCTION public.gridex_approve_metering_mail_proposal_v1(p_company_id uuid, p_proposal_id uuid, p_actor_user_id uuid, p_rows_hash text)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' SET statement_timeout TO '120s' AS $$
 BEGIN
   IF p_actor_user_id IS NULL OR NOT public.gridex_metering_mail_can_handle_v1(p_actor_user_id, p_company_id) THEN
     RAISE EXCEPTION USING errcode = '42501', message = 'metering_mail_forbidden'; END IF;
@@ -240,7 +245,7 @@ END $$;
 
 -- Bara servern anropar den. Inga egna val: databasen prövar allt på nytt innan något sparas.
 CREATE FUNCTION public.gridex_metering_mail_auto_approve_v1(p_company_id uuid,p_proposal_id uuid,p_rows_hash text) RETURNS jsonb
-LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' SET statement_timeout TO '120s' AS $$
 DECLARE p public.metering_mail_proposals; c public.metering_request_cases; v_reason text;
 BEGIN
  PERFORM gridex_billing_source.require_estimate_service_v1();
@@ -256,7 +261,8 @@ END $$;
 
 -- Till fakturaunderlaget ------------------------------------------------------------------------------
 
--- Godkända mejlvärden som ännu inte är prövade för fakturering. Bolagen turas om och ordningen är slumpad,
+-- Godkända mejlvärden som ännu inte är prövade för fakturering. Stoppade värden prövas igen en gång per dygn,
+-- så att de följer med när till exempel avtalet har rättats. Bolagen turas om och ordningen är slumpad,
 -- så att ett värde som väntar på något annat aldrig stänger ute resten.
 CREATE FUNCTION public.gridex_metering_mail_billing_queue_v1(p_limit integer) RETURNS jsonb
 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
@@ -266,14 +272,14 @@ LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
    JOIN gridex_billing_source.mail_source_receipts s ON (s.company_id,s.proposal_id)=(v.company_id,v.proposal_id) AND s.final
    JOIN public.metering_values m ON m.id=v.metering_value_id AND m.company_id=v.company_id AND m.is_current AND m.revision_status='current'
    JOIN public.normalized_metering_values n ON n.source_metering_value_id=m.id AND n.company_id=m.company_id AND n.revision_status='current'
-  WHERE v.direction='consumption' AND n.billing_status='pending_match'
+  WHERE v.direction='consumption' AND (n.billing_status='pending_match' OR (n.billing_status IN ('blocked','conflict') AND n.billing_gate_evaluated_at<now()-interval '1 day'))
    AND NOT EXISTS(SELECT FROM public.customer_contracts k WHERE (k.company_id,k.customer_id,k.metering_point_id)=(m.company_id,m.customer_id,m.metering_point_id) AND k.termination_reason='move_out')
   ORDER BY row_number() OVER (PARTITION BY v.company_id ORDER BY random()) LIMIT least(greatest(p_limit,1),5000)) q
 $$;
 
 -- Samma spärr som för varje annat värde, för flera värden i ett anrop. Ett nej stoppar hela delen.
 CREATE FUNCTION public.gridex_metering_mail_set_billing_gates_v1(p_company_id uuid,p_commands jsonb) RETURNS integer
-LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' SET statement_timeout TO '120s' AS $$
 DECLARE r jsonb; v_count integer:=0;
 BEGIN
  PERFORM gridex_billing_source.require_estimate_service_v1();

@@ -18,7 +18,8 @@ export async function billApprovedMailValues(limit = 1000): Promise<{ ready: num
     try {
       const qualifiedValues = await loadQualifiedBillingValues(companyId, part.map(value => value.normalized_id))
       const commands: MeterValueBillingGateCommand[] = []
-      for (let at = 0; at < part.length; at += PARALLEL) await Promise.all(part.slice(at, at + PARALLEL).map(value =>
+      // Det första värdet går ensamt, så att ett gemensamt hinder ger ett ärende och inte flera samtidigt.
+      for (let at = 0; at < part.length; at += at ? PARALLEL : 1) await Promise.all(part.slice(at, at ? at + PARALLEL : 1).map(value =>
         updateMeterValueBillingReadiness({ meterValue: meterValue(value), sourceMessageId: null, qualifiedValues, commitBillingGate: async command => { commands.push(command) } })))
       await meteringMailRpc<number>('gridex_metering_mail_set_billing_gates_v1', { p_company_id: companyId, p_commands: commands })
       for (const { p_gate } of commands) result[p_gate.billing_status === 'billable' ? 'ready' : 'held'] += 1

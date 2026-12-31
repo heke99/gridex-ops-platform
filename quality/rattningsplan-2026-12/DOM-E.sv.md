@@ -95,10 +95,36 @@ Ett bolag i läget "gör bara ett utkast" får aldrig ett mejl till nätägaren,
 
 Kedjeprovet visade att nätägarens fil aldrig parades ihop med ärendet i den riktiga mottagningen. Nu känns en mätvärdestabell igen på rubrikerna, stora filer med timvärden läses, och ett svar om en annan anläggning visas i ärendet utan att innehållet används.
 
+## Mejlvärden går automatiskt till fakturaunderlaget (E2)
+
+Ägaren har beslutat att ingen person ska granska värdena. Databasen prövar allt på nytt och sparar bara när varje punkt stämmer:
+
+- Avsändaren är bekräftad, är samma adress som fick begäran och är nätägarens kontrollerade adress.
+- Svaret hör till ärendet, originalfilen är oförändrad och är den enda filen att välja på.
+- Rätt anläggning, period, enhet, riktning och upplösning. Hela serien finns, utan dubbletter eller överlapp.
+- Nivån är rimlig mot tidigare värden eller årsförbrukningen. Filen och mejlets text nämner inget preliminärt eller uppskattat.
+- Kunden har en pågående leverans för hela perioden, har inte ångrat sig och har inte flyttat.
+
+Minsta avvikelse ger ett ärende som säger vad som inte stämde. Bara då syns knappen Godkänn. Värden som är märkta som preliminära eller beräknade faktureras aldrig, även om en person godkänner dem.
+
+Godkända värden prövas av samma fakturaspärr som alla andra. Bara kravet på ett Ediel-meddelande är ersatt, av ett kvitto som pekar på mejlet och filen och som inte kan ändras. Ändras värdet, förslaget eller kvittot slutar värdet att gälla. Kravet på övriga källor är oförändrat.
+
+Kommer nätägarens Ediel-värden senare gäller de. Är månaden inte fakturerad görs underlaget om. Är den fakturerad går skillnaden på nästa faktura, som för en uppskattad månad (spår U).
+
+Det här blir alltid ett ärende:
+
+- Inmatad el. Ersättningen kräver Ediel-värden.
+- Kund som har flyttat. Slutfakturan kräver Ediel-värden.
+- Kund utan tidigare värden och utan känd årsförbrukning, eftersom nivån inte går att pröva.
+- Svar från en annan adress hos nätägaren, och svar med flera filer.
+
+Migreringen `20270120680100_mail_values_to_billing.sql` ändrar funktioner från spår U (`20270120680000`) och måste köras efter den. Numret ligger därför utanför spår E:s nummerserie.
+
+Kontrollsumma (sha256): `ace403b866183169cb262bcddc34dd222c72ed6191a86f3f15f4cf115abe73b5`
+
 ## Ägarbeslut
 
-1. Ska godkända mejlvärden få faktureras? I dag krävs Ediel-värden.
-2. När ska utskick slås på för varje bolag?
+Inga öppna. Mejl slås på för varje bolag av superadmin.
 
 ## Prov
 
