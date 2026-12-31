@@ -34,6 +34,7 @@ it.each([
     order() { return this },
     limit() { return this },
     gt() { return this },
+    lt() { return this },
     data: table === 'metering_points' ? [{ id: 'meter', reading_frequency: 'quarter_hour' }] : [
       { ...point, id: 'old', starts_at: '2025-01-01', ends_at: end, contract_type: 'fixed' },
       { ...point, id: 'new', starts_at: start, ends_at: null, contract_type: 'variable_hourly' },
@@ -79,6 +80,7 @@ function sharedPoint(hasOwnContract: boolean, existing: Record<string, string> =
     in() { return this },
     order() { return this },
     gt() { return this },
+    lt() { return this },
     limit() { return this },
     range() { return this },
     data: table === 'metering_points' ? [meter] : hasOwnContract ? [foreign, own] : [foreign],
