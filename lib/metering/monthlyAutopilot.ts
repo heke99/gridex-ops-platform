@@ -2,6 +2,7 @@ import { isSharedBillingFailure } from '@/lib/billing/monthlyReview'
 import { supabaseService } from '@/lib/supabase/service'
 import { createGridOwnerDataRequest } from '@/lib/cis/db'
 import { ensureAndPrepareUtiltsFromDataRequest } from '@/lib/cis/edielAutomation'
+import { findBestCommunicationRoute } from '@/lib/cis/db-routes'
 import { createCustomerDataTask } from '@/lib/customers/dataTasks'
 import { evaluateMeteringCompletenessForMonth } from '@/lib/metering/validation'
 import { loadMeteringResolutionRequirements } from '@/lib/metering/contractMeteringResolution'
@@ -69,7 +70,7 @@ export async function runMeteringMarketDataAutopilot(input: {
   companyId: string
   billingMonth: string
   actorUserId: string
-  // Trusted point-specific routes only. Billing-provider settings cannot select an Ediel lane.
+  // Trusted point-specific routes only. When omitted, the grid owner's own route is looked up. Billing-provider settings cannot select an Ediel lane.
   communicationRouteByPoint?: ReadonlyMap<string, string>
   now?: Date
 }): Promise<MeteringAutopilotResult> {
@@ -83,6 +84,19 @@ export async function runMeteringMarketDataAutopilot(input: {
     onDate: `${input.billingMonth}-01`,
   })
   const decisions: MeteringAutopilotResult['decisions'] = []
+
+  // Without explicit point routes, only the company's own active route to exactly this
+  // grid owner counts. A general route never replaces it, and two candidates stop the request.
+  const ownerRoutes = new Map<string, Promise<string | null>>()
+  const ownerRoute = (gridOwnerId: string) => {
+    let route = ownerRoutes.get(gridOwnerId)
+    if (!route) {
+      route = findBestCommunicationRoute({ companyId: input.companyId, requestType: 'meter_values', gridOwnerId })
+        .then(found => found?.grid_owner_id === gridOwnerId ? found.id : null)
+      ownerRoutes.set(gridOwnerId, route)
+    }
+    return route
+  }
 
   const checkPoint = async (point: MeteringPointRow) => {
     const customerId = text(point.customer_id)
@@ -160,7 +174,8 @@ export async function runMeteringMarketDataAutopilot(input: {
       try {
         // Staff bulk and the autopilot share this month's key. Do not reserve
         // it if preparation would immediately stop for lack of an Ediel lane.
-        const communicationRouteId = text(input.communicationRouteByPoint?.get(point.id))
+        const communicationRouteId = text(input.communicationRouteByPoint
+          ? input.communicationRouteByPoint.get(point.id) : await ownerRoute(gridOwnerId))
         if (!communicationRouteId) {
           throw new RequestReviewError('environment_not_resolved: Välj Ediel-miljö och kommunikationsväg för mätpunkten innan begäran skapas.')
         }
