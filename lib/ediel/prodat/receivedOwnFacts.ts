@@ -13,7 +13,7 @@ import type { EdielMessageRow } from '@/lib/ediel/types'
 
 // Z04 och Z05 för en okänd anläggning får en handläggare registrera i dag (PM.14, NY.61). De avvisas bara när en person har
 // valt det på uppgiften (Svara nätägaren) och skälet fortfarande stämmer med bolagets egna uppgifter.
-export type RefusalReason = 'point_unknown' | 'reference_unknown'
+export type RefusalReason = 'point_unknown'
 const CHOSEN_CODES = ['Z04', 'Z05']
 const NEEDS_OWN_POINT = ['Z06', 'Z10']
 const PLAIN = /^[A-Za-z0-9 ./-]{3,35}$/
@@ -57,12 +57,9 @@ export async function receivedOwnFactIssues(message: EdielMessageRow): Promise<S
       continue
     }
     const refusal = chosen.get(group.lineIndex + 1)
-    if (refusal && (await groupRefusals(message, companyId, code, group, point, li)).includes(refusal)) {
-      issues.push(refusal === 'point_unknown'
-        ? issue(group, 'PRODAT_INSTALLATION_UNKNOWN', 'LIN/C212/7140', 'Anläggningen finns inte hos bolaget.',
-          prodatApplicationDiagnostic('105', input, scope, 'PRODAT26A:§3.3:40/105;ACK-T25', group.lineIndex))
-        : issue(group, 'PRODAT_CASE_REFERENCE_UNKNOWN', 'RFF+LI', 'Ärendereferensen hör inte till något eget byte.',
-          prodatFieldDiagnostic('226', 'invalid', input, scope, 'ACK-08:42/226', group.lineIndex, 'object')))
+    if (refusal && (await groupRefusals(message, companyId, group, point, li)).includes(refusal)) {
+      issues.push(issue(group, 'PRODAT_INSTALLATION_UNKNOWN', 'LIN/C212/7140', 'Anläggningen finns inte hos bolaget.',
+        prodatApplicationDiagnostic('105', input, scope, 'PRODAT26A:§3.3:40/105;ACK-T25', group.lineIndex)))
       continue
     }
     if (!NEEDS_OWN_POINT.includes(code) || !PLAIN.test(point) || !PLAIN.test(li)) continue
@@ -74,12 +71,13 @@ export async function receivedOwnFactIssues(message: EdielMessageRow): Promise<S
 }
 
 /** Skälen som reglerna tillåter och som är sanna för raden. Anvisning (Z26) och mottagning av el (Z70) gäller ofta en ny anläggning. */
-async function groupRefusals(message: EdielMessageRow, companyId: string, code: string, group: Group, point: string, li: string): Promise<RefusalReason[]> {
+async function groupRefusals(message: EdielMessageRow, companyId: string, group: Group, point: string, li: string): Promise<RefusalReason[]> {
   const { una } = tokenizeEdifact(message.raw_payload ?? ''), at = group.segments.findIndex(token => token.tag === 'CCI' && segmentComposite(token, 2, una)[0] === 'Z13')
   const subtype = at >= 0 && group.segments[at + 1]?.tag === 'CAV' ? segmentComposite(group.segments[at + 1], 1, una)[0] ?? '' : ''
   if (!subtype || ['Z26', 'Z70'].includes(subtype) || !PLAIN.test(point) || !PLAIN.test(li) || await ownCase(message, companyId, li)) return []
   if (!await ownPoint(message, companyId, point)) return ['point_unknown']
-  return code === 'Z04' && ['Z22', 'Z23'].includes(subtype) ? ['reference_unknown'] : []
+  // ACK-T26 gäller Z14V. En oklar referens för Z04 ger inget säkert avslag.
+  return []
 }
 
 /** Uppgifterna en person behöver för att svara, per rad (LIN räknat från 1). Läser bara det egna bolaget. */
@@ -92,17 +90,27 @@ export async function receivedAnswerLines(message: EdielMessageRow, lines: reado
     const values = (tag: string, qualifiers: string[]) => group.segments.filter(token => token.tag === tag).map(token => segmentComposite(token, 1, una)).filter(parts => qualifiers.includes(parts[0]))
     const references = values('RFF', ['LI']), dates = values('DTM', code === 'Z05' ? ['93'] : ['92']), point = group.itemId ?? '', li = references.length === 1 ? references[0][1] ?? '' : ''
     result.push({ line: group.lineIndex + 1, point: point || null, reference: li || null, start: dates.length === 1 && /^\d{8}/.test(dates[0][1] ?? '') ? dates[0][1].slice(0, 8).replace(/(\d{4})(\d\d)(\d\d)/, '$1-$2-$3') : null,
-      refusals: CHOSEN_CODES.includes(code) ? await groupRefusals(message, message.company_id, code, group, point, li) : [] })
+      refusals: CHOSEN_CODES.includes(code) ? await groupRefusals(message, message.company_id, group, point, li) : [] })
   }
   return result
 }
 
+/** Avslutad med anteckning. Samma spärr finns vid köandet för prövningar som redan pågår. */
+export async function repliedOutsideEdiel(message: EdielMessageRow): Promise<boolean> {
+  if (!message.company_id || message.direction !== 'inbound' || message.message_family !== 'PRODAT') return false
+  const { data, error } = await (await ownRows(message.company_id))('ediel_answer_choices').eq('message_id', message.id).eq('choice', 'elsewhere').limit(1)
+  if (error && ['42P01', 'PGRST205'].includes(String((error as { code?: string }).code))) return false
+  if (error || !Array.isArray(data)) throw new Error('prodat_own_facts_unavailable')
+  return data.length > 0
+}
+
 async function chosenRefusals(message: EdielMessageRow, companyId: string): Promise<Map<number, RefusalReason>> {
-  const { data, error } = await (await ownRows(companyId))('ediel_answer_choices', 'line_no,reason').eq('message_id', message.id).eq('choice', 'refuse').limit(1000)
+  const { data, error } = await (await ownRows(companyId))('ediel_answer_choices', 'line_no,reason,choice').eq('message_id', message.id).limit(1000)
   // Innan tabellen finns i databasen kan ingen ha valt ett svar. Mottagningen ska då gå som förut.
   if (error && ['42P01', 'PGRST205'].includes(String((error as { code?: string }).code))) return new Map()
   if (error || !Array.isArray(data)) throw new Error('prodat_own_facts_unavailable')
-  return new Map((data as { line_no: number; reason: RefusalReason }[]).map(row => [row.line_no, row.reason]))
+  if (data.some(row => row.choice === 'elsewhere')) return new Map()
+  return new Map((data as { line_no: number; choice: string; reason: RefusalReason }[]).filter(row => row.choice === 'refuse').map(row => [row.line_no, row.reason]))
 }
 
 type Reply = { data: unknown; error: unknown }
@@ -150,6 +158,8 @@ function documentIdentity(raw: string): { document: string; sender: string; inte
   return document && sender && interchange ? { document, sender, interchange } : null
 }
 
+// En möjlig träff får bara stoppa ett avslag om okänd anläggning eller referens.
+// Den är aldrig bevis för någon viss anläggning eller ett visst byte.
 async function sentContains(message: EdielMessageRow, companyId: string, value: string): Promise<boolean> {
   return some((await ownRows(companyId))('ediel_messages').eq('environment', message.environment)
     .eq('direction', 'outbound').eq('message_family', 'PRODAT').like('raw_payload', `%${value}%`).limit(1))

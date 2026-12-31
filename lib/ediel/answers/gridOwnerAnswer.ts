@@ -1,6 +1,8 @@
 // Ägarbeslut 2026-12-31: "Svara nätägaren". Rätten och valet prövas i databasen med den inloggades egen session.
 // Kvittensen skapas av samma mottagningsflöde och samma automatik som i dag. Här finns inget eget sändsätt.
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { readAllRows } from '@/lib/db/completeRead'
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { searchCustomersAndPoints } from '@/lib/customers/pointSearch'
 import { protectedCustomerIds } from '@/lib/customers/protectedIdentity'
 import { RESTRICTED_CUSTOMER_LABEL } from '@/lib/customers/protectedCustomerMask'
@@ -93,11 +95,11 @@ async function ownSwitches(client: Client, view: AnswerView, reader: Reader, fac
 export async function searchAnswerPoints(client: Client, view: AnswerView, reader: Reader, query: string, line?: Pick<AnswerLine, 'point' | 'reference' | 'start'>): Promise<{ hits: SearchHit[]; more: boolean }> {
   const sender = text((await ownMessage(view)).sender_ediel_id), facts = line ?? { point: null, reference: null, start: null }
   const companies = reader.isPlatformAdmin
-    ? (await rows(client.from('companies').select('id,name').order('id').limit(1000))).map(row => ({ id: String(row.id), name: text(row.name) ?? 'Bolag utan namn' }))
+    ? (await readAllRows<Row>((from, to) => client.from('companies').select('id,name').order('id').range(from, to))).map(row => ({ id: String(row.id), name: text(row.name) ?? 'Bolag utan namn' }))
     : [{ id: view.companyId, name: view.companyName }]
-  const found = await Promise.all(companies.map(async company => ({ company, ...await searchCustomersAndPoints(client, {
+  const found = await mapWithConcurrency(companies, 4, async company => ({ company, ...await searchCustomersAndPoints(client, {
     companyId: company.id, query, mode: 'customer_or_point', canReadCustomer: reader.canReadCustomer, protectedIds: await protectedCustomerIds(company.id),
-  }) })))
+  }) }))
   const own = found.find(item => item.company.id === view.companyId)?.options ?? [], ownPoints = own.flatMap(option => option.meteringPointId ? [option.meteringPointId] : [])
   const [byPoint, byReference] = await Promise.all([
     ownPoints.length ? client.from('supplier_switch_requests').select('id,metering_point_id').eq('company_id', view.companyId).in('metering_point_id', ownPoints).limit(200) : { data: [], error: null },
@@ -123,14 +125,14 @@ export async function readAnswerPage(client: Client, view: AnswerView, reader: R
   const owner = owners.find(row => row.company_id === view.companyId) ?? owners[0]
   return {
     sender: { edielId, name: text(owner?.name), email: text(owner?.contact_email) ?? text(owner?.email), phone: text(owner?.contact_phone) ?? text(owner?.phone) },
-    lines: await Promise.all(lines.map(async line => {
+    lines: await mapWithConcurrency(lines, reader.isPlatformAdmin ? 1 : 4, async line => {
       const [search, closest] = await Promise.all([
         line.point ? searchAnswerPoints(client, view, reader, line.point, line) : { hits: [] },
         ['Z04', 'Z05'].includes(view.code) ? ownSwitches(client, view, reader, line, edielId) : [],
       ])
       const chosen = view.choices.find(choice => choice.line === line.line)?.switchId
       return { ...line, hits: search.hits, switches: closest.filter((item, index) => item.id === chosen || index < 5 && item.same.some(name => name === 'Anläggnings-id' || name === 'Ärendereferens') || index < 3) }
-    })),
+    }),
   }
 }
 
@@ -138,6 +140,8 @@ export type AnswerInput = { line: number; choice: 'match' | 'refuse'; reason?: s
 export type AnswerOutcome = { ok: boolean; message: string }
 
 const MESSAGES: [RegExp, string][] = [
+  [/ediel_answer_elsewhere/, 'Nätägaren har fått svar på annat sätt. Inget nytt svar skickades.'],
+  [/ediel_answer_switch_mismatch/, 'Det valda bytet stämmer inte med meddelandet. Inget skickades. Kontrollera anläggningen och ärendereferensen.'],
   [/ediel_answer_forbidden|permission denied/, 'Du får inte svara på det här meddelandet.'],
   [/ediel_answer_not_certain/, 'Reglerna ger inget entydigt svar på det här meddelandet. Inget skickades. Kontakta nätägaren.'],
   [/ediel_answer_lines_changed/, 'Raderna har ändrats sedan sidan lästes in. Inget skickades. Läs in sidan igen.'],

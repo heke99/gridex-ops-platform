@@ -1,13 +1,13 @@
 # Dom: svara nätägaren
 
-Utgångspunkt: a6c795e04. Migreringen måste vara körd innan koden driftsätts. Driftsätts tillsammans med `claude/ratta-svarslarm-20261231`. Inget riktigt meddelande har skickats.
+Uppdaterad efter granskning av `8bcec3010` i #1655. Migreringen måste vara körd innan koden driftsätts. Driftsätts samtidigt med mejllarmet och svar på nätägarens mejl. Inget riktigt meddelande har skickats.
 
 ## Tillåtna svar och källa
 
 | Läge | Svar | Kod | Källa |
 |---|---|---|---|
 | Z04 eller Z05, varken anläggning eller ärende finns hos bolaget. Inte anvisning (Z26) eller mottagning av el (Z70) | Personen väljer "Vi känner inte igen anläggningen" | ERC 40, FTX 105 | PRODAT 26.A §3.3. KS ACK-08, ACK-T25 (Z05, Z06), ACK-T33 (även Z04) och tabellen "Vad som stoppar vad" i KS 3.2 |
-| Z04 som svar på eget byte (Z22, Z23), anläggningen finns men ärendereferensen är inte bolagets | Personen väljer "Ärendereferensen är inte vår" | ERC 42, fält 226 | PRODAT 26.A §3.3. KS ACK-08 och tabellen i KS 3.2: okänt ärende besvaras med ERC 42 och fältnummer. ACK-T26 visar samma fält för Z14 |
+| Z04 med oklar ärendereferens | Handläggaren kontaktar nätägaren | ingen | ACK-T26 gäller Z14V. Det finns inget entydigt stöd för 42/226 här. En delsträng i en äldre fil får bara hindra ett osäkert avslag |
 | Personen väljer rätt byte | Ordinarie prövning avgör. Stämmer den skickas ja, annars skickas inget | ERC 100 | KS ACK-06, ACK-08 |
 | Upprepat meddelande-id | Automatiskt | ERC 40, FTX 103 | KS ACK-09 |
 | Z06 eller Z10 för okänd anläggning | Automatiskt | ERC 40, FTX 105 | KS ACK-T25 |
@@ -23,12 +23,16 @@ Utgångspunkt: a6c795e04. Migreringen måste vara körd innan koden driftsätts.
 |---|---|
 | Vem | Aktiv ägare i det egna bolaget, personer med dagens skrivrätt, och superadmin. Prövas i databasen med den inloggades session |
 | Smal rätt | Ägaren får bara spara valet. Kvittensen skapas av samma automatik och samma väg som i dag |
-| Ett svar | Valet låser meddelandet. Finns ett svar redan sparas inget. Kvittensvägens egna spärrar gäller |
-| Sökning | Superadmin söker i alla bolag. Andra söker i bolaget som fick meddelandet och får annars "Finns inte hos er". Skyddade kunder visas som i dag |
+| Ett svar | Valet låser meddelandet. Finns ett svar redan sparas inget. Kvittensvägens egna spärrar gäller. Anläggning, referens och avsändare jämförs med valt byte. Den ordinarie prövningens kvitto måste avse precis det bytet |
+| Sökning | Superadmin läser bolagen i sidor och söker i högst fyra bolag samtidigt. Andra söker i bolaget som fick meddelandet och får annars "Finns inte hos er". Skyddade kunder visas som i dag |
 | Annat bolag | Visas bara för superadmin. Kan inte kopplas. Svaret går från bolaget som fick meddelandet |
-| Stänga | Uppgiften stängs själv när svaret är köat. För hand krävs en anteckning om hur nätägaren fick svaret. En stängd uppgift utan svar öppnas igen vid nästa prövning |
+| Stänga | Uppgiften stängs själv när svaret är köat. För hand krävs en anteckning om hur nätägaren fick svaret. Utan svar eller anteckning öppnas uppgiften igen vid nästa prövning. En anteckning spärrar äldre flikar, omprövning och ny köläggning även för en prövning som redan startat |
 | Kanal | Uppgiften finns bara för PRODAT, därför alltid Ediel. Mejlsvar byggs i en egen del |
+
+## Lokala prov
+
+Kör `node_modules/.bin/vitest run --maxWorkers=1 grid-owner-answer ratta-svara-ediel r4456-z04-after-replaced-z03`. Sätt `GRIDEX_ANSWER_CHROMIUM` till sökvägen till Chromium för att köra även formuläret på dator och mobil. Webbläsaren öppnar en syntetisk mejllänk och kör det riktiga formuläret med PGlite för sökning, val och kvittens. Den inloggade sessionen och överföringen mellan Next och formuläret ersätts lokalt. Inget skickas ut.
 
 ## Kontrollsumma
 
-`20270120680140_answer_grid_owner.sql` sha256 `8ccd4136e453f87baeeaaaa963dc99470a48d2070486dd19b7466816b5fa6cb6`
+`20270120680140_answer_grid_owner.sql` sha256 `40f805d21ea8b78ac9fd2283f18d09033cb25ecec0a9ce544fb7d3795ddcac31`

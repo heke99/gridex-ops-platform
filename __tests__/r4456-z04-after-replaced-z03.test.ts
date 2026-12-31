@@ -3,6 +3,7 @@
 // Hela databasen i PGlite, och meddelandet går genom det riktiga inkommande flödet. Två delar är ersatta: bindningen
 // och köandet av det nya Z03:t, som kräver ett helt marknadsunderlag. De körs på riktigt i det nativa provet
 // scripts/ediel-corrected-customer-sources-native.test.ts, där samma fall finns. Inget sänds.
+import { applyForwardMigration } from './helpers/forwardMigration'
 import { installReceivedProdat } from './helpers/installReceivedProdat'
 import { createHash, randomUUID } from 'node:crypto'
 import type { PGlite } from '@electric-sql/pglite'
@@ -21,6 +22,7 @@ vi.mock('@/lib/supabase/service', () => {
   return { supabaseService: { from: client.from, rpc: (name: string, args?: Record<string, unknown>) => { const reply = client.rpc(name, args); return Object.assign(reply, { abortSignal: () => reply }) } } }
 })
 import { processInboundEdielMessage } from '@/lib/ediel/flows/inboundProcessing'
+import { sendAnswer, readAnswerView } from '@/lib/ediel/answers/gridOwnerAnswer'
 import { advanceSupplyMarketDeadlines } from '@/lib/ediel/flows/supplyMarketTransition'
 import { supabaseService } from '@/lib/supabase/service'
 
@@ -69,9 +71,11 @@ const reference = () => `LI${randomUUID().replaceAll('-', '').toUpperCase()}`
 
 /** Ärendet med ett köat Z03 som ersätts av ett nytt, och ett kvitto på att e-postservern tog emot det nya. */
 async function replacedAndSent(c: Company, subtype: Subtype, point: string) {
-  const [customer, site, pointId, contract, switchId, oldId, newId, oldRequest, newRequest] = Array.from({ length: 9 }, () => randomUUID())
+  const [site, pointId, contract, switchId, oldId, newId, oldRequest, newRequest] = Array.from({ length: 8 }, () => randomUUID())
+  const [existing] = await rows<{ id: string }>('select id from customers where company_id=$1 and personal_number=$2', [c.id, IDENTITY])
+  const customer = existing?.id ?? randomUUID()
   const oldLi = reference(), newLi = reference()
-  await tamper(`insert into customers(id,company_id,customer_type,full_name,personal_number) values ($1,$2,'private','Syntetisk Kund',$3)`, [customer, c.id, IDENTITY])
+  if (!existing) await tamper(`insert into customers(id,company_id,customer_type,full_name,personal_number) values ($1,$2,'private','Syntetisk Kund',$3)`, [customer, c.id, IDENTITY])
   await tamper(`insert into customer_sites(id,company_id,customer_id,facility_id,grid_owner_id) values ($1,$2,$3,$4,$5)`, [site, c.id, customer, point, c.grid])
   await tamper(`insert into metering_points(id,company_id,customer_id,site_id,customer_site_id,metering_point_id,ediel_metering_point_id,meter_point_id,grid_owner_id,grid_owner_ediel_id,grid_area_code)
     values ($1,$2,$3,$4,$4,$5,$5,$5,$6,$7,'TES')`, [pointId, c.id, customer, site, point, c.grid, NETWORK])
@@ -156,3 +160,56 @@ describe.each([['L', gridex, '735123456789012345'], ['LK', clientA, '73512345678
     expect(await market(c)).toEqual(before)
   }, T)
 })
+
+/** Den inloggades egen session: samma satser, men som authenticated med RLS. */
+const session = (user: string) => {
+  const db = { query: (sql: string, args: unknown[]) => io.db.query(sql, args), transaction: <T,>(work: (tx: unknown) => Promise<T>) => io.db.transaction(async tx => {
+    await tx.query(`select set_config('request.jwt.claims',$1,true)`, [JSON.stringify({ sub: user, role: 'authenticated', aal: 'aal2' })])
+    return work({ query: tx.query.bind(tx), exec: (sql: string) => tx.exec(sql.replace('role service_role', 'role authenticated; set local row_security=on')) })
+  }) }
+  return pgliteServiceClient(() => db as unknown as PGlite) as unknown as Parameters<typeof readAnswerView>[0]
+}
+it('koppla och godkänn prövar valt byte mot den sända anmälan utan att godkänna ett annat byte', async () => {
+  await applyForwardMigration(io.db, '20270120680140_answer_grid_owner')
+  const owner = randomUUID()
+  await io.db.exec('grant usage on schema public, auth, extensions to authenticated')
+  await tamper("insert into auth.users(id,email,email_confirmed_at) values ($1,'owner@example.invalid',now())", [owner])
+  await tamper("insert into user_profiles(id,email,full_name,user_status) values ($1,'owner@example.invalid','Syntetisk ägare','active')", [owner])
+  await tamper("insert into company_memberships(company_id,user_id,membership_role,status,is_active,accepted_at) values ($1,$2,'owner','active',true,now())", [clientA.id,owner])
+  vi.stubEnv('EDIEL_AUTOMATION_ACTOR_USER_ID', clientA.actor)
+  const correct = await replacedAndSent(clientA, 'L', '735123456789012369')
+  const other = await replacedAndSent(clientA, 'L', '735123456789012376')
+  const message = await receive(io.db, clientA, z04(correct, correct.newLi), undefined, 'L')
+  await tamper('update ediel_messages set outbound_request_id=$2,customer_id=$3,site_id=$4,metering_point_id=$5 where id=$1', [message, correct.newRequest, correct.customer, correct.site, correct.pointId])
+  await rows('select ediel_record_prodat_answer_review_v1($1,$2)', [clientA.id, message])
+  const [{ id: task }] = await rows<{ id: string }>("select id from customer_operation_tasks where task_type='ediel_answer_review' and metadata->>'edielMessageId'=$1", [message])
+  const choose = (switchId: string) => sendAnswer(session(owner), task, [{ line: 1, choice: 'match', switchId }])
+  const answers = () => rows("select a.ack_outcome from ediel_messages a join ediel_outbox o on o.ediel_message_id=a.id and o.company_id=a.company_id where a.related_message_id=$1 and a.message_family='APERAK'", [message])
+  const periods = () => rows('select source_switch_request_id from customer_supply_periods where source_message_id=$1', [message])
+  expect(await choose(other.switchId)).toMatchObject({ ok: false, message: expect.stringContaining('Det valda bytet stämmer inte') })
+  expect(await periods()).toEqual([])
+  expect(await answers()).toEqual([])
+  expect(await readAnswerView(session(owner), task)).toMatchObject({ taskStatus: 'open', openLines: [1] })
+  const chromium = process.env.GRIDEX_ANSWER_CHROMIUM
+  if (chromium) {
+    const { answerInBrowser } = await import('./helpers/gridOwnerAnswerBrowser')
+    await answerInBrowser(chromium, session(owner), task, correct.point, false)
+    const second = await receive(io.db, clientA, z04(other, other.newLi), undefined, 'L')
+    await tamper('update ediel_messages set outbound_request_id=$2,customer_id=$3,site_id=$4,metering_point_id=$5 where id=$1', [second, other.newRequest, other.customer, other.site, other.pointId])
+    await rows('select ediel_record_prodat_answer_review_v1($1,$2)', [clientA.id, second])
+    const [{ id: otherTask }] = await rows<{ id: string }>("select id from customer_operation_tasks where task_type='ediel_answer_review' and metadata->>'edielMessageId'=$1", [second])
+    await answerInBrowser(chromium, session(owner), otherTask, other.point, true)
+    expect(await readAnswerView(session(owner), otherTask)).toMatchObject({ taskStatus: 'done', openLines: [] })
+    expect(await rows('select source_switch_request_id from customer_supply_periods where source_message_id=$1', [second])).toEqual([{ source_switch_request_id: other.switchId }])
+  } else expect(await choose(correct.switchId)).toMatchObject({ ok: true })
+  await choose(correct.switchId)
+  expect(await answers()).toEqual([{ ack_outcome: 'positive' }])
+  expect(await periods()).toEqual([{ source_switch_request_id: correct.switchId }])
+  expect(await readAnswerView(session(owner), task)).toMatchObject({ taskStatus: 'done', openLines: [] })
+  // Även om underlaget ändras efter valet måste ordinarie kvittot avse samma byte.
+  await expect(io.db.query(`insert into gridex_received_sources.supply_object_effect_receipts
+    (source_message_id,company_id,environment,payload_hash,canonical_assessment_id,first_line_index,object_scope,effect_text,effect_hash)
+    select source_message_id,company_id,environment,payload_hash,canonical_assessment_id,first_line_index,object_scope,
+      jsonb_set(effect_text::jsonb,'{plan,switchId}',to_jsonb($2::text))::text,effect_hash
+    from gridex_received_sources.supply_object_effect_receipts where source_message_id=$1`, [message, other.switchId])).rejects.toThrow('ediel_answer_switch_mismatch')
+}, 240_000)

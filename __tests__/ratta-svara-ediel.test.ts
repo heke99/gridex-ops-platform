@@ -118,7 +118,7 @@ describe('bara svar som reglerna tillåter', () => {
         values('${id(8103)}','${clientA.id}','${customer}','${site}','${meter}','submitted','Prov','EGEN-REF-1','2027-02-01','${NETWORK}')`)
     const { message, task } = await received(clientA, { code: 'Z04', objects: [{ reason: 'Z22', point }] })
     const page = await html(OWNER_A, task, STAFF)
-    expect(page).toContain('Finns hos oss: Prov Person'); expect(page).toContain('Ärendereferensen är inte vår'); expect(page).not.toContain('Vi känner inte igen anläggningen')
+    expect(page).toContain('Finns hos oss: Prov Person'); expect(page).not.toContain('Ärendereferensen är inte vår'); expect(page).not.toContain('Vi känner inte igen anläggningen')
     expect(page).toContain('Skiljer. Ärendereferens'); expect(page).toContain('Lika: Anläggnings-id')
     expect((await sendAnswer(session(OWNER_A), task, [{ line: 1, choice: 'refuse', reason: 'point_unknown' }])).message).toContain('tillåter inte')
     // Ett byte som inte stämmer godkänns aldrig, och ett annat bolags byte går inte att välja.
@@ -127,9 +127,52 @@ describe('bara svar som reglerna tillåter', () => {
     expect((await sendAnswer(session(ADMIN), task, [{ line: 1, choice: 'match', switchId: id(8103) }])).message).toContain('hör inte till bolaget')
     expect(await replies(message)).toEqual([])
     await quietly(io.db, `update supplier_switch_requests set company_id='${clientA.id}' where id='${id(8103)}'`)
-    expect((await sendAnswer(session(OWNER_A), task, [{ line: 1, choice: 'refuse', reason: 'reference_unknown' }])).ok).toBe(true)
-    expect(await replies(message)).toEqual([{ outcome: 'negative', company: clientA.id, codes: ['42/226'] }])
+    expect((await sendAnswer(session(OWNER_A), task, [{ line: 1, choice: 'refuse', reason: 'reference_unknown' }])).ok).toBe(false)
+    expect(await replies(message)).toEqual([])
+    expect(await status(task)).toBe('open')
   }, 240_000)
+
+  it('en delsträng i fel fält på ett tidigare PRODAT ger inget belägg för 42/226', async () => {
+    const point = unknownPoint()
+    await quietly(io.db, `insert into ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,status,raw_payload)
+      values ('${id(8301)}','${clientA.id}','test','outbound','edifact','PRODAT','Z03','sent','BGM+Z03+X${point}Y+9+AB''LIN+1++${unknownPoint()}:::9''')`)
+    const { message, task } = await received(clientA, { code: 'Z04', objects: [{ reason: 'Z22', point }] })
+    expect(await html(OWNER_A, task, STAFF)).not.toMatch(/Ärendereferensen är inte vår|Vi känner inte igen anläggningen/)
+    const choices = [{ line: 1, choice: 'refuse' as const, reason: 'reference_unknown' }]
+    expect((await sendAnswer(session(OWNER_A), task, choices)).ok).toBe(false)
+    expect((await session(OWNER_A).rpc('gridex_choose_ediel_answer_v1', { p_task: task, p_choices: choices })).error).toMatchObject({ message: 'ediel_answer_reason_not_allowed' })
+    expect(await replies(message)).toEqual([])
+    expect(await status(task)).toBe('open')
+  }, 180_000)
+
+  it('ett dokumenterat svar stoppar sparat nej, äldre flik, ny kontroll och automatisk omprövning', async () => {
+    const { message, task } = await received(clientA, { code: 'Z04', objects: [{ reason: 'Z22', point: unknownPoint() }] })
+    const choices = [{ line: 1, choice: 'refuse' as const, reason: 'point_unknown' }]
+    const client = session(OWNER_A)
+    expect((await client.rpc('gridex_choose_ediel_answer_v1', { p_task: task, p_choices: choices })).error).toBeNull()
+    expect((await answeredElsewhere(client, task, 'Ringde nätägaren kl 12.30.')).ok).toBe(true)
+    const [stale, check] = await Promise.all([sendAnswer(client, task, choices), checkAnswerAgain(client, task),
+      processInboundEdielMessage({ actorUserId: clientA.actor, edielMessageId: message })])
+    expect(await replies(message)).toEqual([])
+    for (const result of [stale, check]) expect(result).toMatchObject({ ok: false, message: expect.stringContaining('annat sätt') })
+    expect(await status(task)).toBe('done')
+    // En redan påbörjad körning läste före anteckningen och kommer nu till kön.
+    const delayed = id(8302)
+    await quietly(io.db, `insert into ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,status,related_message_id,ack_outcome)
+      values ('${delayed}','${clientA.id}','test','outbound','edifact','APERAK','APERAK','draft','${message}','negative')`)
+    await expect(io.db.query("insert into ediel_outbox(company_id,ediel_message_id,lock_key,status) values($1,$2::uuid,$2::uuid::text,'queued')", [clientA.id, delayed])).rejects.toThrow('ediel_answer_elsewhere')
+    expect(await replies(message)).toEqual([])
+  }, 180_000)
+
+  it('nytt automatiskt ja uteblir efter att ägaren antecknat svaret', async () => {
+    const message = (await mailIn(io.db, clientA, noticeWire(clientA, { subtype: 'A', reference: 'ANDRAVAG', document: '202612221201', start: '202701150000' })))!
+    await rows('select ediel_record_prodat_answer_review_v1($1,$2)', [clientA.id, message])
+    const [{ id: task }] = await rows<{ id: string }>(`select id from customer_operation_tasks where task_type='ediel_answer_review' and metadata->>'edielMessageId'=$1`, [message])
+    expect((await answeredElsewhere(session(OWNER_A), task, 'Svarat per telefon kl 12.21.')).ok).toBe(true)
+    await processInboundEdielMessage({ actorUserId: clientA.actor, edielMessageId: message })
+    expect(await replies(message)).toEqual([])
+    expect(await status(task)).toBe('done')
+  }, 180_000)
 
   it('samma meddelande en gång till avvisas automatiskt som dubblett', async () => {
     const wire = { code: 'Z04', objects: [{ reason: 'Z22', point: unknownPoint() }], reference: 'DUBBLETT0001' }

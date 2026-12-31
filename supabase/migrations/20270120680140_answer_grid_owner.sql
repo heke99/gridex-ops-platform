@@ -12,7 +12,7 @@ create table public.ediel_answer_choices(
  message_id uuid not null references public.ediel_messages(id),
  line_no integer not null check (line_no>=0),
  choice text not null check (choice in ('match','refuse','elsewhere')),
- reason text check (reason in ('point_unknown','reference_unknown')),
+ reason text check (reason='point_unknown'),
  switch_request_id uuid references public.supplier_switch_requests(id),
  note text check (length(note)<=1000),
  chosen_by uuid not null,
@@ -45,6 +45,11 @@ $$;
 create function gridex_ediel_answers.tokens_v1(raw text) returns jsonb
 language sql stable security definer set search_path=pg_catalog as $$
  select gridex_utilts_binding.wire_tokens_v1(gridex_received_sources.z02_readable_wire_v1(gridex_received_sources.received_prodat_spacing_v1(raw)))
+$$;
+
+create function gridex_ediel_answers.elsewhere_v1(c uuid,message uuid) returns boolean
+language sql stable security definer set search_path=pg_catalog as $$
+ select exists(select from public.ediel_answer_choices x where x.company_id=c and x.message_id=message and x.choice='elsewhere')
 $$;
 
 -- Uppgiften, låst, om den inloggade får svara i dess bolag. Samma fel för en okänd uppgift som för ett annat bolags.
@@ -99,6 +104,7 @@ language plpgsql security definer set search_path=pg_catalog as $$
 declare t public.customer_operation_tasks:=gridex_ediel_answers.own_task_v1(p_task);m public.ediel_messages;lines jsonb;tokens jsonb;own record;
 begin
  select * into m from public.ediel_messages x where x.id=(t.metadata->>'edielMessageId')::uuid and x.company_id=t.company_id;
+ if gridex_ediel_answers.elsewhere_v1(t.company_id,m.id) then raise exception 'ediel_answer_elsewhere' using errcode='23514';end if;
  lines:=gridex_received_sources.prodat_open_installations_v1(t.company_id,m.id);
  if lines='[]'::jsonb then return 'answered';end if;
  tokens:=gridex_ediel_answers.tokens_v1(m.raw_payload);
@@ -107,16 +113,25 @@ begin
  if jsonb_typeof(p_choices) is distinct from 'array' or jsonb_array_length(p_choices)>999
   or (select jsonb_agg(x->'line' order by (x->>'line')::int) from jsonb_array_elements(p_choices) x) is distinct from lines
  then raise exception 'ediel_answer_lines_changed' using errcode='23514';end if;
- for own in select i.part,i.reason subtype,x->>'choice' choice,x->>'reason' reason,(x->>'switchId')::uuid switch_id
+ for own in select i.part,i.id point,i.li,i.reason subtype,x->>'choice' choice,x->>'reason' reason,(x->>'switchId')::uuid switch_id
    from jsonb_array_elements(p_choices) x join gridex_received_sources.prodat_installations_v1(tokens) i on i.part=(x->>'line')::int loop
   if own.choice='match' then
    if m.message_code not in ('Z04','Z05') or not exists(select from public.supplier_switch_requests s where s.id=own.switch_id and s.company_id=t.company_id
      and s.status in ('queued','submitted','accepted','completed','cancellation_requested','cancellation_sent','manual_followup_required','prepared'))
    then raise exception 'ediel_answer_switch_not_in_company' using errcode='42501';end if;
+   -- Ett valt byte måste stämma med just den här anläggningen och referensen.
+   -- Ett gammalt kvitto för ett annat byte tillåter inte en ny koppling.
+   if not exists(select from public.supplier_switch_requests s
+      join public.metering_points p on p.company_id=s.company_id and p.id=s.metering_point_id
+      where s.id=own.switch_id and s.company_id=t.company_id and s.rff_li_reference=own.li
+       and coalesce(nullif(p.ediel_metering_point_id,''),nullif(p.meter_point_id,''),p.metering_point_id)=own.point
+       and coalesce(nullif(s.grid_owner_ediel_id,''),p.grid_owner_ediel_id)=m.sender_ediel_id)
+    or exists(select from gridex_received_sources.supply_object_effect_receipts r where r.company_id=m.company_id
+      and r.source_message_id=m.id and r.object_scope->>'objectId'=own.point and r.effect_text::jsonb#>>'{plan,switchId}' is distinct from own.switch_id::text)
+   then raise exception 'ediel_answer_switch_mismatch' using errcode='23514';end if;
   -- Bara Z04 och Z05 har ett val. Anvisad leverans och mottagning av inmatning gäller ofta en ny anläggning och avvisas inte så.
   elsif own.choice is distinct from 'refuse' or m.message_code not in ('Z04','Z05') or own.subtype is null or own.subtype in ('Z26','Z70')
-    or own.reason is null or own.reason not in ('point_unknown','reference_unknown')
-    or (own.reason='reference_unknown' and not (m.message_code='Z04' and own.subtype in ('Z22','Z23')))
+    or own.reason is distinct from 'point_unknown'
   then raise exception 'ediel_answer_reason_not_allowed' using errcode='23514';end if;
   insert into public.ediel_answer_choices(company_id,message_id,line_no,choice,reason,switch_request_id,chosen_by)
    values(t.company_id,m.id,own.part,own.choice,case own.choice when 'refuse' then own.reason end,case own.choice when 'match' then own.switch_id end,auth.uid())
@@ -131,6 +146,7 @@ create function public.gridex_check_ediel_answer_v1(p_task uuid) returns text
 language plpgsql security definer set search_path=pg_catalog as $$
 declare t public.customer_operation_tasks:=gridex_ediel_answers.own_task_v1(p_task);
 begin
+ if gridex_ediel_answers.elsewhere_v1(t.company_id,(t.metadata->>'edielMessageId')::uuid) then raise exception 'ediel_answer_elsewhere' using errcode='23514';end if;
  perform gridex_ediel_answers.audit_v1(t,'ediel_answer_checked_again','{}');
  return 'allowed';
 end $$;
@@ -150,10 +166,38 @@ begin
  return 'closed';
 end $$;
 
-create function gridex_ediel_answers.elsewhere_v1(c uuid,message uuid) returns boolean
-language sql stable security definer set search_path=pg_catalog as $$
- select exists(select from public.ediel_answer_choices x where x.company_id=c and x.message_id=message and x.choice='elsewhere')
-$$;
+-- Ordinarie mottagning registrerar beviset i samma transaktion som leveransen.
+-- En annan träff rullar tillbaka hela ändringen, även om underlaget ändrades efter personens val.
+create function gridex_ediel_answers.check_effect_v1() returns trigger
+language plpgsql security definer set search_path=pg_catalog as $$
+begin
+ if exists(select from public.ediel_answer_choices x where x.company_id=new.company_id and x.message_id=new.source_message_id and x.choice='match')
+ and exists(select from public.ediel_answer_choices x
+   join public.ediel_messages m on m.id=x.message_id and m.company_id=x.company_id
+   join lateral gridex_received_sources.prodat_installations_v1(gridex_ediel_answers.tokens_v1(m.raw_payload)) i on i.part=x.line_no
+   where x.company_id=new.company_id and x.message_id=new.source_message_id and x.choice='match' and i.id=new.object_scope->>'objectId'
+    and (x.switch_request_id::text is distinct from new.effect_text::jsonb#>>'{plan,switchId}' or i.li is distinct from new.effect_text::jsonb#>>'{wire,li}'))
+ then raise exception 'ediel_answer_switch_mismatch' using errcode='23514';end if;
+ return new;
+end $$;
+create trigger ediel_answer_selected_switch before insert on gridex_received_sources.supply_object_effect_receipts
+ for each row execute function gridex_ediel_answers.check_effect_v1();
+
+-- Om ett svar på annat sätt sparades efter omprövningens läsning gäller det också här.
+-- Lås samma källmeddelande som vid ett manuellt val, innan ett nytt svar börjar köas.
+create function gridex_ediel_answers.check_queue_v1() returns trigger
+language plpgsql security definer set search_path=pg_catalog as $$
+declare source_id uuid;
+begin
+ if tg_op='UPDATE' and old.status in ('prepared','queued','sending','sent','delivery_uncertain') then return new;end if;
+ select m.id into source_id from public.ediel_messages a join public.ediel_messages m on m.id=a.related_message_id and m.company_id=a.company_id
+ where a.id=new.ediel_message_id and a.company_id=new.company_id and a.direction='outbound' and a.message_family in ('APERAK','CONTRL')
+   and m.direction='inbound' and m.message_family='PRODAT' for update of m;
+ if found and gridex_ediel_answers.elsewhere_v1(new.company_id,source_id) then raise exception 'ediel_answer_elsewhere' using errcode='23514';end if;
+ return new;
+end $$;
+create trigger ediel_answer_before_queue before insert or update of status on public.ediel_outbox
+ for each row when (new.status in ('prepared','queued','sending','sent','delivery_uncertain')) execute function gridex_ediel_answers.check_queue_v1();
 
 create function gridex_ediel_answers.keep_task_v1() returns trigger
 language plpgsql security definer set search_path=pg_catalog as $$

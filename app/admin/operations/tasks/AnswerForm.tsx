@@ -11,7 +11,6 @@ const EVENT: Record<string, string> = {
 }
 const REFUSAL: Record<string, { label: string; sent: string; code: string }> = {
   point_unknown: { label: 'Vi känner inte igen anläggningen', sent: 'Anläggningen kan inte identifieras', code: 'APERAK ERC 40, FTX 105' },
-  reference_unknown: { label: 'Ärendereferensen är inte vår', sent: 'Felaktig ärendereferens', code: 'APERAK ERC 42, fält 226' },
 }
 const button = 'inline-flex min-h-11 items-center rounded-2xl px-4 text-sm font-semibold disabled:opacity-50'
 const primary = `${button} bg-emerald-700 text-white hover:bg-emerald-800`, secondary = `${button} border border-slate-300 bg-white text-slate-800 hover:bg-slate-50`
