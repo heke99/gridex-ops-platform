@@ -103,3 +103,19 @@ describe.each(companies)('directory address for %s', companyId => {
     expect(io.search).not.toHaveBeenCalled()
   })
 })
+
+describe('läsfel är inte samma sak som saknat certifikat', () => {
+  it.each([[{ code: '57014', message: 'canceling statement', details: null, hint: null }], [new TypeError('fetch failed')]])('avbryter utan att döma ut certifikatet: %o', async failure => {
+    io.resolve.mockRejectedValue(failure)
+    await expect(lookup(companies[0], 'PRODAT')).rejects.toThrow('kunde inte läsas just nu')
+    expect(io.search).not.toHaveBeenCalled()
+  })
+  it('ett läsfel i registret ger inte heller ett underkännande', async () => {
+    const original = io.from.getMockImplementation()!
+    io.from.mockImplementation(() => { throw new TypeError('fetch failed') })
+    try { await expect(lookup(companies[0], 'PRODAT')).rejects.toThrow('kunde inte läsas just nu') } finally { io.from.mockImplementation(original) }
+  })
+  it('ett verkligt fel på certifikatet redovisas som förut', async () => {
+    expect(await lookup(companies[0], 'PRODAT')).toMatchObject({ certificate: null, reason: 'receiver_certificate_smtp_identity_unqualified' })
+  })
+})

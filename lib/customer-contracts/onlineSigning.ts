@@ -540,6 +540,9 @@ export async function archiveOnlineSignaturePoa(receipt: OnlinePoaReceipt, persi
   return { filename: `fullmakt-${optionalString(poa.reference) ?? poaId}.pdf`, content: archived.pdf.toString('base64'), contentType: 'application/pdf' };
 }
 
+const POA_RETRY_BASE_MS = 10 * 60_000;
+const POA_RETRY_MAX_MS = 24 * 60 * 60_000;
+
 async function wakeSignedSwitch(receipt: OnlinePoaReceipt) {
   try {
     await (await import('@/lib/customer-operations/signedSwitchDispatch')).dispatchSignedSwitch(receipt);
@@ -552,7 +555,10 @@ export async function recoverPendingOnlineSignaturePoas(limit = 20) {
   // Platform cron intentionally discovers pending originals across tenants; every
   // subsequent read/write is bound to that original's company and customer.
   const pending = await supabaseService.from('powers_of_attorney').select('*').eq('source', 'ops_online_signature')
-    .eq('metadata->>online_signature_archive_pending', 'true').order('updated_at', { ascending: true })
+    .eq('metadata->>online_signature_archive_pending', 'true')
+    // A missing original waits for its next attempt, so it cannot keep later documents out of the batch.
+    .or(`metadata->>online_signature_archive_next_attempt_at.is.null,metadata->>online_signature_archive_next_attempt_at.lte.${new Date().toISOString()}`)
+    .order('updated_at', { ascending: true })
     .limit(Math.min(50, Math.max(1, limit)));
   if (pending.error) throw pending.error;
   const results: Array<{ powerOfAttorneyId: string; state: 'archived' | 'pending'; rotationFailed?: true }> = [];
@@ -571,8 +577,13 @@ export async function recoverPendingOnlineSignaturePoas(limit = 20) {
     } catch {
       // Preserve the immutable consent and original IP. The exact operation
       // remains visibly blocked. Rotate failed rows behind other pending rows.
+      const previous = Number(asObject(poa.metadata).online_signature_archive_attempts);
+      const attempts = Number.isSafeInteger(previous) && previous > 0 ? previous + 1 : 1;
+      const waitMs = Math.min(POA_RETRY_MAX_MS, POA_RETRY_BASE_MS * 2 ** Math.min(attempts - 1, 10));
       const rotated = await tenantUpdate(String(poa.company_id), 'powers_of_attorney', {
-        metadata: { ...asObject(poa.metadata), online_signature_archive_last_error: 'poa_archive_retry_pending' },
+        metadata: { ...asObject(poa.metadata), online_signature_archive_last_error: 'poa_archive_retry_pending',
+          online_signature_archive_attempts: attempts,
+          online_signature_archive_next_attempt_at: new Date(Date.now() + waitMs).toISOString() },
         updated_at: new Date().toISOString(),
       }).eq('company_id', String(poa.company_id)).eq('customer_id', String(poa.customer_id))
         .eq('id', String(poa.id)).eq('updated_at', String(poa.updated_at));

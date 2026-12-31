@@ -27,6 +27,8 @@ const letter = (side: Side) => (side === 'A' ? '1' : '2')
 /** Värden som behövs för att en rad ska kunna användas. Övriga kolumner fylls i av radbyggaren. */
 export const ROWS: RowOverrides = {
   'public.companies': side => ({ name: `${MARK[side]} Prov AB`, status: 'active', is_active: true, ediel_id: EDIEL[side], org_number: `55999900${letter(side)}0`, test_ediel_id: EDIEL[side], default_environment: 'test', market_role: 'electricity_supplier', actor_role: 'electricity_supplier', operating_environment: 'test', lifecycle_status: 'active', suspended_at: null, archived_at: null, closed_at: null, is_paused: false, billing_provider_environment: 'production' }),
+  'public.white_label_platforms': side => ({ name: `${MARK[side]} plattform`, status: 'active' }),
+  'public.white_label_platform_memberships': side => ({ user_id: MEMBER[side], membership_role: 'viewer', status: 'active' }),
   'public.company_memberships': side => ({ user_id: MEMBER[side], membership_role: 'admin', role_key: 'company_admin', status: 'active', is_active: true, accepted_at: '2026-01-01T00:00:00Z' }),
   'public.customers': side => ({ status: 'active', customer_type: 'private', customer_number: `${MARK[side]}-1001`, name: `${MARK[side]} Kund`, first_name: MARK[side], last_name: 'Kund', personal_number: `19900101-000${letter(side)}`, email: `${MARK[side].toLowerCase()}@prov.example.invalid`, is_test_data: true }),
   'public.metering_points': side => ({ metering_point_id: POINT[side], meter_point_id: POINT[side], ediel_metering_point_id: POINT[side], status: 'active', start_date: '2026-01-01', price_area_code: 'SE3', grid_area_code: 'TST', grid_owner_ediel_id: EDIEL_GRID[side], product_direction: 'consumption', archived_at: null, is_test_data: true }),

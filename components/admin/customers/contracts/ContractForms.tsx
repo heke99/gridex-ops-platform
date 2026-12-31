@@ -464,7 +464,7 @@ function OpsStatusRow({
       <div className="grid gap-3 md:grid-cols-2">
         <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm ">
           <div className="text-xs uppercase tracking-[0.12em] text-slate-700 ">
-            Switchläge
+            Leverantörsbyte
           </div>
           <div className="mt-1 font-medium text-slate-900 ">
             {ops.switchSummary}
@@ -990,8 +990,8 @@ export function EditContractForm({
           </legend>
           <p className="text-sm text-slate-600 md:col-span-3">
             Gäller bara när vi som leverantör säger upp avtalet. Ange när uppsägningen faktiskt gjordes; registreringstiden sparas separat.
-            Från den 1 januari 2027 anmäls hävning till nätföretaget med Z08H samma dag, och annan uppsägning skriftligt samma dag. Båda följs upp under Lagkrav.
-            Det här gäller förbrukning. Ett produktionsavtal avslutas aldrig med Z08H, utan med nätföretagets Z05L eller egen Z09D.
+            Från den 1 januari 2027 anmäls hävning till nätföretaget samma dag, och annan uppsägning skriftligt samma dag. Båda följs upp under Lagkrav.
+            Det här gäller förbrukning. Ett produktionsavtal avslutas inte av hävningen. Det avslutas av nätföretagets besked eller av en egen anmälan.
           </p>
           <SupplierTerminationKindFields className={inputClassName()} />
           <Field label="Uppsägningstid (svensk tid)">
@@ -1023,7 +1023,7 @@ export function EditContractForm({
           </Field>
           <p className="text-sm text-slate-600 md:col-span-3">
             Rättelse: har uppsägningen fel slag eller fel sista leveransdag, eller saknas uppgiften, fyll i slag, sista leveransdag och svar om frånkoppling på nytt och skriv orsaken.
-            Lämna uppsägningstid, omständighet och notering tomma. De gamla uppgifterna står kvar i loggen. När Z08H har sänts går det inte att rätta.
+            Lämna uppsägningstid, omständighet och notering tomma. De gamla uppgifterna står kvar i loggen. När hävningen har anmälts går det inte att rätta.
           </p>
           <p className="text-sm text-slate-600 md:col-span-3">
             Har anläggningen kopplats från måste det ha gått minst sex månader från frånkopplingsdagen innan avtalet hävs. Ett anvisat avtal får inte hävas.

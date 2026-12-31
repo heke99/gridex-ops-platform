@@ -8,6 +8,8 @@ import { supabaseService } from '@/lib/supabase/service'
 
 export const dynamic='force-dynamic'
 export const runtime='nodejs'
+// Rapporten läser hela publikationen sida för sida. Med fullt register tar det omkring en halv minut.
+export const maxDuration = 300
 
 const platform='/admin/ediel/certificate-trust/platform'
 const uuid=z.uuid()
@@ -65,8 +67,8 @@ function InventoryReport({report}:{report:Inventory}) {
       {' '}{refresh} av kopplingarna saknar en bekräftad uppslagsadress i certifikatposten.</p>
     <p className="rounded border border-amber-400 bg-amber-50 p-3 text-slate-950">
       {report.hasIssuerDecision
-        ? 'Det finns ett gällande utfärdarbeslut.'
-        : 'Rapporten kunde inte bekräfta ett gällande utfärdarbeslut.'}
+        ? 'Det finns en godkänd utfärdare av certifikat.'
+        : 'Rapporten kunde inte bekräfta någon godkänd utfärdare av certifikat.'}
       {' '}Katalog, certifikatkedja och spärrlista måste fortfarande kontrolleras för varje mottagare.
       Rapporten ger ingen rätt att skicka.</p>
     {!report.hasPriorPublication &&

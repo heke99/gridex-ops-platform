@@ -20,6 +20,7 @@ const io = vi.hoisted(() => ({
 vi.mock('@/lib/forecasting/meteringPointForecast', async original => ({
   ...await original<typeof import('@/lib/forecasting/meteringPointForecast')>(), calculateMeteringPointForecast: io.forecast,
 }))
+vi.mock('@/lib/analytics/dataQuality', () => ({ resolveManagedDataQualityIssue: async () => undefined, upsertManagedDataQualityIssue: async () => undefined }))
 vi.mock('@/lib/analytics/monthlyMetricsBuilder', () => ({ buildCompanyMonthlyMetrics: io.build }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   async rpc(name: string, args: Record<string, string>) {
@@ -88,14 +89,14 @@ describe('complete company point inventory at the actual forecast producer', () 
   it('refuses more than 10000 points before any item, forecast or completion is produced', async () => {
     io.points = Array.from({ length: 10001 }, (_, index) => point(index + 1))
     await expect(generateForecastRunItems(input)).rejects.toThrow('forecast_point_inventory_result_invalid')
-    expect(io.inserts).toEqual([]); expect(io.updates).toEqual([])
+    expect(io.inserts).toEqual([]); expect(io.updates).toEqual([expect.objectContaining({ status: 'failed' })])
     expect(io.forecast).not.toHaveBeenCalled(); expect(io.build).not.toHaveBeenCalled()
   })
 
   it('propagates inventory dependency errors without a capped fallback or a healthy completion', async () => {
     io.points = [point(1)]; io.inventoryError = { message: 'inventory_unavailable' }
     await expect(generateForecastRunItems(input)).rejects.toMatchObject(io.inventoryError)
-    expect(io.inserts).toEqual([]); expect(io.updates).toEqual([]); expect(io.rawLists).toBe(0)
+    expect(io.inserts).toEqual([]); expect(io.updates).toEqual([expect.objectContaining({ status: 'failed' })]); expect(io.rawLists).toBe(0)
     expect(io.forecast).not.toHaveBeenCalled(); expect(io.build).not.toHaveBeenCalled()
   })
 
@@ -122,7 +123,7 @@ describe('complete company point inventory at the actual forecast producer', () 
   ])('rejects $label evidence before producing partial results', async ({ rows }) => {
     io.points = [point(1)]; io.override = rows
     await expect(generateForecastRunItems(input)).rejects.toThrow('forecast_point_inventory_result_invalid')
-    expect(io.inserts).toEqual([]); expect(io.updates).toEqual([])
+    expect(io.inserts).toEqual([]); expect(io.updates).toEqual([expect.objectContaining({ status: 'failed' })])
     expect(io.forecast).not.toHaveBeenCalled(); expect(io.build).not.toHaveBeenCalled()
   })
 

@@ -8,7 +8,7 @@ vi.mock('@/lib/supabase/service', () => ({
     from: (table: string) => {
       const result = Promise.resolve(db.tables[table] ?? { data: [], error: null })
       const chain: Record<string, unknown> = {}
-      for (const method of ['select', 'eq', 'or', 'in', 'is', 'order', 'limit', 'maybeSingle']) {
+      for (const method of ['select', 'eq', 'or', 'in', 'is', 'order', 'limit', 'range', 'maybeSingle']) {
         chain[method] = (...args: unknown[]) => {
           // Deliberately return unfiltered rows to exercise the local check too.
           if (table === 'ediel_mailboxes') db.mailboxQuery.push([method, ...args])

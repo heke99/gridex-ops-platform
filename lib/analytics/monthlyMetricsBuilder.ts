@@ -39,6 +39,17 @@ export async function buildCompanyMonthlyMetrics(
   }
 }
 
+// Late values for older months: re-reads consumption for the range and updates only the outcome in
+// the months whose totals changed. Customer counts and forecasts stored for the month stay as they were.
+export async function refreshMeteringActuals(companyId: string, fromMonth: string, toMonth: string): Promise<void> {
+  const { error } = await supabaseService.rpc('gridex_refresh_metering_actuals_v1' as never, {
+    p_company_id: companyId,
+    p_from_month: monthStart(fromMonth),
+    p_to_month: monthStart(toMonth),
+  } as never)
+  if (error) throw error
+}
+
 // Re-reads hourly values for a range of months (late corrections, initial backfill).
 export async function rebuildMeteringMonthlyConsumption(companyId: string, fromMonth: string, toMonth: string): Promise<void> {
   const { error } = await supabaseService.rpc('gridex_rebuild_metering_monthly_consumption', {

@@ -269,8 +269,8 @@ async function ensureOutboundForSwitch(params: {
       event_type: "queued",
       event_status: route ? "queued" : "missing_route",
       message: route
-        ? `Outbound köad automatiskt via route ${route.route_name ?? route.id}.`
-        : "Outbound skapad utan route. Kräver manuell route-resolution.",
+        ? "Utskicket ligger i kö till nätägaren."
+        : "Kopplingen till nätägaren saknas. Utskicket behöver kontrolleras.",
       payload: {
         routeResolved: Boolean(route),
         communicationRouteId: route?.id ?? null,
@@ -286,8 +286,8 @@ async function ensureOutboundForSwitch(params: {
     eventType: route ? "outbound_queued" : "outbound_unresolved",
     eventStatus: route ? "queued" : "missing_route",
     message: route
-      ? "Outbound skapades automatiskt efter switchskapande."
-      : "Switch skapades men saknar communication route mot nätägare.",
+      ? "Utskicket skapades när bytet registrerades."
+      : "Bytet skapades men kopplingen till nätägaren saknas.",
     payload: {
       outboundRequestId: outboundRow.id,
       communicationRouteId: route?.id ?? null,
@@ -415,7 +415,7 @@ async function ensureSupplierRecord(params: {
     contract_email: null,
     website: null,
     phone: supplierPhone,
-    notes: "Skapad direkt från kundkortets switchflöde.",
+    notes: "Skapad direkt från kundkortet.",
     is_active: true,
   });
 
@@ -716,7 +716,7 @@ export async function createDynamicSupplierSwitchRequestAction(
     ) ?? null;
 
   if (!meteringPoint) {
-    throw new Error("Kunde inte hitta kandidat-mätpunkt för switchärendet");
+    throw new Error("Kunde inte hitta en mätpunkt för leverantörsbytet");
   }
 
   const resolvedGridOwnerId = meteringPoint.grid_owner_id ?? refreshedSite.grid_owner_id ?? null;
@@ -794,7 +794,7 @@ export async function createDynamicSupplierSwitchRequestAction(
       event_type: "created",
       event_status: "success",
       created_by: user.id,
-      message: plan?.review?.message ?? plan?.change ?? "Switchärende skapat från kundkortets dynamiska switchpanel.",
+      message: plan?.review?.message ?? plan?.change ?? "Leverantörsbytet skapades från kundkortet.",
       payload: {
         requestType,
         switchDirection,

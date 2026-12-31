@@ -1,4 +1,5 @@
 // app/admin/operations/page.tsx
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import type { ReactNode } from 'react'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -22,6 +23,7 @@ import {
  listAllGridOwnerDataRequests,
  listAllMeteringValues,
  listAllPartnerExports,
+ listPartnerExportsForUnderlays,
  listOutboundRequests,
 } from '@/lib/cis/db'
 import {
@@ -178,10 +180,7 @@ function eventTypeLabel(value: string): string {
 function formatDateTime(value: string | null | undefined): string {
  if (!value) return '—'
 
- return new Intl.DateTimeFormat('sv-SE', {
- dateStyle: 'medium',
- timeStyle: 'short',
- }).format(new Date(value))
+ return formatSwedishTime(value, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 function formatRequestScope(scope: GridOwnerDataRequestRow['request_scope']): string {
@@ -440,6 +439,7 @@ export default async function AdminOperationsPage() {
  partnerExports,
  meteringPoints,
  edielSummary,
+ failedDataRequests,
  ] = await Promise.all([
  listAllOperationTasks(supabase, { companyId, limit: 200, page: 1 }),
  listAllSupplierSwitchRequests(supabase, { companyId, limit: 200 }),
@@ -461,6 +461,7 @@ export default async function AdminOperationsPage() {
  { companyId }
  ),
  getEdielSummary(supabase, companyId),
+ listAllGridOwnerDataRequests({ status: 'failed', scope: 'all', query: '', companyId, limit: 200 }),
  ])
 
  const scopedEvents = await listSupplierSwitchEventsByRequestIds(
@@ -552,8 +553,9 @@ powersOfAttorney: powersOfAttorneyByCustomerId.get(site.customer_id) ?? [],
  (row) => row.request.status === 'draft'
  )
 
+ const underlayExports = underlays.length > 0 ? await listPartnerExportsForUnderlays(companyId, underlays.map((row) => row.id)) : []
  const exportMap = new Map(
- partnerExports
+ underlayExports
  .filter((row) => row.billing_underlay_id)
  .map((row) => [row.billing_underlay_id as string, row])
  )
@@ -567,9 +569,6 @@ powersOfAttorney: powersOfAttorneyByCustomerId.get(site.customer_id) ?? [],
 
  const openDataRequests = dataRequests.filter((request) =>
  ['pending', 'sent'].includes(request.status)
- )
- const failedDataRequests = dataRequests.filter(
- (request) => request.status === 'failed'
  )
 
  const priorityDataRequests = dataRequests
@@ -937,7 +936,7 @@ powersOfAttorney: powersOfAttorneyByCustomerId.get(site.customer_id) ?? [],
  Läge
  </th>
  <th className="px-6 py-3 text-left font-medium text-slate-700 ">
- Readiness
+ Beredskap
  </th>
  <th className="px-6 py-3 text-right font-medium text-slate-700 ">
  Åtgärd

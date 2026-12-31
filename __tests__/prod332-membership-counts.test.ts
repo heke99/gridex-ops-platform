@@ -49,6 +49,8 @@ vi.mock('@/lib/supabase/service', async () => {
         const method = init?.method ?? 'GET'
         const params = url.searchParams
         ports.requests.push({table, method, params})
+        // Provet gäller läsningen bolag för bolag. Den samlade räkningen prövas i platform-company-counts-sql.
+        if (table === 'gridex_platform_company_counts_v1') return new Response(JSON.stringify({ code: 'PGRST202', message: 'function not found' }), { status: 404, headers: { 'content-type': 'application/json' } })
         if (table === 'gridex_customer_portfolio_active_counts') return Response.json([])
         if (table === 'companies') return Response.json(ports.visible.map(id => ({id, name: 'Syntetiskt bolag', status: 'active'})))
         if (table !== 'company_memberships') {

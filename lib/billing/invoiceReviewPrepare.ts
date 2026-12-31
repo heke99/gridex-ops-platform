@@ -373,6 +373,28 @@ function isRow(value: unknown): value is Row {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 }
 
+const CUSTOMER_DELIVERY_BLOCKS = new Set(['invoice_recipient_missing', 'invoice_distribution_missing'])
+
+/** Spärren som fakturaberedskapen sparade på underlaget, i klartext. Null när ingen spärr är sparad. */
+async function readinessBlockReason(companyId: string, underlayId: string): Promise<string | null> {
+  const result = await (tenantDb(companyId).from('billing_underlays')
+    .select('id,customer_id,invoice_readiness_issues') as TenantSelect)
+    .eq('id', underlayId).maybeSingle()
+  if (result.error) throw result.error
+  const row = (result.data ?? null) as Row | null
+  const issues = Array.isArray(row?.invoice_readiness_issues) ? (row.invoice_readiness_issues as unknown[]).filter(isRow) : []
+  const blocked = issues.filter(issue => issue.severity === 'blocked')
+  if (blocked.some(issue => CUSTOMER_DELIVERY_BLOCKS.has(String(issue.code)))) {
+    const customerId = text(row?.customer_id)
+    return `Kunden saknar fakturamottagare, e-post eller fakturaadress. Komplettera uppgifterna på kundkortet${
+      customerId ? ` (/admin/customers/${customerId})` : ''} och bered fakturan igen.`
+  }
+  // Beredskapens egna spärrar slutar med underlagets id. Andra texter kan komma från databasen och visas inte.
+  const suffix = ` (underlag ${underlayId})`
+  const message = blocked.map(issue => text(issue.message)).find(value => value?.endsWith(suffix))
+  return message ? `Fakturan kan inte beredas: ${message.slice(0, -suffix.length)}` : null
+}
+
 /**
  * The payment terms and invoice profile frozen on exactly this tenant's underlay by the canonical readiness
  * owner (billing_configuration_v1, immutable once written). An unfrozen underlay is frozen once through the
@@ -405,6 +427,11 @@ async function loadFrozenBillingConfiguration(companyId: string, underlayId: str
     const company = await supabaseService.from('companies').select('id,billing_settings').eq('id', companyId).maybeSingle()
     if (company.error) throw company.error
     const missing = company.data?.id === companyId ? billingSettingsMissingFields(company.data.billing_settings) : ['payment_terms']
+    if (!missing.length) {
+      // Beredskapen har just avgjort varför underlaget inte frystes. Visa den orsaken, inte betalvillkoren.
+      const reason = await readinessBlockReason(companyId, underlayId)
+      if (reason) throw new InvoiceReadinessBlockedError(reason)
+    }
     throw new InvoiceBillingSettingsNotFrozenError(missing.length
       ? 'invoice_billing_settings_missing' : 'invoice_billing_configuration_not_frozen')
   }
@@ -624,8 +651,7 @@ async function createDraft(input: {
   }
   if (created.error) throw created.error
   if (input.automated) requireInvoiceReceipt(created.data, 'invoice_id')
-  if (created.data?.existing === true) return 'existing' as const
-
+  // Utkastet kan finnas utan sin händelse efter ett avbrott. Nyckeln gör att den bara sparas en gång.
   await emitDomainEvent({
     companyId: input.companyId,
     eventType: 'invoice.created',
@@ -637,12 +663,14 @@ async function createDraft(input: {
     payload: { billing_month: input.billingMonth, billing_underlay_id: underlayId, pricing_run_id: pricing.pricingRunId, approval_status: 'pending_review' },
     idempotencyKey: `invoice-review-created:${canonicalKey}`,
   }).catch(() => null)
+  if (created.data?.existing === true) return 'existing' as const
   return 'created' as const
 }
 
 // Endast fasta förklaringar, aldrig feltext från prisunderlag eller databasanrop.
 class DraftReviewError extends Error {}
 class LockedInvoiceFeeError extends DraftReviewError {}
+class InvoiceReadinessBlockedError extends DraftReviewError {}
 
 function preparationMessage(error: unknown, fallback: string): string {
   if (error instanceof DraftReviewError || error instanceof PricingLockRefusedError || error instanceof InvoiceBillingSettingsNotFrozenError || error instanceof GroupedDraftError) {
@@ -1049,7 +1077,7 @@ async function prepareLockedMonth(input: PreparationInput, automated: boolean) {
     } catch (error) {
       if (automated && (error instanceof UnconfirmedInvoiceWrite || isSharedBillingFailure(error))) throw error
       failed += 1
-      await review(underlay, error instanceof LockedInvoiceFeeError ? error.message : 'Fakturautkastet kunde inte skapas.')
+      await review(underlay, error instanceof LockedInvoiceFeeError || error instanceof InvoiceReadinessBlockedError ? error.message : 'Fakturautkastet kunde inte skapas.')
       errors.push({ billingUnderlayId: underlayId, error: preparationMessage(error, 'Fakturautkastet kunde inte skapas.') })
     }
   })

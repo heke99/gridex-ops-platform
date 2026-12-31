@@ -1,5 +1,5 @@
 import {beforeEach, expect, it, vi} from 'vitest'
-import {load, previewPublishedRecipients, readPublishedSelection} from '../lib/ediel/security/publishedRecipientPreview'
+import {load, loadPublishedRecipient, previewPublishedRecipients, readPublishedSelection} from '../lib/ediel/security/publishedRecipientPreview'
 
 const {admin,rpc}=vi.hoisted(()=>({admin:vi.fn(),rpc:vi.fn()}))
 vi.mock('server-only',()=>({}))
@@ -101,4 +101,41 @@ it('separates an authorized empty selection from missing trust or incomplete rea
   rpc.mockResolvedValueOnce(page([existing],{rootsDigest:null})).mockResolvedValueOnce(page([existing],{total:2}))
   await expect(readPublishedSelection(userId,companyId)).rejects.toThrow(stopped)
   await expect(readPublishedSelection(userId,companyId)).rejects.toThrow(stopped)
+})
+
+const one=(rows:unknown[],patch:Record<string,unknown>={})=>{
+  const data:Record<string,unknown>={...page(rows,{total:173}).data,...patch}
+  if(!("offset" in patch)) delete data.offset
+  return {error:null,data}
+}
+const step=(n=1)=>loadPublishedRecipient(userId,companyId,route(n).receiverEdielId)
+it('reads one named recipient with one call and gives the same route as the full list',async()=>{
+  rpc.mockResolvedValue(one([row(1)]))
+  expect(await step()).toStrictEqual({rootsDigest,batch:{companyId,planId,routes:[route(1)]}})
+  expect(rpc.mock.calls).toStrictEqual([['ediel_registry_recipient_row_v1',{
+    p_actor_user_id:userId,p_company_id:companyId,p_receiver:'70001'}]])
+  // A held recipient without a usable route cannot make another one ambiguous.
+  rpc.mockResolvedValue(one([row(1),{state:'held',receiverEdielId:'70002',reason:'route'}]))
+  expect((await step()).batch.routes).toEqual([route(1)])
+})
+it.each(['actorId','ownerId','routeId'] as const)('refuses a recipient whose %s is shared with a blocked one',async key=>{
+  rpc.mockResolvedValue(one([row(1),{...row(2),inventory:'inventory',leaves:0,route:{...route(2),[key]:route(1)[key]}}]))
+  await expect(step()).rejects.toThrow(stopped)
+})
+it.each([[{rootsDigest:null}],[{companyId:id(50)}],[{planId:id(50)}],[{startedAtMs:101}],[{rows:[]}],[{rows:[row(2)]}],
+  [{rows:[row(1),row(1)]}],[{rows:[row(2),row(1)]}],[{rows:[{...row(1),inventory:'absent',leaves:0}]}],[{offset:0}],
+  [{rows:[{state:'held',receiverEdielId:'70001',reason:'route'}]}]])('refuses a changed or ambiguous single read %j',async patch=>{
+  rpc.mockResolvedValue(one([row(1)],patch))
+  await expect(step()).rejects.toThrow(stopped)
+})
+it('checks the administrator and company around the single read',async()=>{
+  rpc.mockResolvedValue(one([row(1)]))
+  for(const stage of [0,1]) {
+    rpc.mockClear(); admin.mockReset()
+    if(stage) admin.mockResolvedValueOnce(who)
+    admin.mockResolvedValue({...who,companyId:id(9)})
+    await expect(step()).rejects.toThrow(stopped)
+    expect(rpc).toHaveBeenCalledTimes(stage)
+  }
+  await expect(loadPublishedRecipient(userId,companyId,'7000')).rejects.toThrow(stopped)
 })

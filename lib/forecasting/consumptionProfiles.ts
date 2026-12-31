@@ -103,9 +103,12 @@ export async function getMonthlyWeightBasis(
   }
 }
 
-export async function getMonthlyWeightPercent(companyId: string, profileId: string | null | undefined, monthNumber: number): Promise<number> {
-  const basis = await getMonthlyWeightBasis(companyId, profileId, monthNumber)
+export function monthlyWeightPercent(basis: MonthlyWeightBasis): number {
   if (basis.kind === 'unavailable') throw basis.error
   if (basis.kind === 'ambiguous') throw profileError('CONSUMPTION_PROFILE_DEFAULT_AMBIGUOUS')
   return basis.weightPercent
+}
+
+export async function getMonthlyWeightPercent(companyId: string, profileId: string | null | undefined, monthNumber: number): Promise<number> {
+  return monthlyWeightPercent(await getMonthlyWeightBasis(companyId, profileId, monthNumber))
 }

@@ -19,7 +19,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
   if (!access.guard.userId?.trim()) return jsonError('Endast plattformsadmin kan granska originalbilagor.', 403)
   const { id, part } = await context.params
   if (!/^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i.test(id) || !/^\d{1,5}$/.test(part)) return jsonError('Ogiltig bilagereferens.', 400)
-  const { data, error } = await supabaseService.from('manual_inbound_messages').select('id,company_id,attachments').eq('id', id).maybeSingle()
+  const { data, error } = await supabaseService.from('manual_inbound_messages').select('id,company_id').eq('id', id).maybeSingle()
   if (error) return jsonError('Originalbilagan kunde inte hämtas.', 500)
   if (!data) return jsonError('Mejlet hittades inte.', 404)
   // R19: a mail that names a protected customer, or that nobody has linked in a company that has one.
@@ -27,7 +27,10 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
     await logAccessDenied({ ...await resource(), actorUserId: access.guard.userId, companyId: data.company_id, reason: 'protected_customer_handler_required' })
     return jsonError(RESTRICTED_FILE_MESSAGE, 403)
   }
-  const matching = (Array.isArray(data.attachments) ? data.attachments : []).map(object).filter(a => a.mimePart === Number(part))
+  // Only the chosen file is read, and only while the mail still belongs to the company checked above.
+  const original = await supabaseService.rpc('gridex_manual_mail_original_part_v1', { p_message_id: data.id, p_mime_part: Number(part), p_company_id: data.company_id })
+  if (original.error || !Array.isArray(original.data)) return jsonError('Originalbilagan kunde inte hämtas.', 500)
+  const matching = original.data.map(object).filter(a => a.mimePart === Number(part))
   if (!matching.length) return jsonError('Bilagan hittades inte.', 404)
   if (matching.length !== 1) return jsonError('Bilagans originalunderlag är tvetydigt.', 422)
   const a = matching[0]

@@ -190,3 +190,11 @@ it('behandlar inte saknad låskontroll som en ledig resurs', async () => {
   expect(await runScheduledCertificateRefreshRecovery()).toMatchObject({ ok: false, failed: 1 })
   expect(state.refresh).not.toHaveBeenCalled()
 })
+
+it.each([[1, 'no_valid_certificate'], [0, 'not_found']] as const)('räknar inte en sökning utan giltigt certifikat som lyckad (hittade %i)', async (found, outcome) => {
+  state.scopedRows = [{ platform_market_actor_id: 'actor-1', grid_owner_id: 'owner-1' }]
+  state.refresh.mockResolvedValue({ ok: true, outcome, found, inserted: 0, updated: 0, valid: 0, expired: found, errors: [] })
+  const result = await runScheduledCertificateRefreshRecovery()
+  expect(result).toMatchObject({ ok: true, processed: 1, succeeded: 0, failed: 0, withoutValidCertificate: 1 })
+  expect(result.results[0]).toMatchObject({ status: outcome })
+})

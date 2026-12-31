@@ -107,6 +107,14 @@ export function websiteWebhookResponseRevision(metadata: RecordValue | null | un
   return result.profile.revision
 }
 
+/** Every supported website revision, newest first. */
+export function supportedWebsiteWebhookRevisions(): string[] {
+  return API_CONTRACT_PROFILE_REGISTRY
+    .filter(profile => profile.surface === 'website' && profile.status === 'supported')
+    .map(profile => profile.revision)
+    .reverse()
+}
+
 const WEBSITE_WEBHOOK_SCHEMA_BY_EVENT: Readonly<Record<string, string>> = {
   'contracts.publication.changed': 'PublicationChangedWebhook',
   'customer_application.status_changed': 'CustomerApplicationStatusChangedWebhook',

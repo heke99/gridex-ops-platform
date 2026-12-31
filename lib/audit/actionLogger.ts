@@ -80,6 +80,8 @@ function safeUuid(value: string | null | undefined): string | null {
   return UUID_PATTERN.test(candidate) ? candidate : null
 }
 
+const BILLABLE_APPLICATION_INDEX = 'platform_usage_events_billable_application_uidx'
+
 function usageRow(input: UsageEventInput) {
   return {
     company_id: input.companyId ?? null,
@@ -186,6 +188,10 @@ export async function logUsageEvent(
     if (!error) return { ok: true }
 
     const normalized = databaseError(error)
+    // Samma ansökan är redan räknad: ett återspel får inte debiteras en gång till.
+    if (normalized.code === '23505' && normalized.message.includes(BILLABLE_APPLICATION_INDEX)) {
+      return { ok: true }
+    }
     if (!isMissingRelationError(error)) {
       console.error('[platform-usage-event] insert_failed', {
         companyId: input.companyId ?? null,

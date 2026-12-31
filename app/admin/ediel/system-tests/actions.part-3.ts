@@ -19,12 +19,13 @@ import { preflightEdielPayload } from "@/lib/ediel/core/messageBuilder"
 import { validateRulebookMessage } from "@/lib/ediel/rulebook/validator"
 import { parseStructuredTestData } from "@/lib/ediel/rulebook/testDataImport"
 import { attachRulebookArtifact, runRulebookRegression, type RulebookRegressionScope } from "@/lib/ediel/rulebook/testRunner"
-import { createEdielTestRun, getEdielMessageById, listEdielTestRuns, updateEdielMessageStatus, updateEdielTestRunStatus } from "@/lib/ediel/db"
+import { startEdielTestRun } from "@/lib/ediel/testing/startTestRun"
+import { getEdielMessageById, listEdielTestRuns, updateEdielMessageStatus } from "@/lib/ediel/db"
 import { pollAndIngestEdielMailbox } from "@/lib/ediel/orchestrator"
 
 
 import { eligibleTgtMessage, eligibleTgtRun, getEdielTgtTestCaseByCode, getEdielTgtTestCases } from "@/lib/ediel/testing/tgtRegistry"
-import { autoAttachImportedMessageToActiveTgtRun, runTgtAutopilotForRun } from "@/lib/ediel/testing/tgtAutopilot"
+import { autoAttachImportedMessageToActiveTgtRun, recordCompleteTgtRun, runTgtAutopilotForRun } from "@/lib/ediel/testing/tgtAutopilot"
 
 import type { EdielMessageRow, EdielTestRoleCode, EdielTestSuite } from "@/lib/ediel/types"
 
@@ -108,7 +109,7 @@ export async function pollAndSyncTgtSystemTestMailboxAction(
     if (activeRun) {
       targetRunId = activeRun.id;
     } else {
-      const createdRun = await createEdielTestRun({
+      const createdRun = await startEdielTestRun({
         actorUserId: context.userId,
         testSuite: definition.suite,
         roleCode: definition.roleCode,
@@ -209,6 +210,12 @@ export async function pollAndSyncTgtSystemTestMailboxAction(
       }
     }
 
+    // Our own last reply may have been sent after the previous check.
+    if (targetRunId) {
+      const completion = await recordCompleteTgtRun({ actorUserId: context.userId, companyId, testRunId: targetRunId });
+      if (completion.reason) redirectParams.set("message", completion.reason);
+    }
+
     const pollIncomplete = Boolean(batch.pollResult?.debug?.errorsByMailbox?.length ||
       batch.pollResult?.debug?.configurationError);
     const pollStatus = linked.length > 0
@@ -255,37 +262,10 @@ export async function pollAndSyncTgtSystemTestMailboxAction(
     redirectParams.set("imapStatus", "error");
     redirectParams.set("errors", "1");
     redirectParams.set("message", pollError);
-    if (targetRunId) {
-      await updateEdielTestRunStatus({
-        actorUserId: context.userId,
-        companyId,
-        testRunId: targetRunId,
-        status: "failed",
-        failureReason: pollError,
-        completedAt: new Date().toISOString(),
-      });
-    }
-
-    if (!targetRunId) {
-      const failedRun = await createEdielTestRun({
-        actorUserId: context.userId,
-        companyId,
-        testSuite: definition.suite,
-        roleCode: definition.roleCode,
-        testCaseCode: definition.testCaseCode,
-        title: definition.title,
-        approvalVersion: definition.approvalVersion,
-        status: "failed",
-        startedAt,
-        completedAt: new Date().toISOString(),
-        failureReason: pollError,
-        notes:
-          "Systemtest försökte polla IMAP från testfallssidan men kunde inte slutföra importen.",
-      });
-      targetRunId = failedRun.id;
-    }
-
-    await attachRulebookArtifact({
+    // A failed import says nothing about the test itself. The run stays open so
+    // the next attempt continues it; the attempt is logged separately.
+    console.error("Ediel test import failed", { testRunId: targetRunId, testCaseCode: definition.testCaseCode, error: errorMessage(error) });
+    if (targetRunId) await attachRulebookArtifact({
       actorUserId: context.userId,
       testRunId: targetRunId,
       artifactType: "imap_poll_error",

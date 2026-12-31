@@ -3,8 +3,8 @@ import {
   getEdielSystemTestSettings, requireEdielSystemTestRuntimeContext, saveEdielSystemTestSettings,
 } from "@/lib/ediel/systemTestSettings";
 
-const from = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/supabase/service", () => ({ supabaseService: { from } }));
+const { from, rpc } = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
+vi.mock("@/lib/supabase/service", () => ({ supabaseService: { from, rpc } }));
 
 type Row = Record<string, unknown>;
 const scope = { companyId: "A", actorRole: "supplier", testSuite: "AGT", messageFamily: "PRODAT",
@@ -46,6 +46,7 @@ beforeEach(() => {
         if (table === "ediel_counterparties" && changedAfterRead && filters.counterparty_role === changeRole) Object.assign(rows[filters.counterparty_role === "brp" ? 1 : 0], changedAfterRead);
         return { data, error: null };
       },
+      insert: async () => ({ error: null }),
       update(payload: Row) { change = payload; return query; },
       maybeSingle: async () => one(),
       then(resolve: (result: ReturnType<typeof one>) => void) { resolve(one()); },
@@ -89,6 +90,7 @@ it.each([{ company_id: "B" }, { environment: "production" }, { counterparty_role
     .rejects.toThrow("systemtestmotpart");
   expect(writes).not.toHaveBeenCalled();
   expect(from).not.toHaveBeenCalledWith("ediel_system_test_settings");
+  expect(rpc).not.toHaveBeenCalled();
 });
 for (const timing of ["before", "after"]) {
   it.each([{ is_active: false }, { lifecycle_status: "blocked" }])(
@@ -99,6 +101,7 @@ for (const timing of ["before", "after"]) {
         .rejects.toThrow("systemtestmotpart");
       expect(writes).not.toHaveBeenCalled();
       expect(from).not.toHaveBeenCalledWith("ediel_system_test_settings");
+  expect(rpc).not.toHaveBeenCalled();
     });
 }
 
@@ -116,4 +119,19 @@ it.each(["before", "after"])("keeps a BRP blocked %s selection", async timing =>
     expect(writes.mock.calls[0][1]).not.toHaveProperty("lifecycle_status");
   }
   expect(from).not.toHaveBeenCalledWith("ediel_system_test_settings");
+  expect(rpc).not.toHaveBeenCalled();
+});
+
+it("switches settings and active configuration in one database call", async () => {
+  rpc.mockResolvedValue({ data: { system_test_settings_id: "settings", configuration_snapshot_id: "snapshot" }, error: null });
+  await saveEdielSystemTestSettings({ ...scope, actorUserId: "operator", testPortalEdielId: "11111", routeProfileId: "route" });
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("canonical_switch_ediel_test_settings", expect.objectContaining({
+    p_configuration_role: "supplier",
+    p_settings: expect.objectContaining({ company_id: "A", route_profile_id: "route", sender_actor_setting_id: "actor", setup_package: scope.setupPackage, is_active: true }),
+  }));
+  expect(from).not.toHaveBeenCalledWith("ediel_active_test_configurations");
+});
+it("reports a refused switch", async () => {
+  rpc.mockResolvedValue({ data: null, error: new Error("refused") });
+  await expect(saveEdielSystemTestSettings({ ...scope, actorUserId: "operator", testPortalEdielId: "11111" })).rejects.toThrow("refused");
 });

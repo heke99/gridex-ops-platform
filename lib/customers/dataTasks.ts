@@ -16,6 +16,7 @@ async function hasOpenTask(input: {
   taskType: string;
   description: string;
   matchDescription?: boolean;
+  includeClosed?: boolean;
   onWriteError?: "stop";
 }) {
   const siteColumn = input.table === "customer_data_tasks" ? "customer_site_id" : "site_id"
@@ -25,9 +26,9 @@ async function hasOpenTask(input: {
     .eq("company_id", input.companyId)
     .eq("customer_id", input.customerId)
     .eq("task_type", input.taskType)
-    .in("status", ["open", "in_progress", "blocked", "pending_review"])
     .limit(1)
 
+  if (!input.includeClosed) query = query.in("status", ["open", "in_progress", "blocked", "pending_review"])
   query = input.customerSiteId ? query.eq(siteColumn, input.customerSiteId) : query.is(siteColumn, null)
   query = input.meteringPointId ? query.eq("metering_point_id", input.meteringPointId) : query.is("metering_point_id", null)
 
@@ -73,6 +74,8 @@ export async function createCustomerDataTask(input: {
   priority?: "low" | "normal" | "high";
   requirePersisted?: boolean;
   matchDescription?: boolean;
+  /** En uppgift med samma text skapas inte om när handläggaren har stängt den. */
+  includeClosed?: boolean;
   onWriteError?: "stop";
 }): Promise<void> {
   if (await hasOpenTask({ table: "customer_data_tasks", ...input })) return

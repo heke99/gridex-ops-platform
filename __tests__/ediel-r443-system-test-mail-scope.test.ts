@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const io = vi.hoisted(() => ({
-  poll: vi.fn(), artifact: vi.fn(), update: vi.fn(), attach: vi.fn(), infer: vi.fn(),
+  poll: vi.fn(), artifact: vi.fn(), update: vi.fn(), attach: vi.fn(), infer: vi.fn(), complete: vi.fn(),
   from: vi.fn(), redirect: vi.fn(), guard: vi.fn(), caseCode: 'U3.1.1',
 }))
 vi.mock('server-only', () => ({}))
@@ -12,7 +12,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: io.from } })
 vi.mock('@/lib/ediel/orchestrator', () => ({ pollAndIngestEdielMailbox: io.poll }))
 vi.mock('@/lib/ediel/testing/tgtAutoMatcher', () => ({ inferTgtTestCaseCodeForInboundTestData: io.infer }))
 vi.mock('@/lib/ediel/testing/tgtAutopilot', () => ({
-  autoAttachImportedMessageToActiveTgtRun: io.attach, runTgtAutopilotForRun: vi.fn(),
+  autoAttachImportedMessageToActiveTgtRun: io.attach, runTgtAutopilotForRun: vi.fn(), recordCompleteTgtRun: io.complete,
 }))
 vi.mock('@/lib/ediel/rulebook/testRunner', () => ({ attachRulebookArtifact: io.artifact }))
 vi.mock('@/lib/ediel/db', () => ({
@@ -64,6 +64,7 @@ beforeEach(() => {
   io.infer.mockReturnValue('U3.1.1')
   io.poll.mockResolvedValue(Object.assign([], { pollResult: shared }))
   io.attach.mockResolvedValue(null)
+  io.complete.mockResolvedValue({ recorded: false, reason: null })
 })
 it('binds fresh messages and the recorded artifact to the selected company and environment', async () => {
   io.poll.mockResolvedValue(Object.assign([other, wrongEnv, ...invalid, own, { ...own, company_id: null }], { pollResult: shared }))
@@ -95,11 +96,12 @@ it.each([false, true])('filters the fallback before limiting or matching and rec
   }) }))
   assertPrivate()
 })
-it('does not expose shared poll exceptions in a company run or the redirect', async () => {
+it('keeps the run open after a failed poll, without exposing shared details in the run or the redirect', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined)
   io.poll.mockRejectedValue(new Error('foreign-diagnostic'))
   await sync(request())
-  expect(io.update).toHaveBeenCalledWith(expect.objectContaining({ companyId: own.company_id, status: 'failed' }))
-  expect(io.artifact).toHaveBeenCalledWith(expect.objectContaining({ artifactType: 'imap_poll_error' }))
+  expect(io.update).not.toHaveBeenCalled()
+  expect(io.artifact).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ artifactType: 'imap_poll_error', testRunId: 'run-a' }))
   assertPrivate()
 })
 it('reports an incomplete shared poll without copying mailbox details when no own message is present', async () => {

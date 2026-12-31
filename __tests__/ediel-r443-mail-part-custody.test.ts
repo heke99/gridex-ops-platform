@@ -20,7 +20,11 @@ vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
     from: (table: string) => io.db.client.from(table),
     rpc: async (name: string, args: Row) =>
-      name === 'gridex_manual_inbound_source_retired_v1' ? { data: false, error: null } : io.apply(name, args),
+      name === 'gridex_manual_inbound_source_retired_v1' ? { data: false, error: null }
+        : name === 'gridex_manual_mail_original_part_v1'
+          ? { data: (io.db.tables.manual_inbound_messages.find((mail) => mail.id === args.p_message_id && mail.company_id === args.p_company_id)?.attachments as Row[] | undefined)
+            ?.filter((part) => part.mimePart === args.p_mime_part) ?? null, error: null }
+          : io.apply(name, args),
   },
 }))
 vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))

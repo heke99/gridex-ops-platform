@@ -288,47 +288,23 @@ async function planWizardReplacement(
   };
 }
 
+type WizardRow = { family: MessageFamily; route: Record<string, unknown>; profile: Record<string, unknown> };
+
+/** Stänger de gamla mallarna och skapar de nya i en och samma transaktion. */
 async function applyWizardReplacement(
   companyId: string, actorUserId: string, actorSettingId: string,
   { profileIds, routeIds, scopes }: Awaited<ReturnType<typeof planWizardReplacement>>,
+  rows: WizardRow[],
 ) {
-  if (profileIds.length > 0) {
-    const { error: updateError, count: updatedCount } = await supabaseService
-      .from("ediel_route_profiles")
-      .update({
-        is_enabled: false,
-        is_active: false,
-        production_mode: "disabled",
-        updated_by: actorUserId,
-        updated_at: new Date().toISOString(),
-      }, { count: "exact" })
-      .eq("company_id", companyId)
-      .eq("environment", "production")
-      .eq("actor_setting_id", actorSettingId)
-      .eq("production_mode", "shadow")
-      .eq("metadata->>source", "platform_go_live_route_wizard")
-      .is("metadata->>platform_actor_route_id", null)
-      .in("id", profileIds);
-    if (updateError) throw updateError;
-    if (updatedCount !== profileIds.length)
-      throw new Error("Produktionsprofilerna ändrades under kontrollen. Kontrollera rutterna igen.");
-  }
-
-  if (routeIds.length > 0) {
-    const { error: updateError } = await supabaseService
-      .from("communication_routes")
-      .update({
-        is_active: false,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("company_id", companyId)
-      .eq("target_system", "production_ediel")
-      .is("auth_config->>platform_actor_route_id", null)
-      .is("grid_owner_id", null)
-      .in("route_scope", scopes)
-      .in("id", routeIds);
-    if (updateError) throw updateError;
-  }
+  const { data, error } = await supabaseService.rpc("canonical_replace_wizard_routes" as never, {
+    p_company_id: companyId, p_actor_setting_id: actorSettingId, p_actor_user_id: actorUserId,
+    p_profile_ids: profileIds, p_route_ids: routeIds, p_scopes: scopes, p_rows: rows,
+  } as never) as { data: Array<{ family: MessageFamily; routeId: string; profileId: string }> | null; error: { message: string } | null };
+  if (error && ["wizard_profiles_changed", "wizard_routes_changed"].includes(error.message))
+    throw new Error("Produktionsprofilerna ändrades under kontrollen. Kontrollera rutterna igen.");
+  if (error) throw error;
+  if (data?.length !== rows.length) throw new Error("Rutterna kunde inte skapas. Inget har ändrats.");
+  return data;
 }
 
 function validateProductionRoute(input: {
@@ -462,13 +438,7 @@ export async function createProductionRouteFromWizardAction(
           const dynamicReceiverStrategy = defaultDynamicReceiverStrategy(
             "selected_metering_point_grid_owner",
           );
-          const created: Array<{
-            family: MessageFamily;
-            routeId: string;
-            profileId: string;
-          }> = [];
-
-          let replacement: Awaited<ReturnType<typeof planWizardReplacement>> | null = null;
+          const rows: WizardRow[] = [];
           for (const family of selectedFamilies) {
             const config = FAMILY_CONFIG[family];
             const receiverSource = config.receiverSource;
@@ -520,14 +490,9 @@ export async function createProductionRouteFromWizardAction(
               break;
             }
 
-            if (!replacement) {
-              replacement = await planWizardReplacement(companyId, selectedFamilies, actorSetting.actorSettingId, primaryId);
-              await applyWizardReplacement(companyId, admin.userId, actorSetting.actorSettingId, replacement);
-            }
-
-            const { data: route, error: routeError } = await supabaseService
-              .from("communication_routes")
-              .insert({
+            rows.push({
+              family,
+              route: {
                 company_id: companyId,
                 route_name: config.routeName,
                 is_active: true,
@@ -543,17 +508,9 @@ export async function createProductionRouteFromWizardAction(
                 notes: config.notes,
                 created_by: admin.userId,
                 updated_by: admin.userId,
-              })
-              .select("id")
-              .single();
-            if (routeError) throw routeError;
-            const routeId = String((route as { id: string }).id);
-
-            const { data: profile, error: profileError } = await supabaseService
-              .from("ediel_route_profiles")
-              .insert({
+              },
+              profile: {
                 company_id: companyId,
-                communication_route_id: routeId,
                 actor_setting_id: actorSetting.actorSettingId,
                 is_active: true,
                 is_enabled: true,
@@ -600,20 +557,14 @@ export async function createProductionRouteFromWizardAction(
                 },
                 created_by: admin.userId,
                 updated_by: admin.userId,
-              })
-              .select("id")
-              .single();
-            if (profileError) throw profileError;
-
-            created.push({
-              family,
-              routeId,
-              profileId: String((profile as { id: string }).id),
+              },
             });
           }
 
           if (!outcome) {
-            const primary = created.find(item => item.family === replacement?.preferredFamily) ?? created[0];
+            const replacement = await planWizardReplacement(companyId, selectedFamilies, actorSetting.actorSettingId, primaryId);
+            const created = await applyWizardReplacement(companyId, admin.userId, actorSetting.actorSettingId, replacement, rows);
+            const primary = created.find(item => item.family === replacement.preferredFamily) ?? created[0];
             const primaryProfileId = primary.profileId;
             const primaryFamily = primary.family;
             const { error: updateError } = await supabaseService.rpc(
@@ -626,7 +577,7 @@ export async function createProductionRouteFromWizardAction(
                   production_ediel_id: senderEdielId,
                   production_sender_sub_address: senderSubAddress,
                   production_mailbox: targetEmail,
-                  ...(replacement?.replacePrimary ? {
+                  ...(replacement.replacePrimary ? {
                     // The profile RPC preserves a declared actor reference when
                     // omitted. A family label belongs to the route template.
                     ...(actorSetting.hasApplicationReference ? {} : {

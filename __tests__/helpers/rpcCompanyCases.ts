@@ -57,7 +57,7 @@ function plain(name: string, type: string): unknown {
 }
 const ACTORS = { member: MEMBER.A, colleague: COLLEAGUE.A, platform: PLATFORM_ADMIN }
 /** Tillfälliga lås som inte pekar ut någon rad. */
-const TOKEN_ARGUMENT = /^(p_lock_token|p_lease|p_token|p_worker_lease|p_draft_lease)$/
+const TOKEN_ARGUMENT = /^(p_lock_token|p_lease|p_token|p_worker_lease|p_draft_lease|p_processing_token)$/
 
 /** Alla argument för ett fall. Ett okänt id-argument är ett fel, aldrig ett tyst null. */
 export function argumentsFor(signature: Signature, entry: Case) {
@@ -264,7 +264,78 @@ const immediateZ03: Case = {
       from public.ediel_messages m where o.company_id=m.company_id;`,
 }
 
+/** Bolagets handläggare får spara Ediel-profiler och sköta tester, genom en roll i det egna bolaget. */
+const profileWriters = `insert into public.permissions(key,name,is_active) values ('ediel.profile.write','ediel.profile.write',true),('ediel_testing.write','ediel_testing.write',true) on conflict do nothing;
+  insert into public.roles(id,key,name,is_active) values ('60000000-0000-4000-8000-0000000000a1','prov_ediel','Prov',true);
+  insert into public.role_permissions(role_id,permission_id) select '60000000-0000-4000-8000-0000000000a1',id from public.permissions where key in ('ediel.profile.write','ediel_testing.write');
+  insert into public.user_roles(user_id,company_id,role_id,status,is_active) select user_id,company_id,'60000000-0000-4000-8000-0000000000a1','active',true from public.company_memberships`
+const testSettings = (pick: Pick) => ({ company_id: pick('companies'), updated_by: MEMBER.A, environment: 'test', is_active: false, test_suite: 'AGT', actor_role: 'supplier', message_family: 'PRODAT',
+  setup_package: 'PROV', environment_type: 'agt_test', sender_actor_setting_id: pick('ediel_actor_settings'), route_profile_id: pick('ediel_route_profiles'), transport_profile_id: pick('ediel_transport_profiles'),
+  test_portal_counterparty_id: pick('ediel_counterparties'), test_brp_counterparty_id: pick('ediel_counterparties') })
+const testCommand = (pick: Pick) => ({ company_id: pick('companies'), actor_user_id: MEMBER.A, idempotency_key: 'prov-aktorstest' })
+/** En pågående testkörning med en aktiv testkonfiguration i båda bolagen. */
+const actorTest = `${both('public.ediel_actor_settings', "environment='test',is_active=true,actor_ediel_id='11001'")}; ${both('public.ediel_route_profiles', "environment='test',is_active=true,is_enabled=true,sender_ediel_id='11001'")};
+  update public.ediel_test_runs r set environment='test',environment_type='agt_test',status='running',is_stale=false,completed_at=null,role_code='supplier',actor_role='supplier',test_suite='PRODAT',message_family='PRODAT',
+    setup_package='PROV',test_case_code='PROV',rulebook_version='PROV',configuration_snapshot_id=s.id,configuration_hash=s.configuration_hash from public.ediel_configuration_snapshots s where s.company_id=r.company_id;
+  update public.ediel_active_test_configurations c set environment='test',environment_type='agt_test',status='active',test_suite='PRODAT',actor_role='supplier',message_family='PRODAT',setup_package='PROV',
+    configuration_snapshot_id=s.id,actor_profile_id=a.id,route_profile_id=p.id from public.ediel_configuration_snapshots s,public.ediel_actor_settings a,public.ediel_route_profiles p
+    where s.company_id=c.company_id and a.company_id=c.company_id and p.company_id=c.company_id;
+  delete from public.ediel_test_run_locks; delete from public.ediel_test_cases where test_case_code='PROV';
+  insert into public.ediel_test_cases(suite_key,test_case_code,name,actor_role,message_family,message_code,direction,rule_version) values ('AGT_PROV','PROV','Prov','supplier','PRODAT','Z03','actor_to_portal','PROV')`
+
 export const CASES: Record<string, Case | Case[]> = {
+  // Aktörstest, testinställningar och bolagets startkontroll. Raderna görs lika i båda bolagen, så att B:s rad hade gått att använda om gränsen brast.
+  activate_customer_supply_v1: { args: pick => ({ p_supplier_switch_request_id: pick('supplier_switch_requests') }),
+    prepare: () => 'update gridex_received_sources.normal_switch_confirmations n set switch_id=s.id,source_message_id=m.id from public.supplier_switch_requests s,public.ediel_messages m where s.company_id=n.company_id and m.company_id=n.company_id' },
+  canonical_record_actor_test_evidence: { args: pick => ({ p_command: { ...testCommand(pick), test_run_id: pick('ediel_test_runs'), test_case_code: 'PROV' } }), prepare: () => actorTest },
+  canonical_request_actor_test_attestation: { args: pick => ({ p_command: { ...testCommand(pick), test_run_id: pick('ediel_test_runs'), test_case_code: 'PROV', reason: 'Prov', evidence_reference: 'PROV' } }),
+    prepare: () => `${actorTest}; delete from public.actor_test_manual_attestations` },
+  canonical_approve_actor_test_attestation: { args: pick => ({ p_command: { ...testCommand(pick), attestation_id: pick('actor_test_manual_attestations'), decision_reason: 'Prov' } }),
+    prepare: () => `${actorTest}; update public.actor_test_manual_attestations a set status='requested',attempt_id=null,approved_by=null,approved_at=null,test_case_code='PROV',test_run_id=r.id from public.ediel_test_runs r where r.company_id=a.company_id` },
+  canonical_replace_agt_test_run: { args: pick => ({ p_reason: 'Ny körning för samma testfall.', p_replaced: [{ id: pick('ediel_test_runs'), status: 'running', configuration_snapshot_id: pick('ediel_configuration_snapshots') }],
+    p_run: { company_id: COMPANY.A, updated_by: MEMBER.A, status: 'running', environment: 'test', environment_type: 'agt_test', role_code: 'supplier', test_suite: 'PRODAT', message_family: 'PRODAT', test_case_code: 'PROV',
+      customer_id: pick('customers'), site_id: pick('customer_sites'), metering_point_id: pick('metering_points'), grid_owner_id: pick('grid_owners'), certificate_id: pick('ediel_certificates'), route_profile_id: pick('ediel_route_profiles') } }), prepare: () => actorTest },
+  canonical_switch_ediel_test_settings: { args: pick => ({ p_configuration_role: 'supplier', p_settings: testSettings(pick) }), prepare: () => profileWriters },
+  canonical_switch_ediel_test_settings_batch: { args: pick => ({ p_items: [{ configuration_role: 'supplier', reason: 'Prov', settings: testSettings(pick) }] }), prepare: () => profileWriters },
+  canonical_cancel_and_clear_system_test_run: { args: pick => ({ p_test_run_id: pick('ediel_test_runs') }),
+    prepare: () => `${profileWriters}; delete from public.actor_test_manual_attestations; delete from public.actor_test_attempts;
+      ${both('public.ediel_test_runs', "environment='test',environment_type='tgt_test',status='running',is_stale=false,completed_at=null")}` },
+  canonical_save_ediel_actor_profile: { args: pick => ({ p_command: { company_id: pick('companies'), actor_user_id: MEMBER.A, idempotency_key: 'prov-profil', actor_role: 'supplier', test_profile_id: pick('ediel_actor_settings') } }),
+    prepare: () => `${profileWriters}; ${both('public.ediel_actor_settings', "environment='test',role='supplier',actor_role='supplier',is_active=true")};
+      delete from public.canonical_ediel_profile_identities; insert into public.canonical_ediel_profile_identities(company_id,environment,actor_role,profile_id) select company_id,'test','supplier',id from public.ediel_actor_settings` },
+  canonical_replace_wizard_routes: platform({ args: pick => ({ p_actor_setting_id: pick('ediel_actor_settings'), p_profile_ids: [pick('ediel_route_profiles')], p_route_ids: [pick('communication_routes')], p_scopes: ['supplier_switch'],
+    p_rows: [{ family: 'PRODAT', route: { route_name: 'Ny', route_scope: 'supplier_switch', is_active: true, auth_config: {} },
+      profile: { message_family: 'PRODAT', is_active: true, is_enabled: true, metadata: {}, mailbox_id: pick('ediel_mailboxes'), certificate_id: pick('ediel_certificates') } }] }),
+    prepare: () => `delete from gridex_ediel_readiness.production_attestations; ${both('public.ediel_actor_settings', "environment='production'")}; ${both('public.communication_routes', "is_active=true,target_system='production_ediel',route_scope='supplier_switch',grid_owner_id=null,auth_config='{}'")};
+      update public.ediel_route_profiles r set environment='production',production_mode='shadow',metadata='{"source":"platform_go_live_route_wizard"}',actor_setting_id=a.id,communication_route_id=c.id
+      from public.ediel_actor_settings a,public.communication_routes c where a.company_id=r.company_id and c.company_id=r.company_id` }),
+  canonical_save_ediel_brp_setting: platform({ args: () => ({ p_setting: { environment: 'production', brp_ediel_id: '30003', brp_name: 'Prov', is_default: true } }) }),
+  canonical_company_readiness: { args: pick => ({ p_configuration_snapshot_id: pick('ediel_configuration_snapshots'), p_readiness_check_id: pick('ediel_production_readiness_checks'), p_dry_run_id: pick('ediel_go_live_events'), p_target_state: 'live' }),
+    prepare: () => `${both('public.ediel_configuration_snapshots', `payload='{"active_rule_packs":[]}'`)};
+      update public.ediel_production_readiness_checks c set status='ready',blocking_issues='[]',is_stale=false,configuration_snapshot_id=s.id from public.ediel_configuration_snapshots s where s.company_id=c.company_id;
+      update public.ediel_go_live_events e set event_type='production_dry_run',to_status='allowed',is_stale=false,expires_at='2099-01-01',configuration_snapshot_id=s.id from public.ediel_configuration_snapshots s where s.company_id=e.company_id` },
+  // Arbetslåset gäller bara A:s jobb. B:s jobb är också taget, men med ett annat lås.
+  canonical_complete_company_readiness_job: { args: pick => ({ p_job_id: pick('company_provisioning_jobs'), p_lease_token: LOCK, p_snapshot_id: pick('ediel_configuration_snapshots') }),
+    prepare: () => both('public.company_provisioning_jobs', `job_key='ediel_readiness_revalidate',status='processing',lease_token=case when company_id='${COMPANY.A}' then '${LOCK}'::uuid else gen_random_uuid() end`) },
+  gridex_add_customer_support_message_v2: {
+    args: pick => ({ p_case_id: pick('customer_cases'), p_api_client_id: pick('integration_api_clients'), p_portal_identity_id: null, p_message: 'Prov' }),
+    prepare: () => `${both('public.customers', 'merged_into_customer_id=null')}; ${both('public.customer_cases', `status='open',source='tenant_support_customer_portal',metadata='{"support_case":true}'`)}`,
+  },
+  gridex_replace_failed_portal_access_closure_notice_v1: {
+    args: pick => ({ p_failed_communication_log_id: pick('communication_logs'), p_communication_log_id: '70000000-0000-4000-8000-000000000096' }),
+    prepare: () => `delete from public.customer_contracts; delete from public.customer_supply_periods; delete from public.website_customer_applications;
+      delete from public.customer_onboarding_applications; delete from public.customer_invoices; delete from public.customer_cases;
+      delete from public.customer_portal_access_closures; delete from public.customer_portal_access_closure_notices; delete from public.tenant_email_outbox;
+      ${both('public.customers', "merged_into_customer_id=null,status='terminated',ended_at='2026-01-01',lifecycle_closed_at=null,moved_out_at=null,email='kund@example.invalid'")};
+      ${both('public.customer_portal_accounts', "is_active=true,status='active'")};
+      insert into public.communication_logs select n.* from public.communication_logs l
+        cross join lateral jsonb_populate_record(l, '{"id":"70000000-0000-4000-8000-000000000096","idempotency_key":"prov-ny-avisering","provider_message_id":null}') n where l.company_id='${COMPANY.A}';
+      insert into public.customer_portal_access_closure_notices(company_id,customer_id,grace_anchor_at,communication_log_id,recorded_by)
+        select l.company_id,c.id,'2026-01-01',l.id,'${PLATFORM_ADMIN}' from public.communication_logs l join public.customers c on c.company_id=l.company_id where l.id<>'70000000-0000-4000-8000-000000000096';
+      insert into public.tenant_email_outbox(company_id,customer_id,email_type,to_email,subject,html_body,status,communication_log_id)
+        select l.company_id,c.id,'portal.access_closure_notice','kund@example.invalid','Prov','Prov',case when l.id='70000000-0000-4000-8000-000000000096' then 'queued' else 'failed' end,l.id
+        from public.communication_logs l join public.customers c on c.company_id=l.company_id`,
+  },
   ...firstZ03CompanyCases,
   ...signedSourceCompanyCases,
   ...firstMailCompanyCases,
@@ -642,6 +713,8 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_retry_switch_start_v1: { args: () => ({ p_previous: '2026-12-01', p_new: '2027-01-15', p_first: '2027-01-15', p_confirmed_by: null }), prepare: () => `${both('public.supplier_switch_requests', "request_type='switch',prodat_variant='L',z03_variant='L',status='queued',requested_start_date='2026-12-01',outbound_z03_message_id=null,submitted_at=null,completed_at=null,confirmed_start_date=null")};
     ${both('public.customer_contracts', "status='signed',requested_start_mode='earliest_possible',requested_start_date='2026-12-01',calculated_earliest_start_date='2026-12-01'")}; ${message('UTILTS', 'E66')}` },
   gridex_forecast_metering_period_totals_v1: { args: () => ({ p_period_start: '2026-12-01T00:00:00Z', p_period_end: '2026-12-31T00:00:00Z' }), prepare: () => both('public.metering_values', "period_start='2026-12-05T00:00:00Z',period_end='2026-12-05T01:00:00Z',value_kwh=3,permission_id=null,source_ediel_message_id=null,source_message_id=null") + '; delete from public.metering_value_sources' },
+  gridex_forecast_metering_history_v1: { args: () => ({ p_from: '2026-12-01', p_to: '2026-12-01' }), prepare: () => both('public.metering_values', "period_start='2026-12-05T00:00:00Z',period_end='2026-12-05T01:00:00Z',value_kwh=3,is_current=true,reading_type='consumption',permission_id=null,source_ediel_message_id=null,source_message_id=null") + '; delete from public.metering_value_sources' },
+  gridex_publish_market_price_preview_v2: { args: () => ({ p_price_area: 'SE3', p_reference_period: 'latest_complete_day', p_stale_after: '2026-12-02T00:00:00Z', p_source_summary_ids: [] }) },
   gridex_ediel_split_interchange_child_v1: { args: () => ({ p_raw_payload: 'UNH+1', p_unh_message: 'UNH+1' }), prepare: () => both('public.inbound_email_messages', 'split_parent_id=null,ai_processing_decision_id=null') },
   gridex_record_early_start_v1: { args: () => ({ p_source: 'operator', p_version: 900, p_requested_on: '2026-12-01' }), prepare: () => `insert into gridex_contract_notice_receipts.early_start_texts values (900,'PROV'); ${both('public.customer_contracts', 'is_distance_agreement=true')}; ${both('public.customers', "customer_type='private'")}; delete from gridex_contract_notice_receipts.early_start_requests` },
   gridex_read_sent_e73_period_v1: { args: pick => ({ p_request_id: pick('grid_owner_data_requests') }) },
@@ -730,4 +803,27 @@ export const CASES: Record<string, Case | Case[]> = {
     prepare: () => `${exportCompany('capway_aptic')}; ${invoiceItem}` },
   gridex_reserve_capway_dispatch_entry_v1: { args: pick => ({ p_item: pick('invoice_export_items'), p_invoice: pick('customer_invoices'), p_run: pick('invoice_export_runs'), p_phase: 'create', p_review_hash: 'a'.repeat(64), p_request_hash: 'b'.repeat(64), p_target_guid: null }),
     prepare: () => `${exportCompany('capway_aptic')}; ${invoiceItem}` },
+  // Båda bolagen har ett jobb i samma läge. Bara det egna får tas eller köas om.
+  gridex_claim_customer_operation_job_v1: { args: pick => ({ p_worker_id: 'prov', p_job_id: pick('customer_operation_jobs') }),
+    prepare: () => both('public.customer_operation_jobs', "status='queued',attempts=0,max_attempts=3,run_after='2026-01-01T00:00:00Z',locked_at=null,lock_token=null,lifecycle_blocked_by_tenant=false") },
+  gridex_requeue_company_provisioning_job_v1: { actor: 'platform', args: pick => ({ p_job_id: pick('company_provisioning_jobs') }),
+    prepare: () => both('public.company_provisioning_jobs', "status='dead_letter',attempt_count=5,dead_letter_at='2026-12-01T00:00:00Z'") },
+  // Handläggaren hör till bolag A:s plattform. Tjänsten får läsa alla plattformar och provas därför inte här.
+  gridex_whitelabel_portfolio_overview: { as: 'authenticated', args: pick => ({ p_white_label_platform_id: pick('white_label_platforms') }),
+    prepare: () => both('public.white_label_company_periods', "valid_from='2026-01-01T00:00:00Z',valid_to=null") },
+  gridex_assign_company_to_whitelabel_checked_v1: { args: pick => ({ p_white_label_platform_id: pick('white_label_platforms'), p_expected_white_label_platform_id: pick('white_label_platforms') }) },
+  // Spår F och V. Tjänsten är bunden till bolaget, och raden hos bolag B har samma läge.
+  gridex_claim_invoice_provider_events: { args: () => ({ p_statuses: ['received'], p_max_age_days: 3650 }),
+    prepare: () => both('public.invoice_provider_events', "status='received',received_at=now()") },
+  gridex_claim_invoice_provider_events_for_operator_v1: { args: () => ({ p_max_age_days: 3650 }),
+    prepare: () => both('public.invoice_provider_events', "status='needs_review',received_at=now()") },
+  gridex_mirror_invoice_provider_portal_status: { args: pick => ({ p_export_item_id: pick('invoice_export_items'), p_provider_event_id: 'prov-1',
+    p_row: { customer_id: pick('customers'), partner_invoice_reference: 'PROV-FAKTURA', status: 'sent', invoice_reference: 'PROV-FAKTURA' } }),
+    prepare: () => `${invoiceItem}; ${both('public.invoice_export_items', `status_payload='{"last_provider_event_id":"prov-1"}'`)}` },
+  gridex_create_portfolio_settlement_correction: { args: pick => ({ p_settlement_id: pick('portfolio_monthly_settlements') }),
+    prepare: () => `${both('public.portfolio_monthly_settlements', "status='final',is_current=true,delivery_month='2026-11-01',superseded_by_settlement_id=null")};
+      insert into public.portfolio_settlement_permission_grants(user_id,permission,company_id,granted_by,reason,valid_from)
+        values ('${MEMBER.A}','portfolio_settlement.correct','${COMPANY.A}','${PLATFORM_ADMIN}','Prov','2026-01-01')` },
+  gridex_materialize_publication_price_options_v1: { args: pick => ({ p_publication_version_id: pick('contract_publication_versions') }) },
+  gridex_platform_company_counts_v1: { args: () => ({ p_view: 'usage', p_excluded_user_ids: [] }) },
 }

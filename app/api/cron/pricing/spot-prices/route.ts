@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { internalApiError } from '@/lib/http/apiError'
-import { importSpotPricesForDay } from '@/lib/pricing/spot/spotPriceImporter'
+import { importSpotPricesForDay, rebuildSpotPreviews } from '@/lib/pricing/spot/spotPriceImporter'
 import { normalizeSpotAutoImportAreas } from '@/lib/pricing/spot/spotImportScheduler'
 import {
   currentStockholmCalendarDate,
@@ -84,7 +84,7 @@ export async function POST(request: NextRequest) {
           ...(shouldIncludeNextDay(request, now) ? [nextStockholmCalendarDate(now)] : []),
         ]
 
-    const results = []
+    const results: Awaited<ReturnType<typeof importSpotPricesForDay>>[] = []
     for (const calendarDate of dates) {
       const previousDay = calendarDate === previousStockholmCalendarDate(now)
       const currentDay = calendarDate === currentStockholmCalendarDate(now)
@@ -98,15 +98,29 @@ export async function POST(request: NextRequest) {
         // corrections are picked up; an incomplete refresh never downgrades
         // an already verified day (see importSpotPricesForDayArea).
         force: force || (!explicitDate && previousDay) || currentDay || nextDay,
+        deferPreviews: true,
       }))
     }
 
+    const days = results.flatMap(({ calendarDate, result }) => Object.entries(result)
+      .map(([priceArea, day]) => ({ calendarDate, priceArea: priceArea as (typeof priceAreas)[number], day })))
+    const previewErrors = await rebuildSpotPreviews(days
+      .filter(({ day }) => day.status === 'verified' || day.status === 'completed').map(({ priceArea }) => priceArea))
+    // Morgondagens priser publiceras under eftermiddagen. Att de ännu saknas är inget fel.
+    const tomorrow = nextStockholmCalendarDate(now)
+    const failed = [
+      ...days.filter(({ calendarDate, day }) => day.error && !(day.notPublished && calendarDate >= tomorrow))
+        .map(({ calendarDate, priceArea, day }) => ({ calendar_date: calendarDate, price_area: priceArea, status: day.status })),
+      ...previewErrors.map((error) => ({ calendar_date: null, price_area: error.slice(0, 3), status: 'preview_failed' })),
+    ]
+
     return NextResponse.json({
-      ok: true,
+      ok: failed.length === 0,
+      ...(failed.length ? { code: 'spot_price_import_incomplete', failed } : {}),
       mode: 'preview',
       calendar_dates: dates,
       result: results,
-    })
+    }, { status: failed.length ? 500 : 200 })
   } catch (error) {
     return internalApiError({ context: 'spot_price_preview_cron_failed', error, code: 'spot_price_preview_cron_failed', message: 'Previewimporten av spotpris kunde inte slutföras.' })
   }

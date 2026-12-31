@@ -38,6 +38,8 @@ type RefreshCounters = {
 
 type RefreshResult = RefreshCounters & {
   ok: boolean
+  /** Sökningen kan lyckas utan att ge något användbart certifikat. */
+  outcome?: 'valid_certificate' | 'no_valid_certificate' | 'not_found' | 'failed'
   skipped?: boolean
   reason?: string
   errors?: Array<Record<string, unknown>>
@@ -126,7 +128,12 @@ function refreshStatusFromCounts(input: { found: number; valid: number; errors?:
   return 'completed'
 }
 
-function refreshErrorMessage(status: RefreshStatus, lookupAddresses: string[], errors?: unknown[]): string | null {
+function refreshOutcome(status: RefreshStatus, valid: number): NonNullable<RefreshResult['outcome']> {
+  if (status === 'failed' || status === 'not_found') return status
+  return valid > 0 ? 'valid_certificate' : 'no_valid_certificate'
+}
+
+function refreshErrorMessage(status: RefreshStatus, lookupAddresses: string[], errors?: unknown[], valid = 1): string | null {
   const addressText = lookupAddresses.join(', ') || 'valda söknycklar'
   const firstError = errors?.[0]
   const firstErrorText = firstError ? errorMessage(firstError) : null
@@ -136,6 +143,7 @@ function refreshErrorMessage(status: RefreshStatus, lookupAddresses: string[], e
       : `Certifikatsökningen misslyckades för ${addressText}.`
   }
   if (status === 'not_found') return `Sökte via ${addressText} men inget certifikat hittades i Expisoft.`
+  if (valid <= 0) return `Sökte via ${addressText}. Certifikat hittades, men inget av dem är giltigt.`
   return null
 }
 
@@ -257,7 +265,13 @@ async function finishRefreshJob(jobId: string | null, payload: Record<string, un
     .eq('id', jobId)
   if (error && !isMissingSchema(error)) {
     console.error('ediel_certificate_refresh_job_finish_failed', error)
+    throw new Error('Certifikatsökningens slutbesked kunde inte sparas.')
   }
+}
+
+/** Ett redan misslyckat jobb redovisas som misslyckat även när slutbeskedet inte går att spara. */
+async function finishFailedRefreshJob(jobId: string | null, payload: Record<string, unknown>) {
+  await finishRefreshJob(jobId, payload).catch(() => undefined)
 }
 
 async function upsertPlatformActorCertificate(run: InventoryRun, input: {
@@ -887,7 +901,7 @@ export async function refreshCertificatesForActor(input: {
       updated_count: updated,
       valid_count: live.valid,
       expired_count: live.expired,
-      error_message: refreshErrorMessage(status, metadata.lookupAddresses as string[], live.errors),
+      error_message: refreshErrorMessage(status, metadata.lookupAddresses as string[], live.errors, live.valid),
       metadata,
     })
 
@@ -904,7 +918,7 @@ export async function refreshCertificatesForActor(input: {
       errors: live.errors,
     })
 
-    return { ok: status !== 'failed', found: live.found, inserted, updated, valid: live.valid, expired: live.expired, errors: live.errors, routes, existingSync, cacheSync, metadata }
+    return { ok: status !== 'failed', outcome: refreshOutcome(status, live.valid), found: live.found, inserted, updated, valid: live.valid, expired: live.expired, errors: live.errors, routes, existingSync, cacheSync, metadata }
   } catch (error) {
     const routesForDiagnostics = routes.length > 0 ? routes : []
     const metadata = lookupDiagnostics(routesForDiagnostics, {
@@ -917,7 +931,7 @@ export async function refreshCertificatesForActor(input: {
       errors: [...(live.errors ?? []), safeError(error)],
       recalc,
     })
-    await finishRefreshJob(jobId, {
+    await finishFailedRefreshJob(jobId, {
       status: 'failed',
       found_count: live.found,
       inserted_count: inserted,
@@ -934,7 +948,7 @@ export async function refreshCertificatesForActor(input: {
       error: safeError(error),
       lookupAddresses: metadata.lookupAddresses,
     })
-    return { ok: false, found: live.found, inserted, updated, valid: live.valid, expired: live.expired, errors: [...(live.errors ?? []), safeError(error)], routes, existingSync, cacheSync, metadata }
+    return { ok: false, outcome: 'failed', found: live.found, inserted, updated, valid: live.valid, expired: live.expired, errors: [...(live.errors ?? []), safeError(error)], routes, existingSync, cacheSync, metadata }
   }
 }
 
@@ -1014,7 +1028,7 @@ async function lookupOnlyForGridOwner(input: {
       updated_count: 0,
       valid_count: live.valid,
       expired_count: live.expired,
-      error_message: refreshErrorMessage(status, metadata.lookupAddresses as string[], live.errors),
+      error_message: refreshErrorMessage(status, metadata.lookupAddresses as string[], live.errors, live.valid),
       metadata,
     })
 
@@ -1029,10 +1043,10 @@ async function lookupOnlyForGridOwner(input: {
       errors: live.errors,
     })
 
-    return { ok: status !== 'failed', found: live.found, inserted: 0, updated: 0, valid: live.valid, expired: live.expired, errors: live.errors, routes, metadata }
+    return { ok: status !== 'failed', outcome: refreshOutcome(status, live.valid), found: live.found, inserted: 0, updated: 0, valid: live.valid, expired: live.expired, errors: live.errors, routes, metadata }
   } catch (error) {
     const metadata = lookupDiagnostics(routes, { reason: input.reason, lookupOnly: true, stage: 'failed', lookupResults: live.lookupResults, errors: [...(live.errors ?? []), safeError(error)] })
-    await finishRefreshJob(jobId, {
+    await finishFailedRefreshJob(jobId, {
       status: 'failed',
       found_count: live.found,
       inserted_count: 0,
@@ -1049,7 +1063,7 @@ async function lookupOnlyForGridOwner(input: {
       error: safeError(error),
       lookupAddresses: metadata.lookupAddresses,
     })
-    return { ok: false, found: live.found, inserted: 0, updated: 0, valid: live.valid, expired: live.expired, errors: [...(live.errors ?? []), safeError(error)], routes, metadata }
+    return { ok: false, outcome: 'failed', found: live.found, inserted: 0, updated: 0, valid: live.valid, expired: live.expired, errors: [...(live.errors ?? []), safeError(error)], routes, metadata }
   }
 }
 

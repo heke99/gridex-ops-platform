@@ -121,6 +121,7 @@ const rpc = vi.fn((name: string, input: Record<string, unknown>) => {
     },
     canonical_capture_ediel_configuration_snapshot: { id: companyId, configuration_hash: 'a'.repeat(64) },
     gridex_company_go_live_readiness: null,
+    gridex_platform_company_counts_v1: {},
   }
   if (!Object.hasOwn(reads, name)) throw Error('Oväntad databasfunktion ' + name)
   const result = { data: reads[name], error: null }
@@ -385,6 +386,7 @@ it.each(pages)('öppnar %s', async (heading, load) => {
   const text = await render(load())
   expect(text).toContain(heading)
   expect(text).not.toContain('Uppgifterna kunde inte läsas')
+  if (heading === 'Aktörsgodkännande (AGT)') expect(text).toContain('Aktörstest för energitjänsteföretag')
   if (heading === 'Bolagsöversikt · Provbolag') {
     expect(rpc).toHaveBeenCalledWith('gridex_portfolio_actor_is_superadmin', { p_actor_user_id: admin.userId })
     expect(text).not.toMatch(/Inställningen för månadsfakturering kunde inte läsas|Slå på månadsfakturering|Stäng av månadsfakturering/)
@@ -396,7 +398,7 @@ it.each(pages)('öppnar %s', async (heading, load) => {
       [read, { p_actor_user_id: admin.userId, p_environment: 'production' }],
     ])
     expect(text).toContain('Utfärdare för Ediel')
-    expect(text).not.toContain('Det gick inte att läsa utfärdarbesluten')
+    expect(text).not.toContain('Det gick inte att läsa vilka utfärdare som är godkända')
     for (const issuer of ['Steria AB · EDIEL CA v2', 'Expisoft AB · EDIEL CA v3']) {
       expect(text).toContain(issuer + ' · Roten eller spärrlistan kunde inte kontrolleras. Inget nytt beslut kan fattas.')
     }

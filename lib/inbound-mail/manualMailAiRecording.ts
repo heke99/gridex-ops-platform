@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { supabaseService } from '@/lib/supabase/service'
-import { manualMailAiConfig, prepareManualMailAiInput, readManualMailWithAi, restoreManualMailAiReading, type ManualMailAiConfig, type ManualMailAiResult } from '@/lib/inbound-mail/manualMailAiReader'
+import { finishManualMailModelRun } from '@/lib/inbound-mail/manualMailModelRuns'
+import { MANUAL_MAIL_AI_MODEL, manualMailAiConfig, prepareManualMailAiInput, readManualMailWithAi, restoreManualMailAiReading, type ManualMailAiConfig, type ManualMailAiResult } from '@/lib/inbound-mail/manualMailAiReader'
 import { isManualMailSourceCorpus, type ManualMailSourceCorpus } from '@/lib/inbound-mail/manualMailEvidenceSources'
 
 type Input = {
@@ -42,7 +43,7 @@ export async function recordManualMailAiReading(
     if (!config.enabled || !config.apiKey) return
     const attempt = {
       version: 1, attempt_id: randomUUID(), status: 'processing', mode: 'read_only', review_required: true,
-      started_at: new Date().toISOString(),
+      started_at: new Date().toISOString(), model: MANUAL_MAIL_AI_MODEL,
       source_hash: sourceHash,
       ...(input.multiSite ? { scope_mode: 'multiple_facilities' } : {}),
       ...(corpus ? { source_version: corpus.sourceVersion, manifest_hash: corpus.manifestHash, catalog: corpus.catalog } : {}),
@@ -61,21 +62,24 @@ export async function recordManualMailAiReading(
     // Document OCR and inbox bookkeeping share extracted_payload. Re-read and
     // merge their latest siblings, retaining an exact attempt/payload CAS.
     // These bounded storage retries never repeat the paid provider request.
+    // If they do not succeed the database finishes the same attempt under a row lock.
+    const finish = async () => await finishManualMailModelRun(input.inboundId, 'tolkning', attempt.attempt_id, result) ? result : undefined
     for (let mergeAttempt = 0; mergeAttempt < 3; mergeAttempt++) {
       const fresh = await scope().select('extracted_payload')
         .eq('id', input.inboundId).eq('company_id', input.companyId).eq('customer_id', input.customerId)
         .eq('request_id', input.requestId).eq('resolution_status', 'matched').eq('extracted_payload->>sender_credible', 'true')
         .eq('extracted_payload->ai_read_only', JSON.stringify(attempt)).maybeSingle()
-      if (fresh.error || !fresh.data) return
+      if (fresh.error || !fresh.data) return finish()
       const current = fresh.data.extracted_payload as Record<string, unknown>
-      if (!current || typeof current !== 'object' || Array.isArray(current) || !isDeepStrictEqual(current.ai_read_only, attempt)) return
+      if (!current || typeof current !== 'object' || Array.isArray(current) || !isDeepStrictEqual(current.ai_read_only, attempt)) return finish()
       const saved = await scope().update({ extracted_payload: { ...current, ai_read_only: reading } }).select('id')
         .eq('id', input.inboundId).eq('company_id', input.companyId).eq('customer_id', input.customerId)
         .eq('request_id', input.requestId).eq('resolution_status', 'matched').eq('extracted_payload->>sender_credible', 'true')
         .eq('extracted_payload', JSON.stringify(current)).maybeSingle()
-      if (saved.error) return
+      if (saved.error) return finish()
       if (saved.data) return result
     }
+    return finish()
   } catch {
     // Optional analysis must not stop the inbox, follow-up holds or raw storage.
     // Never log provider errors, mail text or credentials.

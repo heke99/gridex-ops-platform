@@ -51,7 +51,7 @@ export default async function ActivityReport({ mode, searchParams }: ActivityPro
     .filter((row) =>
       [
         'Nya kunder vid första signering',
-        'Nya kunder vid första leveransstart',
+        'Nya och återkommande kunder',
         'Avslut',
         mandates[report.mandate as keyof typeof mandates],
       ].includes(row.key),

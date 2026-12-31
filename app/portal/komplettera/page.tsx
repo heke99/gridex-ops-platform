@@ -8,6 +8,7 @@ import {
   getCustomerPortalContext,
   listPortalCompletions,
   listPortalInfoRequests,
+  getPortalSelectedSite,
   listPortalSites,
 } from "@/lib/customer-portal/db";
 import { sanitizePortalCompletionBlockedFlash } from "@/lib/customer-portal/completionFlash";
@@ -42,11 +43,14 @@ function completionStatusLabel(status: string | null | undefined): string {
 export default async function PortalCompletionPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ status?: string; message?: string; request_cursor?: string | string[]; completion_cursor?: string | string[]; attempt?: string; customer?: string | string[] }>;
+  searchParams?: Promise<{ status?: string; message?: string; request_cursor?: string | string[]; completion_cursor?: string | string[]; attempt?: string; customer?: string | string[]; site_id?: string | string[] }>;
 }) {
   const params = searchParams ? await searchParams : {};
   const context = await getCustomerPortalContext();
-  const selectedCustomer = params.customer === undefined ? context.customers[0] ?? null
+  // Anläggningssidan länkar hit med vald anläggning. Den går att välja även när kunden har fler än listan rymmer.
+  const linkedSite = params.site_id === undefined ? null : await getPortalSelectedSite(context, params.site_id);
+  const selectedCustomer = params.customer === undefined
+    ? context.customers.find(customer => customer.id === linkedSite?.customer_id) ?? context.customers[0] ?? null
     : context.customers.find(customer => customer.id === params.customer) ?? null;
   const pageHref = (paging: "request_cursor" | "completion_cursor", cursor?: string) => {
     const query = new URLSearchParams();
@@ -57,11 +61,13 @@ export default async function PortalCompletionPage({
     const search = query.toString();
     return search ? `/portal/komplettera?${search}` : "/portal/komplettera";
   };
-  const [requestPage, history, sites] = await Promise.all([
+  const [requestPage, history, siteRows] = await Promise.all([
     listPortalInfoRequests(context, { cursor: params.request_cursor }),
     listPortalCompletions(context, params.completion_cursor).catch(() => null),
     selectedCustomer ? listPortalSites({ ...context, customerIds: [selectedCustomer.id] }) : [],
   ]);
+  const preselected = linkedSite && linkedSite.customer_id === selectedCustomer?.id ? linkedSite : null;
+  const sites = preselected && !siteRows.some(site => site.id === preselected.id) ? [preselected, ...siteRows] : siteRows;
   const attempt = typeof params.attempt === "string" && isUuid(params.attempt) ? params.attempt : randomUUID();
 
   return (
@@ -127,12 +133,17 @@ export default async function PortalCompletionPage({
                 {sites.length > 0 ? (
                   <label className="grid gap-1 text-sm font-medium text-slate-700">
                     Anläggning (valfritt)
-                    <select name="site_id" className="h-11 rounded-2xl border border-slate-300 bg-white px-4 text-sm">
+                    <select key={preselected?.id ?? ""} name="site_id" defaultValue={preselected?.id ?? ""} className="h-11 rounded-2xl border border-slate-300 bg-white px-4 text-sm">
                       <option value="">Välj anläggning</option>
                       {sites.map(site => <option value={site.id} key={site.id}>
                         {[site.site_name, site.street, site.facility_id].filter(Boolean).join(" · ") || "Anläggning"}
                       </option>)}
                     </select>
+                    {siteRows.length >= 100 ? (
+                      <span className="text-xs font-normal text-slate-600">
+                        Listan visar 100 anläggningar. Saknas din? Öppna den under <Link href="/portal/anlaggningar" className="underline">Anläggningar</Link> och välj Komplettera uppgifter.
+                      </span>
+                    ) : null}
                   </label>
                 ) : null}
                 <label className="grid gap-1 text-sm font-medium text-slate-700">
@@ -217,6 +228,9 @@ export default async function PortalCompletionPage({
                     Status {portalInfoRequestStatusLabel(request.status)} ·{" "}
                     {formatDate(request.updated_at)}
                   </div>
+                {request.status === "received" && request.target_party_type === "customer" ? (
+                  <p className="mt-2">Vi har tagit emot ditt svar och går igenom det. Du behöver inte svara igen.</p>
+                ) : null}
                   {isPortalResponseRequest(request) ? context.requestResponseCustomerIds?.includes(request.customer_id) && (
                   <div className="mt-2 space-y-2">
                     <p>{requestedPortalFields(request.requested_data_categories).map(key => targetedRequestFields[key].label).join(", ")}</p>

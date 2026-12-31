@@ -38,7 +38,7 @@ beforeEach(() => {
   io.canonical.mockImplementation(async (input) => { sourcePort.assertOpaqueCanonicalInput(input); return io.create(input.baseInput) })
   run = { id: tgtRun, company_id: tgtCompany, test_suite: 'PRODAT', role_code: 'supplier', test_case_code: '1.2.5', status: 'running', notes: 'source-bound' } as EdielTestRunRow
   evaluation = { testRun: run, definition: { suite: 'PRODAT', roleCode: 'supplier', testCaseCode: '1.2.5', expectedSteps: [step] } as EdielTgtTestCaseDefinition,
-    matches: [], passedSteps: 0, requiredSteps: 1, missingRequiredSteps: 1, hasMismatch: false, computedStatus: 'in_progress' }
+    matches: [], passedSteps: 0, requiredSteps: 1, missingRequiredSteps: 1, hasMismatch: false, definitionChanged: false, computedStatus: 'in_progress' }
   draft = { step, validationIssues: [], messageInput: tgtDraftInput({ mailbox: 'test-mail', validationReport: { preserved: true } }) }
   io.runs.mockResolvedValue([run]); io.messages.mockResolvedValue([]); io.links.mockResolvedValue([]); io.byIds.mockResolvedValue([])
   io.evaluate.mockImplementation(() => evaluation); io.next.mockReturnValue({ kind: 'create_file', stepNo: 4, description: 'next' })
@@ -78,8 +78,13 @@ describe('register autopilot orchestration and transport boundary', () => {
     evaluation.definition = null
     expect((await runTgtAutopilotForRun(args)).action).toBe('blocked')
     evaluation.definition = { expectedSteps: [step] } as EdielTgtTestCaseDefinition
+    // Klart först när alla steg är godkända, och då sparas resultatet genom databasens kontroll.
+    evaluation.computedStatus = 'passed'
     io.next.mockReturnValue({ kind: 'complete', stepNo: null })
+    io.rpc.mockResolvedValueOnce({ data: {}, error: null })
     expect((await runTgtAutopilotForRun(args)).action).toBe('complete')
+    expect(io.rpc).toHaveBeenCalledWith('canonical_record_actor_test_evidence', { p_command: expect.objectContaining({ company_id: tgtCompany, test_run_id: tgtRun }) })
+    evaluation.computedStatus = 'in_progress'
     io.next.mockReturnValue({ kind: 'not_mapped', stepNo: null, description: 'Blocked source' })
     expect(await runTgtAutopilotForRun(args)).toMatchObject({ action: 'blocked', description: 'Blocked source' })
     expect(io.build).not.toHaveBeenCalled(); expect(io.create).not.toHaveBeenCalled()

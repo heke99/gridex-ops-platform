@@ -3,6 +3,8 @@
 // registreras; därefter schemaläggs kvartalsinformation som uppgifter. Frist och
 // intervall kommer ur regelregistret (ANVISAD-INFO-FRIST). Efter 2027-06-30 finns
 // inga anvisade avtal, och inga nya påminnelser schemaläggs. F260 berörs inte.
+import { addMonthsIso } from '@/lib/customer-contracts/commitment'
+import { stockholmDateForInstant, stockholmLocalToUtc } from '@/lib/time/stockholm'
 import { editionHash, evaluateRule, param } from '@/lib/ediel/rules/registry'
 import { enqueueCustomerLifecycleNotification } from '@/lib/customer-notifications/notificationOrchestrator'
 import { supabaseService } from '@/lib/supabase/service'
@@ -17,13 +19,22 @@ function notValid(error: unknown): boolean {
   return error instanceof Error && error.message.startsWith(`ediel_rule_not_valid:${ASSIGNED_SUPPLY_INFO_RULE}:`)
 }
 
-/** Lägger till hela månader i UTC och stannar på månadens sista dag vid behov. */
+const STOCKHOLM_CLOCK = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
+
+/** Lägger till hela månader i svensk kalender, behåller svenskt klockslag och stannar på månadens sista dag vid behov. */
 export function addMonths(at: string | Date, months: number): Date {
   const from = new Date(at)
   if (!Number.isFinite(from.getTime()) || !Number.isInteger(months) || months < 1) throw new Error('assigned_supply_info_invalid_interval')
-  const target = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + months, 1, from.getUTCHours(), from.getUTCMinutes(), from.getUTCSeconds(), from.getUTCMilliseconds()))
-  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate()
-  target.setUTCDate(Math.min(from.getUTCDate(), lastDay))
+  const [year, month, day] = addMonthsIso(stockholmDateForInstant(from), months).split('-').map(Number)
+  const [hour, minute, second] = STOCKHOLM_CLOCK.format(from).split(':').map(Number)
+  let target: Date
+  try {
+    target = stockholmLocalToUtc({ year, month, day, hour, minute, second })
+  } catch {
+    // Klockslaget saknas eller finns två gånger när klockan ställs om. En timme senare är entydigt.
+    target = stockholmLocalToUtc({ year, month, day, hour: hour + 1, minute, second })
+  }
+  target.setUTCMilliseconds(from.getUTCMilliseconds())
   return target
 }
 

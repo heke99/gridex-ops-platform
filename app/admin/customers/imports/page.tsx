@@ -1,3 +1,4 @@
+import { formatSwedishTime } from "@/lib/time/swedishTime"
 import { DiagnosticDetails, operatorNotice } from '@/components/admin/ediel/OperatorFeedback'
 import type { PostgrestError } from "@supabase/supabase-js";
 import Link from "next/link";
@@ -79,10 +80,7 @@ function isLegacyImportRow(value: unknown): value is ImportRow {
 
 function formatDateTime(value: string | null | undefined): string {
   if (!value) return "—";
-  return new Intl.DateTimeFormat("sv-SE", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(value));
+  return formatSwedishTime(value, { dateStyle: "medium", timeStyle: "short" });
 }
 
 function importMessages(value: unknown): string[] {

@@ -245,9 +245,9 @@ export default function CustomerSiteForm({
  defaultValue={site?.status ?? 'draft'}
  className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none transition focus:border-slate-400 "
  >
- <option value="draft">Draft</option>
+ <option value="draft">Utkast</option>
  <option value="active">Aktiv</option>
- <option value="pending_move">Pending move</option>
+ <option value="pending_move">Flytt väntar</option>
  <option value="inactive">Inaktiv</option>
  <option value="closed">Stängd</option>
  </select>

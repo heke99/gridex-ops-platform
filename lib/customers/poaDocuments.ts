@@ -141,7 +141,8 @@ function assertArchivePointer(path: string | null, archive: Row) {
 
 // No overwrite: a signed/uploaded original and its bytes survive later edits
 // to the customer, tenant profile or email templates. New consent gets a new POA.
-export async function savePoaPdfArchive(scope: PoaDocumentScope, pdf: Buffer, expectedEvidenceFingerprint: string) {
+// loadedPath: pdf is already the checked original at that path, so it is not read again.
+export async function savePoaPdfArchive(scope: PoaDocumentScope, pdf: Buffer, expectedEvidenceFingerprint: string, loadedPath?: string) {
   const poa = await readPoa(scope)
   if (evidenceFingerprint(poa) !== expectedEvidenceFingerprint) throw new Error('Fullmaktens underlag ändrades under PDF-genereringen. Läs om underlaget.')
   const previousPath = clean(poa.document_path)
@@ -153,7 +154,7 @@ export async function savePoaPdfArchive(scope: PoaDocumentScope, pdf: Buffer, ex
   const priorOwner = previousPath ? archiveOwner(previousPath, scope) : null
   const movedArchive = Boolean(priorOwner && priorOwner.customerId !== scope.customerId && previousArchive.path === previousPath && previousArchive.sha256 === priorOwner.sha256)
   const originalUpload = Boolean(previousPath && !isArchived && !movedArchive)
-  if (previousPath && !isArchived) pdf = await download(previousPath, scope, poa.source === 'partner_api', poa)
+  if (previousPath && !isArchived && previousPath !== loadedPath) pdf = await download(previousPath, scope, poa.source === 'partner_api', poa)
   const sha256 = createHash('sha256').update(pdf).digest('hex')
   if (isArchived && previousPath && previousSha256 &&
       (previousSha256 === sha256 || previousArchive.original_upload || previousArchive.evidence_sha256 === expectedEvidenceFingerprint)) {
@@ -262,7 +263,7 @@ export async function ensurePoaPdfArchive(scope: PoaDocumentScope) {
   if (previousPath && /\.pdf$/i.test(previousPath)) {
     const sha256 = clean(archive.sha256)
     const ownArchive = previousPath.startsWith(`companies/${scope.companyId}/customers/${scope.customerId}/powers-of-attorney/${scope.powerOfAttorneyId}/`)
-    if (!ownArchive || !sha256) return savePoaPdfArchive(scope, await download(previousPath, scope, poa.source === 'partner_api', poa), evidenceFingerprint(poa))
+    if (!ownArchive || !sha256) return savePoaPdfArchive(scope, await download(previousPath, scope, poa.source === 'partner_api', poa), evidenceFingerprint(poa), previousPath)
     if (archive.original_upload || archive.evidence_sha256 === evidenceFingerprint(poa)) {
       return { path: previousPath, pdf: await downloadVerifiedArchive(previousPath, scope, sha256) }
     }

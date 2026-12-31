@@ -61,7 +61,7 @@ export default async function GdprRestrictionEdielQueuePage({
           skyldigheten gäller mottagaren och meddelandetypen. Bara det granskade meddelandet skickas.
         </p>
         <p className="text-slate-600">
-          Avsändaren kontrolleras: PRODAT Z13 (begäran om mätvärden) får skickas av ett energitjänsteföretag till nätägaren
+          Avsändaren kontrolleras: begäran om mätvärden får skickas av ett energitjänsteföretag till nätägaren
           med giltig fullmaktsgrundad behörighet för anläggningen; övriga meddelanden kräver elleverantör. Grunden samtycke kräver
           ett registrerat samtycke – kundens begäran om åtgärden räcker inte – som gäller vid sändning och täcker uppgifterna och
           mottagaren. Kontaktuppgifter (CTA/COM) i det färdiga meddelandet kontrolleras: personliga valfria uppgifter ska utelämnas,

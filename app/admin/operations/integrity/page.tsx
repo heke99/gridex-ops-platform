@@ -228,7 +228,7 @@ function FeedbackBanner({
  const actionLabelMap: Record<string, string> = {
  bulk_queue_missing_meter_values: 'Köa saknade mätvärden',
  bulk_queue_missing_billing_underlays: 'Köa saknade billing-underlag',
- bulk_queue_ready_supplier_switches: 'Köa redo switchar',
+ bulk_queue_ready_supplier_switches: 'Köa byten som är redo',
  bulk_queue_ready_billing_exports: 'Skapa redo exportkörning',
  }
 
@@ -1078,15 +1078,15 @@ for (const powerOfAttorney of powersOfAttorney) {
  emptyText="Inga mismatch-kunder hittades."
  workspaceHref="/admin/operations/switches?stage=blocked"
  workspaceLabel="Öppna blockerad kö"
- workspaceDescription="Bästa första arbetsytan här är blockerade switchar eller kundkortet om site/mätpunkt saknas."
+ workspaceDescription="Bästa första arbetsytan här är stoppade byten eller kundkortet om anläggning eller mätpunkt saknas."
  bulkAction={integrityAccess.queueSwitches ? {
  label: "Hantera klara leverantörsbyten",
  description:
- 'Köar alla redan redo supplier switches i ett svep utan att du behöver öppna varje kund för sig.',
+ 'Köar alla leverantörsbyten som är redo på en gång utan att du behöver öppna varje kund för sig.',
  form: (
  <form action={runBulkQueueReadySupplierSwitchesFromIntegrityAction}>
  <button className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 ">
- Köa alla redo switchar
+ Köa alla byten som är redo
  </button>
  </form>
  ),
@@ -1101,7 +1101,7 @@ for (const powerOfAttorney of powersOfAttorney) {
  emptyText="Inga kunder väntar på aktivering just nu."
  workspaceHref="/admin/customers/segments?segment=pending_activation"
  workspaceLabel="Öppna segmentet väntar aktiv"
- workspaceDescription="Börja i kundkortet och kontrollera avtal, switchstatus och om anläggning/mätpunkt är färdigregistrerad."
+ workspaceDescription="Börja i kundkortet och kontrollera avtal, bytets status och om anläggning/mätpunkt är färdigregistrerad."
  />
 
  <QueueSection

@@ -10,6 +10,8 @@ import {
 import { EmailProviderBeforeRequestError, getEmailProvider } from "./providers";
 import type { EmailAttachment } from "./providers/types";
 import { emitCommunicationSentDomainEvents } from "./emailDomainEvents";
+import { getBaseAppUrl } from "@/lib/auth/urls";
+import { getEffectiveSender } from "./companyEmailSettings";
 import { getTenantOperationDecision } from "@/lib/tenant/operationPolicy";
 import { CUSTOMER_PROCESSING_RESTRICTED, isCustomerProcessingRestricted } from "@/lib/gdpr/restriction";
 
@@ -155,6 +157,28 @@ async function signatureEmailLog(row: TenantEmailOutboxRow) {
   return data as { id: string; company_id: string; customer_id: string; contract_id: string | null; metadata: Record<string, unknown> | null; recipient_email: string; template_version: string; template_key: string; subject: string } | null;
 }
 
+function usesCurrentSigningAddress(html: string | null) {
+  const links = String(html ?? '').match(/https?:\/\/[^/"'\s<>]+(?=\/sign\/contract\/)/g) ?? [];
+  if (!links.length) return true;
+  const current = new URL(getBaseAppUrl('signing')).origin;
+  return links.every(link => new URL(link).origin === current);
+}
+
+// PROD-179: avsändaren kan ha stängts av eller bytts sedan mejlet köades. Saknas en godkänd
+// avsändare kastas felet och mejlet väntar som vid andra tillfälliga fel.
+async function applyCurrentSender(row: TenantEmailOutboxRow) {
+  const sender = await getEffectiveSender(row.company_id, { legalOrCritical: true, requireSendReady: true });
+  const replyTo = sender.replyTo ?? null;
+  if (row.from_email === sender.from && (row.reply_to_email ?? null) === replyTo) return;
+  const { data, error } = await tenantUpdate(row.company_id, 'tenant_email_outbox', {
+    from_email: sender.from, reply_to_email: replyTo, updated_at: new Date().toISOString(),
+  }).eq('id', row.id).eq('status', 'processing').eq('lock_token', row.lock_token ?? '').select('id').maybeSingle();
+  if (error) throw error;
+  if (!data) throw new CancelledSignatureEmail('Signeringsmejlet är inte längre låst för leverans.');
+  row.from_email = sender.from;
+  row.reply_to_email = replyTo;
+}
+
 async function requireCurrentSignatureEmail(row: TenantEmailOutboxRow) {
   const log = await signatureEmailLog(row);
   const requestId = typeof log?.metadata?.signature_request_id === 'string'
@@ -177,7 +201,9 @@ async function requireCurrentSignatureEmail(row: TenantEmailOutboxRow) {
       }
     }
   }
-  if (current) return;
+  // PROD-179: en länk till en adress som inte längre används får inte skickas.
+  if (current && !usesCurrentSigningAddress(row.html_body)) current = false;
+  if (current) return applyCurrentSender(row);
   const now = new Date().toISOString();
   const cancelled = await tenantUpdate(row.company_id, 'tenant_email_outbox', {
     status: 'cancelled', failure_reason: 'signature_request_no_longer_current',
@@ -367,11 +393,14 @@ async function moveStaleProcessingToUncertain(input: ProcessTenantEmailOutboxInp
   if (error && !["42P01", "42703", "PGRST205"].includes(error.code ?? "")) throw error
 }
 
+// OPS-087: brev och bilagor hämtas med låset i claimRow, inte redan i urvalet.
+const QUEUE_FIELDS = "id,company_id,customer_id,customer_case_id,communication_log_id,email_type,to_email,branding_snapshot,status,failure_reason,last_error,attempts,max_attempts,next_attempt_at,delivery_uncertain_at,lock_token,created_at,updated_at";
+
 async function loadDueRows(input: ProcessTenantEmailOutboxInput, skipAlarmRetries = false) {
   const now = new Date().toISOString();
   let query = supabaseService
     .from("tenant_email_outbox")
-    .select("*")
+    .select(QUEUE_FIELDS)
     .eq("status", "queued")
     .is("dead_letter_at", null)
     .or(`next_attempt_at.is.null,next_attempt_at.lte.${now}`)
@@ -386,7 +415,7 @@ async function loadDueRows(input: ProcessTenantEmailOutboxInput, skipAlarmRetrie
 
   const { data, error } = await query;
   if (error) throw error;
-  return (data ?? []) as TenantEmailOutboxRow[];
+  return (data ?? []) as unknown as TenantEmailOutboxRow[];
 }
 
 // The tenant check can outlive an entire attempt. The row can already be
@@ -492,12 +521,30 @@ async function isCurrentDelivery(row: DeliveryAttempt) {
   return eligibility === 'current' || (eligibility === 'review' && row.failure_reason === REVIEWED);
 }
 
+async function postponeAfterFailedCheck(row: TenantEmailOutboxRow, reason: unknown) {
+  try {
+    await updateBeforeDelivery(row, {
+      next_attempt_at: new Date(Date.now() + 5 * 60_000).toISOString(),
+      last_error: safeError(reason).slice(0, 500), updated_at: new Date().toISOString(),
+    });
+  } catch {
+    // The row stays due; the original failure is what gets reported.
+  }
+}
+
 async function claimRow(
   row: TenantEmailOutboxRow,
   expectedStatus: 'queued' | 'failed' | 'blocked_tenant_state' = 'queued',
 ) {
   if (row.status !== expectedStatus) return null;
-  const decision = await getTenantOperationDecision(row.company_id, 'email.send');
+  let decision: Awaited<ReturnType<typeof getTenantOperationDecision>>;
+  try {
+    decision = await getTenantOperationDecision(row.company_id, 'email.send');
+  } catch (error) {
+    // OPS-089: utan godkänd kontroll skickas inget för bolaget. Raden väntar utan att ett försök räknas.
+    if (expectedStatus === 'queued' && row.email_type !== OPS_ALARM_EMAIL_TYPE) await postponeAfterFailedCheck(row, error);
+    throw error;
+  }
   if (!decision.allowed) {
     await markOutboxBlockedByTenantState(row, decision.reason_code, decision.company_status);
     return null;
@@ -907,12 +954,17 @@ async function processDueRows(rows: TenantEmailOutboxRow[]) {
     errors: [] as Array<{ id: string; error: string }>,
   };
 
+  let firstFailure: unknown;
+  let failedChecks = 0;
   for (const row of rows) {
     let claimed: TenantEmailOutboxRow | null;
     try {
       claimed = await claimRow(row);
     } catch (error) {
-      if (row.email_type !== OPS_ALARM_EMAIL_TYPE) throw error;
+      if (row.email_type !== OPS_ALARM_EMAIL_TYPE) {
+        firstFailure ??= error;
+        failedChecks += 1;
+      }
       result.errors.push({ id: row.id, error: safeError(error) });
       result.skipped += 1;
       continue;
@@ -977,6 +1029,8 @@ async function processDueRows(rows: TenantEmailOutboxRow[]) {
     }
   }
 
+  // Ett fel för ett bolag stoppar inte de andra. Gick inget brev alls att pröva är tjänsten nere.
+  if (failedChecks > 0 && failedChecks === rows.length) throw firstFailure;
   return result;
 }
 

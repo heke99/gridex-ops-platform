@@ -1,5 +1,6 @@
 import { portalDisplayBranding } from '@/lib/customer-portal/displayBranding'
 import { portalInvoiceDueDateLabel, portalInvoiceTitle } from '@/lib/customer-portal/labels'
+import { withInvoiceDisputes } from '@/lib/customer-portal/invoiceDisputes'
 import Link from 'next/link'
 import { getPortalOverviewData } from '@/lib/customer-portal/db'
 import { PRICE_SERIES_TEST_INVOICE_SOURCE, type CustomerPortalContext } from '@/lib/customer-portal/types'
@@ -9,12 +10,12 @@ import { switchPortalAccountAction } from './actions'
 import {
   formatDate,
   formatKwh,
-  formatPeriod,
+  formatInvoicePeriod,
   formatInvoiceMoney,
   portalInvoiceListAmount,
   portalInvoiceStatusLabel,
   isSettledByProduction,
-  invoiceStatusTone,
+  portalInvoiceStatusTone,
   isClosedInvoice,
   isPartlyCreditedInvoice,
   PORTAL_CONSUMPTION_BOUNDARY_NOTICE,
@@ -117,7 +118,7 @@ export default async function CustomerPortalPage({
   searchParams?: Promise<{ kopplad?: string; konto?: string }>
 }) {
   const params = searchParams ? await searchParams : {}
-  const { context, invoices, sites, meteringPoints, consumptionMonths, customerStatus, portalDisplayName } =
+  const { context, invoices: storedInvoices, sites, meteringPoints, consumptionMonths, customerStatus, portalDisplayName } =
     await getPortalOverviewData()
 
   const { brandName } = portalDisplayBranding(context)
@@ -131,6 +132,7 @@ export default async function CustomerPortalPage({
   }
 
   const siteSupplyStatuses = await loadSiteSupplyStatuses(context, sites as Rows, meteringPoints as Rows)
+  const invoices = await withInvoiceDisputes(context.companyId, storedInvoices.slice(0, 5))
   const latestInvoice = invoices[0] ?? null
   const latestConsumption = consumptionMonths[0] ?? null
   const primaryCustomer = context.customers[0] ?? null
@@ -193,7 +195,7 @@ export default async function CustomerPortalPage({
             {formatInvoiceMoney(latestInvoice ? portalInvoiceListAmount(latestInvoice) : null, latestInvoice?.currency)}
           </p>
           <p className="mt-2 text-sm text-slate-600">
-            {latestInvoice ? formatPeriod(latestInvoice.period_start, latestInvoice.period_end) : 'Ingen faktura ännu'}
+            {latestInvoice ? formatInvoicePeriod(latestInvoice.period_start, latestInvoice.period_end) : 'Ingen faktura ännu'}
           </p>
         </article>
 
@@ -248,13 +250,13 @@ export default async function CustomerPortalPage({
                       {portalInvoiceTitle(invoice)}
                     </div>
                     <div className="mt-1 text-sm text-slate-500">
-                      {formatPeriod(invoice.period_start, invoice.period_end)}
+                      {formatInvoicePeriod(invoice.period_start, invoice.period_end)}
                       {isClosedInvoice(invoice) || isSettledByProduction(invoice) ? null : <> · {portalInvoiceDueDateLabel(invoice.source_system)} {formatDate(invoice.due_date)}</>}
                     </div>
                   </div>
                   <div className="text-right">
                     <div className="font-semibold text-slate-950">{isPartlyCreditedInvoice(invoice) ? 'Kvar att betala ' : null}{formatInvoiceMoney(portalInvoiceListAmount(invoice), invoice.currency)}</div>
-                    <span className={`mt-1 inline-flex rounded-full border px-2.5 py-1 text-xs font-medium ${invoiceStatusTone(invoice.status)}`}>
+                    <span className={`mt-1 inline-flex rounded-full border px-2.5 py-1 text-xs font-medium ${portalInvoiceStatusTone(invoice)}`}>
                       {portalInvoiceStatusLabel(invoice)}
                     </span>
                   </div>

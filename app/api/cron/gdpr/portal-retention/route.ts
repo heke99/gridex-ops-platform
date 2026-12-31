@@ -5,7 +5,7 @@ import { withAutomationLock } from '@/lib/automation/locks'
 import { supabaseService } from '@/lib/supabase/service'
 import { listRetentionCronCompanyIds } from '@/lib/gdpr/retentionCronCompanies'
 import { tenantDb } from '@/lib/supabase/tenantDb'
-import { getBaseAppUrl } from '@/lib/auth/urls'
+import { customerPortalUrlOf } from '@/lib/tenant/emailBranding'
 import { sendCompanyEmail } from '@/lib/email/sendCompanyEmail'
 import {
   readPortalRetentionCronConfig,
@@ -22,8 +22,9 @@ export const maxDuration = 300
 
 const listCompanyIds = () => listRetentionCronCompanyIds('portal_retention_invalid_company_selection')
 
-const serviceRpc: Rpc = async <T,>(fn: string, args: Record<string, unknown>) => {
-  const { data, error } = await supabaseService.rpc(fn as never, args as never)
+const serviceRpc: Rpc = async <T,>(fn: string, args: Record<string, unknown>, range?: { from: number; to: number; orderBy: string }) => {
+  const call = supabaseService.rpc(fn as never, args as never)
+  const { data, error } = await (range ? call.order(range.orderBy as never).range(range.from, range.to) : call)
   return { data: (data ?? null) as T | null, error: error ? { message: error.message, code: error.code } : null }
 }
 
@@ -38,7 +39,7 @@ const sendNotice: SendClosureNotice = async ({ companyId, customerId, accessClos
   const db = tenantDb(companyId)
   const [{ data: customer, error: customerError }, { data: company, error: companyError }] = await Promise.all([
     (db.from('customers').select('id,email,first_name,full_name,name,customer_number') as CustomerLookup).eq('id', customerId).maybeSingle(),
-    db.unscoped().from('companies').select('id,name,support_email').eq('id', companyId).maybeSingle(),
+    db.unscoped().from('companies').select('id,name,support_email,customer_portal_url,branding').eq('id', companyId).maybeSingle(),
   ])
   if (customerError || companyError || !customer || !company) return { ok: false, errorCode: 'portal_retention_notice_lookup_failed' }
   const to = typeof customer.email === 'string' ? customer.email.trim() : ''
@@ -58,7 +59,7 @@ const sendNotice: SendClosureNotice = async ({ companyId, customerId, accessClos
       company_name: String(company.name ?? ''),
       access_closure_date: accessClosureDate,
       support_email: String(company.support_email ?? ''),
-      portal_url: getBaseAppUrl(),
+      portal_url: customerPortalUrlOf(company),
     },
     metadata: { source: 'portal_retention_cron', customer_number: customer.customer_number ?? null },
   })

@@ -117,12 +117,12 @@ export default function GridOwnerForm({ gridOwner }: GridOwnerFormProps) {
         </label>
         <Input
           name="default_prodat_subaddress"
-          label="PRODAT subaddress"
+          label="Adress för kund- och bytesmeddelanden"
           defaultValue={gridOwner?.default_prodat_subaddress}
         />
         <Input
           name="default_utilts_subaddress"
-          label="UTILTS subaddress"
+          label="Adress för mätvärden"
           defaultValue={gridOwner?.default_utilts_subaddress}
         />
         <Input

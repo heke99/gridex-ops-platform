@@ -75,7 +75,16 @@ async function run(request: NextRequest) {
       checks: health.rows,
     }, { status: ok ? 200 : 503 })
   } catch (error) {
-    return internalApiError({ context: 'ops-health', error, code: 'ops_health_failed', message: 'Driftkontrollen kunde inte köras.' })
+    const response = internalApiError({ context: 'ops-health', error, code: 'ops_health_failed', message: 'Driftkontrollen kunde inte köras.' })
+    // Samma kvitto även när kontrollen faller, annars går en misslyckad körning inte att skilja från en utebliven.
+    console.error(JSON.stringify({
+      event: 'ops_health_run',
+      checked_at: new Date().toISOString(),
+      http_status: response.status,
+      status: 'failed',
+      code: 'ops_health_failed',
+    }))
+    return response
   }
 }
 

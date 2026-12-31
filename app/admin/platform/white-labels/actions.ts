@@ -16,10 +16,23 @@ export async function assignCompanyToWhiteLabelAction(formData: FormData) {
   if (platformRaw && !UUID.test(platformRaw)) throw new Error('Ogiltig plattform.')
 
   const supabase = await createSupabaseServerClient()
-  const { error } = await supabase.rpc('gridex_assign_company_to_whitelabel', {
-    p_company_id: companyId,
-    p_white_label_platform_id: platformRaw || null,
-  })
+  // Formuläret skickar plattformen som visades. Har någon annan hunnit ändra den nekas flytten.
+  const expected = formData.get('expected_white_label_platform_id')
+  if (expected !== null && expected !== '' && !UUID.test(String(expected))) throw new Error('Ogiltig plattform.')
+  const { error } = expected === null
+    ? await supabase.rpc('gridex_assign_company_to_whitelabel', {
+      p_company_id: companyId,
+      p_white_label_platform_id: platformRaw || null,
+    })
+    : await (supabase as unknown as { rpc(name: string, args: Record<string, unknown>): PromiseLike<{ error: { message: string } | null }> })
+      .rpc('gridex_assign_company_to_whitelabel_checked_v1', {
+        p_company_id: companyId,
+        p_white_label_platform_id: platformRaw || null,
+        p_expected_white_label_platform_id: String(expected) || null,
+      })
+  if (error?.message.includes('white_label_assignment_changed')) {
+    throw new Error('Bolagets plattform har ändrats sedan sidan öppnades. Läs in sidan igen och kontrollera innan du flyttar bolaget.')
+  }
   if (error) throw new Error(error.message)
 
   revalidatePath('/admin/platform/white-labels')

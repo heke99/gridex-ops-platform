@@ -331,3 +331,19 @@ it('visar avtalet i valt bolag även med en inaktiv profil och stoppar andra lä
   read.mockRejectedValueOnce(new Error('profile_read_failed'))
   await expect(Routes()).rejects.toThrow('profile_read_failed')
 })
+
+describe('snabbrättning av brevlåda och aktivering', () => {
+  const form = () => { const f = new FormData(); f.set('routeId', ROUTE); f.set('mailbox', 'ny@bolag.example'); f.set('enableEdiel', 'true'); return f }
+  const stored = { id: 'old', company_id: COMPANY, environment: 'production', message_family: 'PRODAT', encryption_mode: 'smime', is_enabled: true,
+    transport_security_mode: 'encrypted', certificate_required: false, certificate_id: 'gammalt', receiver_certificate_id: 'mottagare' }
+  it.each([['brevlåda', quickFixEdielProfileBasicsAction], ['aktivering', quickFixEdielRouteActivationAction]])('%s ändrar inte det sparade skyddet', async (_, action) => {
+    io.existing = stored
+    await action(form())
+    expect(io.written.at(-1)).toMatchObject({ transport_security_mode: 'encrypted', certificate_required: false, encryption_mode: 'smime', receiver_certificate_id: 'mottagare' })
+  })
+  it('en rutt utan sparat skydd får fortfarande det säkra läget', async () => {
+    io.existing = { ...stored, transport_security_mode: null, certificate_required: null }
+    await quickFixEdielProfileBasicsAction(form())
+    expect(io.written.at(-1)).toMatchObject({ transport_security_mode: 'required_encrypted', certificate_required: true, mailbox: 'ny@bolag.example' })
+  })
+})

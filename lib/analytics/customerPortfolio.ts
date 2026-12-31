@@ -220,7 +220,7 @@ export type ForecastAccuracyRow = {
   diffPercent: number | null
 }
 export type CohortRow = { cohortMonth: string; customers: number; retained1m: number | null; retained3m: number | null; retained6m: number | null; retained12m: number | null }
-export type BiddingZoneRow = { zone: string; activeCustomers: number; meteringPoints: number; forecast12mKwh: number }
+export type BiddingZoneRow = { zone: string; activeCustomers: number; meteringPoints: number; forecast12mKwh: number | null }
 export type ExpiringPoaRow = { id: string; customerId: string | null; customerName: string | null; scope: string | null; validTo: string; daysLeft: number }
 
 type PortfolioInsightKey = 'churnReasons' | 'accuracy' | 'cohorts' | 'zones' | 'expiringPoa'
@@ -281,7 +281,8 @@ export async function getCustomerPortfolioInsights(companyId: string, from: stri
       zone: String(row.bidding_zone_code ?? 'UNKNOWN'),
       activeCustomers: asNumber(row.active_customers),
       meteringPoints: asNumber(row.metering_points),
-      forecast12mKwh: asNumber(row.forecast_12m_kwh),
+      // An older frozen month without a stored distribution has no value, not zero.
+      forecast12mKwh: nullableVolume(row.forecast_12m_kwh),
     })),
     expiringPoa: (poa ?? []).map((row) => ({
       id: String(row.power_of_attorney_id),

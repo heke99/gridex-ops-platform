@@ -7,11 +7,13 @@ import {
   safeUrlOrigin,
   writeEvidence,
 } from './helpers/evidence.mjs'
+import { assertSameChain, deployedCommit, previousReceipt } from './helpers/chain.mjs'
 
 const prodBaseUrl = requireEnv('GRIDEX_E2E_PROD_BASE_URL').replace(/\/$/, '')
 const tenantAdminEmail = requireEnv('GRIDEX_E2E_TENANT_ADMIN_EMAIL').trim().toLowerCase()
 const tenantAdminPassword = requireEnv('GRIDEX_E2E_TENANT_ADMIN_PASSWORD')
 const runId = productionRunId()
+const previous = previousReceipt(requireEnv('GRIDEX_E2E_PREVIOUS_RECEIPT_DIR'))
 
 async function loginAsTenantAdmin(page) {
   await page.goto(`${prodBaseUrl}/login`)
@@ -25,6 +27,7 @@ test('manually verified tenant admin can access own tenant but not platform-only
   const startedAt = new Date().toISOString()
   const checks = []
   let companyId = null
+  let buildCommit = null
 
   try {
     await loginAsTenantAdmin(page)
@@ -32,6 +35,9 @@ test('manually verified tenant admin can access own tenant but not platform-only
 
     companyId = await assertTenantCompanyTeam(page, { baseUrl: prodBaseUrl, email: tenantAdminEmail })
     checks.push({ name: 'own_tenant_scope_resolved', status: 'passed' })
+    buildCommit = await deployedCommit(prodBaseUrl)
+    assertSameChain(previous, { companyId, buildCommit, origin: safeUrlOrigin(prodBaseUrl) })
+    checks.push({ name: 'same_tenant_and_release_as_bootstrap', status: 'passed' })
     checks.push({ name: 'own_tenant_user_management', status: 'passed' })
 
     const ownUsersResponse = await page.goto(`${prodBaseUrl}/admin/companies/${companyId}/users`)
@@ -55,6 +61,7 @@ test('manually verified tenant admin can access own tenant but not platform-only
       finished_at: new Date().toISOString(),
       target: { ops_origin: safeUrlOrigin(prodBaseUrl) },
       tenant: { company_id: companyId },
+      release: { build_commit: buildCommit, bootstrap_run_id: previous.runId },
       identity: { tenant_admin_email_fingerprint: fingerprint(tenantAdminEmail) },
       checks,
       mutation_attempted: false,

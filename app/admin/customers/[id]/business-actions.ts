@@ -148,7 +148,7 @@ async function writeSafeZ01RepairFailedEventFromAction(params: {
     blockerCode: isMissingFacility ? Z01_FACILITY_IDENTIFIER_BLOCKER_CODE : "technical_error",
     blockerReason: isMissingFacility
       ? Z01_FACILITY_IDENTIFIER_BLOCKER_REASON
-      : "Z01-reparationen stoppades av ett tekniskt fel innan status kunde sparas säkert.",
+      : "Begäran om kunduppgifter stoppades av ett tekniskt fel innan status kunde sparas säkert.",
     outboundRequestId: outbound?.id ?? null,
     edielRouteProfileId: outbound?.ediel_route_profile_id ?? null,
     edielMessageId: null,
@@ -433,7 +433,7 @@ export async function dryRunZ01RepairAction(
         company_id: companyId,
         customer_id: resolvedCustomerId,
         event_type: "z01_dry_run_repair",
-        message: `Torrkörning av Z01-reparation: ${summary}`,
+        message: `Provkörning av begäran om kunduppgifter: ${summary}`,
         payload: {
           dryRun: true,
           wouldCreateOutbound: result.wouldCreateOutbound,

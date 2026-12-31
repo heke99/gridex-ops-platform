@@ -108,7 +108,7 @@ export default async function LastResortCasePage({ params, searchParams }: {
 
       {state.kind === 'request' && review.effect === 'deliver_on_request' && <p className="rounded bg-blue-50 p-3 text-sm">
         Kunden får välja fritt bland alla avtal som bolaget erbjuder och marknadsför. Registrera valet och teckna avtalet.
-        Anmäl sedan leveransen i det ordinarie flödet med Z03L eller Z03LK innan leveransen startar. Inget skickas här.
+        Anmäl sedan leveransen som vanligt innan leveransen startar. Inget skickas här.
       </p>}
 
       <section aria-labelledby="uppgifter" className="space-y-3">

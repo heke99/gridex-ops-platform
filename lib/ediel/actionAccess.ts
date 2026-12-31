@@ -29,6 +29,11 @@ export function requireEdielWriteActionAccess() {
   })
 }
 
+/** Aktörstestets resultat. Databasen kräver samma behörighet när ett godkänt prov sparas. */
+export function requireEdielTestingWriteActionAccess() {
+  return requireAdminActionAccess({ allOf: [EDIEL_PERMISSION_KEYS.testingWrite] })
+}
+
 /**
  * Samma rättigheter som requireEdielWriteActionAccess, men för ett bestämt bolag. Ett bolag ur ett
  * formulär prövas mot handläggaren innan något läses. Utan bolag i formuläret gäller det valda bolaget.
@@ -51,6 +56,13 @@ export async function requireEdielCompanyWriteActionAccess(requestedCompanyId: s
 /** External transport requires a send-level permission, never generic write/read. */
 export function requireEdielSendActionAccess() {
   return requireAdminActionAccess({
+    anyOf: [EDIEL_PERMISSION_KEYS.send, EDIEL_PERMISSION_KEYS.legacySend],
+  })
+}
+
+/** Sändning för ett bestämt bolag. Skrivbehörighet räcker inte. */
+export function requireEdielCompanySendActionAccess(companyId: string) {
+  return requireCompanyOperationalActionAccess(companyId, {
     anyOf: [EDIEL_PERMISSION_KEYS.send, EDIEL_PERMISSION_KEYS.legacySend],
   })
 }

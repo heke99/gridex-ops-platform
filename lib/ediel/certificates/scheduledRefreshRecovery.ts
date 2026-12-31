@@ -122,6 +122,7 @@ export async function runScheduledCertificateRefreshRecovery(input: { limit?: nu
   let skippedActiveLease = 0
   let succeeded = 0
   let failed = 0
+  let withoutValidCertificate = 0
 
   for (const candidate of candidates) {
     try {
@@ -137,11 +138,13 @@ export async function runScheduledCertificateRefreshRecovery(input: { limit?: nu
         triggeredBy: 'scheduled_30_day',
       })
       processed += 1
-      if (result.ok) succeeded += 1
+      const unusable = result.ok && result.valid <= 0
+      if (unusable) withoutValidCertificate += 1
+      else if (result.ok) succeeded += 1
       else failed += 1
       results.push({
         ...candidate,
-        status: result.ok ? 'completed' : result.skipped ? 'skipped' : 'failed',
+        status: unusable ? result.outcome ?? 'no_valid_certificate' : result.ok ? 'completed' : result.skipped ? 'skipped' : 'failed',
         found: result.found,
         inserted: result.inserted,
         updated: result.updated,
@@ -164,6 +167,7 @@ export async function runScheduledCertificateRefreshRecovery(input: { limit?: nu
     processed,
     succeeded,
     failed,
+    withoutValidCertificate,
     skippedActiveLease,
     leaseMinutes: LEASE_MINUTES,
     results,

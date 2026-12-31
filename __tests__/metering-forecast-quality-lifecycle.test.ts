@@ -1,8 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const io = vi.hoisted(() => ({
-  history: [] as number[],
-  canonicalHistory: [] as Array<{ value_kwh: number | null; quantity_kwh: number | null }>,
+  months: {} as Record<string, number>,
   annualEstimate: 0,
   resolution: vi.fn(),
   finding: vi.fn(),
@@ -12,14 +11,14 @@ vi.mock('@/lib/analytics/dataQuality', () => ({
   resolveManagedDataQualityIssue: io.resolution,
   upsertManagedDataQualityIssue: io.finding,
 }))
-vi.mock('@/lib/forecasting/consumptionProfiles', () => ({ getMonthlyWeightPercent: async () => 10 }))
+vi.mock('@/lib/forecasting/consumptionProfiles', () => ({ getMonthlyWeightBasis: async () => ({ kind: 'saved' }), monthlyWeightPercent: () => 10 }))
 vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
-    async rpc(name: string) {
-      if (name !== 'gridex_forecast_metering_period_totals_v1') throw new Error('unexpected_rpc:' + name)
-      const row = io.canonicalHistory.shift() ?? { quantity_kwh: io.history.shift() ?? 0 }
+    async rpc(name: string, args: { p_from: string; p_to: string }) {
+      if (name !== 'gridex_forecast_metering_history_v1') throw new Error('unexpected_rpc:' + name)
       return {
-        data: [{ total_kwh: Number(('value_kwh' in row ? row.value_kwh : null) ?? row.quantity_kwh ?? 0), value_count: 1 }],
+        data: Object.entries(io.months).filter(([month]) => month >= args.p_from && month <= args.p_to).sort()
+          .map(([month, kwh]) => ({ month, total_kwh: kwh, value_count: 1, coverage: 1 })),
         error: io.valueError ? { message: typeof io.valueError === 'string' ? io.valueError : 'database_read_failed' } : null,
       }
     },
@@ -35,16 +34,7 @@ vi.mock('@/lib/supabase/service', () => ({
         }
         return query
       }
-      const query = {
-        select: () => query,
-        eq: () => query,
-        gte: () => query,
-        lt: async () => ({
-          data: [io.canonicalHistory.shift() ?? { quantity_kwh: io.history.shift() ?? 0 }],
-          error: io.valueError ? { message: typeof io.valueError === 'string' ? io.valueError : 'database_read_failed' } : null,
-        }),
-      }
-      return query
+      throw new Error('unexpected_table:' + table)
     },
   },
 }))
@@ -54,8 +44,7 @@ import { resolveBiddingZone } from '@/lib/analytics/biddingZoneResolver'
 
 describe('forecast producers report healthy and failed quality windows', () => {
   beforeEach(() => {
-    io.history = []
-    io.canonicalHistory = []
+    io.months = {}
     io.annualEstimate = 0
     io.valueError = false
     io.resolution.mockReset().mockResolvedValue(undefined)
@@ -63,17 +52,17 @@ describe('forecast producers report healthy and failed quality windows', () => {
   })
 
   it.each([
-    { history: [120], estimate: 0, method: 'history' },
-    { history: [0, 120], estimate: 0, method: 'history' },
-    { history: [0, 0, 120], estimate: 0, method: 'hybrid' },
-    { history: [0, 0, 0], estimate: 1200, method: 'annual_estimate' },
-  ])('resolves the evaluated window for $method/$history', async ({ history, estimate, method }) => {
-    io.history = [...history]
+    { months: ['2025-10-01'], estimate: 0, method: 'history' },
+    { months: ['2026-07-01', '2026-08-01', '2026-09-01'], estimate: 0, method: 'hybrid' },
+    { months: [], estimate: 1200, method: 'annual_estimate' },
+  ])('leaves the issue to the stored row for $method/$months', async ({ months, estimate, method }) => {
+    io.months = Object.fromEntries(months.map(month => [month, 120]))
     io.annualEstimate = estimate
     const result = await calculateMeteringPointForecast({ companyId: 'company', meteringPointId: 'point', periodStart: '2026-10-01', periodEnd: '2026-11-01' })
     expect(result.method).toBe(method)
     expect(result.forecastKwh).toBeGreaterThan(0)
-    expect(io.resolution).toHaveBeenCalledExactlyOnceWith({ companyId: 'company', entityId: 'point', issueType: 'forecast_basis_missing', periodMonth: '2026-10-01' })
+    // PROD-144: beräkningen stänger inget. Raden måste vara sparad först (prognos-underlag-och-status.test.ts).
+    expect(io.resolution).not.toHaveBeenCalled()
     expect(io.finding).not.toHaveBeenCalled()
   })
 
@@ -82,14 +71,6 @@ describe('forecast producers report healthy and failed quality windows', () => {
     expect(result.method).toBe('missing_basis')
     expect(io.finding).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ companyId: 'company', entityId: 'point', issueType: 'forecast_basis_missing', periodMonth: '2026-10-01' }))
     expect(io.resolution).not.toHaveBeenCalled()
-  })
-
-  it('uses the canonical historical value before the legacy quantity fallback', async () => {
-    io.canonicalHistory = [{ value_kwh: 120, quantity_kwh: 1 }]
-    const result = await calculateMeteringPointForecast({ companyId: 'company', meteringPointId: 'point', periodStart: '2026-10-01', periodEnd: '2026-11-01' })
-    expect(result.forecastKwh).toBe(120)
-    expect(result.method).toBe('history')
-    expect(io.resolution).toHaveBeenCalledOnce()
   })
 
   it('does not clear an issue when reading forecast evidence fails', async () => {

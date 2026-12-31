@@ -32,6 +32,7 @@ const rpcArgs = new Map([
   ['ediel_read_beneficiary_export_v1', ['beneficiary_company_id', 'actor_user_id', 'job_id']],
   ['ediel_claim_beneficiary_exports_v1', ['beneficiary_company_id', 'actor_user_id', 'limit']],
   ['ediel_execute_beneficiary_export_v1', ['beneficiary_company_id', 'actor_user_id', 'job_id', 'lease_token']],
+  ['gridex_manual_mail_original_part_v1', ['message_id', 'mime_part', 'company_id']],
 ])
 vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
@@ -51,8 +52,8 @@ vi.mock('@/lib/supabase/service', () => ({
       select: (columns: string) => ({
         eq: (column: string, value: unknown) => ({
           maybeSingle: async () => {
-            if (table !== 'manual_inbound_messages' || columns !== 'id,company_id,attachments' || column !== 'id') throw Error(table)
-            const { rows } = await ports.db!.query('SELECT id,company_id,attachments FROM manual_inbound_messages WHERE id=$1', [value])
+            if (table !== 'manual_inbound_messages' || columns !== 'id,company_id' || column !== 'id') throw Error(table)
+            const { rows } = await ports.db!.query('SELECT id,company_id FROM manual_inbound_messages WHERE id=$1', [value])
             return { data: rows[0] ?? null, error: null }
           },
         }),
@@ -342,6 +343,7 @@ describe('G03 egen DGI-läsning kräver faktisk extern rätt, ingen självgrant'
     const raw = Buffer.from(`UNB+UNOC:3+54321:ZZ+21660:ZZ+260930:1200+S++23-DGI-E66-T'LOC+172+point::9'QTY+220:17.250'`)
     const attachment = { mimePart: 2, filename: 'e66.edi', sizeBytes: raw.length, contentBase64: raw.toString('base64'), sha256: createHash('sha256').update(raw).digest('hex') }
     // Gridex hanterar den gemensamma kommunikationen som ombud; råfilen ligger i plattformens förvar.
+    await db.exec(readFileSync('supabase/migrations/20270120679950_manual_mail_original_part.sql', 'utf8'))
     await db.query('INSERT INTO manual_inbound_messages VALUES ($1,NULL,$2::jsonb),($3,$4,$2::jsonb)', [mail, JSON.stringify([attachment]), uid(41), provider])
     as(beneficiary)
     const queued = await enqueue(uid(46))

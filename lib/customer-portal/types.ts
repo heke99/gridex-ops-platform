@@ -56,6 +56,8 @@ export type CustomerInvoiceRow = {
   credited_amount?: number | null
   remaining_amount?: number | null
   metering_credit?: boolean
+  /** Fakturan är bestridd hos leverantören. Sätts bara för kundens sidor. */
+  disputed?: boolean
   /** Det kunden ska betala när fakturan har ett avdrag för produktion, annars tomt. */
   amount_to_pay?: number | null
 }

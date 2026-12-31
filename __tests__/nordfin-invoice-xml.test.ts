@@ -28,7 +28,7 @@ function row(overrides: Partial<InvoiceFileRow> = {}): InvoiceFileRow {
     country: 'SE',
     billing_month: '2026-10',
     period_start: '2026-10-01',
-    period_end: '2026-10-31',
+    period_end: '2026-11-01',
     price_area: 'SE3',
     kwh: 412.5,
     amount_ex_vat: 253.04,
@@ -56,7 +56,7 @@ function row(overrides: Partial<InvoiceFileRow> = {}): InvoiceFileRow {
         grid_area: 'STH',
         grid_owner: 'Ellevio AB',
         period_start: '2026-10-01',
-        period_end: '2026-10-31',
+        period_end: '2026-11-01',
         consumption_kwh: 412.5,
         estimated_annual_kwh: 5000,
       }],
@@ -122,7 +122,7 @@ describe('Nordfin invoice XML', () => {
 
   it('builds electricity, binding and reconciliation facts from stored sources', () => {
     const built = buildInvoiceFileRow({
-      item: { id: '11111111-1111-1111-1111-111111111111', total_kwh: 100, amount_ex_vat: 80, vat_amount: 20, amount_inc_vat: 100, period_start: '2026-10-01', period_end: '2026-10-31' },
+      item: { id: '11111111-1111-1111-1111-111111111111', total_kwh: 100, amount_ex_vat: 80, vat_amount: 20, amount_inc_vat: 100, period_start: '2026-10-01', period_end: '2026-11-01' },
       invoice: { invoice_number: 'F1', price_area_code: 'SE4' },
       customer: { name: 'Kund', customer_type: 'private' },
       underlay: { source_system: 'consumption_estimate_reconciliation', settlement_type: 'invoice', payload: { reconciliation_role: 'charge_final', reconciled_month: '2026-09', preliminary_kwh: 120, final_kwh: 100, difference_kwh: -20 } },

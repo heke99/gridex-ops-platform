@@ -29,7 +29,7 @@ async function processOf(companyId: string, switchRequestId: string, originalMes
     }
     throw cause
   })
-  if (!processId) throw new Error('Bytet har ingen skickad anmälan i bolaget.')
+  if (!processId) throw new Error('Bolaget har inte skickat någon anmälan om det här bytet.')
   return processId
 }
 

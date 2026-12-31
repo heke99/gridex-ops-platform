@@ -73,7 +73,7 @@ assert(internalContractActions.includes('assertUserCanOperateCompany'), 'Interna
 assert(internalContractActions.includes('getString(formData, "company_id")'), 'Internal contract action does not require explicit company_id')
 assert(contractPage.includes('name="company_id"'), 'Contract forms do not submit explicit company_id')
 assert(contractPage.includes('listPlatformCompanies'), 'Platform admin contract page is still limited to membership companies')
-assert(contractPage.includes('Tenantval för platform admin'), 'Platform admin lacks an explicit company selector')
+assert(contractPage.includes('Välj bolag'), 'Platform admin lacks an explicit company selector')
 assert(/function nullableInteger[\s\S]*\/\^-\?\\d\+\$\//.test(internalContractSchema), 'Internal contract integer validation is not full-match strict')
 assert(!/max_customers|discount_months|default_binding_months|default_notice_months/.test(publicContractActions), 'Company channel actions must not accept parallel pricing integers')
 assert(!publicContractActions.includes('if (isMissingSchemaError(error)) return candidate'), 'Public offer code generation still ignores schema drift')

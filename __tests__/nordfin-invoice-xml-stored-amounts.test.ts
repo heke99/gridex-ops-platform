@@ -13,7 +13,7 @@ function row(lines: InvoiceFileRow['lines'], overrides: Partial<InvoiceFileRow> 
     invoice_export_item_id: '11111111-1111-1111-1111-111111111111', invoice_number: '261000761',
     customer_number: '31882', customer_name: 'Test', customer_type: 'private', identity_number: '19800101-1234',
     recipient: null, email: 'test@example.invalid', reference: null, street: 'Gatan 1', postal_code: '111 11',
-    city: 'Stad', country: 'SE', billing_month: '2026-10', period_start: '2026-10-01', period_end: '2026-10-31',
+    city: 'Stad', country: 'SE', billing_month: '2026-10', period_start: '2026-10-01', period_end: '2026-11-01',
     price_area: 'SE3', kwh: 1, amount_ex_vat: 47.2, vat_amount: 11.8, amount_inc_vat: 59, currency: 'SEK',
     invoice_date: '2026-11-01', due_date: '2026-11-21', lines, nordfin_client_id: '48', ...overrides,
   } as InvoiceFileRow
@@ -46,7 +46,9 @@ describe('Nordfin XML renders stored amounts only', () => {
     const replay = renderInvoiceFile(file([row(missingTotal)]), 'nordfin_xml', undefined, { legacyReplay: true }).body
     expect(replay).toContain('<Total>59.00</Total>')
     // Same bytes as a stored-total row for two-decimal data.
-    expect(replay).toBe(renderInvoiceFile(file([row(storedTotal)]), 'nordfin_xml').body)
+    // Only the period's last day differs: the replay keeps the exclusive end that was printed originally.
+    expect(replay).toContain('<Period>2026-10-01-2026-11-01</Period>')
+    expect(replay.replaceAll('2026-10-01-2026-11-01', '2026-10-01-2026-10-31')).toBe(renderInvoiceFile(file([row(storedTotal)]), 'nordfin_xml').body)
     // The historical formatter (binary float) is preserved for replay only.
     const legacyTie = renderNordfinInvoiceXml([row([{ ...storedTotal[0], amount_ex_vat: 1.005 }])], { legacyReplay: true })
     expect(legacyTie).toContain('<Amount>1.00</Amount>')

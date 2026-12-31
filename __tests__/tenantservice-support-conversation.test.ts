@@ -157,7 +157,7 @@ beforeEach(() => {
       }
       return { data: { case: row, reused: created.reused }, error: null }
     }
-    if (name === 'gridex_add_customer_support_message_v1') {
+    if (name === 'gridex_add_customer_support_message_v2') {
       const query = builder('customer_case_events')
       ;(query.insert as (row: Row) => unknown)({ company_id: args.p_company_id, customer_id: args.p_customer_id,
         customer_case_id: args.p_case_id, event_type: 'support_customer_message', event_status: 'info', message: args.p_message,
@@ -314,9 +314,22 @@ describe('idempotency and lifecycle', () => {
     const support = preloadedSupportConversationModule
     const created = await openCase()
     db.customer_cases[0].status = 'closed'
+    // Databasfunktionen avgör: den läser kvittot före ärendets läge (ratta-w-portal-sql.test.ts).
+    rpc.mockResolvedValueOnce({ data: null, error: { code: 'P0001', message: 'support_case_closed' } })
     await expect(support.addCustomerSupportMessage({
       ...scopeA1, caseReference: created.case.case_reference, apiClientId: 'client-a', portalIdentityId: null, message: 'en till',
     })).rejects.toMatchObject({ code: 'support_case_closed' })
+  })
+
+  it('PROD-256: a retry gets its stored message after the case was closed', async () => {
+    const support = preloadedSupportConversationModule
+    const created = await openCase()
+    db.customer_cases[0].status = 'closed'
+    const stored = { id: nextId(), customer_case_id: db.customer_cases[0].id, event_type: 'support_customer_message', message: 'en till', payload: { visibility: 'customer', author_type: 'customer' }, created_at: new Date().toISOString() }
+    rpc.mockResolvedValueOnce({ data: stored, error: null } as never)
+    expect((await support.addCustomerSupportMessage({
+      ...scopeA1, caseReference: created.case.case_reference, apiClientId: 'client-a', portalIdentityId: null, message: 'en till', idempotencyKey: 'samma',
+    } as never))).toMatchObject({ body: 'en till' })
   })
 
   it('maps internal statuses to the customer-visible status vocabulary', async () => {

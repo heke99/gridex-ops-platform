@@ -55,7 +55,7 @@ function actorTestingItems(summary: ActorTestingSummary): PlatformWorkQueueItem[
       companyId: company.id,
       companyName,
       title: 'Bolaget är pausat eller blockerat',
-      description: `Nuvarande status: ${company.status ?? 'okänd'}. Liveflöden ska inte köras förrän status är kontrollerad.`,
+      description: `Nuvarande status: ${company.status ?? 'okänd'}. Skarp drift ska inte startas förrän status är kontrollerad.`,
       status: 'critical',
       nextAction: 'Öppna bolaget och kontrollera status innan fler tester körs.',
       href: `/admin/companies/${company.id}`,
@@ -72,7 +72,7 @@ function actorTestingItems(summary: ActorTestingSummary): PlatformWorkQueueItem[
       title: 'Aktörsprofil saknar uppgifter',
       description: summary.missingSetup.slice(0, 4).join(' · '),
       status: 'warning',
-      nextAction: 'Komplettera aktörsprofilen och spara så test- och runtimevärden synkas.',
+      nextAction: 'Komplettera aktörsprofilen och spara.',
       href: `/admin/platform/actor-testing/${company.id}`,
       updatedAt,
       metric: summary.missingSetup.length,
@@ -86,7 +86,7 @@ function actorTestingItems(summary: ActorTestingSummary): PlatformWorkQueueItem[
       companyId: company.id,
       companyName,
       title: 'Aktörstest är blockerat eller nekat',
-      description: `${summary.blockedTests} test behöver åtgärdas. Kontrollera portalstatus, payload och bevispaket.`,
+      description: `${summary.blockedTests} test behöver åtgärdas. Kontrollera testresultatet i portalen.`,
       status: 'critical',
       nextAction: 'Öppna aktörstestflödet och uppdatera blockerade testresultat.',
       href: `/admin/platform/actor-testing/${company.id}`,
@@ -102,7 +102,7 @@ function actorTestingItems(summary: ActorTestingSummary): PlatformWorkQueueItem[
       companyId: company.id,
       companyName,
       title: 'Aktörstest är redo att startas',
-      description: 'Bolaget har grunduppgifter för test. Nästa steg är att köra PRODAT/UTILTS-testflöden.',
+      description: 'Bolaget har grunduppgifter för test. Nästa steg är att köra testerna.',
       status: 'ready',
       nextAction: 'Öppna aktörstester och kör första testpaketet.',
       href: `/admin/platform/actor-testing/${company.id}`,
@@ -116,7 +116,7 @@ function actorTestingItems(summary: ActorTestingSummary): PlatformWorkQueueItem[
       type: 'go_live',
       companyId: company.id,
       companyName,
-      title: 'Go-live är blockerad',
+      title: 'Driftstarten är stoppad',
       description: summary.goLiveBlockers.slice(0, 4).join(' · '),
       status: 'warning',
       nextAction: 'Öppna produktionssättning och åtgärda blockerarna.',
@@ -133,7 +133,7 @@ function actorTestingItems(summary: ActorTestingSummary): PlatformWorkQueueItem[
       title: 'Redo för live-kontroll',
       description: 'Aktörstester och produktionskrav är gröna. Superadmin behöver göra sista livekontrollen.',
       status: 'ready',
-      nextAction: 'Öppna go-live och gör slutlig kontroll.',
+      nextAction: 'Öppna driftstarten och gör slutlig kontroll.',
       href: `/admin/platform/go-live/${company.id}`,
       updatedAt,
     })
@@ -147,14 +147,29 @@ function usageItems(row: TenantOperationalUsageRow): PlatformWorkQueueItem[] {
   const companyName = row.companyName
   const updatedAt = row.lastActivityAt ?? null
 
-  if (row.customerBlockers > 0) {
+  if ([row.customerBlockers, row.waitingInfoRequests, row.blockedBillingRows].includes(null)) {
+    items.push({
+      id: `usage-unknown-${row.companyId}`,
+      type: 'usage',
+      companyId: row.companyId,
+      companyName,
+      title: 'Bolagets uppgifter kunde inte räknas',
+      description: 'Läsningen tog för lång tid. Det kan finnas uppgifter som inte visas här.',
+      status: 'warning',
+      nextAction: 'Öppna bolaget och kontrollera arbetskön.',
+      href: `/admin/companies/${row.companyId}`,
+      updatedAt,
+    })
+  }
+
+  if (row.customerBlockers !== null && row.customerBlockers > 0) {
     items.push({
       id: `usage-blockers-${row.companyId}`,
       type: 'usage',
       companyId: row.companyId,
       companyName,
       title: 'Bolaget har blockerare i kundflödet',
-      description: `${row.customerBlockers} öppna blockerare kan påverka onboarding, switch, fakturering eller export.`,
+      description: `${row.customerBlockers} öppna blockerare kan påverka registrering, leverantörsbyte, fakturering eller export.`,
       status: row.customerBlockers > 10 ? 'critical' : 'warning',
       nextAction: 'Öppna bolaget och följ upp arbetskön eller kundblockerare.',
       href: `/admin/companies/${row.companyId}`,
@@ -163,7 +178,7 @@ function usageItems(row: TenantOperationalUsageRow): PlatformWorkQueueItem[] {
     })
   }
 
-  if (row.waitingInfoRequests > 0) {
+  if (row.waitingInfoRequests !== null && row.waitingInfoRequests > 0) {
     items.push({
       id: `usage-info-requests-${row.companyId}`,
       type: 'usage',
@@ -179,7 +194,7 @@ function usageItems(row: TenantOperationalUsageRow): PlatformWorkQueueItem[] {
     })
   }
 
-  if (row.blockedBillingRows > 0) {
+  if (row.blockedBillingRows !== null && row.blockedBillingRows > 0) {
     items.push({
       id: `usage-billing-blocked-${row.companyId}`,
       type: 'billing',
@@ -188,7 +203,7 @@ function usageItems(row: TenantOperationalUsageRow): PlatformWorkQueueItem[] {
       title: 'Fakturering har blockerade rader',
       description: `${row.blockedBillingRows} fakturerings-/exportrader kräver åtgärd innan de kan skickas vidare.`,
       status: 'warning',
-      nextAction: 'Öppna billing/exportstatus för bolaget och kontrollera radfel.',
+      nextAction: 'Öppna bolagets fakturering och kontrollera radfel.',
       href: `/admin/companies/${row.companyId}`,
       updatedAt,
       metric: row.blockedBillingRows,
@@ -222,10 +237,10 @@ export function getPlatformWorkQueueTypeLabel(type: PlatformWorkQueueType): stri
   const labels: Record<PlatformWorkQueueType, string> = {
     setup: 'Aktörsprofil',
     actor_testing: 'Aktörstest',
-    go_live: 'Go-live',
-    usage: 'Usage',
+    go_live: 'Driftstart',
+    usage: 'Användning',
     billing: 'Fakturering',
-    tenant_status: 'Tenantstatus',
+    tenant_status: 'Bolagets status',
   }
   return labels[type]
 }

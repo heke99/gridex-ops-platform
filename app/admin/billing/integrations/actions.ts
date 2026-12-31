@@ -198,6 +198,8 @@ export async function reprocessInvoiceProviderEventsAction(): Promise<void> {
   const result = await reprocessInvoiceProviderEventsForOperator({
     companyId,
     limit: 100,
+    // Sidan visar händelser oavsett ålder, så knappen når även äldre än 30 dagar.
+    maxAgeDays: 365,
   })
 
   await logAdminActionAndUsage({

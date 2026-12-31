@@ -25,6 +25,10 @@ on:
         description: After manual Strato invite acceptance/password setup, type VERIFIED_TENANT_ADMIN_MANUALLY
         required: false
         type: string
+      bootstrap_run_id:
+        description: For tenant-admin-verify only, the GitHub run ID of the tenant-bootstrap run being verified
+        required: false
+        type: string
       confirm_live_customer:
         description: For live-customer-preflight only, type AUTHORIZED_LIVE_CUSTOMER
         required: false
@@ -138,6 +142,7 @@ jobs:
           GRIDEX_E2E_RUN_ID: prod-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           mkdir -p e2e-artifacts
+          node e2e/production/helpers/write-release-receipt.mjs
           npx playwright test e2e/production/tenant-bootstrap.spec.mjs \
             --config=playwright.production-certification.config.mjs
       - name: Upload sanitized certification evidence
@@ -156,12 +161,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: production-e2e
+    permissions:
+      contents: read
+      actions: read
     steps:
       - name: Confirm manual Strato verification checkpoint
         shell: bash
         env:
           GRIDEX_CONFIRM_PRODUCTION: ${{ inputs.confirm_production }}
           GRIDEX_CONFIRM_TENANT_ADMIN: ${{ inputs.confirm_tenant_admin }}
+          GRIDEX_BOOTSTRAP_RUN_ID: ${{ inputs.bootstrap_run_id }}
           GRIDEX_E2E_PROD_BASE_URL: ${{ secrets.GRIDEX_E2E_PROD_BASE_URL }}
           GRIDEX_E2E_TENANT_ADMIN_EMAIL: ${{ secrets.GRIDEX_E2E_TENANT_ADMIN_EMAIL }}
           GRIDEX_E2E_TENANT_ADMIN_PASSWORD: ${{ secrets.GRIDEX_E2E_TENANT_ADMIN_PASSWORD }}
@@ -169,6 +178,7 @@ jobs:
           set -euo pipefail
           [[ "$GRIDEX_CONFIRM_PRODUCTION" == "PRODUCTION" ]] || { echo "tenant-admin-verify requires confirm_production=PRODUCTION." >&2; exit 1; }
           [[ "$GRIDEX_CONFIRM_TENANT_ADMIN" == "VERIFIED_TENANT_ADMIN_MANUALLY" ]] || { echo "tenant-admin-verify requires confirm_tenant_admin=VERIFIED_TENANT_ADMIN_MANUALLY after the Strato email has been accepted and the configured password is active." >&2; exit 1; }
+          [[ "$GRIDEX_BOOTSTRAP_RUN_ID" =~ ^[0-9]+$ ]] || { echo "tenant-admin-verify requires bootstrap_run_id from the tenant-bootstrap run." >&2; exit 1; }
           for name in GRIDEX_E2E_PROD_BASE_URL GRIDEX_E2E_TENANT_ADMIN_EMAIL GRIDEX_E2E_TENANT_ADMIN_PASSWORD; do
             [[ -n "${!name:-}" ]] || { echo "Missing required secret: $name" >&2; exit 1; }
           done
@@ -183,11 +193,19 @@ jobs:
         run: node scripts/gridex-production-certification-e2e-regression.cjs
       - name: Install pinned Playwright tooling
         run: bash scripts/install-browser-e2e-tooling.sh
+      - name: Download the tenant-bootstrap receipt
+        uses: actions/download-artifact@v4
+        with:
+          name: gridex-production-certification-tenant-bootstrap-${{ inputs.bootstrap_run_id }}
+          run-id: ${{ inputs.bootstrap_run_id }}
+          github-token: ${{ github.token }}
+          path: e2e-previous
       - name: Verify tenant-admin login, own-tenant scope and platform denial
         env:
           GRIDEX_E2E_PROD_BASE_URL: ${{ secrets.GRIDEX_E2E_PROD_BASE_URL }}
           GRIDEX_E2E_TENANT_ADMIN_EMAIL: ${{ secrets.GRIDEX_E2E_TENANT_ADMIN_EMAIL }}
           GRIDEX_E2E_TENANT_ADMIN_PASSWORD: ${{ secrets.GRIDEX_E2E_TENANT_ADMIN_PASSWORD }}
+          GRIDEX_E2E_PREVIOUS_RECEIPT_DIR: e2e-previous
           GRIDEX_E2E_RUN_ID: prod-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           mkdir -p e2e-artifacts

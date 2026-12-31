@@ -41,9 +41,12 @@ export async function listAnalyticsCompanyIds(): Promise<string[]> {
     const { data, error } = await query.order('id', { ascending: true }).limit(ANALYTICS_COMPANY_PAGE_SIZE)
 
     if (error) throw error
+    // The server may cap a page below the requested size. Only an empty page is the end.
     const page = (data ?? []).map((row) => row.id as string)
+    if (page.length === 0) return ids
+    const last = page[page.length - 1]
+    if (after !== null && last <= after) throw new Error('analytics_company_page_not_advancing')
     ids.push(...page)
-    if (page.length < ANALYTICS_COMPANY_PAGE_SIZE) return ids
-    after = page[page.length - 1]
+    after = last
   }
 }

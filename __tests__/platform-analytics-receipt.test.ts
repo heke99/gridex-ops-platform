@@ -57,9 +57,11 @@ async function fetchFixture(input:Parameters<typeof fetch>[0], init?:RequestInit
   const method = request.method
   const body = method==='GET' ? {} : await request.json() as Record<string,unknown>
   if(name==='companies') {
-    io.timeline.push('roster')
+    // Listan läses sida för sida tills en tom sida kommer.
+    const after = url.searchParams.get('id')?.replace('gt.','') ?? ''
+    if(!after) io.timeline.push('roster')
     expect(url.searchParams.get('status')).toBe('in.(active,onboarding)')
-    return io.fail.has('roster') ? fail() : Response.json(io.roster.map(id=>({id})))
+    return io.fail.has('roster') ? fail() : Response.json(io.roster.filter(id=>id>after).sort().map(id=>({id})))
   }
   if(name==='audit_logs') {
     if(method==='GET') return Response.json(io.audit)
@@ -84,6 +86,14 @@ async function fetchFixture(input:Parameters<typeof fetch>[0], init?:RequestInit
       const status=io.forecastWrites.findLast(row=>row.runId===id)?.status
       return Response.json([{id,status,forecast_run_items:[{count}]}])
     }
+    // Städningen före start gäller bara bolagets egna körningar som har stått länge.
+    if(method==='PATCH' && !url.searchParams.has('id')) {
+      expect(body.status).toBe('failed')
+      expect(url.searchParams.get('company_id')).toBe('eq.'+companyId)
+      expect(url.searchParams.get('status')).toBe('eq.running')
+      expect(url.searchParams.get('created_at')).toBe('lt.2026-12-12T06:00:00.000Z')
+      return new Response(null,{status:204})
+    }
     if(io.fail.has('create:'+companyId)) return fail()
     io.forecastWrites.push({companyId,runId:id,method,status:body.status})
     if(method==='POST') return Response.json({id},{status:201})
@@ -102,6 +112,7 @@ async function fetchFixture(input:Parameters<typeof fetch>[0], init?:RequestInit
     bidding_zones:0,grid_owners:0,...(io.skippedMonthly.has(companyId)?{skipped:'no_customer_data'}:{}),
   })
   if(name===phase.quality) return Response.json({issues:companyId===A?4:7})
+  if(name==='gridex_resolve_managed_quality_rule_v1') return new Response(null,{status:204})
   if(name===phase.source) return Response.json(!io.skipped.has(companyId))
   if(name===phase.inventory) {
     const point = {
@@ -182,6 +193,7 @@ it('reports unknown outcome after the first forecast item has already been durab
   expect(io.forecastWrites).toEqual([
     expect.objectContaining({companyId:A,method:'POST',status:'running',runId:A+'-run'}),
     expect.objectContaining({company_id:A,forecast_run_id:A+'-run',metering_point_id:A+'-point'}),
+    expect.objectContaining({companyId:A,method:'PATCH',status:'failed',runId:A+'-run'}),
   ])
   expect(receipt).toMatchObject({status:'unconfirmed',counts:{...emptyCounts,unconfirmedCompanyCount:1}})
   expect(JSON.stringify(receipt)).not.toContain(A+'-run')
@@ -199,6 +211,8 @@ it('distinguishes known completions from a technical error even after a forecast
   io.skipped.add(C)
   const receipt=await forecast()
   expect(io.forecastWrites).toContainEqual(expect.objectContaining({companyId:B,method:'PATCH',status:'completed',runId:B+'-run'}))
+  // Utan nyckeltal är körningen misslyckad, även om alla rader är sparade.
+  expect(io.forecastWrites.findLast(row=>row.runId===B+'-run')).toMatchObject({method:'PATCH',status:'failed'})
   expect(receipt).toMatchObject({status:'partial',counts:{...emptyCounts,companyCount:3,
     completedCompanyCount:1,skippedCompanyCount:1,unconfirmedCompanyCount:1}})
   const final=summary()
@@ -208,7 +222,7 @@ it('distinguishes known completions from a technical error even after a forecast
     {companyId:C,status:'skipped',reason:'no_customer_data'},
   ]))
   expect(final.metadata).toMatchObject({companyResults:expect.arrayContaining([
-    expect.objectContaining({companyId:B,forecastRunId:B+'-run',lastConfirmedPhase:'forecast_completed'}),
+    expect.objectContaining({companyId:B,forecastRunId:B+'-run',lastConfirmedPhase:'items_persisted',persistedItems:1}),
   ])})
   expect(JSON.stringify(receipt)).not.toContain(B+'-run')
 })
@@ -293,7 +307,7 @@ it('distinguishes a forecast write failure, intentional skip and verified contin
       {companyId:D,status:'skipped',reason:'no_customer_data'},
     ]),
   })
-  expect(io.forecastWrites.map(row=>row.companyId).filter(Boolean)).toEqual([A,A,B,C,C])
+  expect(io.forecastWrites.map(row=>row.companyId).filter(Boolean)).toEqual([A,A,B,B,C,C])
   expect(JSON.stringify(io.audit)).not.toContain('SYNTHETIC secret error detail')
   expect(JSON.stringify(logged.mock.calls)).not.toContain('SYNTHETIC secret error detail')
 })

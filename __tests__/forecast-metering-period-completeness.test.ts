@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { forecastHistoryRows } from './helpers/forecastHistoryRows'
 
 type MeterValue = {
   company_id: string
@@ -23,7 +24,7 @@ const io = vi.hoisted(() => ({
 vi.mock('@/lib/analytics/dataQuality', () => ({
   resolveManagedDataQualityIssue: io.resolve, upsertManagedDataQualityIssue: io.finding,
 }))
-vi.mock('@/lib/forecasting/consumptionProfiles', () => ({ getMonthlyWeightPercent: async () => 10 }))
+vi.mock('@/lib/forecasting/consumptionProfiles', () => ({ getMonthlyWeightBasis: async () => ({ kind: 'configured' }), monthlyWeightPercent: () => 10 }))
 vi.mock('@/lib/analytics/monthlyMetricsBuilder', () => ({
   buildCompanyMonthlyMetrics: io.build, hasCustomerAnalyticsData: async () => true,
 }))
@@ -66,10 +67,11 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
       { id: '22222222-2222-4222-8222-222222222222', customer_id: null, site_id: null,
         grid_owner_id: null, bidding_zone_code: 'SE3', lifecycle_supply_fraction: null, source_customer: null },
     ], total_count: 1 }], error: null }
-    if (name !== 'gridex_forecast_metering_period_totals_v1') throw new Error('unexpected_rpc:' + name)
+    if (!['gridex_forecast_metering_period_totals_v1', 'gridex_forecast_metering_history_v1'].includes(name)) throw new Error('unexpected_rpc:' + name)
     io.rpcCalls.push({ name, args })
     if (io.rpcError && (!io.rpcErrorAt || io.rpcCalls.length === io.rpcErrorAt)) return { data: null, error: io.rpcError }
     if (io.rpcOverride !== undefined) return { data: io.rpcOverride, error: null }
+    if (name === 'gridex_forecast_metering_history_v1') return { data: forecastHistoryRows(io.rows, args), error: null }
     const rows = io.rows.filter(row => row.company_id === args.p_company_id
       && row.metering_point_id === args.p_metering_point_id
       && Date.parse(row.period_start) >= Date.parse(args.p_period_start)
@@ -107,9 +109,8 @@ describe('complete metering-period totals at the application boundary', () => {
       forecastKwh: count, method: 'history', confidenceScore: 95, issues: [],
     })
     expect(io.rawReads).toBe(0)
-    expect(io.rpcCalls).toEqual([{ name: 'gridex_forecast_metering_period_totals_v1', args: {
-      p_company_id: company, p_metering_point_id: point,
-      p_period_start: '2025-10-01T00:00:00.000Z', p_period_end: '2025-11-01T00:00:00.000Z',
+    expect(io.rpcCalls).toEqual([{ name: 'gridex_forecast_metering_history_v1', args: {
+      p_company_id: company, p_metering_point_id: point, p_from: '2025-10-01', p_to: '2025-10-01',
     } }])
   })
 
@@ -146,23 +147,23 @@ describe('complete metering-period totals at the application boundary', () => {
   })
 
   it.each([35040, 35136])('returns all %i annual quarters even when a raw-list cap is lower than the configured cap', async count => {
-    io.rows = quarters(count, count === 35136 ? '2024-01-01T00:00:00.000Z' : '2025-01-01T00:00:00.000Z')
+    io.rows = quarters(count, count === 35136 ? '2023-12-31T23:00:00.000Z' : '2024-12-31T23:00:00.000Z')
     io.apiCap = 137
     expect(await periodTotal(count === 35136 ? '2024-01-01' : '2025-01-01', count === 35136 ? '2025-01-01' : '2026-01-01')).toBe(count)
     expect(io.rpcCalls).toHaveLength(1)
     expect(io.rawReads).toBe(0)
   })
 
-  it.each(['2026-03-01', '2026-10-01'])('preserves the existing UTC, inclusive-start/exclusive-end contract at %s', async start => {
-    const end = start === '2026-03-01' ? '2026-04-01' : '2026-11-01'
-    io.rows = quarters(1, start + 'T00:00:00.000Z')
-    io.rows.push({ ...io.rows[0], period_start: new Date(Date.parse(start + 'T00:00:00.000Z') - 1).toISOString(), value_kwh: 100 },
-      { ...io.rows[0], period_start: end + 'T00:00:00.000Z', value_kwh: 200 },
+  it.each([['2026-03-01', '2026-02-28T23:00:00.000Z', '2026-04-01', '2026-03-31T22:00:00.000Z'],
+    ['2026-10-01', '2026-09-30T22:00:00.000Z', '2026-11-01', '2026-10-31T23:00:00.000Z']])('reads the Swedish month from inclusive start to exclusive end at %s', async (start, startAt, end, endAt) => {
+    io.rows = quarters(1, startAt)
+    io.rows.push({ ...io.rows[0], period_start: new Date(Date.parse(startAt) - 1).toISOString(), value_kwh: 100 },
+      { ...io.rows[0], period_start: endAt, value_kwh: 200 },
       { ...io.rows[0], company_id: 'foreign-company', value_kwh: 300 },
       { ...io.rows[0], metering_point_id: 'foreign-point', value_kwh: 400 })
     expect(await periodTotal(start, end)).toBe(1)
     expect(io.rpcCalls[0].args).toEqual({ p_company_id: company, p_metering_point_id: point,
-      p_period_start: start + 'T00:00:00.000Z', p_period_end: end + 'T00:00:00.000Z' })
+      p_period_start: startAt, p_period_end: endAt })
   })
 
   it('keeps zero canonical values and uses the quantity fallback only for NULL', async () => {
@@ -175,7 +176,7 @@ describe('complete metering-period totals at the application boundary', () => {
 
   it('keeps successful empty history as missing basis rather than inventing consumption', async () => {
     expect(await forecasting.calculateMeteringPointForecast(forecastInput)).toMatchObject({ forecastKwh: null, method: 'missing_basis', confidenceScore: 0 })
-    expect(io.rpcCalls).toHaveLength(3)
+    expect(io.rpcCalls).toHaveLength(2)
     expect(io.finding).toHaveBeenCalledOnce()
     expect(io.resolve).not.toHaveBeenCalled()
   })
@@ -192,7 +193,7 @@ describe('complete metering-period totals at the application boundary', () => {
     io.rows = quarters(1001); io.rpcError = { message: 'actual_aggregate_unavailable' }; io.rpcErrorAt = 2
     await expect(generateForecastRunItems({ companyId: company, forecastRunId: 'synthetic-run', periodStart: '2026-10-01' }))
       .rejects.toMatchObject(io.rpcError)
-    expect(io.inserts).toEqual([]); expect(io.updates).toEqual([]); expect(io.build).not.toHaveBeenCalled()
+    expect(io.inserts).toEqual([]); expect(io.updates).toEqual([expect.objectContaining({ status: 'failed' })]); expect(io.build).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -202,8 +203,18 @@ describe('complete metering-period totals at the application boundary', () => {
     { result: [{ total_kwh: 1, value_count: 0.5 }] },
   ])('rejects malformed or inconsistent aggregate result $result', async ({ result }) => {
     io.rpcOverride = result
-    await expect(forecasting.calculateMeteringPointForecast(forecastInput)).rejects.toThrow('forecast_metering_period_totals_result_invalid')
+    await expect(periodTotal('2026-10-01', '2026-11-01')).rejects.toThrow('forecast_metering_period_totals_result_invalid')
     expect(io.resolve).not.toHaveBeenCalled(); expect(io.finding).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { result: null }, { result: [{ month: '2025-10-01', total_kwh: 1, coverage: null }] }, { result: [{ month: '2025-10-01', total_kwh: 'NaN', coverage: 1 }] },
+    { result: [{ month: '2025-09-01', total_kwh: 1, coverage: 1 }] },
+    { result: [{ month: '2025-10-01', total_kwh: 1, coverage: 1 }, { month: '2025-10-01', total_kwh: 1, coverage: 1 }] },
+  ])('rejects malformed history $result', async ({ result }) => {
+    io.rpcOverride = result
+    await expect(forecasting.calculateMeteringPointForecast(forecastInput)).rejects.toThrow('forecast_metering_history_result_invalid')
+    expect(io.finding).not.toHaveBeenCalled()
   })
 
   it('accepts finite numeric JSON strings without losing negative or decimal totals', async () => {

@@ -2,7 +2,7 @@ import { withProtectedCustomerMask } from '@/lib/customers/protectedCustomerMask
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 import type { NextRequest } from 'next/server'
-import { canonicalApiError } from '@/lib/api/apiError'
+import { canonicalApiError, retryAfterSecondsForBody } from '@/lib/api/apiError'
 import { validClientRequestId } from '@/lib/api/requestId'
 import { assertPublicResponsePayload } from '@/lib/api/publicPayloadSafety'
 import { ApiInputError, IdempotentWriteCompletionUncertainError } from '@/lib/api/strictRequest'
@@ -58,7 +58,8 @@ export function staffApiJson(body: unknown, init: number | ResponseInit = {}): R
     headers.set('X-RateLimit-Remaining', String(rate.rateLimit.remaining))
     if (rate.rateLimit.resetAt) headers.set('X-RateLimit-Reset', rate.rateLimit.resetAt)
   }
-  if (rate?.retryAfterSeconds) headers.set('Retry-After', String(rate.retryAfterSeconds))
+  const retryAfter = rate?.retryAfterSeconds || retryAfterSecondsForBody(record)
+  if (retryAfter) headers.set('Retry-After', String(retryAfter))
   return Response.json({ ...record, request_id: requestId, contract_schema_version: WEBSITE_INTEGRATION_CONTRACT_VERSION }, { ...options, headers })
 }
 

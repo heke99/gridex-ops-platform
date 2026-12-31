@@ -837,6 +837,10 @@ export async function quickFixEdielRouteActivationAction(formData: FormData) {
     allowUnencryptedProductionReason: existingProfile?.allow_unencrypted_production_reason ?? null,
     payloadFormat: existingProfile?.payload_format ?? 'edifact',
     notes: existingProfile?.notes ?? null,
+    // Formuläret innehåller inte skyddet. Det sparade läget behålls.
+    receiverCertificateId: existingProfile?.receiver_certificate_id ?? null,
+    transportSecurityMode: existingProfile?.transport_security_mode ?? null,
+    certificateRequired: existingProfile?.certificate_required ?? undefined,
   })
 
   revalidateEdielPaths(customerId, routeId)
@@ -894,6 +898,10 @@ export async function quickFixEdielProfileBasicsAction(formData: FormData) {
     allowUnencryptedProductionReason: existingProfile?.allow_unencrypted_production_reason ?? null,
     payloadFormat: existingProfile?.payload_format ?? 'edifact',
     notes: existingProfile?.notes ?? null,
+    // Formuläret innehåller inte skyddet. Det sparade läget behålls.
+    receiverCertificateId: existingProfile?.receiver_certificate_id ?? null,
+    transportSecurityMode: existingProfile?.transport_security_mode ?? null,
+    certificateRequired: existingProfile?.certificate_required ?? undefined,
   })
 
   revalidateEdielPaths(customerId, routeId)

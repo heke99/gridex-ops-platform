@@ -139,6 +139,18 @@ function monthLabel(monthKey: string): string {
   return `${year}-${month}`
 }
 
+const readPortalAccountRows = cache(async (userId: string): Promise<PortalAccountLookupRow[]> => {
+  const { data, error } = await supabaseService
+    .from('customer_portal_accounts')
+    .select('customer_id,company_id,is_active,activated_at,status,role')
+    .eq('user_id', userId)
+    .eq('is_active', true)
+    .order('activated_at', { ascending: false, nullsFirst: false })
+    .order('id')
+  if (error) throw error
+  return ((data ?? []) as PortalAccountLookupRow[]).filter((row) => Boolean(row.customer_id))
+})
+
 export const getCustomerPortalContext = cache(async function getCustomerPortalContext(): Promise<CustomerPortalContext> {
   // Signed-in customers read their own data here; a protected customer sees it in full.
   showsCustomersOwnData()
@@ -149,17 +161,7 @@ export const getCustomerPortalContext = cache(async function getCustomerPortalCo
 
   if (!user) redirect('/login?next=%2Fportal')
 
-  const { data: accountRows, error: accountError } = await supabaseService
-    .from('customer_portal_accounts')
-    .select('customer_id,company_id,is_active,activated_at,status,role')
-    .eq('user_id', user.id)
-    .eq('is_active', true)
-    .order('activated_at', { ascending: false, nullsFirst: false })
-    .order('id')
-
-  if (accountError) throw accountError
-
-  const accounts = ((accountRows ?? []) as PortalAccountLookupRow[]).filter((row) => Boolean(row.customer_id))
+  const accounts = await readPortalAccountRows(user.id)
   const linkedCustomerIds = Array.from(new Set(accounts.map((row) => row.customer_id)))
 
   if (linkedCustomerIds.length === 0) {
@@ -188,7 +190,8 @@ export const getCustomerPortalContext = cache(async function getCustomerPortalCo
   // A portal session is always scoped to exactly one tenant. If the auth user
   // has linked customers in several companies (rare), the most recently
   // activated account decides the active tenant; the other tenants' data is
-  // never mixed into the same session.
+  // never mixed into the same session. Choosing a company in the portal activates
+  // that link again, so pages and the portal's SQL commands follow the same choice.
   let activeCompanyId: string | null = null
   for (const account of accounts) {
     const candidate = account.company_id ?? companyByCustomerId.get(account.customer_id) ?? null
@@ -225,6 +228,21 @@ export const getCustomerPortalContext = cache(async function getCustomerPortalCo
     branding,
   }
 })
+
+/** The companies a signed-in customer can switch between. Empty unless there is a real choice. */
+export async function listPortalCompanyChoices(context: CustomerPortalContext): Promise<Array<{ id: string; name: string }>> {
+  if (!context.companyId) return []
+  const supabase = await createSupabaseServerClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return []
+  const ids = [...new Set((await readPortalAccountRows(user.id))
+    .flatMap(row => row.status === 'active' && row.company_id ? [String(row.company_id)] : []))]
+  if (!ids.some(id => id !== context.companyId)) return []
+  const choices = await Promise.all([...new Set([context.companyId, ...ids])].map(async id => ({
+    id, name: (await resolveCustomerPortalBranding([id])).brandName,
+  })))
+  return choices.sort((a, b) => a.name.localeCompare(b.name, 'sv') || a.id.localeCompare(b.id))
+}
 
 export function assertPortalAccessToCustomer(
   context: CustomerPortalContext,
@@ -759,7 +777,7 @@ function portalContractQuery(
 ) {
   let query = supabaseService
     .from('customer_contracts')
-    .select('id,company_id,customer_id,site_id,contract_name,contract_type,status,starts_at,ends_at,signed_at,monthly_fee_sek,invoice_fee_sek,energy_direction,start_fee_sek,admin_fee_sek,break_fee_sek,spot_markup_ore_per_kwh,variable_fee_ore_per_kwh,fixed_price_ore_per_kwh,green_fee_mode,green_fee_value,binding_months,notice_months,created_at,withdrawal_deadline_at')
+    .select('id,company_id,customer_id,site_id,contract_name,contract_type,status,starts_at,actual_start_date,confirmed_start_date,ends_at,signed_at,monthly_fee_sek,invoice_fee_sek,energy_direction,start_fee_sek,admin_fee_sek,break_fee_sek,spot_markup_ore_per_kwh,variable_fee_ore_per_kwh,fixed_price_ore_per_kwh,green_fee_mode,green_fee_value,binding_months,notice_months,created_at,withdrawal_deadline_at')
     .eq('company_id', companyId)
     .in('customer_id', customerIds)
   if (site) query = query.eq('site_id', site.id).eq('customer_id', site.customer_id)

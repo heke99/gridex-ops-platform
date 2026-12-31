@@ -38,7 +38,7 @@ afterEach(()=>vi.useRealTimers())
 describe('OPS02 actual customer-info server view',()=>{
   it('preserves the qualified protocol evidence for the platform operator',async()=>{
     io.platform=true;const html=renderToStaticMarkup(await Page())
-    expect(html).toContain('Nästa processåtgärd');expect(html).toContain('Z02 eller negativ APERAK');expect(html).toContain('Ansvar');expect(html).toContain('Tidsgrund');expect(html).toContain('Hinder');expect(html).toContain('Tillåtna åtgärder')
+    expect(html).toContain('Nästa processåtgärd');expect(html).toContain('Nätägarens svar');expect(html).toContain('Ansvar');expect(html).toContain('Tidsgrund');expect(html).toContain('Hinder');expect(html).toContain('Tillåtna åtgärder')
     expect(html).not.toContain('Kontrollera fullmakt och förbered begäran');expect(io.rpc).toHaveBeenCalledTimes(4)
   })
 

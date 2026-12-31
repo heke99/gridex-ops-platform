@@ -117,8 +117,13 @@ function newest(...values: Array<string | null | undefined>): string | null {
   return values.filter((value): value is string => Boolean(clean(value))).sort().at(-1) ?? null
 }
 
-function earliest(...values: Array<string | null | undefined>): string | null {
-  return values.filter((value): value is string => Boolean(clean(value))).sort().at(0) ?? null
+// OPS-077: många tusen rader får inte skickas som enskilda argument.
+function newestOf(values: Array<string | null | undefined>): string | null {
+  return values.reduce<string | null>((best, value) => value && clean(value) && (best === null || value > best) ? value : best, null)
+}
+
+function earliestOf(values: Array<string | null | undefined>): string | null {
+  return values.reduce<string | null>((best, value) => value && clean(value) && (best === null || value < best) ? value : best, null)
 }
 
 function mapExternalStatus(input: {
@@ -226,7 +231,7 @@ function summarizeCommunication(logs: CommunicationRow[], outbox: EmailOutboxRow
   }
 }
 
-function summarizeWebhook(
+export function summarizeWebhook(
   deliveries: WebhookDeliveryRow[],
   fanoutJobs: EventOutboxRow[],
   hasEvents: boolean,
@@ -275,17 +280,17 @@ function summarizeWebhook(
     attempts:
       deliveries.reduce((sum, row) => sum + numberValue(row.attempts), 0) +
       fanoutJobs.reduce((sum, row) => sum + numberValue(row.attempts), 0),
-    next_retry_at: earliest(
+    next_retry_at: earliestOf([
       ...deliveries.filter((row) => retryStatuses.includes(clean(row.status) ?? '')).map((row) => row.next_attempt_at),
       ...fanoutJobs.filter((row) => retryStatuses.includes(clean(row.status) ?? '')).map((row) => row.available_at),
-    ),
+    ]),
     last_error:
       clean(failedDeliveries.at(0)?.failure_reason) ??
       clean(failedFanout.at(0)?.last_error),
-    updated_at: newest(
+    updated_at: newestOf([
       ...deliveries.map((row) => row.updated_at ?? row.delivered_at ?? row.failed_at),
       ...fanoutJobs.map((row) => row.updated_at ?? row.sent_at ?? row.failed_at),
-    ),
+    ]),
   }
 }
 

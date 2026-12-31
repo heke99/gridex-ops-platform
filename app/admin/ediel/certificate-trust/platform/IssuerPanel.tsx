@@ -8,7 +8,7 @@ export default async function IssuerPanel() {
   const {userId,roles,isPlatformAdmin}=await requirePlatformAdminAccess()
   if(isPlatformAdmin!==true && !roles?.some(isPlatformSuperAdminRole)) return null
   const items=await platformIssuerOverview(userId).catch(()=>null)
-  if(!items) return <p role="alert">Det gick inte att läsa utfärdarbesluten. Läs in sidan igen.</p>
+  if(!items) return <p role="alert">Det gick inte att läsa vilka utfärdare som är godkända. Läs in sidan igen.</p>
   return <section className="space-y-4">
     <h2 className="text-xl font-semibold">Utfärdare för Ediel</h2>
     <p>En superadmin kan godkänna en rot för alla bolag. För v3 jämför servern rotcertifikatet med den offentliga delen av er P12.

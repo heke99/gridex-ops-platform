@@ -9,6 +9,7 @@ function query(table:string) {
   const filters:Array<(r:Row)=>boolean>=[]; let single=false; let patch:Row|null=null
   const q={ select:()=>q, eq:(key:string,value:unknown)=>{filters.push(r=>key.includes('->>')?String((r[key.split('->>')[0]] as Row)?.[key.split('->>')[1]])===value:r[key]===value);return q},
     update:(v:Row)=>{patch=v;return q},order:()=>q,limit:()=>q,
+    or:(text:string)=>{const at=text.split('.lte.')[1];filters.push(r=>{const next=(r.metadata as Row)?.online_signature_archive_next_attempt_at;return next==null||String(next)<=at});return q},
     maybeSingle:()=>{single=true;return q},single:()=>{single=true;return q},
     then:(resolve:(v:unknown)=>unknown,reject:(e:unknown)=>unknown)=>{
       const rows=(io.tables[table]??[]).filter(r=>filters.every(f=>f(r)))
@@ -80,6 +81,10 @@ describe('online POA private archive continuation',()=>{
     expect(first.results[0].state).toBe('pending');expect(io.completions).toHaveLength(0)
     expect(io.tables.customer_operation_jobs[0].last_error).toMatch(/Automatiken är spärrad/)
     expect((poa().metadata as Row).online_signature_archive_pending).toBe(true)
+    // Väntan hindrar nya försök tills tiden är inne.
+    expect(poa().metadata).toMatchObject({online_signature_archive_attempts:1})
+    expect((await recoverPendingOnlineSignaturePoas()).results).toEqual([]);expect(io.archives).toHaveLength(1);
+    (poa().metadata as Row).online_signature_archive_next_attempt_at='2026-01-01T00:00:00.000Z'
     expect(wake).not.toHaveBeenCalled()
     wake.mockRejectedValueOnce(new Error('scheduled worker will retry'))
     io.failArchive=false
@@ -87,6 +92,17 @@ describe('online POA private archive continuation',()=>{
     expect(second.results[0].state).toBe('archived');expect(io.completions).toHaveLength(1)
     expect(poa().evidence_payload).toEqual(before)
     expect(wake).toHaveBeenCalledExactlyOnceWith(receipt)
+  })
+  it('waits longer after each failure, at most a day (OPS-123)',async()=>{
+    io.failArchive=true
+    const waits:number[]=[]
+    for(let round=0;round<9;round+=1){
+      const started=Date.now();await recoverPendingOnlineSignaturePoas()
+      const metadata=poa().metadata as Row
+      waits.push(Math.round((Date.parse(String(metadata.online_signature_archive_next_attempt_at))-started)/60000))
+      metadata.online_signature_archive_next_attempt_at='2026-01-01T00:00:00.000Z'
+    }
+    expect(waits).toEqual([10,20,40,80,160,320,640,1280,1440])
   })
   it('never reports completion when the atomic completion RPC fails',async()=>{
     io.failCompletion=true;await expect(archiveOnlineSignaturePoa(receipt)).rejects.toThrow('completion unavailable')

@@ -15,7 +15,7 @@ import { isPermanentWebhookTargetRejection } from '@/lib/integrations/webhookTar
 import { PARTNER_API_VERSION } from '@/lib/partner-api/openApi'
 import { publicOrganizationReference } from '@/lib/integrations/publicReferences'
 import { loadWebhookCredentialClients, webhookCredentialDecision } from '@/lib/integrations/webhookCredentialPolicy'
-import { projectWebsiteWebhookResponse, websiteWebhookResponseRevision } from '@/lib/integrations/apiResponseProfile'
+import { projectWebsiteWebhookResponse, supportedWebsiteWebhookRevisions, websiteWebhookResponseRevision } from '@/lib/integrations/apiResponseProfile'
 import { readVaultWebhookSigningSecrets, type WebhookSigningSecrets } from '@/lib/integrations/webhookVaultSecrets'
 
 type WebhookSubscriptionRow = {
@@ -1000,19 +1000,33 @@ export async function dispatchDueWebhookDeliveries(limit = 25, options: { budget
         if (representationClient && representationClient.company_id !== subscription.company_id) {
           throw new Error('webhook_api_contract_credential_tenant_mismatch')
         }
-        const wirePayload = isPartnerSubscription(subscription)
-          ? { ...partnerWebhookPayload(storedPayload), delivery_id: computedDeliveryId }
-          : projectWebsiteWebhookResponse(
-            { ...storedPayload, delivery_id: computedDeliveryId },
-            websiteWebhookResponseRevision(representationClient?.metadata),
-          )
         // Data minimisation: only the classified fields of this recipient kind leave
         // the platform, whatever the stored payload carries.
-        const publicPayload = projectWebhookPayloadToAllowedFields(wirePayload, classification.allowedFields)
+        const represent = (revision: string | null) => {
+          const payload = projectWebhookPayloadToAllowedFields(revision === null
+            ? { ...partnerWebhookPayload(storedPayload), delivery_id: computedDeliveryId }
+            : projectWebsiteWebhookResponse({ ...storedPayload, delivery_id: computedDeliveryId }, revision),
+          classification.allowedFields)
+          const body = JSON.stringify(payload)
+          return { payload, body, hash: createHash('sha256').update(body, 'utf8').digest('hex') }
+        }
+        const partner = isPartnerSubscription(subscription)
+        let wire = represent(partner ? null : websiteWebhookResponseRevision(representationClient?.metadata))
+        // PROD-161: a delivery that has been attempted keeps the representation of its first
+        // attempt. When the client has since approved another API version, the version whose
+        // exact body matches the stored hash is the one that was sent.
+        if (!partner && requestBodyHash !== null && requestBodyHash !== wire.hash) {
+          for (const revision of supportedWebsiteWebhookRevisions()) {
+            const earlier = represent(revision)
+            if (earlier.hash === requestBodyHash) {
+              wire = earlier
+              break
+            }
+          }
+        }
         // Projection precedes the exact UTF8 request-body hash and HMAC. A retry
         // with prior attempt evidence never silently sends a different body.
-        const body = JSON.stringify(publicPayload)
-        const computedRequestBodyHash = createHash('sha256').update(body, 'utf8').digest('hex')
+        const { payload: publicPayload, body, hash: computedRequestBodyHash } = wire
         if (requestBodyHash !== null && requestBodyHash !== computedRequestBodyHash) {
           throw new Error('webhook_representation_reconciliation_required')
         }

@@ -437,7 +437,7 @@ export default function CommercialPricingEditor({
           <div className="mt-5 rounded-2xl border border-indigo-200 bg-indigo-100/60 p-4">
             <h4 className="font-black text-indigo-950">Avancerad modell</h4>
             <p className="mt-1 text-xs leading-5 text-indigo-900">
-              Referenserna följer offert, signering, snapshot och fakturarad.
+              Referenserna följer offert, signering, sparad avtalskopia och fakturarad.
               Ändra dem bara när flera valbara prisalternativ verkligen behövs.
             </p>
           </div>

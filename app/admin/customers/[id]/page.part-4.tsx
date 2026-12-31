@@ -1076,7 +1076,7 @@ export async function CustomerAdminDetailPage({
         <SectionAnchor
           id="switch-operations"
           title="Leverantörsbyte"
-          description="Här startar du nytt leverantörsbyte och följer kundens switchflöde."
+          description="Här startar du nytt leverantörsbyte och följer kundens pågående byten."
         >
           <CustomerSwitchOperationsCard
             withdrawalBySite={withdrawalBySite}
@@ -1099,7 +1099,7 @@ export async function CustomerAdminDetailPage({
         <SectionAnchor
           id="ediel-operations"
           title="Ediel"
-          description="Skapa, validera och följ Ediel-flödet för kundens switchar och nätägarrelaterade meddelanden."
+          description="Skapa, validera och följ Ediel-flödet för kundens leverantörsbyten och nätägarrelaterade meddelanden."
         >
           <CustomerEdielOperationsCard
             customerId={id}
@@ -1436,7 +1436,7 @@ export async function CustomerAdminDetailPage({
             <div className="space-y-6 border-t border-slate-200 p-6">
               <p className="text-sm text-slate-600">
                 Avancerad drift, externa referenser, Ediel, provider-ID:n,
-                webhook-händelser och audit. Den vanliga kundvyn innehåller
+                anropshändelser och audit. Den vanliga kundvyn innehåller
                 endast affärsstatus och handläggaråtgärder.
               </p>
               <CustomerBusinessActionsCard

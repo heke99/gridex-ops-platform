@@ -41,6 +41,6 @@ export default function Z03InvoiceeForm({ switchRequestId, choice }: { switchReq
     <button disabled={pending} className="min-h-11 rounded-xl border border-slate-300 px-4 py-2 font-semibold">Spara fakturamottagare</button>
     {result ? 'error' in result
       ? <p role="alert" className="text-red-800">{result.error}</p>
-      : <p role="status" className="text-emerald-800">Valet är sparat. Ligger en anmälan redan i kö måste den göras på nytt.</p> : null}
+      : <p role="status" className="text-emerald-800">Valet är sparat. Ligger en anmälan redan i kö måste den göras om.</p> : null}
   </form>
 }

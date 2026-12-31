@@ -140,10 +140,7 @@ export async function checkDomainVerification(companyId: string) {
   )
 
   const providerRecords = withGridexRequiredDnsRecords(domain, result.records)
-  const existingRecords = await updateDnsRecordStatuses(companyId, providerRecords)
-  const records = existingRecords.length > 0
-    ? existingRecords
-    : await replaceCompanyDnsRecords(companyId, updated.id, providerRecords)
+  const records = await updateDnsRecordStatuses(companyId, updated.id, providerRecords)
 
   await supabaseService
     .from('company_email_dns_records')

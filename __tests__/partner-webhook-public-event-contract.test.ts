@@ -214,6 +214,24 @@ describe('Partner webhook publisher preserves the scoped public event contract',
     expect(body.aggregate).toEqual(canonical.aggregate); expect(body.contract_schema_version).toBe(revision)
     expect(body).not.toHaveProperty('api_version'); expect(io.posts[0].headers.get('x-gridex-contract-version')).toBe(revision)
   })
+  // PROD-161: a client that approves another API version must not block a delivery that has been attempted.
+  it('retries an attempted website delivery with the exact body of its first attempt after a version change', async () => {
+    io.tables.webhook_subscriptions[0].metadata = {}
+    const client = io.tables.integration_api_clients[0]
+    client.metadata = { api_contract_profiles: { website: '2026-10-04.1' } }
+    io.statuses = [500, 200]
+    const delivery = await enqueue()
+    expect(await dispatchDueWebhookDeliveries()).toMatchObject({ sent: 0, failed: 1 })
+    client.metadata = { api_contract_profiles: { website: WEBSITE_INTEGRATION_CONTRACT_VERSION } }
+    delivery.next_attempt_at = '2000-01-01T00:00:00.000Z'
+    expect(await dispatchDueWebhookDeliveries()).toMatchObject({ sent: 1, failed: 0 })
+    expect(io.posts[1].body).toBe(io.posts[0].body)
+    expect(io.posts[1].headers.get('x-gridex-contract-version')).toBe('2026-10-04.1')
+    // Counter-case: an unknown stored hash is still refused.
+    Object.assign(delivery, { status: 'queued', request_body_hash: 'f'.repeat(64), next_attempt_at: '2000-01-01T00:00:00.000Z' })
+    expect(await dispatchDueWebhookDeliveries()).toMatchObject({ sent: 0, failed: 1 })
+    expect(io.posts).toHaveLength(2)
+  })
   it('keeps the original publication revision token on website wire and omits it from partner wire', async () => {
     const source = { ...event(), event_type: 'contracts.publication.changed', aggregate_type: 'contract_publication', payload: {
       channel: 'api', publication_revision: 1, revision_token: '00000000-0000-4000-8000-000000000015', reason: 'published', timestamp: '2026-11-01T07:00:00.000Z',

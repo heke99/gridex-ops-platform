@@ -20,8 +20,8 @@ export default function ContractChannelControl({
         Styr hemsidepublicering
       </summary>
       <p className="mt-2 text-xs leading-5 text-slate-600">
-        Intern försäljning aktiveras genom avtalsversionens readiness-kontroll.
-        Här styrs endast hemsidekanalen mot samma låsta canonical avtalsversion.
+        Intern försäljning aktiveras genom avtalsversionens kontroll.
+        Här styrs endast hemsidekanalen mot samma låsta avtalsversion.
         API-åtkomst och API-klientbehörigheter hanteras separat och exponeras
         inte som en manuell publiceringskanal i denna adminyta.
       </p>

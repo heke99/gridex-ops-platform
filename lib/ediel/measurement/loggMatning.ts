@@ -8,6 +8,7 @@
 // Sparandet kastar aldrig: ett databasfel får inte ändra kvittensen eller
 // affärseffekten för meddelandet som mättes.
 
+import { IncompleteReadError, readAllRows } from '@/lib/db/completeRead'
 import * as edielDb from '@/lib/ediel/db'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 
@@ -155,8 +156,8 @@ export function isEdielRuleLogPeriod(value: unknown): value is EdielRuleLogPerio
   return EDIEL_RULE_LOG_PERIODS.includes(Number(value) as EdielRuleLogPeriod)
 }
 
-const MAX_ROWS = 20_000
-const COLUMNS = 'company_id,ediel_message_id,rule_id,counterparty,outcome,error_code,measured_at'
+const MAX_ROWS = 100_000
+const COLUMNS = 'id,company_id,ediel_message_id,rule_id,counterparty,outcome,error_code,measured_at'
 
 /**
  * Läser och sammanställer mätningen för perioden. Ett bolag läser alltid via
@@ -169,14 +170,20 @@ export async function readEdielRuleLogSummary(
   if (!isEdielRuleLogPeriod(input.periodDays)) throw new Error('ediel_rule_log_period_invalid')
   const since = new Date((input.now ?? new Date()).getTime() - input.periodDays * 86_400_000).toISOString()
   const scoped = db(input.companyId)
-  type Period = { gte: (c: string, v: string) => { order: (c: string, o: { ascending: boolean }) => { limit: (n: number) => PromiseLike<{ data: unknown; error: unknown }> } } }
-  const query = (input.allCompanies?.isPlatformAdmin === true
-    ? scoped.unscoped().from(EDIEL_RULE_LOG_TABLE).select(COLUMNS)
-    : scoped.from(EDIEL_RULE_LOG_TABLE).select(COLUMNS)) as unknown as Period
-  const { data, error } = await query.gte('measured_at', since).order('measured_at', { ascending: false }).limit(MAX_ROWS + 1)
-  if (error) throw new Error('ediel_rule_log_read_failed')
-  const rows = (Array.isArray(data) ? data : []) as EdielRuleLogStoredRow[]
-  return { summaries: aggregateEdielRuleLog(rows.slice(0, MAX_ROWS)), truncated: rows.length > MAX_ROWS }
+  type Rows = PromiseLike<{ data: unknown; error: unknown }>
+  type Period = { gte: (c: string, v: string) => { order: (c: string, o: { ascending: boolean }) => { order: (c: string) => { range: (from: number, to: number) => Rows } } } }
+  try {
+    const rows = await readAllRows<EdielRuleLogStoredRow & { id?: string }>((from, to) => {
+      const query = (input.allCompanies?.isPlatformAdmin === true
+        ? scoped.unscoped().from(EDIEL_RULE_LOG_TABLE).select(COLUMNS)
+        : scoped.from(EDIEL_RULE_LOG_TABLE).select(COLUMNS)) as unknown as Period
+      return query.gte('measured_at', since).order('measured_at', { ascending: false }).order('id').range(from, to)
+    }, { pageSize: 1000, maxRows: MAX_ROWS + 1000 })
+    return { summaries: aggregateEdielRuleLog(rows), truncated: false }
+  } catch (error) {
+    if (error instanceof IncompleteReadError) return { summaries: [], truncated: true }
+    throw new Error('ediel_rule_log_read_failed')
+  }
 }
 
 type Matning = { readonly ruleId: string; readonly vidFel: string }

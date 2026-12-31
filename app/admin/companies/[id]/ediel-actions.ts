@@ -185,26 +185,6 @@ export async function saveCompanyBrpAction(formData: FormData) {
     if (!brpName) throw new Error('BRP-namn krävs.')
     const isDefault = formData.get('is_default') !== null
 
-    if (isDefault) {
-      const { error } = await supabaseService
-        .from('ediel_brp_settings')
-        .update({ is_default: false, updated_at: new Date().toISOString(), updated_by: admin.userId })
-        .eq('company_id', companyId)
-        .eq('environment', environment)
-      if (error) throw error
-    }
-
-    const existing = await supabaseService
-      .from('ediel_brp_settings')
-      .select('id')
-      .eq('company_id', companyId)
-      .eq('environment', environment)
-      .eq('brp_ediel_id', brpEdielId)
-      .limit(1)
-      .maybeSingle()
-
-    if (existing.error) throw existing.error
-
     const payload = {
       company_id: companyId,
       environment,
@@ -221,11 +201,12 @@ export async function saveCompanyBrpAction(formData: FormData) {
       updated_at: new Date().toISOString(),
     }
 
-    const query = existing.data?.id
-      ? supabaseService.from('ediel_brp_settings').update(payload).eq('id', existing.data.id)
-      : supabaseService.from('ediel_brp_settings').insert({ ...payload, created_by: admin.userId })
+    if (payload.valid_from && payload.valid_to && payload.valid_to < payload.valid_from) throw new Error('Slutdatum kan inte vara före startdatum.')
 
-    const { data, error } = await query.select('id').single()
+    // Den förvalda balansansvariga byts i samma steg som raden sparas. Vid fel ligger det gamla valet kvar.
+    const { data, error } = await supabaseService.rpc('canonical_save_ediel_brp_setting' as never, {
+      p_company_id: companyId, p_actor_user_id: admin.userId, p_setting: payload,
+    } as never) as { data: string | null; error: Error | null }
     if (error) throw error
 
     await audit({
@@ -233,7 +214,7 @@ export async function saveCompanyBrpAction(formData: FormData) {
       actorUserId: admin.userId,
       action: 'SUPERADMIN_EDIEL_BRP_SETTINGS_SAVED',
       entityType: 'ediel_brp_settings',
-      entityId: (data as { id?: string }).id ?? null,
+      entityId: data,
       payload,
     })
 

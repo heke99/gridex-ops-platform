@@ -78,13 +78,16 @@ const EVENT_TYPE_STATE_MAP: Record<string, ProviderInvoiceState> = {
  *   (partial) payment, credit, cancellation or dispute can arrive at any step.
  * - paid may only be credited or disputed (chargeback); it never regresses to
  *   unpaid/overdue.
- * - disputed is resolved to any outcome state.
+ * - disputed is only left by an event that closes it: paid, credited, cancelled,
+ *   or unpaid (open for payment again). Dunning and part payments can arrive
+ *   while the dispute is still open, so they never remove it.
  * - credited and cancelled are terminal.
  * - unknown (never set) accepts anything.
  * Transitions outside the table, and events whose provider timestamp is older
  * than the last applied one, are recorded as stale and ignored.
  */
 const SETTLEMENT_STATES: ProviderInvoiceState[] = ['partially_paid', 'paid', 'credited', 'cancelled', 'disputed']
+const DISPUTE_CLOSING_STATES: readonly ProviderInvoiceState[] = ['unpaid', 'paid', 'credited', 'cancelled']
 export const PROVIDER_STATE_TRANSITIONS: Record<ProviderInvoiceState, readonly ProviderInvoiceState[]> = {
   unknown: ['registered', 'unpaid', 'partially_paid', 'overdue', 'reminder_sent', 'collection', 'paid', 'credited', 'cancelled', 'disputed'],
   registered: ['unpaid', 'partially_paid', 'overdue', 'reminder_sent', 'collection', 'paid', 'credited', 'cancelled', 'disputed'],
@@ -94,7 +97,7 @@ export const PROVIDER_STATE_TRANSITIONS: Record<ProviderInvoiceState, readonly P
   reminder_sent: ['collection', ...SETTLEMENT_STATES],
   collection: [...SETTLEMENT_STATES],
   paid: ['credited', 'disputed'],
-  disputed: ['unpaid', 'partially_paid', 'overdue', 'reminder_sent', 'collection', 'paid', 'credited', 'cancelled'],
+  disputed: DISPUTE_CLOSING_STATES,
   credited: [],
   cancelled: [],
 }
@@ -199,6 +202,8 @@ function exportItemStatus(state: ProviderInvoiceState, currentStatus: string): s
   if (state === 'credited') return 'credited'
   if (state === 'disputed') return 'disputed'
   if (state === 'cancelled' && currentStatus !== 'sent') return 'cancelled'
+  // Tvisten är avslutad. En tvist kan bara gälla en faktura som leverantören har tagit emot.
+  if (currentStatus === 'disputed' && DISPUTE_CLOSING_STATES.includes(state)) return 'sent'
   return null
 }
 
@@ -290,6 +295,44 @@ async function upsertPortalInvoice(input: {
   }
 }
 
+async function publishProviderState(input: {
+  companyId: string; itemId: string; eventId: string; item: JsonRecord; state: ProviderInvoiceState
+  provider: string; environment: string; invoiceGuid: string; exportStatus: string
+}) {
+  const { companyId, itemId, eventId, item, state, provider, environment, invoiceGuid, exportStatus } = input
+  await emitDomainEvent({
+    companyId,
+    eventType: `invoice.provider.${state}`,
+    aggregateType: 'invoice_export_item',
+    aggregateId: itemId,
+    subjectCustomerId: text(item.customer_id),
+    source: 'billing_provider_webhook',
+    payload: { provider, environment, provider_invoice_guid: invoiceGuid, provider_state: state, export_item_status: exportStatus },
+    idempotencyKey: `invoice-provider-state:${companyId}:${eventId}`,
+  })
+  const publicEventType = state === 'paid'
+    ? 'invoice.paid'
+    : state === 'disputed'
+      ? 'invoice.disputed'
+      : null
+  if (publicEventType) {
+    await emitDomainEvent({
+      companyId,
+      eventType: publicEventType,
+      aggregateType: 'invoice_export_item',
+      aggregateId: itemId,
+      subjectCustomerId: text(item.customer_id),
+      source: 'billing_provider_webhook',
+      payload: {
+        provider_invoice_guid: invoiceGuid,
+        invoice_number: text(item.provider_invoice_number),
+        provider_state: state,
+      },
+      idempotencyKey: `invoice-public-state:${companyId}:${eventId}:${publicEventType}`,
+    })
+  }
+}
+
 async function processSingleEvent(event: JsonRecord, token: string): Promise<ProcessEventResult> {
   const eventId = text(event.id)
   const companyId = text(event.company_id)
@@ -361,7 +404,10 @@ async function processSingleEvent(event: JsonRecord, token: string): Promise<Pro
 
   // Validate everything that can fail BEFORE any write, so an event is never
   // half-applied (item updated, portal mirror not) by a bad payload.
+  const rawOccurredAt = providerEventOccurredAt(payload)
+  const occurredAt = parseProviderEventTime(rawOccurredAt)
   let paidAt: string | null = null
+  let paidAtSource: 'paid_at' | 'event_time' | 'received_at' | null = null
   if (state === 'paid') {
     const rawPaidAt = payload.paid_at ?? payload.paidAt
     if (present(rawPaidAt)) {
@@ -370,13 +416,13 @@ async function processSingleEvent(event: JsonRecord, token: string): Promise<Pro
         await markEvent({ eventId, companyId, token, status: 'needs_review', reason: 'invalid_paid_at' })
         return { eventId, outcome: 'needs_review', reason: 'invalid_paid_at' }
       }
+      paidAtSource = 'paid_at'
     } else {
-      // Deterministic across retries: the time the event was received.
-      paidAt = parseProviderTimestamp(event.received_at) ?? new Date().toISOString()
+      // Deterministic across retries: the event's own time, otherwise when it was received.
+      paidAt = occurredAt?.timestamp ?? parseProviderTimestamp(event.received_at) ?? new Date().toISOString()
+      paidAtSource = occurredAt ? 'event_time' : 'received_at'
     }
   }
-  const rawOccurredAt = providerEventOccurredAt(payload)
-  const occurredAt = parseProviderEventTime(rawOccurredAt)
   if (present(rawOccurredAt) && !occurredAt) {
     await markEvent({ eventId, companyId, token, status: 'needs_review', reason: 'invalid_provider_event_time' })
     return { eventId, outcome: 'needs_review', reason: 'invalid_provider_event_time' }
@@ -395,6 +441,7 @@ async function processSingleEvent(event: JsonRecord, token: string): Promise<Pro
   // re-read and the transition re-evaluated, so a concurrent paid can never be
   // overwritten by an overdue that read the older state.
   let current = item
+  const publishEvents = (exportStatus: string) => publishProviderState({ companyId, itemId, eventId, item, state, provider, environment, invoiceGuid, exportStatus })
   let applied: { update: JsonRecord; nextStatus: string | null; currentStatus: string } | null = null
   for (let attempt = 0; attempt < 5 && !applied; attempt += 1) {
     const currentProviderState = knownState(current.provider_status)
@@ -410,21 +457,33 @@ async function processSingleEvent(event: JsonRecord, token: string): Promise<Pro
       occurredAt.epochSecond < lastOccurredAt.epochSecond ||
       (occurredAt.epochSecond === lastOccurredAt.epochSecond && occurredAt.nanoseconds < lastOccurredAt.nanoseconds)
     )
+    const appliedEventIds = Array.isArray(statusPayload.applied_provider_event_ids) ? statusPayload.applied_provider_event_ids as unknown[] : []
     if (staleByTime || !isAllowedProviderTransition(currentProviderState, state)) {
+      // The event was applied earlier but stopped before it was published, and a newer one has been
+      // applied since. Its domain events are still owed; the keys make a repeat harmless.
+      if (appliedEventIds.includes(eventId)) await publishEvents(String(current.status ?? ''))
       await markEvent({ eventId, companyId, token, status: 'processed', reason: 'stale_provider_state_ignored' })
       return { eventId, outcome: 'processed', reason: 'stale_provider_state_ignored' }
     }
     const currentStatus = String(current.status ?? '')
     const nextStatus = exportItemStatus(state, currentStatus)
     const nowIso = new Date().toISOString()
+    // The provider has confirmed the dispute, or closed it: the unconfirmed request has its answer. Any other
+    // event says nothing about whether the request arrived, so the request then stays.
+    const disputeAnswered = state === 'disputed' || currentProviderState === 'disputed'
+    const keptPayload = disputeAnswered
+      ? Object.fromEntries(Object.entries(statusPayload).filter(([key]) => key !== 'dispute_request'))
+      : statusPayload
     const update: JsonRecord = {
       provider_status: state,
       status_payload: {
-        ...statusPayload,
+        ...keptPayload,
         last_provider_event_id: eventId,
         last_provider_event_type: text(event.event_type),
         last_provider_state: state,
         last_provider_event_at: nowIso,
+        applied_provider_event_ids: [...appliedEventIds.filter((id) => id !== eventId), eventId].slice(-20),
+        ...(paidAtSource ? { paid_at_source: paidAtSource } : {}),
         ...(occurredAt ? {
           last_provider_event_occurred_at: occurredAt.timestamp,
           last_provider_event_occurred_at_source: occurredAt.source,
@@ -488,37 +547,7 @@ async function processSingleEvent(event: JsonRecord, token: string): Promise<Pro
   // are stored. Both emits are idempotent on keys derived from the event id, so
   // a publish failure leaves the claim active, the error path marks the event
   // failed, and the retry worker re-applies the same state and re-emits.
-  await emitDomainEvent({
-    companyId,
-    eventType: `invoice.provider.${state}`,
-    aggregateType: 'invoice_export_item',
-    aggregateId: itemId,
-    subjectCustomerId: text(item.customer_id),
-    source: 'billing_provider_webhook',
-    payload: { provider, environment, provider_invoice_guid: invoiceGuid, provider_state: state, export_item_status: nextStatus ?? currentStatus },
-    idempotencyKey: `invoice-provider-state:${companyId}:${eventId}`,
-  })
-  const publicEventType = state === 'paid'
-    ? 'invoice.paid'
-    : state === 'disputed'
-      ? 'invoice.disputed'
-      : null
-  if (publicEventType) {
-    await emitDomainEvent({
-      companyId,
-      eventType: publicEventType,
-      aggregateType: 'invoice_export_item',
-      aggregateId: itemId,
-      subjectCustomerId: text(item.customer_id),
-      source: 'billing_provider_webhook',
-      payload: {
-        provider_invoice_guid: invoiceGuid,
-        invoice_number: text(item.provider_invoice_number),
-        provider_state: state,
-      },
-      idempotencyKey: `invoice-public-state:${companyId}:${eventId}:${publicEventType}`,
-    })
-  }
+  await publishEvents(nextStatus ?? currentStatus)
   await markEvent({ eventId, companyId, token, status: 'processed' })
   return { eventId, outcome: 'processed' }
 }

@@ -32,7 +32,11 @@ async function run(request: NextRequest) {
       companyId: clean(request.nextUrl.searchParams.get('company_id')),
       billingMonth: clean(request.nextUrl.searchParams.get('billing_month')) ?? clean(request.nextUrl.searchParams.get('month')),
     })
-    return NextResponse.json({ ...result, mode: 'prepare_only', approval_required: true })
+    // Ett bolag som var upptaget, inte hanns med eller föll ska synas i svaret, inte bara i en lista under 200.
+    const ok = result.failed === 0 && result.busy === 0 && result.postponed === 0
+    if (!ok) console.warn('[billing-monthly-cron] incomplete', { billingMonth: result.billingMonth, failed: result.failed, busy: result.busy, postponed: result.postponed })
+    return NextResponse.json({ ...result, ok, mode: 'prepare_only', approval_required: true },
+      { status: result.failed > 0 ? 503 : ok ? 200 : 207 })
   } catch (error) {
     const traceId = randomUUID()
     console.error('[billing-monthly-cron] failed', { traceId, error })

@@ -12,8 +12,8 @@ export default function CustomerGridOwnerFileImportCard({
  Import från nätägarfil
  </h2>
  <p className="mt-1 text-sm text-slate-700 ">
- Ladda upp CSV, TSV, TXT eller JSON för inkomna mätvärden eller faktureringsunderlag.
- Systemet parser filen, mappar mot kundens anläggningar och mätpunkter och registrerar raderna i databasen.
+ Ladda upp nätägarens fil med mätvärden eller faktureringsunderlag.
+ Raderna kopplas till kundens anläggningar och mätpunkter och sparas.
  </p>
  </div>
 

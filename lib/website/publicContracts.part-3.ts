@@ -346,10 +346,11 @@ export async function loadPortfolioPricingByOffer(
       !offer.price_plan_version_id ||
       !["portfolio", "mixed"].includes(offer.contract_type)
     ) continue;
-    const portfolioId = clean(
-      objectValue(offer.pricing_snapshot?.portfolio_method).portfolio_id,
-    );
+    const method = objectValue(offer.pricing_snapshot?.portfolio_method);
+    const portfolioId = clean(method.portfolio_id);
     if (!portfolioId) continue;
+    // Dold historik visas aldrig, så den behöver inte läsas.
+    if (objectValue(method.display_rules).show_historical_final === false) continue;
     const versionId = offer.price_plan_version_id;
     if (!UUID.test(portfolioId) || !UUID.test(versionId)) throw new Error("Invalid portfolio history scope.");
     const key = portfolioPricingKey(portfolioId, versionId);

@@ -47,6 +47,7 @@ beforeAll(async () => {
     // R19: en bilaga är begränsad tills kunden är kopplad. Samma läsfunktioner som i drift.
     await applyProtectedCustomerRegister(db, ['20261223400100'])
     await applyForwardMigration(db, '20270120679278_manual_mail_controlled_open.sql')
+    await applyForwardMigration(db, '20270120679950_manual_mail_original_part')
     await db.exec(`set session_replication_role = replica;
 insert into public.companies(id, name, status, lifecycle_status, is_active) values ('${companyA}', 'Bolag Alfa', 'active', 'active', true), ('${companyB}', 'Bolag Beta', 'active', 'active', true), ('${closed}', 'Stängt bolag', 'closed', 'closed', false);
 insert into auth.users(id, email_confirmed_at) select u::uuid, now() from unnest(array['${adminA}','${adminB}','${clerkA}','${reviewer}']) u;

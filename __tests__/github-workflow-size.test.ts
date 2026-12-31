@@ -4,6 +4,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:f
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { expect, it } from 'vitest'
+// @ts-expect-error js-yaml ships no type declarations in this repo
 import yaml from 'js-yaml'
 import { readDb01Workflow } from './helpers/db01WorkflowSource'
 

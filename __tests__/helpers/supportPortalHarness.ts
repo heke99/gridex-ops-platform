@@ -110,7 +110,7 @@ export function makeSupportTransactionPort(tables: Record<string, Row[]>, from: 
       }
       return { data: { case: row, reused: created.reused }, error: null }
     }
-    if (name === 'gridex_add_customer_support_message_v1') {
+    if (name === 'gridex_add_customer_support_message_v2') {
       return appendMessage(args, args.p_case_id, args.p_message)
     }
     if (name === 'gridex_reserve_customer_support_attachment_v1') {

@@ -81,17 +81,27 @@ export async function defaultSModeEndWatchDeps(): Promise<SModeEndWatchDeps> {
     },
     now: () => new Date(),
     actorUserId: () => { try { return configuredEdielAutomationActorId() } catch { return null } },
-    // Samma bolagsförteckning som övriga svep i cron (listActiveCompanies); varje läsning är bunden till bolaget.
+    // Svepet utgår från gällande bevis, inte från en begränsad bolagslista. Bara bolag i samma
+    // förteckning som övriga svep i cron (listActiveCompanies) tas med; databasen prövar varje bolag igen.
     listTargets: async environments => {
+      const active = new Set((await listActiveCompanies()).map(company => company.id))
       const targets: SModeWatchTarget[] = []
-      for (const company of await listActiveCompanies()) {
-        const { data, error } = await supabaseService.from('ediel_energy_sharing_s_activations')
-          .select('company_id, environment').eq('company_id', company.id).is('revoked_at', null).eq('edition', 'P27')
+      let after: string | null = null
+      for (;;) {
+        let query = supabaseService.from('ediel_energy_sharing_s_activations')
+          .select('id, company_id, environment').is('revoked_at', null).eq('edition', 'P27')
           .in('environment', [...environments])
+        if (after !== null) query = query.gt('id', after)
+        const { data, error } = await query.order('id', { ascending: true }).limit(1000)
         if (error) throw new Error(error.message)
-        for (const row of data ?? []) targets.push({ companyId: String(row.company_id), environment: row.environment as SModeWatchEnvironment })
+        if (!data || data.length === 0) return targets
+        const last = String(data[data.length - 1].id)
+        if (after !== null && last <= after) throw new Error('ediel_smode_watch_page_not_advancing')
+        for (const row of data) {
+          if (active.has(String(row.company_id))) targets.push({ companyId: String(row.company_id), environment: row.environment as SModeWatchEnvironment })
+        }
+        after = last
       }
-      return targets
     },
   }
 }
