@@ -243,7 +243,8 @@ it('öppnar den nya vägen utan handläggare när en nätägare byter adress, en
 it('flyttar inte vägen när någon har stängt kvittensvägen, säger varför och flyttar den när kvittensvägen är öppen igen', async () => {
   await newApproval(); expect(await finish()).toMatchObject({ status: 'live' })
   const before = await routesTo(1), next = uid(7802)
-  const reply = (open: boolean) => db.exec(`update ediel_route_profiles set is_enabled=${open} where company_id='${A.company}' and message_family='EDIEL_ACK' and receiver_ediel_id='${network(1).id}'`)
+  // Bara vägens regel prövas här. Att bolaget stoppas av en stängning för hand provas i r4456-own-changes-block-production.
+  const reply = (open: boolean) => seed(db, `update ediel_route_profiles set is_enabled=${open} where company_id='${A.company}' and message_family='EDIEL_ACK' and receiver_ediel_id='${network(1).id}'`)
   await reply(false)
   await moveNetwork(1, next, 'ny@motpart.example')
   expect(await sync()).toMatchObject({ opened: 0, failed: 0, held: 1, heldReasons: { reply_route_closed: 1 } })
@@ -252,11 +253,7 @@ it('flyttar inte vägen när någon har stängt kvittensvägen, säger varför o
   expect((await readUnmovedGridOwnerRoutes()).items).toEqual([{ receiver: network(1).id, family: 'PRODAT', reason: 'reply_route_closed', companies: 1 }])
   await reply(true)
   expect(await routesTo(1)).toEqual(before)
-  // Att stänga en väg för hand är bolagets egen ändring. Bolaget stoppas och behöver ett nytt godkännande innan vägen flyttas.
-  expect(await sync()).toMatchObject({ opened: 0, failed: 0 })
-  await sign(A.company, true, ['supplier|PRODAT'])
-  expect(await finish()).toMatchObject({ status: 'live' })
-  await sync()
+  expect(await sync()).toMatchObject({ opened: 1, failed: 0, held: 0 })
   expect((await routesTo(1)).filter(row => row.open).map(row => row.registry)).toEqual([next, next])
   expect((await readUnmovedGridOwnerRoutes()).items).toEqual([])
 }, 90_000)
