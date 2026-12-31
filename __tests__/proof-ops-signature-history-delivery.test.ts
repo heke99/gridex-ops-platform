@@ -247,3 +247,16 @@ it('requires a consistent time for the same provider receipt',async()=>{
   db.tables.communication_logs[0].sent_at='2026-11-02T11:00:00+01:00'
   expect(await render()).not.toContain('Skickat')
 })
+
+it('avtalet visar att mejlet väntar på ägarens godkännande och var det godkänns', async () => {
+  Object.assign(db.tables.tenant_email_outbox[0],{status:'blocked_tenant_state',blocked_reason:'first_mail_owner_consent_required',provider_message_id:null,sent_at:null})
+  const html=await render()
+  expect(html).toContain('Väntar på godkännande')
+  expect(html).toContain('Mejlet till kunden väntar på godkännande och har inte skickats.')
+  expect(html).toContain('href="/admin/operations/switches#forsta-mejlet"')
+  // Ett stopp av annat skäl visas som förut.
+  Object.assign(db.tables.tenant_email_outbox[0],{blocked_reason:'outbound_frozen'})
+  const other=await render()
+  expect(other).toContain('Blockerat')
+  expect(other).not.toContain('Väntar på godkännande')
+})

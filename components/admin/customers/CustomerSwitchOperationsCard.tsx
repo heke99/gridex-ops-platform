@@ -1,5 +1,6 @@
 'use client'
 
+import { formatStatusLabel } from '@/lib/ui/format'
 import { StaffText } from '@/components/admin/StaffText'
 import SwitchWithdrawalWarning from '@/components/admin/customers/SwitchWithdrawalWarning'
 import type { WithdrawalBySite } from '@/lib/customer-operations/switchWithdrawalPreview'
@@ -164,7 +165,7 @@ export default function CustomerSwitchOperationsCard({
  ? 'Kräver åtgärd'
  : ['queued', 'submitted', 'draft'].includes(latestSwitch.status)
  ? 'Pågår'
- : latestSwitch.status
+ : formatStatusLabel(latestSwitch.status, 'Status saknas', 'Behöver granskning')
  : 'Inte startat'
  return (
  <section id="switch-operations" className="space-y-6">
@@ -185,7 +186,7 @@ export default function CustomerSwitchOperationsCard({
  </div>
  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
  <div className="text-xs uppercase tracking-[0.14em] text-slate-600">Senaste händelse</div>
- <div className="mt-2 text-sm font-semibold text-slate-950">{latestEvent?.message ?? 'Ingen händelse ännu'}</div>
+ <div className="mt-2 text-sm font-semibold text-slate-950"><StaffText value={latestEvent?.message} empty="Ingen händelse ännu" /></div>
  </div>
  </div>
  </section>
