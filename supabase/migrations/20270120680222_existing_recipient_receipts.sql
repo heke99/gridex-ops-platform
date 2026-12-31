@@ -86,6 +86,23 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
 $$;
 
 -- Kopior av de gällande funktionerna. Bara vägen för befintliga certifikat är tillagd.
+-- Ersätt bara den version som ändringen utgår från. En annan version stoppar migreringen.
+DO $$
+BEGIN
+ IF (SELECT md5(prosrc) FROM pg_catalog.pg_proc WHERE oid='public.ediel_registry_recipient_lookup_v1(uuid,uuid,uuid,text,uuid)'::pg_catalog.regprocedure)
+   NOT IN ('4af9e02b2c2d3693a14258e3223965c8','aa9a31b1a20d3121d662ec8a9b6d4019') THEN RAISE EXCEPTION 'ediel_registry_recipient_lookup_v1_predecessor_required'; END IF;
+ IF (SELECT md5(prosrc) FROM pg_catalog.pg_proc WHERE oid='public.ediel_registry_recipient_candidates_v1(uuid,uuid,uuid,text,text,jsonb,jsonb)'::pg_catalog.regprocedure)
+   NOT IN ('2c25224f4b4fed76fb853008c8382705','3ee53199bbe194cf21ae8d1e759ced79') THEN RAISE EXCEPTION 'ediel_registry_recipient_candidates_v1_predecessor_required'; END IF;
+ IF (SELECT md5(prosrc) FROM pg_catalog.pg_proc WHERE oid='gridex_certificate_trust.project_recipient_lookup_v1(uuid,uuid,uuid,text)'::pg_catalog.regprocedure)
+   NOT IN ('064a1b5dcb1b36d7a1dd51c7a0422faa','74b79745d1f6e4b952f03546864ff0d6') THEN RAISE EXCEPTION 'project_recipient_lookup_v1_predecessor_required'; END IF;
+ IF (SELECT md5(prosrc) FROM pg_catalog.pg_proc WHERE oid='public.ediel_register_recipient_candidates_v1(uuid,uuid,uuid,text,text,jsonb)'::pg_catalog.regprocedure)
+   NOT IN ('fafd4b2847d719dbc1a50c3cb9d82f73','0fe7f809d779c582f63d96a87e20028d') THEN RAISE EXCEPTION 'ediel_register_recipient_candidates_v1_predecessor_required'; END IF;
+ IF (SELECT md5(prosrc) FROM pg_catalog.pg_proc WHERE oid='public.ediel_register_recipient_lookup_v1(uuid,uuid,uuid,text,text,jsonb)'::pg_catalog.regprocedure)
+   NOT IN ('d2bb304d9a57d87f31e4b9d90627a717','e4e9d4f37aa44825c003549655c8b735') THEN RAISE EXCEPTION 'ediel_register_recipient_lookup_v1_predecessor_required'; END IF;
+ IF (SELECT md5(prosrc) FROM pg_catalog.pg_proc WHERE oid='public.ediel_registry_recipient_preview_v1(uuid,uuid,uuid,integer)'::pg_catalog.regprocedure)
+   NOT IN ('5fec8c031fbfca55ee4cb080b741ad8e','173e292cfd53fd5fc4a36aa5bc13c153') THEN RAISE EXCEPTION 'ediel_registry_recipient_preview_v1_predecessor_required'; END IF;
+END $$;
+
 CREATE OR REPLACE FUNCTION public.ediel_registry_recipient_lookup_v1(
  p_actor_user_id uuid,p_company_id uuid,p_route_id uuid,p_receiver text,p_existing uuid
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog SET timezone='UTC' SET lock_timeout='2s' AS $$
