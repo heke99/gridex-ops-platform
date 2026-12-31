@@ -191,6 +191,7 @@ export const WITHOUT_ID: Record<string, string> = {
     'public_contract_feed_fingerprint_v1', 'ediel_read_production_settlement_settings_v1', 'gridex_preview_invoice_file_selection_v2'),
   ...each('Läser prognosunderlag, filterval eller portfölj bara för det angivna bolaget.',
     'gridex_analytics_filter_options_v1', 'gridex_customer_portfolio_bidding_zones', 'gridex_customer_portfolio_monthly_internal', 'gridex_forecast_point_inventory_v2'),
+  gridex_update_company_and_rebuild_legal_profile: 'Skriver bara det angivna bolagets uppgifter. Funktionen prövar inte vem som anropar; det gör de två sidåtgärder som är de enda anroparna, och bara service_role har körrätt.',
   ...each('Skriver bara för det angivna bolaget.', 'gridex_claim_invoice_provider_events', 'gridex_claim_invoice_provider_events_for_operator_v1', 'canonical_run_architecture_reconciliation', 'gridex_reconcile_company_onboarding_tasks_v1', 'gridex_run_end_to_end_reconciliation', 'gridex_refresh_metering_actuals_v1', 'gridex_snapshot_customer_portfolio_month', 'ediel_propose_production_payouts_v1',
     'ediel_save_compensation_settings_v1', 'gridex_admin_set_agent_publication_v1', 'gridex_ai_retention_v1',
     'gridex_ediel_smode_release_holds_v1', 'gridex_internal_job_finish_v1', 'gridex_manual_underlay_run_v1',

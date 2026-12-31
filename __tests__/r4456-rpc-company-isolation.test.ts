@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { applyPendingMigrations, createIsolationDatabase } from './helpers/companyIsolationDatabase'
 import { IsolationProbe, isEmpty, outcomeKey, SESSION, UNKNOWN_ID, type Outcome, type Role, type Signature } from './helpers/companyIsolationProbe'
+import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
 import { registryRpcs, checkRegistryRpc } from './helpers/registryRpcIsolation'
 import { argumentsFor, CASES } from './helpers/rpcCompanyCases'
 import { CHANGED_IN_PLACE, CROSS_COMPANY, WEAK_CONTROL, WITHOUT_ID } from './helpers/rpcCompanyExceptions'
@@ -37,6 +38,8 @@ beforeAll(async () => {
   db = await createFullCanonicalDatabase()
   await applyPendingMigrations(db)
   await db.exec(`select pg_catalog.set_config('search_path', 'public, extensions', false)`)
+  // Katalograderna finns i drift men inte i schemafilen. Utan dem stoppar fakturaskydden även bolagets egna anrop.
+  await insertMigrationReferenceRows(db, ['gridex_ediel_retention.finance_class_catalog'], file => file.startsWith('20261001070000_'))
   graph = await createIsolationDatabase(db)
   probe = await IsolationProbe.create(db, graph)
   await probe.captureBaseline()
