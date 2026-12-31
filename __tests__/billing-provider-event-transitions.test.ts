@@ -499,4 +499,24 @@ describe("avslutad tvist, utebliven betalhändelse och betaltid", () => {
     expect(db.portal.at(-1)?.paid_at).toBe("2026-10-01T08:00:00.000Z");
     expect(db.item.status_payload).toMatchObject({ paid_at_source: "received_at" });
   });
+
+  it("tvistens svar tar bort den obekräftade begäran, men andra händelser rör den inte (PROD-120)", async () => {
+    const request = { id: "begäran" };
+    Object.assign(db.item, { provider_status: "unpaid", status: "sent", status_payload: { dispute_request: request } });
+    await run(event("o1", "invoice.overdue"));
+    expect(db.item.status_payload).toMatchObject({ dispute_request: request });
+    await run(event("d1", "invoice.disputed"));
+    expect(db.item.status_payload).not.toHaveProperty("dispute_request");
+    Object.assign(db.item.status_payload as object, { dispute_request: request });
+    await run(event("u1", "invoice.unpaid"));
+    expect(db.item.status_payload).not.toHaveProperty("dispute_request");
+  });
+
+  it.each(["invoice.overdue", "invoice.partially_paid", "invoice.reminder_sent", "invoice.collection"])("%s under pågående tvist tar inte bort tvisten", async (type) => {
+    Object.assign(db.item, { provider_status: "disputed", status: "disputed" });
+    const result = await run(event("under-tvist", type));
+    expect(result.results).toEqual([expect.objectContaining({ outcome: "processed", reason: "stale_provider_state_ignored" })]);
+    expect(db.item).toMatchObject({ provider_status: "disputed", status: "disputed" });
+    expect(db.portal).toEqual([]);
+  });
 });

@@ -423,13 +423,17 @@ export async function listAllBillingUnderlays(options: {
 }
 
 /** Exporterna för just de här underlagen, oavsett hur många senare exporter bolaget har. */
+/** Bolagets exporter. Utan valt bolag läser plattformens översikt alla bolag, som tidigare. */
+function partnerExports(companyId: string | null | undefined) {
+  const query = supabaseService.from('partner_exports').select('*')
+  return companyId ? query.eq('company_id', companyId) : query
+}
+
 export async function listPartnerExportsForUnderlays(companyId: string | null, underlayIds: string[]): Promise<PartnerExportRow[]> {
   const rows: PartnerExportRow[] = []
   for (let index = 0; index < underlayIds.length; index += 50) {
-    let query = supabaseService.from('partner_exports').select('*')
-      .in('billing_underlay_id', underlayIds.slice(index, index + 50))
-    if (companyId) query = query.eq('company_id', companyId)
-    const { data, error } = await query.order('created_at', { ascending: false })
+    const { data, error } = await partnerExports(companyId)
+      .in('billing_underlay_id', underlayIds.slice(index, index + 50)).order('created_at', { ascending: false })
     if (error) throw error
     rows.push(...((data ?? []) as PartnerExportRow[]))
   }
@@ -443,9 +447,7 @@ export async function listAllPartnerExports(options: {
   companyId?: string | null
   limit?: number
 } = {}): Promise<PartnerExportRow[]> {
-  let queryBuilder = supabaseService
-    .from('partner_exports')
-    .select('*')
+  let queryBuilder = partnerExports(options.companyId)
     .order('created_at', { ascending: false })
 
   if (options.status && options.status !== 'all') {
@@ -454,10 +456,6 @@ export async function listAllPartnerExports(options: {
 
   if (options.exportKind && options.exportKind !== 'all') {
     queryBuilder = queryBuilder.eq('export_kind', options.exportKind)
-  }
-
-  if (options.companyId) {
-    queryBuilder = queryBuilder.eq('company_id', options.companyId)
   }
 
   const search = databaseSearch(options.query, {

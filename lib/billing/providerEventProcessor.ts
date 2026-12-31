@@ -78,13 +78,16 @@ const EVENT_TYPE_STATE_MAP: Record<string, ProviderInvoiceState> = {
  *   (partial) payment, credit, cancellation or dispute can arrive at any step.
  * - paid may only be credited or disputed (chargeback); it never regresses to
  *   unpaid/overdue.
- * - disputed is resolved to any outcome state.
+ * - disputed is only left by an event that closes it: paid, credited, cancelled,
+ *   or unpaid (open for payment again). Dunning and part payments can arrive
+ *   while the dispute is still open, so they never remove it.
  * - credited and cancelled are terminal.
  * - unknown (never set) accepts anything.
  * Transitions outside the table, and events whose provider timestamp is older
  * than the last applied one, are recorded as stale and ignored.
  */
 const SETTLEMENT_STATES: ProviderInvoiceState[] = ['partially_paid', 'paid', 'credited', 'cancelled', 'disputed']
+const DISPUTE_CLOSING_STATES: readonly ProviderInvoiceState[] = ['unpaid', 'paid', 'credited', 'cancelled']
 export const PROVIDER_STATE_TRANSITIONS: Record<ProviderInvoiceState, readonly ProviderInvoiceState[]> = {
   unknown: ['registered', 'unpaid', 'partially_paid', 'overdue', 'reminder_sent', 'collection', 'paid', 'credited', 'cancelled', 'disputed'],
   registered: ['unpaid', 'partially_paid', 'overdue', 'reminder_sent', 'collection', 'paid', 'credited', 'cancelled', 'disputed'],
@@ -94,7 +97,7 @@ export const PROVIDER_STATE_TRANSITIONS: Record<ProviderInvoiceState, readonly P
   reminder_sent: ['collection', ...SETTLEMENT_STATES],
   collection: [...SETTLEMENT_STATES],
   paid: ['credited', 'disputed'],
-  disputed: ['unpaid', 'partially_paid', 'overdue', 'reminder_sent', 'collection', 'paid', 'credited', 'cancelled'],
+  disputed: DISPUTE_CLOSING_STATES,
   credited: [],
   cancelled: [],
 }
@@ -200,7 +203,7 @@ function exportItemStatus(state: ProviderInvoiceState, currentStatus: string): s
   if (state === 'disputed') return 'disputed'
   if (state === 'cancelled' && currentStatus !== 'sent') return 'cancelled'
   // Tvisten är avslutad. En tvist kan bara gälla en faktura som leverantören har tagit emot.
-  if (currentStatus === 'disputed') return 'sent'
+  if (currentStatus === 'disputed' && DISPUTE_CLOSING_STATES.includes(state)) return 'sent'
   return null
 }
 
@@ -465,10 +468,16 @@ async function processSingleEvent(event: JsonRecord, token: string): Promise<Pro
     const currentStatus = String(current.status ?? '')
     const nextStatus = exportItemStatus(state, currentStatus)
     const nowIso = new Date().toISOString()
+    // The provider has confirmed the dispute, or closed it: the unconfirmed request has its answer. Any other
+    // event says nothing about whether the request arrived, so the request then stays.
+    const disputeAnswered = state === 'disputed' || currentProviderState === 'disputed'
+    const keptPayload = disputeAnswered
+      ? Object.fromEntries(Object.entries(statusPayload).filter(([key]) => key !== 'dispute_request'))
+      : statusPayload
     const update: JsonRecord = {
       provider_status: state,
       status_payload: {
-        ...statusPayload,
+        ...keptPayload,
         last_provider_event_id: eventId,
         last_provider_event_type: text(event.event_type),
         last_provider_state: state,
