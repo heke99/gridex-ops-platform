@@ -12,7 +12,7 @@ export default function IssuerLists({ view }: { view: IssuerListView | null }) {
   return <section className="space-y-3 rounded-lg border p-4" aria-labelledby="issuer-lists">
     <h2 id="issuer-lists" className="text-xl font-semibold">Spärrlistor från certifikatutfärdarna</h2>
     <p>Listorna visar vilka certifikat som är spärrade. De hämtas automatiskt. Båda måste vara hämtade
-      innan vägar kan godkännas för sändning. När en lista går ut stoppas sändningen till de nätägare den gäller.</p>
+      innan en väg kan öppnas för sändning. När en lista går ut stoppas sändningen till de nätägare den gäller.</p>
     {view
       ? <>
         <ul className="divide-y">
@@ -23,7 +23,7 @@ export default function IssuerLists({ view }: { view: IssuerListView | null }) {
             {list.problem && <p className="text-sm">{list.problem}{list.failedAt && ` Senaste försöket: ${at(list.failedAt)}.`}</p>}
           </li>)}
         </ul>
-        <p className="font-medium">{view.ready ? 'Båda listorna är hämtade och gäller.' : 'Vägar kan inte godkännas för sändning ännu.'}</p>
+        <p className="font-medium">{view.ready ? 'Båda listorna är hämtade och gäller.' : 'Vägar kan inte öppnas för sändning ännu.'}</p>
       </>
       : <p role="alert">Uppgifterna om spärrlistorna kunde inte läsas. Ladda om sidan och prova igen.</p>}
     <form action={run} aria-busy={waiting}>

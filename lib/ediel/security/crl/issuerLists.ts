@@ -41,9 +41,10 @@ async function read(actor: string): Promise<Status> {
   return status.parse(data)
 }
 
-/** What a superadmin sees. No list, certificate or internal id leaves the server. */
-export async function readIssuerLists(): Promise<IssuerListView> {
-  const { ready, lists } = await read(await administrator())
+/** What a superadmin sees. The page passes the person its own guard has confirmed, and the
+ * database checks the role again. No list, certificate or internal id leaves the server. */
+export async function readIssuerLists(actorUserId: string): Promise<IssuerListView> {
+  const { ready, lists } = await read(z.uuid().parse(actorUserId))
   return { ready, lists: lists.map(list => ({
     version: list.version, issuer: issuer[list.version], current: list.current, fetchedAt: list.fetchedAt, nextUpdate: list.nextUpdate,
     failedAt: list.failedAt,

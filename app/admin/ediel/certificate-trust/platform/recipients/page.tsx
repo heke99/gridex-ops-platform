@@ -112,7 +112,7 @@ export default async function RecipientPreviewPage({searchParams}:Props) {
     return <main className="p-6"><p role="alert">Det valda bolaget kunde inte bekräftas. Kontrollera bolagsvalet.</p></main>
   const params=await searchParams
   const requested=Object.keys(params).length===1 && params.visa==='rapport'
-  const lists=await readIssuerLists().catch(()=>null)
+  const lists=await readIssuerLists(user.userId).catch(()=>null)
   const result=requested ? await previewPublishedRecipients(company).catch(()=>null) : null
   return <main className="mx-auto max-w-4xl space-y-5 p-4 sm:p-6">
     <Link href={platform} prefetch={false} className="underline">Tillbaka till utfärdare och certifikat</Link>
