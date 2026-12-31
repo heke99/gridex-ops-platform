@@ -1,4 +1,5 @@
 // Hela kedjan för mätvärden via mejl mot hela schemat: nej, ärende, mejl, svar, förslag, godkännande och sent Ediel-svar.
+import { normalizeAndStoreMeteringValue } from '@/lib/metering/normalizeMeteringValues'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
@@ -76,18 +77,18 @@ async function reply(n: number, file: Buffer | null, options: { filename?: strin
 }
 const proposal = async () => (await rows<{ id: string; rows_hash: string; status: string; issues: Array<{ text: string }>; value_rows: unknown[] }>('select * from public.metering_mail_proposals order by created_at desc'))[0]
 const approve = async (actor: string, company = A) => { const p = await proposal(); return meteringMailRpc<{ saved: number; skipped: number; complete: boolean }>('gridex_approve_metering_mail_proposal_v1', { p_company_id: company, p_proposal_id: p.id, p_actor_user_id: actor, p_rows_hash: p.rows_hash }) }
-const edielValue = (n: number, start: string, end: string, kwh: number) => db.exec(`set session_replication_role = replica;
-  insert into public.ediel_messages(id, company_id, direction, message_family, message_code, environment) values ('${id(n)}', '${A}', 'inbound', 'UTILTS', 'E66', 'production') on conflict do nothing;
-  set session_replication_role = origin; alter table public.metering_values disable trigger all; alter table public.metering_values enable trigger metering_mail_replaced_by_ediel;
-  insert into public.metering_values(company_id, customer_id, site_id, metering_point_id, reading_type, direction, value_kwh, unit, read_at, period_start, period_end, source_system, source_ediel_message_id, is_current)
-    values ('${A}', '${customer}', '${site}', '${point}', 'consumption', 'consumption', ${kwh}, 'kWh', '${end}', '${start}', '${end}', 'ediel', '${id(n)}', true);
-  alter table public.metering_values enable trigger all;`)
+/** Nätägarens värde sparas med den vanliga funktionen, med alla tabellens regler påslagna. */
+const edielValue = async (n: number, start: string, end: string, kwh: number) => {
+  await seed(`insert into public.ediel_messages(id, company_id, direction, message_family, message_code, environment) values ('${id(n)}', '${A}', 'inbound', 'UTILTS', 'E66', 'production') on conflict do nothing`)
+  expect(await normalizeAndStoreMeteringValue({ companyId: A, customerId: customer, siteId: site, meteringPointId: point, gridOwnerId: owner, periodStart: start, periodEnd: end, quantityKwh: kwh, resolution: 'P1M',
+    readingType: 'consumption', direction: 'consumption', sourceType: 'ediel_utilts', sourceMessageId: id(n), sourceTransactionReference: `${n}-${start}` })).toMatchObject({ status: 'stored' })
+}
 
 /** Flyttar alla mejl bakåt så att begäran gick för exakt så många arbetsdagar sedan, även över helger. */
-const age = async (businessDays: number) => {
+const age = async (businessDays: number, from: 'min' | 'max' = 'min') => {
   const today = stockholmDateForInstant(new Date()); let sent = today
   while (addBusinessDays(sent, businessDays) > today) sent = addCalendarDays(sent, -1)
-  await seed(`update public.manual_email_outbox set sent_at = sent_at - (select date_trunc('day', min(sent_at)) - '${sent}T00:00:00Z'::timestamptz from public.manual_email_outbox)`)
+  await seed(`update public.manual_email_outbox set sent_at = sent_at - (select date_trunc('day', ${from}(sent_at)) - '${sent}T00:00:00Z'::timestamptz from public.manual_email_outbox)`)
 }
 
 beforeAll(async () => {
@@ -128,7 +129,7 @@ afterAll(async () => { await db?.close() })
 beforeEach(async () => {
   state.sent.length = 0
   await seed(`
-    delete from public.metering_mail_deferrals; delete from public.grid_owner_data_requests where id::text like 'f5550000%';
+    delete from public.metering_mail_deferrals; delete from public.normalized_metering_values; delete from public.metering_value_sources; delete from public.grid_owner_data_requests where id::text like 'f5550000%';
     delete from public.metering_mail_value_differences; delete from public.metering_mail_proposals; delete from public.metering_request_case_events; delete from public.metering_request_cases; delete from public.metering_mail_settings;
     delete from public.manual_email_outbox; delete from public.manual_inbound_messages; delete from public.grid_owner_information_requests; delete from public.customer_data_tasks; delete from public.normalized_metering_values; delete from public.metering_values;
     delete from public.ediel_unresolved_items; delete from public.ediel_messages; delete from public.grid_owner_data_requests; delete from public.grid_owner_contact_channels; delete from public.customer_cases;
@@ -457,8 +458,7 @@ describe('hela kedjan genom de riktiga rutterna', () => {
     expect(state.sent).toHaveLength(3); expect(state.sent[2].subject).toContain('Komplettering'); expect(state.sent[2].text).toContain('Tack för ert svar')
     expect(await theCase()).toMatchObject({ status: 'vantar_pa_svar', step: 'mejlat' })
     await cron(); await outbox(); expect(state.sent).toHaveLength(3)
-    const later = `update public.manual_email_outbox set sent_at = sent_at - interval '8 days', created_at = created_at - interval '8 days'`
-    await seed(later); await cron(); await outbox(); await cron()
+    await age(5, 'max'); await cron(); await outbox(); await cron()
     expect(state.sent).toHaveLength(4); expect(state.sent[3].subject).toMatch(/påminnelse/i); expect(state.sent[3].text).not.toContain('sista')
     await answer(csv('@;2026-11-01;2026-11-30;810,0\r\n')); await cron()
     expect(await approve(handler)).toMatchObject({ saved: 1, complete: true })
@@ -479,6 +479,15 @@ describe('hela kedjan genom de riktiga rutterna', () => {
     await runMeteringMailSweep({ limit: 25 }); expect(await theCase()).toMatchObject({ step: 'nekat' })
     expect(await rows(`select 1 from public.customer_data_tasks where description like 'En begäran om mätvärden saknar en tydlig period%'`)).toHaveLength(1)
     expect((await runMeteringMailSweep({ limit: 100 })).unreadablePeriods).toBe(0)
+  })
+  it('ett bolag med många begäranden stänger inte ute ett annat bolag', async () => {
+    const other = (n: number) => `f5550000-0000-4000-8000-${String(n).padStart(12, '0')}`
+    const refused = (n: number, company: string, days: number) => `insert into public.grid_owner_data_requests(id, company_id, metering_point_id, customer_id, request_scope, status, sent_at, request_payload) values ('${other(n)}', '${company}', '${point}', '${customer}', 'meter_values', 'sent', now(), '{}');
+      insert into public.ediel_messages(id, company_id, direction, message_family, message_code, environment, message_received_at) values ('${other(500 + n)}', '${company}', 'inbound', 'APERAK', 'APERAK', 'production', now() - interval '${days} days');
+      insert into public.ediel_messages(id, company_id, direction, message_family, message_code, environment, grid_owner_data_request_id, message_sent_at, ack_outcome, related_message_id) values ('${other(700 + n)}', '${company}', 'outbound', 'UTILTS', 'E73', 'production', '${other(n)}', now() - interval '9 days', 'negative', '${other(500 + n)}');`
+    await seed(Array.from({ length: 30 }, (_, n) => refused(n, A, 5)).join('') + refused(90, B, 1))
+    const found = await meteringMailRpc<Array<{ company_id: string }>>('gridex_metering_mail_candidates_v1', { p_limit: 25 })
+    expect(found.filter(item => item.company_id === B)).toHaveLength(1)
   })
   it('nekad → ärende → mejl förberett → avstängt → på → påminnelse → svar → granskat → sparat → arkiverat', async () => {
     await refuse(TECHNICAL); await cron(); await outbox()

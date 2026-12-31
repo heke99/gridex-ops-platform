@@ -64,7 +64,7 @@ D arbetar i `monthlyAutopilot.ts` och dess prov samtidigt. Ändringarna gick iho
 - En begäran som hör till testmiljön mejlas aldrig till den riktiga nätägaren.
 - Säger filen inte om en tid är början eller slut på ett värde stoppas den. Systemet gissar inte.
 
-Kontrollsumma (sha256) för `20270120679850_metering_mail_cases.sql`: `eb6b0d2888fb8f6218bb811e3a47ab538be068814756a591abc3568aa7b53f5a`
+Kontrollsumma (sha256) för `20270120679850_metering_mail_cases.sql`: `852f616e9ca5048d6996079de0a88f6116ee4d0b86d47d87d9708514dbc6390d`
 
 ## Två olika brytare
 

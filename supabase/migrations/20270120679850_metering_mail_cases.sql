@@ -355,6 +355,7 @@ begin
 end $$;
 
 -- Verifierade nej och obesvarade begäranden som inte har registrerats än.
+-- Bolagen turas om, så att ett bolag med många begäranden aldrig stänger ute de andra.
 create function public.gridex_metering_mail_candidates_v1(p_limit integer)
 returns jsonb language sql stable security definer set search_path to 'pg_catalog' as $$
   with sent as (
@@ -375,7 +376,7 @@ returns jsonb language sql stable security definer set search_path to 'pg_catalo
     where s.ack_outcome = 'negative'
       and not exists (select 1 from public.metering_request_case_events e where e.company_id = s.company_id and e.source_key = 'nej:' || a.id)
       and not exists (select 1 from public.metering_mail_deferrals d where d.company_id = s.company_id and d.request_id = s.request_id and d.source_key = 'nej:' || a.id and d.retry_at > now())
-    order by at limit p_limit
+    order by row_number() over (partition by s.company_id order by coalesce(a.message_received_at, a.created_at), a.id), at limit p_limit
   ), rejected_file as (
     -- Nätägaren svarade, men filen eller en del av den kunde inte godkännas. Ärendet skapas när filen besvaras.
     select i.company_id, r.id as request_id, i.environment, i.source_message_id as answer_id, 'FIL'::text as answer_family, null::text as answer_raw,
@@ -386,7 +387,7 @@ returns jsonb language sql stable security definer set search_path to 'pg_catalo
       and not public.gridex_metering_mail_internal_drafts_v1(i.company_id)
       and not exists (select 1 from public.metering_request_case_events e where e.company_id = i.company_id and e.source_key = 'nej:' || i.source_message_id)
       and not exists (select 1 from public.metering_mail_deferrals d where d.company_id = i.company_id and d.request_id = r.id and d.source_key = 'nej:' || i.source_message_id and d.retry_at > now())
-    order by i.created_at limit p_limit
+    order by row_number() over (partition by i.company_id order by i.created_at, i.id), i.created_at limit p_limit
   ), silent as (
     select * from (select distinct on (r.id) r.company_id, r.id as request_id, s.environment, null::uuid as answer_id, null::text as answer_family, null::text as answer_raw,
       null::timestamptz as at, s.sent_at
@@ -395,7 +396,8 @@ returns jsonb language sql stable security definer set search_path to 'pg_catalo
       and s.sent_at < now() - interval '5 days'
       and not exists (select 1 from public.metering_request_cases c where c.company_id = r.company_id and c.data_request_id = r.id)
       and not exists (select 1 from public.metering_mail_deferrals d where d.company_id = r.company_id and d.request_id = r.id and d.source_key = 'tyst' and d.retry_at > now())
-    order by r.id, s.sent_at desc) q order by q.sent_at limit p_limit
+    order by r.id, s.sent_at desc) q
+    order by row_number() over (partition by q.company_id order by q.sent_at, q.request_id), q.sent_at limit p_limit
   )
   select coalesce(jsonb_agg(to_jsonb(x) || jsonb_build_object('request', to_jsonb(r)) order by x.at nulls last, x.sent_at), '[]'::jsonb)
   from (select * from refused union all select * from rejected_file union all select * from silent) x

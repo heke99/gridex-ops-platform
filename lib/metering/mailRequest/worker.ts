@@ -377,10 +377,12 @@ export async function advanceCase(input: CaseRow, now = new Date()): Promise<Cas
   return updateCase(row, { status: 'vantar_pa_svar', step: 'mejlat', action_code: null, action_text: null })
 }
 
+const postpone = (candidate: Candidate, unreadable: boolean) => meteringMailRpc<number | null>('gridex_metering_mail_defer_v1', { p_company_id: candidate.company_id, p_data_request_id: candidate.request_id,
+  p_source_key: candidate.answer_id ? `nej:${candidate.answer_id}` : 'tyst', p_unreadable: unreadable })
+
 /** En begäran som inte gick att behandla väntar och får efter några försök en uppgift, så att den inte tar platsen för andra. */
 async function defer(candidate: Candidate, unreadable: boolean): Promise<void> {
-  const attempts = await meteringMailRpc<number | null>('gridex_metering_mail_defer_v1', { p_company_id: candidate.company_id, p_data_request_id: candidate.request_id,
-    p_source_key: candidate.answer_id ? `nej:${candidate.answer_id}` : 'tyst', p_unreadable: unreadable })
+  const attempts = await postpone(candidate, unreadable)
   const customerId = text(candidate.request.customer_id)
   if (!customerId || !unreadable && (attempts ?? 0) < 3) return
   await createCustomerDataTask({ companyId: candidate.company_id, customerId, customerSiteId: text(candidate.request.site_id), meteringPointId: text(candidate.request.metering_point_id), taskType: 'grid_owner_review_required', priority: 'high',
@@ -398,9 +400,11 @@ export async function runMeteringMailSweep(input: { limit?: number; now?: Date }
     try {
       const outcome = await registerCandidate(candidate, now)
       if (outcome === 'case') result.cases += 1
+      // Fristen har inte gått ut än. Begäran prövas igen senare och tar inte platsen för andra.
+      if (outcome === 'waiting') await postpone(candidate, false)
       if (outcome === 'no_period') { result.unreadablePeriods += 1; await defer(candidate, true) }
     } catch (error) {
-      await defer(candidate, false).catch(() => undefined)
+      await defer(candidate, false).catch((failed: unknown) => { result.errors.push(`uppskjuten begäran ${candidate.request_id}: ${failed instanceof Error ? failed.message : 'okänt fel'}`) })
       result.errors.push(`begäran ${candidate.request_id}: ${error instanceof Error ? error.message : 'okänt fel'}`) }
   }
   // Äldst kontrollerade först, så att alla bolag och ärenden får sin tur.
