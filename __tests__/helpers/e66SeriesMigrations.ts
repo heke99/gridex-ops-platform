@@ -20,6 +20,7 @@ export const E66_SERIES = [
   '20270120679320_e66_review_saved_with_decision',
   '20270120679321_e66_mail_closed_when_finished',
   '20270120679322_e66_changed_quality_is_a_correction',
+  '20270120679323_e66_correction_after_customer_change',
 ]
 
 export async function applyE66Series(db: PGlite): Promise<void> {

@@ -99,6 +99,7 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120679320_e66_review_saved_with_decision')
   await applyForwardMigration(stack.db(), '20270120679321_e66_mail_closed_when_finished')
   await applyForwardMigration(stack.db(), '20270120679322_e66_changed_quality_is_a_correction')
+  await applyForwardMigration(stack.db(), '20270120679323_e66_correction_after_customer_change')
   // Provets klocka går före den riktiga: starttiden läggs före provets första fil.
   await stack.db().exec(`insert into gridex_e66_intake.reply_transport_start(started_at) values ('2026-01-01') on conflict (only_row) do update set started_at=excluded.started_at`)
   for (const c of productionForm.checks.filter((row) =>
@@ -2089,4 +2090,31 @@ it('E05: en serie, det säkra värdet går att fakturera när det tillfälliga �
   expect(await rows(`select to_jsonb(r) r from gridex_e66_intake.registration_rejections r where source_id=$1`, [await sourceOf(final)])).toEqual([])
   expect(await status(final)).toMatchObject({ phase: 'complete' })
   expect(await rows(`select count(*)::int hours from normalized_metering_values where source_message_id=$1 and revision_status='current' and billing_status='billable'`, [await sourceOf(final)])).toEqual([{ hours: 96 }])
+}, 300000)
+
+// E05/OPS-038: den tidigare kundens period är avslutad och punkten ligger på den nya kunden. En rättelse för den gamla perioden gäller fortfarande den tidigare kunden.
+it('E05: en rättelse efter kundbytet ändrar den tidigare kundens värde, aldrig den nya kundens', async () => {
+  const a = { ...await register(newId()), day: 14 }, b = await register(newId())
+  const old = await formerOwner(a), contract = randomUUID(), next = randomUUID()
+  const until = midnight(a.day + 1), date = until.slice(0, 10)
+  const [live] = await rows<{ customer: string; site: string }>(`select customer_id customer,site_id site from metering_points where id=$1`, [b.id])
+  const seed = (sql: string) => stack.db().exec(`set session_replication_role=replica;${sql};set session_replication_role=origin`)
+  await seed(`insert into customer_contracts(id,company_id,customer_id,site_id,metering_point_id,status,starts_at)
+      select '${contract}',company_id,customer_id,site_id,id,'signed','2026-11-01' from metering_points where id='${a.id}';
+    update customer_supply_periods set contract_id='${contract}',customer_contract_id='${contract}' where metering_point_id='${a.id}' and status='active'`)
+  const files = (kwh: number) => unique(file(wire(a.external, kwh, a.day), wire(b.external, kwh, a.day)))
+  const first = files(3)
+  send(first)
+  await finished(first)
+  expect(await stored(a)).toEqual([{ customer_id: old.customer, hours: 24, kwh: 72 }])
+  await seed(`update customer_supply_periods set end_date='${date}',market_end_at='${until}' where metering_point_id='${a.id}' and status='active';
+    update metering_points set customer_id='${live.customer}',site_id='${live.site}',customer_site_id='${live.site}' where id='${a.id}';
+    insert into customer_supply_periods(id,company_id,customer_id,metering_point_id,start_date,market_start_at,status)
+      values ('${next}','${c.id}','${live.customer}','${a.id}','${date}','${until}','confirmed_by_grid_owner')`)
+  later()
+  const corrected = files(5)
+  send(corrected)
+  await finished(corrected)
+  expect((await openCases(corrected)).map(item => item.reason)).toEqual([])
+  expect(await stored(a)).toEqual([{ customer_id: old.customer, hours: 24, kwh: 120 }])
 }, 300000)
