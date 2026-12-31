@@ -13,7 +13,7 @@ import { finalizeSupplierSwitchExecutionAction, retryOutboundFromSwitchDetailAct
 
 export const supplierSwitchBusinessProgress: Record<SwitchLifecycleStage, { label: string; description: string }> = {
   blocked: { label: 'Uppgifter behöver kompletteras', description: 'Kontrollera anläggningsuppgifterna och fullmakten.' },
-  queued_for_outbound: { label: 'Klart att anmäla', description: 'Kontrollera uppgifterna och gör sedan anmälan till nätägaren.' },
+  queued_for_outbound: { label: 'Klart att anmäla', description: 'Granska underlaget och gör sedan anmälan till nätägaren.' },
   awaiting_dispatch: { label: 'Väntar på utskick', description: 'Begäran är förberedd och väntar på att skickas.' },
   awaiting_response: { label: 'Väntar på svar', description: 'Begäran är skickad. Nätägarens bekräftelse återstår.' },
   awaiting_market_confirmation: { label: 'Väntar på nätägarens bekräftelse', description: 'Utskicket har tagits emot. Leverantörsbytet är ännu inte bekräftat.' },

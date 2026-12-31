@@ -29,6 +29,11 @@ import SwitchRecommendationPanel from '@/components/admin/customers/switch-opera
 import SiteLifecycleSection from '@/components/admin/customers/switch-operations/SiteLifecycleSection'
 import type { ReactNode } from 'react'
 
+const FINISHED_LABELS: Record<string, string> = {
+ completed: 'Slutfört', rejected: 'Nätägaren nekade', cancelled: 'Avbrutet', cancelled_before_start: 'Avbrutet',
+ cancellation_requested: 'Avbokning begärd', cancellation_sent: 'Avbokning skickad',
+}
+
 function normalizeRecommendationStatus(value: string): EdielRecommendationMessageRow['status'] {
  if (
  value === 'draft' ||
@@ -165,7 +170,7 @@ export default function CustomerSwitchOperationsCard({
  ? 'Kräver åtgärd'
  : ['queued', 'submitted', 'draft'].includes(latestSwitch.status)
  ? 'Pågår'
- : formatStatusLabel(latestSwitch.status, 'Status saknas', 'Behöver granskning')
+ : FINISHED_LABELS[latestSwitch.status] ?? formatStatusLabel(latestSwitch.status, 'Status saknas', 'Behöver granskning')
  : 'Inte startat'
  return (
  <section id="switch-operations" className="space-y-6">

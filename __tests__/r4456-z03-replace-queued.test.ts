@@ -231,7 +231,7 @@ forms('knappen Förbered Z03 när ett Z03 redan är köat', () => {
 
   it('ett oväntat svar från databasen skapar inget nytt', async () => {
     io.rpc.mockImplementation(async (name: string) => ({ data: name === 'gridex_assert_supplier_switch_ready' ? { ok: true, power_of_attorney_id: id(24) } : null, error: null }))
-    expect((await press())?.error).toContain('kunde inte förberedas')
+    expect((await press())?.error).toContain('Anmälan kunde inte göras')
     expect(io.create).not.toHaveBeenCalled()
   })
 })
@@ -251,7 +251,7 @@ forms('ett fel mellan provet och bytet lämnar det gamla köat', () => {
   ])('%s', async (_, broken) => {
     const before = await snapshot()
     await broken()
-    expect((await press())?.error).toContain('kunde inte förberedas')
+    expect((await press())?.error).toContain('Anmälan kunde inte göras')
     await untouched(before)
   })
 

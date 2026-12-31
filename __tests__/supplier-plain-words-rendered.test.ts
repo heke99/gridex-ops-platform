@@ -22,6 +22,10 @@ it.each(['PRODAT Z09 APERAK route', 'Kontrollera UTILTS-meddelandet', 'Fel i ten
 it.each(['draft', 'queued', 'submitted', 'accepted', 'failed', 'cancelled_before_start', 'cancellation_sent'])('kundkortet har vanliga ord i läget %s', status => {
   expect(visibleTechnicalWords(card('Anmälan är skickad.', status))).toEqual([])
 })
+it('ett avslutat byte får rätt besked på kundkortet', () => {
+  expect(card('', 'cancelled_before_start')).toContain('Avbrutet')
+  expect(card('', 'rejected')).toContain('Nätägaren nekade')
+})
 it('provet hittar koder i text och etiketter men inte i adresser och fält', () => {
   expect(visibleTechnicalWords('<p>PRODAT Z09 APERAK route</p>')).toEqual(['PRODAT', 'Z09', 'APERAK', 'route'])
   expect(visibleTechnicalWords('<button aria-label="Skicka UTILTS">Skicka</button>')).toEqual(['UTILTS'])
