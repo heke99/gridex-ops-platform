@@ -127,6 +127,7 @@ beforeAll(async () => {
   await applyForwardMigration(db, '20270120679197_verified_permission_route_selection')
   await applyActorTestMigrations(db)
   await applyForwardMigration(db, '20270120680240_moved_grid_owner_route_opens')
+  await applyForwardMigration(db, '20270120680243_approved_snapshot_reads_one_row')
 }, 300_000)
 beforeEach(async () => {
   await db.exec('begin')
@@ -251,7 +252,11 @@ it('flyttar inte vägen när någon har stängt kvittensvägen, säger varför o
   expect(await readUnmovedGridOwnerRoutes()).toEqual([{ receiver: network(1).id, family: 'PRODAT', reason: 'reply_route_closed', companies: 1 }])
   await reply(true)
   expect(await routesTo(1)).toEqual(before)
-  expect(await sync()).toMatchObject({ opened: 1, held: 0, failed: 0, heldReasons: {} })
+  // Att stänga en väg för hand är bolagets egen ändring. Bolaget stoppas och behöver ett nytt godkännande innan vägen flyttas.
+  expect(await sync()).toMatchObject({ opened: 0, failed: 0 })
+  await sign(A.company, true, ['supplier|PRODAT'])
+  expect(await finish()).toMatchObject({ status: 'live' })
+  await sync()
   expect((await routesTo(1)).filter(row => row.open).map(row => row.registry)).toEqual([next, next])
   expect(await readUnmovedGridOwnerRoutes()).toEqual([])
 }, 90_000)
@@ -1975,3 +1980,53 @@ it('keeps an explicit DGI registry declaration exclusive to the metering role an
   expect(await finish(A.company,paired)).toMatchObject({status:'waiting'})
   expect(await business()).toMatchObject([{is_production_ready:false}])
 }, 60_000)
+
+// Körs på en riktig PostgreSQL 17 av scripts/r4456-owner-routes-native.sh. PGlite har bara en session.
+if (process.env.OWNER_ROUTES_NATIVE) it('två sessioner öppnar samma väg en gång, och två sessioner: en person stänger vägen medan systemet flyttar den', async () => {
+  const { secondSession, waitsForLock } = await import('../scripts/helpers/ownerRoutesPglite')
+  const [one, two] = [await secondSession(), await secondSession()], pid = (await two.query<{ pid: number }>('select pg_backend_pid() pid')).rows[0].pid
+  /** Anropet som nattkörningen skulle göra, utan att det görs. */
+  const planned = async () => {
+    const query = db.query.bind(db); let call: [string, unknown[]] | null = null
+    await db.exec('begin')
+    const spy = vi.spyOn(db, 'query').mockImplementation((async (sql: string, args: unknown[]) => {
+      if (sql.startsWith('select to_jsonb') && sql.includes('ediel_open_verified_grid_owner_route_v1')) call = [sql, args]
+      return query(sql, args)
+    }) as never)
+    try { expect(await sync()).toMatchObject({ opened: 1, failed: 0 }) } finally { spy.mockRestore(); await last; await db.exec('rollback') }
+    return call! as [string, unknown[]]
+  }
+  await newApproval(); expect(await finish()).toMatchObject({ status: 'live' })
+  const first = uid(7802), second = uid(7803)
+  await moveNetwork(1, first, 'ny@motpart.example')
+  await db.exec('commit')
+  let call = await planned()
+  for (const session of [one, two]) await session.query('begin; set local role service_role')
+  await one.query(...call)
+  const late = two.query(...call).then(() => 'klar', (error: Error) => error.message)
+  await waitsForLock(db, pid)
+  await one.query('commit')
+  console.info(`[prov] den andra sessionen: ${await late}`)
+  await two.query('commit')
+  const open = async () => (await routesTo(1)).filter(row => row.open).map(row => `${row.family} ${row.registry}`)
+  expect(await open()).toEqual([`EDIEL_ACK ${first}`, `PRODAT ${first}`])
+  expect((await routesTo(1)).filter(row => row.registry === first)).toHaveLength(2)
+  expect(await sync()).toMatchObject({ opened: 0, failed: 0, remaining: 0 })
+
+  // En person stänger vägen. Flytten som redan är på gång väntar och ser sedan stängningen.
+  await db.exec('begin')
+  await moveNetwork(1, second, 'nyast@motpart.example', first)
+  await db.exec('commit')
+  call = await planned()
+  await one.query('begin')
+  await one.query(`update ediel_route_profiles set is_enabled=false where company_id='${A.company}' and message_family='PRODAT' and environment='production' and is_enabled and receiver_ediel_id='${network(1).id}'`)
+  await two.query('begin; set local role service_role')
+  const moved = two.query(...call).then(() => 'klar', (error: Error) => error.message)
+  await waitsForLock(db, pid)
+  await one.query('commit')
+  expect(await moved).not.toBe('klar')
+  await two.query('rollback')
+  expect(await sync()).toMatchObject({ opened: 0, failed: 0 })
+  expect((await routesTo(1)).filter(row => row.registry === second)).toEqual([])
+  expect((await routesTo(1)).filter(row => row.open && row.family === 'PRODAT')).toEqual([])
+}, 300_000)

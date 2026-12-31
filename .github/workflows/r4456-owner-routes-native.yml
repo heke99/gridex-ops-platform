@@ -1,0 +1,76 @@
+name: Owner routes native
+
+# Runs scripts/r4456-owner-routes-native.sh on its own empty PostgreSQL 17:
+# 150 grid companies whose routes are moved, with the time measured, and two real
+# sessions at the same time. Nothing is sent. No secrets, no hosted project.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'supabase/**'
+      - 'lib/ediel/verifiedGridOwnerRoutes.ts'
+      - '__tests__/helpers/**'
+      - '__tests__/ediel-verified-grid-owner-routes.test.ts'
+      - '__tests__/ediel-grid-owner-send-approval.test.ts'
+      - 'scripts/r4456-owner-routes-native*'
+      - 'scripts/helpers/ownerRoutesPglite.ts'
+      - 'scripts/helpers/localConcurrency.ts'
+      - 'scripts/lib/unit-loopback-network-boundary.cjs'
+      - 'package-lock.json'
+      - 'vitest.config.*'
+      - '.github/workflows/r4456-owner-routes-native.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: r4456-owner-routes-native-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  PROOF_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+
+jobs:
+  owner-routes:
+    name: Owner routes native
+    # A draft skip is NOT_RUN, never a pass for merge.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.PROOF_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install PostgreSQL 17 and the driver
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            https://www.postgresql.org/media/keys/ACCC4CF8.asc > "$RUNNER_TEMP/pgdg.asc"
+          mkdir -m 700 "$RUNNER_TEMP/gnupg"
+          gpg --batch --no-options --homedir "$RUNNER_TEMP/gnupg" --with-colons --show-keys "$RUNNER_TEMP/pgdg.asc" \
+            | awk -F: '$1=="pub"{keys++} $1=="fpr"&&$10=="B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8"{ok=1} END{exit !(keys==1&&ok)}'
+          sudo install -m 644 "$RUNNER_TEMP/pgdg.asc" /usr/share/keyrings/gridex-pgdg.asc
+          echo 'deb [arch=amd64 signed-by=/usr/share/keyrings/gridex-pgdg.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main' \
+            | sudo tee /etc/apt/sources.list.d/gridex-pgdg.list >/dev/null
+          sudo apt-get update -qq
+          # The proof starts its own cluster. The package must not start one.
+          sudo mkdir -p /etc/postgresql-common
+          echo 'create_main_cluster = false' | sudo tee /etc/postgresql-common/createcluster.conf >/dev/null
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq -o Dpkg::Options::=--force-confold postgresql-17
+          echo /usr/lib/postgresql/17/bin >> "$GITHUB_PATH"
+          npm install --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/pg" pg@8.23.1
+      - name: Move 150 grid companies and run two sessions at the same time
+        timeout-minutes: 50
+        env:
+          PG_MODULES: ${{ runner.temp }}/pg/node_modules
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$PROOF_SHA"
+          bash scripts/r4456-owner-routes-native.sh

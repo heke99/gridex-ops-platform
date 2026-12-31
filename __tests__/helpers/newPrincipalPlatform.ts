@@ -126,6 +126,7 @@ export async function platform(db: PGlite, everyMigration = false) {
     '20270120680240_moved_grid_owner_route_opens',
     '20270120680241_grid_owner_send_approval',
     '20270120680242_reopened_route_keeps_registry_link',
+    '20270120680243_approved_snapshot_reads_one_row',
   ]
   const later = everyMigration ? readdirSync('supabase/migrations')
     .filter(file => /^\d{14}_.*\.sql$/.test(file) && !isCaptured(file)).map(file => file.slice(0, -4)) : []

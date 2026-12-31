@@ -28,6 +28,9 @@ beforeAll(async () => {
   db = await createProductionActivationDatabase()
   await applyForwardMigration(db, '20270120679507_registry_route_closure_keeps_company_live')
   await applyForwardMigration(db, '20270120680242_reopened_route_keeps_registry_link')
+  // Den tidigare sökningen behålls bara här, som facit för den snabbare.
+  await db.exec(`do $$ begin execute replace(pg_get_functiondef('gridex_ediel_readiness.approved_snapshot_v1(uuid)'::regprocedure),'approved_snapshot_v1(','approved_snapshot_before('); end $$`)
+  await applyForwardMigration(db, '20270120680243_approved_snapshot_reads_one_row')
   await db.exec(`set session_replication_role=replica;
     insert into platform_actor_routes(id,actor_id,message_family,environment,party_id,interchange_party_id,communication_address,is_verified,auto_send_allowed,status) values ('${REGISTRY}','${REGISTRY_ACTOR}','PRODAT','production','61234','61234','nat@nat.test',true,true,'active');
     insert into communication_routes(id,company_id,route_name,target_system,environment_type,target_email,endpoint) values ('${COMMUNICATION}','${GRIDEX}','Nytt nät','ediel','production','nat@nat.test','nat@nat.test');
@@ -313,7 +316,7 @@ it('uppgifter som går tillbaka till ett tidigare läge ger en ny gällande bild
 describe('migreringen över de kända formerna av bildfunktionen', () => {
   const NAME = 'public.canonical_capture_ediel_configuration_snapshot_v1_unchecked'
   const migration = readFileSync('supabase/migrations/20261231880000_ediel_own_changes_block_production.sql', 'utf8')
-  const body = (file: string) => readFileSync(`supabase/migrations/${file}.sql`, 'utf8').match(/^create or replace function public\.canonical_capture_ediel_configuration_snapshot_v1_unchecked\([\s\S]*?^\$\$;/m)![0]
+  const body = (file: string) => readFileSync(`supabase/migrations/${file}.sql`, 'utf8').match(/^create or replace function public\.canonical_capture_ediel_configuration_snapshot_v1_unchecked\([\s\S]*?^(?:end )?\$\$;/mi)![0]
   /** Databasen som den ser ut före migreringen: bilden saknar de nya fälten och bolaget är i drift med den. */
   async function before() {
     await quiet(`delete from ediel_configuration_snapshots; drop trigger canonical_snapshot_communication_routes on communication_routes; update ediel_production_state set state='blocked' where company_id='${GRIDEX}'`)
@@ -340,6 +343,8 @@ describe('migreringen över de kända formerna av bildfunktionen', () => {
   const form = async () => (await read<{ h: string }>(`select md5(prosrc) as h from pg_proc where oid='${NAME}(uuid,uuid,text)'::regprocedure`))[0].h
 
   it.each(['20260903162000_ediel_tenant_readiness_revalidation', '20260930145202_ediel_scoped_capability_readiness'])('ersätter formen från %s', async (file) => {
+    // Senare migreringar ändrar funktionen vidare. Här gäller formen som den här migreringen själv lämnar.
+    await db.exec(body('20261231880000_ediel_own_changes_block_production'))
     const wanted = await form()
     await db.exec(body(file)); expect(await form()).not.toBe(wanted)
     await db.exec(migration)
@@ -350,4 +355,19 @@ describe('migreringen över de kända formerna av bildfunktionen', () => {
     await db.exec(body('20260930145202_ediel_scoped_capability_readiness').replace('company_id_required', 'okand_andring'))
     await expect(db.exec(migration)).rejects.toThrow('configuration_snapshot_predecessor_required')
   })
+})
+
+it('hittar samma godkända bild som den tidigare sökningen, även när äldre bilder saknar fält', async () => {
+  const ids = async () => (await read<{ now: string | null; before: string | null }>(`select (gridex_ediel_readiness.approved_snapshot_v1(c)).id now,(gridex_ediel_readiness.approved_snapshot_before(c)).id before
+    from unnest(array['${GRIDEX}','${CLIENT_A}','${uid(9998)}']::uuid[]) c`))
+  await db.exec(NEW_PACK)
+  const first = await ids()
+  expect(first.map(row => row.now)).toEqual(first.map(row => row.before)); expect(first[0].now).not.toBeNull(); expect(first[2].now).toBeNull()
+  // Den äldsta bilden är ett rolltest eller saknar de nyare fälten, och kontrollen vid godkännandet pekar på en senare bild.
+  for (const change of [`payload=payload-'own_fields_version'`, `payload=payload-'active_rule_packs'`]) {
+    await db.exec(`savepoint fall; set local session_replication_role=replica; update ediel_configuration_snapshots set ${change} where company_id='${GRIDEX}' and id='${first[0].now}'`)
+    const next = await ids()
+    expect(next.map(row => row.now)).toEqual(next.map(row => row.before))
+    await db.exec('rollback to savepoint fall')
+  }
 })

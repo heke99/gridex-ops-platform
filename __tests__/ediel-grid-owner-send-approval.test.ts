@@ -238,3 +238,21 @@ it('visar listan på enkel svenska och godkänner exakt det som visades', async 
   expect(await panel()).toContain('role="alert"')
   expect(await approveSendingAction({ planId, listSha256 })).toEqual({ status: 'unavailable' })
 }, 60_000)
+
+// Körs på en riktig PostgreSQL 17 av scripts/r4456-owner-routes-native.sh. PGlite har bara en session.
+if (process.env.OWNER_ROUTES_NATIVE) it('två sessioner: två superadministratörer trycker samtidigt och får samma beslut', async () => {
+  const { secondSession, waitsForLock } = await import('../scripts/helpers/ownerRoutesPglite')
+  await publish(1, [1, 2])
+  const review = await read()
+  await db.exec('commit')
+  const [one, two] = [await secondSession(), await secondSession()], pid = (await two.query<{ pid: number }>('select pg_backend_pid() pid')).rows[0].pid
+  const press = async (session: typeof one, user: string) => (await session.query<{ v: Record<string, unknown> }>('select public.ediel_grid_owner_send_approve_v1($1,$2,$3) v', [user, review.planId, review.listSha256])).rows[0].v
+  for (const session of [one, two]) await session.query('begin; set local role service_role')
+  expect(await press(one, APPROVER)).toMatchObject({ status: 'approved', count: 4, repeated: false })
+  const late = press(two, REGISTRAR)
+  await waitsForLock(db, pid)
+  await one.query('commit')
+  expect(await late).toMatchObject({ status: 'approved', count: 4, repeated: true, approvedBy: APPROVER })
+  await two.query('commit')
+  expect(await rows('select count(distinct batch_id)::int b,count(*)::int n from gridex_registry_import.send_approvals')).toEqual([{ b: 1, n: 4 }])
+}, 120_000)
