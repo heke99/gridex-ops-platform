@@ -75,7 +75,8 @@ export function committedValueMeteringBody(revision: string, scoped: string, pre
 
 // These migrations change owners in place after the series answers. The checksum-bound files declare every exact replacement.
 const laterMigrations = ['20270120679320_e66_review_saved_with_decision.sql', '20270120679322_e66_changed_quality_is_a_correction.sql',
-  '20270120679323_e66_correction_after_customer_change.sql']
+  '20270120679323_e66_correction_after_customer_change.sql', '20270120679383_ediel_e66_reply_between_turns.sql']
+const quoted = (text: string | undefined) => text?.replaceAll("''", "'")
 
 /** The expected body after the migrations above. Every other function is returned unchanged. */
 export function committedLaterE66Body(revision: string, signature: string, baseBody: string) {
@@ -85,7 +86,9 @@ export function committedLaterE66Body(revision: string, signature: string, baseB
     expect(createHash('sha256').update(source).digest('hex'), file).toBe(manifest.files[file])
     const blocks = source.split(`'${signature}'`).slice(1)
     return blocks.reduce((text, block) => {
-      const [, before, after] = block.match(/^[^$]*(?:[\s\S]*?constant text:=)?\$a\$([\s\S]*?)\$a\$[\s\S]*?\$b\$([\s\S]*?)\$b\$/) ?? []
+      const [, oldText, newText] = block.match(/\bold_text text:='((?:[^']|'')*)';\s*new_text text:='((?:[^']|'')*)';/) ?? []
+      const [, before, after] = oldText && newText ? ['', quoted(oldText), quoted(newText)]
+        : block.match(/^[^$]*(?:[\s\S]*?constant text:=)?\$a\$([\s\S]*?)\$a\$[\s\S]*?\$b\$([\s\S]*?)\$b\$/) ?? []
       if (!before || !after) throw Error(`native_e66_later_source_chain_conflict:${file}:${signature}`)
       expect(text.split(before), `${file}:${signature}:anchor`).toHaveLength(2)
       return text.replace(before, () => after)
