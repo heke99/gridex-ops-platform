@@ -14,7 +14,7 @@ a4a8c31fd. Spår S lägger inte till någon direkt databasfråga med full behör
 Kvar som fel, lika på paket A utan spår S: fyra prov av 44 i `r4456-new-principal-lifecycle`.
 Signeringslänken till den digitala kunden får läget "behöver granskas" i stället för skickad,
 och tre prov efter det bygger på samma kund. `production-price-model-admin` har ett fel som
-handlar om kvittots `order_terms`. Det är inte jämfört med paket A.
+handlar om kvittots `order_terms`. Även det felet finns på paket A utan spår S.
 Typkontrollens fel ligger i `app/admin/manual-requests/page.tsx` och
 `lib/inbound-mail/manualMailReviewQueue.ts`, som spår S inte ändrar.
 
