@@ -2,6 +2,9 @@
 import type { Case } from './companyIsolationProbe'
 
 export const answerAlarmCompanyCases: Record<string, Case> = {
+  // Provraden har ett tomt objekt där spärrlistorna ska vara en lista.
+  gridex_ops_alarm_mail_queue_v1: { prepare: () => `update gridex_certificate_trust.authority_versions set crls='[]' where jsonb_typeof(crls)<>'array'` },
+  gridex_save_answer_alarm_recipient_v1: { args: pick => ({ p_user: pick('company_memberships', 'user_id') }) },
   gridex_answer_alarm_task_status_v1: {
     args: pick => ({ p_task_ids: [pick('customer_operation_tasks')] }),
     prepare: graph => (['A', 'B'] as const).map(side => `

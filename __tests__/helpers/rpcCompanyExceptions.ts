@@ -183,6 +183,7 @@ export const WITHOUT_ID: Record<string, string> = {
   gridex_review_company_legal_profile_v2: 'Tar bara bolag, granskare och kontrollsumman av det som granskaren såg. Läser och skriver bara det angivna bolagets profil. Bara plattformens administratör får köra den, även i databasen. Bara service_role har körrätt.',
   gridex_customer_legal_allowed_keys_v1: 'Ren uppslagning av tillåtna fältnamn för en sorts händelse. Läser ingen tabell. Bara service_role har körrätt.',
   gridex_first_send_owner_view_v1: '!Kräver superadmin i egen session och tar bara emot bolaget. first-mail-approval-sql visar att andra nekas och att bara bolagets egna ägare listas.',
+  gridex_ops_alarm_mail_queue_v1: 'Tar inga argument. Listar alla bolags larm för den gemensamma larmkörningen och bara service_role har körrätt. ratta-svarslarm visar att varje larm bara går till personer i sitt eget bolag.',
   gridex_answer_alarm_recipient_view_v1: '!Kräver superadmin i egen session och tar bara emot bolaget. ratta-svarslarm visar att andra nekas och att bara bolagets egna personer listas.',
   gridex_first_mail_overview_v1: 'Bara tjänsten får anropa och tar bara emot bolaget. first-mail-approval-sql visar att ett annat bolag inte ger något av ägarens beslut.',
   gridex_metering_mail_superadmin_v1: 'Tar bara person och bolag och svarar ja eller nej. En handläggare i bolag A får nej för bolag B.',

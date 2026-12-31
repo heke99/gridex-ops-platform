@@ -50,7 +50,7 @@ const message = (n: number, own: Message = {}) => seed(`insert into ediel_messag
   values('${id(n)}','${own.company ?? A}','${own.environment ?? 'production'}','inbound','edifact','${own.family ?? 'PRODAT'}','${own.code ?? 'Z04'}','received','${SECRET.slice(0, 4).join(' ')}','REF-HEMLIG','${own.profile ?? 'PRODAT:Z04:L:26.A:r3'}',now()-interval '1 minute',now()-interval '1 minute')`)
 const task = (n: number, own: { type?: string; company?: string; minutes?: number; metadata?: Record<string, unknown>; task?: number; assigned?: string } = {}) => {
   const type = own.type ?? 'ediel_answer_review', notice = type === 'ediel_supply_reception' || type === 'last_resort_notice'
-  const metadata = { createdBy: type, ...(notice ? { lastResortMessageId: id(n), lastResortTaskKey: `notice:${id(n)}` } : { edielMessageId: id(n) }),
+  const metadata = { createdBy: type === 'last_resort_notice' ? 'last_resort_supply' : type, ...(notice ? { lastResortMessageId: id(n), lastResortTaskKey: `notice:${id(n)}` } : { edielMessageId: id(n) }),
     ...(type === 'ediel_response_risk' ? { source: 'ediel_ack_deadline', answer: 'APERAK', environment: 'production', eventKey: `${id(n)}:APERAK` } : {}), ...own.metadata }
   return seed(`insert into customer_operation_tasks(id,company_id,task_type,status,priority,title,description,due_at,created_at,metadata,assigned_to)
     values('${id(own.task ?? n + 1000)}','${own.company ?? A}','${type}','open','critical','Svara på PRODAT Z04','${SECRET.join(' ')}',(select message_received_at from ediel_messages where id='${id(n)}')+interval '${own.minutes ?? 30} minutes',now()-interval '1 minute','${JSON.stringify(metadata)}',${own.assigned ? `'${own.assigned}'` : 'null'})`)
@@ -77,7 +77,7 @@ beforeAll(async () => {
   io.db = await createFullCanonicalDatabase()
   await prepareServiceRole(io.db)
   await applyForwardMigration(io.db, '20270120680120_answer_alarm_mail')
-  await io.db.exec(`insert into gridex_correction_process.epochs(table_name) values('customer_operation_tasks') on conflict do nothing;
+  await io.db.exec(`insert into gridex_correction_process.epochs(table_name) values('customer_operation_tasks'),('supplier_switch_requests') on conflict do nothing;
     insert into gridex_ediel_retention.process_class_catalog values('correction_process_fact_body','facts','fixture') on conflict do nothing`)
   await seed(`${[...people, [ADMIN, 'admin@plattform.test', 'Admin'], [OUTSIDER, 'utan@plattform.test', 'Utan bolag']].map(([user, email, name]) => `insert into auth.users(id,email,email_confirmed_at) values('${user}','${email}',now()); insert into user_profiles(id,email,full_name,user_status) values('${user}','${email}','${name}','active')`).join(';')};
     insert into companies(id,name,status,operations_contact) values('${A}','Bolag A','active','{"email":"drift-a@a.test"}'),('${B}','Bolag B','active','{}'),('${PLATFORM}','Plattformsbolaget','active','{}');
@@ -153,7 +153,7 @@ describe('bekräftelse på byte eller inflyttning utan matchande byte', () => {
 
   it('ett matchat byte räknas som övrigt meddelande', async () => {
     await choose(A, HANDLER_A); await message(100); await task(100); await reviewCase(100, A, id(300)); await message(101); await task(101); await reviewCase(101)
-    await seed(`insert into supplier_switch_requests(id,company_id,customer_id,site_id,request_type,status,inbound_z04_message_id) values('${id(301)}','${A}','${id(400)}','${id(401)}','switch','accepted','${id(101)}')`)
+    await seed(`insert into supplier_switch_requests(id,company_id,customer_id,site_id,metering_point_id,incoming_supplier_name,request_type,status,inbound_z04_message_id) values('${id(301)}','${A}','${id(400)}','${id(401)}','${id(402)}','Bolag A','switch','accepted','${id(101)}')`)
     await tick()
     expect(to()).toEqual(['svarar-a@a.test', 'svarar-a@a.test'])
   }, 60_000)
@@ -245,7 +245,7 @@ describe('tid, stopp och omförsök', () => {
 
   it('försöker igen efter fel, visar felet på uppgiften och skickar bara en gång', async () => {
     await choose(A, HANDLER_A); await message(100, { code: 'Z05' }); await task(100)
-    io.send.mockResolvedValue({ status: 'failed', failureReason: 'tillfälligt fel' })
+    io.send.mockRejectedValue(new Error('tillfälligt fel'))
     await tick()
     expect(await status(100)).toMatchObject({ mail: 'failed' })
     expect(await note(100)).toContain('gick inte iväg som det ska')
