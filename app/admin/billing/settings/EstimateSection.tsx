@@ -55,7 +55,7 @@ export default async function EstimateSection({ companyId, canWrite }: { company
               </table>
             </div>
           ) : <p className="mt-1 text-slate-600">Ingen kund faktureras på uppskattad förbrukning.</p>}
-          <h3 id="schabloner" className="mt-5 font-semibold text-slate-950">Schabloner och frister</h3>
+          <h3 id="schabloner" className="mt-5 font-semibold text-slate-950">Schablonvärden och väntetid</h3>
           <p className="mt-1 text-slate-600">
             Värdena är plattformens godkända förval tills bolaget sparar egna. De är antaganden, inte officiella uppgifter. Schablonen används först när kunden saknar tidigare förbrukning och det inte finns någon årsförbrukning från nätägaren, avtalet eller kunden.
           </p>

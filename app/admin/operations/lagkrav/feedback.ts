@@ -94,6 +94,10 @@ const errors = new Set([
 // A link may carry a hint for the operator. It cannot certify delivery.
 export function readFeedback(status: unknown, message: unknown): string | undefined {
   if (typeof message !== 'string') return undefined
-  if (status === 'error' && errors.has(message)) return message
+  if (status === 'error' && errors.has(message)) {
+    if (message === 'Uppgiften kan inte ändras i det här bolaget.') return message + ' Kontrollera att du har valt rätt bolag och att du får ändra uppgiften.'
+    if (message === DENIED || message === 'Du saknar aktiv ändringsbehörighet för valt bolag.') return message + ' Be en behörig kollega ta hand om uppgiften.'
+    return message
+  }
   if (status === 'ok') return results.get(message)
 }

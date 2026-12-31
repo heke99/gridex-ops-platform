@@ -35,7 +35,7 @@ export function EstimateSettingsForm({ companyId, settings, canWrite }: { compan
       <input type="hidden" name="expected_revision" value={String(state.revision ?? settings.revision)} />
       <Notice state={state} />
       <fieldset disabled={pending || !canWrite} className="grid gap-3 md:grid-cols-2">
-        <legend className="sr-only">Schabloner och frister för uppskattad förbrukning</legend>
+        <legend className="sr-only">Schablonvärden och väntetid för uppskattad förbrukning</legend>
         {FIELDS.map(([name, key, label]) => (
           <label key={name} className="text-sm font-semibold text-slate-900">{label}
             <input name={name} inputMode="numeric" required defaultValue={String(settings[key])} className={input} />

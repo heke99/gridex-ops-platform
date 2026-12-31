@@ -57,3 +57,14 @@ it('AGT-14 skiljer saknade uppgifter från fel vid läsning av bolag, status, l�
   expect(html).not.toMatch(/synthetic_failure|Inga aktiva lås|registrerad ännu/)
   for (const item of ['Bolagen', 'Teststatusen', 'Testlåsen', 'Klockkontrollen']) expect(html).toContain(item + ' kunde inte läsas')
 })
+
+it('visar svenska förberedelser för aktörstest och förklarar hur en osäker klocka kontrolleras', async () => {
+  db.current.tables.ediel_runtime_health_checks = [{
+    id: 'prov', status: 'warning', measured_offset_ms: null, checked_at: '2026-12-01T10:00:00Z',
+  }]
+  const html = await render()
+  expect(html).toContain('Spara förberedelserna')
+  expect(html).toContain('Kontrollera klockan igen')
+  expect(html).toContain('value="supplier">Elhandlare')
+  expect(html).not.toMatch(/>Spara readiness|>System clock health|>AGT readiness|warning ·|>energy_service_company/)
+})

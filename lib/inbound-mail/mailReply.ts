@@ -9,28 +9,28 @@ export type ReplyDraft = {
 export type CustomerMail = { id: string; subject: string | null; receivedAt: string; canReply: boolean; replies: SentReply[] }
 
 const TEXTS: Record<string, string> = {
-  reply_forbidden: 'Bolagets ägare och superadmin får svara. Du kan läsa mejlet.',
-  reply_message_missing: 'Mejlet finns inte i bolaget, eller så får du inte läsa det.',
+  reply_forbidden: 'Du kan läsa mejlet. Be bolagets ägare svara eller kontakta Gridex för hjälp.',
+  reply_message_missing: 'Mejlet saknas eller så får du inte läsa det. Kontrollera att du har valt rätt bolag.',
   reply_case_missing: 'Mejlet är inte kopplat till ett ärende. Koppla det först, sedan kan du svara.',
-  reply_not_grid_owner: 'Mejlet hör till ett ärende med en annan elhandlare. Här kan du bara svara nätägare.',
-  reply_case_closed: 'Ärendet är avslutat. Det går inte att svara här.',
-  reply_test_company: 'Bolaget är inte i skarp drift. Inget mejl skickas.',
+  reply_not_grid_owner: 'Här kan du bara svara nätägare. Öppna ärendet med elhandlaren för att följa upp mejlet.',
+  reply_case_closed: 'Ärendet är avslutat. Öppna ärendet och kontrollera tidigare svar innan du kontaktar nätägaren.',
+  reply_test_company: 'Bolaget är inte i drift. Inget mejl skickas. Kontrollera att du har valt rätt bolag.',
   reply_contact_missing: 'Nätägarens godkända mejladress saknas. Lägg in och kontrollera adressen, sedan kan du svara.',
-  reply_mailbox_missing: 'Brevlådan som mejlet kom till används inte längre, och bolaget har ingen egen kontrollerad brevlåda.',
+  reply_mailbox_missing: 'Brevlådan som tog emot mejlet används inte längre. Be Gridex kontrollera och ansluta bolagets egen brevlåda.',
   reply_thread_missing: 'Mejlet saknar uppgiften som håller ihop tråden. Svara från den vanliga brevlådan.',
   reply_text_missing: 'Skriv ett svar.',
   reply_text_too_long: 'Svaret är för långt. Skriv högst 5 000 tecken.',
   reply_changed: 'Något har ändrats sedan du såg svaret. Läs igenom det en gång till och skicka sedan.',
 }
 export class MailReplyError extends Error {}
-export const mailReplyMessage = (code: string | undefined) => TEXTS[code ?? ''] ?? 'Det gick inte att lägga svaret i kön. Inget har skickats. Försök igen.'
+export const mailReplyMessage = (code: string | undefined) => TEXTS[code ?? ''] ?? 'Det gick inte att bekräfta svarets status. Kontrollera tidigare svar i mejltråden innan du försöker igen.'
 
 export function replyStatusText(status: string) {
   if (status === 'sent') return 'Skickat'
   if (status === 'queued' || status === 'sending') return 'Väntar på att skickas'
-  if (status === 'delivery_uncertain') return 'Oklart om det kom fram. Kontrollera innan du svarar igen.'
-  if (status === 'blocked_tenant_state') return 'Stoppat och inte skickat. Det kan behöva godkännas först.'
-  return 'Gick inte att skicka'
+  if (status === 'delivery_uncertain') return 'Oklart om svaret kom fram. Kontrollera med mottagaren innan du svarar igen'
+  if (status === 'blocked_tenant_state') return 'Svaret är stoppat. Kontrollera om bolaget är i drift och om mejlet behöver godkännas'
+  return 'Svaret kunde inte skickas. Kontrollera mottagarens adress och kontakta Gridex om felet kvarstår'
 }
 
 /** Alltid med användarens egen inloggning. Databasen prövar bolag, person och kundskydd. */

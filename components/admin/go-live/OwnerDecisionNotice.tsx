@@ -8,7 +8,7 @@ const texts: Record<string, string> = {
   'utsedd-oklar': 'Valet kunde inte sparas. Nedan ser du vem som är utsedd.',
   'svarslarm-sparat': 'Valet är sparat. Nedan ser du vem som får mejlen.',
   'svarslarm-samma': 'Valet är oförändrat.',
-  'svarslarm-oklart': 'Valet kunde inte sparas. Nedan ser du vem som får mejlen.',
+  'svarslarm-oklart': 'Det gick inte att bekräfta valet. Kontrollera vem som får mejlen nedan innan du försöker igen.',
   'anmalan-godkand': 'Ditt beslut är sparat. Inget skickades när du godkände.',
   'anmalan-oklar': 'Beslutet kunde inte bekräftas. Se vad som gäller nedan.',
   'automatik-sparad': 'Inställningen är sparad. Inget skickades av ändringen.',

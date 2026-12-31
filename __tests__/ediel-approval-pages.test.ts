@@ -370,7 +370,7 @@ const searchParams = Promise.resolve({ companyId, company: companyId, environmen
 const pages: [string, () => Promise<ReactNode>][] = [
   ['Globala Ediel-regler', async () => (await import('@/app/admin/platform/ediel/rules/page')).default()],
   ['Ediel-versioner', async () => (await import('@/app/admin/platform/ediel/versions/page')).default()],
-  ['Ediel Readiness', async () => (await import('@/app/admin/ediel/readiness/page')).default({ searchParams })],
+  ['Förberedelser för Ediel', async () => (await import('@/app/admin/ediel/readiness/page')).default({ searchParams })],
   ['Route-readiness', async () => (await import('@/app/admin/ediel/route-readiness/page')).default({ searchParams })],
   ['Aktörsgodkännande (AGT)', async () => (await import('@/app/admin/ediel/agt/page')).default({ searchParams })],
   ['L1 · PRODAT L1 · Z03', async () => (await import('@/app/admin/ediel/agt/[testCaseCode]/page')).default({

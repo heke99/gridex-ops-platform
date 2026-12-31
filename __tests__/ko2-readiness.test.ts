@@ -64,3 +64,8 @@ it('GDX-14 sparar för båda roller och låter ett bolag under anslutning förbe
   await prepare('esco','UTILTS')
   expect(io.upsert.mock.calls.map(([r]) => [r.company_id,r.actor_role,r.message_family])).toEqual([['a','supplier','PRODAT'],['a','esco','UTILTS']])
 })
+
+it('förklarar hur förberedelserna kontrolleras vid ett skrivfel utan att visa databasfelet', async () => {
+  io.upsert.mockResolvedValue({ error: new Error('internal_failure 23505') })
+  await expect(prepare()).rejects.toThrow('Ladda om sidan')
+})

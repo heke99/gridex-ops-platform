@@ -32,7 +32,7 @@ beforeEach(() => {
 })
 it('söker bara i eget bolag utan andra bolags antal, även utan kundläsning', async () => {
   io.rights = false
-  expect(await search()).toEqual({ labels: [], message: 'Finns inte hos er.' })
+  expect(await search()).toEqual({ labels: [], message: 'Ingen träff hos er. Kontrollera numret och sök igen.' })
   expect(io.lookup).toHaveBeenCalledOnce()
   expect(io.lookup.mock.calls[0][1]).toMatchObject({ companyId: company, canReadCustomer: false })
   expect(io.companies).not.toHaveBeenCalled()
@@ -46,6 +46,6 @@ it('superadmin får träff med bolagsnamn men inga interna nycklar eller åtgär
 it('kontrollerar svarsrätten igen och söker inte vid nekad åtkomst eller för kort fråga', async () => {
   expect((await search('1')).message).toContain('minst två')
   io.allowed = false
-  expect((await search()).labels).toEqual([])
+  expect(await search()).toMatchObject({ labels: [], message: expect.stringContaining('Kontrollera att du har valt rätt bolag') })
   expect(io.lookup).not.toHaveBeenCalled()
 })

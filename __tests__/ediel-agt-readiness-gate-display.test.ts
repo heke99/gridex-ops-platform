@@ -40,3 +40,12 @@ it('PROD-15 prövar varje UTILTS-paket för sig', async () => {
   expect(disabled('UL4')).toBe(false)
   expect(treeText(tree)).toContain('Testinställning saknas för S03')
 })
+
+it('visar vad som behöver göras när ett test inte kan starta', async () => {
+  const tree = await page()
+  const text = treeText(tree)
+  expect(text).toContain('Startvillkor per testpaket')
+  expect(text).toContain('Kontrollera uppgifterna nedan före start')
+  expect(text).toContain('Skapa testkörning')
+  expect(text).not.toContain('miljögrind')
+})
