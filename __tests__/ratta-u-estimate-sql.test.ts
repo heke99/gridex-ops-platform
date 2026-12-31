@@ -337,10 +337,16 @@ describe('rättelse', () => {
     try {
       await correct(original, 'a', -60)
       await service('select public.gridex_open_final_estimate_corrections_v1($1) r', [A])
-      await seed(`insert into public.customer_invoices(id, company_id, customer_id, billing_underlay_id, invoice_reference, partner_invoice_reference, status, issued_at) values ($1, $2, $3, $4, 'SLUT-1', 'SLUT-1', 'issued', now())`, [invoice, A, own.id, original])
+      await seed(`insert into public.customer_invoices(id, company_id, customer_id, billing_underlay_id, invoice_reference, partner_invoice_reference, invoice_number, status, issued_at, currency, amount_ex_vat, vat_amount, amount_inc_vat) values ($1, $2, $3, $4, 'SLUT-1', 'SLUT-1', 'SLUT-1', 'issued', now(), 'SEK', 300, 75, 375)`, [invoice, A, own.id, original])
       const { id } = await one<{ id: string }>(`select id from public.customer_operation_tasks where task_type = 'billing_underlay_correction_review'`)
-      expect(await service('select public.gridex_decide_billing_underlay_correction_v1($1, $2, $3, $4, $5, $6) r', [A, id, ACTOR, 'credited', 'Slutlig rättelse', 'KR-1'])).toMatchObject({ kind: 'credited', replayed: false })
+      const decide = () => service('select public.gridex_decide_billing_underlay_correction_v1($1, $2, $3, $4, $5, $6) r', [A, id, ACTOR, 'credited', 'Slutlig rättelse', 'KR-000001'])
+      await expect(decide()).rejects.toThrow('billing_correction_full_credit_required')
+      await seed(`update public.customer_invoices set status = 'credited' where id = $1`, [invoice])
+      await seed(`insert into gridex_invoice_groups.single_credit_notes(company_id, original_invoice_id, original_invoice_number, credit_number, mode, idempotency_key, request_sha256, reason, currency, amount_ex_vat, vat_amount, amount_inc_vat, issued_by)
+        values ($1, $2, 'SLUT-1', 'KR-000001', 'full', 'slutlig-rattelse', repeat('e', 64), 'Slutlig rättelse', 'SEK', -300, -75, -375, $3)`, [A, invoice, ACTOR])
+      expect(await decide()).toMatchObject({ kind: 'credited', replayed: false })
     } finally {
+      await seed('delete from gridex_invoice_groups.single_credit_notes where original_invoice_id = $1', [invoice])
       await seed('delete from public.customer_invoices where id = $1', [invoice])
       await seed('update public.customer_supply_periods set end_date = null where id = $1', [own.supply])
     }
