@@ -8,6 +8,7 @@ const io = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, archives: []
 function query(table:string) {
   const filters:Array<(r:Row)=>boolean>=[]; let single=false; let patch:Row|null=null
   const q={ select:()=>q, eq:(key:string,value:unknown)=>{filters.push(r=>key.includes('->>')?String((r[key.split('->>')[0]] as Row)?.[key.split('->>')[1]])===value:r[key]===value);return q},
+    neq:(key:string,value:unknown)=>{filters.push(r=>r[key]!==value);return q},
     update:(v:Row)=>{patch=v;return q},order:()=>q,limit:()=>q,
     or:(text:string)=>{const at=text.split('.lte.')[1];filters.push(r=>{const next=(r.metadata as Row)?.online_signature_archive_next_attempt_at;return next==null||String(next)<=at});return q},
     maybeSingle:()=>{single=true;return q},single:()=>{single=true;return q},
@@ -92,6 +93,17 @@ describe('online POA private archive continuation',()=>{
     expect(second.results[0].state).toBe('archived');expect(io.completions).toHaveLength(1)
     expect(poa().evidence_payload).toEqual(before)
     expect(wake).toHaveBeenCalledExactlyOnceWith(receipt)
+  })
+  it('väntar med arkivet tills bolaget har kontrollerat undertecknaren',async()=>{
+    poa().status='pending_verification'
+    expect(await archiveOnlineSignaturePoa(receipt)).toBeNull()
+    expect((await recoverPendingOnlineSignaturePoas()).results).toEqual([])
+    expect(io.archives).toHaveLength(0);expect(io.completions).toHaveLength(0);expect(wake).not.toHaveBeenCalled();
+    // Ett annat underlag släpps aldrig igenom som väntande.
+    (poa().evidence_payload as Row).signature_request_id='foreign'
+    await expect(archiveOnlineSignaturePoa(receipt)).rejects.toThrow('poa_capture_original_binding_invalid');
+    (poa().evidence_payload as Row).signature_request_id='request-a';poa().status='signed'
+    expect((await recoverPendingOnlineSignaturePoas()).results[0].state).toBe('archived')
   })
   it('waits longer after each failure, at most a day (OPS-123)',async()=>{
     io.failArchive=true

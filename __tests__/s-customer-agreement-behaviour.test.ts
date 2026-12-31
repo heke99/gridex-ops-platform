@@ -25,7 +25,6 @@ import { registerTermsChangeNotice } from '@/lib/customer-legal/termsChange'
 import { publicPortalPowerOfAttorney } from '@/lib/customer-portal/publicDto'
 import { readAdminCustomerDataChain } from '@/lib/customer-portal/supplierSwitchStatus'
 import { autoSendSigningLinkAfterCreate } from '@/lib/customer-contracts/autoSendSigningLink'
-import { ORGANIZATION_POA_SIGNING_MESSAGE } from '@/lib/customer-contracts/organizationSigning'
 import { buildFullmaktPdfLines } from '@/lib/email/fullmaktPdf'
 import { manualFacilityIssue } from '@/lib/customer-operations/manualFacilityAddress'
 import { createLegalTextVersionAction } from '@/app/admin/companies/[id]/legal-actions'
@@ -115,10 +114,6 @@ describe('automatisk signeringslänk', () => {
     expect(await run('draft', 'manual_override')).toMatchObject({ status: 'skipped' })
     expect(send).toHaveBeenCalledOnce()
   })
-  it('AVT-043: säger hur ett företag kan skriva under i stället', async () => {
-    send.mockRejectedValue(new Error(ORGANIZATION_POA_SIGNING_MESSAGE))
-    expect((await run('pending_signature', 'catalog')).message).toContain('behörig firmatecknare')
-  })
 })
 
 it('AVT-061 och AVT-062: fullmaktens PDF har giltighetstid och anläggnings-ID', () => {
@@ -126,7 +121,9 @@ it('AVT-061 och AVT-062: fullmaktens PDF har giltighetstid och anläggnings-ID',
   const text = (extra: object) => JSON.stringify(buildFullmaktPdfLines({ ...base, ...extra }))
   expect(text({ facilityId: '735999000000000001', validFrom: '2027-01-01', validTo: '2027-12-31' })).toMatch(/735999000000000001.*Giltig: från 2027-01-01 till och med 2027-12-31/)
   expect(text({ validFrom: '2027-01-01' })).toContain('tills den återkallas')
-  expect(text({})).not.toMatch(/Giltig:|Anläggnings-ID/)
+  expect(text({})).not.toMatch(/Giltig:|Anläggnings-ID|Undertecknat för företaget/)
+  expect(text({ companySigner: { name: 'Prov Tecknare', role: 'Vd', statement: 'Jag har rätt att skriva under för företaget' } }))
+    .toMatch(/Undertecknat för företaget av: Prov Tecknare, Vd.*Intyg: Jag har rätt att skriva under för företaget/)
 })
 
 it('AVT-020: skäl och uppsägningsrätt sparas och en tom referens nekas', async () => {

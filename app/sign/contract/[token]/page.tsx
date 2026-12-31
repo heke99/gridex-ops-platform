@@ -17,6 +17,7 @@ import { loadVerifiedCompanySupportMailto } from './companyContact'
 import { signContractAction } from './actions'
 import { WebsitePaymentOrder } from '@/components/website/WebsitePaymentOrder'
 import SignSubmitButton from './SignSubmitButton'
+import CompanySignerFields from './CompanySignerFields'
 import { portalContractTypeLabel } from '@/lib/customer-portal/labels'
 import { canonicalLegalModuleLabel, isCanonicalLegalModule } from '@/lib/legal/canonicalModules'
 
@@ -133,7 +134,7 @@ export default async function ContractSigningPage({
     }).catch(() => null)
   const legalVersions = receipt.legal_versions
   const poaTerms = signed || approved ? null : await loadOnlineSignaturePoaTerms(receipt).catch(() => null)
-  const cannotSign = receipt.can_be_signed === false || Boolean(poaTerms?.required && poaTerms.organization)
+  const cannotSign = receipt.can_be_signed === false
 
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-950 sm:py-12">
@@ -285,9 +286,7 @@ export default async function ContractSigningPage({
           <section role="status" className="rounded-3xl border border-amber-300 bg-amber-50 p-6">
             <h2 className="text-lg font-semibold text-amber-950">Avtalet kan inte signeras här</h2>
             <p className="mt-2 text-sm leading-6 text-amber-950">
-              {receipt.can_be_signed === false
-                ? `${receipt.company_name} kan inte ta emot signeringen av det här avtalet just nu. Kontakta ${receipt.company_name} om du behöver ett nytt avtal.`
-                : `Avtalet kräver en fullmakt från en behörig firmatecknare, och den kan inte lämnas på den här sidan. Kontakta ${receipt.company_name}, så får du avtalet och fullmakten att skriva under.`}
+              {`${receipt.company_name} kan inte ta emot signeringen av det här avtalet just nu. Kontakta ${receipt.company_name} om du behöver ett nytt avtal.`}
             </p>
           </section>
         ) : (
@@ -364,7 +363,10 @@ export default async function ContractSigningPage({
               {poaTerms?.siteAddress ? (
                 <p className="mb-4 text-sm leading-6">Anläggning: {poaTerms.siteAddress}. {poaTerms.facilityId ? `Anläggnings-ID: ${poaTerms.facilityId}.` : 'Anläggnings-ID hämtas från nätägaren med din fullmakt.'}</p>
               ) : null}
-              {poaTerms?.available && !poaTerms.organization ? (
+              {poaTerms?.available && poaTerms.organization ? (
+                <CompanySignerFields required={poaTerms.required} />
+              ) : null}
+              {poaTerms?.available ? (
                 <label className="mb-5 flex items-start gap-3 text-sm leading-6">
                   <input type="checkbox" name="power_of_attorney_accepted" value="yes" required={poaTerms.required}
                     className="mt-1 size-4 shrink-0" />
