@@ -190,11 +190,12 @@ async function releaseMailboxAttribution(input: { inboundEmailMessageId: string;
   if (stored.data?.length) return null
   // Raden skrivs före släppet, som i auditClearedTenantAttribution: utan rad ligger bolaget kvar och jobbet körs igen.
   const reason = 'interchange_file_answered_by_address_owner'
-  const { error } = await supabaseService.from('audit_logs').insert({
-    company_id: null, actor_user_id: actorUserId, entity_type: 'inbound_email_message', entity_id: inboundEmailMessageId,
+  // Raden har inget bolag, precis som mejlet efter släppet, och kan bara läsas av plattformens administratörer.
+  const { error } = await (unattributedDb().from('audit_logs').insert({
+    actor_user_id: actorUserId, entity_type: 'inbound_email_message', entity_id: inboundEmailMessageId,
     action: 'inbound_email_tenant_attribution_cleared', old_values: { company_id: companyId }, new_values: { company_id: null },
     metadata: { ...(actorUserId ? {} : { system_actor: 'inbound_mail_processor' }), reason, storedCompanyId: companyId },
-  })
+  }) as PromiseLike<{ error: unknown }>)
   if (error) throw new Error('inbound_email_tenant_attribution_audit_failed', { cause: error })
   const updatedAt = new Date().toISOString()
   const released = await db.from('inbound_email_messages').update({ company_id: null, updated_at: updatedAt } as never)
