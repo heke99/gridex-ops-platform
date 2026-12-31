@@ -231,9 +231,9 @@ export function poaPdfNeedsArchive(poa: Row): boolean {
   return Boolean(clean(archive.sha256)) && archive.original_upload !== true && archive.evidence_sha256 !== evidenceFingerprint(poa)
 }
 
-/** En skyddad kunds rad kommer maskerad och kan inte jämföras med avtrycket. Då räknas bara om en PDF är sparad. */
+/** En skyddad kunds rad kommer maskerad, även filens sökväg, och kan inte jämföras med avtrycket. Då räknas bara om en fil är sparad. */
 function maskedPoaNeedsArchive(poa: Row): boolean {
-  return JSON.stringify(poa).includes(RESTRICTED_CUSTOMER_LABEL) ? !/\.pdf$/i.test(clean(poa.document_path) ?? '') : poaPdfNeedsArchive(poa)
+  return JSON.stringify(poa).includes(RESTRICTED_CUSTOMER_LABEL) ? !clean(poa.document_path) : poaPdfNeedsArchive(poa)
 }
 
 /** Vilka fullmakter på sidan som saknar en aktuell PDF. Klienten är den inloggades, så bolagsgränsen gäller. */

@@ -186,6 +186,46 @@ describe('skyddad kund döljs i varje läsning (R19)', () => {
     } finally { for (const id of [poa, poaNeighbour]) await save(id, null, '') }
   }, 30_000)
 
+  // Läses utanför en sida, där inget maskeras av sig självt: läsningens egen prövning måste räcka.
+  it('valet av kund till första anmälan och ägarens granskning av första mejlet döljer en skyddad kund', async () => {
+    const { readFirstSwitchContracts } = await import('@/lib/ediel/production/firstSwitchContracts')
+    const { readFirstMailView } = await import('@/lib/email/firstMailApproval')
+    const other = uid(0x51), mailHidden = uid(0x52), mailShown = uid(0x53), real = io.fetch
+    await io.db.exec('set session_replication_role = replica')
+    await io.db.query(`update public.customer_contracts set status='draft',energy_direction='consumption' where id=$1`, [agreement])
+    await io.db.query(`insert into public.customer_contracts(id,company_id,customer_id,status,energy_direction) values($1,$2,$3,'draft','consumption')`, [other, alfa, neighbour])
+    for (const [id, customer, name, email] of [[mailHidden, person, 'Skyddet Testperson', 'hemlig@example.test'], [mailShown, neighbour, 'Vanlig Granne', 'granne@example.test']])
+      await io.db.query(`insert into public.tenant_email_outbox(id,company_id,customer_id,email_type,to_email,subject,html_body,status,blocked_reason)
+        values($1,$2,$3,'contract.signature_requested',$4,$5,$5,'blocked_tenant_state','first_mail_owner_consent_required')`, [id, alfa, customer, email, `Hej ${name}`])
+    await io.db.exec('set session_replication_role = origin')
+    // Vem som är ägare och om mejlet får godkännas prövas i egna databasprov.
+    io.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => String(input).includes('gridex_first_mail_overview_v1') ? Response.json({ ownerUserId: ordinary, decisions: [] })
+      : String(input).includes('gridex_review_first_mail_v1') ? Response.json({ message: 'prov' }, { status: 400 })
+      : /_email_outbox\?/.test(String(input)) ? counted(await real(input, init)) : real(input, init)) as typeof fetch
+    // Databasbryggan räknar inte raderna åt frågan, det gör den riktiga tjänsten.
+    const counted = async (answer: Response) => {
+      const text = await answer.text(), found = JSON.parse(text) as unknown
+      return new Response(text, { status: answer.status, headers: { 'content-type': 'application/json', ...(Array.isArray(found) ? { 'content-range': `0-0/${found.length}` } : {}) } })
+    }
+    try {
+      const choices = await readFirstSwitchContracts(alfa)
+      noSecret(choices)
+      expect(choices.rows.map(row => [row.customerId, row.customer])).toEqual([[neighbour, expect.stringContaining('Vanlig Granne')]])
+      const view = await readFirstMailView(alfa, ordinary)
+      noSecret(view)
+      expect(view.items.find(row => row.id === mailHidden)).toMatchObject({ recipientName: 'Skyddade uppgifter', recipientAddress: '', subject: '', content: '', approval: null })
+      expect(view.items.find(row => row.id === mailShown)).toMatchObject({ recipientName: expect.stringContaining('Vanlig Granne'), recipientAddress: 'granne@example.test', content: 'Hej Vanlig Granne' })
+      // Den som inte är ägare får inget av mejlens innehåll.
+      expect((await readFirstMailView(alfa, handler)).items).toEqual([])
+    } finally {
+      io.fetch = real
+      await io.db.exec('set session_replication_role = replica')
+      await io.db.query('delete from public.tenant_email_outbox where id=any($1)', [[mailHidden, mailShown]])
+      await io.db.query('delete from public.customer_contracts where id=$1', [other])
+      await io.db.exec('set session_replication_role = origin')
+    }
+  }, 30_000)
+
   it('en sökning på namn eller e-post hittar inte kunden, men kundnumret gör det', async () => {
     const find = (column: string, value: string) => inPage(async () => (await supabaseService.from('customers').select('customer_number').eq('company_id', alfa).eq(column, value).order('customer_number')).data)
     expect(await find('email', 'hemlig@example.test')).toEqual([{ customer_number: 'K-3' }])
