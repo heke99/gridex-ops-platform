@@ -234,9 +234,10 @@ begin
  end if;
  return null;
 end $$;
-create trigger first_mail_customer_settle after update of status on public.tenant_email_outbox
+-- Namnet gör att reservationen är släppt innan ärendets text väljs (first_mail_..._hold).
+create trigger first_mail_customer_cleared after update of status on public.tenant_email_outbox
  for each row when (old.status is distinct from new.status) execute function gridex_first_mail.settle_v1('customer_email');
-create trigger first_mail_manual_settle after update of status on public.manual_email_outbox
+create trigger first_mail_manual_cleared after update of status on public.manual_email_outbox
  for each row when (old.status is distinct from new.status) execute function gridex_first_mail.settle_v1('manual_email');
 
 -- Bolagets första mejl har reserverat sitt anrop och arbetaren vill försöka igen. Då kan leverantören ha fått det.

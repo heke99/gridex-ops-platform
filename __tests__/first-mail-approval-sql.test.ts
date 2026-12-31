@@ -16,7 +16,8 @@ const mail = (n: number, manual = false): MailTransportClaim => ({
 const table = (item: MailTransportClaim) => item.channel === 'manual_email' ? 'manual_email_outbox' : 'tenant_email_outbox'
 const as = async <T,>(role: string, actor: string, work: () => Promise<T>) => {
   await db.query("select set_config('app.actor',$1,false)", [actor]); await db.exec('set role ' + role)
-  try { return await work() } finally { await db.exec('reset role') }
+  // I en avbruten transaktion återställs rollen när transaktionen rullas tillbaka.
+  try { return await work() } finally { await db.exec('reset role').catch(() => undefined) }
 }
 const row = async (item: MailTransportClaim) => (await db.query<Record<string, unknown>>('select * from ' + table(item) + ' where id=$1', [item.id])).rows[0]
 const tasks = async (item: MailTransportClaim) => (await db.query<{ status: string; customer_id: string; title: string }>("select status,customer_id,title from customer_operation_tasks where metadata->>'outboxId'=$1", [item.id])).rows

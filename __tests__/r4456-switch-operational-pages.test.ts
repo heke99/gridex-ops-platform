@@ -1,9 +1,12 @@
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { visibleTechnicalWords } from './helpers/visibleText'
+import { switchAckRejectionReason } from '@/lib/operations/types'
 
 type Row = Record<string, unknown>
 const context = vi.hoisted(() => ({
+  platform: false, superadmin: false, resend: 'free',
   permissions: ['switching.write'], tables: {} as Record<string, Row[]>, reads: [] as string[], pages: [] as string[],
 }))
 vi.mock('server-only', () => ({}))
@@ -18,7 +21,7 @@ vi.mock('@/lib/admin/actionPresentation', () => ({
   canPresentAdminLink: () => false,
 }))
 vi.mock('@/lib/tenant/adminScope', () => ({
-  resolveAdminTenantReadScope: async () => ({ companyId: 'company', isPlatformAdmin: false }),
+  resolveAdminTenantReadScope: async () => ({ companyId: 'company', isPlatformAdmin: context.platform }),
 }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({
   auth: { getUser: async () => ({ data: { user: { id: 'operator' } } }) },
@@ -39,9 +42,12 @@ vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () =
   },
 }) }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
+vi.mock('@/lib/ediel/production/firstZ03Consent', () => ({ readFirstZ03ResendState: async () => context.resend }))
+vi.mock('@/lib/email/firstSendOwner', () => ({ currentUserIsSuperadmin: async () => context.superadmin }))
 vi.mock('@/lib/operations/db', () => ({
   listSupplierSwitchCandidatePage: async () => ({ items: context.tables.supplier_switch_requests, page: { hasMore: false } }),
   listAllSupplierSwitchRequests: async () => context.tables.supplier_switch_requests,
+  listSupplierSwitchEventsByRequestIds: async () => [],
   listPowersOfAttorneyByCustomerIds: async () => context.tables.powers_of_attorney,
   listPowersOfAttorneyByCustomerId: async () => context.tables.powers_of_attorney,
 }))
@@ -81,6 +87,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-01T10:00:00Z') })
   vi.stubGlobal('React', React)
   context.permissions = ['switching.write']
+  Object.assign(context, { platform: false, superadmin: false, resend: 'free' })
   context.reads = []
   context.pages = []
   context.tables = {
@@ -177,4 +184,28 @@ it('snarast visar omräknat datum utan att fylla i inflytt eller ändra ärendet
   }
   expect(context.tables.customer_sites[0].move_in_date).toBeNull()
   expect(context.tables.supplier_switch_requests[0].requested_start_date).toBe('2027-01-02')
+})
+
+it.each([
+  'Z03', 'PRODAT Z03 stoppades: route_missing', 'APERAK saknas för Z04', 'UTILTS-ERR för E66', 'production_send_locked',
+  switchAckRejectionReason('APERAK'), switchAckRejectionReason('CONTRL'), 'Switchen slutfördes från bulk-kön för ready-to-execute.',
+])('leverantörens listor och ärende visar aldrig koder: %s', async reason => {
+  for (const status of ['queued', 'prepared', 'submitted', 'accepted', 'rejected', 'failed', 'manual_followup_required', 'cancellation_requested']) {
+    Object.assign(context.tables.supplier_switch_requests[0], { status, failure_reason: reason, pause_reason: reason })
+    Object.assign(context.tables.outbound_requests[0], { failure_reason: reason })
+    for (const load of [list, detail, ready]) expect(visibleTechnicalWords(await load()), status).toEqual([])
+  }
+})
+it('bolagets första nekade anmälan: bara en superadmin får knappen, annan plattformspersonal får veta vem som kan', async () => {
+  context.permissions = ['switching.write', 'masterdata.write']
+  Object.assign(context.tables.supplier_switch_requests[0], { status: 'rejected', failure_reason: switchAckRejectionReason('APERAK') })
+  Object.assign(context, { platform: true, resend: 'confirm' })
+  context.tables.ediel_messages = []
+  const staff = await detail()
+  expect(staff).toContain('Be en superadmin bekräfta en ny anmälan')
+  expect(staff).not.toContain('confirm_first_resend')
+  context.superadmin = true
+  const admin = await detail()
+  expect(admin).toContain('confirm_first_resend')
+  expect(admin).not.toContain('Be en superadmin bekräfta')
 })
