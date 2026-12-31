@@ -603,6 +603,15 @@ export async function decideCommunicationRoute(
       message: agreementDecision.reasons[0] ?? "Aktivt nätägaravtal hittades.",
       metadata: { agreementId: agreementDecision.agreement?.id },
     });
+    if (agreementDecision.evidenceWarning) {
+      // Bara upplysning. En post i warnings skulle skicka begäran till manuell granskning.
+      addTrace(trace, {
+        step: "agreement_evidence",
+        status: "warning",
+        message: agreementDecision.evidenceWarning,
+        metadata: { agreementId: agreementDecision.agreement?.id },
+      });
+    }
   }
 
   if (

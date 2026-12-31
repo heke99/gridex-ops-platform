@@ -3,7 +3,8 @@ import AdminHeader from '@/components/admin/AdminHeader'
 import GridOwnerAgreementForm from '@/components/admin/agreements/GridOwnerAgreementForm'
 import GridOwnerAgreementTable from '@/components/admin/agreements/GridOwnerAgreementTable'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
-import { getGridOwnerAgreementOverview } from '@/lib/routes/gridOwnerAgreements'
+import AgreementEvidenceTasks from '@/components/admin/agreements/AgreementEvidenceTasks'
+import { getGridOwnerAgreementOverview, listAgreementsMissingEvidence } from '@/lib/routes/gridOwnerAgreements'
 import { supabaseService } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
@@ -44,6 +45,7 @@ export default async function GridOwnerAgreementsPage({ searchParams }: {
   if (gridOwnersResult.error) throw gridOwnersResult.error
   if (routesResult.error) throw routesResult.error
 
+  const missingEvidence = await listAgreementsMissingEvidence()
   const companies = (companiesResult.data ?? []) as Option[]
   const gridOwners = (gridOwnersResult.data ?? []) as GridOwnerOption[]
   const routes = (routesResult.data ?? []) as RouteOption[]
@@ -77,6 +79,12 @@ export default async function GridOwnerAgreementsPage({ searchParams }: {
             <p className="mt-1 text-sm text-slate-700">Ska inte användas för automatiska utskick.</p>
           </div>
         </section>
+
+        <AgreementEvidenceTasks
+          agreements={missingEvidence}
+          companyById={lookup(companies, (row) => row.name)}
+          gridOwnerById={lookup(gridOwners, (row) => row.name)}
+        />
 
         <GridOwnerAgreementForm companies={companies} gridOwners={gridOwners} routes={routes} />
         {page > 1 && agreements.length === 0 ? (

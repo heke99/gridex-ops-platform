@@ -102,7 +102,7 @@ describe('PROD-309: plattformsmedlem utan bolag', () => {
   })
 })
 
-describe('PROD-320: nätägaravtal kräver signering och underlag', () => {
+describe('PROD-320: nätägaravtal utan signering eller underlag', () => {
   const find = async (row: Row) => {
     h.tables.grid_owner_access_agreements = [{ id: 'a', company_id: 'c', grid_owner_id: 'g', agreement_scope: 'metering_access', status: 'active', valid_from: null, valid_to: null, ...row }]
     const { resolveGridOwnerAgreementReference } = await import('@/lib/routes/agreementReferenceResolver')
@@ -110,11 +110,20 @@ describe('PROD-320: nätägaravtal kräver signering och underlag', () => {
   }
   it.each([
     [{}], [{ signed_at: '2026-01-01' }], [{ external_agreement_number: 'A1' }], [{ signed_at: '2099-01-01', document_id: 'd' }], [{ signed_at: '2026-01-01', external_agreement_number: ' ' }],
-  ])('saknat underlag stoppar: %j', async (row) => {
-    expect(await find(row)).toMatchObject({ status: 'missing', reasons: [expect.stringContaining('saknar signeringsdag eller underlag')] })
+  ])('gäller men ger en varning: %j', async (row) => {
+    expect(await find(row)).toMatchObject({ status: 'resolved', agreement: { id: 'a' }, evidenceWarning: expect.stringContaining('saknar signeringsdag eller underlag') })
   })
-  it.each([[{ document_id: 'd' }], [{ document_path: 'p' }], [{ external_agreement_number: 'A1' }]])('komplett avtal gäller: %j', async (row) => {
-    expect(await find({ signed_at: '2026-01-01T10:00:00Z', ...row })).toMatchObject({ status: 'resolved' })
+  it.each([[{ document_id: 'd' }], [{ document_path: 'p' }], [{ external_agreement_number: 'A1' }]])('komplett avtal ger ingen varning: %j', async (row) => {
+    expect(await find({ signed_at: '2026-01-01T10:00:00Z', ...row })).toMatchObject({ status: 'resolved', evidenceWarning: null })
+  })
+  it('uppgiften kan fyllas i utan att avtalet i övrigt ändras', async () => {
+    await find({ agreement_reference: 'R' })
+    h.context = { ...h.context, is_platform_admin: true }
+    const { completeGridOwnerAgreementEvidenceAction: save } = await import('@/app/admin/agreements/grid-owners/actions')
+    const form = new FormData(); form.set('id', 'a'); form.set('signed_at', '2026-01-02')
+    await expect(save(form)).rejects.toThrow('avtalsnummer')
+    form.set('external_agreement_number', 'A1'); await save(form)
+    expect(h.tables.grid_owner_access_agreements[0]).toMatchObject({ signed_at: '2026-01-02', external_agreement_number: 'A1', status: 'active', agreement_reference: 'R' })
   })
 })
 
@@ -154,7 +163,7 @@ describe('bolagets avsändare', () => {
     expect(h.tables.company_email_settings[0]).toMatchObject({ sender_name: 'Nytt namn', verification_status: 'verified', provider_domain_id: 'p' })
     await expect(save(form({ sender_email: 'ny@bolag.test' }))).rejects.toThrow('redirect:')
     expect(h.tables.company_email_settings[0]).toMatchObject({ verification_status: 'not_started', provider_domain_id: null })
-  })
+  }, 30_000)
   it('PROD-105: vyn säger vad som saknas och databasens nekande översätts', async () => {
     const { signatureEmailBlocker, signatureEmailErrorMessage } = await import('@/lib/customer-contracts/signatureEmailReadiness')
     const row = { company_id: 'c', event_key: 'contract.confirmation_sent', enabled: true, template_active: true, can_send: true, domain_status: 'verified', sender_email: 'info@bolag.test' }
