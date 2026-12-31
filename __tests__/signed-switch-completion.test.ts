@@ -6,6 +6,7 @@ const io = vi.hoisted(() => ({
   authorize: vi.fn(), site: vi.fn(), open: vi.fn(), event: vi.fn(), dispatch: vi.fn(),
   send: vi.fn(), rpc: vi.fn(), from: vi.fn(), schedule: vi.fn(), readiness: vi.fn(),
 }))
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: io.from, rpc: io.rpc } }))
 vi.mock('@/lib/operations/businessActions/supplierSwitchWorkerAuthority', () => ({ authorizeSupplierSwitchWorkerJob: io.authorize }))
 vi.mock('@/lib/operations/businessActions/startSupplierSwitch', () => ({ startSupplierSwitchForWorker: io.dispatch }))
