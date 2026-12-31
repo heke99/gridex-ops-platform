@@ -22,6 +22,7 @@ Grund: main `afa164973`. Proven kör lokalt med påhittade uppgifter. Inget är 
 | OPS-097 | RÄTTAD | `lib/billing/invoiceApprovedDispatch.ts`. `invoice-approved-retry-selection` |
 | OPS-106, OPS-107 | RÄTTAD | `lib/cis/billingReadiness.ts`. `ratta-f-underlay-meter-values` |
 | OPS-108 | RÄTTAD | `lib/cis/underlayMeterValues.ts`. `ratta-f-underlay-meter-values`. Se nedan om ett prov som ägs av paket A |
+| OPS-078 | RÄTTAD | `lib/billing/underlayEngine.ts` lägger till i listan i stället för att kopiera den per rad. Uppmätt på grupperingen med 100 × 2 976 rader: cirka 2,2–3,0 s före och 0,04–0,09 s efter, samma innehåll och ordning. Listorna läses bara efteråt |
 | OPS-110 | RÄTTAD | `lib/pricing/intervalPricing.ts` tolkar varje pristid en gång. Samma resultat i `interval-pricing-resolution`. Tiden är inte mätt |
 | OPS-115 | RÄTTAD | `listPartnerExportsForUnderlays` i `lib/cis/db-data.ts`. `ratta-f-underlay-exports` |
 | OPS-140 | RÄTTAD | `lib/pricing/publicWebsiteQuote.ts`. Rött: `public-website-quote` |
