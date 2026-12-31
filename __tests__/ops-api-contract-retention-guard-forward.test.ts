@@ -108,6 +108,7 @@ function sdkTable(table: string) {
     },
     maybeSingle: async () => {
       if (table === 'customers') {
+        if (projection === 'customer_type') return { data: { customer_type: 'private' }, error: null }
         expect(projection).toBe('id,company_id,normalized_email')
         expect(equals).toContainEqual(['company_id', own.company])
         expect(equals).toContainEqual(['id', own.customer])

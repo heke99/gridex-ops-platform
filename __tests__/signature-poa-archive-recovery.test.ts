@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const wake = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/customer-operations/signedSwitchDispatch',()=>({dispatchSignedSwitch:wake}))
 type Row = Record<string, unknown>
-const io = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, archives: [] as Row[], completions: [] as Row[], failArchive:false, failCompletion:false }))
+const io = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, archives: [] as Row[], completions: [] as Row[], failArchive:false, failCompletion:false, failUpdate:false }))
 function query(table:string) {
   const filters:Array<(r:Row)=>boolean>=[]; let single=false; let patch:Row|null=null
   const q={ select:()=>q, eq:(key:string,value:unknown)=>{filters.push(r=>key.includes('->>')?String((r[key.split('->>')[0]] as Row)?.[key.split('->>')[1]])===value:r[key]===value);return q},
@@ -13,6 +13,7 @@ function query(table:string) {
     maybeSingle:()=>{single=true;return q},single:()=>{single=true;return q},
     then:(resolve:(v:unknown)=>unknown,reject:(e:unknown)=>unknown)=>{
       const rows=(io.tables[table]??[]).filter(r=>filters.every(f=>f(r)))
+      if(patch&&io.failUpdate)return Promise.resolve({data:null,error:{message:'nej'}}).then(resolve,reject)
       if(patch)rows.forEach(r=>Object.assign(r,patch))
       return Promise.resolve({data:single?(rows[0]?{...rows[0]}:null):rows.map(r=>({...r})),error:null}).then(resolve,reject)
     }};return q
@@ -41,7 +42,7 @@ const receipt={company_id:'company-a',customer_id:'customer-a',contract_id:'cont
 const poa=()=>io.tables.powers_of_attorney[0]
 beforeEach(()=>{
   wake.mockReset()
-  io.archives=[];io.completions=[];io.failArchive=false;io.failCompletion=false
+  io.archives=[];io.completions=[];io.failArchive=false;io.failCompletion=false;io.failUpdate=false
   io.tables={
     customer_contracts:[{id:'contract-a',company_id:'company-a',customer_id:'customer-a',signed_at:signedAt,signature_snapshot_sha256:'sig-original',
       contract_product_version_id:'product-a',contract_publication_version_id:'publication-a',customer_site_id:'site-a',site_id:'site-a',signature_snapshot:{schema:'gridex_online_contract_signature_v2',power_of_attorney_snapshot:{power_of_attorney_id:'poa-a'},signature_request_id:'request-a'}}],
@@ -171,4 +172,22 @@ it.each(['gridex_website_contract_signature_v2','gridex_online_contract_signatur
   await expect(deliverSignedContractReceipt(receipt as OnlineSignatureReceipt)).rejects.toThrow('signed_contract_receipt_binding_changed')
   expect(io.archives).toHaveLength(0)
   expect(wake).not.toHaveBeenCalled()
+})
+
+describe('fullmakt online kräver en privatperson',()=>{
+  const terms={...receipt,contract_publication_version_id:'publication-a',legal_versions:[{module_key:'power_of_attorney'}]}
+  it.each([['private',false],['business',true],['association',true]])('kundtyp %s ger organization=%s',async(customer_type,organization)=>{
+    io.tables.customers=[{id:'customer-a',company_id:'company-a',customer_type}]
+    expect(await loadOnlineSignaturePoaTerms(terms)).toMatchObject({required:true,organization})
+  })
+})
+
+it('PROD-251: en rotation som inte kunde sparas syns i svaret och i driftloggen',async()=>{
+  const log=vi.spyOn(console,'error').mockImplementation(()=>{})
+  io.failArchive=true
+  expect((await recoverPendingOnlineSignaturePoas()).results[0]).not.toHaveProperty('rotationFailed')
+  io.failUpdate=true
+  expect((await recoverPendingOnlineSignaturePoas()).results[0]).toMatchObject({state:'pending',rotationFailed:true})
+  expect(log).toHaveBeenCalledWith('[online signature] poa archive rotation failed',{powerOfAttorneyId:'poa-a'})
+  log.mockRestore()
 })

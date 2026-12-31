@@ -324,3 +324,21 @@ it('requires a current mandate and proof for an imported nontechnical owner, but
   expect(await context()).toMatchObject({ gridOwnerReady: true, routeReady: true })
   await allowed(true)
 })
+
+it('ber om granskning när anläggningen har både inflyttningsdatum och nuvarande elhandlare', async () => {
+  const stored = io.db.tables.customer_sites[0]
+  Object.assign(stored, { current_supplier_unknown: false, move_in_date: '2026-11-01', current_supplier_name: 'Annan Elhandel' })
+  expect(await context()).toMatchObject({ processType: 'unknown', blockers: expect.arrayContaining([expect.objectContaining({ code: 'start_kind_conflict' })]) })
+  stored.current_supplier_name = null
+  expect((await context()).processType).toBe('move_in')
+  Object.assign(stored, { move_in_date: null, current_supplier_name: 'Annan Elhandel' })
+  expect((await context()).processType).toBe('supplier_switch_existing_site')
+})
+
+it('hittar avtalets fullmakt bakom 20 nyare fullmakter för andra avtal', async () => {
+  const original = io.db.tables.powers_of_attorney[0]
+  Object.assign(original, { scope: 'facility_information', signed_scope_snapshot: ['facility_information', 'supplier_switch'] })
+  io.db.tables.customer_sites[0].facility_id = null
+  for (let index = 0; index < 25; index += 1) io.db.tables.powers_of_attorney.push({ ...original, id: uid(200 + index), contract_id: uid(300 + index), created_at: `2026-09-${String(2 + index % 20).padStart(2, '0')}T10:00:00Z` })
+  expect((await context()).evidence).toMatchObject({ authorization: { power_of_attorney_id: poa } })
+})

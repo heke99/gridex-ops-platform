@@ -1,12 +1,14 @@
 import { renderToReadableStream } from 'react-dom/server'
 import { beforeEach, expect, it, vi } from 'vitest'
 import CompanyDetailPage from '@/app/admin/companies/[id]/page'
-import { reviewCompanyLegalProfileAction } from '@/app/admin/companies/[id]/company-profile-actions'
+import { reviewShownLegalProfileAction } from '@/app/admin/companies/[id]/legal-profile-review-action'
 
 const fixture = vi.hoisted(() => ({
   monthlyAccess: false as boolean | 'unavailable',
   monthlyEnabled: false,
+  changed: false,
   profile: null as Record<string, unknown> | null,
+  legalVersions: [] as Record<string, unknown>[],
   pageGuard: vi.fn(),
   actionGuard: vi.fn(),
   companyRead: vi.fn(),
@@ -80,7 +82,7 @@ vi.mock('@/lib/admin/websiteIntegrationOps', () => ({
 }))
 vi.mock('@/lib/opsMaster/readiness', () => ({
   getTenantWebsiteReadiness: async () => ({ missing: [] }),
-  listCompanyLegalTextVersions: async () => [],
+  listCompanyLegalTextVersions: async () => fixture.legalVersions,
 }))
 vi.mock('@/lib/tenant/legalDefaults', () => ({
   getTenantLegalDefaultStatus: async () => ({ missingTypes: [], effectiveSources: [] }),
@@ -100,6 +102,7 @@ vi.mock('@/app/admin/companies/[id]/legal-actions', () => ({
 
 const companyId = '2026a001-0000-4000-8000-000000000001'
 const actorId = '2026a001-0000-4000-8000-000000000002'
+const seen = 'a'.repeat(64)
 const reviewButton = 'Markera juridikprofilen som granskad'
 const company = { id: companyId, name: 'Syntetiskt bolag', status: 'active' }
 
@@ -122,11 +125,14 @@ const productionReads = ['/rest/v1/rpc/ediel_read_production_settings_v1', '/res
 function reviewForm() {
   const form = new FormData()
   form.set('company_id', companyId)
+  form.set('seen_profile', seen)
   return form
 }
 
 beforeEach(() => {
   fixture.profile = null
+  fixture.legalVersions = []
+  fixture.changed = false
   fixture.monthlyAccess = false
   fixture.monthlyEnabled = false
   fixture.pageGuard.mockReset().mockResolvedValue({ userId: actorId })
@@ -151,8 +157,9 @@ beforeEach(() => {
     // PB.02: the page also reads the production settings, which this test does not concern.
     if (productionReads.includes(url.pathname)) return Response.json({ message: 'not available in this test' }, { status: 400 })
     if (init?.method === 'POST') {
-      expect(url.pathname).toBe('/rest/v1/rpc/gridex_review_company_legal_profile')
-      expect(JSON.parse(String(init.body))).toEqual({ p_company_id: companyId, p_actor_user_id: actorId })
+      expect(url.pathname).toBe('/rest/v1/rpc/gridex_review_company_legal_profile_v2')
+      expect(JSON.parse(String(init.body))).toEqual({ p_company_id: companyId, p_actor_user_id: actorId, p_seen_sha256: seen })
+      if (fixture.changed) return Response.json({ company_id: companyId, changed_since_review: true })
       return Response.json({
         company_id: companyId, completeness_status: 'verified',
         missing_fields: [], missing_field_details: [], review_required: false, reviewed_at: '2026-11-01T00:00:00Z',
@@ -174,17 +181,25 @@ it('shows neither address completion nor a decided review when the legal profile
 })
 
 it('allows the existing guarded review when a complete profile has no review evidence and the old flag is false', async () => {
-  fixture.profile = { completeness_status: 'complete', missing_fields: [], reviewed_at: null, verified_at: null, review_required: false }
+  fixture.profile = { completeness_status: 'complete', missing_fields: [], reviewed_at: null, verified_at: null, review_required: false, source_company_snapshot_sha256: seen }
   const editor = await renderEditor()
   expect(editor).toContain('Juridikprofilen är komplett men väntar granskning')
   expect(editor).toMatch(/Granskning krävs<\/dt><dd[^>]*>Ja<\/dd>/)
   expect(editor).toContain(reviewButton)
-  await expect(reviewCompanyLegalProfileAction(reviewForm())).rejects.toThrow(`/admin/companies/${companyId}?success=`)
+  expect(editor).toContain(`name="seen_profile" value="${seen}"`)
+  await expect(reviewShownLegalProfileAction(reviewForm())).rejects.toThrow(`/admin/companies/${companyId}?success=`)
   expect(fixture.actionGuard).toHaveBeenCalledOnce()
   const posts = fixture.fetch.mock.calls.filter(([, init]) => init?.method === 'POST')
     .map(([target]) => new URL(String(target)).pathname).filter(path => !productionReads.includes(path))
-  expect(posts).toEqual([monthlyAccessPath, '/rest/v1/rpc/gridex_review_company_legal_profile'])
+  expect(posts).toEqual([monthlyAccessPath, '/rest/v1/rpc/gridex_review_company_legal_profile_v2'])
   expect(fixture.revalidate).toHaveBeenCalledWith(`/admin/companies/${companyId}`)
+})
+
+it('godkänner inte uppgifter som har ändrats sedan sidan öppnades', async () => {
+  fixture.changed = true
+  const refused = await reviewShownLegalProfileAction(reviewForm()).then(() => '', (error: Error) => decodeURIComponent(error.message))
+  expect(refused).toContain('?error=Uppgifterna har ändrats sedan sidan öppnades.')
+  expect(fixture.revalidate).not.toHaveBeenCalled()
 })
 
 it('keeps incomplete profiles pending completion before review', async () => {
@@ -209,7 +224,7 @@ it('preserves the platform authorities before the read and review action', async
   await expect(renderEditor()).rejects.toThrow('Platform page access required')
   expect(fixture.companyRead).not.toHaveBeenCalled()
   fixture.actionGuard.mockRejectedValueOnce(new Error('Platform action access required'))
-  await expect(reviewCompanyLegalProfileAction(reviewForm())).rejects.toThrow('Platform action access required')
+  await expect(reviewShownLegalProfileAction(reviewForm())).rejects.toThrow('Platform action access required')
   expect(fixture.fetch).not.toHaveBeenCalled()
 })
 
@@ -245,4 +260,21 @@ it.each([
     expect(html).not.toMatch(/(Slå på|Stäng av) månadsfakturering/)
   }
   expect(html.includes('Inställningen för månadsfakturering kunde inte läsas')).toBe(access === 'unavailable')
+})
+
+it('AVT-050, AVT-052 och AVT-005: publicering bara för utkast, länk bara för hela villkor och inget förvalt läge', async () => {
+  fixture.companyRead.mockResolvedValue({ ...company, slug: 'provbolaget' })
+  const version = (id: string, status: string, legal_mode: string) => ({ id: `2026a001-0000-4000-8000-00000000001${id}`, company_id: companyId, type: 'general_consumer_terms', version: id, title: `Text ${id}`, status, published_at: null, metadata: { legal_mode } })
+  fixture.legalVersions = [version('1', 'draft', 'replacement'), version('2', 'archived', 'replacement'), version('3', 'published', 'addendum'), version('4', 'published', 'replacement')]
+  const html = (await renderCompany()).replaceAll('<!-- -->', '')
+  const line = (id: string) => html.split('<tr').find(part => part.includes(`Text ${id}</td>`))!
+  expect(line('1')).toContain('Publicera</button>')
+  for (const id of ['2', '3', '4']) expect(line(id)).not.toContain('Publicera</button>')
+  expect(line('3')).not.toContain('provbolaget')
+  expect(line('4')).toContain('provbolaget')
+  expect(html).toContain('href="#legal-master"')
+  expect(html).not.toContain('#tenant-legal-master')
+  const mode = html.match(/<select[^>]*name="legal_mode".*?<\/select>/)![0]
+  expect(mode).toMatch(/<option value=""[^>]*selected/)
+  expect(mode).not.toMatch(/value="(replacement|addendum)"[^>]*selected/)
 })

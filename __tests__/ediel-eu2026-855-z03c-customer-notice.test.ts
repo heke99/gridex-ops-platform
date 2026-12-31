@@ -234,6 +234,12 @@ describe('EU 2026/855 III.2 2.3: own validation failed', () => {
     for (const scenario of ['before_prodat_sent', 'after_prodat_before_start', 'cannot_stop_switch', 'not_withdrawal'] as const) {
       expect(customerWithdrawalNextAction({ withdrawal_scenario: scenario })).not.toMatch(/Ediel|CONTRL|APERAK|fakturering|manuell/i)
     }
+    const before = { withdrawal_scenario: 'before_prodat_sent' as const }
+    expect(customerWithdrawalNextAction({ ...before, withdrawal_possible: true, metadata: { switchStop: { stopped: 1 } } })).toContain('Vi har stoppat leverantörsbytet')
+    const examined = customerWithdrawalNextAction({ ...before, withdrawal_possible: false, metadata: { switchStop: { stopped: 1 } } })
+    expect(examined).toContain('prövar om ångerrätten gäller')
+    expect(examined).not.toContain('Du behöver inte göra något mer')
+    expect(customerWithdrawalNextAction({ ...before, withdrawal_possible: true, metadata: { switchStop: { stopped: 0 } } })).not.toContain('Vi har stoppat')
     expect(customerWithdrawalNextAction({ withdrawal_scenario: 'cannot_stop_switch' })).toContain('Din begäran om annullering är avslutad')
   })
 })

@@ -330,6 +330,12 @@ describe('authenticated PDF download', () => {
   })
   it('allows superadmin to retrieve another tenant PDF with no public caching', async () => {
     io.guard.isPlatformAdmin = true
+    // The read never creates the PDF; it says that one is missing.
+    const before = structuredClone(io.db.tables)
+    expect((await get(PB)).status).toBe(409)
+    expect(io.db.tables).toEqual(before)
+    expect(io.db.storageUploads).toHaveLength(0)
+    await ensurePoaPdfArchive({ companyId: B, customerId: 'customer-b', powerOfAttorneyId: PB })
     const response = await get(PB)
     expect(response.status).toBe(200)
     expect(response.headers.get('Cache-Control')).toBe('private, no-store')

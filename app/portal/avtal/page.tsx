@@ -248,13 +248,12 @@ export default async function PortalContractsPage({
                 <strong>{(contract.invoice_fee_sek ?? 0) > 0 && contract.energy_direction !== "production" ? "tas inte ut" : formatSek(contract.invoice_fee_sek)}</strong>
               </div>
               <div>
-                Påslag:{" "}
-                <strong>
-                  {contract.spot_markup_ore_per_kwh ??
-                    contract.variable_fee_ore_per_kwh ??
-                    "—"}{" "}
-                  öre/kWh
-                </strong>
+                Påslag på spotpris:{" "}
+                <strong>{contract.spot_markup_ore_per_kwh == null ? "—" : `${contract.spot_markup_ore_per_kwh} öre/kWh exkl. moms`}</strong>
+              </div>
+              <div>
+                Rörlig avgift:{" "}
+                <strong>{contract.variable_fee_ore_per_kwh == null ? "—" : `${contract.variable_fee_ore_per_kwh} öre/kWh exkl. moms`}</strong>
               </div>
               <div>
                 Fast pris:{" "}

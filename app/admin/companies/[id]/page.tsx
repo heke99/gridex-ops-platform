@@ -35,7 +35,8 @@ import MonthlyDraftSettings from './MonthlyDraftSettings'
 import SelfBillingSettings from './SelfBillingSettings'
 import { readCompensationSettings, readProductionSettings } from '@/lib/production/companySettings'
 import { saveCompanyBrpAction, saveCompanyEdielActorAction } from './ediel-actions'
-import { reviewCompanyLegalProfileAction, saveCompanyProfileAction } from './company-profile-actions'
+import { saveCompanyProfileAction } from './company-profile-actions'
+import { reviewShownLegalProfileAction } from './legal-profile-review-action'
 import { OwnSupplier } from './OwnSupplier'
 import {
   checkCompanyDomainVerificationAction,
@@ -493,7 +494,7 @@ function CompanySetupControlPanel({
           status={legalReady ? (legalDefaultStatus.usingGridexDefaults ? 'Gridex standard' : 'Egen juridik') : 'Saknas'}
           tone={legalReady ? 'green' : 'red'}
           description={legalReady ? 'Publicerade juridiska texter finns och snapshots påverkar inte historiska avtal.' : `Saknas: ${missingLegal.join(', ') || 'juridiska texter'}. Skapa standardpaket eller publicera egna versioner.`}
-          href="#tenant-legal-master"
+          href="#legal-master"
           actionLabel="Hantera juridik"
         />
         <SetupCard
@@ -682,7 +683,7 @@ function CompanyProfileEditor({ company, profile }: { company: GovernanceCompany
         ) : null}
         {profileNeedsReview ? <p className="mt-4 text-sm font-semibold text-amber-800">Uppgifterna är kompletta men måste granskas innan publicering.</p> : null}
         {profileNeedsReview ? (
-          <form action={reviewCompanyLegalProfileAction} className="mt-4"><input type="hidden" name="company_id" value={company.id} /><button className="rounded-2xl border border-emerald-300 bg-white px-4 py-2 text-sm font-black text-emerald-800 hover:bg-emerald-50">Markera juridikprofilen som granskad</button></form>
+          <form action={reviewShownLegalProfileAction} className="mt-4"><input type="hidden" name="company_id" value={company.id} /><input type="hidden" name="seen_profile" value={profile?.source_company_snapshot_sha256 ?? ''} /><button className="rounded-2xl border border-emerald-300 bg-white px-4 py-2 text-sm font-black text-emerald-800 hover:bg-emerald-50">Markera juridikprofilen som granskad</button></form>
         ) : null}
       </div>
     </section>
@@ -897,9 +898,10 @@ function CompanyLegalMasterSection({
         </label>
         <label className="grid gap-1 text-sm font-bold text-slate-800">
           Läge
-          <select name="legal_mode" defaultValue="replacement" className="rounded-2xl border border-slate-300 bg-white px-4 py-3" required>
-            <option value="replacement">Ersätter OPS-master</option>
-            <option value="addendum">Tillägg till OPS-master</option>
+          <select name="legal_mode" defaultValue="" className="rounded-2xl border border-slate-300 bg-white px-4 py-3" required>
+            <option value="" disabled>Välj</option>
+            <option value="replacement">Ersätter standardvillkoret</option>
+            <option value="addendum">Tillägg till standardvillkoret</option>
           </select>
         </label>
         <label className="grid gap-1 text-sm font-bold text-slate-800">
@@ -938,7 +940,7 @@ function CompanyLegalMasterSection({
                 <td className="px-4 py-3 text-slate-700">{formatDate(version.published_at)}</td>
                 <td className="px-4 py-3">
                   <div className="flex flex-wrap gap-2">
-                    {version.status !== 'published' ? (
+                    {version.status === 'draft' ? (
                       <form action={publishLegalTextVersionAction}>
                         <input type="hidden" name="company_id" value={company.id} />
                         <input type="hidden" name="id" value={version.id} />
@@ -952,7 +954,7 @@ function CompanyLegalMasterSection({
                         <button className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-black text-slate-700 hover:bg-slate-100">Arkivera</button>
                       </form>
                     ) : null}
-                    {version.status === 'published' && company.slug
+                    {version.status === 'published' && company.slug && version.metadata?.legal_mode !== 'addendum'
                       ? (() => {
                           const publicUrl = buildPublicLegalUrl(company.slug, version.type, version.id)
                           return publicUrl ? <CopyPublicLegalLink url={publicUrl} /> : null

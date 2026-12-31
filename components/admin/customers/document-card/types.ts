@@ -20,6 +20,20 @@ export type RelationsResponse = {
   outboundRequests: OutboundRequestRow[]
   switchRequests: SupplierSwitchRequestRow[]
   documentAuditLogs: AuditLogRow[]
+  documentAuditLogsHasMore?: boolean
+  manualMailings?: ManualMailing[]
+}
+
+/** Ett manuellt mejl med fullmakten som bilaga. */
+export type ManualMailing = {
+  id: string
+  power_of_attorney_id: string
+  to_email: string
+  case_reference: string | null
+  status: string
+  delivery_status: string | null
+  queued_at: string
+  sent_at: string | null
 }
 
 export type DocumentFlowStep = {

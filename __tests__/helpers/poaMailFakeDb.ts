@@ -50,7 +50,11 @@ function parseValue(raw: string): unknown {
 }
 
 function orFilter(expression: string): Filter {
-  const parts = (expression.match(/(?:[^,"]|"(?:\\.|[^"\\])*")+/g) ?? []).map((part) => {
+  const parts = (expression.match(/and\([^()]*\)|(?:[^,"]|"(?:\\.|[^"\\])*")+/g) ?? []).map((part): Filter => {
+    if (part.startsWith('and(')) {
+      const every = part.slice(4, -1).split(',').map(orFilter)
+      return (row) => every.every((filter) => filter(row))
+    }
     const [column, op, ...rest] = part.split('.')
     const value = parseValue(rest.join('.'))
     return (row: Row) => {

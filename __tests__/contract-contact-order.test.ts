@@ -10,10 +10,12 @@ vi.mock('@/lib/email/emailOutbox',()=>({sendContractSignatureEmailNow:m.delivery
 import {sendOnlineContractSignatureRequest} from '@/lib/customer-contracts/onlineSigning'
 const target={id:'customer-a',company_id:'company-a',normalized_email:'buyer@example.invalid'}
 const request={companyId:'company-a',customerId:'customer-a',contractId:'contract-a',actorUserId:'staff-a',recipientEmail:'  Buyer@Example.invalid '}
+// The customer type is read after the contact and decides whether an online fullmakt is possible.
+const customerType={eq:()=>customerType,maybeSingle:async()=>({data:{customer_type:'private'},error:null})}
 const reset=(row:unknown,error:unknown=null)=>{
   const filters: [string,unknown][]=[]
   const q={
-    select:(columns:string)=>{expect(columns).toBe('id,company_id,normalized_email');return q},
+    select:(columns:string)=>{if(columns==='customer_type')return customerType;expect(columns).toBe('id,company_id,normalized_email');return q},
     eq:(key:string,value:string)=>{filters.push([key,value]);return q},
     is:(key:string,value:null)=>{filters.push([key,value]);return q},
     maybeSingle:async()=>({data:row,error}),

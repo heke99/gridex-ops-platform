@@ -1,3 +1,4 @@
+import { DYNAMIC_PRICE_RISK_VERSION, ensureDynamicPriceConsentForSigning, websiteDynamicPriceConsent } from "@/lib/customer-legal/dynamicPriceConsent";
 import { hasWithdrawalInformation } from '@/lib/customer-legal/earlyStartRequest'
 // Internal module extracted from customerApplications.ts to keep handwritten production files bounded.
 //lib/website/customerApplications.ts
@@ -6,6 +7,7 @@ import { createHash } from "node:crypto";
 import { verifiedWebsiteEarlyStartRequest, type WebsiteEarlyStartRequest } from "./earlyStart";
 import type { IntegrationApiClient } from "@/lib/integrations/apiAuth";
 import { supabaseService } from "@/lib/supabase/service";
+import { tenantSelect } from "@/lib/supabase/tenantQuery";
 import { withdrawalLastDayForDisplay } from "@/lib/time/withdrawalDeadline";
 import { canonicalSwedishOrganizationNumber, canonicalSwedishPersonalNumber } from "@/lib/validation/customerFields";
 import { triggerEmailEvent } from "@/lib/email/emailEvents";
@@ -439,6 +441,13 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
     portalUrl: company.portalUrl,
   });
 
+  // Avtalets egna villkor. Erbjudandet kan ha flera prisalternativ med olika bindningstid.
+  const signedTerms = acceptedPrice && input.contract
+    ? await tenantSelect(input.companyId, "customer_contracts", "binding_months,notice_months")
+      .eq("id", input.contract.id).maybeSingle<{ binding_months: number | null; notice_months: number | null }>()
+    : null;
+  if (signedTerms?.error) throw signedTerms.error;
+
   let agreementAttachment =
     input.contract?.contract_number &&
     input.contract.signed_at &&
@@ -477,8 +486,8 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
           tenantSnapshotSha256: company.snapshotSha256,
           evidenceId: `contract:${input.contract.id}`,
           priceLines: frozenPriceLines(acceptedPrice.snapshot),
-          bindingMonths: input.publicOffer.binding_months ?? null,
-          noticeMonths: input.publicOffer.notice_months ?? null,
+          bindingMonths: signedTerms?.data?.binding_months ?? null,
+          noticeMonths: signedTerms?.data?.notice_months ?? null,
           legalVersions: input.legalVersions.map((version) => ({
             id: version.id,
             type: version.type,
@@ -1000,6 +1009,13 @@ export async function finalizeWebsiteContractSignature(input: {
       details: schemaErrorDetail(retryError),
     });
   }
+  // Databasen signerar inte tim- eller kvartspris utan sparat samtycke.
+  await ensureDynamicPriceConsentForSigning({
+    companyId: input.companyId, customerId: input.customerId, contractId: input.contract.id,
+    contractType: input.publicOffer.contract_type, accepted: websiteDynamicPriceConsent(input.consents),
+    riskInformationVersion: DYNAMIC_PRICE_RISK_VERSION, channel: "website_application",
+    today: new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm" }).format(new Date(input.acceptedAt)),
+  });
   const earlyStartRequest = await verifiedWebsiteEarlyStartRequest(
     input.legalVersions.some(row => hasWithdrawalInformation(row.module_key ?? row.type))
       ? input.consents?.early_start_request : undefined, input.customerType, input.contract.starts_at,

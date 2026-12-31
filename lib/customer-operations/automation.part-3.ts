@@ -1,5 +1,6 @@
 // Extracted from automation.ts; keep public imports on the facade module.
 
+import { siteStartKind, START_KIND_CONFLICT } from './siteStartKind'
 import { resolveSwitchRuntimeEnvironment } from '@/lib/ediel/flows/switchEnvironment'
 import { isQueuedNormalSwitch, prepareQueuedSwitch } from '@/lib/operations/prepareQueuedSwitch'
 import { evaluateSwitchRequestReadiness } from '@/lib/operations/switchRequestReadiness'
@@ -236,7 +237,9 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
     if (data !== true) return pausedSignedSwitch()
   }
   const requestedStartDate = clean(jobPayload.requested_start_date) ?? site.move_in_date ?? null
-  const requestType: SupplierSwitchRequestType = site.move_in_date ? 'move_in' : 'switch'
+  const startKind = siteStartKind(site)
+  if (!existing && startKind === 'conflict') return review(START_KIND_CONFLICT.code, START_KIND_CONFLICT.message, null)
+  const requestType: SupplierSwitchRequestType = startKind === 'move_in' ? 'move_in' : 'switch'
   if (existing && !queued && expiredNormalStart(existing)) {
     const {ensureSupplierSwitchRequestForReadySite} = await import('./supplierSwitchOrchestration')
     const checked = await ensureSupplierSwitchRequestForReadySite({

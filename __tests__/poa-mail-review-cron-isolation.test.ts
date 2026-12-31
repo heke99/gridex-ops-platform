@@ -156,3 +156,17 @@ describe('API-210 core step degradation', () => {
     expect((await response.json()).degraded_steps).toBeUndefined()
   })
 })
+
+// PROD-79: a job that failed inside a step that itself ran must not look like a clean run.
+it('PROD-79 answers 207 when jobs inside a completed step failed, and 200 when the counters are zero', async () => {
+  const automation = await import('@/lib/customer-operations/automation')
+  const step = vi.spyOn(automation, 'processCustomerOperationJobs')
+  try {
+    step.mockResolvedValueOnce({ processed: 3, failed: 2, results: [] } as never)
+    const partial = await call()
+    expect(partial.status).toBe(207)
+    expect(await partial.json()).toMatchObject({ ok: false, code: 'customer_operation_partial_failure', partial_steps: ['customerOperations'], result: { customerOperations: { failed: 2 } } })
+    step.mockResolvedValueOnce({ processed: 3, failed: 0, results: [] } as never)
+    expect((await call()).status).toBe(200)
+  } finally { step.mockRestore() }
+})

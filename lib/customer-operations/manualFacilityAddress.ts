@@ -6,6 +6,10 @@ export const SITE_ADDRESS_REVIEW = {
   code: 'site_address_changed',
   message: 'Anläggningsadressen har ändrats. Den tidigare begäran får inte återanvändas.',
 }
+const CLOSED_REQUEST = {
+  code: 'facility_request_closed',
+  message: 'Ärendet är avslutat. Mejlet skickas inte.',
+}
 const OWNER_REVIEW = {
   code: 'grid_owner_verification_required',
   message: 'Kontrollera nätägaren och den tidigare begäran innan uppgifter skickas.',
@@ -97,6 +101,8 @@ type FacilityEvidence = { site?: Row; queue?: Row; unboundDraft?: boolean }
 
 export async function manualFacilityIssue(companyId: string, row: Row, options: FacilityEvidence = {}) {
   if (!manualFacilityRequest(row)) return null
+  // Ett avslutat ärende har redan fått sitt svar. Ett köat mejl får inte gå ut efteråt.
+  if (options.queue && ['cancelled', 'completed'].includes(String(row.status))) return CLOSED_REQUEST
   return bindingIssue(companyId, row, options, false)
 }
 

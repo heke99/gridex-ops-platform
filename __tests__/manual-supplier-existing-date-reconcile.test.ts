@@ -12,6 +12,7 @@ const io = vi.hoisted(() => ({ db: null as unknown as FakeDb, site: {} as Row, p
   rpc: vi.fn(), queue: vi.fn(), event: vi.fn(), schedule: vi.fn(), route: vi.fn(),
   beforeWrite: null as null | ((payload: Row) => void) }))
 
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   from: (table: string) => {
     const query = io.db.client.from(table) as Row

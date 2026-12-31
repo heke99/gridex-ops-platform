@@ -1,5 +1,7 @@
 // Internal module extracted from customerApplications.ts to keep handwritten production files bounded.
 import { confirmWebsiteOrder, websiteOrderAnswer, websiteOrderTerms } from "@/lib/customer-contracts/productionReceiptTerms";
+import { DYNAMIC_PRICE_RISK_VERSION, websiteDynamicPriceConsent } from "@/lib/customer-legal/dynamicPriceConsent";
+import { isDynamicPriceContract } from "@/lib/customer-legal/obligations";
 import type { IntegrationApiClient } from "@/lib/integrations/apiAuth";
 import { supabaseService } from "@/lib/supabase/service";
 import { completePoaCaptureEvidence } from "@/lib/customers/poaEvidenceCompletion";
@@ -726,6 +728,26 @@ export async function processWebsiteCustomerApplication(input: {
             hint: "Visa order_terms från aktuellt legal-bundle. Betalning för inmatad el vid negativt spotpris är ett separat frivilligt val.",
           });
         }
+      }
+      // Samma prisalternativ som databasen låser avtalet till. Ett annat värde nekas innan kunden skapas.
+      const terms = selectedPublicOffer.price_options?.find((option) => option.price_option_reference === body.price_option_reference)
+        ?? selectedPublicOffer;
+      for (const field of ["binding_months", "notice_months"] as const) {
+        const submitted = body.contract?.[field];
+        if (submitted != null && Number(submitted) !== (terms[field] ?? 0)) {
+          throw new WebsiteApplicationError({
+            message: "Avtalets bindningstid eller uppsägningstid stämmer inte med det valda erbjudandet.",
+            status: 422, code: "contract_terms_differ_from_offer", field: `contract.${field}`, stage: "public_contract_lookup",
+            hint: "Utelämna fältet, eller skicka värdet från samma pris i public-contracts.",
+          });
+        }
+      }
+      if (isDynamicPriceContract(selectedPublicOffer.contract_type) && !websiteDynamicPriceConsent(body.consents)) {
+        throw new WebsiteApplicationError({
+          message: "Kunden behöver läsa om riskerna med tim- eller kvartspris och samtycka till det innan avtalet kan tecknas.",
+          status: 422, code: "dynamic_price_consent_required", field: "consents.dynamic_price_consent", stage: "legal_acceptance",
+          hint: `Visa riskinformationen och skicka { accepted: true, risk_information_version: "${DYNAMIC_PRICE_RISK_VERSION}" }.`,
+        });
       }
       // The resolved public offer is the price-plan source of truth:
       // offer_reference -> price_plan_id UUID -> price_plan_version_id UUID.

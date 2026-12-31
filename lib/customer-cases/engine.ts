@@ -200,14 +200,15 @@ type StopRegister = {
 }
 
 export type CustomerCaseStopPlan = {
-  scope: 'customer' | 'contract'
+  scope: 'customer' | 'site' | 'contract'
   contractId: string | null
   registers: StopRegister[]
 }
 
 /**
  * Derives every local stop from the case's verified scope (OPS-1711-44). A case without a
- * contract keeps the customer-wide stops. A contract case narrows each register to the
+ * contract is limited to the chosen site or metering point. Only a case where nothing was chosen,
+ * or where the handler chose the whole customer, keeps the customer-wide stops. A contract case narrows each register to the
  * contract (underlays) or to its site/metering point; when neither is known the site-scoped
  * registers are skipped and reported instead of being broadened to the whole customer.
  */
@@ -219,7 +220,10 @@ export function planCustomerCaseOperationalStops(caseRow: CustomerCaseRow): Cust
   const outboundOpen: StopFilter = { column: 'status', op: 'in', value: ['draft', 'pending', 'queued', 'prepared', 'ready_to_send'] }
   const exportOpen: StopFilter = { column: 'status', op: 'in', value: ['draft', 'pending', 'queued', 'prepared', 'ready'] }
   const contractId = caseRow.customer_contract_id
-  if (!contractId) {
+  const site = caseRow.site_id
+  const meter = caseRow.metering_point_id
+  const wholeCustomer = caseRow.metadata?.scopeType === 'customer' || (!site && !meter)
+  if (!contractId && wholeCustomer) {
     return { scope: 'customer', contractId: null, registers: [
       { table: 'customer_info_requests', filterSets: [base], skipped: null },
       { table: 'metering_permissions', filterSets: [base], skipped: null },
@@ -228,8 +232,6 @@ export function planCustomerCaseOperationalStops(caseRow: CustomerCaseRow): Cust
       { table: 'billing_underlays', filterSets: [base], skipped: null },
     ] }
   }
-  const site = caseRow.site_id
-  const meter = caseRow.metering_point_id
   const missing = 'Avtalets anläggning och mätpunkt saknas; registret stoppas inte kundbrett utan kräver manuell kontroll.'
   const bySite = (columns: string[], extra: StopFilter[] = []) =>
     site ? columns.map(column => [...base, { column, value: site }, ...extra]) : []
@@ -237,6 +239,15 @@ export function planCustomerCaseOperationalStops(caseRow: CustomerCaseRow): Cust
     meter ? [[...base, { column: 'metering_point_id', value: meter }, ...extra]] : bySite(siteColumns, extra)
   const register = (table: StopRegister['table'], filterSets: StopFilter[][]): StopRegister =>
     ({ table, filterSets, skipped: filterSets.length ? null : missing })
+  if (!contractId) {
+    return { scope: 'site', contractId: null, registers: [
+      register('customer_info_requests', byMeterOrSite(['site_id'])),
+      register('metering_permissions', byMeterOrSite(['site_id', 'customer_site_id'])),
+      register('outbound_requests', byMeterOrSite(['site_id', 'customer_site_id'], [outboundOpen])),
+      register('partner_exports', byMeterOrSite(['site_id'], [exportOpen])),
+      register('billing_underlays', byMeterOrSite(['site_id', 'customer_site_id'])),
+    ] }
+  }
   return { scope: 'contract', contractId, registers: [
     register('customer_info_requests', bySite(['site_id'])),
     register('metering_permissions', byMeterOrSite(['site_id', 'customer_site_id'])),
