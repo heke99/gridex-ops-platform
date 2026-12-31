@@ -9,7 +9,7 @@ import { heldUnderlayPoints } from '@/lib/billing/underlayGenerationResult'
 import * as fixture from './helpers/billingUnderlayFixture'
 import { applyForwardMigration } from './helpers/forwardMigration'
 
-const io = vi.hoisted(() => ({ db: null as unknown as PGlite }))
+const io = vi.hoisted(() => ({ db: null as unknown as PGlite, estimates: false }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', async () => {
   const { createClient } = await import('@supabase/supabase-js')
@@ -20,13 +20,17 @@ vi.mock('@/lib/supabase/service', async () => {
 })
 vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))
 vi.mock('@/lib/billing/invoiceReadiness', () => ({ assertBillingPeriodOpen: async () => undefined, getBillingPeriodLock: async () => null }))
-vi.mock('@/lib/billing/consumptionEstimate', () => ({ companyEstimatesMissingConsumption: async () => false, estimateMissingConsumption: async () => null, missingWindows: () => [] }))
+vi.mock('@/lib/billing/consumptionEstimate', async (original) => {
+  const actual = await original<typeof import('@/lib/billing/consumptionEstimate')>()
+  return { ...actual, companyEstimatesMissingConsumption: async () => io.estimates, missingWindows: (...args: Parameters<typeof actual.missingWindows>) => io.estimates ? actual.missingWindows(...args) : [] }
+})
+vi.mock('@/lib/onboarding/infoRequests', async (original) => ({ ...await original<object>(), createCustomerInfoRequest: async () => { throw new Error('begäran kunde inte skapas') } }))
 
 const OPERATORS: Record<string, string> = { eq: '=', neq: '<>', lt: '<', lte: '<=', gt: '>', gte: '>=' }
 /** PostgREST-läsning med kolumnens egen typ, så att tider och datum jämförs som i databasen. */
 async function read(input: string, init?: RequestInit): Promise<Response> {
   const url = new URL(input), table = url.pathname.replace('/rest/v1/', '')
-  if ((init?.method ?? 'GET') !== 'GET' || !/^[a-z_]+$/.test(table)) throw new Error(`Unsupported request ${init?.method} ${table}`)
+  if ((init?.method ?? 'GET') !== 'GET' || !/^[a-z_0-9]+$/.test(table)) throw new Error(`Unsupported request ${init?.method} ${table}`)
   const types = new Map((await io.db.query<{ n: string; t: string }>(`select attname n, format_type(atttypid, atttypmod) t from pg_attribute where attrelid = $1::regclass and attnum > 0`, [`public.${table}`])).rows.map((row) => [row.n, row.t]))
   const values: string[] = [], where: string[] = []
   let order = '', page = ''
@@ -75,7 +79,7 @@ beforeAll(async () => {
   await seed(`update public.contract_price_snapshots set snapshot_json = $1, pricing_model = 'spot', snapshot_schema_version = 'gridex_contract_pricing_v7_signed_receipt', base_price_components_snapshot = '[{"source_type":"spot","weight_percent":100}]' where company_id = $2`, [JSON.stringify(snapshot), A])
 }, 180_000)
 afterAll(fixture.closeUnderlayDatabase)
-beforeEach(async () => { await fixture.resetUnderlays(); await seed(`update public.metering_points set measurement_type = 'consumption'`) })
+beforeEach(async () => { io.estimates = false; await fixture.resetUnderlays(); await seed(`update public.metering_points set measurement_type = 'consumption'`) })
 
 const run = async () => {
   // Mätvärdenas faktureringsspärr har egna prov; källans kvalificering är utbytt i fixturen.
@@ -175,4 +179,20 @@ it('återstart efter avbrott på andra mätpunkten sparar exakt ett underlag per
   expect(restarted.results.map(row => row.underlayId)).toContain(first.id)
   expect(await live()).toHaveLength(2)
   expect(await billed()).toBe(1200)
+}, LIMIT)
+
+it.each([['utan mätvärden', 0, 5000 * 0.1], ['med fem dygn som saknas', 25, 25 * 10 + 5000 * 0.1 * 5 / 30]] as const)('en kund %s får en uppskattad faktura och den andra går vidare på riktiga värden', async (_, days, expected) => {
+  io.estimates = true
+  vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  await seed(`update public.customers set customer_type = 'private'`)
+  await seed(`update public.grid_owner_data_requests set request_scope = 'billing_underlay', sent_at = '2026-12-05', requested_period_start = null, requested_period_end = null`)
+  if (days) await receive(daily(1, days, 10))
+  await deliver(whole(700), { who: other })
+  const result = await run()
+  expect(result).toMatchObject({ readyForPricing: 2, needsReview: 0 })
+  expect((await of(other.point)).map((row) => row.kwh)).toEqual([700])
+  const [estimated] = await of(own.point)
+  expect(estimated.kwh).toBeCloseTo(expected, 2)
+  const [stored] = await rows<{ system: string; estimate: Record<string, unknown> }>(`select source_system system, payload->'estimate' estimate from public.billing_underlays where id = $1`, [estimated.id])
+  expect(stored).toMatchObject({ system: days ? 'normalized_metering_values+consumption_estimate' : 'consumption_estimate', estimate: { source: 'template', annual_kwh: 5000, settings_revision: 0, method: 'annual_consumption_profile' } })
 }, LIMIT)

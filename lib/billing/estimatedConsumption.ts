@@ -114,7 +114,12 @@ export async function prepareConsumptionEstimate(input: {
     windows: input.windows, stepMs: input.stepMs, annualKwh: annual?.annualKwh ?? null,
   })
   // Fråga i god tid, redan under väntan på mätvärdena.
-  if (!basis.annual && estimate?.method !== 'same_period_last_year' && estimate?.method !== 'recent_four_weeks') await requestAnnual(input)
+  if (!basis.annual && estimate?.method !== 'same_period_last_year' && estimate?.method !== 'recent_four_weeks') {
+    // Går begäran inte att skapa fortsätter de övriga kunderna. Medarbetaren får ändå en uppgift om det behövs.
+    await requestAnnual(input).catch((error) => console.error('[consumption-estimate] annual consumption request failed', {
+      companyId: input.companyId, meteringPointId: input.meteringPointId, error: error instanceof Error ? error.message : String(error),
+    }))
+  }
   if (basis.state === 'waiting_deadline') {
     return { kind: 'wait', message: `estimate_waiting_deadline: Mätvärden saknas. Fakturan väntar på nätägaren till och med ${basis.waitUntil ?? 'fristens slut'} innan förbrukningen uppskattas.` }
   }

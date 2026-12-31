@@ -75,6 +75,10 @@ async function db(input: RequestInfo | URL, init?: RequestInit) {
     expect(body.p_company_id).toBe(company)
     return Response.json([])
   }
+  if (url.pathname.endsWith('/rpc/gridex_open_final_estimate_corrections_v1')) {
+    expect(body.p_company_id).toBe(company)
+    return Response.json(0)
+  }
   expect(init?.method ?? 'GET').toBe('GET')
   const table = url.pathname.split('/').at(-1)
   if (table === 'companies') {

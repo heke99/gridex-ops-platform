@@ -255,6 +255,7 @@ function underlayToInput(
   return {
     companyId,
     preliminary: Boolean(payload.estimate),
+    estimate: payload.estimate && typeof payload.estimate === "object" ? payload.estimate as Record<string, unknown> : null,
     reconciliationOf: stringValue(payload.reconciliation_of),
     billingUnderlayId: stringValue(underlay.id),
     customerId: stringValue(underlay.customer_id),
@@ -704,9 +705,9 @@ export async function calculatePricingPreviewForUnderlay(input: {
   const calculatedLines = zeroEnergy && feeWaived && labelledLines.length === 0
     ? [{ lineType: "base_price", description: "Elförbrukning", quantity: 0, unit: "kWh", unitPriceExVat: 0, amountExVat: 0, vatRate: 0, vatAmount: 0, amountIncVat: 0, sortOrder: 0, metadata: {} }]
     : labelledLines;
-  // Raden följer med till faktura, PDF, fakturafil och Mina sidor.
+  // Raden följer med till faktura, PDF, fakturafil och Mina sidor. Metod, källa och version fryses med fakturans rader.
   if (underlay.preliminary && calculatedLines.length) {
-    calculatedLines.push({ lineType: "estimate_notice", description: ESTIMATED_CONSUMPTION_NOTICE, quantity: 1, unit: "st", unitPriceExVat: 0, amountExVat: 0, vatRate: 0, vatAmount: 0, amountIncVat: 0, sortOrder: 9_000, metadata: { estimate_notice: true } });
+    calculatedLines.push({ lineType: "estimate_notice", description: ESTIMATED_CONSUMPTION_NOTICE, quantity: 1, unit: "st", unitPriceExVat: 0, amountExVat: 0, vatRate: 0, vatAmount: 0, amountIncVat: 0, sortOrder: 9_000, metadata: { estimate_notice: true, ...(underlay.estimate ? { consumption_estimate: underlay.estimate } : {}) } });
   }
   const finalize = (extra: UnfinalizedPricingLine[] = []) => finalizePricingPreview({
     billingUnderlayId: input.billingUnderlayId,
