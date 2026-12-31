@@ -1,0 +1,188 @@
+{
+  "tree": "8a50fbdc4f251caf203ea21c61eefdb85f907fdc",
+  "basePlan": "plan1064/plan.json",
+  "basePreview": "640dc3ba43bd4662e077c002a310cca6630374b2",
+  "changes": [
+    {
+      "path": "__tests__/r4456-contract-early-start.test.ts",
+      "file": "receipt1064/work/__tests__/r4456-contract-early-start.test.ts",
+      "base": "29389ad99d2e423f2e236e8af18a0feb110f52c8",
+      "sha256": "b1248cf26c6822fe7df73e14cee2ac6cb8ca0bbed40418f3891eb78d7fe2a81f",
+      "blob": "8cdbc7da3e05805370ef8d81a0e1af99d2099537",
+      "mode": "100644"
+    },
+    {
+      "path": "app/sign/contract/[token]/page.tsx",
+      "file": "receipt1064/work/app/sign/contract/[token]/page.tsx",
+      "base": "f0d7f0fdac0059153aff23664025f7e9a0c3f874",
+      "sha256": "dcc173ea8569d72f3237e873f10a5e2b8ab827328cc0d6483ae6767fe80dabc6",
+      "blob": "f6a53bf7a391af5e2fccba82e9c3e46abc27a0e2",
+      "mode": "100644"
+    },
+    {
+      "path": "lib/customer-contracts/onlineSigning.ts",
+      "file": "receipt1064/work/lib/customer-contracts/onlineSigning.ts",
+      "base": "a90203f96622266283fbf2e622f6505d601ffd8f",
+      "sha256": "5bd0f543b19669c54c99cdb46aed863a1a0cf040c252822d00fa0e9a6c54f0cc",
+      "blob": "2880d78e82037b139954d22c751c485f1001e6e2",
+      "mode": "100644"
+    },
+    {
+      "path": "lib/customer-contracts/receiptPayment.ts",
+      "file": "receipt1064/work/lib/customer-contracts/receiptPayment.ts",
+      "base": null,
+      "sha256": "38c8d26602e84e72eb937043e1e111f104b7587326def18798157ec909777a81",
+      "blob": "386256a09447e9fa5070c35d57fa58d56089965d",
+      "mode": "100644"
+    },
+    {
+      "path": "app/admin/system-health/automationAccountPanel.tsx",
+      "file": "agent1076/work/app/admin/system-health/automationAccountPanel.tsx",
+      "base": "c7668590da44962596203949e9fbcb943ebddc4f",
+      "sha256": "4a5f198132542c9483251f74f23acea9d236654e342f11eeef196d5a6127f999",
+      "blob": "fb8e89c006329652965cfdea1ab57358d6da98e5",
+      "mode": "100644"
+    },
+    {
+      "path": "app/admin/system-health/page.tsx",
+      "file": "agent1076/work/app/admin/system-health/page.tsx",
+      "base": "d681a832542daf949f422ae667ae2bf417005fe1",
+      "sha256": "ca4ebd47870e983b4d2d3675c3cfb73d2a4d9c90d78d0149432ea9654b99674a",
+      "blob": "e92d0d84fafd897c45b4cc610cfbe8fd510f63db",
+      "mode": "100644"
+    },
+    {
+      "path": "__tests__/switch-account-check.test.ts",
+      "file": "agent1076/work/__tests__/switch-account-check.test.ts",
+      "base": null,
+      "sha256": "0fdb9d234e324d1b4e52232de909a306f1b9ebbb104c32505a9b401df44fd8db",
+      "blob": "8d1e23a49bc186f1bc18e358c6b1b3975667e819",
+      "mode": "100644"
+    },
+    {
+      "path": "lib/customer-operations/switchAccountCheck.ts",
+      "file": "agent1076/work/lib/customer-operations/switchAccountCheck.ts",
+      "base": null,
+      "sha256": "3b3b3f3b981fa2746574f3c623a7c7bd1da3a575c0769e64a798f87c918d9fb3",
+      "blob": "01a337f1de384f16e1949113c866fe72aed19261",
+      "mode": "100644"
+    },
+    {
+      "path": "lib/email/sendCompanyEmail.ts",
+      "file": "first1076/v2/sendCompanyEmail.ts",
+      "base": "1c95f77622baad5f9f48f8b8f0727e8898d973fa",
+      "sha256": "024031afb5b7caddbaea18e00a41ad7fed81a4f44fc4e5bf0fe8229525e98a0f",
+      "blob": "5daf2884349807224d64dc764827341feb91ed5b",
+      "mode": "100644"
+    },
+    {
+      "path": "__tests__/email-outbox-late-result.test.ts",
+      "file": "f27pg1077/origin/email-outbox-late-result.test.ts",
+      "base": "ae3f17184834fe60e6ce2353077424470331e309",
+      "sha256": "f50e3a07f978db2d31f2f5425c6ea08f97fe997a92d6d34c5f7d4c18f24181e4",
+      "blob": "39a4b8aadcd1fae0176ada2794269308356ff51f",
+      "mode": "100644"
+    },
+    {
+      "path": "__tests__/first-mail-gate.test.ts",
+      "file": "complaint1080/work/__tests__/first-mail-gate.test.ts",
+      "base": "cc14dbf081aef6de08b7f050cb10e2c745df67a1",
+      "sha256": "b310347cbfb68aebc0cbe5e4721a57d59a6e6be4d3b5529226c596120a736389",
+      "blob": "39eb270f37d92cdb57e14e442dee54051169240b",
+      "mode": "100644"
+    },
+    {
+      "path": "supabase/migrations/20270120679297_hold_signed_contract_mail_revision.sql",
+      "file": "hold1078/20270120679297_hold_signed_contract_mail_revision.sql",
+      "base": null,
+      "sha256": "ce904d98e968b2a3232ba766b944a67bc754ed10e76ee2b5f992aa70780678b9",
+      "blob": "2a3393e7ab7f26871af158299c0a75a4f6de78e6",
+      "mode": "100644"
+    },
+    {
+      "path": "supabase/migrations/20270120679298_contract_mail_complaint_guard.sql",
+      "file": "complaint1080/forward.sql",
+      "base": null,
+      "sha256": "d710c6bd67a7b82f0a174dd0127b1acf517ad3a800fff36efdbc01aa147de976",
+      "blob": "7b995fbd6c1b395981c624c32471fa8040f0c91a",
+      "mode": "100644"
+    },
+    {
+      "path": "scripts/migration-history-manifest.additions.json",
+      "file": null,
+      "base": "bab6bace612fab6cf8fd891dff101b8d36138855",
+      "sha256": "965f70a5dbc686d296df127284adbf7cb592ffe1159488c91ad6d78460b153da",
+      "blob": "c89c641420e1202c74f8efeee38833c16ac597c6",
+      "mode": "100644"
+    },
+    {
+      "path": "__tests__/signed-contract-blocked-mail.test.ts",
+      "file": "both1118/work/__tests__/signed-contract-blocked-mail.test.ts",
+      "base": null,
+      "sha256": "da8571f9b0c3c97b6963d0de44cc1282f52436b7c464f5ada788d24e3fadc2da",
+      "blob": "cd3bdb0a60ec05cd13e1d19bb7bae566b7992e46",
+      "mode": "100644"
+    },
+    {
+      "path": "app/admin/platform/go-live/first-z03-actions.ts",
+      "file": "gate1137/work/app/admin/platform/go-live/first-z03-actions.ts",
+      "base": "2130e867a9c711f611586d919ce6474bec94f5bf",
+      "sha256": "2612573e1bb00e7d61abe291a4d8006702ee287dcc8f7e62e5a52bc2cbd205a1",
+      "blob": "feb979d6a7810af39accc966433c65e8835a4a55",
+      "mode": "100644"
+    },
+    {
+      "path": "__tests__/first-z03-platform-selection.test.ts",
+      "file": "gate1137/work/__tests__/first-z03-platform-selection.test.ts",
+      "base": null,
+      "sha256": "b3b8cf5b5e4d09a476a5bba603d240f802c05b970c4a79e7a15e3e8cd8fe79bb",
+      "blob": "8a53831a3c94747dbdf4750ed182346bf9ee06fb",
+      "mode": "100644"
+    },
+    {
+      "path": "lib/billing/monthlyMeteringWindows.ts",
+      "file": "point1145/work/lib/billing/monthlyMeteringWindows.ts",
+      "base": "fe647e0dc55f76beb0449fa3b64b2b1501666e33",
+      "sha256": "abad40d93ba0779d62504440676889a261ee4ab93ff0820a1c79da1b6e0f90b7",
+      "blob": "016773fbc25b8bcbf919ed6dd42efd1005f0f607",
+      "mode": "100644"
+    },
+    {
+      "path": "lib/billing/monthlyAutomation.ts",
+      "file": "point1145/work/lib/billing/monthlyAutomation.ts",
+      "base": "cb04d8995d7308a45f49ab868759995054c6d5cf",
+      "sha256": "ceb7bb8fde0622ae58f5de390c7641c71679f2511830a6bbb276dea92aa9d855",
+      "blob": "b2d5364d36ee8fc1250e4b49305fa2da81839b30",
+      "mode": "100644"
+    },
+    {
+      "path": "lib/customers/dataTasks.ts",
+      "file": "strict1143/work/lib/customers/dataTasks.ts",
+      "base": "592f4f5a974bda765aa71100d6234bc70d41cbb5",
+      "sha256": "4997265968b55adbfe6f34dc5a3d8013e77449a83b451987cc4aaf84f2a6efdd",
+      "blob": "2460b207010c9862ead8f2f275cdb3144bbb8cce",
+      "mode": "100644"
+    },
+    {
+      "path": "__tests__/monthly-metering-windows.test.ts",
+      "file": "points1142/work/__tests__/monthly-metering-windows.test.ts",
+      "base": "ceb841418ca7cc469d1b3282cef4c7a738ec9e94",
+      "sha256": "5a845afc587ec7c5e46cf4296321832b0a3b9a4d44cd86c13a170dbcc230fe6e",
+      "blob": "6722778823d494cbf2a1a6f5a57d775a67d0c619",
+      "mode": "100644"
+    },
+    {
+      "path": "__tests__/customer-data-task-strict.test.ts",
+      "file": "strict1143/work/__tests__/customer-data-task-strict.test.ts",
+      "base": null,
+      "sha256": "511b080152685c1879423e332d50722eb3993baf6402f713c46314ed17e040f0",
+      "blob": "892d1885de50d4e9c2428d1cc8afd3aaed049523",
+      "mode": "100644"
+    }
+  ],
+  "append": {
+    "20270120679297_hold_signed_contract_mail_revision.sql": "ce904d98e968b2a3232ba766b944a67bc754ed10e76ee2b5f992aa70780678b9",
+    "20270120679298_contract_mail_complaint_guard.sql": "d710c6bd67a7b82f0a174dd0127b1acf517ad3a800fff36efdbc01aa147de976"
+  },
+  "previewOnly": "e42470e6a98e9b93e1bdcfdd23cf4f7daed42c6a"
+}

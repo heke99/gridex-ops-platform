@@ -1,0 +1,12 @@
+--- a/scripts/migration-history-manifest.additions.json
++++ b/scripts/migration-history-manifest.additions.json
+@@ -1060,6 +1060,8 @@
+     "20270120679293_first_mail_gate.sql": "edcaf346a1c2da4d21bc26adde416bb88f03ef899e034d5082233d4d1435d8e0",
+     "20270120679294_online_acceptance_version.sql": "92bf093eb48131ad54b5c5a5c1e40a742f3bdb53c18be90f4b2edde531ee7bf5",
+     "20270120679295_import_acceptance_version.sql": "693d7cf4185eaab4d3f39f187f18a6cbfcd22857a37d1223175415af7128fdde",
+-    "20270120679296_internal_offer_signature_lock.sql": "2a5f7581fcfba55c467d5066f6ca1262fc174f258aaffc5c9d0b3b6aa688b206"
++    "20270120679296_internal_offer_signature_lock.sql": "2a5f7581fcfba55c467d5066f6ca1262fc174f258aaffc5c9d0b3b6aa688b206",
++    "20270120679297_hold_signed_contract_mail_revision.sql": "ce904d98e968b2a3232ba766b944a67bc754ed10e76ee2b5f992aa70780678b9",
++    "20270120679298_contract_mail_complaint_guard.sql": "d710c6bd67a7b82f0a174dd0127b1acf517ad3a800fff36efdbc01aa147de976"
+   }
+ }

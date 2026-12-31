@@ -1,0 +1,387 @@
+{
+ "changed": [
+  [
+   "-",
+   "SCHEMA",
+   "gridex_manual_mail_read"
+  ],
+  [
+   "gridex_manual_mail_read",
+   "ACL",
+   "FUNCTION open_v1(p_message_id uuid, p_company_id uuid, p_part integer)"
+  ],
+  [
+   "gridex_manual_mail_read",
+   "ACL",
+   "TABLE diagnostics_v1"
+  ],
+  [
+   "gridex_manual_mail_read",
+   "ACL",
+   "TABLE visible_v1"
+  ],
+  [
+   "gridex_manual_mail_read",
+   "FUNCTION",
+   "open_v1(uuid, uuid, integer)"
+  ],
+  [
+   "gridex_manual_mail_read",
+   "VIEW",
+   "diagnostics_v1"
+  ],
+  [
+   "gridex_manual_mail_read",
+   "VIEW",
+   "visible_v1"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.ack_due_at"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.ack_outcome"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.acknowledged_at"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.aperak_status"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.communication_route_id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.company_id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.contrl_status"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.correlation_reference"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.created_at"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.customer_id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.direction"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.environment"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.external_reference"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.failed_at"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.file_name"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.grid_owner_data_request_id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.grid_owner_information_request_id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.interchange_reference"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.message_code"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.message_family"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.message_received_at"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.message_sent_at"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.message_version"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.metering_point_id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.outbound_request_id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.process_type"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.receiver_ediel_id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.receiver_email"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.receiver_sub_address"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.related_message_id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.sender_ediel_id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.sender_sub_address"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.site_id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.status"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.subject"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.switch_request_id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.test_flag"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.transaction_reference"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_messages.updated_at"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_unresolved_items.company_id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_unresolved_items.created_at"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_unresolved_items.ediel_message_id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_unresolved_items.environment"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_unresolved_items.extracted_identifiers"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_unresolved_items.id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_unresolved_items.inbound_email_message_id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_unresolved_items.issue_type"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_unresolved_items.message_code"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_unresolved_items.reason"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_unresolved_items.source_message_id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_unresolved_items.status"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN ediel_unresolved_items.updated_at"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN manual_inbound_messages.company_id"
+  ],
+  [
+   "public",
+   "ACL",
+   "COLUMN manual_inbound_messages.id"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_read_manual_mail_v1(p_message_id uuid, p_company_id uuid, p_part integer)"
+  ],
+  [
+   "public",
+   "ACL",
+   "TABLE ediel_messages"
+  ],
+  [
+   "public",
+   "ACL",
+   "TABLE ediel_unresolved_items"
+  ],
+  [
+   "public",
+   "ACL",
+   "TABLE ediel_unresolved_messages"
+  ],
+  [
+   "public",
+   "ACL",
+   "TABLE gridex_manual_mail_diagnostics_v1"
+  ],
+  [
+   "public",
+   "ACL",
+   "TABLE gridex_manual_mail_review_v1"
+  ],
+  [
+   "public",
+   "ACL",
+   "TABLE manual_inbound_messages"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_read_manual_mail_v1(uuid, uuid, integer)"
+  ],
+  [
+   "public",
+   "VIEW",
+   "gridex_manual_mail_diagnostics_v1"
+  ],
+  [
+   "public",
+   "VIEW",
+   "gridex_manual_mail_review_v1"
+  ]
+ ],
+ "modified": [
+  [
+   "public",
+   "ACL",
+   "TABLE ediel_messages"
+  ],
+  [
+   "public",
+   "ACL",
+   "TABLE ediel_unresolved_items"
+  ],
+  [
+   "public",
+   "ACL",
+   "TABLE ediel_unresolved_messages"
+  ],
+  [
+   "public",
+   "ACL",
+   "TABLE manual_inbound_messages"
+  ]
+ ],
+ "removed": []
+}
