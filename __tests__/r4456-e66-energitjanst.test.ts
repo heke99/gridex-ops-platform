@@ -54,6 +54,12 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120672001_e66_service_company_series')
   await applyForwardMigration(stack.db(), '20270120672101_e66_older_file_after_decisions')
   await applyForwardMigration(stack.db(), '20270120676401_e66_product_not_assigned')
+  await applyForwardMigration(stack.db(), '20270120678001_e66_answers_per_series')
+  await applyForwardMigration(stack.db(), '20270120679320_e66_review_saved_with_decision')
+  await applyForwardMigration(stack.db(), '20270120679321_e66_mail_closed_when_finished')
+  await applyForwardMigration(stack.db(), '20270120679322_e66_changed_quality_is_a_correction')
+  await applyForwardMigration(stack.db(), '20270120679323_e66_correction_after_customer_change')
+  await applyForwardMigration(stack.db(), '20270120679324_e66_receipts_after_period_known')
   // Provets klocka går före den riktiga: starttiden läggs före provets första fil.
   await stack.db().exec(`insert into gridex_e66_intake.reply_transport_start(started_at) values ('2026-12-01') on conflict (only_row) do update set started_at=excluded.started_at`)
   for (const c of productionForm.checks.filter((row) =>
