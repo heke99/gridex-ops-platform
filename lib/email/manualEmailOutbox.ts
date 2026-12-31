@@ -1006,6 +1006,9 @@ async function processManualBatch(input: { companyId?: string | null; limit?: nu
           }
         }
         if (contact.email.toLowerCase() !== toEmail.toLowerCase()) {
+          if (recipientResolution.mail_reply) {
+            throw new PermanentManualSendError('reply_changed', 'Nätägarens adress har ändrats. Granska svaret igen innan du skickar det.')
+          }
           const previous = toEmail
           recipientResolution = {
             ...recipientResolution,

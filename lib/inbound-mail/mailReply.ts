@@ -22,6 +22,7 @@ const TEXTS: Record<string, string> = {
   reply_text_too_long: 'Svaret är för långt. Skriv högst 5 000 tecken.',
   reply_changed: 'Något har ändrats sedan du såg svaret. Läs igenom det en gång till och skicka sedan.',
 }
+export class MailReplyError extends Error {}
 export const mailReplyMessage = (code: string | undefined) => TEXTS[code ?? ''] ?? 'Det gick inte att lägga svaret i kön. Inget har skickats. Försök igen.'
 
 export function replyStatusText(status: string) {
@@ -39,13 +40,13 @@ function call<T>(db: Session, name: string, args: Record<string, unknown>) {
 
 export async function previewMailReply(db: Session, companyId: string, messageId: string, text: string): Promise<ReplyDraft> {
   const { data, error } = await call<ReplyDraft>(db, 'gridex_preview_mail_reply_v1', { p_company: companyId, p_message: messageId, p_text: text })
-  if (error || !data) throw new Error(mailReplyMessage(error?.message))
+  if (error || !data) throw new MailReplyError(mailReplyMessage(error?.message))
   return data
 }
 
 export async function queueMailReply(db: Session, input: { companyId: string; messageId: string; text: string; basis: string }): Promise<string> {
   const { data, error } = await call<string>(db, 'gridex_queue_mail_reply_v1', { p_company: input.companyId, p_message: input.messageId, p_text: input.text, p_basis: input.basis })
-  if (error || !data) throw new Error(mailReplyMessage(error?.message))
+  if (error || !data) throw new MailReplyError(mailReplyMessage(error?.message))
   return data
 }
 

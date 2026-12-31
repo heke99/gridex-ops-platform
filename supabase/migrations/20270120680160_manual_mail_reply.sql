@@ -27,7 +27,7 @@ create function gridex_mail_reply.draft_v1(c uuid,mail uuid,body text) returns j
 language plpgsql stable security definer set search_path=pg_catalog as $$
 declare m public.manual_inbound_messages%rowtype; r public.grid_owner_information_requests%rowtype; o public.companies%rowtype;
  b public.manual_communication_mailboxes%rowtype; k record; channel text; own_id text; refs jsonb; subj text; company_name text; txt text; out jsonb;
- stop text; n integer;
+ stop text; text_length integer;
 begin
  select x.* into m from public.manual_inbound_messages x join gridex_manual_mail_read.visible_v1 v on v.id=x.id
   where x.id=mail and x.company_id=c;
@@ -57,7 +57,7 @@ begin
   where x.environment='production' and x.is_active and x.is_verified and (x.company_id=c or x.company_id is null) and coalesce(btrim(x.from_email),'')<>''
    and lower(btrim(m.mailbox)) in (lower(btrim(x.from_email)),lower(btrim(x.reply_to_email)),lower(btrim(x.imap_username)))
    and not exists(select from public.ediel_mailboxes e where e.is_active and lower(btrim(e.email_address))=lower(btrim(x.from_email)))
-  order by (x.company_id is null),x.id limit 1;
+  order by (lower(btrim(x.from_email))=lower(btrim(m.mailbox))) desc,(x.company_id is null),x.id limit 1;
  if b.id is null then
   select x.* into b from public.manual_communication_mailboxes x
    where x.environment='production' and x.is_active and x.is_verified and x.company_id=c and coalesce(btrim(x.from_email),'')<>''
@@ -79,14 +79,14 @@ begin
  subj:='Re: '||left(coalesce(nullif(subj,''),coalesce(r.case_reference,'Ert mejl')),200);
  company_name:=btrim(regexp_replace(coalesce(nullif(btrim(o.legal_name),''),o.name),'[[:cntrl:]"<>\\]+',' ','g'));
  txt:=btrim(regexp_replace(replace(coalesce(body,''),chr(13),''),'[\x01-\x08\x0b-\x1f\x7f]','','g'),E' \n\t');
- n:=length(txt);
+ text_length:=length(txt);
  out:=jsonb_build_object('messageId',m.id,'requestId',r.id,'to',k.email,'contactId',k.id,'contactSource',k.source,'channel',channel,
   'gridOwnerId',r.grid_owner_id,'otherSender',lower(btrim(coalesce(m.from_email,'')))<>lower(k.email),
   'from',btrim(b.from_email),'fromName',company_name,'replyTo',coalesce(nullif(btrim(b.reply_to_email),''),btrim(b.from_email)),
   'shared',b.company_id is null,'mailboxChanged',stop is not null,'subject',subj,'inReplyTo',own_id,'references',refs,
   'text',txt||E'\n\n'||company_name||case when r.case_reference is not null then E'\nÄrende: '||r.case_reference else '' end);
- if n=0 then return out||jsonb_build_object('stop','reply_text_missing'); end if;
- if n>5000 then return out||jsonb_build_object('stop','reply_text_too_long'); end if;
+ if text_length=0 then return out||jsonb_build_object('stop','reply_text_missing'); end if;
+ if text_length>5000 then return out||jsonb_build_object('stop','reply_text_too_long'); end if;
  -- Ändras ärendet, kontakten, brevlådan eller texten efter förhandsvisningen måste den visas igen.
  return out||jsonb_build_object('basis',encode(sha256(convert_to((out||jsonb_build_object('status',r.status,'at',r.updated_at))::text,'UTF8')),'hex'));
 end $$;
@@ -108,7 +108,7 @@ end $$;
 
 create function public.gridex_queue_mail_reply_v1(p_company uuid,p_message uuid,p_text text,p_basis text) returns uuid
 language plpgsql volatile security definer set search_path=pg_catalog as $$
-declare d jsonb; r public.grid_owner_information_requests%rowtype; found uuid; mail_key text; new_id uuid:=gen_random_uuid(); actor uuid:=auth.uid();
+declare d jsonb; r public.grid_owner_information_requests%rowtype; existing_id uuid; mail_key text; new_id uuid:=gen_random_uuid(); actor uuid:=auth.uid();
 begin
  if gridex_mail_reply.may_reply_v1(p_company) is not true then raise exception 'reply_forbidden' using errcode='42501'; end if;
  perform 1 from public.manual_inbound_messages where id=p_message and company_id=p_company for update;
@@ -120,9 +120,9 @@ begin
  d:=gridex_mail_reply.draft_v1(p_company,p_message,p_text);
  if d is null then raise exception 'reply_message_missing' using errcode='42501'; end if;
  -- Samma text på samma mejl är samma svar, också vid dubbelklick eller om sidan laddas om.
- select q.id into found from public.manual_email_outbox q where q.company_id=p_company and q.request_id=r.id
+ select q.id into existing_id from public.manual_email_outbox q where q.company_id=p_company and q.request_id=r.id
   and q.recipient_resolution#>>'{mail_reply,message_id}'=p_message::text and q.body_text=d->>'text' and q.status<>'failed' limit 1;
- if found is not null then return found; end if;
+ if existing_id is not null then return existing_id; end if;
  if d->>'stop' is not null then raise exception '%',d->>'stop'; end if;
  if d->>'basis' is distinct from p_basis or p_basis is null then raise exception 'reply_changed'; end if;
 

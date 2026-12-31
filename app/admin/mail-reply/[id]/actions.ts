@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { requireAdminActionAccess } from '@/lib/admin/guards'
-import { mailReplyMessage, previewMailReply, queueMailReply, type ReplyDraft } from '@/lib/inbound-mail/mailReply'
+import { MailReplyError, mailReplyMessage, previewMailReply, queueMailReply, type ReplyDraft } from '@/lib/inbound-mail/mailReply'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { assertUserCanOperateCompany } from '@/lib/tenant/scope'
 
@@ -27,6 +27,6 @@ export async function mailReplyAction(_previous: MailReplyState, form: FormData)
     revalidatePath(`/admin/mail-reply/${messageId}`)
     return { text: '', done: true }
   } catch (error) {
-    return { text, error: error instanceof Error ? error.message : mailReplyMessage(undefined) }
+    return { text, error: error instanceof MailReplyError ? error.message : mailReplyMessage(undefined) }
   }
 }

@@ -4,7 +4,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { applyForwardMigration } from './helpers/forwardMigration'
+import { applyPendingMigrations } from './helpers/companyIsolationDatabase'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
 import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteServiceClient'
@@ -40,7 +40,7 @@ const sent = () => io.sent as Mail[]
 const session = (user: string) => ({ rpc: async (name: string, args: Record<string, unknown>) => {
   await io.db.exec('begin')
   try {
-    await io.db.query(`select set_config('request.jwt.claims',$1,true)`, [JSON.stringify({ sub: user, role: 'authenticated', session_id: id(9000), aal: 'aal2' })])
+    await io.db.query(`select set_config('request.jwt.claims',$1,true)`, [JSON.stringify({ sub: user, role: 'authenticated', session_id: user, aal: 'aal2' })])
     await io.db.exec('set local role authenticated')
     const keys = Object.keys(args)
     const { rows: found } = await io.db.query<{ v: unknown }>(`select public.${name}(${keys.map((key, n) => `${key}=>$${n + 1}`).join(',')}) v`, Object.values(args))
@@ -57,10 +57,10 @@ beforeAll(async () => {
   io.db = await createFullCanonicalDatabase()
   await prepareServiceRole(io.db)
   await insertMigrationReferenceRows(io.db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog'])
-  await applyForwardMigration(io.db, '20270120680160_manual_mail_reply')
+  await applyPendingMigrations(io.db)
   await seed(`insert into auth.users(id,email,email_confirmed_at) select u,u||'@person.test',now() from unnest(array['${OWNER_A}','${STAFF_A}','${OWNER_B}','${ADMIN}']::uuid[]) u;
     insert into user_profiles(id,email,full_name,user_status) select id,email,'Person '||right(id::text,2),'active' from auth.users where id::text like 'e666%' on conflict (id) do update set full_name=excluded.full_name,user_status='active';
-    insert into auth.sessions(id,user_id) values('${id(9000)}','${ADMIN}');
+    insert into auth.sessions(id,user_id) select id,id from auth.users where id::text like 'e666%';
     insert into companies(id,name,legal_name,status,is_active,operating_environment) values('${A}','Bolag A','Bolag A AB','active',true,'production'),('${B}','Bolag B','Bolag B AB','active',true,'production');
     insert into platform_outbound_state(id,globally_frozen) values(true,false) on conflict (id) do update set globally_frozen=false;
     insert into admin_users(user_id,role,is_active) values('${ADMIN}','super_admin',true);
@@ -70,6 +70,18 @@ beforeAll(async () => {
     insert into platform_market_actors(id,name,status,match_status,verified_at) values('${ACTOR}','Exempelnät','active','verified',now());
     insert into platform_actor_roles(actor_id,actor_role) values('${ACTOR}','grid_owner');
     insert into grid_owners(id,name,owner_code,verified_for_customer_flow,verification_status,technical_owner_only,is_active,platform_market_actor_id) values('${GRID}','Exempelnät','EXN',true,'verified',false,true,'${ACTOR}');
+    insert into company_capabilities(company_id,capability_code,enabled,readiness_status) values('${A}','email_outbound',true,'ready');
+    insert into metering_mail_settings(company_id,sending_enabled) values('${A}',true);
+    insert into metering_points(id,company_id,customer_id,site_id,customer_site_id,grid_owner_id,metering_point_id,meter_point_id,grid_area_code)
+      values('${id(701)}','${A}','${CUSTOMER}','${SITE}','${SITE}','${GRID}','735999999999999999','735999999999999999','NÄT');
+    insert into customer_contracts(id,company_id,customer_id,status) values('${id(702)}','${A}','${CUSTOMER}','active');
+    insert into customer_supply_periods(company_id,customer_id,metering_point_id,contract_id,customer_contract_id,start_date,status)
+      values('${A}','${CUSTOMER}','${id(701)}','${id(702)}','${id(702)}','2026-01-01','active');
+    insert into grid_owner_data_requests(id,company_id,customer_id,site_id,metering_point_id,grid_owner_id,request_scope,status,sent_at,request_payload,requested_period_start,requested_period_end)
+      values('${id(703)}','${A}','${CUSTOMER}','${SITE}','${id(701)}','${GRID}','meter_values','failed',now(),'{}','2026-10-31','2026-11-30');
+    insert into metering_request_cases(id,company_id,customer_id,customer_site_id,metering_point_id,grid_owner_id,data_request_id,environment,period_start,period_end,resolution,information_request_id,step)
+      values('${id(704)}','${A}','${CUSTOMER}','${SITE}','${id(701)}','${GRID}','${id(703)}','production','2026-10-31T23:00Z','2026-11-30T23:00Z','month','${REQUEST}','mejlat');
+    insert into metering_request_case_events(company_id,case_id,source_key,step,message) values('${A}','${id(704)}','svar:${MAIL}','svar','Läst');
     insert into customer_sites(id,company_id,customer_id,grid_owner_id) values('${SITE}','${A}','${CUSTOMER}','${GRID}')`)
 }, 300_000)
 afterAll(() => io.db?.close())
@@ -88,6 +100,13 @@ beforeEach(async () => {
 }, 60_000)
 
 describe('svar i samma tråd', () => {
+  it('ändrad kontakt efter köläggning kräver ny förhandsvisning', async () => {
+    await queue(OWNER_A)
+    await seed(`update grid_owner_contact_channels set email='ny@nat.test'`)
+    await processManualEmailOutbox()
+    expect(sent()).toEqual([])
+    expect(await outbox()).toMatchObject([{ status: 'failed' }])
+  })
   it('ägaren ser svaret först, och det går till rätt adress från samma brevlåda i samma tråd', async () => {
     const seen = await preview(OWNER_A)
     expect(seen).toMatchObject({ to: 'svar@nat.test', from: 'gemensam@plattform.test', fromName: 'Bolag A AB', shared: true, mailboxChanged: false, otherSender: false, subject: 'Re: Mätvärden' })
@@ -161,6 +180,10 @@ describe('stopp med klar text', () => {
   it('en annan avsändare får inte svaret; det går till den godkända adressen och det syns', async () => {
     await seed(`update manual_inbound_messages set from_email='okand@annan.test'`)
     expect(await preview(OWNER_A)).toMatchObject({ to: 'svar@nat.test', otherSender: true })
+  })
+  it('exakt brevlåda har företräde framför en annan brevlådas svarsadress', async () => {
+    await seed(`update manual_communication_mailboxes set reply_to_email='gemensam@plattform.test' where company_id is not null`)
+    expect(await preview(OWNER_A)).toMatchObject({ from: 'gemensam@plattform.test', shared: true })
   })
   it('brevlådan är borta: bolagets egen används och det syns', async () => {
     await seed('update manual_communication_mailboxes set is_active=false where company_id is null')

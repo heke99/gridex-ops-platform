@@ -16,4 +16,4 @@ Bygger på E2 (`claude/ratta-e2-automatiska-varden-20261231`). Migreringen måst
 
 ## Kontrollsummor (sha256)
 
-- `20270120680160_manual_mail_reply.sql`: `0f36e50f61f79e2850b6783a946b8c4840b43cd07f8683b6a3abff6d55230447`
+- `20270120680160_manual_mail_reply.sql`: `acee8567a86936b11295db5e2ba1392158bce2291b59e7e56b4e0c6fd4605ccf`
