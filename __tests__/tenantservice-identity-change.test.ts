@@ -1,3 +1,4 @@
+import { documentFontText } from '@/lib/pdf/documentFont'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -250,8 +251,11 @@ describe('F12 takeover of binding contracts, PDF and recipient', () => {
     expect(snapshot.terms.map((t) => t.title)).toEqual(['Allmänna avtalsvillkor'])
     expect(request.takeover_snapshot_sha256).toBe(createHash('sha256').update(JSON.stringify(snapshot)).digest('hex'))
     const pdfText = Buffer.from((sent[0].attachments as Array<{ content: string }>)[0].content, 'base64').toString('latin1')
-    expect(pdfText).toContain('AV-1')
-    expect(pdfText).toContain('Allm')
+    // Punktlistans rader skrivs med det inbäddade teckensnittet, som glyfnummer.
+    const glyphs = (text: string) => documentFontText(text)!.slice(1, -1)
+    expect(pdfText).toContain(glyphs('AV-1'))
+    expect(pdfText).toContain(glyphs('Allmänna avtalsvillkor'))
+    expect(pdfText).not.toContain(glyphs('AV-2'))
 
     const token = /\/confirm\/identity\/([0-9a-f]{64})/.exec(String(sent[0].htmlBody))?.[1] as string
     const view = await mod.loadIdentityChangeForApproval(token)

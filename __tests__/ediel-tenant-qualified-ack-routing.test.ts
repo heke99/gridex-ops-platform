@@ -11,6 +11,7 @@ vi.mock('@/lib/ediel/tenant/resolveInboundTenant', () => ({
   extractMarketActorEdielIdFromRawPayload: () => null,
   inboundLegalReceiverEdielId: (_rawPayload: unknown, receiver: string | null) => receiver ?? null,
   tenantResolutionForStorage: (resolution: unknown) => resolution,
+  utiltsSubordinateRole: () => null,
   resolveInboundTenantFromIdentifiers: async () => io.directory() ?? ({ status: 'resolved', companyId: 'tenant-a', evidence: [{ companyId: 'tenant-a', source: 'transport_route', score: 200, details: {} }], candidateCompanyIds: ['tenant-a'], reasons: [], warnings: [] }),
 }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from(table: string) {
