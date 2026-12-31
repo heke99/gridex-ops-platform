@@ -15,7 +15,7 @@ type Plan = { corrected: boolean; steps: Step[]; names: string[]; receipt: Recor
 
 const harness = String.raw`
 import ast,hashlib,json,os,pathlib,re,subprocess,sys,tempfile,textwrap,types
-repo=pathlib.Path.cwd();text=(repo/'.github/workflows/ediel-db01-current-native.yml').read_text()
+repo=pathlib.Path.cwd();text=__import__('runpy').run_path('scripts/ediel-db01/workflow_source.py')['read'](repo)
 source=textwrap.dedent(text.split('cat > "$DB01_PRIVATE/qualify-current-guards.py" <<\'PY\'\n',1)[1].split('\n          PY',1)[0])
 definitions,stages=source.split('mode=sys.argv[1]',1)
 initial=ast.parse(textwrap.dedent(text.split("python3 - <<'PY'\n",1)[1].split('\n          PY',1)[0]))
