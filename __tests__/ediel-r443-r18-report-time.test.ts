@@ -224,7 +224,7 @@ describe('R18 rapporttid för mottagna kvartar med bolags- och transaktionskoppl
     await db.exec('begin')
     const sid = '20000000-0000-4000-8000-000000000011'
     const { raw, transactions } = await receive(sid, '2027-03-28', [['260831:1811', '270328:0343'], ['202703281811', '202703280240'],
-      ['?+0200:406', '?+0100:406'], ['202607010000202607010015', '202703280145202703280215'], ['202607010020', '202703280230']],
+      ['202607010000202607010015', '202703280145202703280215'], ['202607010020', '202703280230']],
       '2027-03-28T03:47:00+02:00')
     const [transaction] = await transactionOf(sid)
     // Innan rapporttiden finns härleds ingen kvart ur registrering eller mottagning.
@@ -264,7 +264,7 @@ describe('R18 rapporttid för mottagna kvartar med bolags- och transaktionskoppl
     await db.exec('begin')
     const sid = '20000000-0000-4000-8000-000000000012'
     await receive(sid, '2027-03-28', [['260831:1811', '270328:0343'], ['202703281811', '202703280240'],
-      ['?+0200:406', '?+0100:406'], ['202607010000202607010015', '202703280145202703280215'], ['202607010020', '202703280230']],
+      ['202607010000202607010015', '202703280145202703280215'], ['202607010020', '202703280230']],
       '2027-03-28T03:47:00+02:00')
     const [transaction] = await transactionOf(sid)
     as(other, actorB)
@@ -294,7 +294,7 @@ describe('R18 rapporttid för mottagna kvartar med bolags- och transaktionskoppl
     await db.exec('begin')
     const sid = '20000000-0000-4000-8000-000000000013'
     await receive(sid, '2027-01-01', [['260831:1811', '270101:0043'], ['202701011811', '202701010040'],
-      ['?+0200:406', '?+0100:406'], ['202607010000202607010015', '202612312345202701010015'], ['202607010020', '202701010030']],
+      ['202607010000202607010015', '202612312345202701010015'], ['202607010020', '202701010030']],
       '2027-01-01T00:47:00+01:00')
     const [transaction] = await transactionOf(sid)
     as(company, actor)
@@ -310,7 +310,7 @@ describe('R18 rapporttid för mottagna kvartar med bolags- och transaktionskoppl
     await db.exec('begin')
     const sid = '20000000-0000-4000-8000-000000000014'
     await receive(sid, '2027-03-28', [['260831:1811', '270328:0343'], ['202703281811', '202703280240'],
-      ['?+0200:406', '?+0100:406'], ['202607010000202607010015', '202703280145202703280215'], ['202607010020', '202703280230']],
+      ['202607010000202607010015', '202703280145202703280215'], ['202607010020', '202703280230']],
       '2027-03-28T03:47:00+02:00')
     const [transaction] = await transactionOf(sid)
     const page = async (message: string) => renderToStaticMarkup(await AdminMeteringPage({ searchParams: Promise.resolve({ rapporttider: message }) }))

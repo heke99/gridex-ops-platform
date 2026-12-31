@@ -34,8 +34,13 @@ function schemaFunction(name: string) {
   if (start < 0 || end < 0) throw new Error(`Missing function definition for ${name}`)
   return schema.slice(start, end + 4)
 }
+// 20270120679406 ändrade paid_at i samma funktion efter den här migreringen. Den har ett eget prov.
+const LATER_PAID_AT = `    -- A reopened invoice is unpaid again. Otherwise a missing paid_at never clears a stored payment time.
+    paid_at=case when excluded.status in ('sent','overdue') then excluded.paid_at
+      else coalesce(excluded.paid_at, invoice.paid_at) end,`
+const EARLIER_PAID_AT = '    -- As before: a missing paid_at never clears a stored payment time.\n    paid_at=coalesce(excluded.paid_at, invoice.paid_at),'
 // Current main body, or the main body rebuilt from a later capture that already holds the forward.
-const mirrorPre = schemaFunction('public.gridex_mirror_invoice_provider_portal_status').replace(NEW_TAIL, OLD_TAIL)
+const mirrorPre = schemaFunction('public.gridex_mirror_invoice_provider_portal_status').replace(NEW_TAIL, OLD_TAIL).replace(LATER_PAID_AT, EARLIER_PAID_AT)
 const POST_SHA = sha(
   mirrorPre.slice(mirrorPre.indexOf('AS $$') + 5, mirrorPre.lastIndexOf('$$;')).replace(OLD_TAIL, NEW_TAIL),
 )

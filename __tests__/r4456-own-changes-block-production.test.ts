@@ -301,7 +301,7 @@ it('uppgifter som går tillbaka till ett tidigare läge ger en ny gällande bild
 describe('migreringen över de kända formerna av bildfunktionen', () => {
   const NAME = 'public.canonical_capture_ediel_configuration_snapshot_v1_unchecked'
   const migration = readFileSync('supabase/migrations/20261231880000_ediel_own_changes_block_production.sql', 'utf8')
-  const body = (file: string) => readFileSync(`supabase/migrations/${file}.sql`, 'utf8').match(/^create or replace function public\.canonical_capture_ediel_configuration_snapshot_v1_unchecked\([\s\S]*?^\$\$;/m)![0]
+  const body = (file: string) => readFileSync(`supabase/migrations/${file}.sql`, 'utf8').match(/^create or replace function public\.canonical_capture_ediel_configuration_snapshot_v1_unchecked\([\s\S]*?^\$\$;/im)![0]
   /** Databasen som den ser ut före migreringen: bilden saknar de nya fälten och bolaget är i drift med den. */
   async function before() {
     await quiet(`delete from ediel_configuration_snapshots; drop trigger canonical_snapshot_communication_routes on communication_routes; update ediel_production_state set state='blocked' where company_id='${GRIDEX}'`)
@@ -328,6 +328,8 @@ describe('migreringen över de kända formerna av bildfunktionen', () => {
   const form = async () => (await read<{ h: string }>(`select md5(prosrc) as h from pg_proc where oid='${NAME}(uuid,uuid,text)'::regprocedure`))[0].h
 
   it.each(['20260903162000_ediel_tenant_readiness_revalidation', '20260930145202_ediel_scoped_capability_readiness'])('ersätter formen från %s', async (file) => {
+    // Senare migreringar (20270120679503 och 20270120679505) ändrar funktionen igen. Här jämförs filens egen form.
+    await db.exec(body('20261231880000_ediel_own_changes_block_production'))
     const wanted = await form()
     await db.exec(body(file)); expect(await form()).not.toBe(wanted)
     await db.exec(migration)
