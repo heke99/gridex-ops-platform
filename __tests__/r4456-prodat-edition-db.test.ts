@@ -17,6 +17,7 @@ beforeAll(async () => {
     '20261230700000_ediel_rule_edition_termination_notice',
     '20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient',
     '20270120679144_ediel_rule_edition_utilts_agreement',
+    '20270120679302_ediel_rule_edition_utilts_header',
   ]) await db.exec(ruleEditionBlock(readFileSync(`supabase/migrations/${name}.sql`, 'utf8')))
   await db.exec('set role service_role; set default_transaction_read_only = on')
 }, 60_000)
