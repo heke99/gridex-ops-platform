@@ -48,18 +48,26 @@ export async function ensureDynamicPriceConsentForSigning(input: {
 }): Promise<'not_required' | 'recorded' | 'existing'> {
   if (!isDynamicPriceContract(input.contractType)) return 'not_required'
   if (!input.accepted || input.riskInformationVersion !== DYNAMIC_PRICE_RISK_VERSION) throw new DynamicPriceConsentRequiredError()
-  const { data, error } = await scopedSelect(input.companyId, 'customer_legal_records', 'id,details')
-    .eq('kind', 'dynamic_price_consent').eq('contract_id', input.contractId).is('closed_at', null).limit(100)
-  if (error) throw error
-  // Ett äldre samtycke är inget bevis för en ny risktext, en ny begäran eller ett nytt pris.
-  const same = (data as Array<{ details?: Record<string, unknown> | null }> | null ?? []).some(({ details }) =>
-    details?.riskInformationVersion === DYNAMIC_PRICE_RISK_VERSION && (!input.basis ||
-      (details.signatureRequestId === input.basis.signatureRequestId && details.pricingSnapshotSha256 === input.basis.pricingSnapshotSha256)))
-  if (same) return 'existing'
-  await recordCustomerLegalEvent({
-    companyId: input.companyId, kind: 'dynamic_price_consent', customerId: input.customerId, contractId: input.contractId,
-    occurredOn: input.today, details: { riskInformationVersion: DYNAMIC_PRICE_RISK_VERSION, channel: input.channel ?? 'online_signing', ...input.basis }, actorUserId: input.actorUserId ?? null,
-  })
+  const alreadySaved = async () => {
+    const { data, error } = await scopedSelect(input.companyId, 'customer_legal_records', 'id,details')
+      .eq('kind', 'dynamic_price_consent').eq('contract_id', input.contractId).is('closed_at', null).limit(100)
+    if (error) throw error
+    // Ett äldre samtycke är inget bevis för en ny risktext, en ny begäran eller ett nytt pris.
+    return (data as Array<{ details?: Record<string, unknown> | null }> | null ?? []).some(({ details }) =>
+      details?.riskInformationVersion === DYNAMIC_PRICE_RISK_VERSION && (!input.basis ||
+        (details.signatureRequestId === input.basis.signatureRequestId && details.pricingSnapshotSha256 === input.basis.pricingSnapshotSha256)))
+  }
+  if (await alreadySaved()) return 'existing'
+  try {
+    await recordCustomerLegalEvent({
+      companyId: input.companyId, kind: 'dynamic_price_consent', customerId: input.customerId, contractId: input.contractId,
+      occurredOn: input.today, details: { riskInformationVersion: DYNAMIC_PRICE_RISK_VERSION, channel: input.channel ?? 'online_signing', ...input.basis }, actorUserId: input.actorUserId ?? null,
+    })
+  } catch (error) {
+    // Två klick samtidigt: det andra finner samma samtycke. Andra fel förs vidare.
+    if (await alreadySaved()) return 'existing'
+    throw error
+  }
   return 'recorded'
 }
 
