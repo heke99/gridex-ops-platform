@@ -82,7 +82,7 @@ function errorCodeOf(error: unknown, fallback: string): string {
   return (match?.[0] ?? fallback).slice(0, 80)
 }
 
-type FailedNotice = { customer_id: string; communication_log_id: string; grace_anchor_at: string; retry_due: boolean }
+type FailedNotice = { customer_id: string; communication_log_id: string; grace_anchor_at: string; retry_due: boolean; attempts: number }
 
 const STATUS_PAGE_SIZE = 1000
 
@@ -207,8 +207,8 @@ export async function runPortalRetentionForCompanies(input: {
             const { createCustomerDataTask } = await import('@/lib/customers/dataTasks')
             await createCustomerDataTask({
               companyId, customerId: notice.customer_id, actorUserId: input.actorUserId,
-              taskType: 'contact_customer', priority: 'high', matchDescription: true, requirePersisted: true,
-              description: `Mejlet om att kundportalen stängs kom inte fram. Kontrollera kundens e-postadress. Portalen är öppen tills ett nytt mejl har skickats. Karens från ${notice.grace_anchor_at}.`,
+              taskType: 'contact_customer', priority: 'high', matchDescription: true, includeClosed: true, requirePersisted: true,
+              description: `Mejlet om att kundportalen stängs kom inte fram (försök ${notice.attempts}). Kontrollera kundens e-postadress. Portalen är öppen tills ett nytt mejl har skickats. Karens från ${notice.grace_anchor_at}.`,
             })
           } catch {
             failed += 1
