@@ -164,6 +164,8 @@ export const WEAK_CONTROL: Record<string, string> = {
     'gridex_register_bilateral_prodat_agreement_v1'),
   ...each('Kräver superadmin i egen session. Provbolagets handläggare stannar där. first-mail-approval-sql visar att en ägare i ett annat bolag inte kan väljas.',
     'gridex_assign_first_send_owner_v1'),
+  ...each('Kräver bolagets ägare eller superadmin i egen session, ett mejl med hela tråden och det bekräftade svaret. bygg-svar-pa-mejl visar att ett annat bolags ägare nekas, både med rätt och eget bolag.',
+    'gridex_queue_mail_reply_v1'),
   ...each('Kräver en hel kedja av bekräftat byte, leveransperiod och mätvärden. Provraden stannar innan raderna skiljs åt.',
     'ediel_save_production_compensation_v1', 'gridex_check_underlay_history_needs_v1', 'gridex_list_portal_contract_delivery_ends_v1',
     'gridex_portal_verified_supply_ends_v1', 'gridex_reconcile_brp_days_v1', 'gridex_release_consumption_day_v1',
