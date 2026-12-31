@@ -29,8 +29,8 @@ const fixtures=[selected(1),selected(2,'existing'),selected(3,'absent'),selected
   {state:'held',reason:'route',receiverEdielId:'70008'},selected(9)]
 const ok=(data:unknown)=>({data,error:null})
 const lists={ready:false,lists:[
-  {version:'v2',sourceId:id(400),approved:true,current:true,fetchedAt:'2026-12-30T19:00:00Z',nextUpdate:'2026-12-31T19:00:00Z',failureCode:null,failedAt:null},
-  {version:'v3',sourceId:id(401),approved:true,current:false,fetchedAt:null,nextUpdate:null,failureCode:'crl_host_not_allowed',failedAt:'2026-12-30T19:00:00Z'}]}
+  {version:'v2',sourceId:id(400),approved:true,current:true,fetchedAt:'2026-12-30T19:00:00Z',checkedAt:'2026-12-30T19:00:00Z',nextUpdate:'2026-12-31T19:00:00Z',failureCode:null,failedAt:null},
+  {version:'v3',sourceId:id(401),approved:true,current:false,fetchedAt:null,checkedAt:null,nextUpdate:null,failureCode:'crl_host_not_allowed',failedAt:'2026-12-30T19:00:00Z'}]}
 const moves={moves:[{receiverEdielId:'80001',key:'d'.repeat(64),certificates:1}],
   reviews:[{receiverEdielId:'80002',problem:'duplicate'},{receiverEdielId:'80003',problem:'address_and_subaddress'}]}
 const routeCall=[routes,{p_actor_user_id:userId,p_company_id:companyId}]

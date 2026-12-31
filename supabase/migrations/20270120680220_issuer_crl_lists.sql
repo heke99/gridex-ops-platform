@@ -1,5 +1,6 @@
 -- Spärrlistor för de godkända utfärdarna EDIEL CA v2 och v3. Registreringens
--- kvitto har bara listans avtryck. Sändning kräver en hämtad lista som gäller nu.
+-- kvitto har bara listans avtryck. Sändning kräver en hämtad lista. En lista som har
+-- gått ut används vidare med larm tills nästa finns (SV.03), som i de äldre källorna.
 -- Rotbeslutets id är också källans id. Det befintliga hämtjobbet tar därför med
 -- listorna utan ny schemaläggning. Listans signatur kontrolleras i TypeScript före
 -- lagringen. Här prövas utfärdare, avtryck, tider och återspelning på nytt.
@@ -10,7 +11,8 @@ SET LOCAL check_function_bodies=on;
 CREATE TABLE gridex_certificate_trust.issuer_crl_snapshots (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  decision_id uuid NOT NULL REFERENCES gridex_certificate_trust.ca_root_decisions(id),
- crl_pem text NOT NULL CHECK(octet_length(crl_pem) BETWEEN 1 AND 1048576),
+ -- Samma gräns som platform_public_pem_v1. Hämtningens gräns i crlFetch.ts ryms i den.
+ crl_pem text NOT NULL CHECK(octet_length(crl_pem) BETWEEN 1 AND 5592406),
  crl_sha256 text NOT NULL CHECK(crl_sha256 ~ '^[0-9a-f]{64}$'),
  this_update timestamptz NOT NULL, next_update timestamptz NOT NULL,
  fetched_at timestamptz NOT NULL, recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -26,15 +28,27 @@ CREATE TABLE gridex_certificate_trust.issuer_crl_failures (
 );
 CREATE INDEX issuer_crl_failures_newest ON gridex_certificate_trust.issuer_crl_failures(decision_id,failed_at DESC);
 CREATE INDEX issuer_crl_failures_previous ON gridex_certificate_trust.issuer_crl_failures(previous_snapshot_id);
+-- En förtida hämtning som gav samma lista. Hämttid och kontrolltid hålls isär.
+CREATE TABLE gridex_certificate_trust.issuer_crl_checks (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ snapshot_id uuid NOT NULL REFERENCES gridex_certificate_trust.issuer_crl_snapshots(id),
+ checked_at timestamptz NOT NULL, recorded_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX issuer_crl_checks_newest ON gridex_certificate_trust.issuer_crl_checks(snapshot_id,checked_at DESC);
+ALTER TABLE gridex_certificate_trust.issuer_crl_checks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE gridex_certificate_trust.issuer_crl_checks FORCE ROW LEVEL SECURITY;
 ALTER TABLE gridex_certificate_trust.issuer_crl_snapshots ENABLE ROW LEVEL SECURITY;
 ALTER TABLE gridex_certificate_trust.issuer_crl_snapshots FORCE ROW LEVEL SECURITY;
 ALTER TABLE gridex_certificate_trust.issuer_crl_failures ENABLE ROW LEVEL SECURITY;
 ALTER TABLE gridex_certificate_trust.issuer_crl_failures FORCE ROW LEVEL SECURITY;
-REVOKE ALL ON TABLE gridex_certificate_trust.issuer_crl_snapshots,gridex_certificate_trust.issuer_crl_failures
+REVOKE ALL ON TABLE gridex_certificate_trust.issuer_crl_snapshots,gridex_certificate_trust.issuer_crl_failures,
+ gridex_certificate_trust.issuer_crl_checks
  FROM PUBLIC,anon,authenticated,service_role;
 CREATE TRIGGER immutable_issuer_list BEFORE UPDATE OR DELETE OR TRUNCATE ON gridex_certificate_trust.issuer_crl_snapshots
  FOR EACH STATEMENT EXECUTE FUNCTION gridex_certificate_trust.immutable_v1();
 CREATE TRIGGER immutable_issuer_list BEFORE UPDATE OR DELETE OR TRUNCATE ON gridex_certificate_trust.issuer_crl_failures
+ FOR EACH STATEMENT EXECUTE FUNCTION gridex_certificate_trust.immutable_v1();
+CREATE TRIGGER immutable_issuer_list BEFORE UPDATE OR DELETE OR TRUNCATE ON gridex_certificate_trust.issuer_crl_checks
  FOR EACH STATEMENT EXECUTE FUNCTION gridex_certificate_trust.immutable_v1();
 
 -- Rötter som gäller nu: godkända, inte återkallade och med oförändrat innehåll.
@@ -52,6 +66,12 @@ RETURNS SETOF gridex_certificate_trust.issuer_crl_snapshots LANGUAGE sql STABLE 
  SELECT s.* FROM gridex_certificate_trust.issuer_crl_snapshots s WHERE s.decision_id=p_decision
  ORDER BY s.this_update DESC,s.recorded_at DESC LIMIT 1
 $$;
+-- När listan senast hämtades och kontrollerades, också när den var oförändrad.
+CREATE FUNCTION gridex_certificate_trust.issuer_checked_v1(p_snapshot uuid)
+RETURNS timestamptz LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
+ SELECT greatest(s.fetched_at,(SELECT max(c.checked_at) FROM gridex_certificate_trust.issuer_crl_checks c WHERE c.snapshot_id=s.id))
+ FROM gridex_certificate_trust.issuer_crl_snapshots s WHERE s.id=p_snapshot
+$$;
 CREATE FUNCTION gridex_certificate_trust.root_pem_v1(p_der bytea)
 RETURNS text LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$
  SELECT E'-----BEGIN CERTIFICATE-----\n'||regexp_replace(translate(encode(p_der,'base64'),E'\n',''),'(.{1,64})',E'\\1\n','g')
@@ -63,11 +83,12 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
   'url','ldap://sodir01.expisoft.se:389/cn=EDIEL CA '||d.version||',o='
     ||CASE d.version WHEN 'v2' THEN 'Steria AB' ELSE 'Expisoft AB' END||',c=SE?certificateRevocationList;binary?',
   'caPems',jsonb_build_array(gridex_certificate_trust.root_pem_v1(d.root_der)),
-  'nextUpdate',l.next_update,'lastFailureAt',f.failed_at) ORDER BY d.version),'[]')
+  'nextUpdate',l.next_update,'checkedAt',gridex_certificate_trust.issuer_checked_v1(l.id),'lastFailureAt',f.failed_at) ORDER BY d.version),'[]')
  FROM gridex_certificate_trust.current_issuers_v1() d
  LEFT JOIN LATERAL gridex_certificate_trust.issuer_list_v1(d.id) l ON true
  LEFT JOIN LATERAL (SELECT x.failed_at FROM gridex_certificate_trust.issuer_crl_failures x
-  WHERE x.decision_id=d.id AND x.previous_snapshot_id IS NOT DISTINCT FROM l.id ORDER BY x.failed_at DESC LIMIT 1) f ON true
+  WHERE x.decision_id=d.id AND x.previous_snapshot_id IS NOT DISTINCT FROM l.id
+   AND (l.id IS NULL OR x.failed_at>gridex_certificate_trust.issuer_checked_v1(l.id)) ORDER BY x.failed_at DESC LIMIT 1) f ON true
 $$;
 CREATE FUNCTION gridex_certificate_trust.issuer_snapshot_v1(
  p_decision uuid,p_pem text,p_sha256 text,p_this_update timestamptz,p_next_update timestamptz,p_fetched_at timestamptz
@@ -81,7 +102,7 @@ BEGIN
  IF NOT FOUND THEN RAISE EXCEPTION 'ediel_crl_issuer_not_approved'; END IF;
  IF encode(sha256(convert_to(p_pem,'UTF8')),'hex') IS DISTINCT FROM p_sha256
  THEN RAISE EXCEPTION 'ediel_crl_snapshot_hash_mismatch'; END IF;
- IF (octet_length(p_pem)<=1048576 AND gridex_certificate_trust.platform_public_pem_v1(p_pem,true)
+ IF (gridex_certificate_trust.platform_public_pem_v1(p_pem,true)
    AND p_this_update<=p_fetched_at AND p_fetched_at<p_next_update AND p_fetched_at<=clock_timestamp()+interval '1 minute'
    AND gridex_certificate_trust.platform_crl_start_v1(p_pem)=p_this_update
    AND gridex_certificate_trust.registration_list_end_v1(jsonb_build_object('decisionId',d.id,'version',d.version,
@@ -95,6 +116,9 @@ BEGIN
  INSERT INTO gridex_certificate_trust.issuer_crl_snapshots(decision_id,crl_pem,crl_sha256,this_update,next_update,fetched_at)
  VALUES(p_decision,p_pem,p_sha256,p_this_update,p_next_update,p_fetched_at)
  ON CONFLICT(decision_id,crl_sha256) DO NOTHING RETURNING id INTO result;
+ -- Samma lista igen: bara kontrolltiden är ny.
+ IF result IS NULL THEN INSERT INTO gridex_certificate_trust.issuer_crl_checks(snapshot_id,checked_at)
+  VALUES(previous.id,p_fetched_at); END IF;
  RETURN result;
 END $$;
 CREATE FUNCTION gridex_certificate_trust.issuer_fetch_failure_v1(p_decision uuid,p_code text,p_failed_at timestamptz)
@@ -106,7 +130,8 @@ BEGIN
  -- Samma fel sparas högst en gång i timmen. Ett annat fel visas direkt.
  SELECT q.id INTO result FROM (SELECT f.* FROM gridex_certificate_trust.issuer_crl_failures f
    WHERE f.decision_id=p_decision ORDER BY f.failed_at DESC,f.recorded_at DESC LIMIT 1) q
- WHERE q.code=p_code AND q.previous_snapshot_id IS NOT DISTINCT FROM previous AND q.failed_at>p_failed_at-interval '1 hour';
+ WHERE q.code=p_code AND q.previous_snapshot_id IS NOT DISTINCT FROM previous AND q.failed_at>p_failed_at-interval '1 hour'
+  AND (previous IS NULL OR q.failed_at>gridex_certificate_trust.issuer_checked_v1(previous));
  IF FOUND THEN RETURN result; END IF;
  INSERT INTO gridex_certificate_trust.issuer_crl_failures(decision_id,code,failed_at,previous_snapshot_id)
  VALUES(p_decision,p_code,p_failed_at,previous) RETURNING id INTO result;
@@ -127,14 +152,16 @@ BEGIN
  PERFORM gridex_certificate_trust.lock_ca_root_v1(p_actor_user_id);
  RETURN jsonb_build_object('ready',gridex_certificate_trust.issuer_lists_ready_v1(),'lists',(
   SELECT jsonb_agg(jsonb_build_object('version',v.version,'sourceId',d.id,'approved',d.id IS NOT NULL,'fetchedAt',l.fetched_at,
+    'checkedAt',gridex_certificate_trust.issuer_checked_v1(l.id),
     'nextUpdate',l.next_update,'current',coalesce(l.this_update<=clock_timestamp() AND l.next_update>clock_timestamp(),false),
     'failureCode',f.code,'failedAt',f.failed_at) ORDER BY v.version)
   FROM (VALUES('v2'),('v3')) v(version)
   LEFT JOIN gridex_certificate_trust.current_issuers_v1() d ON d.version=v.version
   LEFT JOIN LATERAL gridex_certificate_trust.issuer_list_v1(d.id) l ON true
-  -- Bara ett fel efter den senaste hämtade listan är aktuellt.
+  -- Bara ett fel efter den senaste lyckade kontrollen är aktuellt.
   LEFT JOIN LATERAL (SELECT x.code,x.failed_at FROM gridex_certificate_trust.issuer_crl_failures x
    WHERE x.decision_id=d.id AND x.previous_snapshot_id IS NOT DISTINCT FROM l.id
+    AND (l.id IS NULL OR x.failed_at>gridex_certificate_trust.issuer_checked_v1(l.id))
    ORDER BY x.failed_at DESC,x.recorded_at DESC LIMIT 1) f ON true));
 END $$;
 
@@ -302,7 +329,11 @@ AS $function$
   CROSS JOIN LATERAL jsonb_array_elements_text(e.crls) c(pem) CROSS JOIN LATERAL gridex_certificate_trust.crl_head_v1(c.pem) g
   WHERE g.issuer IS NULL OR NOT EXISTS(SELECT FROM newest n WHERE n.id=e.id AND n.issuer=g.issuer)),
  overdue AS (SELECT DISTINCT u.environment,u.issuer,date_trunc('second',u.next_update) next_update
-  FROM (SELECT * FROM used UNION ALL SELECT t.environment,t.issuer,t.next_update FROM start t WHERE t.issuer IS NOT NULL) u WHERE u.next_update<=now())
+  FROM (SELECT * FROM used UNION ALL SELECT t.environment,t.issuer,t.next_update FROM start t WHERE t.issuer IS NOT NULL
+   -- De godkända utfärdarnas listor larmar som de äldre källorna (SV.03).
+   UNION ALL SELECT 'production',g.issuer,l.next_update FROM gridex_certificate_trust.current_issuers_v1() d
+    CROSS JOIN LATERAL gridex_certificate_trust.issuer_list_v1(d.id) l
+    CROSS JOIN LATERAL gridex_certificate_trust.crl_head_v1(l.crl_pem) g) u WHERE u.next_update<=now())
  SELECT 'crl:'||encode(sha256(o.issuer),'hex')||':'||o.environment||':'||extract(epoch FROM o.next_update)::bigint||CASE WHEN r.remind THEN ':reminder' ELSE '' END,
   CASE WHEN r.remind THEN 'crl_overdue_reminder' ELSE 'crl_overdue' END,o.environment,o.next_update,o.next_update
  FROM overdue o CROSS JOIN LATERAL (SELECT EXISTS(SELECT FROM public.ops_alarm_mail_settings s WHERE o.next_update<=now()-make_interval(hours=>s.crl_reminder_hours)) remind) r
@@ -310,20 +341,18 @@ AS $function$
  -- Utan läsbar tid går det inte att se när listan är för gammal. Det måste någon kontrollera.
  SELECT DISTINCT 'crl:'||encode(sha256(convert_to(t.pem,'UTF8')),'hex')||':'||t.environment||':unreadable','crl_unreadable',t.environment,now(),NULL::timestamptz
  FROM start t WHERE t.issuer IS NULL OR t.next_update IS NULL
- UNION ALL
- -- En godkänd utfärdares lista används inte efter sin tid. Då stoppas sändningen.
- SELECT 'crl:issuer:'||i.root_sha256||':'||coalesce(extract(epoch FROM i.next_update)::bigint::text,'missing')
-   ||CASE WHEN r.remind THEN ':reminder' ELSE '' END,
-  CASE WHEN i.next_update IS NULL THEN 'crl_issuer_missing' ELSE 'crl_issuer_stopped' END,'production',i.stopped_at,i.next_update
- FROM (SELECT d.root_sha256,l.next_update,coalesce(l.next_update,d.approved_at+interval '1 hour') stopped_at
-  FROM gridex_certificate_trust.current_issuers_v1() d
-  LEFT JOIN LATERAL gridex_certificate_trust.issuer_list_v1(d.id) l ON true) i
+UNION ALL
+ -- Utan någon hämtad lista är sändningen stoppad.
+ SELECT 'crl:issuer:'||d.root_sha256||':missing'||CASE WHEN r.remind THEN ':reminder' ELSE '' END,
+  'crl_issuer_missing','production',d.approved_at+interval '1 hour',NULL::timestamptz
+ FROM gridex_certificate_trust.current_issuers_v1() d
  CROSS JOIN LATERAL (SELECT EXISTS(SELECT FROM public.ops_alarm_mail_settings s
-  WHERE i.stopped_at<=now()-make_interval(hours=>s.crl_reminder_hours)) remind) r
- WHERE i.stopped_at<=now()
+  WHERE d.approved_at+interval '1 hour'<=now()-make_interval(hours=>s.crl_reminder_hours)) remind) r
+ WHERE d.approved_at+interval '1 hour'<=now()
+  AND NOT EXISTS(SELECT FROM gridex_certificate_trust.issuer_list_v1(d.id))
 $function$;
 
-REVOKE ALL ON FUNCTION gridex_certificate_trust.current_issuers_v1(),gridex_certificate_trust.issuer_list_v1(uuid),
+REVOKE ALL ON FUNCTION gridex_certificate_trust.current_issuers_v1(),gridex_certificate_trust.issuer_list_v1(uuid),gridex_certificate_trust.issuer_checked_v1(uuid),
  gridex_certificate_trust.root_pem_v1(bytea),gridex_certificate_trust.issuer_sources_v1(),
  gridex_certificate_trust.issuer_snapshot_v1(uuid,text,text,timestamptz,timestamptz,timestamptz),
  gridex_certificate_trust.issuer_fetch_failure_v1(uuid,text,timestamptz),gridex_certificate_trust.issuer_lists_ready_v1(),

@@ -11,15 +11,15 @@ export default function IssuerLists({ view }: { view: IssuerListView | null }) {
   const [state, run, waiting] = useActionState<ListFetchState>(fetchListsAction, { results: null, error: null })
   return <section className="space-y-3 rounded-lg border p-4" aria-labelledby="issuer-lists">
     <h2 id="issuer-lists" className="text-xl font-semibold">Spärrlistor från certifikatutfärdarna</h2>
-    <p>Listorna visar vilka certifikat som är spärrade. De hämtas automatiskt. Båda måste vara hämtade
-      innan en väg kan öppnas för sändning. När en lista går ut stoppas sändningen till de nätägare den gäller.</p>
+    <p>Listorna visar vilka certifikat som är spärrade. De hämtas automatiskt minst en gång per dygn. Båda måste
+      vara hämtade och gälla innan en väg kan öppnas för sändning. Går en ny lista inte att hämta används den senaste vidare, och driften får ett larm.</p>
     {view
       ? <>
         <ul className="divide-y">
           {view.lists.map(list => <li key={list.version} className="space-y-1 py-3">
-            <p><strong>{list.issuer}</strong>: {list.current ? 'hämtad och gäller' : 'saknas eller gäller inte'}</p>
+            <p><strong>{list.issuer}</strong>: {list.current ? 'hämtad och gäller' : list.fetchedAt ? 'har gått ut' : 'saknas'}</p>
             {list.fetchedAt && list.nextUpdate &&
-              <p className="text-sm text-slate-700">Hämtad {at(list.fetchedAt)}, giltig till {at(list.nextUpdate)}</p>}
+              <p className="text-sm text-slate-700">Hämtad {at(list.fetchedAt)}, senast kontrollerad {at(list.checkedAt ?? list.fetchedAt)}, giltig till {at(list.nextUpdate)}</p>}
             {list.problem && <p className="text-sm">{list.problem}{list.failedAt && ` Senaste försöket: ${at(list.failedAt)}.`}</p>}
           </li>)}
         </ul>

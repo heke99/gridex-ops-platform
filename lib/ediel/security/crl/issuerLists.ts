@@ -10,11 +10,11 @@ const status = z.strictObject({
   ready: z.boolean(),
   lists: z.array(z.strictObject({
     version: z.enum(['v2', 'v3']), sourceId: z.uuid().nullable(), approved: z.boolean(), current: z.boolean(),
-    fetchedAt: time, nextUpdate: time, failureCode: z.string().nullable(), failedAt: time,
+    fetchedAt: time, checkedAt: time, nextUpdate: time, failureCode: z.string().nullable(), failedAt: time,
   })).length(2),
 })
 type Status = z.infer<typeof status>
-export type IssuerListView = { ready: boolean; lists: { version: 'v2' | 'v3'; issuer: string; current: boolean; fetchedAt: string | null; nextUpdate: string | null; problem: string | null; failedAt: string | null }[] }
+export type IssuerListView = { ready: boolean; lists: { version: 'v2' | 'v3'; issuer: string; current: boolean; fetchedAt: string | null; checkedAt: string | null; nextUpdate: string | null; problem: string | null; failedAt: string | null }[] }
 export type IssuerListFetch = { version: 'v2' | 'v3'; ok: boolean; message: string }
 
 const issuer = { v2: 'EDIEL CA v2 (Steria)', v3: 'EDIEL CA v3 (Expisoft)' } as const
@@ -46,13 +46,14 @@ async function read(actor: string): Promise<Status> {
 export async function readIssuerLists(actorUserId: string): Promise<IssuerListView> {
   const { ready, lists } = await read(z.uuid().parse(actorUserId))
   return { ready, lists: lists.map(list => ({
-    version: list.version, issuer: issuer[list.version], current: list.current, fetchedAt: list.fetchedAt, nextUpdate: list.nextUpdate,
+    version: list.version, issuer: issuer[list.version], current: list.current, fetchedAt: list.fetchedAt, checkedAt: list.checkedAt, nextUpdate: list.nextUpdate,
     failedAt: list.failedAt,
     problem: !list.approved ? 'Utfärdaren är inte godkänd, eller så är godkännandet återkallat.'
-      : list.failureCode ? issuerListReason(list.failureCode)
-      : list.current ? null
-      : list.nextUpdate ? 'Listan har gått ut. Krypterade meddelanden till nätägare med certifikat från utfärdaren är stoppade.'
-      : 'Listan har inte hämtats ännu.',
+      : [list.failureCode && issuerListReason(list.failureCode),
+        list.nextUpdate && !list.current ? 'Listan har gått ut. Krypterade meddelanden sänds vidare med den, men en ny lista behövs.'
+          : list.failureCode && list.current ? 'Den sparade listan gäller fortfarande och används.' : null].filter(Boolean).join(' ')
+      || (list.current ? null
+      : 'Listan har inte hämtats ännu.'),
   })) }
 }
 
