@@ -200,7 +200,7 @@ it.each([['utan mätvärden', 0, 5000 * 0.1], ['med fem dygn som saknas', 25, 25
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
   await seed(`update public.customers set customer_type = 'private'`)
   await seed(`update public.grid_owner_data_requests set request_scope = 'billing_underlay', sent_at = '2026-12-05', requested_period_start = null, requested_period_end = null`)
-  await seed(`insert into gridex_billing_source.estimate_settings(company_id, revision, settings, changed_by) values ($1, 1, '{}', $2) on conflict do nothing`, [A, ACTOR])
+  await seed(`insert into gridex_billing_source.estimate_settings(company_id, revision, settings, changed_by) values ($1, 1, '{}', $2) on conflict do nothing`, [A, fixture.ACTOR])
   if (days) await receive(daily(1, days, 10))
   await deliver(whole(700), { who: other })
   const result = await run()
