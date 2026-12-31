@@ -10,6 +10,7 @@ import { processInboundAckMessage } from '@/lib/ediel/flows/inboundAckProcessing
 const io = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn(), governance: vi.fn(), events: vi.fn(), link: vi.fn(),
   status: vi.fn(), outboundRead: vi.fn(), outboundUpdate: vi.fn(), gridUpdate: vi.fn(), switchUpdate: vi.fn(),
   switchEvent: vi.fn(), caseAck: vi.fn(), actorTesting: vi.fn() }))
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: io }))
 vi.mock('@/lib/tenant/governance', () => ({ requireCompanyOperationalForWrites: io.governance }))
 vi.mock('@/lib/ediel/db', () => ({ createEdielMessageEvent: io.events, linkEdielMessage: io.link, updateEdielMessageStatus: io.status }))

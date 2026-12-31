@@ -1,3 +1,4 @@
+import 'server-only'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 
 const problem = 'Kontrollera e-postadressen på rätt kundkort innan du skapar en signeringslänk.'
