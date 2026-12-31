@@ -36,6 +36,8 @@ async function store(id: string, estimated: Row[], extra: Row = {}) {
 let run = 0
 async function price(underlay: string, lines: Array<{ amount: number; ref?: Row }>, lock = true) {
   const id = uuid(0x90000 + ++run)
+  // En ny beräkning ersätter den förra som inte låstes.
+  await seed(`update public.pricing_runs set status = 'superseded' where billing_underlay_id = $1 and status = 'success'`, [underlay])
   await seed(`insert into public.pricing_runs(id, company_id, billing_underlay_id, customer_id, status) values ($1, $2, $3, $4, 'success')`, [id, A, underlay, own.id])
   for (const line of lines) await seed(`insert into public.pricing_preview_lines(company_id, pricing_run_id, billing_underlay_id, line_type, description, quantity, unit, amount_ex_vat, vat_rate, metadata) values ($1, $2, $3, 'base_price', 'El', 1, 'st', $4, 0.25, $5)`,
     [A, id, underlay, line.amount, JSON.stringify(line.ref ? { estimate_correction: line.ref } : {})])
