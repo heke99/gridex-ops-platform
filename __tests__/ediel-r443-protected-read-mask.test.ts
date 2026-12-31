@@ -54,7 +54,7 @@ vi.mock('@/lib/admin/apiGuards', () => ({ requireAdminApiAccess: async () => ({ 
 vi.mock('@/lib/tenant/entityGuards', () => ({ assertCompanyAccessForGuard: async (company: string, actor: { companyId: string }) => { if (company !== actor.companyId) throw new Error('nekad') },
   loadCustomerTenantContext: async (_: string, actor: { companyId: string }) => ({ companyId: actor.companyId }) }))
 vi.mock('@/lib/masterdata/selfSupplier', () => ({ resolveOwnElectricitySupplier: async () => ({ supplier: null, resolution: null }) }))
-vi.mock('@/lib/customers/poaDocuments', () => ({ readStoredPoaPdf: async () => Buffer.from('%PDF-fullmakt'), poaIdsNeedingPdf: async () => new Set(), ensurePoaPdfArchive: async () => ({ pdf: Buffer.from('%PDF-fullmakt') }) }))
+vi.mock('@/lib/customers/poaDocuments', async original => ({ ...await original<typeof import('@/lib/customers/poaDocuments')>(), readStoredPoaPdf: async () => Buffer.from('%PDF-fullmakt'), ensurePoaPdfArchive: async () => ({ pdf: Buffer.from('%PDF-fullmakt') }) }))
 
 import CustomerDuplicatesPage from '@/app/admin/customers/duplicates/page'
 import InvoiceReviewDetailPage from '@/app/admin/billing/invoices/[id]/page'
@@ -158,6 +158,32 @@ describe('skyddad kund döljs i varje läsning (R19)', () => {
     noSecret(list)
     expect(list).toContain(LABEL)
     expect(list).toContain('Vanlig Granne')
+  }, 30_000)
+
+  it('listan över saknade PDF:er läser maskerat och lämnar bara ut id, även för en skyddad kund med sparad PDF', async () => {
+    const { poaIdsNeedingPdf } = await import('@/lib/customers/poaDocuments')
+    const { poaMailEvidenceFingerprint } = await import('@/lib/email/poaMailEvidence')
+    const { data } = await supabaseService.from('powers_of_attorney').select('*').in('id', [poa, poaNeighbour])
+    const save = async (id: string, path: string | null, fingerprint: string) => {
+      await io.db.exec('set session_replication_role = replica')
+      await io.db.query(`update public.powers_of_attorney set document_path=$2,metadata=$3 where id=$1`, [id, path, JSON.stringify({ document_archive: { sha256: 'a'.repeat(64), evidence_sha256: fingerprint } })])
+      await io.db.exec('set session_replication_role = origin')
+    }
+    const current = new Map((data as Array<Record<string, unknown>>).map(row => [String(row.id), poaMailEvidenceFingerprint(row)]))
+    const missing = () => inPage(async () => [...await poaIdsNeedingPdf(supabaseService, [poa, poaNeighbour])])
+    asUser(handler)
+    try {
+      for (const id of [poa, poaNeighbour]) await save(id, `arkiv/${id}.pdf`, current.get(id)!)
+      expect(await missing()).toEqual([])
+      const list = await html(() => PowersOfAttorneyPage({ searchParams: Promise.resolve({}) }))
+      noSecret(list)
+      expect(list.match(/Öppna PDF/g)).toHaveLength(2)
+      // Motprov: en vanlig kunds gamla PDF och en skyddad kunds saknade PDF räknas fortfarande.
+      await save(poaNeighbour, `arkiv/${poaNeighbour}.pdf`, 'äldre')
+      expect(await missing()).toEqual([poaNeighbour])
+      await save(poa, null, current.get(poa)!)
+      expect((await missing()).sort()).toEqual([poa, poaNeighbour].sort())
+    } finally { for (const id of [poa, poaNeighbour]) await save(id, null, '') }
   }, 30_000)
 
   it('en sökning på namn eller e-post hittar inte kunden, men kundnumret gör det', async () => {
