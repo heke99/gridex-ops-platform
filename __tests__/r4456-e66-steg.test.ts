@@ -100,6 +100,7 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120679321_e66_mail_closed_when_finished')
   await applyForwardMigration(stack.db(), '20270120679322_e66_changed_quality_is_a_correction')
   await applyForwardMigration(stack.db(), '20270120679323_e66_correction_after_customer_change')
+  await applyForwardMigration(stack.db(), '20270120679324_e66_receipts_after_period_known')
   // Provets klocka går före den riktiga: starttiden läggs före provets första fil.
   await stack.db().exec(`insert into gridex_e66_intake.reply_transport_start(started_at) values ('2026-01-01') on conflict (only_row) do update set started_at=excluded.started_at`)
   for (const c of productionForm.checks.filter((row) =>
@@ -2117,4 +2118,36 @@ it('E05: en rättelse efter kundbytet ändrar den tidigare kundens värde, aldri
   await finished(corrected)
   expect((await openCases(corrected)).map(item => item.reason)).toEqual([])
   expect(await stored(a)).toEqual([{ customer_id: old.customer, hours: 24, kwh: 120 }])
+}, 300000)
+
+// E05/OPS-041: värdena kom innan leveransperioden var registrerad och hölls åtskilda. När perioden blir känd ska filen och begäran bli klara.
+it.each(ways)('E05: %s: svaret på vår begäran blir klart när leveransperioden registreras efteråt', async (_name, several) => {
+  // Dag 33 är den 3 december: ledig i de andra proven och efter leveransstarten.
+  const x = await asked(several, 33)
+  const seed = (sql: string) => stack.db().exec(`set session_replication_role=replica;${sql};set session_replication_role=origin`)
+  if (several) await seed(`insert into customer_supply_periods(company_id,customer_id,metering_point_id,start_date,market_start_at,status)
+    values ('${c.id}','${x.owner.customer}','${x.point.id}','2026-11-01','2026-10-31T23:00:00Z','active')`)
+  const [period] = await rows<{ id: string }>(`select id from customer_supply_periods where metering_point_id=$1 and status='active'`, [x.point.id])
+  const held = () => rows(`select count(*)::int n from metering_values where metering_point_id=$1 and status='quarantined'`, [x.point.id])
+  await seed(`insert into metering_period_attribution_settings(company_id,mode) values ('${c.id}','aktiv');update customer_supply_periods set status='cancelled' where id='${period.id}'`)
+  const known = `update customer_supply_periods set status='active' where id='${period.id}'`
+  try {
+    const request = await askFor(x), answer = await x.send(() => 3, request.reference)
+    send(answer)
+    for (let i = 0; i < 4; i++) { await run(); await release(answer) }
+    // Med en serie hålls värdena i karantän. Med flera serier lagras inget förrän perioden är känd.
+    expect(await held()).toEqual([{ n: several ? 0 : 24 }])
+    expect((await openCases(answer)).length).toBeGreaterThan(0)
+    expect((await status(answer)).phase).not.toMatch(/complete$/)
+    expect(await requestState(request.id)).not.toMatchObject(answered)
+    await seed(known)
+    await rows('select gridex_release_metering_quarantine_v1($1,$2)', [c.id, x.point.id])
+    expect(await held()).toEqual([{ n: 0 }])
+    for (let i = 0; i < 8; i++) { await release(answer); await run() }
+    expect((await openCases(answer)).map(item => item.reason)).toEqual([])
+    expect((await status(answer)).phase).toMatch(/complete$/)
+    expect(await requestState(request.id)).toMatchObject(answered)
+  } finally {
+    await seed(`delete from metering_period_attribution_settings where company_id='${c.id}';${known}`)
+  }
 }, 300000)
