@@ -1,0 +1,143 @@
+// Uppskattad förbrukning när nätägarens mätvärden saknas. Databasen avgör om fristen är ute, om nätägaren är
+// påmind och varifrån årsförbrukningen kommer; här räknas timmarna fram och sparas med metod och underlag.
+import { supabaseService } from '@/lib/supabase/service'
+import { parseInboundProdatBusinessData } from '@/lib/ediel/inboundCases'
+import { createCustomerInfoRequest } from '@/lib/onboarding/infoRequests'
+import { estimateMissingConsumption, type ConsumptionEstimate, type TimeWindow } from './consumptionEstimate'
+
+export type AnnualSource = 'grid_owner' | 'contract' | 'customer' | 'template'
+export type EstimateSource = 'history' | AnnualSource
+export type EstimateSettings = {
+  revision: number
+  privateAnnualKwh: number
+  privateApartmentAnnualKwh: number
+  businessAnnualKwh: number
+  maxConsecutiveMonths: number
+  waitDays: number
+}
+export type StoredEstimate = ConsumptionEstimate & { id: string; source: EstimateSource; annualKwh: number | null; settingsRevision: number }
+export type EstimateOutcome =
+  | { kind: 'ready'; estimate: StoredEstimate }
+  | { kind: 'wait'; message: string }
+  | { kind: 'annual_missing'; message: string }
+
+type Basis = {
+  state: 'ready' | 'waiting_deadline' | 'waiting_reminder' | 'limit_reached'
+  settings: EstimateSettings
+  customerType: 'private' | 'business'
+  annual: { source: AnnualSource; annualKwh: number } | null
+  templateKwh: number
+  waitUntil?: string
+}
+
+type Rpc = (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>
+export const estimateRpc = async <T>(name: string, args: Record<string, unknown>): Promise<T> => {
+  const { data, error } = await (supabaseService.rpc.bind(supabaseService) as unknown as Rpc)(name, args)
+  if (error) throw error
+  return data as T
+}
+
+export const ESTIMATE_SOURCE_LABELS: Record<EstimateSource, string> = {
+  history: 'kundens tidigare förbrukning',
+  grid_owner: 'årsförbrukning från nätägaren',
+  contract: 'årsförbrukning från avtalet',
+  customer: 'årsförbrukning som kunden har uppgett',
+  template: 'schablon för kundtypen',
+}
+export const ESTIMATE_METHOD_LABELS: Record<ConsumptionEstimate['method'], string> = {
+  same_period_last_year: 'samma period föregående år, timme för timme',
+  recent_four_weeks: 'kundens senaste fyra veckor med mätvärden, justerade för årstiden',
+  annual_consumption_profile: 'årsförbrukningen fördelad på månaden och jämnt över månadens timmar',
+}
+
+/** Nätägarens senaste uppgift om årsförbrukning för kunden och anläggningen, om den finns i ett mottaget meddelande. */
+async function rememberGridOwnerAnnual(input: { companyId: string; customerId: string; meteringPointId: string }) {
+  const [point, messages] = await Promise.all([
+    supabaseService.from('metering_points').select('metering_point_id').eq('company_id', input.companyId).eq('id', input.meteringPointId).maybeSingle(),
+    supabaseService.from('ediel_messages').select('*').eq('company_id', input.companyId).eq('customer_id', input.customerId)
+      .eq('metering_point_id', input.meteringPointId).eq('direction', 'inbound').eq('message_family', 'PRODAT').is('failure_reason', null)
+      .order('created_at', { ascending: false }).limit(10),
+  ])
+  if (point.error) throw point.error
+  if (messages.error) throw messages.error
+  const facility = point.data?.metering_point_id
+  for (const message of messages.data ?? []) {
+    let annualKwh: number | null = null
+    try {
+      const { site } = parseInboundProdatBusinessData(message as unknown as Parameters<typeof parseInboundProdatBusinessData>[0])
+      if (site.facilityId === facility) annualKwh = site.annualEnergyKwh
+    } catch { continue }
+    if (annualKwh === null || !(annualKwh > 0)) continue
+    await estimateRpc('gridex_save_annual_consumption_v1', {
+      p_company_id: input.companyId, p_customer_id: input.customerId, p_metering_point_id: input.meteringPointId,
+      p_source: 'grid_owner', p_annual_kwh: annualKwh, p_actor_user_id: null, p_note: null, p_source_message_id: message.id,
+    })
+    return
+  }
+}
+
+/** Skapar ett underlag för begäran till nätägaren en gång per anläggning. Sändningen styrs som övriga begäran. */
+async function requestAnnual(input: { companyId: string; actorUserId: string | null; customerId: string; meteringPointId: string }) {
+  if (!input.actorUserId) return
+  await createCustomerInfoRequest({
+    companyId: input.companyId, actorUserId: input.actorUserId, customerId: input.customerId, meteringPointId: input.meteringPointId,
+    requestType: 'z01_customer_masterdata', targetPartyType: 'grid_owner', requestedDataCategories: ['annual_consumption'],
+    notes: 'Årsförbrukning behövs för att kunna uppskatta förbrukningen när mätvärden saknas.',
+    automationKey: `annual-consumption:${input.customerId}:${input.meteringPointId}`, automationOrigin: 'consumption_estimate',
+  })
+}
+
+export async function prepareConsumptionEstimate(input: {
+  companyId: string
+  actorUserId: string | null
+  billingMonth: string
+  customerId: string
+  meteringPointId: string
+  supplyPeriodId: string
+  contractId: string
+  periodStart: string
+  periodEnd: string
+  windows: TimeWindow[]
+  stepMs: number
+}): Promise<EstimateOutcome> {
+  await rememberGridOwnerAnnual(input)
+  const basis = await estimateRpc<Basis>('gridex_read_estimate_basis_v1', {
+    p_company_id: input.companyId, p_customer_id: input.customerId, p_metering_point_id: input.meteringPointId,
+    p_start: input.periodStart, p_end: input.periodEnd, p_actor_user_id: input.actorUserId,
+  })
+  const annual = basis.annual ?? (basis.customerType === 'private' ? { source: 'template' as const, annualKwh: basis.templateKwh } : null)
+  const estimate = await estimateMissingConsumption({
+    companyId: input.companyId, customerId: input.customerId, meteringPointId: input.meteringPointId,
+    windows: input.windows, stepMs: input.stepMs, annualKwh: annual?.annualKwh ?? null,
+  })
+  // Fråga i god tid, redan under väntan på mätvärdena.
+  if (!basis.annual && estimate?.method !== 'same_period_last_year' && estimate?.method !== 'recent_four_weeks') await requestAnnual(input)
+  if (basis.state === 'waiting_deadline') {
+    return { kind: 'wait', message: `estimate_waiting_deadline: Mätvärden saknas. Fakturan väntar på nätägaren till och med ${basis.waitUntil ?? 'fristens slut'} innan förbrukningen uppskattas.` }
+  }
+  if (basis.state === 'waiting_reminder') {
+    return { kind: 'wait', message: 'estimate_waiting_reminder: Mätvärden saknas. Påminn nätägaren innan förbrukningen uppskattas.' }
+  }
+  if (basis.state === 'limit_reached') {
+    return { kind: 'wait', message: 'estimate_limit_reached: Förbrukningen har redan uppskattats så många månader i rad som bolaget tillåter. Kontakta nätägaren.' }
+  }
+  if (!estimate) {
+    await estimateRpc('gridex_request_annual_consumption_v1', {
+      p_company_id: input.companyId, p_customer_id: input.customerId, p_metering_point_id: input.meteringPointId,
+      p_billing_month: input.billingMonth, p_template_kwh: basis.templateKwh, p_actor_user_id: input.actorUserId,
+    })
+    return { kind: 'annual_missing', message: 'estimate_annual_missing: Företaget saknar tidigare förbrukning och uppgift om årsförbrukning. Ange eller bekräfta årsförbrukningen under Mätvärden → Uppskattad förbrukning.' }
+  }
+  const source: EstimateSource = estimate.method === 'annual_consumption_profile' && annual ? annual.source : 'history'
+  const annualKwh = source === 'history' ? null : annual?.annualKwh ?? null
+  const id = await estimateRpc<string>('gridex_save_consumption_estimate_v1', {
+    p_company_id: input.companyId, p_actor_user_id: input.actorUserId,
+    p_estimate: {
+      customerId: input.customerId, meteringPointId: input.meteringPointId, supplyPeriodId: input.supplyPeriodId, contractId: input.contractId,
+      periodStart: input.periodStart, periodEnd: input.periodEnd, method: estimate.method, source, settingsRevision: basis.settings.revision,
+      basis: { annualKwh, referenceStart: estimate.referenceStart, referenceEnd: estimate.referenceEnd, seasonFactor: estimate.seasonFactor, stepMinutes: input.stepMs / 60_000 },
+      intervals: estimate.intervals,
+    },
+  })
+  return { kind: 'ready', estimate: { ...estimate, id, source, annualKwh, settingsRevision: basis.settings.revision } }
+}
