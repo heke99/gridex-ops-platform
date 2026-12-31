@@ -356,7 +356,7 @@ export async function createSupplierSwitchRequestAction(
     ) ?? null;
 
   if (!meteringPoint) {
-    throw new Error("Kunde inte hitta kandidat-mätpunkt för switchärendet");
+    throw new Error("Kunde inte hitta en mätpunkt för leverantörsbytet");
   }
 
   const preflight = await actionPreflight({

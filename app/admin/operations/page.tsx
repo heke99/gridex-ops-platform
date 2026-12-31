@@ -1045,14 +1045,14 @@ powersOfAttorney: powersOfAttorneyByCustomerId.get(site.customer_id) ?? [],
 
  <div className="rounded-3xl border border-slate-200 bg-white shadow-sm ">
  <SectionHeader
- title="Senaste switchhändelser"
+ title="Senaste händelser i leverantörsbyten"
  subtitle="De fem senaste händelserna visas direkt. Äldre händelser ligger samlade under en utfällbar historik."
  />
 
  <div className="space-y-3 p-6">
  {events.length === 0 ? (
  <div className="rounded-2xl border border-dashed border-slate-200 p-5 text-sm text-slate-700 ">
- Inga switchhändelser hittades.
+ Inga händelser hittades.
  </div>
  ) : (
  <>
@@ -1063,7 +1063,7 @@ powersOfAttorney: powersOfAttorneyByCustomerId.get(site.customer_id) ?? [],
  {archivedBehindAccordion.length > 0 ? (
  <details className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 ">
  <summary className="cursor-pointer text-sm font-semibold text-slate-700 ">
- Visa äldre switchhändelser ({archivedBehindAccordion.length})
+ Visa äldre händelser ({archivedBehindAccordion.length})
  </summary>
  <div className="mt-4 space-y-3">
  {archivedBehindAccordion.map((event) => (
