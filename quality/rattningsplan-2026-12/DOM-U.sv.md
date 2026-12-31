@@ -36,7 +36,7 @@ Fördelningen över året är den månadsprofil som redan fanns i koden.
 |---|---|---|
 | Uppskattad förbrukning | RÄTTAD | Migrering 680000. `ratta-u-estimate-sql`, `ratta-u-estimate-calculation`, `ratta-u-estimate-group`, `ratta-u-correction-lock-refusal`, `ratta-u-task-links`, `r443-billing-month-held-points` |
 | OPS-142 | RÄTTAD | De tre valen är borta ur gränssnittet och sparade värden rörs inte. `r4456-swedish-feedback` |
-| AVT-015 | DELVIS, VÄNTAR S | Databas, kontrollsumma och beräkning: migrering 680001, `ratta-u-notice-days`. Går inte att välja ännu, se nedan |
+| AVT-015 | KLAR för kundavtal, mallar kvar | Migrering 680001, `ratta-u-notice-days`, `customer-contract-unsigned-edit-sql`, `s-sign-page-behaviour`. Se nedan om mallar |
 | PROD-302 | RÄTTAD (från spår F) | `ratta-f-self-billing-selection` |
 | Delbetalning under tvist | RÄTTAD | Sparas i kvittot utan att tvisten ändras. `billing-provider-event-transitions` |
 | Månadslås före prisskrivning | RÄTTAD | `ratta-f-spot-day-write-order` |
@@ -49,7 +49,9 @@ Fakturan stannar när gränsen för preliminär fakturering i åtta månader nå
 
 ## Kvar
 
-- **AVT-015, uppsägningstid i dagar.** Kundavtalet har `notice_days` (1 till 365, aldrig tillsammans med månader). Dagarna ingår i kontrollsumman bara när de är satta, så redan signerade avtal är oförändrade. De kan inte ändras efter signering. `lifecycle.ts` och `commitment.ts` räknar med dagar. Kvar: formulär för mall, erbjudande och kundavtal, kopiering från erbjudande till avtal, avtals-PDF, Mina sidor, namnbyte (`identityChange.ts`) och fakturans avtalsuppgifter. PDF och avtalsläsning är låsta av S. Inget formulär kan sätta dagar innan allt detta finns, annars skulle kunden kunna signera ett avtal där uppsägningstiden inte syns.
+- **AVT-015, uppsägningstid i dagar.** Kundavtalet har `notice_days` (1 till 365, aldrig tillsammans med månader). Dagarna väljs när ett kundspecifikt avtal skapas och när ett osignerat avtal ändras. De fryses i den prisbild kunden signerar och visas på signeringssidan, i avtals-PDF:en, på kundkortet, i Mina sidor, i kund-API:t, vid namnbyte och i fakturans avtalsuppgifter. Dagarna ingår i kontrollsumman bara när de är satta, så redan signerade avtal är oförändrade. De kan inte ändras efter signering.
+  - Kvar: avtalsmallar, erbjudanden och webbplatsens försäljning anger fortfarande månader. Där ligger uppsägningstiden i låsta versioner och i det publika API-kontraktet, som kräver ett antal månader. Ett avtal som skapas från en mall kan ändras till dagar innan kunden signerar.
+  - Nordfins fil får ett nytt fält, `NoticeDays`, bara när dagar är satta. Att Nordfin läser det är inte bekräftat. Bekräfta det innan ett avtal med dagar faktureras.
 - **Före driftsättning:** nattjobbet använder personen i `GRIDEX_AUTOMATION_USER_ID`. Den måste vara plattformsadministratör eller aktiv medlem i varje bolag. Annars nekar databasen underlagen och nattkörningen stannar. Kravet fanns redan för att starta månadskörningen, men måste kontrolleras i produktion.
 - **Årsförbrukning vid avtal och byte:** uppgiften sparas inte som egen rad när avtalet tecknas. Den läses ur avtalet, anläggningen eller nätägarens sparade meddelande när en uppskattning behövs, och nätägarens uppgift sparas då.
 - **Slutlig rättelse** för en kund som slutat skapas av en medarbetare, inte automatiskt.
@@ -69,4 +71,4 @@ Migreringen skapar inga tabeller i `public`. De sju tabellerna ligger i det stä
 | Migrering | sha256 |
 |---|---|
 | 20270120680000_estimated_consumption_billing.sql | f65a0f5cda388f6874f767344b5e0dd73ab6674cbde6e0a6e1ba3bd9c87ea087 |
-| 20270120680001_contract_notice_days.sql | 9c337c6c5764ac8ee386a9f23c3f5bbe5d9a33cd6492831ed60ea18b9d7c2a1b |
+| 20270120680001_contract_notice_days.sql | d757c9c98421982ab922ce662b53e315fb530464e1b9451afed10007cbac5fd9 |

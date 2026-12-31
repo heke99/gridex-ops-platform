@@ -71,9 +71,9 @@ export function prepareUnsignedContractEdit(contract: EditableContract, form: Fo
     const months = form.has('notice_months') ? form.get('notice_months') : contract.notice_months
     const notice = parseNoticePeriod(months, form.get('notice_days'))
     if (!notice.ok) return notice
-    if (notice.noticeDays === (contract.notice_days ?? null)) {
-      if (notice.noticeDays === null) delete patch.notice_days
-    } else if (notice.noticeDays !== null) patch.notice_months = null
+    // Samma formulär ger alltid samma ändring, även när svaret på en lyckad sparning har gått förlorat.
+    patch.notice_days = notice.noticeDays
+    if (form.has('notice_months') || notice.noticeDays !== null) patch.notice_months = notice.noticeMonths
   }
   for (const field of textFields) {
     if (!form.has(field)) continue
