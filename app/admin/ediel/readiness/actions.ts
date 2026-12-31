@@ -24,12 +24,16 @@ export async function saveAgtReadinessAction(formData: FormData) {
   if (!companyId) throw new Error('Bolag saknas.')
   if (!actorRole || !['supplier', 'esco'].includes(actorRole)) throw new Error('Välj en giltig aktörsroll explicit.')
 
-  const readinessStatus = [
+  const approvalVersion = stringValue(formData, 'currentApprovalVersion')
+  const allConfirmed = [
     boolValue(formData, 'testResourceConfirmed'),
     boolValue(formData, 'edielPortalLoginConfirmed'),
     boolValue(formData, 'applicationSystemSelected'),
     boolValue(formData, 'ediSystemSelected'),
-  ].every(Boolean) ? 'portal_ready' : 'not_ready'
+  ].every(Boolean)
+  if (allConfirmed && !approvalVersion) throw new Error('Fyll i vilken godkännandeversion som gäller i Edielportalen. Utan den kan bolaget inte markeras som klart.')
+  if (approvalVersion && !/^(?=.*\d)[\p{L}\d][\p{L}\d ._/()-]{0,39}$/u.test(approvalVersion)) throw new Error('Godkännandeversionen ska vara den beteckning som står i Edielportalen, till exempel 2026A eller 1.0.')
+  const readinessStatus = allConfirmed ? 'portal_ready' : 'not_ready'
 
   const { error } = await supabaseService
     .from('ediel_agt_readiness')
@@ -43,7 +47,7 @@ export async function saveAgtReadinessAction(formData: FormData) {
       ediel_portal_login_confirmed: boolValue(formData, 'edielPortalLoginConfirmed'),
       application_system_selected: boolValue(formData, 'applicationSystemSelected'),
       edi_system_selected: boolValue(formData, 'ediSystemSelected'),
-      current_approval_version: stringValue(formData, 'currentApprovalVersion'),
+      current_approval_version: approvalVersion,
       readiness_status: readinessStatus,
       // NY.68: formuläret häver aldrig Under test. Det gör bara ett nytt bevis som en superadmin har godkänt.
       last_checked_at: new Date().toISOString(),

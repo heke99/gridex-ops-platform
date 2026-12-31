@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest'
 import type { PGlite } from '@electric-sql/pglite'
 import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { applyActorTestMigrations } from './helpers/pendingMigrations'
 import { APPROVER, GRIDEX, PLATFORM_ADMIN, REGISTRAR, approve, register, saveSystem, seed, uid } from './helpers/newBusinessGateDatabase'
 import { A, B, BRP, GRID } from './helpers/registeredSupplyBasisFixture'
 import { io, own, environment, guide, setup, settings, prerequisites, activateTenant } from './helpers/onboardingJourney'
@@ -139,6 +140,7 @@ async function reviewAreas(company_id: string) {
 
 it('ansluter ett nytt uppdragsbolag från bolagsformuläret till godkända PRODAT och UTILTS', async () => {
   const db = io.db = await createFullCanonicalDatabase()
+  await applyActorTestMigrations(db)
   const original = own.supplier
   try {
     own.supplier = '51001'

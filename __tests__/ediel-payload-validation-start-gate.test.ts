@@ -3,6 +3,7 @@ import { beforeEach,expect,it,vi } from 'vitest'
 vi.mock('server-only', () => ({}))
 const io=vi.hoisted(()=>({guard:vi.fn(),create:vi.fn(),list:vi.fn(),artifact:vi.fn(),redirect:vi.fn(),validator:vi.fn(),run:null as Record<string,unknown>|null,audits:[] as Record<string,unknown>[],auditError:null as unknown,artifactError:null as unknown,artifactRows:[] as Record<string,unknown>[]}))
 vi.mock('@/lib/admin/guards',()=>({requirePlatformAdminActionAccess:io.guard}))
+vi.mock('@/lib/ediel/testing/startTestRun', () => ({ startEdielTestRun: io.create }))
 vi.mock('@/lib/ediel/db',()=>({listEdielTestRuns:io.list,createEdielTestRun:io.create}))
 vi.mock('@/lib/ediel/rulebook/messageParser',()=>({parseRulebookMessage:()=>({family:'PRODAT',code:'Z03'}),parseRulebookListPayload:()=>({family:'PRODAT',code:'Z03'})}))
 vi.mock('@/lib/ediel/rulebook/validator',()=>({validateRulebookMessage:io.validator}))

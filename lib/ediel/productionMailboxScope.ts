@@ -34,7 +34,10 @@ export function productionTransportMode(companyId: string, rows: readonly Record
 }
 
 /** Older production profiles can lack explicit flags, never override a contradictory declaration. */
-export function activeProductionProfile(companyId: string, row: Record<string, unknown>) {
+export function activeProductionProfile(companyId: string, row: Record<string, unknown>, now = Date.now()) {
+  // Samma giltighetstid som databasens kontroll: start räknas med, slut inte.
+  if (row.valid_from != null && !(Date.parse(String(row.valid_from)) <= now)) return false
+  if (row.valid_to != null && !(Date.parse(String(row.valid_to)) > now)) return false
   return row.company_id === companyId && row.environment === 'production' &&
     row.is_active !== false && row.is_enabled === true &&
     row.is_production_route !== false && row.is_test_route !== true &&

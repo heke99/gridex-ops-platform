@@ -65,7 +65,11 @@ async function processEdielReadinessRevalidation(
     // In that case the evaluation above is already bound to the current snapshot;
     // the newer snapshot also has its own idempotent job, so this job can complete
     // without ever reviving stale evidence.
-    await complete({ job, succeeded: true })
+    // Jobbet sparar vilken version som bedömdes.
+    const { error } = await supabaseService.rpc('canonical_complete_company_readiness_job' as never, {
+      p_job_id: job.id, p_lease_token: job.lease_token, p_snapshot_id: readiness.configurationSnapshot.id,
+    } as never)
+    if (error) throw error
     return {
       outcome: 'completed' as const,
       readinessStatus: readiness.status,

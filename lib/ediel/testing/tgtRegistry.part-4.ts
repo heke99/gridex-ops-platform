@@ -2,7 +2,7 @@
 import type { EdielMessageRow, EdielTestRoleCode, EdielTestRunRow, EdielTestSuite } from "@/lib/ediel/types"
 
 import type { EdielTgtExpectedStep, EdielTgtRunEvaluation, EdielTgtTestCaseDefinition } from './tgtRegistry.part-1'
-import { tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
+import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { evaluateIncomingProdatPermissionAckFields } from '@/lib/ediel/prodat/prodatPermissionAckFields'
 import { EDIEL_TGT_TEST_CASES } from './tgtRegistry.part-3'
 
@@ -40,6 +40,12 @@ export function messageOutcome(row: EdielMessageRow): "positive" | "negative" | 
   if (payloadOutcome === "positive" || payloadOutcome === "negative")
     return payloadOutcome;
 
+  // A failed check decides the outcome even when the other check is ok.
+  if (
+    row.syntax_check_status === "failed" ||
+    row.functional_check_status === "failed"
+  )
+    return "negative";
   if (
     row.syntax_check_status === "ok" ||
     row.syntax_check_status === "warning" ||
@@ -47,14 +53,13 @@ export function messageOutcome(row: EdielMessageRow): "positive" | "negative" | 
     row.functional_check_status === "warning"
   )
     return "positive";
-  if (
-    row.syntax_check_status === "failed" ||
-    row.functional_check_status === "failed"
-  )
-    return "negative";
 
   return null;
 }
+
+// Statuses that only follow a confirmed send. The portal's receipt moves the
+// message on to acknowledged, and the step is still sent.
+const CONFIRMED_SENT = new Set(["provider_accepted", "sent", "delivered", "acknowledged"]);
 
 export type EdielTgtRunEvaluationOptions = {
   /**
@@ -73,12 +78,12 @@ export function isSentGridexOutboundStep(
 
   // The expected Gridex steps in TGT are "Skicka ..." steps. A draft proves
   // that a payload exists, but it must not count as a passed Edielportal step.
-  return message.status === "sent";
+  return CONFIRMED_SENT.has(String(message.status ?? ""));
 }
 
 export function stepStatusRank(message: EdielMessageRow): number {
   const status = String(message.status ?? "").toLowerCase();
-  if (status === "sent" || status === "acknowledged" || status === "validated") return 4;
+  if (CONFIRMED_SENT.has(status) || status === "validated") return 4;
   if (status === "failed") return 3;
   if (status === "queued" || status === "prepared") return 2;
   if (status === "draft") return 1;
@@ -102,6 +107,11 @@ export function pickBestStepCandidate(
 // Only the original BGM and each LIN's F223 identify the variant. A negative
 // APERAK case can intentionally contain other invalid business fields.
 export function originalZ14Variant(message: EdielMessageRow) {
+  const variant = originalPermissionVariant(message, "Z14");
+  return variant && variant !== "S" ? `Z14${variant}` as const : null;
+}
+
+function originalPermissionVariant(message: EdielMessageRow, expectedCode: string) {
   let wire;
   try {
     wire = tokenizeEdifact(message.raw_payload ?? "");
@@ -113,20 +123,29 @@ export function originalZ14Variant(message: EdielMessageRow) {
   // The field reader selects one UNH. A batch must first be split into
   // attributable messages, never silently evaluated as its first member.
   if (segments.filter(segment => segment.tag === "UNH").length !== 1) return null;
-  const { code, objects } = evaluateIncomingProdatPermissionAckFields({
+  const { code, objects } = expectedCode === "Z14" ? evaluateIncomingProdatPermissionAckFields({
     rawSegments: segments.map(segment => segment.raw), una,
-  });
+  }) : {
+    // Z13, Z15 and Z18 carry the same transaction type characteristic.
+    code: segments.filter(segment => segment.tag === "BGM").map(segment => segmentComposite(segment, 1, una)[0]).join(),
+    objects: segments.flatMap((segment, index) => segment.tag === "CCI" && segmentComposite(segment, 2, una)[0] === "Z13"
+      ? [{ reason: segments[index + 1]?.tag === "CAV" ? segmentComposite(segments[index + 1], 1, una)[0] ?? null : null }] : []),
+  };
   const reason = objects[0]?.reason;
-  if (code !== "Z14" || !reason || !objects.every(object => object.reason === reason)) return null;
+  if (code !== expectedCode || !reason || !objects.every(object => object.reason === reason)) return null;
   switch (reason) {
-    case "Z96": return "Z14N";
-    case "S17": return "Z14V";
-    case "S18": return "Z14VH";
+    case "Z96": return "N" as const;
+    case "S17": return "V" as const;
+    case "S18": return "VH" as const;
+    case "S19": return "S" as const;
     default: return null;
   }
 }
 
 export function matchesTgtVariant(message: EdielMessageRow, step: EdielTgtExpectedStep): boolean {
+  if (step.family === "PRODAT" && step.permissionVariant) {
+    return originalPermissionVariant(message, step.code) === step.permissionVariant;
+  }
   if (step.family !== "PRODAT" || step.code !== "Z14" || step.direction !== "inbound") return true;
   const variant = originalZ14Variant(message);
   return variant !== null && step.z14Variants?.includes(variant) === true;
@@ -152,6 +171,13 @@ export function eligibleTgtMessage(message: EdielMessageRow, companyId: string |
     (message.tenant_resolution_status == null || message.tenant_resolution_status === "tenant_resolved");
 }
 
+export function isSimulatedTgtMessage(message: EdielMessageRow): boolean {
+  const payload = message.parsed_payload;
+  return message.mailbox === "tgt-mock-portal" ||
+    payload?.source === "batch_6e1_tgt_mock_portal_response" ||
+    payload?.mockOnly === true || message.validation_report?.mockOnly === true;
+}
+
 // Only the run that produced a synthetic response can use it, even if an
 // explicit link or a second case has the same company and wire variant.
 export function belongsToTgtStep(
@@ -160,10 +186,7 @@ export function belongsToTgtStep(
   step: EdielTgtExpectedStep,
 ): boolean {
   const payload = message.parsed_payload;
-  const simulated = message.mailbox === "tgt-mock-portal" ||
-    payload?.source === "batch_6e1_tgt_mock_portal_response" ||
-    payload?.mockOnly === true || message.validation_report?.mockOnly === true;
-  if (!simulated) return true;
+  if (!isSimulatedTgtMessage(message)) return true;
   return step.actor === "portal" && payload?.mockOnly === true &&
     !!run.id && payload.testRunId === run.id &&
     payload.testCaseCode === run.test_case_code && payload.stepNo === step.stepNo;
@@ -196,13 +219,13 @@ export function stepIssues(
   if (normalizeCode(String(message.message_code)) !== normalizeCode(step.code))
     issues.push(`Fel kod: ${message.message_code}`);
   if (!matchesTgtVariant(message, step))
-    issues.push("Z14-varianten saknas, är tvetydig eller stämmer inte med provsteget.");
+    issues.push(`${step.code}-varianten saknas, är tvetydig eller stämmer inte med provsteget.`);
   if (step.outcome && messageOutcome(message) !== step.outcome) {
     issues.push(`Fel outcome: ${messageOutcome(message) ?? "saknas"}`);
   }
   if (!isSentGridexOutboundStep(message, step)) {
     issues.push(
-      `Meddelandet är ${message.status ?? "okänt"}; steget räknas först som godkänt när SMTP-skicket har status sent.`,
+      `Meddelandet är ${message.status ?? "okänt"}; steget räknas först som godkänt när SMTP-skicket är bekräftat.`,
     );
   }
 
@@ -213,11 +236,45 @@ export function matchesProdatReceipt(
   receipt: EdielMessageRow,
   original: EdielMessageRow | null | undefined,
 ): boolean {
-  if (!original?.id || original.message_family !== "PRODAT" ||
+  return original?.message_family === "PRODAT" && matchesTgtReceipt(receipt, original);
+}
+
+/** The reply belongs to exactly this message: linked to it and sent the opposite way between the same two parties. */
+export function matchesTgtReceipt(
+  receipt: EdielMessageRow,
+  original: EdielMessageRow | null | undefined,
+): boolean {
+  if (!original?.id ||
       receipt.related_message_id !== original.id || receipt.direction === original.direction) return false;
   if (receipt.original_message_code && normalizeCode(receipt.original_message_code) !== normalizeCode(original.message_code)) return false;
   return !!receipt.sender_ediel_id?.trim() && !!receipt.receiver_ediel_id?.trim() &&
     receipt.sender_ediel_id === original.receiver_ediel_id && receipt.receiver_ediel_id === original.sender_ediel_id;
+}
+
+/**
+ * The message a reply step answers: the latest business message, or our error
+ * report when the portal's APERAK follows it.
+ */
+export function tgtReplyOriginal(
+  matches: ReadonlyArray<{ step: EdielTgtExpectedStep; message: EdielMessageRow | null; status: string }>,
+  suite: string,
+  step: EdielTgtExpectedStep,
+): EdielMessageRow | null {
+  const answersError = step.family === "APERAK" && step.actor === "portal";
+  const original = matches.filter(match => match.step.stepNo < step.stepNo).reverse()
+    .find(match => match.step.family === suite || (answersError && match.step.family === "UTILTS_ERR"));
+  return original?.status === "passed" ? original.message : null;
+}
+
+// A test with a positive reply cannot rest on a message that failed our own
+// checks. A negative case is supposed to fail exactly that check.
+function acceptsReceivedChecks(message: EdielMessageRow, step: EdielTgtExpectedStep, steps: readonly EdielTgtExpectedStep[]) {
+  if (step.direction !== "inbound" || (step.family !== "PRODAT" && step.family !== "UTILTS")) return true;
+  const following = steps.filter(candidate => candidate.stepNo > step.stepNo);
+  const next = following.findIndex(candidate => candidate.family === step.family);
+  const replies = (next < 0 ? following : following.slice(0, next)).filter(candidate => candidate.outcome === "negative");
+  if (message.syntax_check_status === "failed" && !replies.some(reply => reply.family === "CONTRL")) return false;
+  return message.functional_check_status !== "failed" || replies.length > 0;
 }
 
 export function evaluateEdielTgtRun(
@@ -241,6 +298,7 @@ export function evaluateEdielTgtRun(
       missingRequiredSteps: 0,
       hasMismatch: false,
       computedStatus: "not_mapped",
+      definitionChanged: false,
     };
   }
 
@@ -271,20 +329,28 @@ export function evaluateEdielTgtRun(
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
 
   const usedIds = new Set<string>();
-  let prodatOriginal: EdielMessageRow | null = null;
-  const matches = definition.expectedSteps.map((step) => {
-    const isReceipt = definition.suite === "PRODAT" && (step.family === "CONTRL" || step.family === "APERAK");
+  const business = (step: EdielTgtExpectedStep) => step.family === definition.suite;
+  const matches: EdielTgtRunEvaluation["matches"] = [];
+  for (const step of definition.expectedSteps) matches.push(matchStep(step));
+
+  function matchStep(step: EdielTgtExpectedStep): EdielTgtRunEvaluation["matches"][number] {
+    const original = business(step) ? null : tgtReplyOriginal(matches, definition!.suite, step);
+    const previous = matches.filter(match => business(match.step) && match.message).at(-1)?.message ?? null;
     const available = (message: EdielMessageRow) =>
       !usedIds.has(message.id) && belongsToTgtStep(message, testRun, step) &&
-      (!isReceipt || matchesProdatReceipt(message, prodatOriginal));
+      (business(step)
+        // A later business message answers the earlier one and cannot precede it.
+        ? !previous || (message.created_at >= previous.created_at &&
+          (!message.related_message_id || message.direction === previous.direction || message.related_message_id === previous.id))
+        : matchesTgtReceipt(message, original));
     // With run-specific evidence, never borrow another run's business message.
-    const linkedOriginal = step.family === "PRODAT" ? candidates.filter((message) =>
+    const linkedOriginal = business(step) ? candidates.filter((message) =>
       explicitMessageIds.has(message.id) && available(message) &&
       message.direction === step.direction && message.message_family === step.family &&
       normalizeCode(message.message_code) === normalizeCode(step.code)) : [];
-    const scope = step.family === "PRODAT" && options.explicitMessageIds != null ? linkedOriginal : candidates;
-    const exact = pickBestStepCandidate(scope, (message) => available(message) && matchesExpectedStep(message, step));
-    if (step.family === "PRODAT") prodatOriginal = exact;
+    const scope = business(step) && options.explicitMessageIds != null ? linkedOriginal : candidates;
+    const exact = pickBestStepCandidate(scope, (message) => available(message) && matchesExpectedStep(message, step) &&
+      acceptsReceivedChecks(message, step, definition!.expectedSteps));
     if (exact) {
       usedIds.add(exact.id);
       return {
@@ -311,7 +377,8 @@ export function evaluateEdielTgtRun(
         step,
         message: close,
         status: "mismatch" as const,
-        issues: stepIssues(close, step),
+        issues: acceptsReceivedChecks(close, step, definition!.expectedSteps) ? stepIssues(close, step)
+          : [...stepIssues(close, step), "Meddelandet är underkänt i kontrollen men provet ska besvaras positivt."],
       };
     }
 
@@ -321,7 +388,7 @@ export function evaluateEdielTgtRun(
       status: "missing" as const,
       issues: ["Steget saknas ännu."],
     };
-  });
+  }
 
   const requiredSteps = definition.expectedSteps.filter(
     (step) => step.required,
@@ -348,6 +415,9 @@ export function evaluateEdielTgtRun(
     missingRequiredSteps,
     hasMismatch,
     computedStatus,
+    // The expected answers are looked up in today's register. A run approved
+    // under another version must not silently be judged by them.
+    definitionChanged: !!testRun.approval_version?.trim() && testRun.approval_version.trim() !== definition.approvalVersion,
   };
 }
 
@@ -400,6 +470,17 @@ export function getEdielTgtNextAction(
       title: "Testfallet saknas i registret",
       description:
         "Skapa test run via en mall i workbenchen så att systemet kan guida stegen automatiskt.",
+      stepNo: null,
+      canGenerateDraft: false,
+    };
+  }
+
+  if (evaluation.definitionChanged) {
+    return {
+      kind: "fix_mismatch",
+      tone: "red",
+      title: "Facit har ändrats sedan provet startades",
+      description: `Provet startades med version ${evaluation.testRun.approval_version}, men facit gäller nu ${evaluation.definition.approvalVersion}. Starta ett nytt prov.`,
       stepNo: null,
       canGenerateDraft: false,
     };

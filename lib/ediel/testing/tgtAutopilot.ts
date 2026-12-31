@@ -7,7 +7,8 @@ import {assertTgtReportingDraft} from './tgtReportingPermissionDraft'
 import { serializeTgtUnb } from './tgtEnvelope'
 import {resolveTgtDateEventBuildContext} from './tgtDateEventContext'
 import {assertTgtDateEventDraft} from './tgtDateEventSource'
-import { matchesProdatReceipt, belongsToTgtStep, eligibleTgtMessage, eligibleTgtRun, getEdielTgtTestCaseByCode, matchesTgtVariant } from './tgtRegistry.part-4'
+import { recordTgtRunEvidence } from './tgtRunEvidence'
+import { matchesTgtReceipt, tgtReplyOriginal, belongsToTgtStep, eligibleTgtMessage, eligibleTgtRun, getEdielTgtTestCaseByCode, matchesTgtVariant } from './tgtRegistry.part-4'
 import { getEdielTgtTestDataForCase } from '@/lib/ediel/testing/tgtTestData'
 // lib/ediel/tgtAutopilot.ts
 
@@ -209,6 +210,7 @@ function buildMockBody(
       `DTM+137:${refs.longDate}:102`,
       `RFF+ACE:${refs.transactionRef}`,
       `RFF+Z13:${step.code}LK`,
+      ...(step.permissionVariant ? ["LIN+1", "CCI++Z13", `CAV+${step.permissionVariant === "VH" ? "S18" : "S17"}`] : []),
       `NAD+MS+${systemTestContext.testPortalEdielId}::9++EDIELPORTALEN`,
       `NAD+MR+${systemTestContext.actorEdielId}::9++GRIDEX`,
       "LOC+172+735999100000000001",
@@ -247,15 +249,15 @@ function buildMockPortalInput(params: {
     14,
   );
   const transactionRef = `TGT-${params.testRun.test_case_code}-S${params.step.stepNo}`;
-  const prodatReceipt = params.testRun.test_suite === "PRODAT" &&
-    (params.step.family === "CONTRL" || params.step.family === "APERAK");
-  const original = params.evaluation.matches
-    .filter((match) => match.step.stepNo < params.step.stepNo)
-    .reverse()
-    .find((match) => prodatReceipt ? match.step.family === "PRODAT" : !!match.message)?.message;
-  if (prodatReceipt && !original?.id && params.evaluation.definition?.expectedSteps.some(
-    (step) => step.family === "PRODAT" && step.stepNo < params.step.stepNo,
-  )) throw new Error("TGT-kvittensen saknar PRODAT-original.");
+  const suite = params.testRun.test_suite;
+  const isReply = params.step.family !== suite;
+  const original = isReply
+    ? tgtReplyOriginal(params.evaluation.matches, suite, params.step)
+    : params.evaluation.matches.filter((match) => match.step.stepNo < params.step.stepNo)
+      .reverse().find((match) => !!match.message)?.message;
+  if (isReply && !original?.id && params.evaluation.definition?.expectedSteps.some(
+    (step) => step.family === suite && step.stepNo < params.step.stepNo,
+  )) throw new Error(`TGT-kvittensen saknar ${suite}-original.`);
 
   const body = buildMockBody(
     params.step,
@@ -503,6 +505,21 @@ async function createDraftForStep(params: {
   return message;
 }
 
+/** Checks one run and saves its evidence when every step is done. Creates nothing. */
+export async function recordCompleteTgtRun(params: { actorUserId: string; companyId: string; testRunId: string }) {
+  return recordTgtRunEvidence(await getRunEvaluation(params.companyId, params.testRunId), params.actorUserId);
+}
+
+/** The runs a just sent message belongs to. AGT runs for the supplier have their own engine and are left alone. */
+export async function recordCompleteTgtRunsForMessage(params: { actorUserId: string; companyId: string; edielMessageId: string }) {
+  const { data, error } = await supabaseService.from("ediel_test_run_messages").select("test_run_id")
+    .eq("company_id", params.companyId).eq("ediel_message_id", params.edielMessageId);
+  if (error) throw error;
+  for (const testRunId of new Set((data ?? []).map((link) => String(link.test_run_id)))) {
+    await recordCompleteTgtRun({ ...params, testRunId });
+  }
+}
+
 export async function runTgtAutopilotForRun(params: {
   actorUserId: string;
   companyId: string;
@@ -521,13 +538,14 @@ export async function runTgtAutopilotForRun(params: {
     };
   }
 
-  if (nextAction.kind === "complete") {
+  if (evaluation.computedStatus === "passed" && !evaluation.definitionChanged) {
+    const evidence = await recordTgtRunEvidence(evaluation, params.actorUserId);
     return {
       testRunId: params.testRunId,
       action: "complete",
       messageId: null,
       stepNo: null,
-      description: "Alla steg är redan klara i Gridex.",
+      description: evidence.reason ? `Alla steg är klara, men provet är inte godkänt. ${evidence.reason}` : "Alla steg är klara i Gridex.",
     };
   }
 
@@ -652,6 +670,7 @@ export async function createMockPortalMessageForNextStep(params: {
     companyId: evaluation.testRun.company_id,
     testSuite: runtimeSuite,
     actorRole: evaluation.definition.roleCode,
+    ...(runtimeSuite === 'AGT' ? { messageFamily: evaluation.definition.suite } : {}),
   });
 
   const message = await createEdielMessage(
@@ -722,10 +741,9 @@ export async function autoAttachImportedMessageToActiveTgtRun(params: {
   let selected: { run: EdielTestRunRow; matchingStep: EdielTgtExpectedStep } | undefined;
   for (const run of activeRuns) {
     if (explicitCode && String(run.test_case_code ?? "").toUpperCase() !== explicitCode) continue;
-    const prodatReceipt = run.test_suite === "PRODAT" &&
-      (params.edielMessage.message_family === "CONTRL" || params.edielMessage.message_family === "APERAK");
+    const receipt = params.edielMessage.message_family === "CONTRL" || params.edielMessage.message_family === "APERAK";
     let evaluation: EdielTgtRunEvaluation;
-    if (prodatReceipt) {
+    if (receipt) {
       const originalId = params.edielMessage.related_message_id;
       if (!originalId) continue;
       const links = await listEdielTestRunMessages({ companyId: params.companyId, testRunId: run.id });
@@ -752,11 +770,7 @@ export async function autoAttachImportedMessageToActiveTgtRun(params: {
         step.outcome !== params.edielMessage.ack_outcome
       )
         return false;
-      if (run.test_suite === "PRODAT" && (step.family === "CONTRL" || step.family === "APERAK")) {
-        const original = evaluation.matches.filter((match) => match.step.stepNo < step.stepNo)
-          .reverse().find((match) => match.step.family === "PRODAT");
-        if (original?.status !== "passed" || !matchesProdatReceipt(params.edielMessage, original.message)) return false;
-      }
+      if (receipt && !matchesTgtReceipt(params.edielMessage, tgtReplyOriginal(evaluation.matches, run.test_suite, step))) return false;
       return belongsToTgtStep(params.edielMessage, run, step) && matchesTgtVariant(params.edielMessage, step);
     });
 

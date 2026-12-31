@@ -9,7 +9,7 @@ import {
   listEdielTestRunMessages,
   listEdielTestRuns,
 } from "@/lib/ediel/db";
-import { getEdielAgtSupplierRuntime } from "@/lib/ediel/testing/agtRuntime";
+import { getBoundEdielAgtSupplierRuntime } from "@/lib/ediel/testing/agtBoundRuntime";
 import { evaluateEdielEnvironmentGate } from "@/lib/ediel/testing/environmentGate";
 import {
   getEdielAgtSupplier2026ACase,
@@ -363,7 +363,7 @@ export default async function AgtCasePage({
   }
 
   const [runtime, runs, recentInbound, environmentGate] = await Promise.all([
-    getEdielAgtSupplierRuntime(companyId),
+    getBoundEdielAgtSupplierRuntime(companyId),
     companyId ? listEdielTestRuns({ scope: 'tenant', companyId }) : Promise.resolve([]),
     listEdielMessages({ direction: "inbound", companyId, limit: 80 }),
     companyId

@@ -63,6 +63,7 @@ const inboundE66 = {
 it('autopilot UTILTS ACK inherits source profile after actual inbound step match', async () => {
   utiltsForm()
   io.messages.mockResolvedValue([inboundE66])
+  io.links.mockResolvedValue([{ ediel_message_id: 'INBOUND' }])
   const stop = new Error('EXPECTED_RUNTIME_BOUNDARY')
   io.runtime.mockRejectedValue(stop)
   await expect(runTgtAutopilotForRun({ actorUserId, companyId, testRunId: 'RUN' })).rejects.toBe(stop)
@@ -78,11 +79,18 @@ it.each([
 ])('autopilot waits for eligible E66 before preparing a UTILTS ACK %j', async patch => {
   utiltsForm()
   io.messages.mockResolvedValue([{ ...inboundE66, ...patch }])
+  io.links.mockResolvedValue([{ ediel_message_id: 'INBOUND' }])
   await expect(runTgtAutopilotForRun({ actorUserId, companyId, testRunId: 'RUN' }))
     .resolves.toMatchObject({ action: 'waiting_for_portal_file', stepNo: 1, messageId: null })
   expect(io.runtime).not.toHaveBeenCalled()
   expect(io.attach).not.toHaveBeenCalled()
   expect(io.create).not.toHaveBeenCalled()
+  expect(created).toEqual([])
+})
+it('autopilot does not use an E66 that belongs to another run', async () => {
+  utiltsForm()
+  io.messages.mockResolvedValue([inboundE66])
+  await expect(runTgtAutopilotForRun({ actorUserId, companyId, testRunId: 'RUN' })).resolves.toMatchObject({ action: 'waiting_for_portal_file', stepNo: 1 })
   expect(created).toEqual([])
 })
 it('invalid requested step is rejected before runtime profile lookup',async()=>{const f=form();f.set('stepNo','999');await expect(createEdielTgtDraftAction(f)).rejects.toThrow('TGT_STEP_CONTEXT_INVALID');expect(io.runtime).not.toHaveBeenCalled()})

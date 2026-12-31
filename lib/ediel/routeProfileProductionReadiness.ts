@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { certificateMessageScopeBlocker } from '@/lib/ediel/certificateScope'
 import { evaluateProductionTransportSecurity, type EdielRouteRuntimeRow } from '@/lib/ediel/config'
 import { readRegistryRouteSource, requireRegistryDispatchSource } from '@/lib/actor-registry/registryMarketSource'
+import { EdielExecutionFailure } from '@/lib/ediel/core/failureDisposition'
 import { resolveCanonicalActorContext } from '@/lib/ediel/core/actorRegistry'
 import { operationalProfileRole, processActorRole } from '@/lib/ediel/core/marketRole'
 import { gridOwnerReceiptTlsAllowed, gridOwnerUtiltsProtection, gridOwnerUtiltsTlsAllowed } from '@/lib/ediel/gridOwnerTransport'
@@ -203,6 +204,15 @@ type RecipientCertificateParams = {
   messageFamily: string
 }
 
+/** Ett läsfel säger inget om certifikatet. Då får rutten inte ändras. */
+export class RecipientCertificateReadError extends Error {
+  constructor(cause: unknown) { super('Mottagarens certifikat kunde inte läsas just nu. Inget har ändrats. Försök igen.', { cause }); this.name = 'RecipientCertificateReadError' }
+}
+function isReadError(error: unknown): boolean {
+  if (error instanceof EdielExecutionFailure) return false
+  return !(error instanceof Error) || error instanceof TypeError || ['AbortError', 'TimeoutError', 'PostgrestError'].includes(error.name) || 'details' in error
+}
+
 async function findBestRecipientCertificate(params: RecipientCertificateParams): Promise<{ certificate: CertificateRow; reason: null } | { certificate: null; reason: string }> {
   try {
     const resolved = await resolveOutboundRecipientCertificate({
@@ -220,6 +230,7 @@ async function findBestRecipientCertificate(params: RecipientCertificateParams):
     })
     return { certificate: { ...resolved.raw, fingerprint_sha256: resolved.fingerprintSha256 } as CertificateRow, reason: null }
   } catch (error) {
+    if (isReadError(error)) throw new RecipientCertificateReadError(error)
     return { certificate: null, reason: error instanceof Error ? error.message : 'receiver_certificate_check_failed' }
   }
 }
@@ -237,7 +248,7 @@ export async function findRecipientCertificate(params: RecipientCertificateParam
     companyId, receiverEdielId: params.receiverEdielId, routeCertificateId: text(params.profile.receiver_certificate_id),
   }, address)
   let current: Awaited<ReturnType<typeof state>>
-  try { current = await state(params.search ? params.receiverEmail : null) } catch { return problem('not_approved') }
+  try { current = await state(params.search ? params.receiverEmail : null) } catch (error) { throw new RecipientCertificateReadError(error) }
   if (params.search && params.receiverEmail && (current.state === 'missing' || current.state === 'expired' || current.otherAddressesOnly)) {
     try {
       const lookup = await fetchReceiverCertificatesFromExpisoft({ smtpEmail: params.receiverEmail, edielId: params.receiverEdielId, subaddress: routeReceiverSubaddress(params.profile), companyId })
@@ -246,7 +257,10 @@ export async function findRecipientCertificate(params: RecipientCertificateParam
         if (found.certificate) return { certificate: found.certificate, problem: null, message: null, reason: null }
         current = await state()
       }
-    } catch { return problem('directory_unavailable') }
+    } catch (error) {
+      if (error instanceof RecipientCertificateReadError) throw error
+      return problem('directory_unavailable')
+    }
   }
   return problem(current.state === 'present' ? 'not_approved' : current.state)
 }

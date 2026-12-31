@@ -47,9 +47,13 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
         if (operation) {
           external.mutations.push({ table, operation, payload: { ...payload } })
           if (operation === 'insert') {
-            const row = { id: `${table}-${external.tables[table].length + 1}`, released_at: null, ...payload }
+            const row: Row = { id: `${table}-${external.tables[table].length + 1}`, released_at: null, ...payload }
             external.tables[table].push(row)
             affected = [row]
+            // Databasen tar låset i samma transaktion som körningen (prövas i ediel-agt-run-lock-sql).
+            if (table === 'ediel_test_runs' && row.environment_type === 'agt_test' && row.status === 'running') {
+              external.tables.ediel_test_run_locks.push({ id: 'lock', company_id: row.company_id, active_test_run_id: row.id, released_at: null, expires_at: '2099-01-01T00:00:00Z' })
+            }
           } else {
             affected = read()
             affected.forEach(row => Object.assign(row, payload))

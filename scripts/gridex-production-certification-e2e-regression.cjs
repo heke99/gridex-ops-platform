@@ -138,6 +138,8 @@ requireText(tenantAdminVerify, "mode: 'tenant-admin-verify'", 'tenant-admin veri
 requireText(tenantAdminVerify, 'tenant_admin_email_fingerprint', 'tenant-admin evidence fingerprint')
 requireText(tenantAdminVerify, 'platform_company_admin_denied', 'tenant admin platform-company denial assertion')
 requireText(tenantAdminVerify, 'platform_go_live_denied', 'tenant admin platform-go-live denial assertion')
+requireText(tenantAdminVerify, 'same_tenant_and_release_as_bootstrap', 'tenant-admin verification must match the bootstrap receipt')
+requireText(tenantAdminJob, 'inputs.bootstrap_run_id', 'tenant-admin verification must name the bootstrap run')
 requireText(tenantAdminVerify, 'mutation_attempted: false', 'tenant-admin verification must be read-only')
 rejectText(tenantAdminVerify, 'GRIDEX_E2E_SUPERADMIN_PASSWORD', 'tenant-admin verification must not load superadmin password')
 rejectText(tenantAdminVerify, 'GRIDEX_E2E_CUSTOMER_PERSON_NUMBER', 'tenant-admin verification must not load customer identity')

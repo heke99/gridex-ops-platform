@@ -377,6 +377,7 @@ it.each(pages)('öppnar %s', async (heading, load) => {
   const text = await render(load())
   expect(text).toContain(heading)
   expect(text).not.toContain('Uppgifterna kunde inte läsas')
+  if (heading === 'Aktörsgodkännande (AGT)') expect(text).toContain('Aktörstest för energitjänsteföretag')
   if (heading === 'Anslut elhandlare') expect(text).toContain('Godkännande för drift')
   if (heading === 'Nätägarnas gemensamma mottagarcertifikat') {
     const read = 'ediel_list_ca_root_decisions_v1'

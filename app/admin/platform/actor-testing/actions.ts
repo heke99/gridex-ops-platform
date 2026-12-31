@@ -8,7 +8,7 @@ import { isPlatformAdminContext, requireAdminActionAccess, requireCompanyScopedA
 import {
   requireEdielProductionActivateActionAccess,
   requireEdielTestAttestActionAccess,
-  requireEdielWriteActionAccess,
+  requireEdielTestingWriteActionAccess,
   requireEdielProductionPauseActionAccess,
   requireEdielProfileWriteActionAccess,
 } from '@/lib/ediel/actionAccess'
@@ -59,7 +59,7 @@ function normalizeResultStatus(value: string): ActorTestStatus {
 }
 
 async function requireActorTestingWriteAccess(companyId: string) {
-  const admin = await requireEdielWriteActionAccess()
+  const admin = await requireEdielTestingWriteActionAccess()
   await assertActorTestingCompanyAccess(admin, companyId)
   return admin
 }
@@ -249,7 +249,7 @@ export async function saveActorTestResultAction(formData: FormData) {
     throw new Error('Orsak krävs för misslyckat, blockerat eller manuellt verifierat test.')
   }
   if (status === 'manual_verified' && (!evidenceReference || !runId)) {
-    throw new Error('Extern evidensreferens och tenantägt test-run krävs för manuell attestering.')
+    throw new Error('Fyll i en hänvisning till underlaget och välj en av bolagets testkörningar.')
   }
 
   if (status === 'manual_verified') {
@@ -270,7 +270,7 @@ export async function saveActorTestResultAction(formData: FormData) {
   }
 
   if (status !== 'running' && status !== 'failed' && status !== 'blocked') {
-    throw new Error('Icke-auktoritativ teststatus måste vara running, failed eller blocked.')
+    throw new Error('Välj Pågår, Underkänt eller Stoppat. Godkänt sätts bara av ett komplett prov eller en granskad attest.')
   }
 
   await projectCanonicalActorTestState({
@@ -350,6 +350,8 @@ export async function syncActorTestsAction(formData: FormData) {
   })
 
   revalidateActorTestingViews(companyId)
+  const failed = synced.filter((item) => item.status === 'sync_failed').map((item) => item.testKey)
+  if (failed.length) throw new Error(`${synced.length - failed.length} av ${synced.length} testfall är uppdaterade. Försök igen med: ${failed.join(', ')}.`)
 }
 
 function readReturnPath(formData: FormData, companyId: string): string {

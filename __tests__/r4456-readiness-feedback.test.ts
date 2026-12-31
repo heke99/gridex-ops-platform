@@ -32,7 +32,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
       return checks
     }
     const query = {
-      select: () => query, limit: () => query, order: () => query, not: () => query, is: () => query, eq: () => query,
+      select: () => query, limit: () => query, order: () => query, not: () => query, is: () => query, eq: () => query, in: () => query, or: () => query,
       then: (resolve: (result: unknown) => void) => resolve(table === 'platform_actor_readiness_runs'
         ? { data: [...history.runs.map(id => ({ id, run_type: 'auto_send_apply', status: id === 'issues' ? 'completed_with_issues' : 'completed', finished_at: id === 'incomplete' ? null : '2026-12-01',
           checked_actor_count: 0, checked_route_count: 0, auto_enabled_count: 1, auto_disabled_count: 0 })), { id: 'check', run_type: 'certificate_refresh', status: 'completed_with_issues' }] }

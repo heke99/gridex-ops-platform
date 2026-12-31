@@ -3,7 +3,7 @@
 // write port are synthetic. No external service, producer or clock admission.
 import {PGlite} from '@electric-sql/pglite'
 import {afterAll, beforeAll, expect, it} from 'vitest'
-import {functionDdl, tableDdl} from './helpers/canonicalPgliteSchema'
+import {functionDdl, readMigration, tableDdl} from './helpers/canonicalPgliteSchema'
 import {getVerifiedSupplierSwitchActivationReadiness} from '@/lib/operations/supplierSwitchActivation'
 
 const db = new PGlite()
@@ -48,7 +48,7 @@ beforeAll(async () => {
       where p.company_id=$1 and p.source_switch_request_id=$2 and p.source_message_id=$3 and p.start_date=$4
       returning p.id,p.source_switch_request_id,p.contract_id
     $$;
-    ${functionDdl('public.activate_customer_supply_v1')}
+    ${functionDdl('public.activate_customer_supply_v1', readMigration('20270120679503_ediel_company_readiness_repairs.sql'))}
     ${functionDdl('public.ediel_advance_supply_deadlines_v1')}
   `)
 },60_000)
@@ -99,6 +99,10 @@ for (const reason of ['Z22', 'Z23']) it(reason + ' respects the exact start, com
     expect(await sweep(2)).toBe(0)
     await expect(activate(2)).rejects.toThrow('normal_supply_activation_current_confirmation_changed')
     await db.exec('rollback to cancelled')
+    // Ett eget id för en annan aktör i bolaget stoppar inte starten. Två id på den juridiska aktören gör det.
+    await db.exec(`savepoint tva_id; insert into tenant_actor_identifiers values(gen_random_uuid(),'${id(2)}','test','EdielId','20000','${id(12)}',now(),null)`)
+    await expect(activate(2)).rejects.toThrow('normal_supply_activation_current_legal_actor_required')
+    await db.exec(`rollback to tva_id; insert into tenant_actor_identifiers values(gen_random_uuid(),'${id(2)}','test','EdielId','20000','${id(99)}',now(),null)`)
     expect(await sweep(2)).toBe(1)
     expect(await sweep(2)).toBe(0)
     expect((await activate(2)).rows).toMatchObject([{supply_period_id:id(82),supplier_switch_request_id:id(72)}])
