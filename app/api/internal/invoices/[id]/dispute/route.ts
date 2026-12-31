@@ -37,9 +37,10 @@ export async function POST(request: Request, { params }: Props) {
       }, { status: 409 })
     }
     const currentPayload = receiptOf(item.status_payload)
-    if (item.provider_status === 'disputed' && currentPayload.dispute) return NextResponse.json({ data: currentPayload.dispute })
+    // Leverantören har redan tvisten, även när den registrerades där och kvittot saknas här.
+    if (item.provider_status === 'disputed') return NextResponse.json({ data: currentPayload.dispute ?? { status: 'disputed', already_registered: true } })
     // Ett tidigare försök nådde kanske leverantören. Då skickas inget nytt förrän någon har stämt av det där.
-    if (currentPayload.dispute_request && item.provider_status !== 'disputed' && body.confirmedNotRegistered !== true) {
+    if (currentPayload.dispute_request && body.confirmedNotRegistered !== true) {
       return NextResponse.json({
         error: 'Ett bestridande har redan skickats, men svaret är inte bekräftat. Kontrollera hos fakturaleverantören om det är registrerat innan du försöker igen.',
         code: 'invoice_dispute_unconfirmed',
@@ -47,13 +48,15 @@ export async function POST(request: Request, { params }: Props) {
     }
     const client = await createCapwayApticClient({ companyId, environment })
     // Skriver ett steg i kvittot utan att röra det som sparats samtidigt av någon annan.
-    const saveReceipt = async (change: (payload: Row, providerStatus: unknown) => Row) => {
+    const saveReceipt = async (change: (payload: Row, providerStatus: unknown) => Row | null) => {
       for (let attempt = 0; attempt < 5; attempt += 1) {
         const current = await supabaseService.from('invoice_export_items').select('provider_status,status_payload,updated_at').eq('company_id', companyId).eq('id', id).maybeSingle()
         if (current.error) throw current.error
         if (!current.data) throw new Error('Exportpostens aktuella kvitto kunde inte läsas.')
         const snapshot = current.data
-        let update = supabaseService.from('invoice_export_items').update({ ...change(receiptOf(snapshot.status_payload), snapshot.provider_status), updated_at: new Date().toISOString() }).eq('company_id', companyId).eq('id', id)
+        const patch = change(receiptOf(snapshot.status_payload), snapshot.provider_status)
+        if (!patch) return
+        let update = supabaseService.from('invoice_export_items').update({ ...patch, updated_at: new Date().toISOString() }).eq('company_id', companyId).eq('id', id)
         update = snapshot.updated_at == null ? update.is('updated_at', null) : update.eq('updated_at', snapshot.updated_at)
         // Compare the complete JSONB receipt as well; timestamps alone can collide.
         update = snapshot.status_payload == null ? update.is('status_payload', null) : update.eq('status_payload', JSON.stringify(snapshot.status_payload))
@@ -65,11 +68,16 @@ export async function POST(request: Request, { params }: Props) {
     }
     const reservation = { id: randomUUID(), requested_at: new Date().toISOString() }
     let taken = false
-    await saveReceipt((payload) => {
+    let registered: unknown = null
+    // Prövas mot raden som skrivs, så att ett bestridande som blev klart efter läsningen ovan inte skickas en gång till.
+    await saveReceipt((payload, providerStatus) => {
+      const newReceipt = payload.dispute && JSON.stringify(payload.dispute) !== JSON.stringify(currentPayload.dispute)
+      registered = providerStatus === 'disputed' || newReceipt ? payload.dispute ?? { status: 'disputed', already_registered: true } : null
       const other = receiptOf(payload.dispute_request).id
       taken = Boolean(other) && other !== receiptOf(currentPayload.dispute_request).id
-      return { status_payload: taken ? payload : { ...payload, dispute_request: reservation } }
+      return registered || taken ? null : { status_payload: { ...payload, dispute_request: reservation } }
     })
+    if (registered) return NextResponse.json({ data: registered })
     if (taken) return NextResponse.json({ error: 'Fakturan bestrids redan av någon annan. Ladda om sidan.', code: 'invoice_dispute_unconfirmed' }, { status: 409 })
     let result: Row
     try {

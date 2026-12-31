@@ -1,13 +1,37 @@
 import Link from 'next/link'
 import type { CorrectedInvoiceHold } from '@/lib/billing/correctedInvoiceHolds'
 
-/** Godkända fakturor som hålls utanför nästa fil för att mätvärdena är rättade. */
-export default function CorrectedInvoiceHolds({ holds }: { holds: CorrectedInvoiceHold[] | null }) {
-  if (holds === null) {
+/** Godkända fakturor som hålls utanför nästa fil, med skälet. */
+export default function CorrectedInvoiceHolds({ holds: all }: { holds: CorrectedInvoiceHold[] | null }) {
+  if (all === null) {
     return (
       <p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
-        Fakturor med rättade mätvärden kunde inte läsas just nu. De ingår inte i filen.
+        Fakturor med rättade mätvärden och självfakturor kunde inte läsas just nu. De ingår inte i filen.
       </p>
+    )
+  }
+  const selfBilled = all.filter((hold) => hold.reason === 'self_billing')
+  const holds = all.filter((hold) => hold.reason !== 'self_billing')
+  if (selfBilled.length > 0) {
+    return (
+      <>
+        <CorrectedInvoiceHolds holds={holds} />
+        <section className="rounded-2xl border border-amber-200 bg-white p-5 text-sm shadow-sm" aria-labelledby="self-billed-invoices-heading">
+          <h2 id="self-billed-invoices-heading" className="font-semibold text-slate-950">Självfakturor som inte är med i filen ({selfBilled.length})</h2>
+          <p className="mt-1 text-slate-600">
+            En självfaktura gäller ersättning för kundens elproduktion och kan inte läggas i filen med kundfakturor. Övriga fakturor påverkas inte. Hantera självfakturan från kundkortet.
+          </p>
+          <ul className="mt-3 divide-y divide-slate-100 rounded-xl border border-slate-200">
+            {selfBilled.map((hold) => (
+              <li key={hold.invoiceExportItemId} className="px-4 py-3">
+                {hold.customerId ? (
+                  <Link href={`/admin/customers/${hold.customerId}`} className="underline">Självfaktura {hold.invoiceReference ?? 'utan nummer'} · kund {hold.customerNumber ?? '—'}</Link>
+                ) : `Självfaktura ${hold.invoiceReference ?? 'utan nummer'}`}
+              </li>
+            ))}
+          </ul>
+        </section>
+      </>
     )
   }
   if (holds.length === 0) return null

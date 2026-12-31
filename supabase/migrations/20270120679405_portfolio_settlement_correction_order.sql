@@ -7,7 +7,10 @@ declare v_old public.portfolio_monthly_settlements%rowtype; v_new_id uuid; v_rev
 begin
   select * into v_old from public.portfolio_monthly_settlements where id=p_settlement_id for update;
   if not found then raise exception using errcode='P0002',message='portfolio_settlement_not_found'; end if;
-  perform public.gridex_assert_portfolio_permission(p_actor_user_id,'portfolio_settlement.correct',v_old.company_id,v_old.portfolio_id);
+  -- Samma svar som för ett okänt id, så att svaret inte avslöjar att raden finns i ett annat bolag.
+  if public.gridex_portfolio_actor_has_permission(p_actor_user_id,'portfolio_settlement.correct',v_old.company_id,v_old.portfolio_id) is not true then
+    raise exception using errcode='P0002',message='portfolio_settlement_not_found';
+  end if;
   if v_old.status not in('final','locked') or not v_old.is_current then
     raise exception using errcode='23514',message='only_current_final_settlement_can_be_corrected';
   end if;
