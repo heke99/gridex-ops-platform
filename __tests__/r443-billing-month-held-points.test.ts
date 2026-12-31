@@ -254,7 +254,7 @@ describe('E2: fel nivå i mejlfilen', () => {
       else io.beforeStore = file
       const result = await run()
       expect(io.beforeStore).toBeNull()
-      expect(result).toMatchObject({ readyForPricing: 1, needsReview: 1 })
+      expect(result).toMatchObject({ readyForPricing: 1, needsReview: 1, failedCustomerIds: [own.id] })
       expect(result.results.find(row => row.status === 'needs_review')?.warnings).toContainEqual(expect.stringContaining('estimate_mail_review'))
       expect(await of(own.point)).toEqual([])
       expect((await of(other.point)).map(row => row.kwh)).toEqual([700])
