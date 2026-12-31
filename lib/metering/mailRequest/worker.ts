@@ -363,6 +363,7 @@ export async function runMeteringMailSweep(input: { limit?: number; now?: Date }
     if (checked.error) result.errors.push(`ärende ${id}: ${checked.error.message}`)
   }
   try { await meteringMailRpc<number>('gridex_metering_mail_close_rejected_files_v1', {}) } catch (error) { result.errors.push(`avvisade filer: ${error instanceof Error ? error.message : 'okänt fel'}`) }
+  if (result.errors.length) console.error('[metering-cases] sweep had failures', { count: result.errors.length, first: result.errors.slice(0, 5) })
   return result
 }
 

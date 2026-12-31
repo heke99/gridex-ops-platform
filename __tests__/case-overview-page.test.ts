@@ -21,7 +21,8 @@ vi.mock('@/lib/tenant/scope', async importOriginal => ({
 vi.mock('@/lib/customers/protectedIdentity', async importOriginal => ({ ...await importOriginal<object>(), protectedCustomerIds: io.protected }))
 vi.mock('@/lib/ediel/operations/processNextAction', () => ({ EDIEL_PROCESS_PROJECTION_LIMIT: 100, readEdielProcessNextActions: io.decisions }))
 const client = vi.hoisted(() => () => ({
-  rpc: io.rpc,
+  // Listan över bolag med mejlärenden är tom här. Alla andra anrop gäller ärendelistan.
+  rpc: (name: string, args: Record<string, unknown>) => name === 'gridex_metering_mail_case_companies_v1' ? Promise.resolve({ data: [], error: null }) : io.rpc(name, args),
   from: (table: string) => {
     let rows = io.tables[table] ?? []
     const query = {

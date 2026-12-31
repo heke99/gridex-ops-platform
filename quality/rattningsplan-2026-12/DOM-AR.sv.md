@@ -4,7 +4,7 @@
 - Sidan /admin/arenden med flikarna Behöver åtgärd, Pågår, Väntar på svar och Arkiv (lösta), med antal. Filter på typ, kund eller sökord, nätägare och datum, och bolag för superadmin. Filtret ligger i adressen. Databasen räknar och delar upp i sidor.
 - Ingen ny ärendetabell. Listan läser arbetsköns tabeller genom `gridex_case_overview_v1`, som körs med läsarens egna rättigheter. Radreglerna, skyddade kunder och bolagsgränsen gäller alltså som i dag.
 - Arkivet får tid och person automatiskt när ett ärende går till löst. Det sparas i ett litet kvitto, `gridex_case_overview.resolutions`. För äldre ärenden används bara tider som redan finns. Annars står det "tid saknas" och "Inte sparat vem".
-- Samma lista finns på kundkortet, första fliken under Ärenden & historik.
+- Samma lista finns på kundkortet under Ärenden & historik.
 - Raden visar vad det gäller, kund, läge, nästa steg, vem som gör det, senast ändrad och länk. Text med tekniska koder ersätts av en allmän text. Superadmin har koderna i en hopfälld del.
 - Bolagsärenden utan kund visas. Går en källa inte att läsa visas resten, och sidan namnger det som saknas.
 - Registreringspunkten är `lib/cases/caseSources.ts`. Spår E:s mätvärden via mejl är kopplade där och ersätter raderna för samma begäran.
@@ -17,9 +17,8 @@
 `__tests__/helpers/rpcCompanyCases.ts` är låst av A. Lägg till `import { ARENDEN_CASES } from './rpcCompanyCasesArenden'` och `...ARENDEN_CASES,` först i CASES. Utan raden saknar bolagsprovet av alla databasfunktioner rätt värden för den nya funktionen.
 
 ## VÄNTAR E
-- `lib/metering/mailRequest/worker.ts` rad 82 har ett typfel i 37d1fb9a7. Det är rättat lokalt hos E men inte pushat.
 - Migreringen 20270120679850 skapar radregler med text som byggs vid körning. `company-rls-using-true-ratchet` godtar inte det.
-- `ediel-r443-protected-read-guard` saknar tabellen metering_request_cases i schemafilen. Det löses när schemat exporteras.
+- `ediel-r443-protected-read-guard`: den nya läsningen i `lib/metering/mailRequest/cases.ts` är inte inlagd i `__tests__/fixtures/protected-customer-reads.json`. Provet kan också kräva att schemat exporteras, eftersom tabellen metering_request_cases inte finns i schemafilen.
 - Kommunikationsfliken på kundkortet visar också E:s lista över mätvärdesärenden. Den kan tas bort när fliken Ärenden finns.
 
 ## Att veta
