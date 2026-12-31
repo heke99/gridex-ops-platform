@@ -9,22 +9,6 @@ const tone = (status: SharedCase['status']) => status === 'löst' ? 'bg-emerald-
 const time = (value: string) => new Intl.DateTimeFormat('sv-SE', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Stockholm' }).format(new Date(value))
 const kwh = (value: number | string) => `${Number(value).toLocaleString('sv-SE', { maximumFractionDigits: 3 })} kWh`
 
-/** Kort lista i gemensam form. Används i kundens historik och kan användas på andra sidor. */
-export function MeteringCaseList({ cases }: { cases: SharedCase[] }) {
-  return (
-    <ul className="grid gap-2">
-      {cases.map(item => (
-        <li key={item.id} className="rounded-2xl border border-slate-200 bg-white p-4 text-sm">
-          <p className="flex flex-wrap items-center gap-2"><Link href={item.lank} className="font-semibold text-slate-950 underline">{item.typText}</Link>
-            <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${tone(item.status)}`}>{item.status}</span></p>
-          <p className="mt-1 text-slate-700">{item.natagare?.namn ?? 'Nätägare saknas'} · {item.steg}{item.orsak ? ` · ${item.orsak}` : ''}</p>
-          <p className="mt-1 text-slate-600">Skapad {time(item.skapad)}. {item.lostTid ? `Löst ${time(item.lostTid)}.` : `Ändrad ${time(item.senastAndrad)}.`}</p>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
 /** Hela kedjan för ett ärende. Utan canHandle visas samma uppgifter men inga knappar. */
 export function MeteringCaseChain({ item, companyId, customerId, canHandle }: { item: CaseView; companyId: string; customerId: string; canHandle: boolean }) {
   const scope = { companyId, customerId }, happened = new Set(item.historik.map(event => event.steg)), open = item.status !== 'löst'

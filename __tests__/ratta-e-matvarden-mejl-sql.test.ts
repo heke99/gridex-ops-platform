@@ -94,6 +94,7 @@ beforeAll(async () => {
   process.env.GRIDEX_MANUAL_OPS_ENVIRONMENT = 'production'
   db = await createFullCanonicalDatabase()
   await prepareServiceRole(db)
+  await db.exec(`select set_config('request.jwt.claims', '{"role":"service_role"}', false), set_config('request.jwt.claim.role', 'service_role', false)`)
   await insertMigrationReferenceRows(db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog'])
   await insertMigrationReferenceRows(db, ['gridex_ediel_retention.record_class_catalog'], file => file.startsWith('20261001012305_'))
   state.client = pgliteServiceClient(() => db)

@@ -95,17 +95,26 @@ create index metering_values_current_mail_idx on public.metering_values (company
   where source_system = 'mejl' and is_current;
 
 -- Bara serverns egna funktioner läser och skriver. Personalens läsning går genom OPS, som prövar bolag och roll.
-do $rls$
-declare t text;
-begin
-  foreach t in array array['metering_mail_settings', 'metering_request_cases', 'metering_request_case_events',
-    'metering_mail_proposals', 'metering_mail_value_differences'] loop
-    execute format('alter table public.%I enable row level security', t);
-    execute format('revoke all on public.%I from public, anon, authenticated, service_role', t);
-    execute format('grant select on public.%I to service_role', t);
-    execute format('create policy %I on public.%I for all to service_role using (true) with check (true)', t || '_service', t);
-  end loop;
-end $rls$;
+alter table public.metering_mail_settings enable row level security;
+revoke all on public.metering_mail_settings from public, anon, authenticated, service_role;
+grant select on public.metering_mail_settings to service_role;
+create policy metering_mail_settings_service on public.metering_mail_settings for all to service_role using (true) with check (true);
+alter table public.metering_request_cases enable row level security;
+revoke all on public.metering_request_cases from public, anon, authenticated, service_role;
+grant select on public.metering_request_cases to service_role;
+create policy metering_request_cases_service on public.metering_request_cases for all to service_role using (true) with check (true);
+alter table public.metering_request_case_events enable row level security;
+revoke all on public.metering_request_case_events from public, anon, authenticated, service_role;
+grant select on public.metering_request_case_events to service_role;
+create policy metering_request_case_events_service on public.metering_request_case_events for all to service_role using (true) with check (true);
+alter table public.metering_mail_proposals enable row level security;
+revoke all on public.metering_mail_proposals from public, anon, authenticated, service_role;
+grant select on public.metering_mail_proposals to service_role;
+create policy metering_mail_proposals_service on public.metering_mail_proposals for all to service_role using (true) with check (true);
+alter table public.metering_mail_value_differences enable row level security;
+revoke all on public.metering_mail_value_differences from public, anon, authenticated, service_role;
+grant select on public.metering_mail_value_differences to service_role;
+create policy metering_mail_value_differences_service on public.metering_mail_value_differences for all to service_role using (true) with check (true);
 grant insert, update on public.metering_request_cases, public.metering_mail_proposals to service_role;
 grant insert on public.metering_request_case_events to service_role;
 

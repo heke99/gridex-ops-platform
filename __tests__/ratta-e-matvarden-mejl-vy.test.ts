@@ -17,7 +17,7 @@ vi.mock('@/lib/supabase/tenantQuery', () => ({ tenantSelect: () => { const q = {
 vi.mock('@/lib/metering/mailRequest/worker', () => ({ requestMeteringValuesByMail: async (input: unknown) => { state.mailed.push(input); return { message: 'Mejlet är köat.' } }, closeCaseMail: async () => undefined }))
 vi.mock('@/lib/metering/mailRequest/store', () => ({ canHandleMeteringCases: async () => state.can, readCase: async () => state.row, meteringMailRpc: async (name: string, args: Record<string, unknown>) => { state.rpc.push({ name, args }); return { saved: 1 } } }))
 import { approveMeteringProposalAction, decideMeteringCaseAction, requestMeteringByMailAction, setMeteringMailSendingAction } from '@/app/admin/customers/[id]/metering-mail-actions'
-import { MeteringCaseList, MeteringCases } from '@/components/admin/metering/MeteringCases'
+import { MeteringCases } from '@/components/admin/metering/MeteringCases'
 import type { CaseView, CustomerMetering } from '@/lib/metering/mailRequest/cases'
 
 const CASE = '11111111-1111-4111-8111-111111111111'
@@ -48,10 +48,9 @@ describe('vyn', () => {
     for (const word of ['Godkänn värdena', 'Avvisa värdena', 'Begär via mejl', 'Markera som löst', 'Öppna igen']) expect(html).toContain(word)
     expect(html).not.toContain('Slå på utskick'); expect(render(true, true)).toContain('Slå på utskick för bolaget')
   })
-  it('använder inga tekniska koder och länkar till ärendet i listan', () => {
-    const list = renderToStaticMarkup(createElement(MeteringCaseList, { cases: [item] }))
-    expect(render(true, true) + list).not.toMatch(/\b(E73|E66|APERAK|UTILTS|CONTRL|PRODAT|tenant|granska_varden)\b/i)
-    expect(list).toContain(`#arende-${CASE}`)
+  it('använder inga tekniska koder och har länkmålet för ärendet', () => {
+    expect(render(true, true)).not.toMatch(/\b(E73|E66|APERAK|UTILTS|CONTRL|PRODAT|tenant|granska_varden)\b/i)
+    expect(render(false)).toContain(`id="arende-${CASE}"`)
   })
 })
 
