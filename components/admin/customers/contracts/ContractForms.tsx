@@ -464,7 +464,7 @@ function OpsStatusRow({
       <div className="grid gap-3 md:grid-cols-2">
         <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm ">
           <div className="text-xs uppercase tracking-[0.12em] text-slate-700 ">
-            Switchläge
+            Leverantörsbyte
           </div>
           <div className="mt-1 font-medium text-slate-900 ">
             {ops.switchSummary}

@@ -6,7 +6,10 @@ import { listTenantUsageStats, type TenantUsageStatsRow } from '@/lib/tenant/usa
 
 export const dynamic = 'force-dynamic'
 
-function total(rows: TenantUsageStatsRow[], key: keyof TenantUsageStatsRow): number {
+const UNKNOWN = 'Okänt'
+
+function total(rows: TenantUsageStatsRow[], key: keyof TenantUsageStatsRow): number | string {
+  if (rows.some((row) => row[key] === null)) return UNKNOWN
   return rows.reduce((sum, row) => sum + (typeof row[key] === 'number' ? row[key] as number : 0), 0)
 }
 
@@ -45,8 +48,10 @@ function MetricCard({ label, value, hint, href }: { label: string; value: number
 
 function sortRows(rows: TenantUsageStatsRow[]): TenantUsageStatsRow[] {
   return [...rows].sort((a, b) => {
-    const aRisk = a.customerBlockers + a.waitingInfoRequests + a.blockedBillingRows
-    const bRisk = b.customerBlockers + b.waitingInfoRequests + b.blockedBillingRows
+    // Ett bolag vars antal är okända visas först, eftersom något kan vara fel där.
+    const risk = (row: TenantUsageStatsRow) => [row.customerBlockers, row.waitingInfoRequests, row.blockedBillingRows]
+      .reduce<number>((sum, count) => sum + (count ?? Number.MAX_SAFE_INTEGER), 0)
+    const aRisk = risk(a), bRisk = risk(b)
     if (aRisk !== bRisk) return bRisk - aRisk
     return a.companyName.localeCompare(b.companyName, 'sv')
   })
@@ -156,19 +161,19 @@ export default async function PlatformUsagePage() {
                         <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-black ${statusTone(row.companyStatus)}`}>{row.companyStatus ?? 'okänd status'}</span>
                       </div>
                     </td>
-                    <td className="px-6 py-4">{row.customers}<div className="text-xs font-semibold text-slate-500">{row.activeCustomers} aktiva</div></td>
-                    <td className="px-6 py-4">{row.contracts}</td>
-                    <td className="px-6 py-4">{row.sites}</td>
-                    <td className="px-6 py-4">{row.meteringPoints}</td>
-                    <td className="px-6 py-4">{row.powerOfAttorneys}<div className="text-xs font-semibold text-slate-500">{row.authorizationScopes} scopes</div></td>
-                    <td className="px-6 py-4">{row.infoRequests}<div className="text-xs font-semibold text-slate-500">{row.waitingInfoRequests} väntar</div></td>
-                    <td className="px-6 py-4">{row.edielMessages}<div className="text-xs font-semibold text-slate-500">P {row.prodat} · U {row.utilts} · C {row.contrl} · A {row.aperak}</div></td>
-                    <td className="px-6 py-4">{row.billingUnderlays}<div className="text-xs font-semibold text-slate-500">{row.billingExportRuns} exporter · {row.partnerExports} partner</div></td>
+                    <td className="px-6 py-4">{row.customers ?? UNKNOWN}<div className="text-xs font-semibold text-slate-500">{row.activeCustomers} aktiva</div></td>
+                    <td className="px-6 py-4">{row.contracts ?? UNKNOWN}</td>
+                    <td className="px-6 py-4">{row.sites ?? UNKNOWN}</td>
+                    <td className="px-6 py-4">{row.meteringPoints ?? UNKNOWN}</td>
+                    <td className="px-6 py-4">{row.powerOfAttorneys ?? UNKNOWN}<div className="text-xs font-semibold text-slate-500">{row.authorizationScopes ?? UNKNOWN} scopes</div></td>
+                    <td className="px-6 py-4">{row.infoRequests ?? UNKNOWN}<div className="text-xs font-semibold text-slate-500">{row.waitingInfoRequests ?? UNKNOWN} väntar</div></td>
+                    <td className="px-6 py-4">{row.edielMessages ?? UNKNOWN}<div className="text-xs font-semibold text-slate-500">P {row.prodat ?? UNKNOWN} · U {row.utilts ?? UNKNOWN} · C {row.contrl ?? UNKNOWN} · A {row.aperak ?? UNKNOWN}</div></td>
+                    <td className="px-6 py-4">{row.billingUnderlays ?? UNKNOWN}<div className="text-xs font-semibold text-slate-500">{row.billingExportRuns ?? UNKNOWN} exporter · {row.partnerExports ?? UNKNOWN} partner</div></td>
                     <td className="px-6 py-4">
-                      <div>{row.customerBlockers} blockerare</div>
-                      <div className="text-xs font-semibold text-slate-500">{row.openCustomerCases} driftuppgifter · {row.blockedBillingRows} fakturarader</div>
+                      <div>{row.customerBlockers ?? UNKNOWN} blockerare</div>
+                      <div className="text-xs font-semibold text-slate-500">{row.openCustomerCases ?? UNKNOWN} driftuppgifter · {row.blockedBillingRows ?? UNKNOWN} fakturarader</div>
                     </td>
-                    <td className="px-6 py-4">{row.adminUsageEvents}<div className="text-xs font-semibold text-slate-500">{row.billableUsageEvents} faktureringsbara</div></td>
+                    <td className="px-6 py-4">{row.adminUsageEvents ?? UNKNOWN}<div className="text-xs font-semibold text-slate-500">{row.billableUsageEvents ?? UNKNOWN} faktureringsbara</div></td>
                     <td className="px-6 py-4 text-slate-700">{formatDate(row.lastActivityAt)}</td>
                   </tr>
                 ))}

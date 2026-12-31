@@ -1,3 +1,4 @@
+import { formatStatusLabel } from '@/lib/ui/format'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import type { GridOwnerDataRequestRow, OutboundRequestRow } from '@/lib/cis/types'
 import type { AuditLogRow } from '@/lib/masterdata/types'
@@ -164,7 +165,7 @@ export function buildDocumentFlowSteps(params: {
     : latestGridOwnerRequest?.status === 'received'
       ? 'Underlag mottaget'
       : latestSwitchRequest?.status === 'completed'
-        ? 'Switch slutförd'
+        ? 'Leverantörsbytet är slutfört'
         : 'Ingen respons ännu'
 
   return [
@@ -180,27 +181,27 @@ export function buildDocumentFlowSteps(params: {
     },
     latestSwitchRequest
       ? {
-          label: 'Request',
-          value: `${latestSwitchRequest.request_type} · ${latestSwitchRequest.status}`,
+          label: 'Begäran',
+          value: `Leverantörsbyte · ${formatStatusLabel(latestSwitchRequest.status)}`,
           href: `/admin/operations/switches/${latestSwitchRequest.id}`,
           tone: statusBadgeClass(latestSwitchRequest.status),
         }
       : latestGridOwnerRequest
         ? {
-            label: 'Request',
-            value: `${latestGridOwnerRequest.request_scope} · ${latestGridOwnerRequest.status}`,
+            label: 'Begäran',
+            value: `Nätägare · ${formatStatusLabel(latestGridOwnerRequest.status)}`,
             href: buildGridOwnerRequestHref(params.customerId, latestGridOwnerRequest.id),
             tone: statusBadgeClass(latestGridOwnerRequest.status),
           }
         : {
-            label: 'Request',
+            label: 'Begäran',
             value: 'ingen',
             tone: statusBadgeClass('pending'),
           },
     latestOutbound
       ? {
-          label: 'Outbound',
-          value: `${latestOutbound.request_type} · ${latestOutbound.status}`,
+          label: 'Utskick',
+          value: formatStatusLabel(latestOutbound.status),
           href: buildOutboundHref(latestOutbound),
           tone:
             latestOutbound.channel_type === 'unresolved'
@@ -208,12 +209,12 @@ export function buildDocumentFlowSteps(params: {
               : statusBadgeClass(latestOutbound.status),
         }
       : {
-          label: 'Outbound',
+          label: 'Utskick',
           value: 'ingen',
           tone: statusBadgeClass('pending'),
         },
     {
-      label: 'Response',
+      label: 'Svar',
       value: responseValue,
       href: latestSwitchRequest?.id
         ? `/admin/operations/switches/${latestSwitchRequest.id}`
@@ -225,7 +226,7 @@ export function buildDocumentFlowSteps(params: {
       tone:
         responseValue === 'Kvittens mottagen' ||
         responseValue === 'Underlag mottaget' ||
-        responseValue === 'Switch slutförd'
+        responseValue === 'Leverantörsbytet är slutfört'
           ? 'bg-emerald-100 text-emerald-700'
           : responseValue.includes('fel') || responseValue.includes('Stoppad')
             ? 'bg-red-100 text-red-700'
@@ -289,20 +290,20 @@ export function buildDocumentTimelineItems(params: {
       createdGridOwnerOutboundIds.forEach((id) => {
         const outbound = params.matchingOutbounds.find((row) => row.id === id)
         links.push({
-          label: `Outbound ${id}`,
+          label: `Utskick …${id.slice(-6)}`,
           href: outbound ? buildOutboundHref(outbound) : '/admin/outbound',
         })
       })
       if (switchRequestId) {
         links.push({
-          label: `Switch ${switchRequestId}`,
+          label: `Leverantörsbyte …${switchRequestId.slice(-6)}`,
           href: `/admin/operations/switches/${switchRequestId}`,
         })
       }
       if (switchOutboundId) {
         const outbound = params.matchingOutbounds.find((row) => row.id === switchOutboundId)
         links.push({
-          label: `Switch outbound ${switchOutboundId}`,
+          label: `Utskick för leverantörsbyte …${switchOutboundId.slice(-6)}`,
           href: outbound ? buildOutboundHref(outbound) : '/admin/outbound',
         })
       }
@@ -313,10 +314,10 @@ export function buildDocumentTimelineItems(params: {
           ? `Skapade nätägarrequester: ${createdGridOwnerRequestIds.join(', ')}.`
           : null,
         createdGridOwnerOutboundIds.length
-          ? `Skapade outbounds: ${createdGridOwnerOutboundIds.join(', ')}.`
+          ? `Skapade utskick: ${createdGridOwnerOutboundIds.length}.`
           : null,
-        switchRequestId ? `Skapade/återanvände switch ${switchRequestId}.` : null,
-        switchOutboundId ? `Skapade/återanvände switch-outbound ${switchOutboundId}.` : null,
+        switchRequestId ? 'Leverantörsbytet är skapat eller kopplat.' : null,
+        switchOutboundId ? 'Utskicket för leverantörsbytet är skapat eller kopplat.' : null,
         archivedDocumentIds.length
           ? `Ersatte/arkiverade äldre dokument: ${archivedDocumentIds.join(', ')}.`
           : null,
@@ -367,20 +368,20 @@ export function buildDocumentTimelineItems(params: {
       createdGridOwnerOutboundIds.forEach((id) => {
         const outbound = params.matchingOutbounds.find((row) => row.id === id)
         links.push({
-          label: `Outbound ${id}`,
+          label: `Utskick …${id.slice(-6)}`,
           href: outbound ? buildOutboundHref(outbound) : '/admin/outbound',
         })
       })
       if (switchRequestId) {
         links.push({
-          label: `Switch ${switchRequestId}`,
+          label: `Leverantörsbyte …${switchRequestId.slice(-6)}`,
           href: `/admin/operations/switches/${switchRequestId}`,
         })
       }
       if (switchOutboundId) {
         const outbound = params.matchingOutbounds.find((row) => row.id === switchOutboundId)
         links.push({
-          label: `Switch outbound ${switchOutboundId}`,
+          label: `Utskick för leverantörsbyte …${switchOutboundId.slice(-6)}`,
           href: outbound ? buildOutboundHref(outbound) : '/admin/outbound',
         })
       }
@@ -403,9 +404,9 @@ export function buildDocumentTimelineItems(params: {
             ? `Skapade eller återanvände nätägarbegäran: ${createdGridOwnerRequestIds.join(', ')}.`
             : null,
           createdGridOwnerOutboundIds.length
-            ? `Köade outbound för uppgiftsbegäran: ${createdGridOwnerOutboundIds.join(', ')}.`
+            ? `Utskick i kö för uppgiftsbegäran: ${createdGridOwnerOutboundIds.length}.`
             : null,
-          switchRequestId ? `Kopplade switchärende ${switchRequestId}.` : null,
+          switchRequestId ? 'Leverantörsbytet är kopplat.' : null,
           switchEdielMessageId ? `Marknadsmeddelande skapades: ${switchEdielMessageId}.` : null,
           warnings.length ? `Begränsningar: ${warnings.join(' ')}` : null,
           blockedReasons.length ? `Blockeringar: ${blockedReasons.join(' ')}` : null,
@@ -445,7 +446,7 @@ export function buildDocumentTimelineItems(params: {
         occurredAt: log.created_at,
         title: 'Satt som aktivt dokument',
         description: [
-          'Dokumentet sattes som standarddokument för sitt scope.',
+          'Dokumentet sattes som standarddokument för det som det gäller.',
           archivedConflictIds.length
             ? `Arkiverade tidigare aktiva dokument: ${archivedConflictIds.join(', ')}.`
             : null,
@@ -487,13 +488,13 @@ export function buildDocumentTimelineItems(params: {
       ;[...cancelledOutboundIds, ...flaggedOutboundIds].forEach((id) => {
         const outbound = params.matchingOutbounds.find((row) => row.id === id)
         links.push({
-          label: `Outbound ${id}`,
+          label: `Utskick …${id.slice(-6)}`,
           href: outbound ? buildOutboundHref(outbound) : '/admin/outbound',
         })
       })
       ;[...failedSwitchRequestIds, ...flaggedSwitchRequestIds].forEach((id) => {
         links.push({
-          label: `Switch ${id}`,
+          label: `Leverantörsbyte …${id.slice(-6)}`,
           href: `/admin/operations/switches/${id}`,
         })
       })
@@ -522,16 +523,16 @@ export function buildDocumentTimelineItems(params: {
             ? `Flaggade requester: ${flaggedGridOwnerRequestIds.join(', ')}.`
             : null,
           cancelledOutboundIds.length
-            ? `Stoppade outbounds: ${cancelledOutboundIds.join(', ')}.`
+            ? `Stoppade utskick: ${cancelledOutboundIds.length}.`
             : null,
           flaggedOutboundIds.length
-            ? `Flaggade outbounds: ${flaggedOutboundIds.join(', ')}.`
+            ? `Utskick att kontrollera: ${flaggedOutboundIds.length}.`
             : null,
           failedSwitchRequestIds.length
-            ? `Stoppade switchar: ${failedSwitchRequestIds.join(', ')}.`
+            ? `Stoppade leverantörsbyten: ${failedSwitchRequestIds.length}.`
             : null,
           flaggedSwitchRequestIds.length
-            ? `Flaggade switchar: ${flaggedSwitchRequestIds.join(', ')}.`
+            ? `Leverantörsbyten att kontrollera: ${flaggedSwitchRequestIds.length}.`
             : null,
           revokedPowerOfAttorneyId
             ? `Revokerade fullmakt ${revokedPowerOfAttorneyId}.`

@@ -1,4 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import { errorCode, isSchemaError } from '@/lib/http/apiError'
 
 export type OpsHealthRow = {
@@ -109,10 +110,13 @@ function readHealthResult(result: { data: unknown; error: unknown }, version: Op
   throw result.error
 }
 
+// Köerna räknas för alla bolag. Bara antalet läses, aldrig innehållet.
+const allCompanies = () => tenantDb('alla bolag').unscoped()
+
 // Databasens version av hälsan räknar inte de här köerna. Ett läsfel får aldrig se friskt ut.
 async function uncertainWebhooks(): Promise<OpsHealthRow> {
   const check_key = 'queue:webhook_delivery_uncertain'
-  const { count, error } = await supabaseService
+  const { count, error } = await allCompanies()
     .from('webhook_deliveries')
     .select('id', { count: 'exact', head: true })
     .eq('status', 'delivery_uncertain')
@@ -122,7 +126,7 @@ async function uncertainWebhooks(): Promise<OpsHealthRow> {
 
 async function overdueInboundReviews(): Promise<OpsHealthRow> {
   const check_key = 'queue:inbound_manual_review_overdue'
-  const { count, error } = await supabaseService
+  const { count, error } = await allCompanies()
     .from('inbound_processing_jobs')
     .select('id', { count: 'exact', head: true })
     .eq('status', 'manual_review')

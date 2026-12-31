@@ -137,12 +137,13 @@ async function loadActiveUserRoles(userIds: string[]): Promise<UserRoleRow[]> {
 
   let lastError: unknown = null
 
-  for (const select of selectAttempts) {
+  for (const [index, select] of selectAttempts.entries()) {
     try {
-      // En användare kan ha flera roller. Raden saknar eget id i de äldre urvalen.
+      // En användare kan ha samma roll i flera bolag. Radens id ger en säker ordning. Den äldsta databasen kan sakna id.
       return await readByIds<UserRoleRow>(ids, (chunk, from, to) => supabaseService
         .from('user_roles').select(select).in('user_id', chunk)
-        .order('user_id', { ascending: true }).order('role_id', { ascending: true }).range(from, to),
+        .order('user_id', { ascending: true }).order('role_id', { ascending: true })
+        .order(index < selectAttempts.length - 1 ? 'id' : 'role_id', { ascending: true }).range(from, to),
       { key: (row) => row })
     } catch (error) {
       if (!isIgnorableSchemaError(error as { code?: string })) throw error

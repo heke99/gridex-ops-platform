@@ -111,7 +111,7 @@ export default async function AdminMeteringPage({ searchParams }: PageProps) {
 
  <section className="space-y-4">
  <MeteringRequestsSection requests={requests} customerCardIds={customerCardIds} />
- <AdminDisclosurePanel id="metering-register-value" title="Registrera mätvärde manuellt" className="rounded-2xl border border-slate-200 bg-white p-4"><MeteringIngestForm /></AdminDisclosurePanel>
+ <AdminDisclosurePanel id="metering-register-value" title="Registrera mätvärde manuellt" className="rounded-2xl border border-slate-200 bg-white p-4"><MeteringIngestForm requests={requests} /></AdminDisclosurePanel>
  </section>
 
  <MeteringValuesTable values={reportedValues} />

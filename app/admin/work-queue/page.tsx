@@ -60,14 +60,16 @@ function customerRows(data: unknown, companyId: string | null, requestedIds?: re
   return data as ActiveCustomer[]
 }
 
-function operationRows<T>(data: unknown, requestedCustomerIds?: readonly string[]): T[] {
+/** Bolagets egna uppgifter, till exempel ett meddelande som inte har sänts, kan sakna kund. */
+const TABLES_WITHOUT_CUSTOMER = ['customer_operation_tasks', 'grid_owner_information_requests']
+const COMPANY_LABEL = 'Bolagets uppgift'
+
+function operationRows<T>(data: unknown, customerRequired = true): T[] {
   if (!Array.isArray(data)) throw new InvalidReadModelResponseError()
-  const requested = requestedCustomerIds ? new Set(requestedCustomerIds) : null
   for (const row of data) {
     if (!row || typeof row !== 'object' || Array.isArray(row)
       || typeof row.id !== 'string' || !row.id.trim()
-      || typeof row.customer_id !== 'string' || !row.customer_id.trim()
-      || (requested && !requested.has(row.customer_id))) {
+      || !(typeof row.customer_id === 'string' && row.customer_id.trim() || (!customerRequired && row.customer_id === null))) {
       throw new InvalidReadModelResponseError()
     }
   }
@@ -317,7 +319,7 @@ async function companyRows(
     query = filter.op === 'in' ? query.in('status', filter.value) : query.or(filter.value)
     if (companyId) query = query.eq('company_id', companyId)
     return query.order('created_at', { ascending: false }).order('id', { ascending: true }).range(from, to)
-  }))
+  }), !TABLES_WITHOUT_CUSTOMER.includes(table))
   if (rows.some(row => typeof row.company_id !== 'string' || (companyId !== null && row.company_id !== companyId))) {
     throw new InvalidReadModelResponseError()
   }
@@ -387,10 +389,10 @@ export default async function AdminWorkQueuePage({ searchParams }: { searchParam
   ].map(promise => readRows(() => promise, 'WORK_QUEUE_DETAILS_UNAVAILABLE')))
   const detailCustomers = await readRows(() => loadCustomersByIds(supabase, companyId,
     [blockerRows, infoRequestRows, gridOwnerRequestRows, facilityRequestRows, operationTaskRows, switchRequestRows]
-      .flatMap(rows => rows.map(row => String(row.customer_id)))), 'WORK_QUEUE_CUSTOMERS_UNAVAILABLE')
+      .flatMap(rows => rows.flatMap(row => typeof row.customer_id === 'string' ? [row.customer_id] : []))), 'WORK_QUEUE_CUSTOMERS_UNAVAILABLE')
   const customersById = new Map(detailCustomers.filter(customer => !isHiddenCustomer(customer)).map((customer) => [customer.id, customer]))
   const ofVisibleCustomers = (rows: Array<Record<string, unknown>>) =>
-    rows.filter(row => customersById.get(String(row.customer_id))?.company_id === row.company_id)
+    rows.filter(row => row.customer_id === null || customersById.get(String(row.customer_id))?.company_id === row.company_id)
   const blockers = ofVisibleCustomers(blockerRows)
   const infoRequests = ofVisibleCustomers(infoRequestRows)
   const gridOwnerRequests = ofVisibleCustomers(gridOwnerRequestRows)
@@ -563,7 +565,7 @@ export default async function AdminWorkQueuePage({ searchParams }: { searchParam
 
   for (const row of facilityRequests) {
     const customer = customersById.get(String(row.customer_id ?? ''))
-    if (!customer) continue
+    if (!customer && row.customer_id !== null) continue
     const status = String(row.status ?? '')
     const dispatchStatus = String(row.dispatch_status ?? '')
     const failed = status === 'failed' || dispatchStatus === 'failed'
@@ -581,39 +583,39 @@ export default async function AdminWorkQueuePage({ searchParams }: { searchParam
       id: String(row.id),
       operationId: textValue(row.operation_id),
       source: 'Nätägaruppgifter',
-      companyId: customer.company_id,
-      customerId: customer.id,
-      customerLabel: customerLabel(customer),
+      companyId: String(row.company_id),
+      customerId: customer?.id ?? '',
+      customerLabel: customer ? customerLabel(customer) : COMPANY_LABEL,
       title: failed || reviewRequired ? 'Nätägarbegäran behöver granskning' : waiting ? 'Väntar på anläggningssvar' : 'Nätägarbegäran redo att skickas',
       technicalDetail: diagnostic,
       description,
       status: failed ? 'failed' : reviewRequired ? status : waiting ? 'waiting_response' : status,
       priority: failed || reviewRequired ? 'high' : status === 'ready_to_send' ? 'normal' : 'low',
       createdAt: dateValue(row.updated_at) ?? dateValue(row.created_at),
-      href: `/admin/customers/${customer.id}?tab=data-requests`,
-      actionLabel: failed ? 'Se vad som saknas' : 'Öppna kundkort',
+      href: customer ? `/admin/customers/${customer.id}?tab=data-requests` : '/admin/facility-requests',
+      actionLabel: !customer ? 'Öppna anläggningsuppgifter' : failed ? 'Se vad som saknas' : 'Öppna kundkort',
     })
   }
 
   for (const row of operationTasks) {
     const customer = customersById.get(String(row.customer_id ?? ''))
-    if (!customer) continue
+    if (!customer && row.customer_id !== null) continue
     items.push({
       id: String(row.id),
       source: 'Ärende',
-      companyId: customer.company_id,
-      taskCompanyId: customer.company_id,
-      isSupplyEndTask: row.task_type === SUPPLY_END_TASK_TYPE,
-      finalInvoice: row.task_type === SUPPLY_END_TASK_TYPE ? finalInvoiceDeadline(row.due_at) : null,
-      customerId: customer.id,
-      customerLabel: customerLabel(customer),
+      companyId: String(row.company_id),
+      taskCompanyId: String(row.company_id),
+      isSupplyEndTask: Boolean(customer) && row.task_type === SUPPLY_END_TASK_TYPE,
+      finalInvoice: customer && row.task_type === SUPPLY_END_TASK_TYPE ? finalInvoiceDeadline(row.due_at) : null,
+      customerId: customer?.id ?? '',
+      customerLabel: customer ? customerLabel(customer) : COMPANY_LABEL,
       title: textValue(row.title) ?? taskTypeLabel(row.task_type),
       description: textValue(row.description) ?? taskTypeLabel(row.task_type),
       status: String(row.status ?? 'open'),
       priority: normalizePriority(row.priority),
       createdAt: dateValue(row.created_at),
-      href: `/admin/customers/${customer.id}`,
-      actionLabel: 'Öppna kundkort',
+      href: customer ? `/admin/customers/${customer.id}` : `/admin/operations/tasks?taskId=${encodeURIComponent(String(row.id))}`,
+      actionLabel: customer ? 'Öppna kundkort' : 'Öppna uppgiften',
     })
   }
 
@@ -828,7 +830,7 @@ export default async function AdminWorkQueuePage({ searchParams }: { searchParam
               <h3 className="text-lg font-bold text-slate-950">Inga aktiva driftuppgifter hittades</h3>
               <p className="mx-auto mt-2 max-w-2xl text-sm leading-6 text-slate-600">
                 Det betyder att det inte finns något som behöver åtgärdas, inga uppgiftsbegäran eller leverantörsbyten kopplade till synliga kunder.
-                Äldre testuppgifter och poster utan kundkoppling visas inte här.
+                Äldre testuppgifter visas inte här.
               </p>
               <div className="mt-6 flex flex-wrap justify-center gap-3">
                 {isPlatformAdmin || hasPermissionRequirement(context.permissions, getAdminPageRequirement('customers.list')) ? <Link href="/admin/customers" className="rounded-2xl border border-slate-300 px-4 py-2 text-sm font-bold text-slate-800 hover:bg-slate-50">Öppna kundregister</Link> : null}
@@ -852,7 +854,7 @@ export default async function AdminWorkQueuePage({ searchParams }: { searchParam
                       <td className="px-4 py-3">
                         <div className="font-bold text-slate-950">{item.customerLabel}</div>
                         <p className="mt-1 text-xs text-slate-600">{formatDate(item.createdAt)}</p>
-                        {isPlatformAdmin ? <details className="mt-1 text-xs text-slate-600"><summary className="cursor-pointer">Kund-id</summary><p className="mt-1 break-all">{item.customerId}</p></details> : null}
+                        {isPlatformAdmin && item.customerId ? <details className="mt-1 text-xs text-slate-600"><summary className="cursor-pointer">Kund-id</summary><p className="mt-1 break-all">{item.customerId}</p></details> : null}
                       </td>
                       <td className="px-4 py-3">
                         <div className="text-xs font-bold uppercase tracking-[0.14em] text-emerald-800">{item.source}</div>

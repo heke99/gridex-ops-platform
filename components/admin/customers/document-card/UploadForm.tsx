@@ -55,8 +55,8 @@ export default function UploadForm({
  Fullmakt / komplett avtal
  </h2>
  <p className="mt-1 text-sm text-slate-700 ">
- Signerad eller verifierad fullmakt är nu en operations-trigger: systemet kan skapa
- rätt nätägarbegäran, switchärende och outbound utan att handläggaren behöver hoppa mellan sidor.
+ När fullmakten är signerad eller verifierad kan systemet skapa
+ begäran till nätägaren, leverantörsbytet och utskicket direkt härifrån.
  </p>
  </div>
 
@@ -195,13 +195,13 @@ export default function UploadForm({
  </label>
 
  <label className="space-y-1 text-sm text-slate-700 ">
- <span className="font-medium">Switchtyp</span>
+ <span className="font-medium">Typ av byte</span>
  <select
  name="request_type"
  className="w-full rounded-2xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-emerald-700 "
  defaultValue="switch"
  >
- <option value="switch">Switch</option>
+ <option value="switch">Leverantörsbyte</option>
  <option value="move_in">Inflytt</option>
  <option value="move_out_takeover">Övertag</option>
  </select>
@@ -428,7 +428,7 @@ export default function UploadForm({
  defaultChecked
  className="mt-1"
  />
- <span>Starta leverantörsbyte direkt från verifierad fullmakt. Backend väljer rätt marknadsmeddelande.</span>
+ <span>Starta leverantörsbyte direkt från verifierad fullmakt. Systemet väljer rätt meddelande.</span>
  </label>
  </div>
 

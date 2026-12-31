@@ -4,7 +4,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 vi.mock('server-only', () => ({}))
 
 const port = vi.hoisted(() => ({ from: vi.fn() }))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: port.from } }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
+  from: port.from,
+  // En äldre databas saknar den samlade räkningen.
+  rpc: async () => ({ data: null, error: { code: 'PGRST202' } }),
+} }))
 vi.mock('@/lib/tenant/scope', () => ({
   isMissingRelationError: (error: { code?: string } | null) => error?.code === '42P01',
 }))
@@ -37,6 +41,7 @@ beforeEach(async () => {
   port.from.mockImplementation((table: string) => {
     let columns = '*'
     let single = false
+    let rows: [number, number] | null = null
     const predicates: string[] = []
     const values: unknown[] = []
     const comparison = (column: string, value: unknown, op: string) => {
@@ -49,7 +54,7 @@ beforeEach(async () => {
       try {
         const result = await database.query('SELECT ' + columns + ' FROM companies' +
           (predicates.length ? ' WHERE ' + predicates.join(' AND ') : ''), values)
-        return { data: single ? result.rows[0] ?? null : result.rows, error: null }
+        return { data: single ? result.rows[0] ?? null : rows ? result.rows.slice(rows[0], rows[1] + 1) : result.rows, error: null }
       } catch (error) {
         return { data: null, error }
       }
@@ -64,6 +69,7 @@ beforeEach(async () => {
       },
       order: () => query,
       limit: () => query,
+      range(from: number, to: number) { rows = [from, to]; return query },
       is: () => query,
       async maybeSingle() { single = true; return execute() },
       then(onfulfilled: Parameters<Promise<Awaited<ReturnType<typeof execute>>>['then']>[0],

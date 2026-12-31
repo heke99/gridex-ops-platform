@@ -9,7 +9,7 @@ import { COMPANY_NAVIGATION, PLATFORM_NAVIGATION } from '@/lib/admin/navigation'
  * Provet läser texten i alla vyer i leverantörens meny och i kundkortet. Koder i kommentarer,
  * jämförelser och värden berörs inte, bara text som visas.
  */
-const TECHNICAL = /(?<![\p{L}\p{N}_])(Z\d{2}[A-Z]{0,2}|PRODAT|UTILTS|APERAK|CONTRL|E(?:66|73|90|97)|EDIFACT|tenants?|readiness|payload|routes?|canonical|fallback|runtime)(?![\p{L}\p{N}_])/iu
+const TECHNICAL = /(?<![\p{L}\p{N}_])(Z\d{2}[A-Z]{0,2}|PRODAT|UTILTS|APERAK|CONTRL|E(?:66|73|90|97)|EDIFACT|tenants?|readiness|payload|routes?|canonical|fallback|runtime|outbounds?|switch\p{L}*|queued|drafts?|scopes?|backend|SMTP|JSON|hash|snapshots?)(?![\p{L}\p{N}_])/iu
 
 /** Vyer som bara plattformens superadmin når. */
 const PLATFORM_ONLY = [
@@ -19,16 +19,32 @@ const PLATFORM_ONLY = [
 ]
 
 /**
- * Filer som rättas i ett annat paket. Talet är antalet texter som återstår och får bara minska.
- * Ta bort raden när filen är klar. Den som rättar filen sänker talet i samma ändring.
+ * Filer som ett annat spår äger. Färdiga rättningar är lämnade till ägaren. Talet är antalet texter
+ * som återstår och får bara minska. Ta bort raden när filen är klar.
  */
-const REMAINING: Record<string, number> = {
-  'app/admin/customers/[id]/switch-actions.ts': 3,
-  'app/admin/operations/grid-owner-requests/[id]/page.tsx': 7,
-  'app/admin/operations/switches/[id]/page.tsx': 17,
-  'app/admin/operations/switches/prepare-outbound-action.ts': 1,
-  'components/admin/contracts/ContractOfferAdminForm.tsx': 2,
-  'components/admin/customers/CustomerEdielOperationsCard.tsx': 51,
+const REMAINING: Record<string, { owner: string; count: number }> = {
+  'app/admin/billing/page.tsx': { owner: 'A', count: 1 },
+  'app/admin/contracts/actions.ts': { owner: 'A', count: 1 },
+  'app/admin/customers/[id]/actions.part-2.ts': { owner: 'T', count: 1 },
+  'app/admin/customers/[id]/switch-actions.ts': { owner: 'A', count: 5 },
+  'app/admin/operations/grid-owner-requests/[id]/page.tsx': { owner: 'A', count: 7 },
+  'app/admin/operations/page.tsx': { owner: 'F', count: 3 },
+  'app/admin/operations/switches/[id]/page.tsx': { owner: 'A', count: 18 },
+  'app/admin/operations/switches/prepare-outbound-action.ts': { owner: 'A', count: 1 },
+  'components/admin/contracts/ContractOfferAdminForm.tsx': { owner: 'A', count: 2 },
+  'components/admin/customers/CustomerEdielOperationsCard.tsx': { owner: 'samordnaren', count: 61 },
+  'components/admin/customers/document-card/DocumentHistoryList.tsx': { owner: 'S', count: 3 },
+}
+
+/** Namnet på det som texten hamnar i, även genom villkor som `klar ? 'Klar' : 'Väntar'`. */
+function destination(node: ts.Node, file: ts.SourceFile): string | null {
+  const parent = node.parent
+  if (ts.isParenthesizedExpression(parent) || (ts.isConditionalExpression(parent) && parent.condition !== node)) return destination(parent, file)
+  if (ts.isBinaryExpression(parent) && [ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.AmpersandAmpersandToken].includes(parent.operatorToken.kind)) return destination(parent, file)
+  if (ts.isJsxExpression(parent)) return ts.isJsxAttribute(parent.parent) ? parent.parent.name.getText(file) : 'text'
+  if (ts.isJsxAttribute(parent)) return parent.name.getText(file)
+  if ((ts.isPropertyAssignment(parent) || ts.isVariableDeclaration(parent)) && parent.initializer === node) return parent.name.getText(file)
+  return null
 }
 
 function messages(path: string, source: string): string[] {
@@ -42,12 +58,14 @@ function messages(path: string, source: string): string[] {
     // Loggrader läses av driften, inte av personalen.
     if (ts.isCallExpression(node) && node.expression.getText(file).startsWith('console.')) return
     if (ts.isImportDeclaration(node)) return
+    // Det som en text jämförs med visas inte, och inte heller filtyper i svarets huvud.
+    if (ts.isStringLiteralLike(node) && ts.isCallExpression(node.parent) && /\.(startsWith|endsWith|includes|indexOf)$/.test(node.parent.expression.getText(file))) return
+    if ((ts.isStringLiteralLike(node) || ts.isTemplateExpression(node)) && /^['"`](application\/|attachment;)/.test(node.getText(file))) return
     if (ts.isJsxText(node)) add(node, node.text)
     else if (ts.isStringLiteralLike(node)) {
-      const attribute = ts.isJsxAttribute(node.parent) ? node.parent.name.getText(file) : null
-      const property = ts.isPropertyAssignment(node.parent) && node.parent.initializer === node ? node.parent.name.getText(file) : null
-      const sentence = /\s/.test(node.text.trim()) && /[a-zåäö]{3}/i.test(node.text) && attribute !== 'className'
-      const label = /^(label|title|placeholder|aria-label|description|subtitle|eyebrow)$/.test(attribute ?? property ?? '')
+      const target = destination(node, file) ?? ''
+      const sentence = / /.test(node.text.trim()) && !/^\w+(;\w+)+/.test(node.text) && /[a-zåäö]{3}/i.test(node.text) && !/^(className|data-.*)$/.test(target)
+      const label = /^(text|label|title|heading|placeholder|aria-label|description|subtitle|eyebrow|message|hint)$|(Label|Title|Text|Heading)$/.test(target)
       if (sentence || label) add(node, node.text)
     } else if (ts.isTemplateExpression(node)) {
       const text = [node.head.text, ...node.templateSpans.map((span) => span.literal.text)].join('…')
@@ -67,13 +85,17 @@ function files(directory: string): string[] {
   })
 }
 
-const platformPages = PLATFORM_NAVIGATION.flatMap((section) => section.items).filter((item) => item.platformOnly).map((item) => 'app' + item.href)
-const supplierRoots = [...COMPANY_NAVIGATION.flatMap((section) => section.items).map((item) => 'app' + item.href).filter((root) => root !== 'app/admin'), 'app/admin/operations']
+const pages = (sections: typeof COMPANY_NAVIGATION) => sections.flatMap((section) => section.items)
+const platformPages = pages(PLATFORM_NAVIGATION).filter((item) => item.platformOnly).map((item) => 'app' + item.href)
+const supplierRoots = [...pages(COMPANY_NAVIGATION).map((item) => 'app' + item.href), 'app/admin/operations']
+const depth = (path: string, roots: string[]) => Math.max(0, ...roots.filter((root) => path === root || path.startsWith(root + '/')).map((root) => root.length))
+/** Den djupaste ingången bestämmer. En leverantörssida under en plattformssida räknas alltså med. */
+const platformFile = (path: string) => depth(path, [...PLATFORM_ONLY, ...platformPages]) > depth(path, supplierRoots)
 const supplierFiles = [...new Set([
-  ...supplierRoots,
+  ...supplierRoots.filter((root) => root !== 'app/admin'),
   ...['customers', 'operations', 'billing', 'contracts', 'masterdata', 'production', 'go-live'].map((name) => `components/admin/${name}`),
-].flatMap(files))]
-  .filter((path) => ![...PLATFORM_ONLY, ...platformPages].some((root) => path === root || path.startsWith(root + '/')))
+].flatMap(files).concat('app/admin/page.tsx', readdirSync('components/admin').filter((name) => /\.tsx?$/.test(name)).map((name) => `components/admin/${name}`)))]
+  .filter((path) => !platformFile(path))
   .sort()
 
 describe('texter för leverantörens personal', () => {
@@ -82,12 +104,18 @@ describe('texter för leverantörens personal', () => {
     expect(messages('x.tsx', '<A label="PRODAT" />')).toHaveLength(1)
     expect(messages('x.ts', "const a = { error: 'Ingen route hittades' }")).toHaveLength(1)
     expect(messages('x.ts', 'const a = `Negativ APERAK för ${id}`')).toHaveLength(1)
+    expect(messages('x.tsx', "<b>{begin ? 'Z03' : 'Z04'}</b>")).toHaveLength(2)
+    expect(messages('x.tsx', "<A title={name ?? 'UTILTS'} />")).toHaveLength(1)
+    expect(messages('x.ts', "const statusLabel = sent ? 'SMTP' : 'Klar'; const code = begin ? 'Z03' : 'Z04'")).toHaveLength(1)
+    expect(messages('x.tsx', "<b>{code === 'Z03' ? 'Start' : 'Slut'}</b>")).toHaveLength(0)
     expect(messages('x.tsx', '<option value="Z03L">Anmälan</option>')).toHaveLength(0)
     expect(messages('x.ts', "// Skapa Z03\nif (code === 'Z03') send('PRODAT')")).toHaveLength(0)
   })
 
   it('omfattar kundkortet, byten, mätvärden och fakturering', () => {
     expect(supplierFiles.length).toBeGreaterThan(200)
+    expect(supplierFiles).toContain('app/admin/page.tsx')
+    expect(supplierFiles.some((path) => /^components\/admin\/[^/]+\.tsx$/.test(path))).toBe(true)
     for (const part of ['app/admin/customers/', 'app/admin/operations/switches/', 'app/admin/metering/', 'app/admin/billing/', 'components/admin/customers/']) {
       expect(supplierFiles.some((path) => path.startsWith(part)), part).toBe(true)
     }
@@ -97,7 +125,7 @@ describe('texter för leverantörens personal', () => {
     const tooMany: string[] = []
     for (const path of supplierFiles) {
       const found = messages(path, readFileSync(path, 'utf8'))
-      const allowed = REMAINING[path] ?? 0
+      const allowed = REMAINING[path]?.count ?? 0
       if (found.length > allowed) tooMany.push(...found)
     }
     expect(tooMany, 'Skriv vad det betyder för handläggaren i stället för koden').toEqual([])

@@ -1,5 +1,5 @@
 import { readAllRows } from '@/lib/db/completeRead'
-import { readCompanyCounts, type CompanyCounts } from '@/lib/platform/companyCounts'
+import { countError, isTimeLimit, readCompanyCounts, type CompanyCounts } from '@/lib/platform/companyCounts'
 import { supabaseService } from '@/lib/supabase/service'
 import { systemAccountIdInList, withoutSystemAccounts } from '@/lib/auth/systemAccounts'
 import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
@@ -113,6 +113,12 @@ export type GovernanceCompany = {
   deleteBlockers: GovernanceCount[]
   canHardDelete: boolean
 }
+
+type GovernanceCountKey = 'activeUsers' | 'customers' | 'contractOffers' | 'publishedContractOffers' | 'customerContracts' | 'edielMessages'
+  | 'meteringValues' | 'billingUnderlays' | 'partnerExports' | 'outboundRequests' | 'blockedBillingUnderlays'
+/** I bolagslistan kan antalen vara okända (null) för ett bolag som inte hann läsas. */
+export type GovernanceCompanyListRow = Omit<GovernanceCompany, GovernanceCountKey | 'missingEdielProfile'>
+  & Record<GovernanceCountKey, number | null> & { missingEdielProfile: boolean | null }
 
 export type CompanyUserGovernanceRow = {
   membershipId: string
@@ -314,8 +320,8 @@ async function safeCount(table: string, filters: CountFilter[] = []): Promise<nu
       }
     }
 
-    const { count, error } = await query
-    if (error) throw error
+    const { count, error, status } = await query
+    if (error) throw countError(error, status)
     if (typeof count !== 'number') throw new Error('Antalet kunde inte läsas.')
     return count
   } catch (error) {
@@ -550,9 +556,19 @@ export async function getCompanyGovernanceSummary(company: CompanyRow, counted?:
   }
 }
 
+/** Ett bolag med okända antal får aldrig se tomt eller raderbart ut. */
+async function unknownGovernanceSummary(company: CompanyRow): Promise<GovernanceCompanyListRow> {
+  return {
+    ...await getCompanyGovernanceSummary(company, { count: () => 0, at: () => null }),
+    activeUsers: null, pendingInvites: 'Ej tillgängligt', customers: null, contractOffers: null, publishedContractOffers: null,
+    customerContracts: null, edielMessages: null, meteringValues: null, billingUnderlays: null, partnerExports: null,
+    outboundRequests: null, blockedBillingUnderlays: null, missingEdielProfile: null, canHardDelete: false,
+  }
+}
+
 const GOVERNANCE_SUMMARY_CONCURRENCY = 4
 
-export async function listCompanyGovernanceSummaries(): Promise<GovernanceCompany[]> {
+export async function listCompanyGovernanceSummaries(): Promise<GovernanceCompanyListRow[]> {
   const fields = 'id, name, legal_name, slug, org_number, vat_number, customer_number_prefix, status, status_reason, primary_contact_email, primary_contact_name, phone, website, customer_service_hours, billing_contact_email, billing_contact_phone, billing_address_line_1, billing_address_line_2, billing_postal_code, billing_city, billing_country_code, billing_terms_summary, support_email, address_line_1, address_line_2, postal_code, city, country_code, complaints_contact_name, complaints_email, complaints_phone, complaints_address_line_1, complaints_address_line_2, complaints_postal_code, complaints_city, complaints_country_code, complaints_description, data_protection_contact_name, data_protection_email, data_protection_phone, data_protection_address_line_1, data_protection_address_line_2, data_protection_postal_code, data_protection_city, data_protection_country_code, ediel_id, actor_role, sender_sub_address, ediel_mailbox, operating_environment, production_status, live_ediel_enabled, live_approved_at, live_blocked_reason, production_ediel_id, production_mailbox, production_application_reference, production_counterparty_ediel_id, branding, created_at, updated_at'
   const read = (columns: string) => readAllRows<CompanyRow>((from, to) => supabaseService
     .from('companies')
@@ -573,8 +589,11 @@ export async function listCompanyGovernanceSummaries(): Promise<GovernanceCompan
   }
 
   const counts = await readCompanyCounts(companies.map((company) => company.id), 'governance')
-  return mapWithConcurrency(companies, GOVERNANCE_SUMMARY_CONCURRENCY, (company) =>
-    getCompanyGovernanceSummary(company, counts?.get(company.id)))
+  return mapWithConcurrency(companies, GOVERNANCE_SUMMARY_CONCURRENCY, (company): Promise<GovernanceCompanyListRow> =>
+    getCompanyGovernanceSummary(company, counts?.get(company.id)).catch((error: unknown) => {
+      if (isTimeLimit(error)) return unknownGovernanceSummary(company)
+      throw error
+    }))
 }
 
 export async function requireCompanyOperationalForWrites(companyId: string): Promise<CompanyRow> {

@@ -110,7 +110,7 @@ export async function rerunUnresolvedRouteResolutionAction(
 
   const scopedCompanyId = await resolveActionCompanyScope(access)
   if (!isPlatformAdminContext(access) && before.company_id !== scopedCompanyId) {
-    throw new Error('Du saknar åtkomst till denna outbound request.')
+    throw new Error('Du saknar åtkomst till det här utskicket.')
   }
   assertOutboundTenantAccess({ access, companyId: before.company_id })
 
@@ -145,7 +145,7 @@ export async function assignRouteToUnresolvedOutboundAction(
 
   const scopedCompanyId = await resolveActionCompanyScope(access)
   if (!isPlatformAdminContext(access) && before.company_id !== scopedCompanyId) {
-    throw new Error('Du saknar åtkomst till denna outbound request.')
+    throw new Error('Du saknar åtkomst till det här utskicket.')
   }
   assertOutboundTenantAccess({ access, companyId: before.company_id })
 

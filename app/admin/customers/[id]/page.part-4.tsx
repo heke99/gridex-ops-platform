@@ -1087,7 +1087,7 @@ export async function CustomerAdminDetailPage({
         <SectionAnchor
           id="switch-operations"
           title="Leverantörsbyte"
-          description="Här startar du nytt leverantörsbyte och följer kundens switchflöde."
+          description="Här startar du nytt leverantörsbyte och följer kundens pågående byten."
         >
           <CustomerSwitchOperationsCard
             withdrawalBySite={withdrawalBySite}
@@ -1110,7 +1110,7 @@ export async function CustomerAdminDetailPage({
         <SectionAnchor
           id="ediel-operations"
           title="Ediel"
-          description="Skapa, validera och följ Ediel-flödet för kundens switchar och nätägarrelaterade meddelanden."
+          description="Skapa, validera och följ Ediel-flödet för kundens leverantörsbyten och nätägarrelaterade meddelanden."
         >
           <CustomerEdielOperationsCard
             customerId={id}

@@ -79,6 +79,8 @@ async function fixtureFetch(input: Parameters<typeof fetch>[0], init?: RequestIn
         ? `${offset}-${offset+selected.length-1}/${available.length}` : `*/${available.length}`} : {},
     })
   }
+  // En äldre databas saknar den samlade räkningen.
+  if(table==='gridex_platform_company_counts_v1') return Response.json({code:'PGRST202',message:'saknas'},{status:404})
   expect(companyId).not.toBeNull()
   const values=stats.get(companyId!)
   expect(values).toBeDefined()

@@ -161,6 +161,17 @@ describe('PROD-207: täckning av förbrukning', () => {
     expect(await codes([{ register_code: '1' }, { register_code: '2' }])).not.toContain('metering_gap')
     expect(await codes([{ register_code: '1', period_end: half }, { register_code: '2', period_start: half }])).toEqual([])
   })
+  it('dag- och nattregister som turas om är hela tillsammans, men en verklig lucka syns', async () => {
+    const days = Math.round((Date.parse(end) - Date.parse(start)) / 86_400_000)
+    const at = (halfDays: number) => new Date(Date.parse(start) + halfDays * 43_200_000).toISOString()
+    const turns = Array.from({ length: days * 2 }, (_, index) => ({ register_code: index % 2 ? 'natt' : 'dag', period_start: at(index), period_end: at(index + 1) }))
+    expect((await check(turns)).issues).toEqual([])
+    expect((await check(turns.filter((_, index) => index !== 5))).issues.map((issue) => issue.code)).toContain('metering_gap')
+    // Två register som båda mäter dygnet runt: natten den tredje dagen saknas i det ena.
+    const both = turns.flatMap((row) => [{ ...row, register_code: '1' }, { ...row, register_code: '2' }])
+    expect((await check(both)).issues.map((issue) => issue.code)).not.toContain('metering_gap')
+    expect((await check(both.filter((_, index) => index !== 11))).issues.map((issue) => issue.code)).toContain('metering_gap')
+  })
 })
 
 describe('PROD-87: kundsökning på anläggning och mätpunkt', () => {
