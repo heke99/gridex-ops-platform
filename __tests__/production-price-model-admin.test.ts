@@ -111,7 +111,8 @@ it('keeps existing manual prices and asks for a choice before replacing a stored
 
 it('preserves an explicitly entered positive price without consulting the company or changing a legacy form', async () => {
   const form = draft()
-  for (const price of ['', '0', '-1']) {
+  // 0 öre är ett giltigt pris (SIM-21), tomt och negativt är det inte.
+  for (const price of ['', '-1']) {
     form.set('production_compensation_ore_per_kwh', price)
     expect(await submit(form)).toMatchObject({ status: 'error' })
   }
@@ -225,6 +226,9 @@ it('carries the admin price through a local signature and calculates with it aft
     expect(statements).toHaveLength(3)
     for (const sql of statements) await db.exec(sql)
     await applyForwardMigration(db, '20270120679286_production_offer_price_at_save')
+    await applyForwardMigration(db, '20270120679288_signed_contract_source_check')
+    await applyForwardMigration(db, '20270120679289_first_z03_owner_consent')
+    await applyForwardMigration(db, '20270120679290_immediate_signed_switch')
     await applyForwardMigration(db, '20270120679291_production_receipt_terms_evidence')
     const asService = () => db.exec(`select set_config('request.jwt.claims','{"role":"service_role"}',false); set role service_role`)
     const write = (company: string, snapshot = selected) => db.query<{ result: { ok: boolean; offer: { id: string } } }>(
