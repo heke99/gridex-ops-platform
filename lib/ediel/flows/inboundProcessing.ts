@@ -36,6 +36,7 @@ import { applicationReview } from '@/lib/ediel/lastResort/applicationReview';
 import {readSupplyReceptionNotice,type SupplyAnswer,type SupplyReceptionState} from '@/lib/ediel/lastResort/supplyReception';
 import {tenantSelect} from '@/lib/supabase/tenantQuery';
 import {recordHeldAreaReplies,recordHeldSupplyReplies} from '@/lib/ediel/flows/heldSupplyReplyReview';
+import { reviewMissingSenderTransport } from '@/lib/ediel/prodat/receivedSenderTransport';
 import { holdMissingPartyCountry } from '@/lib/ediel/flows/heldPartyCountry';
 import {projectSupplyEndFollowup} from '@/lib/ediel/flows/supplyEndFollowup';
 import {applyPermissionMarketSource,type PermissionMarketTransitionResult} from '@/lib/ediel/permissions/permissionMarketTransition';
@@ -1253,6 +1254,7 @@ async function processInboundMessage(params: InboundProcessing & { message: Edie
     throw error;
   });
   const runtimeMessage = canonicalRuntime.message;
+  await reviewMissingSenderTransport(runtimeMessage, canonicalRuntime.decision.issues);
   // Only include the technical draft produced here, and only for the same
   // resolved company. A later policy read may already see it as retained.
   const technicalAckIds: string[] = createdTechnicalAckId && acceptedTechnicalAcknowledgementCompanyId !== null &&

@@ -11,6 +11,8 @@ import type {Parts} from './fixtures/prodat-register'
 const io=vi.hoisted(()=>({message:{} as EdielMessageRow,basis:null as unknown,error:null as string|null,throwAfterMs:null as number|null,
  reads:[] as {name:string;args:Record<string,unknown>}[],decision:null as CanonicalRuntimeDecision|null}))
 // The task for lines without an answer has its own tests against the whole database (r4456-prodat-blandat).
+// Exemplens ombud i UNB är registrerat för den juridiska avsändaren. Kravet prövas i ediel-prodat-sender-transport.test.ts.
+vi.mock('@/lib/ediel/prodat/receivedSenderTransport',async original=>({...await original<typeof import('@/lib/ediel/prodat/receivedSenderTransport')>(),receivedSenderTransportIssues:async()=>[]}))
 vi.mock('@/lib/ediel/flows/prodatAnswerReview',()=>({recordAnswerReview:async()=>undefined}))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{
  from:()=>{throw Error('UNDECLARED_TABLE_IO')},
