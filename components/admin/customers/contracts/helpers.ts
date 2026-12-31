@@ -1,4 +1,5 @@
 //components/admin/customers/contracts/helpers.ts
+import { formatSwedishTime } from "@/lib/time/swedishTime"
 import { getContractLifecycleSummary } from "@/lib/customer-contracts/lifecycle";
 import type {
   ContractType,
@@ -12,18 +13,13 @@ import type { SupplierSwitchRequestRow } from "@/lib/operations/types";
 export function formatDateTime(value: string | null | undefined): string {
   if (!value) return "—";
 
-  return new Intl.DateTimeFormat("sv-SE", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(value));
+  return formatSwedishTime(value, { dateStyle: "medium", timeStyle: "short" });
 }
 
 export function formatDateOnly(value: string | null | undefined): string {
   if (!value) return "—";
 
-  return new Intl.DateTimeFormat("sv-SE", {
-    dateStyle: "medium",
-  }).format(new Date(value));
+  return formatSwedishTime(value, { dateStyle: "medium" });
 }
 
 export function formatNumber(value: number | null | undefined): string {

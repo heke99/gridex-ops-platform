@@ -32,7 +32,7 @@ assert(/Z01_FACILITY_IDENTIFIER_ROUTE_STATUS/.test(infoRequests), 'info request 
 assert(/isMissingFacility/.test(actions), 'action catch has safety net for missing facility')
 assert(/outcome: isMissingFacility \? \"blocked\" : \"failed\"/.test(actions), 'action safety net writes blocked event instead of technical_error')
 
-assert(/Fortsätt Z01-finalisering/.test(card), 'continue finalization UI remains present for solved route blockers')
+assert(/Fortsätt begäran om kunduppgifter/.test(card), 'continue finalization UI remains present for solved route blockers')
 assert(!/sendEmail|smtp\.send|sendMail\(/.test(finalizer), 'Z01 finalizer does not send SMTP directly')
 
 console.log('Z01 missing facility controlled blocker regression passed')

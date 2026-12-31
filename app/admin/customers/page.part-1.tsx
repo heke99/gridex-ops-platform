@@ -1,4 +1,5 @@
 // Extracted from page.tsx; keep public imports on the facade module.
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import Link from 'next/link'
 
 
@@ -798,9 +799,7 @@ export function contractStatusTone(value: CustomerContractRow['status']): string
 export function formatDate(value: string | null | undefined): string {
  if (!value) return '—'
 
- return new Intl.DateTimeFormat('sv-SE', {
- dateStyle: 'medium',
- }).format(new Date(value))
+ return formatSwedishTime(value, { dateStyle: 'medium' })
 }
 
 export function formatCurrency(value: number | null | undefined): string {

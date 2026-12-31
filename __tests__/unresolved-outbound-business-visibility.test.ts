@@ -15,11 +15,11 @@ it('defaults to business-only rendering without route controls or internal refer
   expect(html).toContain('Syntetisk kund')
   expect(html).toContain('Kontakta support')
   expect(html).toContain('/admin/customers/synthetic-customer')
-  for (const marker of ['internal-outbound-id', 'internal-grid-owner-id', 'supplier_switch_request', 'Matchande routes', 'INTERNAL-PAYLOAD', '<form']) expect(html).not.toContain(marker)
+  for (const marker of ['internal-outbound-id', 'internal-grid-owner-id', 'supplier_switch_request', 'Kopplingar som passar', 'INTERNAL-PAYLOAD', '<form']) expect(html).not.toContain(marker)
 })
 it('keeps the platform route troubleshooting available when enabled by the server', () => {
   vi.stubGlobal('React', React)
   const html = renderToStaticMarkup(React.createElement(List, { ...props, showTechnicalDetails: true }))
-  expect(html).toContain('Matchande routes')
+  expect(html).toContain('Kopplingar som passar')
   expect(html).toContain('internal-grid-owner-id')
 })

@@ -1436,7 +1436,7 @@ export async function CustomerAdminDetailPage({
             <div className="space-y-6 border-t border-slate-200 p-6">
               <p className="text-sm text-slate-600">
                 Avancerad drift, externa referenser, Ediel, provider-ID:n,
-                webhook-händelser och audit. Den vanliga kundvyn innehåller
+                anropshändelser och audit. Den vanliga kundvyn innehåller
                 endast affärsstatus och handläggaråtgärder.
               </p>
               <CustomerBusinessActionsCard

@@ -1,3 +1,4 @@
+import CustomerPointPicker from "@/components/admin/CustomerPointPicker"
 import AdminDisclosurePanel from "@/components/admin/ui/AdminDisclosurePanel"
 import AdminActionsMenu from "@/components/admin/ui/AdminActionsMenu"
 // app/admin/metering/_components.tsx
@@ -108,7 +109,7 @@ export function MeteringOperationalSummary({
  </div>
 
  <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-3">
- <div className="text-sm font-medium text-emerald-700">Skickade E73-liknande</div>
+ <div className="text-sm font-medium text-emerald-700">Skickade begäranden</div>
  <div className="mt-1 text-2xl font-semibold text-slate-950">{sentRequests.length}</div>
  </div>
 
@@ -123,7 +124,7 @@ export function MeteringOperationalSummary({
  </div>
 
  <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-3">
- <div className="text-sm font-medium text-emerald-700">UTILTS/Ediel-värden</div>
+ <div className="text-sm font-medium text-emerald-700">Värden från nätägaren</div>
  <div className="mt-1 text-2xl font-semibold text-slate-950">{edielValues.length}</div>
  </div>
 
@@ -231,7 +232,7 @@ export function MeteringRequestsSection({
  disabled={!isOpenRequest(request)}
  className="w-full rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
  >
- Förbered UTILTS E73
+ Begär mätvärden
  </button>
  </form>
 
@@ -252,8 +253,8 @@ export function MeteringRequestsSection({
  <option value="pending">Pending</option>
  <option value="sent">Sent</option>
  <option value="received">Received</option>
- <option value="failed">Failed</option>
- <option value="cancelled">Cancelled</option>
+ <option value="failed">Misslyckad</option>
+ <option value="cancelled">Avbruten</option>
  </select>
  <input
  name="external_reference" aria-label="Extern referens"
@@ -287,21 +288,17 @@ export function MeteringIngestForm() {
  >
  <h2 className="text-lg font-semibold text-slate-950">Registrera inkommet mätvärde</h2>
  <p className="mt-1 text-sm text-slate-700">
- Reservväg för manuell registrering. UTILTS E66/E30 ska normalt skapa värden automatiskt.
+ Används bara när ett mätvärde inte har kommit in automatiskt från nätägaren.
  </p>
 
  <div className="mt-4 grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2 [&_input]:min-w-0 [&_input]:w-full [&_select]:min-w-0 [&_select]:w-full">
- <input name="customer_id" aria-label="Kund-id" placeholder="Kund-id" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm" required />
- <input name="site_id" aria-label="Anläggnings-id" placeholder="Anläggnings-id" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm" />
- <input name="metering_point_id" aria-label="Mätpunkts-id" placeholder="Mätpunkt-id" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm" required />
- <input name="source_request_id" aria-label="Källärende-id" placeholder="Källärende-id" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm" />
- <input name="grid_owner_id" aria-label="Nätägar-id" placeholder="Nätägare-id" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm" />
+ <div className="md:col-span-2"><CustomerPointPicker mode="point" fields={{ customerId: 'customer_id', siteId: 'site_id', meteringPointId: 'metering_point_id', gridOwnerId: 'grid_owner_id' }} /></div>
 
  <select name="reading_type" aria-label="Mätvärdestyp" defaultValue="consumption" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm">
- <option value="consumption">Consumption</option>
- <option value="production">Production</option>
- <option value="estimated">Estimated</option>
- <option value="adjustment">Adjustment</option>
+ <option value="consumption">Förbrukning</option>
+ <option value="production">Produktion</option>
+ <option value="estimated">Uppskattat</option>
+ <option value="adjustment">Rättelse</option>
  </select>
 
  <input name="value_kwh" aria-label="Energi, kWh" placeholder="kWh" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm" required />

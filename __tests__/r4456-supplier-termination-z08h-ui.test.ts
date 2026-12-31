@@ -78,7 +78,7 @@ describe('Z08H köas när den andra personen godkänner', () => {
     io.mandate.mockResolvedValue({ status: 'held', missing: ['betalningsuppmaning_ej_styrkt'] })
     const result = await (await reviewRoute(post(decision), params)).json()
     expect(result).toMatchObject({ status: 'authorized', queue: { status: 'held', missing: ['betalningsuppmaning_ej_styrkt'] } })
-    expect(reviewFeedback(result)).toContain('Z08H är inte köad')
+    expect(reviewFeedback(result)).toContain('hävningen är inte anmäld')
     expect(io.queue).not.toHaveBeenCalled()
   })
   it('ett tekniskt fel i kön tar inte tillbaka godkännandet', async () => {
@@ -165,7 +165,7 @@ describe('formuläret för bolagets uppsägning', () => {
     const contract = { id: 'contract-a', customer_id: 'customer-a', company_id: 'company-a', status: 'active', metadata: {}, price_snapshot: {}, contract_type: 'variable_monthly', energy_direction: 'consumption', green_fee_mode: 'none', vat_rate: 0.25 } as unknown as CustomerContractRow
     const html = renderToStaticMarkup(React.createElement(EditContractForm, { contract, customerId: 'customer-a', siteOptions: [], meteringPointOptions: [] }))
     for (const name of ['termination_kind', 'supply_end_on', 'disconnection_requested', 'disconnected_on', 'disconnection_source', 'termination_correction_reason']) expect(html).toContain(`name="${name}"`)
-    expect(html).toContain('Ett produktionsavtal avslutas aldrig med Z08H')
+    expect(html).toContain('Ett produktionsavtal avslutas inte av hävningen')
   })
   it('en hävning skickas vidare med hävningsdag och svar om frånkoppling', async () => {
     await logContractEventAction(form(rescission))

@@ -1,3 +1,4 @@
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import Link from 'next/link'
 
 type ImportRunRow = {
@@ -17,7 +18,7 @@ type ImportRunRow = {
 function formatDate(value: string | null): string {
   if (!value) return '—'
   const parsed = Date.parse(value)
-  return Number.isFinite(parsed) ? new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(parsed)) : value
+  return Number.isFinite(parsed) ? formatSwedishTime(parsed, { dateStyle: 'short', timeStyle: 'short' }) : value
 }
 
 export default function ActorRegistryImportPanel({ importRuns, canReview }: { importRuns: ImportRunRow[]; canReview: boolean }) {

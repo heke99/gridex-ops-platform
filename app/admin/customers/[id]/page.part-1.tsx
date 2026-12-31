@@ -1,4 +1,5 @@
 // Extracted from page.tsx; keep public imports on the facade module.
+import { formatSwedishTime } from "@/lib/time/swedishTime"
 import Link from "next/link"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
 
@@ -188,10 +189,7 @@ export function identitySecondaryValue(
 export function formatDateTime(value: string | null | undefined): string {
   if (!value) return "—";
 
-  return new Intl.DateTimeFormat("sv-SE", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(value));
+  return formatSwedishTime(value, { dateStyle: "medium", timeStyle: "short" });
 }
 
 export function maskSensitiveValue(value: string | null): string {

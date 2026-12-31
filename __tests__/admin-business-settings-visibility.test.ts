@@ -116,7 +116,7 @@ it('shows metering customer names, energy, period, corrections and business link
 it('retains metering technical tools for superadmin', async () => {
   io.platform = true
   const html = renderToStaticMarkup(await MeteringPage({ searchParams: Promise.resolve({}) }))
-  expect(html).toContain('Förbered UTILTS E73')
+  expect(html).toContain('Begär mätvärden')
   expect(html).toContain('name="customer_id"')
 })
 

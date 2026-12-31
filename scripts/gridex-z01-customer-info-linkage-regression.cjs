@@ -72,13 +72,13 @@ assert(
   'customers/[id]/page.tsx: fetches and passes z01RepairEvents to the card',
 )
 assert(
-  /z01RepairEvents\.length > 0/.test(card) && /Senaste Z01-reparation/.test(card),
+  /z01RepairEvents\.length > 0/.test(card) && /Senaste begäran om kunduppgifter/.test(card),
   'CustomerBusinessActionsCard.tsx: renders a visible Z01 repair/dry-run result panel',
 )
 // The panel must never claim a direct SMTP send (false-positive status):
 // repair runs through the server-side finalizer and the guarded send pipeline.
 assert(
-  /Ingen SMTP skickas direkt/.test(card),
+  /Inget skickas direkt/.test(card),
   'CustomerBusinessActionsCard.tsx: result panel never claims a direct SMTP send',
 )
 assert(

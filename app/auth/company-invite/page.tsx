@@ -1,3 +1,4 @@
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import Link from 'next/link'
 import { getCompanyInvitationByToken } from '@/lib/auth/companyInvitationFlow'
 import { sanitizeCompanyInviteErrorFlash } from '@/lib/auth/loginError'
@@ -28,7 +29,7 @@ function formatExpiry(value: string | null | undefined) {
   if (!value) return '–'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
-  return date.toLocaleString('sv-SE')
+  return formatSwedishTime(date)
 }
 
 function companyName(invitation: Awaited<ReturnType<typeof getCompanyInvitationByToken>>) {

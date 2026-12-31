@@ -1,4 +1,5 @@
 // app/admin/roles/page.tsx
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
@@ -33,10 +34,7 @@ function formatDate(value: string | null) {
  if (!value) return '—'
 
  try {
- return new Intl.DateTimeFormat('sv-SE', {
- dateStyle: 'medium',
- timeStyle: 'short',
- }).format(new Date(value))
+ return formatSwedishTime(value, { dateStyle: 'medium', timeStyle: 'short' })
  } catch {
  return value
  }

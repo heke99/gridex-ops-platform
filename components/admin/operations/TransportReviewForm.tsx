@@ -56,8 +56,8 @@ const reviews = [
     <Tick name="bothAccepted">Båda adresserna tar emot meddelanden på bytesdagen.</Tick>
   </> },
   { rule: 'TR.07', title: 'SMTP-adresser per aktör', fields: <>
-    <Tick name="prodatSingle">Aktören använder en enda adress för alla PRODAT.</Tick>
-    <Tick name="utiltsSingle">Aktören använder en enda adress för alla UTILTS.</Tick>
+    <Tick name="prodatSingle">Aktören använder en enda adress för alla kund- och bytesmeddelanden.</Tick>
+    <Tick name="utiltsSingle">Aktören använder en enda adress för alla mätvärden.</Tick>
     <Tick name="portalMatched">Adresserna stämmer med Edielportalen.</Tick>
   </> },
   { rule: 'TR.19', title: 'Dekryptering vid certifikatbyte', fields: <>

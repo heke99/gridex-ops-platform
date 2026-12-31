@@ -469,7 +469,7 @@ export default async function OutboundPage({ searchParams }: PageProps) {
  >
  <option value="all">Alla begärantyper</option>
  <option value="supplier_switch">Leverantörsbyte</option>
- <option value="customer_masterdata">Kund- och anläggningskontroll / Z01</option>
+ <option value="customer_masterdata">Kontroll av kund och anläggning</option>
  <option value="meter_values">Mätvärden</option>
  <option value="billing_underlay">Faktureringsunderlag</option>
  </select>
@@ -641,7 +641,7 @@ export default async function OutboundPage({ searchParams }: PageProps) {
  </div>
 
  <div className="rounded-2xl bg-slate-50 px-4 py-3 text-sm ">
- <div className="text-slate-700 ">Grid owner</div>
+ <div className="text-slate-700 ">Nätägare</div>
  <div className="mt-1 font-medium text-slate-900 ">
  {request.grid_owner_id ?? '—'}
  </div>

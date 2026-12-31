@@ -1,3 +1,4 @@
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
@@ -65,7 +66,7 @@ function readPollTime(value: string | null | undefined): number | null {
 
 function formatDate(time: number | null): string {
   if (time === null) return '—'
-  return new Intl.DateTimeFormat('sv-SE', { dateStyle: 'medium', timeStyle: 'short' }).format(time)
+  return formatSwedishTime(time, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 function latestPollAttempt(mailbox: MailboxRow): number | null {

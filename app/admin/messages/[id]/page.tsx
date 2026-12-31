@@ -220,7 +220,7 @@ export default async function MessageDetailPage({ params }: Props) {
               {/* Raw EDIFACT payload */}
               {message.raw_payload ? (
                 <div>
-                  <p className="mb-2 text-xs font-semibold text-slate-500">Rådata (EDIFACT)</p>
+                  <p className="mb-2 text-xs font-semibold text-slate-500">Meddelandet som det skickades</p>
                   <pre className="overflow-x-auto rounded-xl bg-slate-900 p-3 text-xs text-green-300 whitespace-pre-wrap break-all">
                     {message.raw_payload}
                   </pre>

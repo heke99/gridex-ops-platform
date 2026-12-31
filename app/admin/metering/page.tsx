@@ -62,7 +62,7 @@ export default async function AdminMeteringPage({ searchParams }: PageProps) {
  ])
  const requalificationPanel = requalificationAccess?.guard?.userId === context.userId &&
    requalificationAccess.guard.companyId === companyId ? (
-   <AdminDisclosurePanel id="metering-requalify-e66" title="Ompröva ett E66-mätvärde" className="mx-4 my-4 rounded-2xl border border-slate-200 bg-white p-4">
+   <AdminDisclosurePanel id="metering-requalify-e66" title="Pröva ett mätvärde igen" className="mx-4 my-4 rounded-2xl border border-slate-200 bg-white p-4">
      <MeteringRequalificationForm key={companyId} />
    </AdminDisclosurePanel>
  ) : null
@@ -101,7 +101,7 @@ export default async function AdminMeteringPage({ searchParams }: PageProps) {
  <div className="min-h-screen">
  <AdminHeader
  title="Mätvärden"
- subtitle="Driftvy för mätvärdesbegäran, UTILTS-import, kvalitet och koppling till rätt anläggning, nätägare och kund."
+ subtitle="Begärda och mottagna mätvärden."
  userEmail={context.email}
  />
 

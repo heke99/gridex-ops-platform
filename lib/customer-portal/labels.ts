@@ -1,3 +1,4 @@
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { PRICE_SERIES_TEST_INVOICE_SOURCE } from '@/lib/customer-portal/types'
 
 // Customer-facing Swedish labels for raw status/enum codes in the portal.
@@ -169,7 +170,7 @@ export function portalInvoiceTitle(invoice: {
   const dateSource = invoice.issued_at ?? invoice.period_end ?? invoice.created_at ?? null
   if (dateSource) {
     const date = new Date(dateSource)
-    if (!Number.isNaN(date.getTime())) return `${label} ${new Intl.DateTimeFormat('sv-SE').format(date)}`
+    if (!Number.isNaN(date.getTime())) return `${label} ${formatSwedishTime(date, { dateStyle: 'short' })}`
   }
   return label
 }

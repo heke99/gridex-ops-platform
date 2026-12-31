@@ -1,4 +1,5 @@
 //components/admin/ediel/ActorTestingViews.tsx
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 import {
@@ -22,7 +23,7 @@ function formatDate(value: string | null | undefined) {
   if (!value) return '–'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
-  return date.toLocaleString('sv-SE')
+  return formatSwedishTime(date)
 }
 
 function Badge({ tone, children }: { tone: string; children?: ReactNode }) {

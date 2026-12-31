@@ -1,3 +1,4 @@
+import { formatSwedishTime } from "@/lib/time/swedishTime"
 import { canPresentAdminAction, canPresentAdminLink, canPresentOperationalAction } from '@/lib/admin/actionPresentation'
 import AdminDisclosurePanel from "@/components/admin/ui/AdminDisclosurePanel"
 import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
@@ -97,7 +98,7 @@ export const dynamic = 'force-dynamic'
 function formatDate(value: string | null | undefined) {
   if (!value) return '—'
   try {
-    return new Intl.DateTimeFormat('sv-SE', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
+    return formatSwedishTime(value, { dateStyle: 'medium', timeStyle: 'short' })
   } catch {
     return '—'
   }

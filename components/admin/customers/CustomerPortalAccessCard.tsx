@@ -1,3 +1,4 @@
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import Link from 'next/link'
 import type {
  AdminCustomerPortalAccountRow,
@@ -12,10 +13,7 @@ type CustomerPortalAccessCardProps = {
 
 function formatDateTime(value: string | null | undefined): string {
  if (!value) return '—'
- return new Intl.DateTimeFormat('sv-SE', {
- dateStyle: 'medium',
- timeStyle: 'short',
- }).format(new Date(value))
+ return formatSwedishTime(value, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 function statusTone(value: string | null | undefined): string {

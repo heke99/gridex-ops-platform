@@ -49,8 +49,8 @@ describe('avtalet', () => {
     expect(io.rpc).toHaveBeenCalledExactlyOnceWith('gridex_register_bilateral_prodat_agreement_v1', { p_company_id: id(1), p_environment: 'production', p_actor_user_id: id(9), p_grid_owner_id: id(55),
       p_first_day: '2027-01-01', p_last_day: null, p_source_reference: 'ÖK 1' })
   })
-  it('registreringen säger att Z03H fortfarande är avstängt', async () => {
-    expect(await registerBilateralAgreementAction(null, agreement())).toEqual({ saved: expect.stringContaining('fortfarande avstängt') })
+  it('registreringen säger att Z03H fortfarande är avstängd', async () => {
+    expect(await registerBilateralAgreementAction(null, agreement())).toEqual({ saved: expect.stringContaining('fortfarande avstängd') })
   })
   it('bara en superadmin kan godkänna, och måste skriva vad som är kontrollerat', async () => {
     const answer = (reason = 'Läst avtalet') => approveBilateralAgreementAction(null, form({ agreement_id: id(7), reason, company_id: id(99) }))
@@ -125,12 +125,12 @@ describe('sidan om Z03H', () => {
     renderToStaticMarkup(createElement(BilateralAgreements, { gridOwners: [{ id: id(55), label: 'Syntetnät · Produktion' }], agreements, canWrite, canApprove }))
   it('säger att Z03H är avstängt och vad som krävs', () => {
     const html = page([])
-    for (const text of ['Z03H är avstängt', 'Inget avtal är registrerat', 'En superadmin läser avtalet och godkänner det', 'godkänd produktion, roll, route och certifikat', 'Registrera avtalet']) expect(html).toContain(text)
+    for (const text of ['Överenskommen anmälan är avstängd', 'Inget avtal är registrerat', 'En superadmin läser avtalet och godkänner det', 'godkänd drift, roll, koppling och certifikat', 'Registrera avtalet']) expect(html).toContain(text)
     for (const text of ['Godkänn och slå på', 'Återkalla avtalet']) expect(html).not.toContain(text)
   })
   it.each([['waiting', 'Väntar på superadmin'], ['future', 'Börjar gälla första dagen'], ['expired', 'Sista dagen har passerat'], ['withdrawn', 'Återkallat']] as const)('är avstängt när avtalet är %s', (status, text) => {
     const html = page([row(status)], true)
-    expect(html).toContain('Z03H är avstängt')
+    expect(html).toContain('Överenskommen anmälan är avstängd')
     expect(html).toContain(text)
     expect(html.includes('Godkänn och slå på')).toBe(status === 'waiting')
     expect(html.includes('Återkalla avtalet')).toBe(status !== 'withdrawn')

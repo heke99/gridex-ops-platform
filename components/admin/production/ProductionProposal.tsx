@@ -23,18 +23,18 @@ export default function ProductionProposal({target}:{target:Target}) {
         {options.events.map(e=><option key={e.id} value={e.id}>{e.kind==='brp'?'Byte av balansansvarig':e.kind==='signed'?'Avtalsstart':'Avtalsslut'} · {e.day} · {e.id.slice(-6)}</option>)}
         <option value="other">Byte från annan mottagare</option><option value="move">Inflyttning</option>
         <option value="connection">Ny anslutning</option><option value="obligation">Mottagningsplikt</option>
-        <option value="cancel">Z05C vid avslutad mottagningsplikt utan nytt avtal</option>
+        <option value="cancel">Avslutad mottagningsplikt utan nytt avtal</option>
       </select></label>
       {kind&&!event&&<label>{cancel?'Första dag utan leverans':'Startdatum'} <input className={controls} name="date" type="date" required/></label>}
       {event&&event.kind!=='brp'&&<label>Tidigare anmälan eller grund <select name="origin" required className={controls}>
         <option value="">Välj kontrollerad uppgift</option>
         {event.kind==='signed'&&<><option value="obligation">Mottagningsplikt</option><option value="resumed_obligation">Återupptagen mottagningsplikt</option></>}
-        <option>Z03L</option><option>Z03LK</option><option>Z09D</option></select></label>}
-      {event?.kind==='ceased'&&[['z05l','Har Z05L tagits emot?'],['supplies','Fortsätter leveransen till uttaget?']].map(([key,title])=>
+        <option value="Z03L">Anmälan om leverantörsbyte</option><option value="Z03LK">Anmälan om inflyttning</option><option value="Z09D">Ändrade uppgifter om produktionen</option></select></label>}
+      {event?.kind==='ceased'&&[['z05l','Har nätföretaget meddelat att leveransen upphör?'],['supplies','Fortsätter leveransen till uttaget?']].map(([key,title])=>
         <label key={key}>{title} <select className={controls} name={key} required><option value="">Välj</option><option value="yes">Ja</option><option value="no">Nej</option></select></label>)}
       {cancel&&<>
         <label>Uttag <select required name="consumption" className={controls}><option value="">Välj uttag</option>{options.consumption.map(p=><option key={p}>{p}</option>)}</select></label>
-        {[['supply','Uttagets Z05L'],['end','Produktionens Z05L'],['cancel','Återtag Z05C']].map(([key,title])=>{
+        {[['supply','Uttagets besked om avslut'],['end','Produktionens besked om avslut'],['cancel','Återtag av avslut']].map(([key,title])=>{
           const rows=options.messages.filter(m=>m.code===(key==='cancel'?'Z05C':'Z05L')&&(key==='supply'?m.point!==options.point:m.point===options.point))
           return <label key={key}>{title} <select required name={key} className={controls}><option value="">{rows.length?'Välj original':'Styrkt original saknas'}</option>
             {rows.map(m=><option key={m.id} value={m.id}>{m.point} · {m.day} · {m.id.slice(-6)}</option>)}</select></label>

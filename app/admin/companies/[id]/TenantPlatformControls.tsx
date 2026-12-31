@@ -1,3 +1,4 @@
+import { formatSwedishTime } from "@/lib/time/swedishTime"
 import { companyBlockerAdvice, mailSetupAdvice } from "@/lib/admin/operatorReadAdvice";
 import Link from "next/link";
 import { supabaseService } from "@/lib/supabase/service";
@@ -138,7 +139,7 @@ function formatDate(value: string | null | undefined) {
   if (!value) return "–";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString("sv-SE");
+  return formatSwedishTime(date);
 }
 
 function valueList(value: unknown): string[] {

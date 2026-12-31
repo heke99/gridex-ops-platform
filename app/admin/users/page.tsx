@@ -1,3 +1,4 @@
+import { formatSwedishTime } from "@/lib/time/swedishTime"
 import AdminActionsMenu from "@/components/admin/ui/AdminActionsMenu";
 import AdminDisclosurePanel from "@/components/admin/ui/AdminDisclosurePanel";
 import Link from "next/link";
@@ -23,7 +24,7 @@ function formatDate(value: string | null | undefined) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
 
-  return date.toLocaleString("sv-SE");
+  return formatSwedishTime(date);
 }
 
 type ActionSearchParams = Record<string, string | string[] | undefined>;

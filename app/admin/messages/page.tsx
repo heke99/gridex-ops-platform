@@ -387,7 +387,7 @@ export default async function MessagesPage({ searchParams }: PageProps) {
                 (String(row.message_family ?? '').toUpperCase() === 'PRODAT' && String(row.message_code ?? '').toUpperCase() === 'Z01')
               const typeLabel = isZ01
                 ? isPlatformAdmin
-                  ? 'Uppgiftsbegäran / PRODAT Z01'
+                  ? 'Uppgiftsbegäran'
                   : 'Uppgiftsbegäran till nätägare'
                 : isPlatformAdmin
                   ? (row.request_type ?? 'Outbound')
@@ -446,7 +446,7 @@ export default async function MessagesPage({ searchParams }: PageProps) {
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="flex flex-wrap items-center gap-2">
                       <Pill text="Uppgiftsbegäran" tone="border-orange-200 bg-orange-100 text-orange-800" />
-                      {isPlatformAdmin ? <Pill text={row.request_scope ?? 'PRODAT Z01'} /> : null}
+                      {isPlatformAdmin ? <Pill text={row.request_scope ?? 'Begäran om kunduppgifter'} /> : null}
                       <Pill text={row.status === 'pending' ? 'Förbereds' : row.status === 'draft' ? 'Förbereds' : 'I kö'} tone="border-amber-200 bg-amber-100 text-amber-800" />
                     </div>
                     <span className="text-xs text-slate-600">{formatAdminDateTime(row.created_at)}</span>

@@ -1,3 +1,4 @@
+import CustomerPointPicker from '@/components/admin/CustomerPointPicker'
 import { requireAdminPageAccess } from '@/lib/admin/guards'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { BRP_LOSS_REASONS } from '@/lib/ediel/brpLoss'
@@ -115,7 +116,7 @@ export default async function BrpLossPage({ searchParams }: { searchParams: Prom
         <form action={registerBrpLossAction} className="space-y-3 rounded border border-slate-300 p-4">
           <h2 className="text-lg font-semibold">Registrera bortfall</h2>
           <input type="hidden" name="companyId" value={access.companyId} />
-          <label className="block">Anläggningens ID (UUID)<input name="meteringPointId" className={field} required /></label>
+          <CustomerPointPicker mode="point" fields={{ meteringPointId: 'meteringPointId' }} />
           <label className="block">Miljö<select name="environment" className={field} defaultValue="test"><option value="test">Test</option><option value="production">Produktion</option></select></label>
           <label className="block">Första underrättelsen (svensk tid)<input type="datetime-local" name="notifiedAt" className={field} required /></label>
           <label className="block">Vid övergång till vintertid

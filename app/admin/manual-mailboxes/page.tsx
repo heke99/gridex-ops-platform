@@ -1,3 +1,4 @@
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { mailEnvironment } from '@/lib/ui/mailLabels'
 import { mailboxFeedback } from './feedback'
 import CompanySelect from '@/components/admin/CompanySelect'
@@ -56,7 +57,7 @@ function typeLabel(value: string): string {
 function formatDate(value: string | null | undefined): string {
   if (!value) return '—'
   try {
-    return new Intl.DateTimeFormat('sv-SE', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
+    return formatSwedishTime(value, { dateStyle: 'medium', timeStyle: 'short' })
   } catch {
     return '—'
   }
