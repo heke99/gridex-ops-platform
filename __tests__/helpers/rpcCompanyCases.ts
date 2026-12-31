@@ -31,7 +31,7 @@ export const ARGUMENTS: Record<string, Value> = {
   p_mailbox: row('ediel_mailboxes'), p_mailboxes: rows('ediel_mailboxes'), p_source: row('ediel_messages'), p_sources: rows('ediel_messages'), p_done: rows('ediel_messages'),
   p_snapshot_id: row('contract_price_snapshots'), p_pricing_run_id: row('pricing_runs'), p_routes: rows('ediel_route_profiles'), p_series_id: row('normalized_metering_series'),
   p_metering_value_id: row('metering_values'), p_meter_value_ids: rows('metering_values'), p_normalized_value_id: row('normalized_metering_values'),
-  p_loss_id: row('ediel_brp_loss_notices'), p_registration_id: row('gridex_brp_changes.registry_registrations'), p_event_id: row('gridex_brp_changes.events'), p_decision_id: row('gridex_ediel_retention.record_decisions'),
+  p_loss_id: row('ediel_brp_loss_notices'), p_restored_event_id: row('gridex_brp_changes.events'), p_registration_id: row('gridex_brp_changes.registry_registrations'), p_event_id: row('gridex_brp_changes.events'), p_decision_id: row('gridex_ediel_retention.record_decisions'),
   p_user_id: row('company_memberships', 'user_id'), p_contact_user_id: row('company_memberships', 'user_id'), p_handlers: rows('company_memberships', 'user_id'),
 }
 
@@ -499,6 +499,9 @@ export const CASES: Record<string, Case | Case[]> = {
     update public.grid_owners g set environment='test',is_active=true,ediel_id=i.identifier_value,platform_market_actor_id=i.actor_id from (select * from public.platform_actor_identifiers order by id limit 1) i` },
   gridex_release_held_packaging_contrl_v1: { args: () => ({ p_decision_note: 'Syntetiskt beslut', p_parse: { raw_payload: 'PROV' } }) },
   ediel_list_file_part_mails_v1: { prepare: () => `insert into public.inbound_email_messages(company_id,environment,split_parent_id,split_unh_sha256,mailbox_id,dedupe_key) select company_id,environment,id,repeat('a',64),mailbox_id,'del-'||company_id from public.inbound_email_messages` },
+  gridex_record_brp_loss_outcome_v1: { args: () => ({ p_outcome: 'restored', p_restored_at: '2026-12-02T10:00:00Z', p_edition_hash: 'b'.repeat(64) }),
+    prepare: () => `update gridex_brp_changes.events e set environment=l.environment,metering_point_id=l.metering_point_id from public.ediel_brp_loss_notices l where l.company_id=e.company_id;
+      update public.ediel_brp_loss_notices set status='open',notified_at='2026-12-01T10:00:00Z',restore_due_at='2026-12-20T10:00:00Z',restored_at=null,restored_event_id=null,restored_effective_from=null,rule_id='BRP-BORTFALL-FRIST',period_mode='manuell',edition_hash=repeat('b',64),source_sha256=repeat('a',64),source_reference='PROV',obstacle_reason=null,obstacle_at=null,obstacle_reference=null,obstacle_by=null` },
   ediel_register_brp_loss_v2: { args: () => ({ p_reason: null, p_occurred_at: null, p_evidence_reference: null, p_source_sha256: 'a'.repeat(64), p_edition_hash: 'b'.repeat(64), p_rule_id: 'BRP-BORTFALL-FRIST', p_period_mode: 'manuell', p_notified_at: '2026-12-01T10:00:00Z', p_due_at: '2026-12-20T10:00:00Z' }) },
   ediel_archive_contract_original_source_v1: { args: () => ({ p_kind: 'contract_requested_method' }), prepare: () => kinds },
   gridex_store_billing_underlay: { args: pick => ({ p_underlay: { customer_id: pick('customers'), metering_point_id: pick('metering_points'), billing_period_start: '2026-11-30T23:00:00Z', billing_period_end: '2026-12-31T23:00:00Z', underlay_year: 2026, underlay_month: 12, energy_direction: 'consumption', status: 'pending', readiness_status: 'blocked' }, p_items: [] }) },
