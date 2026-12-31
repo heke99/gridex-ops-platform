@@ -29,7 +29,7 @@ Schemafil, databastyper och manifest är inte ändrade. De tas om vid nästa sam
 - `manual-mail-document-evidence`: ett för långt stycke med radbrytning skulle nekas. Det delas nu som i textvägen. Stycken utan säker delning nekas fortfarande.
 - `manual-mail-document-parser`: provet av den gemensamma gränsen för uppackade filer använde samma fil två gånger. Det använder nu två olika filer. Samma fil räknas en gång.
 - `manual-inbound-retired-source-retry`: ordningen i ett varv är nya brev först och omtag sedan. Båda breven krävs fortfarande.
-- Tre prov för originalbilagor läser nu bilagan via den nya databasfunktionen. Kraven är oförändrade.
+- Fem prov för originalbilagor läser nu bilagan via den nya databasfunktionen. Kraven är oförändrade.
 
 ## Att känna till
 
