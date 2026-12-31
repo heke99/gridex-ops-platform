@@ -1874,7 +1874,7 @@ def apply_current_guard_donors():
     if collection16_schema:
         # National registrations have no grid area, and a rejected single series keeps its decision.
         for name,start,end in [
-          ('20270120679287_company_brp_national.sql', 'ALTER TABLE gridex_brp_changes.registry_grounds\n', '\n\n-- Den godkända raden'),
+          ('20270120679287_company_brp_national.sql', 'ALTER TABLE gridex_brp_changes.registry_registrations\n', '\n\n-- Den godkända raden'),
           ('20270120679300_e66_single_series_rejection.sql', 'ALTER TABLE gridex_e66_intake.registration_rejections\n', '\n\n-- The reply says exactly'),
         ]:
             source=donor_sources[name]
