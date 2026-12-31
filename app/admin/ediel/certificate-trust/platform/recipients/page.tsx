@@ -5,6 +5,12 @@ import { z } from 'zod'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { previewPublishedRecipients } from '@/lib/ediel/security/publishedRecipientPreview'
 import { supabaseService } from '@/lib/supabase/service'
+import { readIssuerLists } from '@/lib/ediel/security/crl/issuerLists'
+import { readRouteReviews } from '@/lib/ediel/security/certificateRouteMoves'
+import { readAddressChanges } from '@/lib/ediel/security/recipientAddressChange'
+import AddressChanges from './AddressChanges'
+import IssuerLists from './IssuerLists'
+import RouteMoves from './RouteMoves'
 import ReportForm from './ReportForm'
 
 export const dynamic='force-dynamic'
@@ -51,6 +57,7 @@ function Stamp({ms}:{ms:number}) {
 
 function InventoryReport({report}:{report:Inventory}) {
   const existing=report.rows.filter(row=>row.reason==='existing').length
+  const unchecked=report.rows.filter(row=>row.reason==='unchecked').length
   const refresh=report.rows.filter(row=>row.reason==='refresh').length
   const other=report.total-existing-report.possible
   return <section className="space-y-4" aria-labelledby="results">
@@ -58,14 +65,15 @@ function InventoryReport({report}:{report:Inventory}) {
     <dl className="grid gap-3 sm:grid-cols-3">
       {[
         ['Möjliga kopplingar',report.possible],
-        ['Befintliga registreringar',existing],
+        ['Redan kontrollerade',existing],
         ['Övriga att granska',other],
       ].map(([label,count])=><div key={label} className="rounded-lg border p-4">
         <dt>{label}</dt><dd className="mt-1 text-2xl font-semibold tabular-nums">{count}</dd>
       </div>)}
     </dl>
     <p>De möjliga kopplingarna gäller {report.addressGroups} olika adresser.
-      {' '}{refresh} av kopplingarna saknar en bekräftad uppslagsadress i certifikatposten.</p>
+      {' '}{unchecked} har redan certifikat men är inte kontrollerade än.
+      {' '}{refresh} har en sökadress som saknas eller är gammal.</p>
     <p className="rounded border border-amber-400 bg-amber-50 p-3 text-slate-950">
       {report.hasIssuerDecision
         ? 'Det finns en godkänd utfärdare av certifikat.'
@@ -108,6 +116,9 @@ export default async function RecipientPreviewPage({searchParams}:Props) {
     return <main className="p-6"><p role="alert">Det valda bolaget kunde inte bekräftas. Kontrollera bolagsvalet.</p></main>
   const params=await searchParams
   const requested=Object.keys(params).length===1 && params.visa==='rapport'
+  const lists=await readIssuerLists(user.userId).catch(()=>null)
+  const moves=requested ? await readRouteReviews(user.userId,company).catch(()=>null) : null
+  const addresses=requested ? await readAddressChanges(user.userId,company).catch(()=>null) : null
   const result=requested ? await previewPublishedRecipients(company).catch(()=>null) : null
   return <main className="mx-auto max-w-4xl space-y-5 p-4 sm:p-6">
     <Link href={platform} prefetch={false} className="underline">Tillbaka till utfärdare och certifikat</Link>
@@ -117,9 +128,10 @@ export default async function RecipientPreviewPage({searchParams}:Props) {
     </div>
     <p>Här ser du vilka certifikat som kan höra till nätägarna i det publicerade elregistret.
       Rapporten läser sparade uppgifter. Inget ändras och inga meddelanden skickas.</p>
+    <IssuerLists view={lists}/>
     <ReportForm action={platform+'/recipients'} label={requested?'Läs om rapporten':'Visa rapport'}/>
     {requested && (result?.status==='inventory_only'
-      ? <InventoryReport report={result}/>
+      ? <><AddressChanges rows={addresses}/><RouteMoves view={moves}/><InventoryReport report={result}/></>
       : <p role="alert">Det gick inte att läsa hela rapporten. Kontrollera att elregistret är publicerat och att bolaget är aktivt.</p>)}
   </main>
 }

@@ -103,6 +103,7 @@ const rpc = vi.fn((name: string, input: Record<string, unknown>) => {
     },
     gridex_ediel_platform_recipient_trust_overview_v1: { proposals: [], editions: [], crlAlarms: [] },
     ediel_list_ca_root_decisions_v1: [],
+    ediel_grid_owner_send_review_v1: null,
     gridex_ediel_certificate_trust_admin_overview_v1: { proposals: [], plaintextAlarms: [], crlAlarms: [] },
     ediel_new_business_overview_v1: {
       mayApprove: true, companies: [],

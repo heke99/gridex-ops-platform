@@ -1,3 +1,4 @@
+import { failureText } from '@/lib/failureText'
 import { checkedLookup, updateInventoryCertificate, InventoryRun, inventoryDate, inventoryStatus, matchesSharedCertificate, routeMetadata, sharedCertificateColumns, type ExistingEdielCertificateRow } from '@/lib/ediel/certificates/inventoryStatus'
 import { supabaseService } from '@/lib/supabase/service'
 import { fetchReceiverCertificatesFromExpisoft } from '@/lib/ediel/security/expisoftCertificateDirectory'
@@ -317,7 +318,7 @@ async function syncCertificateLookupRoutes(runType: 'certificate_refresh' | 'man
       }
     } catch (error) {
       failed += 1
-      errors.push({ route_id: route.route_id, smtpEmail, error: error instanceof Error ? error.message : String(error) })
+      errors.push({ route_id: route.route_id, smtpEmail, error: failureText(error) })
     }
   }
 

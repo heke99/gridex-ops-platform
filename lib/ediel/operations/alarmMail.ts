@@ -58,6 +58,8 @@ const TEXT: Readonly<Record<string, string>> = {
   certificate_expired: 'Ett eget Ediel-certifikat har gått ut och inget nytt är laddat.',
   certificate_ordered_not_loaded: 'Ett eget Ediel-certifikat går snart ut. Ett nytt är beställt men inte laddat.',
   certificate_end_date_missing: 'Ett eget Ediel-certifikat saknar slutdatum. Kontrollera det, annars kan ingen varning ges innan det går ut.',
+  certificate_recipient_expiring: 'En nätägares sista godkända certifikat går snart ut. Kontrollera och godkänn det nya certifikatet innan dess, annars stoppas krypterade meddelanden till nätägaren.',
+  certificate_recipient_expired: 'En nätägares sista godkända certifikat har gått ut. Krypterade meddelanden till nätägaren är stoppade tills ett nytt certifikat är kontrollerat och godkänt.',
   held_certificate_revoked: 'Ett Ediel-meddelande sänds inte, eftersom mottagarens certifikat är spärrat.',
   held_certificate_unusable: 'Ett Ediel-meddelande sänds inte, eftersom mottagarens certifikat saknas, är spärrat eller inte kan användas.',
   held_certificate_directory: 'Ett Ediel-meddelande väntar, eftersom certifikatkatalogen inte svarar.',
@@ -66,6 +68,7 @@ const TEXT: Readonly<Record<string, string>> = {
   crl_unreadable: 'En spärrlista i en certifikatutgåva går inte att läsa eller saknar tid för nästa lista. Kontrollera utgåvan.',
   crl_overdue: 'Ingen ny spärrlista har hämtats från en certifikatutfärdare. Krypterade meddelanden sänds vidare med den föregående listan.',
   crl_overdue_reminder: 'Påminnelse: spärrlistan från en certifikatutfärdare är fortfarande för gammal. Krypterade meddelanden sänds vidare med den föregående listan.',
+  crl_issuer_missing: 'Spärrlistan från en godkänd certifikatutfärdare har aldrig hämtats. Krypterade meddelanden till de nätägare den gäller kan inte sändas.',
   ack_overdue: 'Sända Ediel-meddelanden saknar kvittens efter fristen.',
   switch_24h_threatened: 'Leverantörsbyte, steg 1.15: nätföretagets besked har inte kommit och de 24 timmarna går snart ut. Kontrollera bytet.',
   switch_24h_passed: 'Leverantörsbyte, steg 1.15: de 24 timmarna för nätföretagets besked har gått ut. Kontrollera bytet.',
@@ -76,8 +79,8 @@ function deadline(alarm: QueuedAlarm): string {
   if (!alarm.due_at) return 'Ingen frist är registrerad.'
   const at = `${formatAdminDateTime(alarm.due_at)} svensk tid.`
   if (alarm.kind.startsWith('crl_overdue')) return `En ny lista skulle ha kommit senast ${at}`
-  if (alarm.kind === 'certificate_expired') return `Certifikatet gick ut ${at}`
-  if (alarm.kind === 'certificate_ordered_not_loaded') return `Certifikatet går ut ${at}`
+  if (alarm.kind === 'certificate_expired' || alarm.kind === 'certificate_recipient_expired') return `Certifikatet gick ut ${at}`
+  if (alarm.kind === 'certificate_ordered_not_loaded' || alarm.kind === 'certificate_recipient_expiring') return `Certifikatet går ut ${at}`
   if (alarm.kind === 'switch_customer_notice') return `24 timmar från begäran: ${at}`
   if (alarm.kind !== 'certificate_expiring') return `Frist: ${at}`
   // C07: det nya certifikatet beställs senast 14 dagar innan det gamla går ut.

@@ -3,8 +3,9 @@ import { isPrescribedEdielResponse } from '@/lib/ediel/prescribedResponse'
 import { CRL_DEFAULT_MAX_BYTES, type CrlInterval, fetchVerifiedCrl, ldaptsCrlPort, type CrlFetchFailureCode, type CrlFetchPort, type CrlLdapPort, type CrlSnapshot } from '@/lib/ediel/security/crl/crlFetch'
 
 /** nextUpdate: of the newest saved list, null when none is saved. lastFailureAt: the
- * newest fetch failure saved after that list. */
-export type CrlSource = { sourceId: string; url: string; caPems: string[]; nextUpdate?: string | null; lastFailureAt?: string | null }
+ * newest fetch failure saved after that list. checkedAt: the last verified fetch, also of an
+ * unchanged list. Only the approved issuers have it, and only they are fetched daily. */
+export type CrlSource = { sourceId: string; url: string; caPems: string[]; nextUpdate?: string | null; checkedAt?: string | null; lastFailureAt?: string | null }
 export interface CrlSnapshotStore {
   listSources(): Promise<CrlSource[]>
   saveSnapshot(sourceId: string, snapshot: CrlSnapshot): Promise<void>
@@ -19,14 +20,18 @@ export const CRL_FETCH_LEAD_MS = 3 * MINUTE
 const RETRY_EVERY_MINUTE_MS = 15 * MINUTE, RETRY_INTERVAL_MINUTES = 10
 /** Own operating choice: at most one saved failure per source and hour. The rows cannot be removed. */
 const FAILURE_RECORD_INTERVAL_MS = 60 * MINUTE
+/** Own operating choice: a new revocation is seen within a day also when the list lasts longer.
+ * A failed early attempt is repeated once an hour, and the saved list stays in use. */
+const DAILY_FETCH_MS = 24 * 60 * MINUTE, EARLY_RETRY_MS = 60 * MINUTE
 
 /** Decides from the saved list's nextUpdate whether this minute's run fetches the
  * source. No saved list, or an unreadable time, always fetches. */
-export function crlFetchDue(source: Pick<CrlSource, 'nextUpdate'>, now: Date): boolean {
+export function crlFetchDue(source: Pick<CrlSource, 'nextUpdate' | 'checkedAt' | 'lastFailureAt'>, now: Date): boolean {
   const nextUpdate = Date.parse(source.nextUpdate ?? ''), at = now.getTime()
   if (!Number.isFinite(nextUpdate) || !Number.isFinite(at)) return true
   const overdue = at - nextUpdate
-  if (overdue < -CRL_FETCH_LEAD_MS) return false
+  if (overdue < -CRL_FETCH_LEAD_MS) return at - Date.parse(source.checkedAt ?? '') >= DAILY_FETCH_MS
+    && !(at - Date.parse(source.lastFailureAt ?? '') < EARLY_RETRY_MS)
   // Whole clock minutes: a run that starts a few seconds later or earlier must not miss its turn.
   return overdue < RETRY_EVERY_MINUTE_MS || (Math.floor(at / MINUTE) - Math.floor(nextUpdate / MINUTE)) % RETRY_INTERVAL_MINUTES === 0
 }
@@ -127,7 +132,8 @@ export function supabaseCrlSnapshotStore(): CrlSnapshotStore {
         const r = row as Record<string, unknown>
         return typeof r.sourceId === 'string' && typeof r.url === 'string' && Array.isArray(r.caPems) && r.caPems.every(p => typeof p === 'string')
           ? [{ sourceId: r.sourceId, url: r.url, caPems: r.caPems as string[],
-            nextUpdate: typeof r.nextUpdate === 'string' ? r.nextUpdate : null, lastFailureAt: typeof r.lastFailureAt === 'string' ? r.lastFailureAt : null }] : []
+            nextUpdate: typeof r.nextUpdate === 'string' ? r.nextUpdate : null,
+            ...(typeof r.checkedAt === 'string' ? { checkedAt: r.checkedAt } : {}), lastFailureAt: typeof r.lastFailureAt === 'string' ? r.lastFailureAt : null }] : []
       })
     },
     async saveSnapshot(sourceId, s) {

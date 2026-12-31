@@ -1,3 +1,4 @@
+import { failureText } from '@/lib/failureText'
 import { deliverCompanyInvitationIntent } from '@/lib/auth/companyInvitationFlow'
 import { supabaseService } from '@/lib/supabase/service'
 
@@ -77,7 +78,7 @@ async function processEdielReadinessRevalidation(
       superseded: readiness.configurationSnapshot.id !== job.idempotency_key,
     }
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
+    const message = failureText(error)
     await complete({
       job,
       succeeded: false,
@@ -165,7 +166,7 @@ async function processInvitationJob(job: ClaimedProvisioningJob) {
     await complete({ job, succeeded: true })
     return { outcome: 'completed' as const }
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
+    const message = failureText(error)
     await complete({
       job,
       succeeded: false,
