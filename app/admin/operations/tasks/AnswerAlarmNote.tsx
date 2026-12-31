@@ -7,7 +7,7 @@ const MAIL = {
   not_sent: 'Inget mejl om uppgiften har gått iväg. Kontakta den som får svara på annat sätt.',
 } as const
 
-/** Visar om larmet gick iväg och vem som får svara. Ger ingen ny rätt att svara. */
+/** Visar om larmet gick iväg och vem som får svara. Själva svaret ges i en egen del. */
 export default function AnswerAlarmNote({ status }: { status: AnswerAlarmTaskStatus | undefined }) {
   if (!status) return null
   const warning = status.ownerMissing || status.mail === 'failed' || status.mail === 'not_sent'

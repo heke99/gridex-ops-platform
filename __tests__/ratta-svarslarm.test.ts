@@ -53,7 +53,7 @@ const task = (n: number, own: { type?: string; company?: string; minutes?: numbe
   const metadata = { createdBy: type, ...(notice ? { lastResortMessageId: id(n), lastResortTaskKey: `notice:${id(n)}` } : { edielMessageId: id(n) }),
     ...(type === 'ediel_response_risk' ? { source: 'ediel_ack_deadline', answer: 'APERAK', environment: 'production', eventKey: `${id(n)}:APERAK` } : {}), ...own.metadata }
   return seed(`insert into customer_operation_tasks(id,company_id,task_type,status,priority,title,description,due_at,created_at,metadata,assigned_to)
-    values('${id(own.task ?? n + 1000)}','${own.company ?? A}','${type}','open','critical','Svara på PRODAT Z04','${SECRET.join(' ')}',now()+interval '${(own.minutes ?? 30) - 1} minutes',now()-interval '1 minute','${JSON.stringify(metadata)}',${own.assigned ? `'${own.assigned}'` : 'null'})`)
+    values('${id(own.task ?? n + 1000)}','${own.company ?? A}','${type}','open','critical','Svara på PRODAT Z04','${SECRET.join(' ')}',(select message_received_at from ediel_messages where id='${id(n)}')+interval '${own.minutes ?? 30} minutes',now()-interval '1 minute','${JSON.stringify(metadata)}',${own.assigned ? `'${own.assigned}'` : 'null'})`)
 }
 const reviewCase = (n: number, company = A, switchId: string | null = null) => seed(`insert into ediel_inbound_cases(company_id,ediel_message_id,status,message_family,message_code,created_at,switch_request_id)
   values('${company}','${id(n)}','pending_review','PRODAT','Z04',now()-interval '1 minute',${switchId ? `'${switchId}'` : 'null'})`)
@@ -79,7 +79,7 @@ beforeAll(async () => {
   await applyForwardMigration(io.db, '20270120680120_answer_alarm_mail')
   await io.db.exec(`insert into gridex_correction_process.epochs(table_name) values('customer_operation_tasks') on conflict do nothing;
     insert into gridex_ediel_retention.process_class_catalog values('correction_process_fact_body','facts','fixture') on conflict do nothing`)
-  await seed(`${[...people, [ADMIN, 'admin@plattform.test', 'Admin'], [OUTSIDER, 'utan@plattform.test', 'Utan bolag']].map(([user, email, name]) => `insert into auth.users(id,email) values('${user}','${email}'); insert into user_profiles(id,email,full_name,user_status) values('${user}','${email}','${name}','active')`).join(';')};
+  await seed(`${[...people, [ADMIN, 'admin@plattform.test', 'Admin'], [OUTSIDER, 'utan@plattform.test', 'Utan bolag']].map(([user, email, name]) => `insert into auth.users(id,email,email_confirmed_at) values('${user}','${email}',now()); insert into user_profiles(id,email,full_name,user_status) values('${user}','${email}','${name}','active')`).join(';')};
     insert into companies(id,name,status,operations_contact) values('${A}','Bolag A','active','{"email":"drift-a@a.test"}'),('${B}','Bolag B','active','{}'),('${PLATFORM}','Plattformsbolaget','active','{}');
     insert into company_capabilities(company_id,capability_code,enabled,readiness_status) select c,'email_outbound',true,'ready' from unnest(array['${A}','${B}','${PLATFORM}']::uuid[]) c;
     insert into permissions(key,name,is_active) values('communication.write','communication.write',true) on conflict do nothing;
@@ -152,10 +152,10 @@ describe('bekräftelse på byte eller inflyttning utan matchande byte', () => {
   }, 60_000)
 
   it('ett matchat byte räknas som övrigt meddelande', async () => {
-    await choose(A, HANDLER_A); await message(100); await task(100); await reviewCase(100, A, id(300))
-    await seed(`insert into supplier_switch_requests(id,company_id,inbound_z04_message_id) values('${id(300)}','${A}','${id(100)}')`).catch(() => {})
+    await choose(A, HANDLER_A); await message(100); await task(100); await reviewCase(100, A, id(300)); await message(101); await task(101); await reviewCase(101)
+    await seed(`insert into supplier_switch_requests(id,company_id,customer_id,site_id,request_type,status,inbound_z04_message_id) values('${id(301)}','${A}','${id(400)}','${id(401)}','switch','accepted','${id(101)}')`)
     await tick()
-    expect(to()).toEqual(['svarar-a@a.test'])
+    expect(to()).toEqual(['svarar-a@a.test', 'svarar-a@a.test'])
   }, 60_000)
 })
 
@@ -277,9 +277,9 @@ it('mejlet säger vad som hänt och klockslaget i svensk tid, utan kunduppgifter
 describe('valet på go-live-sidan', () => {
   it('visar bara personer med rätt att svara i bolaget och varnar när ingen är vald', async () => {
     const own = await view(ADMIN, A)
-    expect(own.candidates).toEqual([{ userId: HANDLER_A, name: 'Svarar A' }]); expect(own.currentUserId).toBeNull(); expect(own.owners).toEqual(['Ägare A', 'Ägare A två'])
+    expect(own.candidates.map(person => person.userId).sort()).toEqual([OWNER_A, OWNER_A2, HANDLER_A].sort()); expect(own.currentUserId).toBeNull(); expect(own.owners).toEqual(['Ägare A', 'Ägare A två'])
     expect(renderToStaticMarkup(React.createElement(AnswerAlarmRecipient, { companyId: A, view: own }))).toContain('Ingen är vald. Alla mejl går till bolagets ägare.')
-    expect((await view(ADMIN, B)).candidates).toEqual([{ userId: HANDLER_B, name: 'Svarar B' }])
+    expect((await view(ADMIN, B)).candidates.map(person => person.userId).sort()).toEqual([OWNER_B, HANDLER_B].sort())
   }, 60_000)
 
   it('sparar, ändrar tillbaka och loggar bara person-id', async () => {
@@ -301,6 +301,6 @@ describe('valet på go-live-sidan', () => {
 
   it('uppgiftens läge läses bara med rätt bolag', async () => {
     await message(100); await task(100)
-    expect(await status(100, B)).toBeUndefined(); expect(await status(100, A)).toMatchObject({ mayAnswer: ['Svarar A'], ownerMissing: false })
+    expect(await status(100, B)).toBeUndefined(); expect(await status(100, A)).toMatchObject({ mayAnswer: expect.arrayContaining(['Svarar A', 'Ägare A', 'Ägare A två']), ownerMissing: false }); expect((await status(100, A))!.mayAnswer).toHaveLength(3)
   }, 60_000)
 })

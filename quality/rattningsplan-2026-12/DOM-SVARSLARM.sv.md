@@ -13,10 +13,10 @@ Utgångspunkt: 5aab05b1d. Migreringen måste vara körd innan koden driftsätts.
 | Stängd uppgift | Inget mejl. Det prövas både när mejlet köas och precis före utskick |
 | Fel | Utskickskön försöker igen. Uppgiften och go-live-sidan visar att mejlet inte gick iväg |
 | Innehåll | Vad som hänt, bolag, klockslag i svensk tid och länk. Inga kunduppgifter, referenser eller koder |
-| Rättigheter | Ingen får ny rätt att svara. Uppgiften visar vilka som får svara |
+| Vem som får svara | Uppgiften visar bolagets aktiva ägare och personer med behörigheten. Rätten och svarsknappen byggs i `claude/ratta-svara-ediel-20270101` och ska driftsättas samtidigt |
 
 Anvisning och mottagning av el räknas som övriga meddelanden, eftersom de inte bekräftar något byte.
 
 ## Kontrollsummor (sha256)
 
-- `20270120680120_answer_alarm_mail.sql`: `a6ff773d3000346f31e40c258144f1e0bd9d076b661ff06489be0048ea98ed03`
+- `20270120680120_answer_alarm_mail.sql`: `a7d2a2a22abefee915d6ff9629aaac41599cbaef3937f4e5b760af1340d2b4a8`

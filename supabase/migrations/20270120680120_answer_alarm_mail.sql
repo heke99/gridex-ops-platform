@@ -30,13 +30,15 @@ language sql stable security definer set search_path=pg_catalog as $$
  where x.email is not null
 $$;
 
--- Har personen rätt att svara i just det här bolaget, som aktiv medlem?
+-- Får personen svara i just det här bolaget? Aktiva ägare får det (ägarbeslut 2026-12-31), liksom aktiva
+-- medlemmar med behörigheten. Funktionen ger ingen rätt; den visar vem som har den.
 create function gridex_answer_alarms.may_answer_v1(c uuid,u uuid) returns boolean
 language sql stable security definer set search_path=pg_catalog as $$
  select exists(select from public.company_memberships m where m.company_id=c and m.user_id=u and m.status='active' and m.is_active
    and m.accepted_at is not null and m.disabled_at is null and m.removed_at is null and m.suspended_at is null)
   and public.gridex_ops_alarm_staff_email_v1(u,c) is not null
-  and coalesce(public.gridex_actor_has_company_permission(u,c,'communication.write'),false)
+  and (exists(select from gridex_answer_alarms.owners_v1(c) o where o.user_id=u)
+   or coalesce(public.gridex_actor_has_company_permission(u,c,'communication.write'),false))
 $$;
 
 create function gridex_answer_alarms.chosen_v1(c uuid) returns table(user_id uuid,email text)
