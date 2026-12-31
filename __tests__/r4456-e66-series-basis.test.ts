@@ -8,9 +8,11 @@ import { utiltsRegisterKontroll } from '@/lib/ediel/utilts/registerKontroll'
 import { isSingleSeriesRejection, withPointRejections } from '@/lib/inbound-mail/preparePointDelivery'
 
 const structure = vi.hoisted(() => vi.fn())
+const received = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/ediel/sources/datedSourceMeasurements', () => ({ readDatedSourceMeasurements: received }))
 vi.mock('@/lib/ediel/sources/qualifiedCustomerStructure', () => ({ readQualifiedCustomerStructure: structure }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
-beforeEach(() => structure.mockReset())
+beforeEach(() => { structure.mockReset(); received.mockReset().mockRejectedValue(new Error('unavailable')) })
 
 const reference = 'GRIDEX2607E66001', point = '735999260731000007'
 const run = (basisIssue?: E66BasisIssue) => runUtiltsRuntimeForMessage({ ...energyHandoffMessage(), parsed_payload: { utiltsTransactionMatches: [{
@@ -58,6 +60,23 @@ describe('registrets svar för varje serie', () => {
     expect(await ask({}, { period: twoDays })).toBeUndefined()
     structure.mockResolvedValue({ status: 'unavailable', reason: 'x' })
     expect(await ask({}, { period: twoDays })).toBeUndefined()
+  })
+  it('utan granskat underlag räcker det bekräftade bytet, om inget mottaget säger något annat', async () => {
+    structure.mockResolvedValue({ status: 'unavailable', reason: 'dated_structure_owned_period_missing' })
+    const object = { objectId: point, identityAgency: '9' }, business = { owner: 'inbound-z04-switch-confirmation-v1', companyId: 'co', environment: 'test',
+      meteringPointId: 'm1', customerId: 'c1', effectiveFrom: { utc: '2026-11-30T23:00:00.000Z' } }
+    const stored = (methods: Array<string | null>, change: object = {}, unresolvedSources = false) => received.mockResolvedValue({ unresolvedSources,
+      sources: [{ objects: [{ object, disposition: 'accepted', business: { ...business, ...change } }] }],
+      versions: methods.map(settlementMethod => ({ wire: { object }, measurements: { settlementMethod } })) })
+    stored(['Z32'])
+    expect(await ask({}, { period: twoDays })).toBe('longer_than_day')
+    stored(['Z32', 'Z32'])
+    expect(await ask({}, { period: twoDays })).toBe('longer_than_day')
+    for (const unknown of [() => stored(['Z31']), () => stored(['Z31', 'Z32']), () => stored(['Z32', null]), () => stored(['Z32'], {}, true),
+      () => stored(['Z32'], { meteringPointId: 'm2' }), () => stored(['Z32'], { companyId: 'annat' }), () => stored(['Z32'], { effectiveFrom: { utc: '2026-12-10T23:00:00.000Z' } })]) {
+      unknown()
+      expect(await ask({}, { period: twoDays })).toBeUndefined()
+    }
   })
 })
 

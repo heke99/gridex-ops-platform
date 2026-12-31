@@ -1,3 +1,4 @@
+import { readDatedSourceMeasurements } from '@/lib/ediel/sources/datedSourceMeasurements'
 import { readQualifiedCustomerStructure } from '@/lib/ediel/sources/qualifiedCustomerStructure'
 import type { UtiltsRuntimeFactProjection } from '@/lib/ediel/utiltsEngine'
 
@@ -19,6 +20,22 @@ type SeriesMatch = {
 const LONGEST_DAY = 25 * 3_600_000
 const HOURLY = new Set(['15:806', '60:806', '1:805'])
 
+/** The confirmed switch (Z04) for this supply says Z32, and nothing received about the point says otherwise. */
+async function isConfirmedDaily(input: {
+  companyId: string; actorUserId: string; environment: 'test' | 'production'; match: SeriesMatch; period: { start: string }
+}): Promise<boolean> {
+  const { companyId, actorUserId, environment, match } = input
+  const readset = await readDatedSourceMeasurements({ companyId, actorUserId, environment, cutoffAt: new Date().toISOString() })
+  if (readset.unresolvedSources) return false
+  const confirmed = readset.sources.flatMap(source => source.objects).find(({ disposition, business }) => disposition === 'accepted'
+    && business?.owner === 'inbound-z04-switch-confirmation-v1' && business.companyId === companyId && business.environment === environment
+    && business.meteringPointId === match.meteringPointId && business.customerId === match.customerId
+    && Date.parse(String((business.effectiveFrom as { utc?: unknown } | null)?.utc)) <= Date.parse(input.period.start))
+  if (!confirmed) return false
+  return readset.versions.filter(({ wire }) => wire.object.objectId === confirmed.object.objectId && wire.object.identityAgency === confirmed.object.identityAgency)
+    .every(version => version.measurements?.settlementMethod === 'Z32')
+}
+
 /** A series in hours or quarters holds one day (UTL-04), when the point is settled per day (Z32). Without proof nothing is refused. */
 async function isLongerThanDay(input: {
   companyId: string; actorUserId: string; environment: 'test' | 'production'
@@ -32,7 +49,8 @@ async function isLongerThanDay(input: {
     customerId: match.customerId, siteId: match.siteId, meteringPointId: match.meteringPointId,
     periodStart: period.start, periodEnd: period.start,
   }).catch(() => null)
-  return structure?.status === 'selected' && structure.fields.settlementMethod === 'Z32'
+  if (structure?.status === 'selected') return structure.fields.settlementMethod === 'Z32'
+  return isConfirmedDaily(input).catch(() => false)
 }
 
 /** Adds the first reason to refuse each series: wrong sender, then outside the supply, then more than one day. */
