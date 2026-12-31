@@ -122,6 +122,7 @@ beforeAll(async () => {
       await applyForwardMigration(db, '20270120680051_first_send_owner_assignment.sql')
       await applyForwardMigration(db, '20270120680052_first_mail_never_stuck.sql')
     }
+    await applyForwardMigration(db, '20270120680370_company_form_replay.sql')
   })
   // Supabase Auth lägger inbjudans adress i minnets inkorg.
   // Övriga anrop går till den lokala nätbryggan.
@@ -175,10 +176,14 @@ beforeAll(async () => {
   stack.signIn(REGISTRAR)
   const { createCompanyAction } = await import('@/app/admin/companies/actions')
   expect(await guide()).not.toContain(name)
-  const result = await createCompanyAction({ ok: false, message: '' }, form({
-    name, org_number: '999993-1232', primary_contact_email: 'kontakt@prov.example.invalid', admin_email: users[0].email, admin_name: 'Provansvarig',
+  const create = (adminEmail: string) => createCompanyAction({ ok: false, message: '' }, form({
+    name, org_number: '999993-1232', primary_contact_email: 'kontakt@prov.example.invalid', admin_email: adminEmail, admin_name: 'Provansvarig',
+    provision_key: '21000000-0000-4000-8000-000000000022',
   }))
+  const result = await create(users[0].email)
   expect(result.ok, result.message).toBe(true)
+  expect(await create(users[0].email)).toMatchObject({ ok: false, message: expect.stringContaining('redan behandlats') })
+  expect(await create('annan@prov.example.invalid')).toMatchObject({ ok: false, message: expect.stringContaining('andra uppgifter') })
   company = (await guide()).match(/<option value="([a-f0-9-]+)">Nya Elbolaget<\/option>/)?.[1] ?? ''
   expect(company).toMatch(/^[a-f0-9-]{36}$/)
   for (const fn of boundary.after.splice(0)) await fn()

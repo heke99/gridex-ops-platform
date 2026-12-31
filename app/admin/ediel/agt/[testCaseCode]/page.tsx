@@ -1,3 +1,4 @@
+import { getSupplierAgtUtiltsSetupPackage } from "@/lib/ediel/systemTestPackages";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import AdminHeader from "@/components/admin/AdminHeader";
@@ -372,6 +373,7 @@ export default async function AgtCasePage({
           actorRole: testCase.roleCode,
           messageFamily: testCase.messageFamily,
           environmentType: "agt_test",
+          ...(testCase.messageFamily === "UTILTS" ? { setupPackage: getSupplierAgtUtiltsSetupPackage(testCase.messageCode) } : {}),
         })
       : Promise.resolve(null),
   ]);

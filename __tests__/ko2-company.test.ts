@@ -27,10 +27,10 @@ const change = (version: string) => setCompanyOperationalStatusAction(initial, f
 beforeEach(() => {
   vi.resetAllMocks()
   io.guard.mockResolvedValue({ userId: 'admin' })
-  io.rpc.mockImplementation(async (_name, args) => ({ data: { company_id: args.p_command?.company_id ?? 'bolag', changed: true }, error: null }))
-  const row = { id: 'bolag', name: 'Provbolag', status: 'paused', lifecycle_state_version: 11 }
-  const query = { select: () => query, update: () => query, eq: () => query,
-    single: async () => ({ data: row }), maybeSingle: async () => ({ data: row }) }
+  io.rpc.mockImplementation(async (_name, args) => ({ data: { company_id: args.p_command?.company_id ?? 'bolag', idempotent_replay: false, changed: true }, error: null }))
+  const row = { id: 'bolag', name: 'Provbolag', status: 'onboarding', lifecycle_state_version: 11 }
+  const query = { select: () => query, update: () => query, eq: (field: string, value: string) => { if (field === 'id') row.id = value; return query },
+    single: async () => ({ data: { ...row, status: 'paused' } }), maybeSingle: async () => ({ data: row }) }
   io.from.mockReturnValue(query)
 })
 it.each([{}, { legal_company_id: '20000000-0000-4000-8000-000000000011', org_number: '550000-0004' }])('ONB-03 återanvänder formulärets nyckel även för arbetsytor (%j)', async fields => {
@@ -55,7 +55,7 @@ it('ONB-02 och PROD-43 tillåter inte en främmande roll eller en obehörig mär
 })
 it('ONB-05 visar att bolaget finns kvar även när arkivering nekas utan databasfel', async () => {
   io.seed.mockRejectedValue(new Error('Avbrutet'))
-  io.rpc.mockResolvedValueOnce({ data: { company_id: 'bolag' } }).mockResolvedValueOnce({ data: { ok: false, changed: false } })
+  io.rpc.mockResolvedValueOnce({ data: { company_id: 'bolag', idempotent_replay: false } }).mockResolvedValueOnce({ data: { ok: false, changed: false } })
   expect((await create()).message).toContain('Bolaget finns kvar')
 })
 it('ONB-05 talar om att bolaget arkiverades vid bekräftad städning', async () => {
@@ -87,4 +87,65 @@ it('PROD-200 behandlar inte ett tidigare svar som en ny lyckad ändring', async 
 })
 it('ONB-02 bekräftar energitjänst utan att ange elhandel', async () => {
   expect((await create({ industry: 'energy_service_company' })).message).toContain('Energitjänsteföretaget')
+})
+
+it.each([{}, { legal_company_id: '20000000-0000-4000-8000-000000000011', org_number: '550000-0004' }])(
+  'ONB-03/05 ett upprepat försök får aldrig städa det tidigare bolaget %j', async fields => {
+    const id = 'legal_company_id' in fields ? key : 'bolag'
+    io.rpc.mockResolvedValueOnce({ data: { company_id: id, idempotent_replay: false } })
+    expect((await create(fields)).ok).toBe(true)
+    const update = vi.fn(() => ({ eq: async () => ({ error: null }) }))
+    io.from.mockClear()
+    const failed = { select: () => failed, eq: () => failed, maybeSingle: async () => ({ data: null, error: { code: 'read_failed' } }), update }
+    io.from.mockReturnValue(failed)
+    io.rpc.mockResolvedValueOnce({ data: { company_id: id, idempotent_replay: true } })
+    const result = await create(fields)
+    expect(update).not.toHaveBeenCalled()
+    expect(io.rpc).toHaveBeenCalledTimes(2)
+    expect(io.seed).toHaveBeenCalledTimes(1)
+    expect(io.audit).toHaveBeenCalledTimes(1)
+    expect(result).toMatchObject({ ok: false, message: expect.stringContaining('redan behandlats') })
+  })
+it('ONB-03/05 ett tidigare arkiverat bolag rapporteras inte som nyskapat på omtag', async () => {
+  io.rpc.mockResolvedValueOnce({ data: { company_id: 'bolag', idempotent_replay: true } })
+  const archived = { select: () => archived, eq: () => archived, maybeSingle: async () => ({ data: { id: 'bolag', status: 'archived' } }) }
+  io.from.mockReturnValue(archived)
+  expect((await create()).ok).toBe(false)
+  expect(io.seed).not.toHaveBeenCalled()
+  expect(io.audit).not.toHaveBeenCalled()
+})
+it('ONB-03/05 ett oklart skapandebesked får inga följdåtgärder', async () => {
+  io.rpc.mockResolvedValueOnce({ data: { company_id: 'bolag' } })
+  expect((await create()).ok).toBe(false)
+  expect(io.from).not.toHaveBeenCalled()
+  expect(io.rpc).toHaveBeenCalledTimes(1)
+})
+it('ONB-03 formulärnyckeln binds även till den valda administratören', async () => {
+  io.rpc.mockResolvedValue({ error: { message: 'idempotency_key_payload_mismatch' } })
+  await create({ admin_email: 'forsta@prov.invalid' })
+  const result = await create({ admin_email: 'andra@prov.invalid' })
+  const [a, b] = io.rpc.mock.calls.map(([, args]) => args.p_command)
+  expect(a.idempotency_key).toBe(b.idempotency_key)
+  expect(a.form_request_hash).toMatch(/^[a-f0-9]{64}$/)
+  expect(a.form_request_hash).not.toBe(b.form_request_hash)
+  expect(result.message).toContain('andra uppgifter')
+})
+it.each([{ id: 'främmande', status: 'onboarding' }, { id: 'bolag', status: 'archived' }])(
+  'ONB-03/05 kräver samma bolag under anslutning även vid besked om ny post %j', async row => {
+    const query = { select: () => query, eq: () => query, maybeSingle: async () => ({ data: row }) }
+    io.from.mockReturnValue(query)
+    expect(await create()).toMatchObject({ ok: false, message: expect.stringContaining('bolagslistan') })
+    expect(io.seed).not.toHaveBeenCalled()
+    expect(io.audit).not.toHaveBeenCalled()
+    expect(io.from).not.toHaveBeenCalledWith('company_invitations')
+    expect(io.rpc).toHaveBeenCalledTimes(1)
+  })
+it('ONB-03/05 ett omtag stannar innan en ny e-postkonfiguration kan påverka tidigare inbjudningar', async () => {
+  expect((await create()).ok).toBe(true)
+  io.seed.mockRejectedValue(new Error('syntetiskt fel i e-posten'))
+  io.rpc.mockResolvedValueOnce({ data: { company_id: 'bolag', idempotent_replay: true } })
+  expect((await create()).ok).toBe(false)
+  expect(io.seed).toHaveBeenCalledTimes(1)
+  expect(io.from).not.toHaveBeenCalledWith('company_invitations')
+  expect(io.rpc).toHaveBeenCalledTimes(2)
 })

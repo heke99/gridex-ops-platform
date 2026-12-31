@@ -272,7 +272,8 @@ export async function createCompanyAction(
       return { ok: false, message: 'Välj elhandlare eller energitjänsteföretag.' }
     }
     // Äldre anrop skickar ingen nyckel. Formuläret behåller samma nyckel vid ett nytt försök.
-    const provisionKey = normalizeText(formData.get('provision_key')) || randomUUID()
+    const formKey = normalizeText(formData.get('provision_key'))
+    const provisionKey = formKey || randomUUID()
     if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(provisionKey)) {
       return { ok: false, message: 'Ladda om formuläret och försök igen.' }
     }
@@ -296,6 +297,9 @@ export async function createCompanyAction(
         },
         actor_user_id: actorUserId,
         idempotency_key: idempotencyKey,
+        // Provisioneringen binder övriga fält. Inbjudan och aktören måste också höra till samma försök.
+        ...(formKey ? { form_request_hash: createHash('sha256')
+          .update(JSON.stringify([actorUserId, initialAdminEmail, initialAdminName])).digest('hex') } : {}),
       },
     }
     const { data: provisionedCompany, error: companyError } = workspaceId
@@ -322,13 +326,23 @@ export async function createCompanyAction(
       return { ok: false, message: 'Det här formuläret användes med andra uppgifter. Kontrollera bolagslistan innan du försöker igen.' }
     }
     if (companyError) throw companyError
-    const provisionedResult = provisionedCompany as { company_id?: string | null } | null
+    const provisionedResult = provisionedCompany as { company_id?: string | null; idempotent_replay?: boolean } | null
     if (workspaceId && provisionedResult?.company_id !== workspaceId) {
       return { ok: false, message: 'Arbetsytans ID kunde inte verifieras. Kontrollera bolagslistan innan du försöker igen.' }
     }
+    // Ett omtag får aldrig bjuda in, återkalla eller arkivera på det första anropets vägnar.
+    if (provisionedResult?.idempotent_replay === true) {
+      return { ok: false, message: 'Formuläret har redan behandlats. Kontrollera bolagets status i bolagslistan, även bland arkiverade bolag.' }
+    }
+    if (formKey && provisionedResult?.idempotent_replay !== false) {
+      return { ok: false, message: 'Det gick inte att bekräfta om bolaget är nytt. Kontrollera bolagslistan och inbjudningarna innan du fortsätter.' }
+    }
     createdCompanyId = provisionedResult?.company_id ?? null
     if (!createdCompanyId) throw new Error('Canonical provisioning returnerade inget company_id.')
-    await verifyCompanyCreated(createdCompanyId)
+    const verified = await verifyCompanyCreated(createdCompanyId)
+    if (formKey && (verified.id !== createdCompanyId || verified.status !== 'onboarding')) {
+      return { ok: false, message: 'Bolaget kunde inte bekräftas som nyskapat. Kontrollera statusen i bolagslistan innan du fortsätter.' }
+    }
     await seedDefaultCompanyEmailConfiguration(createdCompanyId)
     await seedCompanyOnboardingTasks(createdCompanyId).catch((error) =>
       console.warn('Company onboarding checklist could not be seeded', error),

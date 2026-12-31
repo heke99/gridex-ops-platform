@@ -409,6 +409,8 @@ it.each(pages)('öppnar %s', async (heading, load) => {
     }
   }
   if (heading === 'Produktionssättning · Provbolag') {
+    expect(text).toContain('Kör driftkontroll')
+    expect(rpc.mock.calls.some(([name]) => name === 'canonical_capture_ediel_configuration_snapshot')).toBe(false)
     expect(rpc).toHaveBeenCalledWith('gridex_first_z03_status_v1', { p_company_id: companyId })
     expect(text).toContain('Den första anmälan kan inte godkännas här.')
     expect(text).not.toContain('Jag godkänner den första anmälan')

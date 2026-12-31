@@ -60,23 +60,23 @@ Två fall saknar eget beteendeprov och är bara typkontrollerade: PROD-49 (ett b
 | Id | Besked | Prov |
 |---|---|---|
 | PROD-29 | Rättat. Båda knapparna på kundkortet skickar bolag och jobb. Arbetaren hämtar enbart det jobbet och städar inga andra. | ko2-selected-job, ratta-t-drift |
-| PROD-47 | Driftsidan begär läsläge med inloggad administratör. Första läsningen utan tidigare sparat underlag följs upp separat. | platform-go-live-admin-flow, ediel-production-readiness-mailbox |
+| PROD-47 | Rättat. Driftsidan läser utan att skriva även för ett nytt bolag. Administratören kan spara den första kontrollen med en knapp. | platform-go-live-admin-flow, ediel-production-readiness-mailbox, ediel-approval-pages |
 | PROD-43 | Rättat. Det syntetiska provet skickar en dold markering. Bara plattformens administratör får skapa bolaget. | ko2-company. Inget skarpt prov kört. |
 | PROD-200 | Rättat. Statusformuläret behåller den visade versionen. Vid samtidiga ändringar uppmanas administratören att läsa in bolagslistan på nytt. | ko2-company, two-tenant-p3-admin-companies-page |
 | ONB-02 | Rättat. Administratören kan välja elhandlare eller energitjänsteföretag. | ko2-company, two-tenant-p3-admin-companies-page |
-| ONB-03 | Rättat. Nyckeln hör till formuläret och följer med vid upprepade försök, även för en separat arbetsyta. | ko2-company, two-tenant-p3-admin-companies-page |
-| ONB-05 | Vågen läste redan felen från båda stegen. Kontrollerar nu även svaret om arkivering och berättar om bolaget är arkiverat eller finns kvar. | company-organization-number-provisioning, ko2-company |
+| ONB-03 | Rättat. Nyckeln hör till formuläret, även för en separat arbetsyta. Samma begäran omfattar också administratör och inbjudan. Databasen skiljer första försök från omtag under samma lås. | ko2-company, two-tenant-p3-admin-companies-page, r4456-new-principal-lifecycle |
+| ONB-05 | Enbart nyskapande får starta följdsteg eller städning. Omtag och oklart besked lämnar tidigare bolag och inbjudningar orörda. Kontrollerar även svaret om arkivering. | company-organization-number-provisioning, ko2-company |
 | ONB-12 | Rättat. Bolagskortet använder databasens driftkontroll för rätt bolag. Läser inte in elhandlarkrav för enbart energitjänst. | company-detail-disabled-email-readiness |
 | PROD-165 | Redan rättat. En avstängd ägare får ingen knapp för återaktivering. | company-user-role-labels |
 | PROD-269 | Redan rättat. Den visade plattformen skickas med både vid byte och vid ny koppling. | history-cases-v |
 | GDX-14 | Rättat. Kontroll av aktivt bolag, giltig roll och meddelandetyp före registrering. Pågående anslutning tillåter förberedelse inför drift. | ko2-readiness, r4456-company-new-business-gate |
+| PROD-15 | Rättat. Före start kontrolleras att exakt en aktiv inställning med rätt roll och testpaket finns för bolaget. Aktör, sändväg och underlag måste passa. Tidigare prov lämnas orörda. | ko2-configuration, ediel-recipient-preparation, ediel-agt-case-readiness-gate-display, ediel-agt-readiness-gate-display |
 
 ## Väntar
 
 | Id | Dom | Underlag |
 |---|---|---|
 | PROD-52 | VÄNTAR PÅ ÄGAREN | Radering undantagen från kö 2. Ta ställning till krav på testmärkning före eventuell hantering av felregistrerade bolag. |
-| PROD-15 | VÄNTAR G | Läs aktiv testkonfiguration i `environmentGate.ts` med samma villkor som `canonical_bind_test_run_active_configuration`. Visa hindret före start. |
 
 ## Ägarbeslut
 
@@ -95,6 +95,8 @@ Två fall saknar eget beteendeprov och är bara typkontrollerade: PROD-49 (ett b
 
 ## Kontrollsummor till migreringsmanifestet
 
+Lägg migrering 20270120680370 före formuläret i kö 2. Utan besked om nyskapande kan formuläret inte slutföra följdstegen.
+
 Raderna läggs under `files` i `scripts/migration-history-manifest.additions.json`.
 
 ```json
@@ -105,5 +107,6 @@ Raderna läggs under `files` i `scripts/migration-history-manifest.additions.jso
 "20270120679554_customer_file_deletion_hold.sql": "0e9a67ffcb44cd54a73672950b4a3a166c0fe3dfacbd517e53204f9afeb6202f",
 "20270120679555_portfolio_and_analytics_counts.sql": "b81e7202c4871218c54ff3a180d8897657637423323fabf1f2350d6ed066e913",
 "20270120679556_white_label_history.sql": "b170ef93f9f5956f7524164e8ff071d3417e62f377b56bd95c39464de2eb5f54",
-"20270120679557_company_onboarding_single_path.sql": "3d21498cdc3c48b118221c5be5a6a7ffad47dd226022341defe1031e69441fe1"
+"20270120679557_company_onboarding_single_path.sql": "3d21498cdc3c48b118221c5be5a6a7ffad47dd226022341defe1031e69441fe1",
+"20270120680370_company_form_replay.sql": "6cb2c705aaef38ce4d6b8fe6b43fe9d6a6589fe88578643926cdb5ce4f3784b4"
 ```

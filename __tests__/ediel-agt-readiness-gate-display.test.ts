@@ -24,3 +24,19 @@ it('keeps start available when runtime and actual family gates permit it, withou
 it('does not conceal unexpected gate read failures',async()=>{const e=new Error('synthetic unexpected read failure');io.gate.mockRejectedValue(e);await expect(page()).rejects.toBe(e)})
 it('retains platform authorization before data reads',async()=>{io.guard.mockRejectedValue(new Error('synthetic forbidden'));await expect(page()).rejects.toThrow('synthetic forbidden');expect(io.gate).not.toHaveBeenCalled();expect(io.runtime).not.toHaveBeenCalled()})
 it('does not evaluate an unscoped gate without selected company',async()=>{const tree=await page(null);expect(io.gate).not.toHaveBeenCalled();for(const f of startForms(tree))expect(nodes(f).find(n=>n.type==='button')?.props.disabled).toBe(true)})
+
+it('PROD-15 prövar varje UTILTS-paket för sig', async () => {
+  io.gate.mockImplementation(async input => {
+    const ok = input.setupPackage !== 'agt_ddq_utilts_s03'
+    return { ok, blockingIssues: ok ? [] : ['Testinställning saknas för S03'], warnings: [] }
+  })
+  const tree = await page()
+  const disabled = (code: string) => {
+    const form = startForms(tree).find(f => nodes(f).some(n => n.props.name === 'test_case_code' && n.props.value === code))
+    expect(form).toBeDefined()
+    return nodes(form).find(n => n.type === 'button')?.props.disabled
+  }
+  expect(disabled('UL1')).toBe(true)
+  expect(disabled('UL4')).toBe(false)
+  expect(treeText(tree)).toContain('Testinställning saknas för S03')
+})

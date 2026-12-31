@@ -1,3 +1,4 @@
+import { getSupplierAgtUtiltsSetupPackage } from "@/lib/ediel/systemTestPackages";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import AdminHeader from "@/components/admin/AdminHeader";
@@ -192,12 +193,19 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
 
   // The same read-only environment gate used by run preparation. Runtime
   // completeness alone is neither approval nor permission to start a run.
-  const [prodatGate, utiltsGate] = await Promise.all(
-    (["PRODAT", "UTILTS"] as const).map((messageFamily) => companyId
-      ? evaluateEdielEnvironmentGate({ companyId, actorRole: "supplier", messageFamily, environmentType: "agt_test" })
-      : Promise.resolve(null)),
-  );
-  const familyGates = { PRODAT: prodatGate, UTILTS: utiltsGate };
+  const gateKey = (c: (typeof EDIEL_AGT_SUPPLIER_2026A_CASES)[number]) =>
+    c.messageFamily === "UTILTS" ? `UTILTS ${c.messageCode}` : c.messageFamily;
+  const casesByPackage = new Map(EDIEL_AGT_SUPPLIER_2026A_CASES.map((c) => [gateKey(c), c]));
+  const gates = new Map(await Promise.all(Array.from(casesByPackage, async ([key, c]) => {
+    const gate = companyId ? await evaluateEdielEnvironmentGate({
+      companyId,
+      actorRole: "supplier",
+      messageFamily: c.messageFamily,
+      environmentType: "agt_test",
+      ...(c.messageFamily === "UTILTS" ? { setupPackage: getSupplierAgtUtiltsSetupPackage(c.messageCode) } : {}),
+    }) : null;
+    return [key, gate] as const;
+  })));
 
   const supplierAgtRuns = testRuns.filter(
     (run) =>
@@ -335,14 +343,14 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
       )}
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5" aria-label="AGT-miljögrindar">
-        <h2 className="text-lg font-semibold text-slate-950">AGT-miljögrind per meddelandefamilj</h2>
+        <h2 className="text-lg font-semibold text-slate-950">AGT-miljögrind per testpaket</h2>
         <p className="mt-2 text-sm">En uppfylld miljögrind är inte certifiering. Profil-, transport- och låskontroller gäller fortfarande vid start.</p>
-        {(["PRODAT", "UTILTS"] as const).map((family) => (
+        {Array.from(gates, ([family, gate]) => (
           <div key={family} className="mt-3 text-sm">
-            <strong>{family}: {familyGates[family]?.ok ? "miljögrind uppfylld" : "start blockerad"}</strong>
+            <strong>{family}: {gate?.ok ? "miljögrind uppfylld" : "start blockerad"}</strong>
             <ul className="mt-1 list-disc pl-5">
-              {(familyGates[family]?.blockingIssues ?? ["Välj bolag för att utvärdera miljögrinden."]).map((issue) => <li key={issue}>{issue}</li>)}
-              {(familyGates[family]?.warnings ?? []).map((warning) => <li key={warning}>{warning}</li>)}
+              {(gate?.blockingIssues ?? ["Välj bolag för att utvärdera miljögrinden."]).map((issue) => <li key={issue}>{issue}</li>)}
+              {(gate?.warnings ?? []).map((warning) => <li key={warning}>{warning}</li>)}
             </ul>
           </div>
         ))}
@@ -585,6 +593,7 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
 
         <div className="grid gap-3 lg:grid-cols-2">
           {EDIEL_AGT_SUPPLIER_2026A_CASES.map((testCase) => {
+            const gate = gates.get(gateKey(testCase));
             const activeRun = supplierAgtRuns.find(
               (run) =>
                 run.approval_version === testCase.approvalVersion &&
@@ -667,6 +676,7 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
                     Öppna testmotor
                   </Link>
 
+                  {gate?.blockingIssues.map((issue) => <p key={issue} className="text-sm text-red-900">{issue}</p>)}
                   <form action={createAgtSupplierTestRunAction} className="flex flex-wrap items-center gap-2">
                     <input type="hidden" name="company_id" value={companyId ?? ""} />
                     <input
@@ -683,7 +693,7 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
                       <option value="none">Okrypterat test</option>
                       <option value="smime">Krypterat test</option>
                     </select>
-                    <button disabled={!companyId || !runtime.isReady || !familyGates[testCase.messageFamily]?.ok} className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-200">
+                    <button disabled={!companyId || !runtime.isReady || !gate?.ok} className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-200">
                       Skapa run {testCase.testCaseCode}
                     </button>
                   </form>
@@ -703,7 +713,7 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
                       />
                       <button
                         disabled={
-                          !hasRun || !companyId || !familyGates[testCase.messageFamily]?.ok ||
+                          !hasRun || !companyId || !gate?.ok ||
                           runtime.issues.some(
                             (issue) => issue.severity === "error",
                           )
