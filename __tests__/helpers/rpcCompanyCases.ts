@@ -745,6 +745,7 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_link_received_supply_ground_v1: { args: pick => ({ p_artifact_id: pick('gridex_contract_source_intake.artifacts') }) },
   gridex_list_customer_operation_events: { args: pick => ({ p_cursor_id: pick('customer_operation_events'), p_cursor: null, p_search: null, p_status: null, p_event_group: null, p_action_required: null, p_date_from: null, p_date_to: null }) },
   gridex_materialize_company_operational_routes: { args: () => ({ p_platform_actor_route_id: null }) },
+  gridex_read_bulk_metering_coverage_v1: { args: pick => ({ p_point_ids: [pick('metering_points')], p_month: '2027-07-01', p_environment: 'test' }) },
   gridex_metering_series_candidates_v1: { args: pick => ({ p_series_id: pick('meter_reading_series'), p_now: '2027-01-15T00:00:00Z' }), prepare: () => both('public.meter_reading_series', "message_code='S03',supersedes_series_id=null") + '; ' + message('UTILTS', 'S03', 'inbound', "message_received_at='2026-12-01T00:00:00Z'") + '; delete from public.ediel_rule_reviews' },
   gridex_production_proposal_v1: { args: pick => ({ p_case: pick('customer_cases'), p_expected: null, p_digest: null, p_writer: null, p_choice: { kind: 'PROV' } }), as: 'authenticated', prepare: () => both('public.metering_points', "product_direction='production',customer_site_id=site_id") },
   gridex_read_e66_request_response_history_v1: { args: pick => ({ p_request_id: pick('grid_owner_data_requests') }), prepare: () => both('public.grid_owner_data_requests', "request_scope='meter_values'") },

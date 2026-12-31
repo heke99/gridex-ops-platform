@@ -11,6 +11,10 @@ function supplyDay(instant: unknown, date: unknown, isEnd = false) {
   const millis = Date.parse(instant)
   const fraction = instant.match(/\.(\d+)(?:Z|[+-]\d{2}:\d{2})$/i)?.[1] ?? ''
   const exactMillisecond = !/[1-9]/.test(fraction.slice(3))
+  // Exakt 23 UTC är marknadens midnatt även när Stockholm har sommartid.
+  if (isEnd && exactMillisecond && millis % 86_400_000 === 23 * 3_600_000) {
+    return new Date(millis).toISOString().slice(0, 10)
+  }
   return stockholmDateForInstant(new Date(isEnd && exactMillisecond ? millis - 1 : millis))
 }
 
