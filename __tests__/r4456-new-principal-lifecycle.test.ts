@@ -107,11 +107,15 @@ beforeAll(async () => {
   await stack.start(async db => {
     await platform(db)
     if (!useNativeTransportProof) {
+      await applyForwardMigration(db, '20270120679281_poa_validity_and_signature_dates.sql')
       await applyForwardMigration(db, '20270120679288_signed_contract_source_check.sql')
       await applyForwardMigration(db, '20270120679289_first_z03_owner_consent.sql')
       await applyForwardMigration(db, '20270120679290_immediate_signed_switch.sql')
       await applyForwardMigration(db, '20270120679291_production_receipt_terms_evidence.sql')
+      await applyForwardMigration(db, '20270120679292_production_negative_spot_proof.sql')
       await applyForwardMigration(db, '20270120679294_first_mail_gate.sql')
+      await applyForwardMigration(db, '20270120679295_acceptance_version.sql')
+      await applyForwardMigration(db, '20270120679296_internal_offer_signature_lock.sql')
     }
   })
   // Supabase Auth lägger inbjudans adress i minnets inkorg.
