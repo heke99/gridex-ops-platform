@@ -96,6 +96,7 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120673101_e66_checks_before_lock')
   await applyForwardMigration(stack.db(), '20270120676401_e66_product_not_assigned')
   await applyForwardMigration(stack.db(), '20270120678001_e66_answers_per_series')
+  await applyForwardMigration(stack.db(), '20270120679320_e66_review_saved_with_decision')
   // Provets klocka går före den riktiga: starttiden läggs före provets första fil.
   await stack.db().exec(`insert into gridex_e66_intake.reply_transport_start(started_at) values ('2026-01-01') on conflict (only_row) do update set started_at=excluded.started_at`)
   for (const c of productionForm.checks.filter((row) =>
@@ -1959,3 +1960,53 @@ it.each(ways)('25.12e: %s: det äldre värdet är lagrat och den nyare avslutas:
   expect((await open()).map(item => item.status)).toEqual(['resolved'])
   expect(await x.hours()).toEqual([{ hours: 24, kwh: 48 }])
 }, 600000)
+
+// E01/EX-01: ett bedömt värde får aldrig sakna sitt ärende, och filen blir inte klar utan det.
+it('E01: bedömningen och ärendet sparas tillsammans, även när körningen dör mellan dem', async () => {
+  const [a, b] = [await register(newId()), await register(newId())], payload = file(wire(a.external), wire(b.external))
+  const reviews = (id: string) => rows<{ status: string }>(`select status from ediel_unresolved_items where company_id=$1 and issue_type='billing_period_missing'
+    and extracted_identifiers->>'meteringPointId'=$2 order by status desc`, [c.id, id])
+  const evaluated = async () => (await rows<{ n: number }>(`select count(billing_gate_evaluated_at)::int n from normalized_metering_values
+    where company_id=$1 and metering_point_id=any($2)`, [c.id, [a.id, b.id]]))[0].n
+  slow.stopAfter = 47
+  send(payload)
+  await run()
+  expect(await evaluated()).toBe(47)
+  // Flera timmar med samma hinder delar ett ärende.
+  expect([await reviews(a.id), await reviews(b.id)]).toEqual([[{ status: 'open' }], [{ status: 'open' }]])
+  const [last] = await rows<{ point: string }>(`select metering_point_id point from normalized_metering_values where company_id=$1 and metering_point_id=any($2)
+    and billing_gate_evaluated_at is null`, [c.id, [a.id, b.id]])
+  // Handläggaren har avslutat det förra ärendet. Den sista timmen behöver därför ett nytt.
+  await rows(`update ediel_unresolved_items set status='resolved',resolved_at=now() where company_id=$1 and extracted_identifiers->>'meteringPointId'=$2 returning id`, [c.id, last.point])
+  slow.stopAfter = 0
+  const resume = await interruptAt('public.ediel_unresolved_items', "new.issue_type='billing_period_missing'")
+  await expire(payload)
+  await run()
+  await resume()
+  // Ärendet gick inte att spara, så timmen är inte prövad.
+  expect(await evaluated()).toBe(47)
+  for (let i = 0; i < 2; i++) { await expire(payload); await run() }
+  expect(await reviews(last.point)).toEqual([{ status: 'resolved' }, { status: 'open' }])
+  expect(await evaluated()).toBe(48)
+  expect(await state(payload)).toMatchObject(complete([APERAK, APERAK, CONTRL]))
+}, 300000)
+
+it('E01: ett äldre bedömt värde utan ärende prövas om innan filen blir klar', async () => {
+  const [a, b] = [await register(newId()), await register(newId())], payload = file(wire(a.external), wire(b.external))
+  slow.stopAfter = 47
+  send(payload)
+  await run()
+  const [last] = await rows<{ point: string }>(`select metering_point_id point from normalized_metering_values where company_id=$1 and metering_point_id=any($2)
+    and billing_gate_evaluated_at is null`, [c.id, [a.id, b.id]])
+  const done = last.point === a.id ? b : a
+  // Så såg raderna ut när den gamla koden dog efter den sista bedömningen.
+  await rows(`update normalized_metering_values set billing_gate_snapshot=billing_gate_snapshot-'review' where company_id=$1 and metering_point_id=any($2) returning id`, [c.id, [a.id, b.id]])
+  await rows(`delete from ediel_unresolved_items where company_id=$1 and extracted_identifiers->>'meteringPointId'=$2 returning id`, [c.id, done.id])
+  slow.stopAfter = 0
+  for (let i = 0; i < 3; i++) { await expire(payload); await run() }
+  for (const point of [a, b]) expect(await rows(`select status from ediel_unresolved_items where company_id=$1 and extracted_identifiers->>'meteringPointId'=$2
+    and issue_type='billing_period_missing'`, [c.id, point.id])).toEqual([{ status: 'open' }])
+  expect(await state(payload)).toMatchObject(complete([APERAK, APERAK, CONTRL]))
+}, 300000)
+
+// SIM-33: jobbet och mejlet är klara när filen är det, inte före.
