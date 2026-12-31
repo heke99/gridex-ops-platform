@@ -460,14 +460,16 @@ export async function registerCustomerLifecycleDecisionAction(
 
   let contractContext: Record<string, unknown> | null = null;
   let selectedContractId: string | null = null;
+  let chosenPointSite: string | null = null;
   if (scopeType === "site") {
     await assertCustomerSiteTenant({ companyId, customerId, siteId: scopeId });
   } else if (scopeType === "metering_point") {
-    await assertMeteringPointTenant({
+    const point = await assertMeteringPointTenant({
       companyId,
       customerId,
       meteringPointId: scopeId,
     });
+    chosenPointSite = point?.site_id ?? null;
   } else if (scopeType === "contract") {
     const contract = await assertContractTenant({ companyId, customerId, contractId: scopeId });
     if (!contract) throw new Error("Avtalet tillhör inte kunden eller bolaget.");
@@ -609,7 +611,7 @@ export async function registerCustomerLifecycleDecisionAction(
   const siteId =
     scopeType === "site"
       ? scopeId
-      : selectedContractId ? contractSite : stringField(switchContext, "site_id");
+      : selectedContractId ? contractSite : chosenPointSite ?? stringField(switchContext, "site_id");
   const meteringPointId =
     scopeType === "metering_point"
       ? scopeId

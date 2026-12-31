@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
-import { assessWithdrawal, applyCustomerCaseOperationalStops, createCancellationDraftForCase } from './engine'
+import { assessWithdrawal, applyCustomerCaseOperationalStops, customerCaseStopMessage, createCancellationDraftForCase } from './engine'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { TENANT_SUPPORT_CASE_FILTER } from './supportPolicy'
 import { buildPortalDatabasePage, decodePortalCursor } from '@/lib/customer-portal/keysetPagination'
@@ -435,9 +435,7 @@ export async function createCustomerCase(input: CustomerCaseInput): Promise<Cust
       customerId: row.customer_id,
       eventType: 'operational_stop_applied',
       eventStatus: 'warning',
-      message: stops.scope === 'contract'
-        ? `Stopp tillämpades för det valda avtalet${stops.skippedRegisters.length ? '; register utan anläggning eller mätpunkt kräver manuell kontroll' : ''}.`
-        : 'Onboarding, outbound, mätvärdesbegäran och fakturering blockerades enligt ärendets status.',
+      message: customerCaseStopMessage(stops),
       payload: { scenario: row.withdrawal_scenario, billingBlocked: row.billing_blocked, stopScope: stops },
       actorUserId: input.actorUserId ?? null,
     })
