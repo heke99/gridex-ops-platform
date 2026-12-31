@@ -288,6 +288,15 @@ const actorTest = `${both('public.ediel_actor_settings', "environment='test',is_
     where s.company_id=c.company_id and a.company_id=c.company_id and p.company_id=c.company_id;
   delete from public.ediel_test_run_locks; delete from public.ediel_test_cases where test_case_code='PROV';
   insert into public.ediel_test_cases(suite_key,test_case_code,name,actor_role,message_family,message_code,direction,rule_version) values ('AGT_PROV','PROV','Prov','supplier','PRODAT','Z03','actor_to_portal','PROV')`
+/** Mejlärenden om mätvärden. Båda bolagens ärende, begäran, förslag och leverans hör ihop, så att B:s rad hade gått att använda om gränsen brast. */
+const meteringMail = `delete from public.metering_values; delete from public.metering_request_case_events;
+  update public.metering_points set customer_id=c.id,grid_owner_id=g.id from public.customers c join public.grid_owners g on g.company_id=c.company_id where c.company_id=metering_points.company_id;
+  update public.grid_owner_data_requests r set customer_id=p.customer_id,metering_point_id=p.id,grid_owner_id=p.grid_owner_id,request_scope='meter_values',status='sent',response_payload='{}' from public.metering_points p where p.company_id=r.company_id;
+  update public.customer_supply_periods s set customer_id=p.customer_id,metering_point_id=p.id,status='active',market_start_at='2026-01-01T00:00:00Z',market_end_at=null,start_date='2026-01-01',end_date=null,actual_end_date=null from public.metering_points p where p.company_id=s.company_id;
+  update public.metering_request_cases c set customer_id=r.customer_id,metering_point_id=r.metering_point_id,grid_owner_id=r.grid_owner_id,data_request_id=r.id,environment='test',
+    period_start='2026-10-31T23:00:00Z',period_end='2026-11-30T23:00:00Z',resolution='month',status='behover_atgard',step='granska',information_request_id=null from public.grid_owner_data_requests r where r.company_id=c.company_id;
+  update public.metering_mail_proposals p set case_id=c.id,status='forslag',rows_hash='PROV',issues='[]',value_rows='[{"start":"2026-10-31T23:00:00Z","end":"2026-11-30T23:00:00Z","kwh":"100"}]' from public.metering_request_cases c where c.company_id=p.company_id`
+const meteringCase = (more: Case = {}): Case => ({ prepare: () => meteringMail, ...more, args: (pick, graph) => ({ p_case_id: pick('metering_request_cases'), ...more.args?.(pick, graph) }) })
 
 export const CASES: Record<string, Case | Case[]> = {
   ...ARENDEN_CASES,
@@ -852,4 +861,19 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_materialize_publication_price_options_v1: { args: pick => ({ p_publication_version_id: pick('contract_publication_versions') }) },
   gridex_update_company_and_rebuild_legal_profile: { args: pick => ({ p_company_id: pick('companies'), p_input: { org_number: '5560360793' }, p_mark_reviewed: false }) },
   gridex_platform_company_counts_v1: { args: () => ({ p_view: 'usage', p_excluded_user_ids: [] }) },
+  gridex_metering_mail_superadmin_v1: platform(),
+  gridex_metering_mail_can_handle_v1: platform(),
+  gridex_metering_mail_set_sending_v1: platform({ args: () => ({ p_enabled: true }) }),
+  gridex_metering_mail_decide_v1: [
+    ...['los', 'oppna'].map<Case>(decision => meteringCase({ actor: 'platform', args: () => ({ p_decision: decision, p_note: 'Syntetisk anteckning', p_proposal_id: null }),
+      ...(decision === 'oppna' ? { prepare: () => `${meteringMail}; update public.metering_request_cases set status='lost',step='klart',resolved_at=now()` } : {}) })),
+    meteringCase({ actor: 'platform', args: pick => ({ p_decision: 'avvisa', p_note: 'Syntetisk anteckning', p_proposal_id: pick('metering_mail_proposals') }) }),
+  ],
+  gridex_metering_mail_value_sources_v1: { prepare: () => both('public.metering_values', "is_current=true,revision_status='current',status='validated',period_start=now()-interval '2 days',period_end=now()-interval '1 day',value_kwh=100") },
+  gridex_metering_mail_coverage_v1: meteringCase(),
+  gridex_metering_mail_block_v1: meteringCase(),
+  gridex_metering_mail_open_case_v1: { prepare: () => `${meteringMail}; delete from public.metering_mail_proposals; delete from public.metering_request_cases`,
+    args: pick => ({ p_data_request_id: pick('grid_owner_data_requests'), p_start: '2026-10-31T23:00:00Z', p_end: '2026-11-30T23:00:00Z', p_resolution: 'month', p_decision: 'mejla' }) },
+  gridex_metering_mail_mark_refused_v1: meteringCase({ args: pick => ({ p_data_request_id: pick('grid_owner_data_requests') }) }),
+  gridex_approve_metering_mail_proposal_v1: { actor: 'platform', prepare: () => meteringMail, args: pick => ({ p_proposal_id: pick('metering_mail_proposals'), p_rows_hash: 'PROV' }) },
 }

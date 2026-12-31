@@ -118,6 +118,10 @@ export const CROSS_COMPANY: Record<string, string> = {
   ediel_admit_unattributed_technical_source_v1: 'Brevet saknar bolag tills den tekniska mottagaren är läst. Anropas bara av mejlhämtningen.',
   gridex_can_acknowledge_verified_imap_source_v1: 'Mejlhämtningen frågar om ett brev i den brevlåda som den själv har låst, även en delad. Svaret är bara ja eller nej.',
   ediel_list_file_part_mails_v1: 'Mejlhämtningen läser delarna av ett brev som den själv har sparat. Id kommer aldrig från en användare.',
+  gridex_metering_mail_candidates_v1: 'Bakgrundskörningen hämtar nekade och obesvarade begäranden för alla bolag. Varje rad behandlas i sitt eget bolag. Tar inget bolag eller id. Bara service_role har körrätt.',
+  gridex_metering_mail_open_cases_v1: 'Bakgrundskörningen får bara ärendets och bolagets id. Ärendena läses sedan bolag för bolag. Bara service_role har körrätt.',
+  gridex_metering_mail_case_companies_v1: 'Superadministratörens ärendelista frågar vilka bolag som har ärenden. Svarar bara med bolagens id. Bara service_role har körrätt.',
+  gridex_metering_mail_close_rejected_files_v1: 'Bakgrundskörningen stänger ärenden vars period har värden, i radens eget bolag. Svarar bara med ett antal. Bara service_role har körrätt.',
   gridex_customer_retention_until_v1: 'Tar bara ett kund-id och svarar med ett datum. Anropas av gallringen efter att bolaget är prövat. Bara service_role har körrätt.',
   gridex_ops_health_checks_v2: 'Driftkontrollen räknar fel för hela plattformen. Tar inget bolag eller id och svarar bara med antal. Bara service_role har körrätt.',
   gridex_materialize_publication_price_options_v1: 'Ett steg inne i publiceringen. Bolaget läses ur den version som publiceringen redan har låst. Appen anropar den inte, och bara service_role har körrätt.',
@@ -168,6 +172,10 @@ export const WEAK_CONTROL: Record<string, string> = {
 /** Tar inget id utöver bolag och handläggare. Prövas med bolag B angivet när funktionen tar en handläggare. Ett skäl som börjar med ! betyder att det egna anropet inte behöver lyckas. */
 export const WITHOUT_ID: Record<string, string> = {
   gridex_first_mail_overview_v1: 'Bara tjänsten får anropa och tar bara emot bolaget. first-mail-approval-sql visar att ett annat bolag inte ger något av ägarens beslut.',
+  gridex_metering_mail_superadmin_v1: 'Tar bara person och bolag och svarar ja eller nej. En handläggare i bolag A får nej för bolag B.',
+  gridex_metering_mail_can_handle_v1: 'Tar bara person och bolag och svarar ja eller nej. En handläggare i bolag A får nej för bolag B.',
+  gridex_metering_mail_set_sending_v1: 'Tar bara bolag, superadministratör och läget. En vanlig handläggare nekas.',
+  gridex_metering_mail_internal_drafts_v1: 'Tar bara bolag och svarar om bolaget gör interna utkast. Bara service_role har körrätt.',
   gridex_finalize_customer_contract_signature_v1: '!Tar bara kundens hemliga signeringskod, aldrig bolag eller rad-id. Koden pekar ut en enda begäran, och funktionen kräver att begäran, avtal och kund hör till samma bolag. Provets värde är ingen giltig kod.',
   gridex_grid_owner_name_key: 'Enda argumentet är namntext. Exakt funktionskropp, båda bolagens värden och avsaknad av skrivningar prövas separat.',
   gridex_resolve_ediel_route_for_process: 'Endast tjänsten anger bolags-id. Motpartens Ediel-id är ett adressfält, inte en radnyckel. Båda bolagens vägval och nekad direktåtkomst provas i ediel-production-actor-role-coexistence.',

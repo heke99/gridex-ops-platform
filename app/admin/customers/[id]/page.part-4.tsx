@@ -1409,12 +1409,6 @@ export async function CustomerAdminDetailPage({
         </SectionAnchor>
       ) : null}
 
-      {activeTab === "communication" && meteringHistory.length ? (
-        <SectionAnchor id="arenden" title="Ärenden om mätvärden" description="Pågående och lösta ärenden. Lösta ärenden sparas.">
-          <MeteringCaseList cases={meteringHistory} />
-        </SectionAnchor>
-      ) : null}
-
       {activeTab === "communication" ? (
         <SectionAnchor
           id="communication"
