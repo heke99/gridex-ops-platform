@@ -2,8 +2,9 @@
 -- rad med status missing utan certifikat, fingeravtryck och datum bredvid ett
 -- senare giltigt certifikat. Eftersom datumen saknas räknades raden som aktuell
 -- och hela mottagaren hölls, i rapporten, i jämförelsen och vid registreringen.
--- Bara en helt tom rad hoppas över. Varje annan rad utan datum, och varje rad med
--- en egen uppgift om väg, ägare, adress eller spärr, prövas precis som förut.
+-- Bara en helt tom rad med exakt samma aktör och Ediel-id hoppas över. En tom rad
+-- med en annan eller okänd ägare är ett andra anspråk och håller fortfarande.
+-- Varje annan rad utan datum, och varje rad med en egen uppgift om väg, ägare, adress eller spärr, prövas precis som förut.
 -- Inga rader ändras eller raderas. Funktionerna är i övrigt oförändrade kopior
 -- av 79270, 79275 och 79274 med tidsgränsen från 79802.
 BEGIN;
@@ -14,7 +15,7 @@ CREATE FUNCTION gridex_certificate_trust.empty_certificate_row_v1(c public.platf
 RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$
  SELECT (c.status='missing' AND c.raw_certificate_pem IS NULL AND c.fingerprint_sha256 IS NULL
    AND c.valid_from IS NULL AND c.valid_to IS NULL
-   AND c.subject IS NULL AND c.issuer IS NULL AND c.serial_number IS NULL
+   AND c.subject IS NULL AND c.issuer IS NULL AND c.serial_number IS NULL AND c.source_url IS NULL
    AND jsonb_typeof(c.metadata)='object'
    AND NOT c.metadata ?| ARRAY['routeId','route_id','ownerEdielId','owner_ediel_id',
      'lookupMail','lookupEmail','crlStatus','crl_status']) IS TRUE
@@ -36,7 +37,8 @@ BEGIN
    WHERE (actor_id=p_actor_id OR ediel_id=p_receiver)
      AND environment='production' AND purpose='encryption'
      AND (valid_from IS NULL OR valid_from<=checked_at) AND (valid_to IS NULL OR valid_to>checked_at)
-     AND NOT gridex_certificate_trust.empty_certificate_row_v1(t)
+     AND NOT (t.actor_id IS NOT DISTINCT FROM p_actor_id AND t.ediel_id IS NOT DISTINCT FROM p_receiver
+       AND gridex_certificate_trust.empty_certificate_row_v1(t))
  LOOP
    IF EXISTS (SELECT FROM unnest(ARRAY['routeId','route_id']) k
      WHERE c.metadata ? k AND c.metadata->k IS DISTINCT FROM to_jsonb(p_route_id))
@@ -120,7 +122,8 @@ BEGIN
        AND c.environment='production' AND c.purpose='encryption'
        AND (c.valid_to IS NULL OR c.valid_to>checked_at)
        AND (c.valid_from IS NULL OR c.valid_from<=checked_at)
-       AND NOT gridex_certificate_trust.empty_certificate_row_v1(c)
+       AND NOT (c.actor_id IS NOT DISTINCT FROM hit.actor_id AND c.ediel_id IS NOT DISTINCT FROM p_receiver
+         AND gridex_certificate_trust.empty_certificate_row_v1(c))
      ORDER BY c.id
    LOOP
      -- Samma vägkrav på varje aktuellt blad som i rapporten och vid registrering.
@@ -283,7 +286,8 @@ BEGIN
                 WHERE (c.actor_id=matches.actor_id OR c.ediel_id=receiver)
                   AND c.environment='production' AND c.purpose='encryption'
                   AND (c.valid_from IS NULL OR c.valid_from<=fresh) AND (c.valid_to IS NULL OR fresh<c.valid_to)
-                  AND NOT gridex_certificate_trust.empty_certificate_row_v1(c)
+                  AND NOT (c.actor_id IS NOT DISTINCT FROM matches.actor_id AND c.ediel_id IS NOT DISTINCT FROM receiver
+                    AND gridex_certificate_trust.empty_certificate_row_v1(c))
                 ORDER BY c.id
              LOOP
                IF EXISTS (SELECT FROM unnest(ARRAY['routeId','route_id']) k WHERE row_in.metadata ? k AND

@@ -747,6 +747,11 @@ it.each<[string,Record<string,unknown>,string]>([
   ['valid without dates',{status:'valid'},'inventory'],
   ['invalid without dates',{status:'invalid'},'inventory'],
   ['mismatch without dates',{status:'mismatch'},'inventory'],
+  ['empty for another actor',{actor_id:id(951)},'inventory'],
+  ['empty for another Ediel-id',{ediel_id:'70202'},'inventory'],
+  ['empty without an Ediel-id',{ediel_id:null},'inventory'],
+  ['empty without an actor',{actor_id:null},'inventory'],
+  ['empty with a source address',{source_url:'https://source.example.invalid/row'},'inventory'],
 ])('still holds a row that is %s in every step',async(_label,patch,reason)=>{
   await publish()
   const checked=await dryRun()
@@ -761,6 +766,10 @@ it.each([
   [{metadata:{crl_status:'revoked'}},'GX274'],
   [{metadata:{route_id:id(950)}},'GX273'],
   [{raw_certificate_pem:'certificate'},'GX274'],
+  [{actor_id:id(951)},'GX274'],
+  [{ediel_id:'70202'},'GX274'],
+  [{ediel_id:null},'GX274'],
+  [{actor_id:null},'GX274'],
 ])('keeps the locked inventory guard for %j',async(patch,code)=>{
   const guardOnly=()=>db.query('select gridex_certificate_trust.require_registration_inventory_v1($1,$2,$3,$4,false)',
     [actor,'70101',route,mailbox])
