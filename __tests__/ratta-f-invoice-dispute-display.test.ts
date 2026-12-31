@@ -33,6 +33,7 @@ it('betaltiden nollställs när fakturan åter är obetald, men inte vid kredit 
   const db = new PGlite()
   await db.exec(`create table public.invoice_export_items(id uuid, company_id uuid, status_payload jsonb);`)
   await db.exec(table('customer_invoices').replace(/^ {4}CONSTRAINT.*$/gm, '').replace(/,\s*\n\s*\n*\);/, '\n);'))
+  await db.exec('alter table public.customer_invoices alter invoice_reference drop not null')
   await db.exec('create unique index on public.customer_invoices(company_id, invoice_export_item_id)')
   await db.exec(readFileSync('supabase/migrations/20270120679406_reopened_invoice_clears_paid_at.sql', 'utf8'))
   const id = '87000000-0000-4000-8000-000000000001'

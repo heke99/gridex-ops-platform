@@ -15,6 +15,7 @@ const fixture = vi.hoisted(() => ({
 }))
 
 // 'server-only' is a Next build alias, not an installed package: mock it like the other server-module tests.
+vi.mock('@/lib/customer-portal/invoiceDisputes', () => ({ withInvoiceDisputes: async (_company: string, invoices: unknown[]) => invoices }))
 vi.mock('server-only', () => ({}))
 vi.mock('next/link', () => ({
   default: ({ href, children }: { href: string; children: React.ReactNode }) =>

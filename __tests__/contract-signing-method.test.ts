@@ -114,7 +114,7 @@ describe("resolveContractSigningChoice", () => {
       createStatus: "draft",
       importSignedAgreement: true,
       sendSigningLink: false,
-      signedDate: TODAY,
+      signedDate: null,
       signedAtIso: null,
     });
   });

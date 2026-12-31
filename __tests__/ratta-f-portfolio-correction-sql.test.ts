@@ -24,8 +24,8 @@ async function start(status: 'final' | 'locked') {
   await db.exec(cut('CREATE FUNCTION gridex_ediel_retention.finance_guard_v1_fdc2215667d256f07f3c0fbb40e0d73f(', '$$;').replace("'public, pg_temp'", "'public', 'pg_temp'"))
   await db.exec(cut('CREATE TRIGGER portfolio_monthly_settlements_immutable', ';'))
   await db.exec(cut(`CREATE FUNCTION ${NAME}(`, '$$;'))
-  await db.query(`insert into public.portfolio_monthly_settlements(id, company_id, portfolio_id, price_area_code, delivery_month, price_plan_version_id, revision_no, is_current, status, source, portfolio_price_ore_per_kwh, created_by)
-    values ($1, $2, $3, 'SE3', '2026-11-01', $4, 1, true, $5, 'manual', 55, $6)`, [id(10), id(2), id(3), id(4), status, id(1)])
+  await db.query(`insert into public.portfolio_monthly_settlements(id, company_id, portfolio_id, price_area_code, delivery_month, price_plan_version_id, revision_no, is_current, status, source, portfolio_price_ore_per_kwh, created_by, calculation_snapshot_sha256, calculated_at, reviewed_at, approved_at)
+    values ($1, $2, $3, 'SE3', '2026-11-01', $4, 1, true, $5, 'manual', 55, $6, repeat('a', 64), now(), now(), now())`, [id(10), id(2), id(3), id(4), status, id(1)])
 }
 const correct = (actor = 1) => db.query<{ id: string }>(`select ${NAME}($1, $2, 'Fel volym', 'nyckel') id`, [id(actor), id(10)])
 const rows = async () => (await db.query(`select revision_no, is_current, status, supersedes_settlement_id old, superseded_by_settlement_id is not null replaced from public.portfolio_monthly_settlements order by revision_no`)).rows
