@@ -1,6 +1,6 @@
 // PROD-84, PROD-153, AVT-084 och mätpunktens läge före bytet, mot hela schemat.
 import { readFileSync } from 'node:fs'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { createDatabaseBefore } from './helpers/signingChainDatabase'
 
@@ -32,7 +32,7 @@ async function confirmation(state: string) {
   const contract = randomUUID(), request = randomUUID()
   await seed(`insert into customer_contracts(id,company_id,customer_id,status,contract_name,contract_type,signed_at,signature_snapshot) values($1,$2,$3,'signed','Prov','fixed',now(),'{"schema":"gridex_online_contract_signature_v2"}')`, [contract, company, customer])
   await seed(`insert into customer_contract_signature_requests(id,company_id,customer_id,customer_contract_id,token_hash,expires_at,channel,recipient_email,used_at)
-    values($1,$2,$3,$4,$5,now(),'internal','prov@example.invalid',now())`, [request, company, customer, contract, randomUUID()])
+    values($1,$2,$3,$4,$5,now()+interval '1 day','internal','prov@example.invalid',now())`, [request, company, customer, contract, createHash('sha256').update(request).digest('hex')])
   await seed(`insert into customer_contract_confirmation_deliveries(company_id,customer_contract_id,signature_request_id,state,attempts,last_error) values($1,$2,$3,$4,8,'fel')`, [company, contract, request, state])
   return { contract, request, row: async () => (await ask('select state,attempts,next_attempt_at<=now() due from customer_contract_confirmation_deliveries where signature_request_id=$1', [request]))[0] }
 }
@@ -40,7 +40,7 @@ const retry = (c: string, contract: string, request: string, by = actor) => one<
 
 async function reviewedMail() {
   const id = randomUUID()
-  await seed(`insert into manual_email_outbox(id,company_id,to_email,from_email,subject,body_html,status,attempts,delivery_review_id) values($1,$2,'a@example.invalid','b@example.invalid','Prov','Prov','delivery_uncertain',1,gen_random_uuid())`, [id, company])
+  await seed(`insert into manual_email_outbox(id,company_id,to_email,from_email,subject,body_html,status,attempts,delivery_review_id,idempotency_key) values($1,$2,'a@example.invalid','b@example.invalid','Prov','Prov','delivery_uncertain',1,gen_random_uuid(),$1::uuid::text)`, [id, company])
   return { id, attempts: () => one<Record<string, unknown>[]>('select reviewed_delivery_attempts from manual_email_outbox where id=$1', [id]) }
 }
 
@@ -61,8 +61,8 @@ beforeAll(async () => {
     declare p uuid:=gen_random_uuid(); s public.supplier_switch_requests; r jsonb; begin
       update public.supplier_switch_requests set status='completed' where id=p_supplier_switch_request_id returning * into s;
       update public.metering_points set status='active' where id=s.metering_point_id; -- kundkortet uppdateras av 20270120679700
-      insert into public.customer_supply_periods(id,company_id,customer_id,site_id,metering_point_id,status,source_switch_request_id,source_message_id,start_date)
-        values(p,s.company_id,s.customer_id,s.site_id,s.metering_point_id,'active',s.id,p_source_message_id,current_date);
+      insert into public.customer_supply_periods(id,company_id,customer_id,metering_point_id,status,source_switch_request_id,source_message_id,start_date)
+        values(p,s.company_id,s.customer_id,s.metering_point_id,'active',s.id,p_source_message_id,current_date);
       r:=jsonb_build_object('supplier_switch_request_id',s.id,'supply_period_id',p,'contract_id',null,'customer_application_id',null,'workflow_id',null,'domain_event_id',null,'notification_job_id',null);
       insert into gridex_received_sources.normal_supply_activations(period_id,company_id,source_message_id,actor_user_id,previous_period,resulting_period,result)
         select p,s.company_id,p_source_message_id,p_actor_user_id,'{}',to_jsonb(c),r from public.customer_supply_periods c where c.id=p;

@@ -49,7 +49,8 @@ beforeEach(()=>{
   vi.stubGlobal('React',React)
   io.sent=[];io.updateError=null;io.updateCalls=0;io.platform=false;io.permissions=['contracts.write','contracts.create']
   io.tables={companies:[{id:'company-a',is_active:true,lifecycle_status:'active',suspended_at:null}],customer_contracts:[{id:'contract-a',company_id:'company-a',customer_id:'customer-a',customer_site_id:'site-a',site_id:'site-a',status:'pending_signature',signed_at:null}],
-    customer_sites:[{id:'site-a',company_id:'company-a',customer_id:'customer-a'}],customers:[{id:'customer-a',company_id:'company-a',email:'signer@example.invalid'}],customer_contract_signature_requests:[]}
+    customer_sites:[{id:'site-a',company_id:'company-a',customer_id:'customer-a'}],customers:[{id:'customer-a',company_id:'company-a',email:'signer@example.invalid'}],customer_contract_signature_requests:[],
+    gridex_tenant_email_dispatch_readiness_v:[{company_id:'company-a',event_key:'contract.confirmation_sent',enabled:true,template_active:true,can_send:true,domain_status:'verified',sender_email:'avtal@example.invalid'}]}
 })
 afterEach(()=>{vi.unstubAllGlobals()})
 describe('ordinary OPS signature sends require the contract exact site',()=>{

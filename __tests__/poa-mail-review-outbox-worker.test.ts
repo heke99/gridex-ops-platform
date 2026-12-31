@@ -10,6 +10,7 @@ const port = vi.hoisted(() => ({
 }))
 
 // GDPR art. 18 port (20261203020080): no customer in this fixture is restricted.
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/gdpr/restriction', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/gdpr/restriction')>(), isOutboundItemProcessingRestricted: async () => false,
 }))

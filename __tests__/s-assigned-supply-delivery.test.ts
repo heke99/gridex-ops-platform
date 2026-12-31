@@ -22,7 +22,7 @@ beforeEach(() => {
     customer_operation_jobs: [], communication_logs: [] })
   io.rpc.mockReset().mockImplementation(async (name: string) => {
     if (name === 'gridex_complete_assigned_supply_info_v1') Object.assign(task(), { status: 'completed', resolved_at: new Date().toISOString() })
-    return { data: { task_id: T, taskId: T, next_task_id: null, on_time: true }, error: null }
+    return { data: name === 'gridex_schedule_assigned_supply_info_v1' ? 'created' : { task_id: T, taskId: T, next_task_id: null, on_time: true }, error: null }
   })
 })
 const completions = () => io.rpc.mock.calls.filter(([name]) => name === 'gridex_complete_assigned_supply_info_v1')
@@ -76,7 +76,7 @@ describe('PROD-03', () => {
     expect(failed()).toMatchObject([{ company_id: C, customer_id: K, status: 'open', priority: 'urgent' }])
     await reconcileAssignedSupplyDeliveries()
     expect(failed()[0].status).toBe('open')
-    io.rpc.mockResolvedValue({ data: { task_id: 'ny', created: true }, error: null })
+    io.rpc.mockResolvedValue({ data: 'created', error: null })
     await reconcileAssignedSupplyDeliveries()
     expect(failed()[0].status).toBe('done')
     expect(io.db.tables.customer_operation_jobs).toHaveLength(1)

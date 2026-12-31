@@ -69,7 +69,7 @@ describe('PROD-153: samma beslut en gång till', () => {
   it('ett stopp som avbryts syns för personalen och görs klart utan ett nytt ärende', async () => {
     let broken = true
     io.db.hooks.push(({ table }) => broken && table === 'partner_exports' ? { code: '57014', message: 'avbrott' } : null)
-    await expect(decide()).rejects.toMatchObject({ message: 'avbrott' })
+    await expect(decide()).rejects.toThrow('customer_case_stop_failed:partner_exports')
     expect(events('operational_stop_failed')).toHaveLength(1)
     expect(io.db.tables.customer_cases[0].next_action).toContain('Beslutet avbröts innan allt hade stoppats')
     broken = false

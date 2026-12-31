@@ -97,6 +97,8 @@ export async function reconcileAssignedSupplyDeliveries(limit = 50) {
       results.push({ taskId: task.id, state })
     } catch (error) {
       console.error('[assigned-supply] uppföljning misslyckades', { taskId: task.id, error })
+      // Raden läggs sist, så att den inte skymmer andra.
+      await tenantUpdate(task.company_id, 'customer_operation_tasks', { updated_at: new Date().toISOString() }).eq('id', task.id).in('status', ['open', 'in_progress'])
       results.push({ taskId: task.id, state: 'error' })
     }
   }
