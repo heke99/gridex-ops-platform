@@ -41,7 +41,6 @@ beforeAll(async () => {
   for (const [k, v] of Object.entries(smtpEnvironment)) vi.stubEnv(k, v)
   await chain.start()
   await applyForwardMigration(stack.db(), '20270120603000_portal_z05lk_verified_supply_end')
-  for (const file of ['20270120679285_correction_full_credit', '20270120679400_correction_task_on_finalized_underlay', '20270120680000_estimated_consumption_billing', '20270120680001_contract_notice_days']) await applyForwardMigration(stack.db(), file)
   expect(companies).toHaveLength(3)
   const db = stack.db()
   // Separat plattformsanvändare för uppstartsformulären.

@@ -24,7 +24,6 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120600001_e66_supply_observation')
   await applyForwardMigration(stack.db(), '20270120600002_e66_ownership_review')
   await applyForwardMigration(stack.db(), '20270120600003_e66_resolve_period_review')
-  for (const file of ['20270120679285_correction_full_credit', '20270120679400_correction_task_on_finalized_underlay', '20270120680000_estimated_consumption_billing']) await applyForwardMigration(stack.db(), file)
   for (const c of productionForm.checks.filter(row => ['public.customer_operation_tasks','public.ediel_unresolved_items'].includes(row.table))) {
     await stack.db().exec(`alter table ${c.table} add constraint "r154_${c.name}" ${c.production} not valid`)
   }
