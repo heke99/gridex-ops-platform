@@ -94,6 +94,8 @@ export const CROSS_COMPANY: Record<string, string> = {
   ediel_list_ca_root_decisions_v1: 'Superadmin läser beslut om gemensamma Ediel-utfärdare per miljö.',
   ediel_record_ca_root_decision_v1: 'Superadmin styrker rotens fingeravtryck innan ett gemensamt beslut får sparas.',
   ediel_revoke_ca_root_decision_v1: 'Superadmin återkallar ett specifikt gemensamt rotbeslut för aktuell miljö.',
+  ediel_grid_owner_send_review_v1: 'Superadmin läser vilka av det gemensamma registrets nätägarvägar som är klara för sändning. Saknar bolagsargument och visar inga bolagsuppgifter. Nekad åtkomst för andra provas i ediel-grid-owner-send-approval.',
+  ediel_grid_owner_send_approve_v1: 'Superadmin godkänner den granskade listan i det gemensamma registret. Id avser den publicerade registerfilen, aldrig ett bolag. Nekad åtkomst för andra provas i ediel-grid-owner-send-approval.',
   ediel_ca_recipient_review_v1: 'Superadmin prövar mottagarunderlaget utan att tilldela någon sändrätt.',
   ediel_apply_actor_registry_v1: 'Importen gäller det gemensamma aktörsregistret. Saknar bolagsargument och kräver både service_role och aktiv plattformsadministratör.',
   ediel_verify_registry_el_actor_v1: 'Verifierar ett gemensamt aktörs-id och en registerväg. Kräver service_role och aktiv plattformsadministratör.',
