@@ -1,4 +1,4 @@
-// masterplan: AT-17, AT-52, AT-53, AT-55
+// krav utanför masterplanens register: AT-17, AT-52, AT-53, AT-55
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 

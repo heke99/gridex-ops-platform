@@ -1,4 +1,4 @@
-// masterplan: AT-11
+// krav utanför masterplanens register: AT-11
 // SIM-11: ett bolag svarar i sin egen roll när en fil avvisas för att rollerna i den inte stämmer överens.
 import { beforeEach, expect, it, vi } from 'vitest'
 

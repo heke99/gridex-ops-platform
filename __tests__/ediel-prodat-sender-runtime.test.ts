@@ -1,4 +1,4 @@
-// masterplan: ID-03, AT-12, AT-17
+// krav utanför masterplanens register: ID-03, AT-12, AT-17
 // SIM-02 och SIM-12 genom hela bedömningen. Modulerna för ombud och egna fakta är de riktiga; bara databasen är påhittad.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 const state = vi.hoisted(() => ({ tables: {} as Record<string, unknown[]>, down: '', sender: {} as object }))
