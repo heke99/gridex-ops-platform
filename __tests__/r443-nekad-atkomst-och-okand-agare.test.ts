@@ -8,6 +8,7 @@ import { NextRequest } from 'next/server'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { getManualMailReviewDetail, getManualMailReviewQueue } from '@/lib/inbound-mail/manualMailReviewQueue'
+import { applyForwardMigration } from './helpers/forwardMigration'
 import { createNativeRestStack } from './helpers/nativeRestStack'
 import { applyProtectedCustomerRegister } from './helpers/protectedCustomerRegister'
 
@@ -31,6 +32,7 @@ beforeAll(async () => {
     // Svaren maskeras för skyddade kunder (R19), så registret måste finnas.
     await applyProtectedCustomerRegister(db)
     await applyForwardMigration(db, '20270120679278_manual_mail_controlled_open.sql')
+    await applyForwardMigration(db, '20270120679950_manual_mail_original_part')
     await db.exec(`set session_replication_role = replica;
 insert into public.companies(id, name, status) values ('${companyA}', 'Bolag A', 'active'), ('${companyB}', 'Bolag B', 'active');
 insert into auth.users(id, email, email_confirmed_at) select u::uuid, 'person-' || right(u, 2) || '@example.invalid', now() from unnest(array['${adminA}','${adminB}','${clerkB}','${reviewer}']) u;

@@ -1,0 +1,39 @@
+# Domar för spår I: inkommande post
+
+Underlag: 6 fall. 5 rättade, 1 rättat till hälften. Den andra halvan väntar på spår A.
+
+Migreringarna måste köras före koden. Utan den första går originalbilagor inte att öppna.
+Utan den andra fungerar läsningen som förut, men utan kvitton.
+
+| Migrering | SHA-256 |
+| --- | --- |
+| `20270120679950_manual_mail_original_part.sql` | `2ee92121f544098d184d60258780decf62f266695fc3f763fa4626b1a063c996` |
+| `20270120679951_manual_mail_model_runs.sql` | `0a2a9eb4cc4aaa3fc67699fdace91bff5286ee508697c1f16733642e6c1a57ce` |
+
+Schemafil, databastyper och manifest är inte ändrade. De tas om vid nästa samling.
+
+## Domar
+
+| Fall | Allvar | Dom | Bevis |
+| --- | --- | --- | --- |
+| OPS-048 | hög | RÄTTAD | Ett brev som inte går att läsa får egna omtag, även när det är markerat som läst, och senare brev tas i samma varv. Efter fem försök prövas det en gång per dygn tills det går att läsa eller har tagits bort. Varv med fel räknas inte som lyckade. Brevlådan visar felet så länge ett brev saknas. Tre fel i rad avslutar varvet, så att ett driftavbrott inte förbrukar alla brevens försök. Prov: `i-post-hamtning-och-kopplingar`, `manual-mailbox-poll-scheduling`. |
+| OPS-049 | hög | RÄTTAD | De två matchningsstegen delar uppslag inom ett brev. Samma brev via två kanaler blir ett ärende när avsändare, ämne, text, bilagor, svarshänvisningar, brevlåda och bolag är lika. En osäker kopia ändrar aldrig något. En verifierad kopia får bara stärka ett ärende som ännu inte är kopplat till ett bolag. Skiljer något sig hålls breven isär för granskning som förut. Prov: `i-post-hamtning-och-kopplingar`. |
+| OPS-050 | hög | RÄTTAD | Se OPS-093. |
+| OPS-090 | medel | RÄTTAD för hämtningen, VÄNTAR A för sidan | Hämtningen läser bara den valda bilagan. Behörighet och skyddad kund prövas innan filen läses, och brevet måste fortfarande höra till samma bolag. Kontrollsumma och en åtkomstlogg per hämtning är kvar. Prov: `manual-mail-review-attachment-access`, `i-post-kvitton-sql`. **Sidan:** `manualMailReviewQueue.ts` ägs av A. A:s migrering `manual_mail_controlled_open` och dess ändring av `getManualMailReviewDetail` lämnar redan bara filuppgifter till sidan, så inget mer behövs när A slås ihop. |
+| OPS-092 | medel | RÄTTAD | Samma fil i samma brev läses en gång, både lokalt och av modellen. Varje original får egna poster med sin egen hänvisning. Ett sparat svar där två kopior skiljer sig används inte. Långa stycken i bilagor delas efter samma regel i båda vägarna, aldrig intill en siffra. Går det inte att dela säkert blir det granskning. Prov: `i-post-bilagor`, `manual-mail-document-evidence`. |
+| OPS-093 | hög | RÄTTAD | Tabellen `manual_mail_model_runs` får ett kvitto per körning i samma transaktion som bokningen: modell, utfall, skäl, förbrukning och kostnad om den är känd. Den innehåller ingen brevtext. Vid upprepade skrivkonflikter avslutar databasen samma körning under radlås, utan nytt modellanrop och utan att skriva över annat. Har brevet flyttats sparas bara kvittot. Prov: `i-post-modellkorningar`, `i-post-kvitton-sql`. |
+
+## Ändrade äldre prov
+
+- `manual-mailbox-poll-scheduling`: ett prov krävde att ett felande brev stoppade nästa. Det var felet i OPS-048 och provet kräver nu motsatsen.
+- `manual-mail-document-evidence`: ett för långt stycke med radbrytning skulle nekas. Det delas nu som i textvägen. Stycken utan säker delning nekas fortfarande.
+- `manual-mail-document-parser`: provet av den gemensamma gränsen för uppackade filer använde samma fil två gånger. Det använder nu två olika filer. Samma fil räknas en gång.
+- `manual-inbound-retired-source-retry`: ordningen i ett varv är nya brev först och omtag sedan. Båda breven krävs fortfarande.
+- Fem prov för originalbilagor läser nu bilagan via den nya databasfunktionen. Kraven är oförändrade.
+
+## Att känna till
+
+- Sidan med brevlådor visar en allmän feltext. Antal och nummer på breven finns i `last_error`. VÄNTAR V, som äger `app/admin/manual-mailboxes/page.tsx`. Förslag: visa `row.last_error` när texten börjar med "Brev som inte kunde läsas in".
+- Avbryts processen mitt i en körning, eller svarar inte databasen på tre försök, står kvittot kvar som startat. Då är svaret okänt. Modellen körs inte om automatiskt.
+- Ett långt brev som lästes före ändringen kan få en annan styckedelning. Då används inte det sparade svaret, och brevet går till granskning.
+- Flera kopior av en lång fil räknas var för sig mot gränsen för text i ett brev. Över gränsen blir det granskning.
