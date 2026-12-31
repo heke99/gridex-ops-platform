@@ -76,13 +76,14 @@ function form(fields: Fields) {
   return values
 }
 async function submit(action: (data: FormData) => Promise<unknown>, fields: Fields) {
-  try { await action(form(fields)) }
+  let result: unknown
+  try { result = await action(form(fields)) }
   catch (e) {
     const url = (e as { url?: string }).url
     if (!url) throw e
     return Object.fromEntries(new URL(url, base).searchParams)
   }
-  throw Error('Omdirigeringen saknas för ' + action.name)
+  throw Error('Omdirigeringen saknas för ' + action.name + ': ' + JSON.stringify(result))
 }
 async function page(node: Promise<React.ReactNode>) {
   const html = await new Response(await renderToReadableStream(await node)).text()
@@ -106,11 +107,15 @@ beforeAll(async () => {
   await stack.start(async db => {
     await platform(db)
     if (!useNativeTransportProof) {
+      await applyForwardMigration(db, '20270120679281_poa_validity_and_signature_dates.sql')
       await applyForwardMigration(db, '20270120679288_signed_contract_source_check.sql')
       await applyForwardMigration(db, '20270120679289_first_z03_owner_consent.sql')
       await applyForwardMigration(db, '20270120679290_immediate_signed_switch.sql')
       await applyForwardMigration(db, '20270120679291_production_receipt_terms_evidence.sql')
+      await applyForwardMigration(db, '20270120679292_production_negative_spot_proof.sql')
       await applyForwardMigration(db, '20270120679294_first_mail_gate.sql')
+      await applyForwardMigration(db, '20270120679295_acceptance_version.sql')
+      await applyForwardMigration(db, '20270120679296_internal_offer_signature_lock.sql')
       await applyForwardMigration(db, '20270120679701_legal_version_publication_identity.sql')
     }
   })
@@ -1117,7 +1122,7 @@ it('tar med kundens valda tillägg i avtalets pris och på fakturan', async () =
   const { createContractFromOfferAction } = await import('@/components/admin/customers/contracts/actions')
   await submit(createContractFromOfferAction, {
     customer_id: digitalCustomerId, contract_offer_id: offerId, site_id: digitalSiteId, metering_point_id: digitalPointId, signing_method: 'draft',
-    starts_at: startDate, price_option_reference: 'fast_el', invoice_delivery_method: 'email', selected_component_references: 'service',
+    requested_start_mode: 'specific_date', starts_at: startDate, price_option_reference: 'fast_el', invoice_delivery_method: 'email', selected_component_references: 'service',
   })
   const { rows } = await stack.db().query<{ status: string; price_snapshot: Record<string, unknown> }>(
     'select status,price_snapshot from public.customer_contracts where customer_id=$1 order by created_at', [digitalCustomerId])

@@ -369,7 +369,7 @@ export async function createCompanyAction(
     }
   } catch (error) {
     if (createdCompanyId) {
-      await supabaseService
+      const { error: invitationError } = await supabaseService
         .from('company_invitations')
         .update({
           status: 'invitation_revoked',
@@ -381,7 +381,7 @@ export async function createCompanyAction(
       if (!provisioningActorUserId) {
         throw new Error('Canonical provisioning compensation saknar verifierad aktör.')
       }
-      await supabaseService.rpc('canonical_transition_tenant_lifecycle', {
+      const { error: archiveError } = await supabaseService.rpc('canonical_transition_tenant_lifecycle', {
         p_company_id: createdCompanyId,
         p_target_status: 'archived',
         p_expected_state_version: null,
@@ -389,6 +389,13 @@ export async function createCompanyAction(
         p_actor_user_id: provisioningActorUserId,
         p_idempotency_key: `tenant-provision-compensation:${createdCompanyId}`,
       })
+      // Ett halvfärdigt bolag får inte ligga kvar utan att någon får veta det.
+      if (invitationError || archiveError) {
+        console.error('[company-create] Clean-up failed', { companyId: createdCompanyId, invitation: invitationError?.code, archive: archiveError?.code })
+        return { ok: false, message: `Bolaget kunde inte skapas klart, och städningen misslyckades. ${[
+          archiveError && 'Bolaget finns kvar i bolagslistan och behöver arkiveras.', invitationError && 'Inbjudan kan fortfarande vara giltig och behöver återkallas.',
+        ].filter(Boolean).join(' ')}` }
+      }
     }
 
     return { ok: false, message: errorMessage(error, 'Bolaget kunde inte skapas.') }

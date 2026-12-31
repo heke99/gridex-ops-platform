@@ -6,6 +6,7 @@ import { lockedLinesHaveInvoiceFee } from '@/lib/customer-contracts/invoiceFeeRu
 import { calculateUnderlayPricingWithCore } from '@/lib/pricing/underlayPricingAdapter'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import { withBillingLease, type BillingLease } from './monthLease'
+import type { Tables } from '@/supabase/database.types'
 import { getBillingPeriodLock } from './invoiceReadiness'
 import { readMonthlyDraftMode } from './monthlyDraftSettings'
 
@@ -16,14 +17,14 @@ function check(condition: unknown): asserts condition {
 async function source(companyId: string, billingMonth: string, billingUnderlayId: string) {
   const [year, month] = billingMonth.split('-').map(Number)
   const { data: row, error } = await tenantSelect(companyId, 'billing_underlays', 'id,customer_id,status,readiness_status,energy_direction,settlement_type,billing_period_start,billing_period_end,total_kwh,currency,missing_values_count,billing_block_reason,billing_blocked_by_case_id,invoice_readiness_status,invoice_export_locked_at,invoice_export_run_id,exported_at,contract_price_snapshot_id').eq('underlay_year', year).eq('underlay_month', month)
-    .eq('id', billingUnderlayId).maybeSingle()
+    .eq('id', billingUnderlayId).maybeSingle<Tables<'billing_underlays'>>()
   check(!error && row?.id === billingUnderlayId && row.customer_id && row.contract_price_snapshot_id &&
     row.currency === 'SEK' && row.status === 'validated' && row.readiness_status === 'ready' &&
     row.energy_direction === 'consumption' && row.settlement_type === 'invoice' && row.missing_values_count === 0 &&
     !row.billing_block_reason && !row.billing_blocked_by_case_id && !row.exported_at &&
     !row.invoice_export_locked_at && !row.invoice_export_run_id &&
-    !['invoiced', 'exported', 'blocked'].includes(row.invoice_readiness_status) &&
-    row.billing_period_start && row.billing_period_end && Number.isFinite(row.total_kwh) && row.total_kwh >= 0)
+    !['invoiced', 'exported', 'blocked'].includes(row.invoice_readiness_status ?? '') &&
+    row.billing_period_start && row.billing_period_end && row.total_kwh !== null && Number.isFinite(row.total_kwh) && row.total_kwh >= 0)
   const { data, error: basisError } = await supabaseService.rpc('gridex_read_billing_underlay_source_basis_v1', {
     p_company_id: companyId, p_underlay_ids: [billingUnderlayId],
   })
@@ -95,7 +96,7 @@ export async function prepareInternalMonthlyDrafts(lease: BillingLease, environm
 export async function readInternalMonthlyDrafts(companyId: string, billingMonth: string, visibleUnderlays: string[]) {
   if (!visibleUnderlays.length) return []
   const { data, error } = await tenantSelect(companyId, 'billing_automation_runs', 'id,status,metadata').eq('period_month', billingMonth)
-    .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle()
+    .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle<{ status: string; metadata: Record<string, unknown> | null }>()
   if (error) throw error
   if (data?.metadata?.source !== 'monthly_internal_drafts_v1' || data.status !== 'completed') return []
   const drafts = data.metadata.internal_drafts

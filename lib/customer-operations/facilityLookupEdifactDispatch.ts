@@ -299,6 +299,7 @@ async function existingLookupIntent(binding: FacilityBinding, outboundId: string
     .eq('environment', expected.environment)
     .eq('idempotency_key', expected.idempotencyKey)
     .limit(2)
+    .returns<JsonRecord[]>()
   if (error || !data || data.length > 1) return false
   if (!data.length) return null
   return matchesIntent(data[0], binding, outboundId) ? clean(data[0].id) : false
