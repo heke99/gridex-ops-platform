@@ -121,11 +121,18 @@ function hashKey(input: ExternalContractInput): string {
   return createHash("sha256").update(parts).digest("hex");
 }
 
-function shouldReplayExisting(status: string): boolean {
+// A run that has not finished after this long was interrupted (the request itself is much shorter).
+const INTERRUPTED_AFTER_MS = 15 * 60_000;
+
+function shouldReplayExisting(status: string, updatedAt: unknown): boolean {
   // A retryable failure continues on the same intake row. Running, completed
   // and needs-review operations are replayed as their existing canonical state
   // so a duplicate request never starts a parallel customer graph.
-  return status === "failed";
+  if (status === "failed") return true;
+  // OPS-124: an interrupted run is taken over. The canonical graph is keyed on the intake row,
+  // so the same customer, contract and case are continued, never created twice.
+  const started = typeof updatedAt === "string" ? Date.parse(updatedAt) : Number.NaN;
+  return status === "processing" && Number.isFinite(started) && Date.now() - started > INTERRUPTED_AFTER_MS;
 }
 
 async function findExistingCustomerForIntake(input: {
@@ -293,7 +300,7 @@ export async function createExternalContractIntake(
 
   const { data: existing, error: existingError } = await supabaseService
     .from("external_contract_intakes")
-    .select("id,status,created_customer_id,created_case_id")
+    .select("id,status,created_customer_id,created_case_id,updated_at")
     .eq("company_id", companyId)
     .eq("idempotency_key", sourceKey)
     .maybeSingle();
@@ -301,7 +308,7 @@ export async function createExternalContractIntake(
 
   if (
     existing?.id &&
-    !shouldReplayExisting(String(existing.status ?? ""))
+    !shouldReplayExisting(String(existing.status ?? ""), existing.updated_at)
   ) {
     return {
       intakeId: String(existing.id),
@@ -314,7 +321,8 @@ export async function createExternalContractIntake(
   let intakeId: string;
   if (existing?.id) {
     intakeId = String(existing.id);
-    const { error } = await supabaseService
+    // Only one of several simultaneous retries takes the row over.
+    let takeover = supabaseService
       .from("external_contract_intakes")
       .update({
         status: "processing",
@@ -323,8 +331,19 @@ export async function createExternalContractIntake(
         updated_at: new Date().toISOString(),
       })
       .eq("company_id", companyId)
-      .eq("id", intakeId);
+      .eq("id", intakeId)
+      .eq("status", String(existing.status));
+    if (existing.updated_at) takeover = takeover.eq("updated_at", String(existing.updated_at));
+    const { data: taken, error } = await takeover.select("id").maybeSingle();
     if (error) throw error;
+    if (!taken) {
+      return {
+        intakeId,
+        status: "processing",
+        customerId: existing.created_customer_id ? String(existing.created_customer_id) : null,
+        caseId: existing.created_case_id ? String(existing.created_case_id) : null,
+      };
+    }
   } else {
     const { data: intake, error } = await supabaseService
       .from("external_contract_intakes")
