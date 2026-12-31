@@ -108,6 +108,7 @@ export const CROSS_COMPANY: Record<string, string> = {
   gridex_claim_inbound_answers_v1: 'Mottagningen hämtar väntande meddelanden för alla bolag i miljön och får bara deras id. Bolaget prövas när varje meddelande besvaras. Bara service_role har körrätt.',
   gridex_finish_inbound_answers_v1: 'Tar bara bort det som den egna körningen håller och svarar med ett antal. Bara service_role har körrätt.',
   gridex_ediel_expectation_scopes_v1: 'Bakgrundskörningen frågar vilka av automationens bolag som har något att bevaka. Bara bolag, miljö och slag svaras. Bara service_role har körrätt.',
+  gridex_process_ready_supplier_switch_activations: 'Nattjobbet startar leveranser som har nått sin startdag i alla bolag. Tar varken bolag eller id. Bara service_role har körrätt.',
   canonical_claim_company_provisioning_jobs: 'Den gemensamma startkön fördelar jobb mellan bolag. Bara service_role får ta jobb. Behörighet och rätt bolags-id kontrolleras separat.',
   claim_inbound_processing_jobs: 'Jobbkön hämtar nästa jobb oavsett bolag. Bara service_role har körrätt sedan 20270120649001.',
   gridex_energy_sharing_watch_tasks_v1: 'Bevakningen går igenom alla bolag i miljön och lägger varje uppgift i radens eget bolag. Tar inget bolag eller id och svarar bara med antal. Bara service_role har körrätt.',
@@ -214,6 +215,7 @@ export const WITHOUT_ID: Record<string, string> = {
     'ediel_save_portal_system_v1', 'ediel_new_business_overview_v1'),
   ...each('Tjänstens egen läsning av godkännanden för de angivna bolagen.',
     'ediel_pending_production_attestations_v1', 'ediel_attested_actor_tests_v1'),
+  canonical_save_ediel_brp_setting: 'Skriver bara för det angivna bolaget. Den balansansvariges Ediel-id är ett adressfält, inte en radnyckel. En handläggare utan rätt i bolaget nekas.',
   gridex_admin_prepare_supplier_v2: '!Databasen prövar inte handläggaren. Bara tjänsten får köra den, och sidhandlingen kräver plattformens administratör.',
   gridex_admin_save_ediel_contact_v1: '!Avvecklad. Nekar alltid och hänvisar till v2.',
 }

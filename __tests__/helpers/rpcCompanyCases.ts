@@ -264,7 +264,59 @@ const immediateZ03: Case = {
       from public.ediel_messages m where o.company_id=m.company_id;`,
 }
 
+/** Bolagets handläggare får spara Ediel-profiler och sköta tester, genom en roll i det egna bolaget. */
+const profileWriters = `insert into public.permissions(key,name,is_active) values ('ediel.profile.write','ediel.profile.write',true),('ediel_testing.write','ediel_testing.write',true) on conflict do nothing;
+  insert into public.roles(id,key,name,is_active) values ('60000000-0000-4000-8000-0000000000a1','prov_ediel','Prov',true);
+  insert into public.role_permissions(role_id,permission_id) select '60000000-0000-4000-8000-0000000000a1',id from public.permissions where key in ('ediel.profile.write','ediel_testing.write');
+  insert into public.user_roles(user_id,company_id,role_id,status,is_active) select user_id,company_id,'60000000-0000-4000-8000-0000000000a1','active',true from public.company_memberships`
+const testSettings = (pick: Pick) => ({ company_id: pick('companies'), updated_by: MEMBER.A, environment: 'test', is_active: false, test_suite: 'AGT', actor_role: 'supplier', message_family: 'PRODAT',
+  setup_package: 'PROV', environment_type: 'agt_test', sender_actor_setting_id: pick('ediel_actor_settings'), route_profile_id: pick('ediel_route_profiles'), transport_profile_id: pick('ediel_transport_profiles'),
+  test_portal_counterparty_id: pick('ediel_counterparties'), test_brp_counterparty_id: pick('ediel_counterparties') })
+const testCommand = (pick: Pick) => ({ company_id: pick('companies'), actor_user_id: MEMBER.A, idempotency_key: 'prov-aktorstest' })
+/** En pågående testkörning med en aktiv testkonfiguration i båda bolagen. */
+const actorTest = `${both('public.ediel_actor_settings', "environment='test',is_active=true,actor_ediel_id='11001'")}; ${both('public.ediel_route_profiles', "environment='test',is_active=true,is_enabled=true,sender_ediel_id='11001'")};
+  update public.ediel_test_runs r set environment='test',environment_type='agt_test',status='running',is_stale=false,completed_at=null,role_code='supplier',actor_role='supplier',test_suite='PRODAT',message_family='PRODAT',
+    setup_package='PROV',test_case_code='PROV',rulebook_version='PROV',configuration_snapshot_id=s.id,configuration_hash=s.configuration_hash from public.ediel_configuration_snapshots s where s.company_id=r.company_id;
+  update public.ediel_active_test_configurations c set environment='test',environment_type='agt_test',status='active',test_suite='PRODAT',actor_role='supplier',message_family='PRODAT',setup_package='PROV',
+    configuration_snapshot_id=s.id,actor_profile_id=a.id,route_profile_id=p.id from public.ediel_configuration_snapshots s,public.ediel_actor_settings a,public.ediel_route_profiles p
+    where s.company_id=c.company_id and a.company_id=c.company_id and p.company_id=c.company_id;
+  delete from public.ediel_test_run_locks; delete from public.ediel_test_cases where test_case_code='PROV';
+  insert into public.ediel_test_cases(suite_key,test_case_code,name,actor_role,message_family,message_code,direction,rule_version) values ('AGT_PROV','PROV','Prov','supplier','PRODAT','Z03','actor_to_portal','PROV')`
+
 export const CASES: Record<string, Case | Case[]> = {
+  // Aktörstest, testinställningar och bolagets startkontroll. Raderna görs lika i båda bolagen, så att B:s rad hade gått att använda om gränsen brast.
+  activate_customer_supply_v1: { args: pick => ({ p_supplier_switch_request_id: pick('supplier_switch_requests') }),
+    prepare: () => 'update gridex_received_sources.normal_switch_confirmations n set switch_id=s.id,source_message_id=m.id from public.supplier_switch_requests s,public.ediel_messages m where s.company_id=n.company_id and m.company_id=n.company_id' },
+  canonical_record_actor_test_evidence: { args: pick => ({ p_command: { ...testCommand(pick), test_run_id: pick('ediel_test_runs'), test_case_code: 'PROV' } }), prepare: () => actorTest },
+  canonical_request_actor_test_attestation: { args: pick => ({ p_command: { ...testCommand(pick), test_run_id: pick('ediel_test_runs'), test_case_code: 'PROV', reason: 'Prov', evidence_reference: 'PROV' } }),
+    prepare: () => `${actorTest}; delete from public.actor_test_manual_attestations` },
+  canonical_approve_actor_test_attestation: { args: pick => ({ p_command: { ...testCommand(pick), attestation_id: pick('actor_test_manual_attestations'), decision_reason: 'Prov' } }),
+    prepare: () => `${actorTest}; update public.actor_test_manual_attestations a set status='requested',attempt_id=null,approved_by=null,approved_at=null,test_case_code='PROV',test_run_id=r.id from public.ediel_test_runs r where r.company_id=a.company_id` },
+  canonical_replace_agt_test_run: { args: pick => ({ p_reason: 'Ny körning för samma testfall.', p_replaced: [{ id: pick('ediel_test_runs'), status: 'running', configuration_snapshot_id: pick('ediel_configuration_snapshots') }],
+    p_run: { company_id: COMPANY.A, updated_by: MEMBER.A, status: 'running', environment: 'test', environment_type: 'agt_test', role_code: 'supplier', test_suite: 'PRODAT', message_family: 'PRODAT', test_case_code: 'PROV',
+      customer_id: pick('customers'), site_id: pick('customer_sites'), metering_point_id: pick('metering_points'), grid_owner_id: pick('grid_owners'), certificate_id: pick('ediel_certificates'), route_profile_id: pick('ediel_route_profiles') } }), prepare: () => actorTest },
+  canonical_switch_ediel_test_settings: { args: pick => ({ p_configuration_role: 'supplier', p_settings: testSettings(pick) }), prepare: () => profileWriters },
+  canonical_switch_ediel_test_settings_batch: { args: pick => ({ p_items: [{ configuration_role: 'supplier', reason: 'Prov', settings: testSettings(pick) }] }), prepare: () => profileWriters },
+  canonical_cancel_and_clear_system_test_run: { args: pick => ({ p_test_run_id: pick('ediel_test_runs') }),
+    prepare: () => `${profileWriters}; delete from public.actor_test_manual_attestations; delete from public.actor_test_attempts;
+      ${both('public.ediel_test_runs', "environment='test',environment_type='tgt_test',status='running',is_stale=false,completed_at=null")}` },
+  canonical_save_ediel_actor_profile: { args: pick => ({ p_command: { company_id: pick('companies'), actor_user_id: MEMBER.A, idempotency_key: 'prov-profil', actor_role: 'supplier', test_profile_id: pick('ediel_actor_settings') } }),
+    prepare: () => `${profileWriters}; ${both('public.ediel_actor_settings', "environment='test',role='supplier',actor_role='supplier',is_active=true")};
+      delete from public.canonical_ediel_profile_identities; insert into public.canonical_ediel_profile_identities(company_id,environment,actor_role,profile_id) select company_id,'test','supplier',id from public.ediel_actor_settings` },
+  canonical_replace_wizard_routes: platform({ args: pick => ({ p_actor_setting_id: pick('ediel_actor_settings'), p_profile_ids: [pick('ediel_route_profiles')], p_route_ids: [pick('communication_routes')], p_scopes: ['supplier_switch'],
+    p_rows: [{ family: 'PRODAT', route: { route_name: 'Ny', route_scope: 'supplier_switch', is_active: true, auth_config: {} },
+      profile: { message_family: 'PRODAT', is_active: true, is_enabled: true, metadata: {}, mailbox_id: pick('ediel_mailboxes'), certificate_id: pick('ediel_certificates') } }] }),
+    prepare: () => `delete from gridex_ediel_readiness.production_attestations; ${both('public.ediel_actor_settings', "environment='production'")}; ${both('public.communication_routes', "is_active=true,target_system='production_ediel',route_scope='supplier_switch',grid_owner_id=null,auth_config='{}'")};
+      update public.ediel_route_profiles r set environment='production',production_mode='shadow',metadata='{"source":"platform_go_live_route_wizard"}',actor_setting_id=a.id,communication_route_id=c.id
+      from public.ediel_actor_settings a,public.communication_routes c where a.company_id=r.company_id and c.company_id=r.company_id` }),
+  canonical_save_ediel_brp_setting: platform({ args: () => ({ p_setting: { environment: 'production', brp_ediel_id: '30003', brp_name: 'Prov', is_default: true } }) }),
+  canonical_company_readiness: { args: pick => ({ p_configuration_snapshot_id: pick('ediel_configuration_snapshots'), p_readiness_check_id: pick('ediel_production_readiness_checks'), p_dry_run_id: pick('ediel_go_live_events'), p_target_state: 'live' }),
+    prepare: () => `${both('public.ediel_configuration_snapshots', `payload='{"active_rule_packs":[]}'`)};
+      update public.ediel_production_readiness_checks c set status='ready',blocking_issues='[]',is_stale=false,configuration_snapshot_id=s.id from public.ediel_configuration_snapshots s where s.company_id=c.company_id;
+      update public.ediel_go_live_events e set event_type='production_dry_run',to_status='allowed',is_stale=false,expires_at='2099-01-01',configuration_snapshot_id=s.id from public.ediel_configuration_snapshots s where s.company_id=e.company_id` },
+  // Arbetslåset gäller bara A:s jobb. B:s jobb är också taget, men med ett annat lås.
+  canonical_complete_company_readiness_job: { args: pick => ({ p_job_id: pick('company_provisioning_jobs'), p_lease_token: LOCK, p_snapshot_id: pick('ediel_configuration_snapshots') }),
+    prepare: () => both('public.company_provisioning_jobs', `job_key='ediel_readiness_revalidate',status='processing',lease_token=case when company_id='${COMPANY.A}' then '${LOCK}'::uuid else gen_random_uuid() end`) },
   gridex_add_customer_support_message_v2: {
     args: pick => ({ p_case_id: pick('customer_cases'), p_api_client_id: pick('integration_api_clients'), p_portal_identity_id: null, p_message: 'Prov' }),
     prepare: () => `${both('public.customers', 'merged_into_customer_id=null')}; ${both('public.customer_cases', `status='open',source='tenant_support_customer_portal',metadata='{"support_case":true}'`)}`,
