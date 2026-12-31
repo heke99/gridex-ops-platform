@@ -4,8 +4,8 @@
 --   E55: the legal sender (NAD+MS) is not the grid owner of the point. An agent
 --        that sends for the right grid owner has that grid owner in NAD+MS.
 --   E50: the delivery period is not wholly inside the company's supply (decision
---        E14). The quarantine (decision E13) stays while a supply that can cover
---        the period is still waiting for its confirmation.
+--        E14). The quarantine (decision E13) stays when the point has no registered
+--        supply, or while one that can cover the period waits for its confirmation.
 BEGIN;
 SET LOCAL lock_timeout='5s';
 
@@ -37,6 +37,13 @@ LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
           ELSE (coalesce(sp.actual_end_date,sp.end_date)+1)::timestamp AT TIME ZONE 'Europe/Stockholm' END,'infinity') b
       FROM public.customer_supply_periods sp WHERE (sp.company_id,sp.metering_point_id)=(p_company,p_point)
         AND sp.status IN ('active','confirmed_by_grid_owner','ending','ended')) x WHERE x.a IS NOT NULL),false)
+    -- A point without any registered supply is a missing link, so decision E13 keeps
+    -- it in quarantine. A company that has no supply at all cannot miss a link.
+    AND (EXISTS(SELECT FROM public.customer_supply_periods sp WHERE (sp.company_id,sp.metering_point_id)=(p_company,p_point)
+        AND sp.status IN ('active','confirmed_by_grid_owner','ending','ended'))
+      OR NOT EXISTS(SELECT FROM public.customer_supply_periods sp WHERE sp.company_id=p_company)
+        AND NOT EXISTS(SELECT FROM public.customer_contracts k WHERE (k.company_id,k.metering_point_id)=(p_company,p_point)
+          AND k.status IN ('signed','active')))
     -- A supply without its confirmation can still cover the period.
     AND NOT EXISTS(SELECT FROM public.customer_supply_periods sp WHERE (sp.company_id,sp.metering_point_id)=(p_company,p_point)
       AND sp.status NOT IN ('active','confirmed_by_grid_owner','ending','ended','cancelled','rejected')
