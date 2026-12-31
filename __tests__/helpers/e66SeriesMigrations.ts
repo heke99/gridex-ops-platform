@@ -28,6 +28,10 @@ export const E66_SERIES = [
   '20270120679326_e66_rejected_reply_to_own_request',
   '20270120679327_e66_one_case_for_rejected_reply',
   '20270120679384_e66_newer_period_plan',
+  '20270120680260_ediel_e66_readiness_batches',
+  '20270120680261_ediel_e66_point_gate_batches',
+  '20270120680262_ediel_e66_reply_between_turns',
+  '20270120680263_e66_value_lookup_by_key',
 ]
 
 export async function applyE66Series(db: PGlite): Promise<void> {

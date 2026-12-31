@@ -1,8 +1,9 @@
 import { requireReceiptPayment } from './receiptPayment';
+import { confirmCurrentCompanySigner } from './companySigner';
 import { queueProof, serverPolicy } from './signingOrigin';
 import { calculateEarliestSwitchStartDate } from '@/lib/operations/switchStartDate';
 import { requireSignatureContact } from './signatureContact';
-import { INCOMPLETE_DRAFT_SIGNING_MESSAGE, isOrganizationCustomer, ORGANIZATION_POA_SIGNING_MESSAGE } from './organizationSigning';
+import { INCOMPLETE_DRAFT_SIGNING_MESSAGE, isOrganizationCustomer } from './organizationSigning';
 import { receiptSwitchStart } from "@/lib/customer-contracts/receiptSwitchStart";
 import { confirmOrder, orderTerms, type OrderTerms } from "./productionReceiptTerms";
 import { getEarlyStartOffer, hasWithdrawalInformation, recordEarlyStartRequest } from "@/lib/customer-legal/earlyStartRequest";
@@ -335,11 +336,6 @@ async function requireOnlineSigningPossible(input: { companyId: string; customer
   const versionId = (contract.data as { contract_product_version_id?: string | null } | null)?.contract_product_version_id;
   // Ett äldre utkast saknar uppgiften om vilka villkor som gäller. Det säger inget om fullmakt.
   if (!versionId) throw new Error(INCOMPLETE_DRAFT_SIGNING_MESSAGE);
-  // Produktversionen är gemensam och nås bara genom bolagets eget avtal. Saknad uppgift räknas som krav, som i databasen.
-  const product = await tenantDb(input.companyId).unscoped().from('contract_product_versions')
-    .select('power_of_attorney_required').eq('id', versionId).maybeSingle();
-  if (product.error) throw product.error;
-  if (product.data?.power_of_attorney_required !== false) throw new Error(ORGANIZATION_POA_SIGNING_MESSAGE);
 }
 
 export async function sendOnlineContractSignatureRequest(input: {
@@ -529,6 +525,10 @@ export async function archiveOnlineSignaturePoa(receipt: OnlinePoaReceipt, persi
     && evidence.signature_snapshot_sha256 === receipt.signature_snapshot_sha256
     && (poa.revoked_at || ['revoked', 'expired', 'replaced', 'superseded'].includes(String(poa.status))
       || (typeof poa.expires_at === 'string' && Date.parse(poa.expires_at) <= Date.now()))) throw new PoaNoLongerValidError();
+  // Bolaget kontrollerar undertecknaren först. Avtalet är signerat och bekräftas, men fullmakten får inte användas ännu.
+  // Gäller bara företagets undertecknare. En annan fullmakt som väntar på kontroll är ett fel här, som förut.
+  if (poa?.status === 'pending_verification' && asObject(asObject(poa.metadata).poa_verification).rule === 'company_signer_v1' && evidence.signature_request_id === receipt.request_id
+    && evidence.signature_snapshot_sha256 === receipt.signature_snapshot_sha256) return null;
   if (!poa || poa.status !== 'signed' || poa.revoked_at
     || evidence.signature_request_id !== receipt.request_id
     || evidence.signature_snapshot_sha256 !== receipt.signature_snapshot_sha256
@@ -565,7 +565,7 @@ export async function recoverPendingOnlineSignaturePoas(limit = 20) {
   // Platform cron intentionally discovers pending originals across tenants; every
   // subsequent read/write is bound to that original's company and customer.
   const pending = await supabaseService.from('powers_of_attorney').select('*').eq('source', 'ops_online_signature')
-    .eq('metadata->>online_signature_archive_pending', 'true')
+    .eq('metadata->>online_signature_archive_pending', 'true').neq('status', 'pending_verification')
     // A missing original waits for its next attempt, so it cannot keep later documents out of the batch.
     .or(`metadata->>online_signature_archive_next_attempt_at.is.null,metadata->>online_signature_archive_next_attempt_at.lte.${new Date().toISOString()}`)
     .order('updated_at', { ascending: true })
@@ -637,7 +637,7 @@ export async function loadOnlineSignaturePoaTerms(receipt: Pick<OnlineSignatureR
   const customer = await tenantSelect(receipt.company_id, 'customers', 'customer_type').eq('id', receipt.customer_id).maybeSingle();
   if (customer.error) throw customer.error;
   return { required: product.data.power_of_attorney_required !== false,
-    // Fullmakt online kräver en privatperson. För företag och föreningar måste firmatecknaren kontrolleras.
+    // Den som skriver under för ett företag eller en förening anger namn och roll och intygar sin rätt.
     organization: isOrganizationCustomer((customer.data as { customer_type?: string | null } | null)?.customer_type),
     available: Boolean(siteRow) && receipt.legal_versions.some(row => row.module_key === 'power_of_attorney'),
     siteAddress: siteRow ? [siteRow.street, siteRow.postal_code, siteRow.city].filter(Boolean).join(', ') : '',
@@ -906,6 +906,7 @@ export async function finalizeOnlineContractSignature(input: {
   earlyStartVersion?: number | null;
   orderConfirmation?: unknown;
   requestedMeteringMethod?: 'Z03' | 'Z04' | null;
+  companySigner?: { name: string; role: string; confirmed: boolean } | null;
 }) {
   // G2-DYNPRIS-SAMTYCKE: avtal med dynamiskt pris signeras bara efter särskilt
   // samtycke; samtycket sparas före signaturen.
@@ -928,6 +929,14 @@ export async function finalizeOnlineContractSignature(input: {
       basis: { signatureRequestId: pending.request_id, pricingSnapshotSha256: pending.pricing_snapshot_sha256 },
       today: new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm" }).format(new Date()),
     });
+  }
+  if (pending && !pending.signed_at && input.powerOfAttorneyAccepted === true) {
+    // A previous attempt can have saved its statement without completing the signature.
+    const customer = await tenantSelect(pending.company_id, 'customers', 'customer_type').eq('id', pending.customer_id).maybeSingle();
+    if (customer.error) throw customer.error;
+    if (!customer.data) throw new Error('poa_product_scope_invalid');
+    await confirmCurrentCompanySigner(hashOnlineSignatureToken(input.token),
+      isOrganizationCustomer((customer.data as { customer_type: string | null }).customer_type), input.companySigner);
   }
   const earlyStart = await requestedEarlyStart(pending, input.earlyStartVersion).catch(() => null);
   const args = {

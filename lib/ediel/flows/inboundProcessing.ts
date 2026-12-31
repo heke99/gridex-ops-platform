@@ -17,6 +17,7 @@ import {captureEdielTechnicalSyntaxAckEvidence,readEdielTechnicalSourceEndpoint,
 import {createHash} from 'node:crypto';
 import {readOutboundAckOriginals} from '@/lib/ediel/core/outboundAckOriginals';
 import {prodatRegisterGroups} from '@/lib/ediel/prodat/prodatRegisterGroups';
+import { repliedOutsideEdiel } from '@/lib/ediel/prodat/receivedOwnFacts';
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization';
 import {EdielExecutionFailure} from '@/lib/ediel/core/failureDisposition';
 import {readCommittedInboundAck} from '@/lib/ediel/ack/committedInboundAck';
@@ -1002,6 +1003,11 @@ async function processInboundMessage(params: InboundProcessing & { message: Edie
         standard: message.message_standard,
       },
     });
+    return message;
+  }
+
+  if (message.company_id && await repliedOutsideEdiel(message)) {
+    await assertEdielTenantActor({ companyId: message.company_id, actorUserId, permissionAnyOf: message.environment === 'test' ? ['communication.write', 'ediel_testing.write'] : ['communication.write'] });
     return message;
   }
 

@@ -1,5 +1,7 @@
 export const NOTICE_FAILURE = 'Registreringen kunde inte bekräftas. Kontrollera uppgiftens status innan du försöker igen.'
 export const CONFIRMATION_RETRY_FAILURE = 'Bekräftelsen kunde inte startas om. Ladda om sidan och försök igen.'
+export const SIGNER_FAILURE = 'Ändringen kunde inte sparas. Ladda om sidan och försök igen.'
+export const SIGNER_NOT_WAITING = 'Fullmakten väntar inte längre på kontrollen. Ladda om sidan.'
 export const QUARTERLY_FAILURE = 'Utskicket kunde inte bekräftas. Kontrollera uppgiften och kön innan du försöker igen.'
 export const NOTICE_LOG_FAILURE = 'Kvittot har registrerats men loggningen kunde inte bekräftas. Registrera inte igen. Kontakta driftansvarig.'
 export const QUARTERLY_LOG_FAILURE = 'Informationen är köad men loggningen kunde inte bekräftas. Skicka inte igen. Kontakta driftansvarig.'
@@ -54,7 +56,7 @@ const DISPLAYABLE_MESSAGES = new Set([
   'Uppgiften saknar kund.',
   'Bolaget är pausat eller inte operativt. Ändringar är blockerade tills bolaget återaktiveras.',
   'Du saknar aktiv ändringsbehörighet för valt bolag.',
-  DENIED, ASSIGN_CHOOSE, ASSIGN_NOT_ALLOWED, ASSIGN_CLOSED,
+  DENIED, SIGNER_NOT_WAITING, ASSIGN_CHOOSE, ASSIGN_NOT_ALLOWED, ASSIGN_CLOSED,
 ])
 
 function refusal(error: unknown, known: ReadonlyArray<readonly [string, string]>): string | null {
@@ -77,13 +79,16 @@ const results = new Map([
   ['notice-after', 'Kvittot har registrerats. Anmälan gjordes efter uppsägningsdagen och är markerad som sen.'],
   ['confirmation-retry', 'Bekräftelsen skickas inom några minuter.'],
   ['confirmation-running', 'Bekräftelsen är redan på väg. Ladda om sidan om en stund.'],
+  ['signer-mode', 'Valet är sparat och gäller för nya signeringar.'],
+  ['signer-confirmed', 'Kontrollen är klar. Fullmakten gäller och bytet fortsätter när dokumentet är sparat, normalt inom några minuter.'],
+  ['signer-refused', 'Fullmakten är återkallad. Bytet väntar på en ny fullmakt.'],
   ['notice-assigned', 'Ansvarig är sparad.'],
   ['quarterly-next', 'Informationen är köad. När mejlet har skickats stängs uppgiften och nästa kvartal schemaläggs.'],
   ['quarterly-end', 'Informationen är köad. När mejlet har skickats stängs uppgiften. Ingen ny påminnelse schemaläggs.'],
 ])
 
 const errors = new Set([
-  ...DISPLAYABLE_MESSAGES, NOTICE_FAILURE, QUARTERLY_FAILURE, ASSIGN_FAILURE, NOTICE_LOG_FAILURE, QUARTERLY_LOG_FAILURE, CONFIRMATION_RETRY_FAILURE,
+  ...DISPLAYABLE_MESSAGES, NOTICE_FAILURE, QUARTERLY_FAILURE, ASSIGN_FAILURE, NOTICE_LOG_FAILURE, QUARTERLY_LOG_FAILURE, CONFIRMATION_RETRY_FAILURE, SIGNER_FAILURE,
 ])
 
 // A link may carry a hint for the operator. It cannot certify delivery.

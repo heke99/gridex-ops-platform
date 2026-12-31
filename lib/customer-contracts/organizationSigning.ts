@@ -1,6 +1,12 @@
-/** Fullmakt via signeringslänk kräver en privatperson. För företag och föreningar måste firmatecknaren kontrolleras. */
-export const ORGANIZATION_POA_SIGNING_MESSAGE =
-  'Avtalet kräver fullmakt, och en fullmakt för företag eller förening kan inte lämnas via signeringslänken. Låt en behörig firmatecknare skriva under avtalet och fullmakten, och lägg in det signerade avtalet på kundkortet.'
+/** Texten som den som skriver under för ett företag intygar. Databasen kräver exakt samma text. */
+export const COMPANY_SIGNER_STATEMENT = 'Jag har rätt att skriva under för företaget'
+
+export type SignerAuthorityMode = 'accept_statement' | 'company_checks_first'
+export const SIGNER_AUTHORITY_LABELS: Record<SignerAuthorityMode, string> = {
+  accept_statement: 'Godta undertecknarens intyg',
+  company_checks_first: 'Vi kontrollerar behörigheten själva först',
+}
+export const isSignerAuthorityMode = (value: unknown): value is SignerAuthorityMode => value === 'accept_statement' || value === 'company_checks_first'
 
 export const isOrganizationCustomer = (type: string | null | undefined) => (type ?? 'private') !== 'private'
 

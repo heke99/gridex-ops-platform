@@ -1,8 +1,11 @@
 // Fallen för provet av bolagsgränsen. Argument med samma namn betyder samma sak i nästan alla
 // funktioner och får sitt värde ur ARGUMENTS. Avvikelser och JSON-kommandon står i CASES.
+import { gridOwnerAnswerCompanyCases } from './gridOwnerAnswerCompanyCases'
 import { readFileSync } from 'node:fs'
 import { firstZ03CompanyCases } from './firstZ03CompanyCases'
 import { firstMailCompanyCases } from './firstMailCompanyCases'
+import { mailReplyCompanyCases } from './mailReplyCompanyCases'
+import { answerAlarmCompanyCases } from './answerAlarmCompanyCases'
 import { ARENDEN_CASES } from './rpcCompanyCasesArenden'
 import { signedSourceCompanyCases } from './signedSourceCompanyCases'
 import { COLLEAGUE, COMPANY, MEMBER, PLATFORM_ADMIN, type Row, type SeedGraph } from './twoCompanySeedGraph'
@@ -321,6 +324,17 @@ const websiteOffer = (graph: SeedGraph) => (['A', 'B'] as const).map(side => {
 }).join(';')
 
 export const CASES: Record<string, Case | Case[]> = {
+  gridex_set_signer_authority_mode_v1: { prepare: () => 'update public.companies set legal_company_id=null', args: () => ({ p_mode: 'company_checks_first' }) },
+  gridex_record_company_signer_v1: { args: () => ({ p_token_hash: 'syntetiskt-okant', p_name: 'Prov Person', p_role: 'VD', p_statement: 'Jag har rätt att skriva under för företaget' }) },
+  gridex_refuse_company_signer_v1: {
+    args: pick => ({ p_power_of_attorney_id: pick('powers_of_attorney') }),
+    prepare: () => "update public.powers_of_attorney set source='ops_online_signature',status='pending_verification'",
+  },
+  gridex_archive_draft_tenant_legal_override_v2: {
+    actor: 'platform', args: pick => ({ p_override_id: pick('tenant_legal_overrides') }),
+    prepare: () => "update public.tenant_legal_overrides set status='draft'",
+  },
+  ...gridOwnerAnswerCompanyCases,
   gridex_finalize_supplier_switch_v1: { args: pick => ({ p_request_id: pick('supplier_switch_requests') }) },
   gridex_create_website_customer_contract: {
     args: (pick, graph) => ({ p_contract_payload: { public_contract_offer_id: pick('public_contract_offers'), offer_reference: 'PROV-A', customer_id: pick('customers'), site_id: pick('customer_sites'),
@@ -404,6 +418,8 @@ export const CASES: Record<string, Case | Case[]> = {
   ...firstZ03CompanyCases,
   ...signedSourceCompanyCases,
   ...firstMailCompanyCases,
+  ...mailReplyCompanyCases,
+  ...answerAlarmCompanyCases,
   // Eget erbjudande, kund och anläggning passerar bolagsprövningen och stannar först vid prisvalet.
   gridex_create_internal_customer_contract_v1: {
     args: pick => ({ p_contract_offer_id: pick('contract_offers'),
@@ -714,6 +730,11 @@ export const CASES: Record<string, Case | Case[]> = {
   ediel_wrong_recipient_mail_due_v1: { args: pick => ({ p_mailbox: pick('ediel_mailboxes'), p_worker: 'PROV', p_claimed_at: '2027-01-02T10:00:00Z' }),
     prepare: () => `update public.ediel_mailboxes set locked_by='PROV',locked_at='2027-01-02T10:00:00Z' where company_id='${COMPANY.A}'` },
   gridex_can_acknowledge_verified_imap_source_v1: { args: pick => ({ p_mail: pick('inbound_email_messages') }) },
+  gridex_consume_dispatched_e66_metering_v1: { args: () => ({ p_next: 0, p_limit: 8 }), prepare: () => e66.replace("phase='persistence'", "phase='normalization'") },
+  gridex_read_e66_readiness_batch_v1: { args: () => ({ p_limit: 8 }), prepare: () => e66.replace("phase='persistence'", "phase='readiness'") },
+  gridex_commit_e66_readiness_batch_v1: { args: () => ({ p_next: 0, p_values: [{ gate: {} }] }), prepare: () => e66.replace("phase='persistence'", "phase='readiness'") },
+  gridex_set_metering_billing_gates_v1: { args: pick => ({ p_values: [{ meteringId: pick('metering_values'), normalizedId: pick('normalized_metering_values'), gate: { billing_status: 'blocked', billing_gate_status: 'blocked' } }] }),
+    prepare: () => "update public.normalized_metering_values n set source_metering_value_id=m.id,revision_status='current' from public.metering_values m where m.company_id=n.company_id" },
   gridex_normalize_e66_with_customer_outcome_v1: { prepare: () => e66.replace("phase='persistence'", "phase='normalization'") },
   gridex_persist_utilts_consumption_v1: { args: () => ({ p_message_code: 'E31', p_raw_payload: 'PROV' }), prepare: () => message('UTILTS', 'E31', 'inbound', "raw_payload='PROV'") },
   gridex_consume_utilts_metering_v1: { prepare: () => e66 },

@@ -15,6 +15,7 @@ type NormalizeResult =
   | { state: 'retry_required'; sourceId: string; nextOrdinal: number; observationCount: number; reason: 'database_lock_contended' }
   | { state: 'progress' | 'ready'; sourceId: string; nextOrdinal: number; observationCount: number }
 
+const FIRST_STEP = 8
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -29,7 +30,7 @@ export async function normalizeNextDurableE66(
   limits: { maxChunks: number; budgetMs: number },
   onClaim?: E66Claimed,
 ): Promise<NormalizeResult> {
-  if (!Number.isInteger(limits.maxChunks) || limits.maxChunks < 1 || limits.maxChunks > 8 ||
+  if (!Number.isInteger(limits.maxChunks) || limits.maxChunks < 1 || limits.maxChunks > 32 ||
       !Number.isInteger(limits.budgetMs) || limits.budgetMs < 1 || limits.budgetMs > 30_000) {
     throw new Error('e66_normalization_limits_invalid')
   }
@@ -66,10 +67,11 @@ export async function normalizeNextDurableE66(
   }
 
   let next = nextOrdinal
-  let batchLimit = 8
+  let batchLimit = 32
   for (let chunks = 0; chunks < limits.maxChunks && next < observationCount; chunks += 1) {
     if (chunks > 0 && performance.now() - started >= limits.budgetMs) break
-    let limit = Math.min(batchLimit, observationCount - next)
+    // The first step is short, so that a stop early in the file keeps what is already stored.
+    let limit = Math.min(chunks === 0 ? FIRST_STEP : batchLimit, observationCount - next)
     let chunk: Chunk = { ...lease, p_next: next, p_limit: limit }
     let result = await rpc('gridex_normalize_e66_with_customer_outcome_v1', chunk)
     while (result.error?.code === '57014' && limit > 1 && performance.now() - started < limits.budgetMs) {

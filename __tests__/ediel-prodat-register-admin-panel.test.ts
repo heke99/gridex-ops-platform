@@ -21,7 +21,7 @@ describe('object-scoped admin form contract',()=>{
   expect(s.match(/name="objectMode"/g)).toHaveLength(2)
  })
  it('does not offer reapplication of a completed batch',()=>{
-  const s=html(row({status:'applied'}));expect(s).not.toContain('name="objectMode"');expect(s).not.toContain('Godkänn och applicera')
+  const s=html(row({status:'applied'}));expect(s).not.toContain('name="objectMode"');expect(s).not.toContain('Godkänn och applicera');expect(s).not.toContain('Spara kunduppgifterna i Gridex')
  })
  it('retains the legacy single-object form',()=>{
   const s=html(row({proposed_action:{objects:[{meteringPointId:'A',identityAgency:'89',registers:[]}]}}));expect(s).toContain('Avvisa ärende');expect(s).toContain('name="mode"');expect(s).not.toContain('name="objectMode"')

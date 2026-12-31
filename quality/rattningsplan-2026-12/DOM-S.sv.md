@@ -144,3 +144,31 @@ Prov: `admin-customer-lifecycle-explicit-scope`.
   bara den platsen, mätpunkten eller det avtalet. Saknat, ogiltigt eller främmande id gäller hela kunden.
   Prov: `s-withdrawal-verified-scope-sql`, `s-case-site-scope-and-retry`.
 - `20270120679708` bygger på spår A:s `20270120679299` och körs efter den.
+
+## S2: fullmakt från företag och föreningar (följdvågen)
+
+Ägarens beslut: varje bolag hanterar kontrollen själv.
+
+- Den som skriver under via länken anger namn och roll och intygar "Jag har rätt att skriva under för företaget".
+  Intyget fryses i samma signerade underlag som avtalet och står i fullmaktens PDF.
+- Bolaget väljer under lagkrav: "Godta undertecknarens intyg" (förval) eller "Vi kontrollerar behörigheten själva
+  först". I det andra fallet får personalen en uppgift och bytet väntar. Personalen kan godkänna eller neka.
+  Texten säger att bolaget ansvarar.
+- Ansökan från webbplats tar emot roll och intyg. En sådan fullmakt väntar fortfarande på personalens kontroll av
+  själva underskriften, som förut.
+- Privatpersoner är oförändrade. Saknat intyg stoppas både i appen och i databasen.
+- Arkivering av ett utkast till bolagets egna villkor kontrollerar nu i databasen vem som gör det (`20270120680561`).
+- Filimportens kolumn `mixad_del` tar emot månad, timme och kvart. Felet nämner kolumnen.
+
+Prov: `s-company-signer-sql`, `s-company-signer-panel`, `s-sign-page-behaviour`,
+`website-poa-signer-verification`, `s-legal-override-actor-sql`, `s-intake-mixed-signing-sql`.
+
+Kvar: fälten `signerRole` och `signerAuthorityConfirmed` ska in i nästa version av webbens API-dokument.
+Version 2026-12-29.1 är låst och har inte ändrats.
+
+Kontrollsummor till följdvågens manifest:
+
+- `20270120680560_company_power_of_attorney_signer.sql`: `cd72fcfb481796d7ecd79b30ba0885509955f900845f1e6b47ddbdf309440ecc`
+- `20270120680561_legal_override_actor_check.sql`: `f6343c83d8266bc5e889820fd156ac870e98c6ce2f7ad34fdb96ff5fb5f2128e`
+
+`20270120680561` stänger den gamla funktionen för arkivering. Kör migreringarna och driftsätt koden direkt efter.

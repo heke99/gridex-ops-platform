@@ -164,6 +164,10 @@ export const WEAK_CONTROL: Record<string, string> = {
     'gridex_register_bilateral_prodat_agreement_v1'),
   ...each('Kräver superadmin i egen session. Provbolagets handläggare stannar där. first-mail-approval-sql visar att en ägare i ett annat bolag inte kan väljas.',
     'gridex_assign_first_send_owner_v1'),
+  ...each('Kräver bolagets ägare eller superadmin i egen session, ett mejl med hela tråden och det bekräftade svaret. bygg-svar-pa-mejl visar att ett annat bolags ägare nekas, både med rätt och eget bolag.',
+    'gridex_queue_mail_reply_v1'),
+  ...each('Kräver superadmin i egen session. Provbolagets handläggare stannar där. ratta-svarslarm visar att en person i ett annat bolag inte kan väljas.',
+    'gridex_save_answer_alarm_recipient_v1'),
   ...each('Kräver en hel kedja av bekräftat byte, leveransperiod och mätvärden. Provraden stannar innan raderna skiljs åt.',
     'ediel_save_production_compensation_v1', 'gridex_check_underlay_history_needs_v1', 'gridex_list_portal_contract_delivery_ends_v1',
     'gridex_portal_verified_supply_ends_v1', 'gridex_reconcile_brp_days_v1', 'gridex_release_consumption_day_v1',
@@ -176,11 +180,15 @@ export const WEAK_CONTROL: Record<string, string> = {
 
 /** Tar inget id utöver bolag och handläggare. Prövas med bolag B angivet när funktionen tar en handläggare. Ett skäl som börjar med ! betyder att det egna anropet inte behöver lyckas. */
 export const WITHOUT_ID: Record<string, string> = {
+  gridex_set_signer_authority_mode_v1: 'Bolagsinställningen har endast bolag och aktör. Annat bolag nekas.',
+  gridex_record_company_signer_v1: '!Enbart engångskoden väljer begäran. Ogiltig kod nekas och giltig kod prövas i s-company-signer-sql.',
   gridex_create_legal_template_version: 'Plattformens gemensamma mall. Tar modul och text men varken bolag eller id från en kund. Bara service_role har körrätt.',
   gridex_create_tenant_legal_override: 'Skriver bara det angivna bolagets egen text. Modulen är en nyckel i plattformens gemensamma mallista, inte en rad i ett bolag. Bara plattformens administratör får köra den, även i databasen. Bara service_role har körrätt.',
   gridex_review_company_legal_profile_v2: 'Tar bara bolag, granskare och kontrollsumman av det som granskaren såg. Läser och skriver bara det angivna bolagets profil. Bara plattformens administratör får köra den, även i databasen. Bara service_role har körrätt.',
   gridex_customer_legal_allowed_keys_v1: 'Ren uppslagning av tillåtna fältnamn för en sorts händelse. Läser ingen tabell. Bara service_role har körrätt.',
   gridex_first_send_owner_view_v1: '!Kräver superadmin i egen session och tar bara emot bolaget. first-mail-approval-sql visar att andra nekas och att bara bolagets egna ägare listas.',
+  gridex_ops_alarm_mail_queue_v1: 'Tar inga argument. Listar alla bolags larm för den gemensamma larmkörningen och bara service_role har körrätt. ratta-svarslarm visar att varje larm bara går till personer i sitt eget bolag.',
+  gridex_answer_alarm_recipient_view_v1: '!Kräver superadmin i egen session och tar bara emot bolaget. ratta-svarslarm visar att andra nekas och att bara bolagets egna personer listas.',
   gridex_first_mail_overview_v1: 'Bara tjänsten får anropa och tar bara emot bolaget. first-mail-approval-sql visar att ett annat bolag inte ger något av ägarens beslut.',
   gridex_metering_mail_superadmin_v1: 'Tar bara person och bolag och svarar ja eller nej. En handläggare i bolag A får nej för bolag B.',
   gridex_metering_mail_can_handle_v1: 'Tar bara person och bolag och svarar ja eller nej. En handläggare i bolag A får nej för bolag B.',

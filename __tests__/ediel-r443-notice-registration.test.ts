@@ -29,6 +29,7 @@ vi.mock('@/lib/customer-notifications/assignedSupplyInformation', () => ({
 }))
 // Rutan om fakturaavgift och fakturans hänvisningar har egna prov (r4456-fakturaavgift-och-hanvisningar).
 vi.mock('@/app/admin/operations/lagkrav/invoiceLawPanel', () => ({ invoiceLawPanel: async () => null }))
+vi.mock('@/app/admin/operations/lagkrav/companySignerPanel', () => ({ companySignerPanel: async () => null }))
 vi.mock('@/app/admin/operations/lagkrav/confirmationPanel', () => ({ confirmationPanel: async () => null }))
 vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminTenantReadScope: (scope: unknown) => scope }))
 vi.mock('@/lib/operations/db', () => ({ canWriteOperationTaskCompany: io.writable }))

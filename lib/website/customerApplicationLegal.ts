@@ -8,6 +8,7 @@ import { publicReference } from "@/lib/integrations/publicReferences";
 import { legalAcceptanceTypeForModule, type LegacyLegalAcceptanceType, type PublicContractOffer } from "@/lib/website/publicContracts";
 import { powerOfAttorneyCoverageFromScopes } from "@/lib/operations/powerOfAttorneyWorkflow";
 import { buildCustomerLegalDocuments, isCustomerLegalDocumentKind, type CustomerLegalDocument, type CustomerLegalModuleVersion } from "@/lib/legal/customerDocumentPackage";
+import { websiteCompanySigner } from "@/lib/customer-contracts/companySigner";
 import { LegalAcceptanceSchema, assessWebsitePoaVerification, structuredPoaIsExternallySendable, websitePoaVerificationMetadata } from "./customerApplicationSchemas";
 import type { NormalizedStructuredPoa } from "./customerApplicationSchemas";
 import { WebsiteApplicationError, clean, isObject, isUuid, missingSchema, schemaErrorDetail } from "./customerApplicationShared";
@@ -1104,10 +1105,13 @@ export async function ensureWebsitePowerOfAttorney(input: {
   const signerIdentityNumber = poa?.signerIdentityNumber ?? null;
   // A complete structured website claim is stored as pending_verification,
   // never as signed: only the manual verification unlocks it.
+  const customerIdentity = externallySendableAtCapture ? await loadPoaCustomerIdentity(input.companyId, input.customerId) : null;
+  const companySigner = await websiteCompanySigner(input.companyId, customerIdentity?.customer_type, poa, acceptedAt);
   const verification = externallySendableAtCapture
     ? assessWebsitePoaVerification({
         signerIdentityNumber,
-        customer: await loadPoaCustomerIdentity(input.companyId, input.customerId),
+        customer: customerIdentity,
+        signerStatementAccepted: companySigner?.authority_mode === "accept_statement",
       })
     : null;
 
@@ -1125,6 +1129,7 @@ export async function ensureWebsitePowerOfAttorney(input: {
     application_id: input.applicationId,
     accepted_at: acceptedAt,
     scopes,
+    ...(companySigner ? { company_signer: companySigner } : {}),
   };
 
   const evidencePayload = {

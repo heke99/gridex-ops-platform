@@ -189,6 +189,10 @@ const PowerOfAttorneySchema = z
     signer_name: OPTIONAL_TEXT,
     signerIdentityNumber: OPTIONAL_TEXT,
     signer_identity_number: OPTIONAL_TEXT,
+    signerRole: z.string().trim().optional().catch(undefined),
+    signer_role: z.string().trim().optional().catch(undefined),
+    signerAuthorityConfirmed: z.boolean().optional().catch(false),
+    signer_authority_confirmed: z.boolean().optional().catch(false),
     method: OPTIONAL_TEXT,
     acceptedAt: OPTIONAL_TEXT,
     accepted_at: OPTIONAL_TEXT,
@@ -306,6 +310,9 @@ export type NormalizedStructuredPoa = {
   scope: string[];
   signerName: string | null;
   signerIdentityNumber: string | null;
+  /** Den som skriver under för ett företag: roll och intyg om rätten att göra det. */
+  signerRole?: string | null;
+  signerAuthorityConfirmed?: boolean;
   method: string | null;
   acceptedAt: string | null;
   textVersionId: string | null;
@@ -347,6 +354,8 @@ export function normalizeStructuredPoa(
       raw.signerIdentityNumber,
       raw.signer_identity_number,
     ),
+    signerRole: pick(raw.signerRole, raw.signer_role),
+    signerAuthorityConfirmed: (raw.signerAuthorityConfirmed ?? raw.signer_authority_confirmed) === true,
     method: pick(raw.method, null),
     acceptedAt: pick(raw.acceptedAt, raw.accepted_at),
     textVersionId: pick(raw.textVersionId, raw.text_version_id),
@@ -397,6 +406,8 @@ export function assessWebsitePoaVerification(input: {
   signerIdentityNumber: string | null;
   customer: { customer_type?: string | null; personal_number?: string | null; org_number?: string | null } | null | undefined;
   today?: Date;
+  /** Företagets undertecknare har angett roll och intygat sin rätt, och bolaget godtar intyget. */
+  signerStatementAccepted?: boolean;
 }): WebsitePoaVerification {
   const reasons: WebsitePoaVerificationReason[] = ["signature_not_verified"];
   // A claim is only matched on a complete identity: a wrong check digit counts
@@ -414,8 +425,8 @@ export function assessWebsitePoaVerification(input: {
       (business ? signer.value.slice(2) : signer.value) === customer.value,
   );
   if (!customer) reasons.push("customer_identity_unverified");
-  else if (customer.kind === "organization_number") reasons.push("signer_authority_unverified");
-  else if (signer && !signerMatchesCustomer) reasons.push("signer_identity_mismatch");
+  else if (customer.kind === "organization_number" && !input.signerStatementAccepted) reasons.push("signer_authority_unverified");
+  else if (customer.kind !== "organization_number" && signer && !signerMatchesCustomer) reasons.push("signer_identity_mismatch");
   return {
     status: "pending_verification",
     reasons,
@@ -1302,6 +1313,10 @@ const NESTED_PAYLOAD_FIELDS: Record<string, Set<string>> = {
     "signer_name",
     "signerIdentityNumber",
     "signer_identity_number",
+    "signerRole",
+    "signer_role",
+    "signerAuthorityConfirmed",
+    "signer_authority_confirmed",
     "method",
     "acceptedAt",
     "accepted_at",
@@ -1319,6 +1334,10 @@ const NESTED_PAYLOAD_FIELDS: Record<string, Set<string>> = {
     "signer_name",
     "signerIdentityNumber",
     "signer_identity_number",
+    "signerRole",
+    "signer_role",
+    "signerAuthorityConfirmed",
+    "signer_authority_confirmed",
     "method",
     "acceptedAt",
     "accepted_at",

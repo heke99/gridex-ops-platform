@@ -85,6 +85,8 @@ import { CUSTOMER_WORKSPACE_TABS, CustomerLookupProblem, SectionAnchor, canShowC
 import { AuditSection, CustomerBlockersBanner, CustomerWebsiteTraceabilityCard, LifecycleDecisionSection, NotesSection, PowerOfAttorneyScopesSection } from './page.part-2'
 import { CustomerCommunicationSection } from './page.part-3'
 import { MeteringCases } from '@/components/admin/metering/MeteringCases'
+import CustomerMailThread from '@/components/admin/customers/CustomerMailThread'
+import { readCustomerMail } from '@/lib/inbound-mail/mailReply'
 import { readCustomerMetering } from '@/lib/metering/mailRequest/cases'
 import { canHandleMeteringCases } from '@/lib/metering/mailRequest/store'
 
@@ -734,6 +736,7 @@ export async function CustomerAdminDetailPage({
   );
   const showFoldedTechnicalPanels = isPlatformAdmin && activeTab === "ediel-operations";
   const canReadMetering = isPlatformAdmin || access.permissions.includes("metering.read") || access.permissions.includes("metering.write");
+  const customerMails = activeTab === "billing-metering" && customerCompanyId ? await readCustomerMail(supabase, customerCompanyId, id) : [];
   const meteringCases = activeTab === "billing-metering" && canReadMetering && customerCompanyId
     ? { metering: await readCustomerMetering({ companyId: customerCompanyId, customerId: id }), canHandle: await canHandleMeteringCases(access.userId, customerCompanyId) }
     : null;
@@ -1148,6 +1151,7 @@ export async function CustomerAdminDetailPage({
             outboundRequests={outboundRequests}
             isPlatformAdmin={isPlatformAdmin}
           />
+          {customerCompanyId ? <CustomerMailThread mails={customerMails} companyId={customerCompanyId} /> : null}
           {meteringCases && customerCompanyId ? (
             <MeteringCases metering={meteringCases.metering} companyId={customerCompanyId} customerId={id} canHandle={meteringCases.canHandle} canChangeSending={isPlatformAdmin} requests={dataRequests} />
           ) : null}
