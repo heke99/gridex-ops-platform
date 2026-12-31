@@ -1,5 +1,5 @@
 import { readQualifiedCustomerStructure } from '@/lib/ediel/sources/qualifiedCustomerStructure'
-import type { UtiltsRuntimeFactProjection } from '@/lib/ediel/utiltsEngine.part-1'
+import type { UtiltsRuntimeFactProjection } from '@/lib/ediel/utiltsEngine'
 
 /** Why a series for a known point is still refused. The point itself (E10) is checked before this. */
 export type E66BasisIssue = 'sender_not_grid_owner' | 'outside_supply' | 'longer_than_day'
