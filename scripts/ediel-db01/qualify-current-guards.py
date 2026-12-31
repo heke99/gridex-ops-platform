@@ -326,9 +326,12 @@ def current_write_api_schema_profile(schema):
     # is_protected_v1, person_v1, gridex_luhn_valid.
     # Existing writer bodies that change: registered_brp_v1, registered_ground_v1, supply_network_v1, scope_v1, candidate_v1, registry_basis_v1, require_source_v1, current_v1,
     # classify_utilts_missing_bgm_v1, is_bound_v1, claims_v1.
+    # gridex_luhn_valid already exists in BASE56, so the baseline has 244 rows: the same 243 and its row. DB01 run 53022765336
+    # observed exactly that digest (artifact 18353109998), and the names missing in BASE56 are exactly the expected ones.
     if schema=='1835e67e98c41a8cf08773de8090ca8076d384a3eb1f96d19e2a11dee8f2bec3':
         profile.update(function_count=350,
             canonical_definitions_sha256='bd4a99f7a296ba65651a90743fc4cad56a5e0b0358221da9dfd1f8e680877ddd',
+            baseline_observed_rows_sha256='661f2a8fa789b69f6fd6c5d0a9da07417bf7c1bb714b545de5b51da764ff4c47',
             before_catalog_sha256='74e8d049c8e0547f67ca02fd9e38aa71075793023dc57d6044a9089533170ada')
     return profile
 
@@ -1871,7 +1874,7 @@ def apply_current_guard_donors():
     if collection16_schema:
         # National registrations have no grid area, and a rejected single series keeps its decision.
         for name,start,end in [
-          ('20270120679287_company_brp_national.sql', 'ALTER TABLE gridex_brp_changes.registry_grounds\n', '\n\n-- Den godkända raden'),
+          ('20270120679287_company_brp_national.sql', 'ALTER TABLE gridex_brp_changes.registry_registrations\n', '\n\n-- Den godkända raden'),
           ('20270120679300_e66_single_series_rejection.sql', 'ALTER TABLE gridex_e66_intake.registration_rejections\n', '\n\n-- The reply says exactly'),
         ]:
             source=donor_sources[name]

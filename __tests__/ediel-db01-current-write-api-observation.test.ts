@@ -843,7 +843,7 @@ if e['collection15_schema']:
 altered=[]
 if e['collection16_schema']:
   # The bounded table changes which the workflow installs in the guard transaction itself.
-  for name,a,b in [('20270120679287_company_brp_national.sql', 'ALTER TABLE gridex_brp_changes.registry_grounds\n', '\n\n-- Den godkända raden'), ('20270120679300_e66_single_series_rejection.sql', 'ALTER TABLE gridex_e66_intake.registration_rejections\n', '\n\n-- The reply says exactly')]:
+  for name,a,b in [('20270120679287_company_brp_national.sql', 'ALTER TABLE gridex_brp_changes.registry_registrations\n', '\n\n-- Den godkända raden'), ('20270120679300_e66_single_series_rejection.sql', 'ALTER TABLE gridex_e66_intake.registration_rejections\n', '\n\n-- The reply says exactly')]:
     text=(pathlib.Path('supabase/migrations')/name).read_text()
     assert hashlib.sha256(text.encode()).hexdigest()==e['current_guard_donors'][name] and text.count(a)==1
     i=text.index(a);altered.append(text[i:text.index(b,i)])
@@ -1094,6 +1094,12 @@ print(json.dumps({'reception':e['supply_reception_schema'],'basis':e['registered
         'public.gridex_luhn_valid', 'public.gridex_supplier_switch_power_of_attorney_v1',
       ] : [])]
     const [before, root] = [await createFullCanonicalDatabase('5e1589d087d1c9b7272aff842d26d8d0adfc18a7'), await createFullCanonicalDatabase()]
+    if (plan.collection16) {
+      // The workflow creates this schema and its only grant first, because BASE56 lacks it. The capture used here already has both.
+      const owned = plan.guards.splice(0, 2)
+      expect(owned).toEqual([expect.stringMatching(/^CREATE SCHEMA gridex_protected_customers;$/), expect.stringMatching(/^GRANT USAGE ON SCHEMA gridex_protected_customers TO \w+;$/)])
+      expect((await before.query("SELECT 1 FROM pg_namespace WHERE nspname = 'gridex_protected_customers'")).rows).toHaveLength(1)
+    }
     // The export has no owners. The retention owner owns this function, and its public_content_v1, in every real database.
     for (const db of [before, root]) {
       await db.exec(`ALTER FUNCTION public.ediel_is_qualified_retention_transition_v1(public.ediel_messages, public.ediel_messages) OWNER TO gridex_ediel_retention_owner;
@@ -1128,7 +1134,7 @@ print(json.dumps({'reception':e['supply_reception_schema'],'basis':e['registered
       await before.exec(reception)
       if (plan.basis) {
         // The guards of the registered basis need their columns too.
-        await expect(before.exec(['BEGIN;', ...plan.guards, 'COMMIT;'].join('\n'))).rejects.toThrow(/registration_id|direction/)
+        await expect(before.exec(['BEGIN;', ...plan.guards, 'COMMIT;'].join('\n'))).rejects.toThrow(plan.collection16 ? 'gridex_unattributed_intake.wrong_recipient_erasures' : /registration_id|direction/)
         await before.exec('ROLLBACK')
         for (const sql of basis) await before.exec(sql)
       }
@@ -1162,7 +1168,11 @@ print(json.dumps({'reception':e['supply_reception_schema'],'basis':e['registered
       const isWithdrawal = (row: { kind: string; name?: string }) => row.kind === 'trigger' && row.name === 'gridex_ediel_readiness.production_attestations withdraw_sender_test'
       expect(installed.filter(isWithdrawal)).toEqual([])
       expect(current.filter(isWithdrawal)).toHaveLength(plan.collection15 ? 1 : 0)
-      expect(installed).toEqual(current.filter((row) => !isGate(row) && !isIndex(row) && !isWithdrawal(row)))
+      // The trigger that closes a finished mail (20270120679321) is a later effect on the delivery decisions, not read by a guard.
+      const isClosing = (row: { kind: string; name?: string }) => row.kind === 'trigger' && row.name === 'gridex_e66_intake.delivery_decisions close_finished_mail'
+      expect(installed.filter(isClosing)).toEqual([])
+      expect(current.filter(isClosing)).toHaveLength(plan.collection16 ? 1 : 0)
+      expect(installed).toEqual(current.filter((row) => !isGate(row) && !isIndex(row) && !isWithdrawal(row) && !isClosing(row)))
       // Count every signature, including the additional overloads of names already checked.
       expect(installed.filter((row) => row.kind === 'guard')).toHaveLength(plan.collection16 ? 310 : plan.collection15 ? 292 : plan.collection14 ? 237 : plan.collection13 ? 230 : plan.collection12 ? 189 : plan.collection11 ? 146 : plan.replies ? 64 : plan.corrected ? 59 : plan.recipient ? 43 : plan.basis ? 35 : 11)
     } finally { await before.close(); await root.close() }
@@ -1282,7 +1292,7 @@ values={n.targets[0].id:ast.literal_eval(n.value) for n in tree.body if isinstan
   and getattr(n.targets[0],'id','') in {'current_reader_dependencies','dependency_extracts'}}
 out=[]
 for item in values['current_reader_dependencies']:
-  if item['path'] not in values['dependency_extracts'] or 'customer_protected_identities' in item['scope'] or 'supply_reception' in item['path'] or 'customer_contract_events' in item['scope'] or 'registered_supply_basis' in item['path'] or 'new_business_gate' in item['path'] or 'wrong_recipient_erasure' in item['path'] or 'held_permission_answer' in item['path'] or 'close_history_permission' in item['path'] or 'super_admin_approval' in item['path'] or any(name in item['path'] for name in ['energy_sharing_manual_cases', 'energy_sharing_v_requests', 'production_direction_and_consumption_link', 'production_receipt_obligation', 'grant_revocation_legal_time', 'permission_day_boundary_and_erasure', 'production_evidence_sources', 'transport_agent_agreement', 'file_contrl_every_family', 'z03h_bilateral_agreement', 'requeue_wire_references', 'late_supply_ground', 'prodat_renew_unsent_header', 'ediel_prodat_receive_every_subtype', 'imported_contract_pdf_archive', 'utilts_received_sender_history', 'ediel_smode_request_ledger', 'ediel_smode_responses', 'sharing_repeats', 'production_attestation', 'requeue_keeps_origin', 'e66_answers_per_series']):continue
+  if item['path'] not in values['dependency_extracts'] or 'customer_protected_identities' in item['scope'] or 'supply_reception' in item['path'] or 'customer_contract_events' in item['scope'] or 'registered_supply_basis' in item['path'] or 'new_business_gate' in item['path'] or 'wrong_recipient_erasure' in item['path'] or 'held_permission_answer' in item['path'] or 'close_history_permission' in item['path'] or 'super_admin_approval' in item['path'] or any(name in item['path'] for name in ['energy_sharing_manual_cases', 'energy_sharing_v_requests', 'production_direction_and_consumption_link', 'production_receipt_obligation', 'grant_revocation_legal_time', 'permission_day_boundary_and_erasure', 'production_evidence_sources', 'transport_agent_agreement', 'file_contrl_every_family', 'z03h_bilateral_agreement', 'requeue_wire_references', 'late_supply_ground', 'prodat_renew_unsent_header', 'ediel_prodat_receive_every_subtype', 'imported_contract_pdf_archive', 'utilts_received_sender_history', 'ediel_smode_request_ledger', 'ediel_smode_responses', 'sharing_repeats', 'production_attestation', 'requeue_keeps_origin', 'e66_answers_per_series', 'registry_review_archive', 'registry_file_decision', 'registry_publication', 'registry_approved_source']):continue
   text=pathlib.Path(item['path']).read_text();parts=[]
   for a,b in values['dependency_extracts'][item['path']]:
     assert text.count(a)==1
@@ -1466,7 +1476,7 @@ if len(definitions)!=1 or len(calls)!=1:
 donor={'path':'supabase/migrations/20261030130400_ediel_contrl_retained_source_linear.sql','mode':'100644','git_blob_oid':'5855a585e4fedfbd13122471e77baff118224a7d','sha256':'118237935cf39160870272f9a8fc384a435218613309994294793bfe416c2f75'}
 pre='142f25b2cfdb260e7183a2ceb5fcb309498bd0bc9b86ce297738743f9434707e';post='e1ce86e1838a96ecb8b17b70c32c1b21e662ca37d173627a9722f6b76ca00ffa';schema=sys.argv[2]
 before={'oid':'12345','metadata_sha256':'a'*64,'body_sha256':pre};after={**before,'body_sha256':post}
-record={'schema':'db01_current_contrl_source_v1','status':'PASS','exit_code':0,'native_or_approval_credit':False,'source_sha':'synthetic-head','source_schema_sha256':schema,'donor':donor,'preimage_sha256':pre,'postimage_sha256':post,'expected_definition_sha256':'3a30784f46f6f86905f19f5e8e0a8719b1485bdba39f1cecd331df7c66cd5be6' if schema in ('2e273fc7401c7296eaad023466a3c4edd7f28b0916510704bdf8b859213f9106','183b555c69483d8da747449655af5e23978edb0baddef8f265345eed44f157f6','4582242cb72fd0f1edb7c71fc236ba315b2a5c62b840f57a31f46348bdfdba22','4bc4d653201774b6cd684f9a2f51d6cc04de232b194b6b8b56094c64f6795ae0','4961cff26a28008132981c78bf756b3a5b3f2d701ad54363c3194ad4bf38c40a','e884dd747ee22ee4d1fefa6b38ddfaa035350a9438bb4edff56c026d92661824','bc0f926db97bb62a140ace7080d0d4ab517957406f35d4b8c2a5df3591426716','8c8dd147022a954d01f7a859fb26c367917c2d4e29b40f662b76d1f130ab9734','a4c7c15e2e0bf3014a0e45ff73af11529c5a8418152db9ea72bddfa117c87912','e43a5f62630e37d7212d71ade8717a9db0216a690a0b7a9930c0a946a4d25e88','ebb5e8e39fcf23199928c75b9d4b5563ec86af5b0fadb8c6401073e5b4c0bb56','da526068250d9502b49818b704c99e21053a7ccce393416df9b27b886680c0db') else '72f56c36a939142fd80ea0630a90c002fcec206437238010634530e46f34927d','catalog_before':before,'catalog_after':after}
+record={'schema':'db01_current_contrl_source_v1','status':'PASS','exit_code':0,'native_or_approval_credit':False,'source_sha':'synthetic-head','source_schema_sha256':schema,'donor':donor,'preimage_sha256':pre,'postimage_sha256':post,'expected_definition_sha256':'3a30784f46f6f86905f19f5e8e0a8719b1485bdba39f1cecd331df7c66cd5be6' if schema in ('2e273fc7401c7296eaad023466a3c4edd7f28b0916510704bdf8b859213f9106','183b555c69483d8da747449655af5e23978edb0baddef8f265345eed44f157f6','4582242cb72fd0f1edb7c71fc236ba315b2a5c62b840f57a31f46348bdfdba22','4bc4d653201774b6cd684f9a2f51d6cc04de232b194b6b8b56094c64f6795ae0','4961cff26a28008132981c78bf756b3a5b3f2d701ad54363c3194ad4bf38c40a','e884dd747ee22ee4d1fefa6b38ddfaa035350a9438bb4edff56c026d92661824','bc0f926db97bb62a140ace7080d0d4ab517957406f35d4b8c2a5df3591426716','8c8dd147022a954d01f7a859fb26c367917c2d4e29b40f662b76d1f130ab9734','a4c7c15e2e0bf3014a0e45ff73af11529c5a8418152db9ea72bddfa117c87912','e43a5f62630e37d7212d71ade8717a9db0216a690a0b7a9930c0a946a4d25e88','ebb5e8e39fcf23199928c75b9d4b5563ec86af5b0fadb8c6401073e5b4c0bb56','da526068250d9502b49818b704c99e21053a7ccce393416df9b27b886680c0db','1835e67e98c41a8cf08773de8090ca8076d384a3eb1f96d19e2a11dee8f2bec3') else '72f56c36a939142fd80ea0630a90c002fcec206437238010634530e46f34927d','catalog_before':before,'catalog_after':after}
 receipt={'checkout_sha':'synthetic-head','root_source':{'blobs':{donor['path']:{k:v for k,v in donor.items() if k!='path'},'supabase/schema.sql':{'sha256':schema}}},'current_contrl_source_install':record}
 if case=='missing':del receipt['current_contrl_source_install']
 if case=='failed':record['status']='EXECUTED_UNQUALIFIED'
@@ -4711,6 +4721,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     // The preimage is projected row by row from the 337 observed rows of the preceding profile, see the workflow profile.
     s69WriterProfileCheck: { canonical: true, delta: { function_count: 350,
       canonical_definitions_sha256: 'bd4a99f7a296ba65651a90743fc4cad56a5e0b0358221da9dfd1f8e680877ddd',
+      baseline_observed_rows_sha256: '661f2a8fa789b69f6fd6c5d0a9da07417bf7c1bb714b545de5b51da764ff4c47',
       before_catalog_sha256: '74e8d049c8e0547f67ca02fd9e38aa71075793023dc57d6044a9089533170ada',
     } },
     s21WriterNamesAndAclUnchanged: true,
@@ -4719,6 +4730,8 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
       // The same rows and gridex_normalize_org_number, which BASE56 already has (from capture 2c968466).
       'bfaa31e0ad543884ee2ca58d6c97ee5282dd2edcd97bef906e0aa670e8b1bb6d',
       // Those and the three functions of collections 10 and 11 which BASE56 already has.
-      '4f1b1d1d69184e78d4fe7154e21823ff22c85bc4605e416587ae93deef87d67a'].sort(),
+      '4f1b1d1d69184e78d4fe7154e21823ff22c85bc4605e416587ae93deef87d67a',
+      // Those and gridex_luhn_valid, which BASE56 already has.
+      '661f2a8fa789b69f6fd6c5d0a9da07417bf7c1bb714b545de5b51da764ff4c47'].sort(),
   })
 })
