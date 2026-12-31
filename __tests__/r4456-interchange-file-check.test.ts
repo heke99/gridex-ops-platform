@@ -8,7 +8,7 @@ import { NextRequest } from 'next/server'
 import type { ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { visibleSessionRows } from './helpers/sharedAddressStack'
+import { applySessionColumns, visibleSessionRows } from './helpers/sharedAddressStack'
 import { createNativeRestStack } from './helpers/nativeRestStack'
 import { applyPendingMigrations } from './helpers/pendingMigrations'
 import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
@@ -156,6 +156,7 @@ insert into public.tenant_counterparty_relations(id, company_id, environment, co
     await insertMigrationReferenceRows(db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog'])
     await applyForwardMigration(db, '20270120602000_ediel_prodat_receive_every_subtype')
     await applyE66Series(db)
+    await applySessionColumns(db)
     // Så är Supabase uppsatt: rollerna får använda tilläggen (pgcrypto) i extensions.
     await db.exec('grant usage on schema extensions to anon, authenticated, service_role')
     await db.exec(`set session_replication_role = replica;
