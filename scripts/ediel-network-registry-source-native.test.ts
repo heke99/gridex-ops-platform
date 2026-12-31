@@ -39,17 +39,24 @@ it('independent original network producer qualifies actual company/issuer/review
  sql(`UPDATE public.platform_actor_roles SET is_active=true WHERE actor_id=${literal(n.networkActorId)} AND actor_role='grid_owner'`);expect(basis().status).toBe('authorized')
  // EL-06, AT-60 (SIM-13): en ny inläsning märker om samma id och roll. Den som granskades är oförändrad och ska gälla.
  const registry=(change:string)=>sql(change.replaceAll(':actor',literal(n.networkActorId)))
- registry(`UPDATE public.platform_actor_identifiers SET source='xml_import',metadata=metadata||'{"importRunId":"synthetic-rerun","sourceSha256":"synthetic"}',updated_at=now() WHERE actor_id=:actor AND lower(identifier_type) IN('edielid','ediel_id')`)
- registry(`UPDATE public.platform_actor_roles SET role_source='xml_import',metadata=metadata||'{"importRunId":"synthetic-rerun","market":"EL"}',updated_at=now() WHERE actor_id=:actor AND actor_role='grid_owner'`)
+ const reimport=()=>{
+  registry(`UPDATE public.platform_actor_identifiers SET source='xml_import',metadata=metadata||'{"importRunId":"synthetic-rerun","sourceSha256":"synthetic"}',updated_at=now() WHERE actor_id=:actor AND lower(identifier_type) IN('edielid','ediel_id')`)
+  registry(`UPDATE public.platform_actor_roles SET role_source='xml_import',metadata=metadata||'{"importRunId":"synthetic-rerun","market":"EL"}',updated_at=now() WHERE actor_id=:actor AND actor_role='grid_owner'`)
+ }
+ reimport()
  expect(basis()).toMatchObject({status:'authorized',basis:{artifactId:artifact.artifactId}})
  // En verklig ändring gör den fortfarande ogiltig: overifierat id, upphört id, ändrat namn.
- for(const [ut,till] of [['is_verified=false','is_verified=true'],["valid_to=current_date-1",'valid_to=NULL']]){
+ for(const [ut,till] of [['is_verified=false','is_verified=true'],["valid_to=current_date-1",'valid_to=NULL'],['valid_to=current_date+3650','valid_to=NULL'],["valid_from='2021-01-01'",'valid_from=NULL']]){
   registry(`UPDATE public.platform_actor_identifiers SET ${ut} WHERE actor_id=:actor AND lower(identifier_type) IN('edielid','ediel_id')`);expect(basis().status).toBe('held')
   registry(`UPDATE public.platform_actor_identifiers SET ${till} WHERE actor_id=:actor AND lower(identifier_type) IN('edielid','ediel_id')`);expect(basis().status).toBe('authorized')
  }
  registry(`UPDATE public.platform_market_actors SET name=name||' annan' WHERE id=:actor`);expect(basis().status).toBe('held')
  registry(`UPDATE public.platform_market_actors SET name=left(name,length(name)-6) WHERE id=:actor`);expect(basis().status).toBe('authorized')
+ registry(`UPDATE public.platform_market_actors SET org_number='5560001234' WHERE id=:actor`);reimport();expect(basis().status).toBe('held')
+ registry(`UPDATE public.platform_market_actors SET org_number=NULL WHERE id=:actor`);expect(basis().status).toBe('authorized')
  expect((await revokeNetworkRegistrySource({...artifact,...reviewScope,reason:'Synthetic actual withdrawal of archived network source'})).status).toBe('held');expect(basis().status).toBe('held');expect((await readNetworkRegistrySourceArtifact({...scope,artifactId:artifact.artifactId})).status).toBe('held')
+ // En återkallad källa blir aldrig gällande av en ny inläsning.
+ reimport();expect(basis().status).toBe('held');expect((await readNetworkRegistrySourceArtifact({...scope,artifactId:artifact.artifactId})).status).toBe('held')
  expect(Buffer.from((await readNetworkRegistrySourceBytes({...scope,artifactId:artifact.artifactId})).bytes)).toEqual(bytes)
  expect(sql(`SELECT jsonb_build_object('received',(SELECT count(*) FROM public.ediel_messages WHERE company_id=${literal(f.companyId)} AND direction='inbound'),'supply',(SELECT count(*) FROM public.customer_supply_periods WHERE company_id=${literal(f.companyId)}),'ai',(SELECT count(*) FROM public.ediel_messages WHERE company_id=${literal(f.companyId)} AND message_family='AI_LIST'),'origins',(SELECT count(*) FROM gridex_ai_processing.outbound_origins WHERE company_id=${literal(f.companyId)}))`)).toEqual({received:0,supply:0,ai:0,origins:0})
 },120000)
