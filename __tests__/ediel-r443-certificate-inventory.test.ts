@@ -355,7 +355,7 @@ it.each([true, false])('redovisar inte en sökning som klar när slutbeskedet in
     return db
   })
   vi.spyOn(console, 'error').mockImplementation(() => {})
-  fetchDirectory.mockResolvedValue(liveHit)
+  fetchDirectory.mockImplementation(async ({ smtpEmail }: { smtpEmail: string }) => ({ ...liveHit, lookupEmail: smtpEmail }))
   const result = await refreshCertificatesForActor({ actorId: 'actor', triggeredBy: 'manual' })
   expect(result.ok).toBe(works)
   expect(result.outcome).toBe(works ? 'valid_certificate' : 'failed')
@@ -364,7 +364,7 @@ it.each([true, false])('redovisar inte en sökning som klar när slutbeskedet in
 
 it('skiljer ett hittat men utgånget certifikat från en lyckad uppdatering', async () => {
   setup(undefined, [])
-  fetchDirectory.mockResolvedValue({ ...liveHit, certificates: [{ ...liveHit.certificates[0], validTo: '2026-12-15T00:00:00Z' }] })
+  fetchDirectory.mockImplementation(async ({ smtpEmail }: { smtpEmail: string }) => ({ ...liveHit, lookupEmail: smtpEmail, certificates: [{ ...liveHit.certificates[0], validTo: '2026-12-15T00:00:00Z' }] }))
   const result = await refreshCertificatesForActor({ actorId: 'actor', triggeredBy: 'manual' })
   expect(result).toMatchObject({ valid: 0, outcome: 'no_valid_certificate' })
   expect(result.found).toBeGreaterThan(0)
