@@ -38,6 +38,15 @@ function companyPortalUrl(value: unknown): string | null {
   }
 }
 
+/** Bolagets egen adress till Mina sidor. Plattformens inloggning används bara när den saknas. */
+export function customerPortalUrlOf(company: { customer_portal_url?: unknown; branding?: unknown }): string {
+  const branding = company.branding && typeof company.branding === "object"
+    ? (company.branding as Record<string, unknown>) : {};
+  return companyPortalUrl(company.customer_portal_url)
+    ?? companyPortalUrl(branding.customer_portal_url)
+    ?? `${getBaseAppUrl()}/login`;
+}
+
 function isValidHex(value: string | null) {
   return Boolean(value && /^#[0-9a-fA-F]{6}$/.test(value));
 }
@@ -114,11 +123,7 @@ export async function getTenantEmailBranding(
     billingEmail,
     senderEmail,
     customerPortalName,
-    // Bolagets egen adress till Mina sidor. Plattformens inloggning används bara när den saknas.
-    customerPortalUrl:
-      companyPortalUrl(data.customer_portal_url) ??
-      companyPortalUrl(branding.customer_portal_url) ??
-      `${getBaseAppUrl()}/login`,
+    customerPortalUrl: customerPortalUrlOf(data),
     primaryColor: isValidHex(primaryColorCandidate)
       ? primaryColorCandidate!
       : "#047857",

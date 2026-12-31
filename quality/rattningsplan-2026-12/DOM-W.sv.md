@@ -82,6 +82,23 @@ Migreringarna 20270120679600–679604 måste vara körda innan koden driftsätts
 
 - **A, bolagsprovet:** `r4456-rpc-company-isolation.test.ts` är rött för tre nya databasfunktioner tills de får fall i `helpers/rpcCompanyCases.ts` och `helpers/rpcCompanyExceptions.ts`. Filerna ägs av paket A. Fallen är skrivna och provade i en egen kopia: 524 av 524 gröna.
 
+- **A, manifestet:** `scripts/migration-history-manifest.additions.json` ägs av paket A. Dessa kontrollsummor (sha256) ska in där innan sammanslagning:
+
+| Migrering | Kontrollsumma |
+|---|---|
+| 20270120679600_usage_application_billed_once.sql | `83565db0b4a028fcc79b95035ff3f50d41c2b68ce48fdb1fa7c32e8e763423ee` |
+| 20270120679601_portal_reply_marks_request_received.sql | `308a7eed869a845eb4755ca7eb59e7db79a1f905c8ac0e852c4fa39456cf47ef` |
+| 20270120679602_contract_closed_webhook.sql | `3e2820f276e1ead5b1cc63d7414d9180f26ca5890f8c682c6c7de36c69aa4bd0` |
+| 20270120679603_support_message_receipt.sql | `a90bcc9a30fbc58d945f06790040e1984e2f73ff9aa7339bb76dbed5b7b671b3` |
+| 20270120679604_portal_closure_failed_notice.sql | `37dc703e3bc08bc2bf916ea0da0ce173cbf5f3141bdf5af4c802a71eed1cccf5` |
+
+## Rättat efter granskning
+
+- **PROD-256:** Kvittot är bundet till kunden. Samma nyckel från två kunder ger två meddelanden. Ett omförsök får sitt sparade meddelande även när ärendet hunnit avslutas (ratta-w-portal-sql, tenantservice-support-conversation).
+- **PROD-96:** Ett mejl som studsat efter sändning räknas inte som framme. Portalen stängs inte, och handläggaren får en uppgift (ratta-w-portal-sql).
+- **PROD-96:** En uppgift som handläggaren stängt skapas inte om för samma mejl. Ett nytt misslyckat försök ger en ny uppgift (ratta-w-portaluppgift).
+- **PROD-268:** Mejlet om stängd portal länkar till bolagets egen adress (portal-retention-cron).
+
 ## Ägarbeslut
 
 - **PROD-88:** Personalens API säger `has_more` efter 100 kontakter, adresser eller anläggningar men har ingen väg till resten. Det kräver tre nya listor per kund och en ny API-version. Förslag: ta det i nästa planerade version.

@@ -1,25 +1,72 @@
 -- PROD-96: en avisering vars mejl slutligt misslyckats får ett eget underlag, så att handläggaren får
 -- en uppgift och ett nytt mejl kan skickas på kontrollerat sätt. Åtkomsten stängs fortfarande först
 -- 14 dagar efter ett mejl som bekräftats skickat.
+-- Ett mejl som studsat efter sändning räknas inte som framme. Övriga villkor är oförändrade.
+CREATE OR REPLACE FUNCTION public.gridex_portal_access_closure_status_v1(p_company_id uuid) RETURNS TABLE(customer_id uuid, stage text, reason_codes text[], grace_anchor_at timestamp with time zone, grace_ends_at timestamp with time zone, notice_id uuid, notice_sent_at timestamp with time zone, closes_at timestamp with time zone)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  WITH rel AS (
+    SELECT r.* FROM public.gridex_portal_relationship_state_v1(p_company_id) r
+    WHERE EXISTS (SELECT FROM public.customer_portal_accounts a WHERE a.company_id = p_company_id AND a.customer_id = r.customer_id
+                  AND a.is_active AND a.status IS DISTINCT FROM 'closed')
+       OR EXISTS (SELECT FROM public.customer_portal_identities i WHERE i.company_id = p_company_id AND i.customer_id = r.customer_id
+                  AND i.status IN ('active', 'pending_review'))
+  ), x AS (
+    SELECT r.customer_id, r.ceased, r.reason_codes, r.grace_anchor_at,
+      r.grace_anchor_at + interval '90 days' AS grace_ends_at,
+      n.id AS notice_id,
+      (SELECT min(o.sent_at) FROM public.tenant_email_outbox o
+       WHERE o.company_id = p_company_id AND o.customer_id = r.customer_id AND o.communication_log_id = n.communication_log_id
+         AND o.email_type = 'portal.access_closure_notice' AND o.status = 'sent' AND o.sent_at IS NOT NULL
+         AND NOT EXISTS (SELECT FROM public.communication_logs l WHERE l.company_id = p_company_id AND l.id = o.communication_log_id
+           AND (l.bounced_at IS NOT NULL OR l.status = 'bounced' OR (l.status = 'failed' AND l.failed_at >= o.sent_at)))) AS notice_sent_at,
+      EXISTS (SELECT FROM public.customer_portal_access_closures c JOIN public.customer_portal_access_closure_notices cn ON cn.id = c.notice_id
+              WHERE c.company_id = p_company_id AND c.customer_id = r.customer_id AND c.reopened_at IS NOT NULL
+                AND cn.grace_anchor_at = r.grace_anchor_at) AS reopened
+    FROM rel r
+    LEFT JOIN public.customer_portal_access_closure_notices n
+      ON n.company_id = p_company_id AND n.customer_id = r.customer_id AND n.grace_anchor_at = r.grace_anchor_at
+  )
+  SELECT x.customer_id,
+    CASE WHEN NOT x.ceased THEN 'not_ceased'
+         WHEN x.grace_anchor_at IS NULL THEN 'not_ceased'
+         WHEN x.grace_ends_at > now() THEN 'grace_period'
+         WHEN x.reopened THEN 'manually_reopened'
+         WHEN x.notice_id IS NULL THEN 'notice_due'
+         WHEN x.notice_sent_at IS NULL THEN 'notice_pending_delivery'
+         WHEN x.notice_sent_at + interval '14 days' > now() THEN 'notice_period'
+         ELSE 'closable' END,
+    CASE WHEN x.ceased AND x.grace_anchor_at IS NULL THEN ARRAY['grace_anchor_unresolved'] ELSE x.reason_codes END,
+    x.grace_anchor_at, x.grace_ends_at, x.notice_id, x.notice_sent_at, x.notice_sent_at + interval '14 days'
+  FROM x
+$$;
+
 CREATE FUNCTION public.gridex_failed_portal_access_closure_notices_v1(p_company_id uuid)
-  RETURNS TABLE(customer_id uuid, communication_log_id uuid, grace_anchor_at timestamptz, retry_due boolean)
+  RETURNS TABLE(customer_id uuid, communication_log_id uuid, grace_anchor_at timestamptz, retry_due boolean, attempts integer)
   LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $$
   SELECT s.customer_id, n.communication_log_id, n.grace_anchor_at,
     -- Ändrad adress får ett nytt mejl direkt. Annars görs högst tre försök med sju dagar emellan.
     coalesce(lower(btrim(cu.email)) IS DISTINCT FROM lower(btrim(last.to_email)) AND nullif(btrim(cu.email), '') IS NOT NULL, false)
-      OR (tries.n < 3 AND last.ended_at <= now() - interval '7 days')
+      OR (tries.n < 3 AND last.ended_at <= now() - interval '7 days'),
+    tries.n
   FROM public.gridex_portal_access_closure_status_v1(p_company_id) s
   JOIN public.customer_portal_access_closure_notices n ON n.id = s.notice_id AND n.company_id = p_company_id
   JOIN public.customers cu ON cu.id = s.customer_id AND cu.company_id = p_company_id
   JOIN LATERAL (
-    SELECT o.to_email, o.status, coalesce(o.dead_letter_at, o.failed_at, o.blocked_at, o.updated_at) AS ended_at
+    SELECT o.to_email,
+      o.status IN ('failed', 'cancelled', 'blocked_tenant_state') OR (o.status = 'sent' AND (l.bounced_at IS NOT NULL
+        OR l.status = 'bounced' OR (l.status = 'failed' AND l.failed_at >= o.sent_at))) AS undelivered,
+      CASE WHEN o.status = 'sent' THEN coalesce(l.bounced_at, l.failed_at, o.sent_at)
+        ELSE coalesce(o.dead_letter_at, o.failed_at, o.blocked_at, o.updated_at) END AS ended_at
     FROM public.tenant_email_outbox o
+    LEFT JOIN public.communication_logs l ON l.id = o.communication_log_id AND l.company_id = p_company_id
     WHERE o.company_id = p_company_id AND o.customer_id = s.customer_id
       AND o.communication_log_id = n.communication_log_id AND o.email_type = 'portal.access_closure_notice'
     ORDER BY o.created_at DESC, o.id DESC LIMIT 1
-  ) last ON last.status IN ('failed', 'cancelled', 'blocked_tenant_state')
+  ) last ON last.undelivered
   CROSS JOIN LATERAL (
-    SELECT count(*) AS n FROM public.tenant_email_outbox o
+    SELECT count(*)::integer AS n FROM public.tenant_email_outbox o
     WHERE o.company_id = p_company_id AND o.customer_id = s.customer_id
       AND o.email_type = 'portal.access_closure_notice' AND o.created_at >= n.grace_anchor_at
   ) tries

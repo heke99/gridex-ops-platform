@@ -2,7 +2,7 @@
 // Den verkliga koden mot en databas i minnet. Bara påhittade uppgifter.
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RestMemory, Row } from './fixtures/rest-memory-write'
 
 const uuid = (group: number, n: number) => `${String(group).padStart(8, '0')}-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -35,6 +35,8 @@ vi.mock('@/app/admin/customers/[id]/profile-actions.part-1', () => {
   }
 })
 
+// Den första inläsningen kan ta längre tid än ett enskilt prov får.
+beforeAll(async () => { await import('@/lib/tenant/emailBranding') }, 60_000)
 beforeEach(async () => {
   await import('@/lib/supabase/service')
   io.db.tables = {}
@@ -135,7 +137,7 @@ describe('stängning av portalen efter avslutat kundförhållande', () => {
     return { outcome, calls, sendNotice }
   }
   const pending = { customer_id: CUSTOMER, stage: 'notice_pending_delivery', grace_anchor_at: '2026-01-01T00:00:00Z' }
-  const failed = { customer_id: CUSTOMER, communication_log_id: 'log-1', grace_anchor_at: '2026-01-01T00:00:00Z', retry_due: false }
+  const failed = { customer_id: CUSTOMER, communication_log_id: 'log-1', grace_anchor_at: '2026-01-01T00:00:00Z', retry_due: false, attempts: 1 }
 
   it('OPS-116: kund 1 001 får också sin avisering', async () => {
     const stages = [...Array.from({ length: 1000 }, (_, i) => ({ customer_id: uuid(5, i + 1), stage: 'active', grace_anchor_at: null })), { ...pending, stage: 'notice_due' }]
@@ -147,7 +149,7 @@ describe('stängning av portalen efter avslutat kundförhållande', () => {
     const { outcome, sendNotice } = await run({ stages: [pending], failed: [failed] })
     expect(outcome.notices).toMatchObject({ undelivered: 1, resent: 0 })
     expect(sendNotice).not.toHaveBeenCalled()
-    expect(io.tasks).toEqual([expect.objectContaining({ companyId: A, customerId: CUSTOMER, taskType: 'contact_customer', matchDescription: true, requirePersisted: true })])
+    expect(io.tasks).toEqual([expect.objectContaining({ companyId: A, customerId: CUSTOMER, taskType: 'contact_customer', matchDescription: true, includeClosed: true, requirePersisted: true, description: expect.stringContaining('(försök 1)') })])
   })
   it('PROD-96: ett nytt försök ersätter det misslyckade mejlet', async () => {
     const { outcome, sendNotice, calls } = await run({ stages: [pending], failed: [{ ...failed, retry_due: true }] })

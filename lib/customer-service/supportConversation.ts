@@ -409,9 +409,7 @@ export async function addCustomerSupportMessage(input: CustomerScope & {
   const body = boundedText(input.message, MESSAGE_MAX_LENGTH, 'message')
   if (!body) throw new SupportConversationError('support_message_required', 'Meddelande krävs.')
   const supportCase = await findCustomerSupportCase(input, input.caseReference)
-  if (CLOSED_STATUSES.includes(supportCase.status)) {
-    throw new SupportConversationError('support_case_closed', 'Ärendet är avslutat. Skapa ett nytt ärende.', 409)
-  }
+  // Databasen läser kvittot före ärendets läge: ett omförsök får sitt sparade meddelande även när ärendet hunnit avslutas.
   const row = await customerSupportCommand('gridex_add_customer_support_message_v2', {
     p_company_id: input.companyId, p_customer_id: input.customerId, p_case_id: supportCase.id,
     p_api_client_id: input.apiClientId, p_portal_identity_id: input.portalIdentityId, p_message: body,

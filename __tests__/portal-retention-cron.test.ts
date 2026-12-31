@@ -7,6 +7,7 @@ const rpcMock = vi.fn()
 const sendMock = vi.fn()
 const lockKeys: string[] = []
 let companyRows: { id: string }[] = []
+let portalUrl: string | null = null
 
 vi.mock('@/lib/automation/locks', () => ({
   withAutomationLock: async (input: { lockKey: string; run: () => Promise<unknown> }) => {
@@ -27,7 +28,7 @@ vi.mock('@/lib/supabase/service', () => {
     q.limit = () => q
     q.maybeSingle = async () => ({
       data: table === 'customers' ? { id: 'c', email: 'kund@example.test', full_name: 'Test Kund', customer_number: 'K1' }
-        : { id: 'co', name: 'Bolag', support_email: 'support@example.test' },
+        : { id: 'co', name: 'Bolag', support_email: 'support@example.test', customer_portal_url: portalUrl, branding: {} },
       error: null,
     })
     q.then = (resolve: (v: unknown) => unknown) =>
@@ -109,6 +110,12 @@ describe('portal retention cron route', () => {
     expect(await res.json()).toEqual({ ok: true, skipped: 'disabled' })
     expect(rpcMock).not.toHaveBeenCalled()
     expect(sendMock).not.toHaveBeenCalled()
+  })
+
+  it.each([['https://mina.bolag-a.example/', /^https:\/\/mina\.bolag-a\.example\/$/], [null, /\/login$/]])('PROD-268: portaladressen %s i aviseringen', async (url, expected) => {
+    portalUrl = url
+    try { await GET(req()) } finally { portalUrl = null }
+    expect(sendMock.mock.calls[0][0].variables.portal_url).toMatch(expected)
   })
 
   it('runs per company under the automation lock; notice is sent and recorded before closing', async () => {

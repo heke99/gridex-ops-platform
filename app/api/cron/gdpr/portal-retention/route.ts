@@ -5,7 +5,7 @@ import { withAutomationLock } from '@/lib/automation/locks'
 import { supabaseService } from '@/lib/supabase/service'
 import { listRetentionCronCompanyIds } from '@/lib/gdpr/retentionCronCompanies'
 import { tenantDb } from '@/lib/supabase/tenantDb'
-import { getBaseAppUrl } from '@/lib/auth/urls'
+import { customerPortalUrlOf } from '@/lib/tenant/emailBranding'
 import { sendCompanyEmail } from '@/lib/email/sendCompanyEmail'
 import {
   readPortalRetentionCronConfig,
@@ -39,7 +39,7 @@ const sendNotice: SendClosureNotice = async ({ companyId, customerId, accessClos
   const db = tenantDb(companyId)
   const [{ data: customer, error: customerError }, { data: company, error: companyError }] = await Promise.all([
     (db.from('customers').select('id,email,first_name,full_name,name,customer_number') as CustomerLookup).eq('id', customerId).maybeSingle(),
-    db.unscoped().from('companies').select('id,name,support_email').eq('id', companyId).maybeSingle(),
+    db.unscoped().from('companies').select('id,name,support_email,customer_portal_url,branding').eq('id', companyId).maybeSingle(),
   ])
   if (customerError || companyError || !customer || !company) return { ok: false, errorCode: 'portal_retention_notice_lookup_failed' }
   const to = typeof customer.email === 'string' ? customer.email.trim() : ''
@@ -59,7 +59,7 @@ const sendNotice: SendClosureNotice = async ({ companyId, customerId, accessClos
       company_name: String(company.name ?? ''),
       access_closure_date: accessClosureDate,
       support_email: String(company.support_email ?? ''),
-      portal_url: getBaseAppUrl(),
+      portal_url: customerPortalUrlOf(company),
     },
     metadata: { source: 'portal_retention_cron', customer_number: customer.customer_number ?? null },
   })

@@ -125,6 +125,22 @@ describe('PROD-245 och PROD-256: supportmeddelanden', () => {
     expect((await rows('select id from public.customer_case_events')).length).toBe(2)
     await expect(send('k2', 'Annat')).rejects.toThrow(/support_message_idempotency_conflict/)
   })
+  it('samma nyckel från två kunder ger två meddelanden', async () => {
+    await seed(`insert into public.customers(id, company_id, status) values ('${id(53)}', '${company}', 'active') on conflict do nothing;
+      insert into public.customer_cases(id, company_id, customer_id, title, status, source, metadata)
+        values ('${id(54)}', '${company}', '${id(53)}', 'Fråga', 'open', 'tenant_support_customer_portal', '{"support_case":true}')`)
+    const first = await send('delad')
+    const second = await asService<{ id: string; customer_id: string }>('select public.gridex_add_customer_support_message_v2($1,$2,$3,$4,null,$5,$6) r', [company, id(53), id(54), client, 'Hej', 'delad'])
+    expect(second.id).not.toBe(first.id)
+    expect(second.customer_id).toBe(id(53))
+    expect((await send('delad')).id).toBe(first.id)
+  })
+  it('ett omförsök får sitt meddelande även när ärendet har avslutats, men nya nekas', async () => {
+    const first = await send('före')
+    await seed(`update public.customer_cases set status = 'closed' where id = '${caseId}'`)
+    expect((await send('före')).id).toBe(first.id)
+    await expect(send('efter')).rejects.toThrow(/support_case_closed/)
+  })
   it('motprov: en anslutning som inte hör till bolaget kan inte spara meddelanden', async () => {
     await seed(`insert into public.companies(id, name) values ('${id(50)}', 'Bolag B') on conflict do nothing;
       insert into public.integration_api_clients(id, company_id, name, key_prefix, secret_hash) values ('${id(51)}', '${id(50)}', 'B', 'prov-b', 'prov') on conflict do nothing`)
@@ -141,7 +157,7 @@ describe('PROD-96: aviseringen om stängd portal kom aldrig fram', () => {
     'select communication_log_id, retry_due from public.gridex_failed_portal_access_closure_notices_v1($1)', [company])
   const mail = (n: number, logId: string, status: string, to = 'kund@example.test') => `insert into public.tenant_email_outbox(id, company_id, customer_id, email_type, to_email, subject, html_body, status, communication_log_id, failed_at, created_at)
     values ('${id(n)}', '${company}', '${customer}', 'portal.access_closure_notice', '${to}', 'x', 'x', '${status}', '${logId}', ${status === 'failed' ? "now() - interval '1 day'" : 'null'}, now() - interval '2 days')`
-  beforeEach(() => seed(`delete from public.tenant_email_outbox; delete from public.customer_portal_access_closure_notices;
+  beforeEach(() => seed(`delete from public.tenant_email_outbox; delete from public.communication_logs; delete from public.customer_portal_access_closure_notices;
     delete from public.customer_info_requests; delete from public.customer_cases;
     update public.customers set status = 'terminated', ended_at = '2026-01-01', email = 'kund@example.test' where id = '${customer}';
     insert into public.customer_portal_access_closure_notices(company_id, customer_id, grace_anchor_at, communication_log_id, recorded_by)
@@ -157,6 +173,19 @@ describe('PROD-96: aviseringen om stängd portal kom aldrig fram', () => {
     expect(await replace()).toMatchObject({ duplicate: true })
     expect(await failed()).toEqual([])
     expect(await rows(`select stage from public.gridex_portal_access_closure_status_v1('${company}')`)).toEqual([{ stage: 'notice_pending_delivery' }])
+  })
+  it('ett mejl som studsat stänger inte portalen, men ett som kom fram gör det', async () => {
+    const stage = async () => (await rows<{ stage: string }>(`select stage from public.gridex_portal_access_closure_status_v1('${company}')`))[0]?.stage
+    await seed(`${mail(45, log, 'sent')}; update public.tenant_email_outbox set sent_at = now() - interval '20 days';
+      insert into public.communication_logs(id, company_id, customer_id, recipient_email, status, sent_at)
+        values ('${log}', '${company}', '${customer}', 'kund@example.test', 'sent', now() - interval '20 days')`)
+    expect(await stage()).toBe('closable')
+    expect(await failed()).toEqual([])
+    await seed(`update public.communication_logs set status = 'bounced', bounced_at = now() - interval '1 day' where id = '${log}'`)
+    expect(await stage()).toBe('notice_pending_delivery')
+    expect(await failed()).toEqual([{ communication_log_id: log, retry_due: false }])
+    await asService('select public.gridex_close_ceased_portal_access_v1($1,$2,false) r', [company, actor])
+    expect(await rows('select is_active from public.customer_portal_accounts')).toEqual([{ is_active: true }])
   })
   it('ett mejl som väntar i kön räknas inte som misslyckat och kan inte bytas ut', async () => {
     await seed(mail(43, log, 'queued'))
