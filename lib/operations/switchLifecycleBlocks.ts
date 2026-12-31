@@ -162,7 +162,12 @@ async function withdrawalReleases(supabase: SupabaseClient, caseId: string | nul
 
   const stop = (row.metadata as { switchStop?: { at?: unknown } } | null)?.switchStop?.at
   const since = typeof stop === 'string' && Number.isFinite(Date.parse(stop)) ? stop : row.created_at
-  if (!since) return false
+  return since ? hasLaterAgreement(supabase, companyId, customerId, since, target) : false
+}
+
+/** Har kunden tecknat avtalet efter den här tiden? */
+async function hasLaterAgreement(supabase: SupabaseClient, companyId: string, customerId: string, since: string,
+  target: Pick<SwitchLifecycleTarget, 'contractId' | 'meteringPointId'>): Promise<boolean> {
   let later = supabase.from('customer_contracts').select('id').eq('company_id', companyId).gt('created_at', since)
   if (target.contractId) later = later.eq('id', target.contractId)
   else {
@@ -410,6 +415,9 @@ export async function findActiveSwitchLifecycleBlock(
         id: String(row.id),
         companyId: row.company_id ? String(row.company_id) : null,
         customerId: String(row.customer_id),
+        // Uppföljningen av en ånger sparar avtalet i sin omfattning. Då gäller den bara det avtalet.
+        contractId: decisionType === 'withdrawal' && metadata.scopeType === 'contract'
+          ? exactScopeId(typeof metadata.scopeId === 'string' ? metadata.scopeId : null) : null,
         siteId: row.site_id ? String(row.site_id) : null,
         meteringPointId: row.metering_point_id ? String(row.metering_point_id) : null,
         decisionType,
@@ -421,7 +429,11 @@ export async function findActiveSwitchLifecycleBlock(
         createdAt: row.created_at ? String(row.created_at) : null,
       }
 
-      if (scopeMatches(block, target)) return block
+      if (!scopeMatches(block, target)) continue
+      // Samma regel som för ångern: ett avtal som kunden tecknar efteråt berörs inte.
+      if (decisionType === 'withdrawal' && !block.contractId && params.companyId && block.createdAt
+        && await hasLaterAgreement(supabase, params.companyId, params.customerId, block.createdAt, target)) continue
+      return block
     }
   } catch (error) {
     if (!databaseShapeMissing(error)) throw error

@@ -151,6 +151,8 @@ export const WEAK_CONTROL: Record<string, string> = {
     'canonical_approve_first_live_send', 'ediel_activate_company_production_v1', 'gridex_ediel_smode_prepare_z13s_v1',
     'gridex_prepare_onboarding_routes_v1', 'gridex_materialize_company_operational_routes', 'last_resort_request_role_v1',
     'gridex_register_bilateral_prodat_agreement_v1'),
+  ...each('Kräver superadmin i egen session. Provbolagets handläggare stannar där. first-mail-approval-sql visar att en ägare i ett annat bolag inte kan väljas.',
+    'gridex_assign_first_send_owner_v1'),
   ...each('Kräver en hel kedja av bekräftat byte, leveransperiod och mätvärden. Provraden stannar innan raderna skiljs åt.',
     'ediel_save_production_compensation_v1', 'gridex_check_underlay_history_needs_v1', 'gridex_list_portal_contract_delivery_ends_v1',
     'gridex_portal_verified_supply_ends_v1', 'gridex_reconcile_brp_days_v1', 'gridex_release_consumption_day_v1',
@@ -163,6 +165,7 @@ export const WEAK_CONTROL: Record<string, string> = {
 
 /** Tar inget id utöver bolag och handläggare. Prövas med bolag B angivet när funktionen tar en handläggare. Ett skäl som börjar med ! betyder att det egna anropet inte behöver lyckas. */
 export const WITHOUT_ID: Record<string, string> = {
+  gridex_first_send_owner_view_v1: '!Kräver superadmin i egen session och tar bara emot bolaget. first-mail-approval-sql visar att andra nekas och att bara bolagets egna ägare listas.',
   gridex_first_mail_overview_v1: 'Bara tjänsten får anropa och tar bara emot bolaget. first-mail-approval-sql visar att ett annat bolag inte ger något av ägarens beslut.',
   gridex_finalize_customer_contract_signature_v1: '!Tar bara kundens hemliga signeringskod, aldrig bolag eller rad-id. Koden pekar ut en enda begäran, och funktionen kräver att begäran, avtal och kund hör till samma bolag. Provets värde är ingen giltig kod.',
   gridex_grid_owner_name_key: 'Enda argumentet är namntext. Exakt funktionskropp, båda bolagens värden och avsaknad av skrivningar prövas separat.',

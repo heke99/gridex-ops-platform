@@ -1018,7 +1018,7 @@ export default function ContractOfferAdminForm({
                   snapshotValue(offer, "production_compensation_ore_per_kwh"),
                 )}
                 required={priceSource === "manual"}
-                helpText="Det fasta priset måste vara över 0 öre/kWh."
+                helpText="Priset kan vara 0 öre/kWh men inte negativt."
               />
             </fieldset>
             <input

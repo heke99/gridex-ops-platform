@@ -30,3 +30,8 @@ export async function assignFirstSendOwner(companyId: string, membershipId: stri
   if (error || (data !== 'assigned' && data !== 'unchanged')) throw new Error('first_send_owner_unverified')
   return data
 }
+
+/** Sant bara för en superadmin. Databasen svarar, eftersom sidans roller också släpper in annan plattformspersonal. */
+export async function currentUserIsSuperadmin(companyId: string): Promise<boolean> {
+  return readFirstSendOwner(companyId).then(() => true, () => false)
+}

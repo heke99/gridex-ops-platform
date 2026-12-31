@@ -70,6 +70,7 @@ const decision = (scope_type: string, scope_id: string | null) => ({
 })
 let decisions: ReturnType<typeof decision>[]
 let withdrawalCase: Record<string, unknown> | null
+let followUps: Record<string, unknown>[]
 let requestAliases: { contract_id?: string | null; customer_contract_id?: string | null }
 let readings: URL[]
 let client: SupabaseClient
@@ -79,6 +80,7 @@ beforeEach(() => {
   decisions = [decision('contract', contractA)]
   requestAliases = {}
   withdrawalCase = null
+  followUps = []
   readings = []
   io.nextCreateStep.mockRejectedValue(new Error('Reached ordinary supplier ownership check'))
   io.authorization.mockResolvedValue({ covered: true, missing: [], healed: false, schemaAvailable: true })
@@ -104,6 +106,8 @@ beforeEach(() => {
         } else if (table === 'customer_contract_lifecycle_readiness_v') {
           rows = [{ customer_contract_id: url.searchParams.get('customer_contract_id')?.slice(3),
             accepted_document_count: 5, switch_ready: true, blockers: [] }]
+        } else if (table === 'customer_operation_tasks') {
+          rows = url.searchParams.get('task_type')?.startsWith('in.') ? followUps : []
         } else if (table === 'customer_cases') {
           rows = withdrawalCase ? [withdrawalCase] : []
         } else if (table === 'customer_contracts' && url.searchParams.has('created_at')) {
@@ -221,6 +225,18 @@ describe('kunden har ångrat sig för hela kunden', () => {
   it('kan ärendet inte läsas ligger stoppet kvar, och en senare ånger döljer inte ett annat stopp', async () => {
     withdrawal(); withdrawalCase = null; await stopped(contractB)
     withdrawal(); decisions = [...decisions, decision('customer', null)]; await stopped(contractB)
+  })
+  it('en öppen uppföljning av ångern stoppar bara avtal som fanns då', async () => {
+    decisions = []
+    const task = { id: 'uppgift', company_id: companyId, customer_id: customerId, site_id: null, metering_point_id: null,
+      task_type: 'customer_withdrawal_followup', status: 'open', title: 'Följ upp ångrad kund', description: 'x', metadata: {}, created_at: '2026-11-10T10:00:00Z' }
+    followUps = [task]
+    await stopped(contractA); await allowed(contractB)
+    // Ett annat stopp längre ned i listan gäller fortfarande.
+    followUps = [task, { ...task, id: 'dubblett', task_type: 'duplicate_review' }]
+    await stopped(contractB)
+    followUps = [{ ...task, metadata: { scopeType: 'contract', scopeId: contractB } }]
+    await stopped(contractB); await allowed(contractA)
   })
   it('beredskapskontrollen följer samma regel', async () => {
     withdrawal()

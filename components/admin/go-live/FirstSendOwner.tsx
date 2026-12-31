@@ -19,7 +19,7 @@ export function FirstSendOwner({ companyId, view }: { companyId: string; view: F
         </label>
         {view.startsOver ? <p className="text-amber-900">Byter du person måste den nya godkänna en första anmälan igen. Innan dess kan inga nya elavtal signeras.</p> : null}
         <PendingButton className="min-h-11 rounded-xl bg-emerald-700 px-4 py-2 font-semibold text-white" pendingLabel="Sparar">Utse den som godkänner</PendingButton>
-      </form> : <p>Bolaget har ingen aktiv ägare med inloggning och behörighet till byten. <Link href={`/admin/platform/companies/${companyId}`} className="font-semibold underline">Öppna bolaget</Link> och lägg till en ägare först.</p>}
+      </form> : <p>Bolaget har ingen aktiv ägare med inloggning och behörighet till byten. <Link href={`/admin/companies/${companyId}/users`} className="font-semibold underline">Lägg till en ägare</Link> först.</p>}
     </>}
   </section>
 }

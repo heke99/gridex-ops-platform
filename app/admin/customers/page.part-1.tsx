@@ -407,7 +407,7 @@ export function buildCustomerOperationsSummary(params: {
  primaryDescription:
  'Minst ett leverantörsbyte saknar utskick och behöver förberedas eller kontrolleras.',
  priorityRank: 5,
- priorityLabel: 'Förbered utskick',
+ priorityLabel: 'Anmäl till nätägaren',
  }
  }
 
