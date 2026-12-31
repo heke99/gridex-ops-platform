@@ -877,6 +877,7 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_metering_mail_block_v1: meteringCase(),
   gridex_metering_mail_open_case_v1: { prepare: () => `${meteringMail}; delete from public.metering_mail_proposals; delete from public.metering_request_cases`,
     args: pick => ({ p_data_request_id: pick('grid_owner_data_requests'), p_start: '2026-10-31T23:00:00Z', p_end: '2026-11-30T23:00:00Z', p_resolution: 'month', p_decision: 'mejla' }) },
+  gridex_metering_mail_defer_v1: { prepare: () => `${meteringMail}; delete from public.metering_mail_deferrals`, args: pick => ({ p_data_request_id: pick('grid_owner_data_requests'), p_source_key: 'tyst', p_unreadable: false }) },
   gridex_metering_mail_mark_refused_v1: meteringCase({ args: pick => ({ p_data_request_id: pick('grid_owner_data_requests') }) }),
   gridex_approve_metering_mail_proposal_v1: { actor: 'platform', prepare: () => meteringMail, args: pick => ({ p_proposal_id: pick('metering_mail_proposals'), p_rows_hash: 'PROV' }) },
 }
