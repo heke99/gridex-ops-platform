@@ -1,7 +1,7 @@
 // Rättningarna 20270120679555–557 och den riktiga inbjudan mot hela databasschemat.
 // Alla namn, id och adresser är påhittade.
 import type { PGlite } from '@electric-sql/pglite'
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { orgNumber, seedCaptureCatalogs } from './helpers/captureCatalogs'
 import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
@@ -181,6 +181,23 @@ describe('inbjudan', () => {
     h.found = null; h.user = { id: STAFF, email: EMAIL }
     h.invite.mockResolvedValue({ data: { user: { id: STAFF, email: EMAIL, invited_at: '2026-10-01' } }, error: null })
     c = await company()
+  })
+
+  it.each([{}, { sendEmail: true as const }])('PROD-49: inbjudan skapar ett väntande mejljobb %j', async options => {
+    type Command = Parameters<typeof provisionCompanyInvitation>[0]
+    expectTypeOf<Command['sendEmail']>().toEqualTypeOf<true | undefined>()
+    const result = await provisionCompanyInvitation({
+      companyId: c, email: EMAIL, membershipRole: 'support', roleKey: 'customer_service_agent',
+      actorUserId: ADMIN, source: 'prov', ...options,
+    })
+    expect(result).toMatchObject({ email: EMAIL, emailSent: false, emailError: null })
+    expect(await rows(`select i.status as invitation, j.status as delivery
+      from company_invitations i join company_provisioning_jobs j
+        on j.company_id=i.company_id and j.idempotency_key=i.idempotency_key
+      where i.company_id=$1 and i.token=$2 and j.job_key='auth_invite'`, [c, result.invitationToken]))
+      .toEqual([{ invitation: 'pending', delivery: 'pending' }])
+    expect(h.invite).not.toHaveBeenCalled()
+    expect(h.otp).not.toHaveBeenCalled()
   })
 
   it('PROD-132: pågående utskick återanvänds, en utgången eller återkallad inbjudan ger en ny', async () => {

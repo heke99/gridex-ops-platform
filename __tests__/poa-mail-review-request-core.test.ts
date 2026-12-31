@@ -175,6 +175,21 @@ describe('baseline', () => {
     expect(db.tables.grid_owner_information_requests[0].last_error_code).toBe('tenant_organization_number_missing')
   })
 
+  it('PROD-13: fel i händelseloggen stoppar inte nätförfrågan och röjer inga kunduppgifter', async () => {
+    const db = seed()
+    port.db = db
+    db.hooks.push(({ table, op }) => table === 'power_of_attorney_events' && op === 'insert'
+      ? { code: '23514', message: 'anlaggning@owner.example' } : null)
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const result = await run()
+      expect(result.status).toBe('manual_email_queued')
+      expect(db.tables.manual_email_outbox).toEqual([expect.objectContaining({ request_id: result.requestId, status: 'queued' })])
+      expect(log).toHaveBeenCalledExactlyOnceWith('[facility information] power of attorney event was not saved',
+        { companyId: CO, requestId: result.requestId, code: '23514' })
+    } finally { log.mockRestore() }
+  })
+
   it('queues one outbox row and records the chosen contact channel on the request (#14)', async () => {
     const db = seed()
     port.db = db

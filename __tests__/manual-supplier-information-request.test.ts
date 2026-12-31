@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { isDeepStrictEqual } from 'node:util'
 import { createFakeDb, type FakeDb } from './helpers/poaMailFakeDb'
 
@@ -52,14 +52,20 @@ function seed(): FakeDb {
 }
 
 let db: FakeDb
-beforeEach(async () => {
+function installPorts() {
   vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-18T12:00:00Z'))
   vi.stubEnv('VERCEL_ENV', 'production'); vi.stubEnv('GRIDEX_MANUAL_OPS_ENVIRONMENT', '')
   vi.stubEnv('MANUAL_GRID_OWNER_SAFE_RECIPIENT', '')
   db = seed(); port.db = db; port.sends = []
-  // Load the real notification dependency after installing the fake database.
-  // Its initial transform belongs to setup, not the timed review transition.
-  await import("@/lib/customer-operations/supplierSwitchOrchestration")
+}
+beforeAll(async () => {
+  installPorts()
+  try {
+    await import('@/lib/customer-operations/supplierSwitchOrchestration')
+  } finally { vi.useRealTimers(); vi.unstubAllEnvs() }
+}, 180_000)
+beforeEach(() => {
+  installPorts()
   // Finite external RPC port for these outbox/review tests. The real SQL
   // authentication, locking and ordering are exercised by the hold SQL suite.
   Object.assign(db.client, { rpc: async (name: string, args: Row) => {
@@ -127,6 +133,21 @@ async function recordSupplierReview(request: Row, inboundId: string, text: strin
 }
 
 describe('supplier inquiry queue', () => {
+  it('AVT-083: fel i händelseloggen lämnar handelsförfrågan i kön och loggar bara bolags- och ärende-id', async () => {
+    db.hooks.push(({ table, op }) => table === 'power_of_attorney_events' && op === 'insert'
+      ? { code: '23514', message: 'fullmakt@supplier.example' } : null)
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      expect((await queueManualSupplierInformationRequest(input)).status).toBe('queued')
+      const request = db.tables.grid_owner_information_requests[0]
+      expect(request).toMatchObject({ status: 'manual_email_queued', company_id: CO })
+      expect(db.tables.manual_email_outbox).toEqual([expect.objectContaining({ request_id: request.id, status: 'queued' })])
+      expect(log).toHaveBeenCalledExactlyOnceWith('[supplier information] power of attorney event was not saved',
+        { companyId: CO, requestId: request.id })
+      expect(port.sends).toHaveLength(0)
+    } finally { log.mockRestore() }
+  })
+
   it('dispatches the public CIR supplier branch through the real manual outbox', async () => {
     const requestId = '22222222-2222-4222-8222-222222222222'
     db.tables.customer_info_requests[0].id = requestId

@@ -48,6 +48,9 @@ vi.mock('@/lib/supabase/server', () => ({
             company_id: companyId,
             company_name: companyId === companyA ? 'Solkraft' : 'Vindkraft',
             active_customers: companyId === companyA ? 11 : 23,
+            poa_requested: companyId === companyA ? 7 : 1,
+            poa_active: companyId === companyA ? 5 : 2,
+            metering_requests_total: companyId === companyA ? 3 : 4,
             forecast_12m_kwh: companyId === companyA ? 12000 : 31000,
           }))
           const configuredTotal = io.portfolioTotals[platform]
@@ -121,6 +124,16 @@ describe('ADM-09 white-label portfolio export', () => {
 })
 
 describe('White-label portfolio selection and CSV', () => {
+  it('PROD-313: visar skapade och giltiga fullmakter i skilda kolumner för vald månad', async () => {
+    const html = renderToStaticMarkup(await PortfolioPage({ searchParams: Promise.resolve({ platform: platformA, month: '2026-11' }) }))
+    expect(html).toContain('Skapade fullmakter och skickade begäranden i månaden')
+    const headings = [...html.matchAll(/<th\b[^>]*>([^<]*)<\/th>/g)].map(match => match[1])
+    const cells = [...html.matchAll(/<td\b[^>]*>(.*?)<\/td>/g)].map(match => match[1])
+    expect(cells[headings.indexOf('Skapade fullmakter')]).toBe('7')
+    expect(cells[headings.indexOf('Giltiga fullmakter')]).toBe('5')
+    expect(cells[headings.indexOf('Mätvärdesbegäran')]).toBe('3')
+  })
+
   it('exports the same authorized company rows and totals as the visible overview', async () => {
     io.platformCompanies[platformA] = [companyA, companyB]
     const html = renderToStaticMarkup(await PortfolioPage({ searchParams: Promise.resolve({ platform: platformA, month: '2026-11' }) }))

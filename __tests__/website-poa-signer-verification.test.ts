@@ -26,6 +26,7 @@ const io = vi.hoisted(() => ({
   rows: {} as Record<string, Row[]>,
   inserts: [] as Array<{ table: string; row: Row }>,
   updates: [] as Array<{ table: string; row: Row }>,
+  rejectEventInsert: false,
   customer: null as Row | null,
 }))
 
@@ -36,6 +37,9 @@ vi.mock('@/lib/supabase/service', () => {
     const filters: Row = {}
     let op: 'select' | 'insert' | 'update' = 'select'
     const single = () => {
+      if (io.rejectEventInsert && table === 'power_of_attorney_events' && op === 'insert') {
+        return { data: null, error: { code: '23514', message: 'application@example.test' } }
+      }
       if (op === 'insert') return { data: { id: `${table}-${io.inserts.length}` }, error: null }
       if (op === 'update') return { data: null, error: null }
       if (table === 'customers' && io.customer) {
@@ -230,6 +234,20 @@ describe('website POA repair writer stores an unverified fullmakt as pending_ver
     })
     return io.inserts.find(item => item.table === 'powers_of_attorney')?.row as Row
   }
+  it('PROD-13: sparar webbfullmakten trots loggfel och loggar bara interna id och felkod', async () => {
+    io.rejectEventInsert = true
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      expect(await repair(OTHER_PERSON)).toMatchObject({ status: 'pending_verification' })
+      expect(archive.calls).toHaveLength(1)
+      expect(log).toHaveBeenCalledExactlyOnceWith('[website application] power of attorney events were not saved',
+        { companyId: COMPANY, applicationId: 'application-5e', code: '23514' })
+    } finally {
+      io.rejectEventInsert = false
+      log.mockRestore()
+    }
+  })
+
   it('does not insert a signed row or active relational scopes on the website claim', async () => {
     const row = await repair(OTHER_PERSON)
     expect(row).toMatchObject({ status: 'pending_verification', signed_at: null,
