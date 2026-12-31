@@ -189,6 +189,43 @@ it('adds a later verified owner to both active companies once, with separate sen
   }
 }, 60_000)
 
+it('håller bolaget i drift när en nätägare byter adress i registret: bara den gamla vägen spärras', async () => {
+  await addNetwork(2)
+  for (const { company } of [A, B]) { await newApproval(company); expect(await finish(company)).toMatchObject({ status: 'live' }) }
+  await sync()
+  const state = () => rows(`select s.company_id,s.state,s.state_version,s.blocked_reason,l.locked from ediel_production_state s
+    join ediel_send_locks l on l.company_id=s.company_id and l.environment='production' order by 1`)
+  const before = await state(), x = network(1), moved = uid(7802)
+  // Som importen: den gamla raden väntar på prövning och den nya adressen är en ny rad, här redan verifierad.
+  await db.exec(`update platform_actor_routes set is_verified=false,status='needs_review',auto_send_allowed=false where id='${x.route}'`)
+  await seed(db, `insert into platform_actor_routes(id,actor_id,environment,message_family,status,is_verified,auto_send_allowed,communication_type,communication_address,party_id,interchange_party_id,registry_market,subaddress,metadata)
+      select '${moved}',actor_id,environment,message_family,'active',true,true,communication_type,'ny@motpart.example',party_id,interchange_party_id,registry_market,subaddress,metadata from platform_actor_routes where id='${x.route}';
+    insert into gridex_registry_import.batches(source_sha256,normalized_sha256,source_bytes,source_kind,actor_user_id,import_run_id,ui_run_id,result,created_at)
+      select encode(sha256('ny fil'::bytea),'hex'),b.normalized_sha256,'ny fil'::bytea,b.source_kind,b.actor_user_id,'${uid(7803)}','${uid(7804)}',b.result,b.created_at
+      from gridex_registry_import.batches b join gridex_registry_import.market_current m using(source_sha256) where m.actor_id='${x.actor}';
+    insert into gridex_registry_import.normalized_batches(source_sha256,records) select encode(sha256('ny fil'::bytea),'hex'),n.records
+      from gridex_registry_import.normalized_batches n join gridex_registry_import.market_current m using(source_sha256) where m.actor_id='${x.actor}';
+    insert into gridex_registry_import.market_records(actor_id,market,source_sha256,record_sha256,record) select actor_id,market,encode(sha256('ny fil'::bytea),'hex'),record_sha256,record
+      from gridex_registry_import.market_records where actor_id='${x.actor}';
+    insert into gridex_registry_import.route_market_sources(route_id,actor_id,market,source_sha256,record_sha256,wire_tuple)
+      select r.id,m.actor_id,m.market,m.source_sha256,m.record_sha256,gridex_registry_import.route_tuple_v1(r) from platform_actor_routes r
+      join gridex_registry_import.market_records m on m.actor_id=r.actor_id and m.source_sha256=encode(sha256('ny fil'::bytea),'hex') where r.id='${moved}';
+    insert into gridex_registry_import.route_market_current(route_id,source_sha256) values ('${moved}',encode(sha256('ny fil'::bytea),'hex'));
+    update gridex_registry_import.market_current set source_sha256=encode(sha256('ny fil'::bytea),'hex') where actor_id='${x.actor}'`)
+  await sync()
+  const { openCompanyReplyRoutes } = await import('@/lib/ediel/replyRoutes')
+  expect((await openCompanyReplyRoutes({ companyId: A.company, actorUserId: APPROVER, deadline: Date.now() + 60_000 })).opened).toHaveLength(1)
+  expect(await rows(`select metadata->>'platform_actor_route_id' as registry,receiver_email,is_enabled from ediel_route_profiles
+    where company_id=$1 and message_family='EDIEL_ACK' and receiver_ediel_id=$2 order by is_enabled`, [A.company, x.id])).toEqual([
+    { registry: x.route, receiver_email: x.address, is_enabled: false }, { registry: moved, receiver_email: 'ny@motpart.example', is_enabled: true }])
+  await db.exec(`update ediel_route_profiles set is_enabled=false where company_id='${A.company}' and message_family='PRODAT' and receiver_ediel_id='${x.id}'`)
+  expect(await state()).toEqual(before)
+  // Den gamla adressen går inte att sända till. Den andra nätägarens väg är oförändrad.
+  const source = (route: string) => rows<{ s: string }>(`select gridex_registry_import.route_source_v1($1)->>'status' as s`, [route])
+  expect(await source(x.route)).toEqual([{ s: 'held' }])
+  for (const route of [moved, network(2).route]) expect(await source(route)).toEqual([{ s: 'source_qualified' }])
+}, 60_000)
+
 it('keeps absent or changed sources, gas, test, stopped routes and another company’s owners out of a fresh approval', async () => {
   for (let n = 2; n <= 13; n++) await addNetwork(n, 'PRODAT', 'PRODAT', n === 5 ? 'GAS' : 'EL')
   await seed(db, `
