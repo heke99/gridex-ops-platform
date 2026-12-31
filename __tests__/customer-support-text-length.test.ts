@@ -55,7 +55,7 @@ describe('support text limits (API-73)', () => {
   })
 
   it('rejects an over-long follow-up message before looking up the case', async () => {
-    const error = await addCustomerSupportMessage({ ...scope, caseReference: 'support_case_x', message: 'M'.repeat(8001) })
+    const error = await addCustomerSupportMessage({ ...scope, caseReference: 'support_case_x', message: 'M'.repeat(8001), idempotencyKey: 'key-4' })
       .catch((caught) => caught)
     expect(error).toMatchObject({ code: 'support_text_too_long', status: 422, field: 'message' })
     expect(state.selects).toEqual([])

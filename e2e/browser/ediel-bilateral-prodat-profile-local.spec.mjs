@@ -6,8 +6,8 @@ const f=enabled?JSON.parse(readFileSync(process.env.GRIDEX_BILATERAL_PROFILE_FIX
 async function login(page,email){await page.goto('/login');await page.getByLabel('E-post').fill(email);await page.getByLabel('Lösenord').fill(process.env.GRIDEX_EDIEL_CASE_TEST_PASSWORD);await page.getByRole('button',{name:'Logga in'}).click();await page.waitForURL(url=>!url.pathname.startsWith('/login'))}
 test('actual upload, private original download, separate keyboard review and reload create one bilateral profile and no market activation',async({browser},info)=>{
  // The issuer's dates are UTC. This form uses the browser's local clock.
- const writer=await browser.newPage({timezoneId:'UTC'});await login(writer,f.actorEmail);await writer.goto('/admin/ediel/bilateral-prodat-sources');await expect(writer.getByRole('heading',{name:'Bilateralt PRODAT-förfarande',exact:true})).toBeVisible()
- await expect(writer.getByRole('heading',{name:'Z03H är avstängt',exact:true})).toBeVisible()
+ const writer=await browser.newPage({timezoneId:'UTC'});await login(writer,f.actorEmail);await writer.goto('/admin/ediel/bilateral-prodat-sources');await expect(writer.getByRole('heading',{name:'Överenskommelser med nätföretag',exact:true})).toBeVisible()
+ await expect(writer.getByRole('heading',{name:'Överenskommen anmälan är avstängd',exact:true})).toBeVisible()
  await expect(writer.getByRole('button',{name:'Registrera avtalet',exact:true})).toBeVisible()
  expect(f.submission.kind).toBe('own_end_h')
  await writer.getByLabel('Vald anvisning',{exact:true}).selectOption(f.rulePackId);await writer.getByLabel('Nätområde',{exact:true}).selectOption(f.gridAreaCode);await writer.getByLabel('Dokumenterad överenskommelse',{exact:true}).selectOption(f.agreementId);await writer.getByLabel('Gäller från',{exact:true}).fill('2000-01-02T00:00');await writer.getByLabel('Gäller till',{exact:true}).fill('2099-01-01T00:00')
@@ -22,7 +22,7 @@ test('actual upload, private original download, separate keyboard review and rel
  const download=await reviewer.request.get(`/api/ediel/bilateral-prodat-sources/${archived.artifactId}/source`);expect(download.headers()['cache-control']).toBe('private, no-store');expect(await download.text()).toBe(f.sourceText)
  await reviewer.getByLabel('Beslut',{exact:true}).selectOption('approve');await reviewer.getByLabel('Motivering',{exact:true}).fill('Separate exact original and synthetic issuer verifier review')
  const button=reviewer.getByRole('button',{name:'Registrera granskning',exact:true});await button.focus();await expect(button).toBeFocused();const reviewed=reviewer.waitForResponse(r=>r.url().endsWith(`/${archived.artifactId}/review`)&&r.request().method()==='POST');await reviewer.keyboard.press('Enter');expect((await reviewed).status()).toBe(200)
- await expect(reviewer.getByText('Källkvalificerad profil',{exact:true})).toBeVisible();await writer.reload();await expect(writer.getByRole('heading',{name:'Z03H är avstängt',exact:true})).toBeVisible();await expect(writer.getByText('Källkvalificerad profil',{exact:true})).toBeVisible()
+ await expect(reviewer.getByText('Källkvalificerad profil',{exact:true})).toBeVisible();await writer.reload();await expect(writer.getByRole('heading',{name:'Överenskommen anmälan är avstängd',exact:true})).toBeVisible();await expect(writer.getByText('Källkvalificerad profil',{exact:true})).toBeVisible()
  await reviewer.setViewportSize({width:375,height:812});await reviewer.addStyleTag({content:'html{zoom:2}'});expect(await reviewer.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2)).toBe(true)
  await info.attach('bilateral-original-separate-review-reload',{body:await reviewer.screenshot({fullPage:true}),contentType:'image/png'});await writer.close();await reviewer.close()
 })

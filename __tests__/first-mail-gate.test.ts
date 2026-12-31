@@ -408,7 +408,7 @@ it.each([false,true])('requires a separate decision and a matching receipt, manu
   expect(await confirm(first)).toBe(true)
   await db.query('update '+table(first)+' set subject=$1 where id=$2',[first.subject,first.id])
   expect(await confirm(first)).toBe(true)
-  const audit=await db.query('select decision_id,prior_id,superseded_at from gridex_first_mail.decisions where channel=$1 order by approved_at',[first.channel])
+  const audit=await db.query<{decision_id:string;prior_id:string|null;superseded_at:Date|null}>('select decision_id,prior_id,superseded_at from gridex_first_mail.decisions where channel=$1 order by approved_at',[first.channel])
   expect(audit.rows).toHaveLength(4)
   expect(audit.rows[0].superseded_at).not.toBeNull()
   expect(audit.rows[1].prior_id).toBe(audit.rows[0].decision_id)

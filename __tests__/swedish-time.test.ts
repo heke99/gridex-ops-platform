@@ -1,4 +1,4 @@
-import { globSync, readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
@@ -46,7 +46,7 @@ describe('SIM-60: svensk tid', () => {
   })
   it('ingen vy visar tid utan tidszon utöver den krympande listan', () => {
     const wrong: string[] = []
-    for (const path of ['app', 'components', 'lib'].flatMap((root) => globSync(`${root}/**/*.{ts,tsx}`))) {
+    for (const path of ['app', 'components', 'lib'].flatMap((root) => readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((name) => /\.tsx?$/.test(name)).map((name) => `${root}/${name}`))) {
       const source = readFileSync(path, 'utf8')
       if (!/toLocale|DateTimeFormat/.test(source)) continue
       const found = withoutTimeZone(path, source), allowed = REMAINING[path] ?? 0

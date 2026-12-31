@@ -9,6 +9,7 @@ import {createClient,type SupabaseClient} from '@supabase/supabase-js'
 import {afterAll,beforeAll,expect,it} from 'vitest'
 import {supabaseService} from '@/lib/supabase/service'
 import {orderTerms} from '@/lib/customer-contracts/productionReceiptTerms'
+import {archiveSignedCustomerContractPdf} from '@/lib/customer-contracts/documents'
 import {archiveOnlineSignaturePoa} from '@/lib/customer-contracts/onlineSigning'
 import {poaMailEvidenceFingerprint} from '@/lib/email/poaMailEvidence'
 import {futureNativeSupplyDate,literal,nativeSql as sql,seedNormalSwitchNativeFixture,type NormalSwitchStageNativeFixture} from './helpers/ediel-normal-switch-native-fixture'
@@ -354,7 +355,13 @@ it('uploads genuine private PDF, verifies exact bytes/hash and document-bound sc
  FROM public.customer_authorization_documents d JOIN public.authorization_scopes s ON s.authorization_document_id=d.id AND s.company_id=d.company_id AND s.customer_id=d.customer_id
  WHERE d.power_of_attorney_id=${literal(poaId)} AND d.company_id=${literal(f.companyId)} AND d.customer_contract_id=${literal(p.contractId)} AND d.status='active'`)
  expect(document).toMatchObject({id:expect.any(String),company:f.companyId,customer:f.customerId,sha:archive.sha256,scopes:['supplier_switch','facility_information_lookup']})
- expect(after.job).toMatchObject({status:'queued',review_reason_code:null})
+ // Fullmakten ensam räcker inte: bytet väntar tills även det signerade avtalets PDF är arkiverad (679703).
+ expect(after.job).toMatchObject({status:'blocked',review_reason_code:'poa_archive_pending'})
+ const contractPdf=await PDFDocument.create();contractPdf.addPage().drawText('SYNTHETIC LOCAL NATIVE signed contract archive')
+ const contractDocument=await archiveSignedCustomerContractPdf({companyId:f.companyId,customerContractId:p.contractId,pdfBuffer:Buffer.from(await contractPdf.save()),generationSnapshot:{synthetic:true,signature_request_id:p.requestId}})
+ expect(original(p).job).toMatchObject({status:'blocked',review_reason_code:'poa_archive_pending'})
+ const bound=await supabaseService.from('customer_contracts').update({document_sha256:contractDocument.document_sha256}).eq('id',p.contractId).eq('company_id',f.companyId).is('document_sha256',null).select('document_sha256').single()
+ expect(bound.error).toBeNull();expect(original(p).job).toMatchObject({status:'queued',review_reason_code:null})
  expect({poa:{...after.poa,metadata:undefined,updated_at:undefined,document_path:undefined,document_hash:undefined,document_id:undefined},signature:after.signature,signedAt:after.signedAt,price:after.price}).toEqual(immutableBefore)
  const ownDocs=await own.from('customer_authorization_documents').select('id').eq('id',document.id);expect(ownDocs.error).toBeNull();expect(ownDocs.data).toHaveLength(1)
  const otherDocs=await foreign.from('customer_authorization_documents').select('id').eq('id',document.id);expect(otherDocs.error).toBeNull();expect(otherDocs.data).toHaveLength(0)

@@ -7,7 +7,7 @@ async function login(page,email){await page.goto('/login');await page.getByLabel
 test('actual upload, private original download, separate keyboard review and reload create one ground and no market activation',async({browser},info)=>{
  // The issuer's dates are UTC. This form uses the browser's local clock.
  const writer=await browser.newPage({timezoneId:'UTC'});await login(writer,f.actorEmail);await writer.goto(`/admin/ediel/regulated-supply?contract=${encodeURIComponent(f.contractId)}`);await expect(writer.getByRole('heading',{name:'Rättsgrund för särskild leverans',exact:true})).toBeVisible()
- await writer.getByLabel('Avtal och anläggning',{exact:true}).selectOption(f.contractId);await writer.getByLabel('Dokumenterad överenskommelse',{exact:true}).selectOption(f.agreementId);await writer.getByLabel('Gäller från',{exact:true}).fill('2026-10-14T23:00')
+ await writer.getByLabel('Avtal och anläggning',{exact:true}).selectOption(f.contractId);await writer.getByLabel('Dokumenterad överenskommelse',{exact:true}).selectOption(f.agreementId);await writer.getByLabel('Gäller från',{exact:true}).fill(new Date(f.submission.startAt).toISOString().slice(0,16))
  await writer.getByLabel('Originalunderlag',{exact:true}).setInputFiles({name:'synthetic-legal-original.pdf',mimeType:'application/pdf',buffer:Buffer.from(f.sourceText)})
  await writer.getByLabel('Underlagets beteckning enligt överenskommelsen',{exact:true}).fill(f.submission.source.reference);await writer.getByLabel('Version',{exact:true}).fill('1')
  await writer.getByLabel('Utfärdarens signerade intyg',{exact:true}).setInputFiles({name:'synthetic-issuer-receipt.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(f.submission.issuerReceipt))})

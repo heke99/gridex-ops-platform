@@ -273,7 +273,7 @@ describe('tenant and customer isolation', () => {
     await expect(support.findCustomerSupportCase({ companyId: TENANT_A, customerId: CUSTOMER_A2 }, reference)).rejects.toMatchObject({ code: 'support_case_not_found' })
     await expect(support.findCustomerSupportCase({ companyId: TENANT_B, customerId: CUSTOMER_B1 }, reference)).rejects.toMatchObject({ code: 'support_case_not_found' })
     await expect(support.addCustomerSupportMessage({
-      companyId: TENANT_A, customerId: CUSTOMER_A2, caseReference: reference, apiClientId: 'client-a', portalIdentityId: null, message: 'hej',
+      companyId: TENANT_A, customerId: CUSTOMER_A2, caseReference: reference, apiClientId: 'client-a', portalIdentityId: null, message: 'hej', idempotencyKey: 'prov-275',
     })).rejects.toMatchObject({ code: 'support_case_not_found' })
     expect((await support.listCustomerSupportCases({ companyId: TENANT_A, customerId: CUSTOMER_A2 }, {})).items).toEqual([])
   })
@@ -317,7 +317,7 @@ describe('idempotency and lifecycle', () => {
     // Databasfunktionen avgör: den läser kvittot före ärendets läge (ratta-w-portal-sql.test.ts).
     rpc.mockResolvedValueOnce({ data: null, error: { code: 'P0001', message: 'support_case_closed' } })
     await expect(support.addCustomerSupportMessage({
-      ...scopeA1, caseReference: created.case.case_reference, apiClientId: 'client-a', portalIdentityId: null, message: 'en till',
+      ...scopeA1, caseReference: created.case.case_reference, apiClientId: 'client-a', portalIdentityId: null, message: 'en till', idempotencyKey: 'prov-319',
     })).rejects.toMatchObject({ code: 'support_case_closed' })
   })
 
@@ -364,7 +364,7 @@ describe('atomic quota transaction boundary (T10)', () => {
     const before = db.customer_case_events.length
     rpc.mockResolvedValueOnce({ data: null, error: { code: 'P0001', message: 'support_message_quota_exceeded' } })
     await expect(support.addCustomerSupportMessage({
-      ...scopeA1, caseReference: created.case.case_reference, apiClientId: 'client-a', portalIdentityId: null, message: 'ping',
+      ...scopeA1, caseReference: created.case.case_reference, apiClientId: 'client-a', portalIdentityId: null, message: 'ping', idempotencyKey: 'prov-366',
     })).rejects.toMatchObject({ code: 'support_quota_exceeded', status: 429 })
     expect(db.customer_case_events).toHaveLength(before)
   })
@@ -386,7 +386,7 @@ describe('atomic quota transaction boundary (T10)', () => {
     const created = await openCase('close-race')
     rpc.mockResolvedValueOnce({ data: null, error: { code: 'P0001', message: 'support_case_closed' } })
     await expect(support.addCustomerSupportMessage({
-      ...scopeA1, caseReference: created.case.case_reference, apiClientId: 'client-a', portalIdentityId: null, message: 'ping',
+      ...scopeA1, caseReference: created.case.case_reference, apiClientId: 'client-a', portalIdentityId: null, message: 'ping', idempotencyKey: 'prov-388',
     })).rejects.toMatchObject({ code: 'support_case_closed', status: 409 })
   })
 

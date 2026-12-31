@@ -95,7 +95,7 @@ describe('leveransfönster', () => {
     const scope = { companyId: COMPANY, customerId: CUSTOMER }
     let looked = 0
     const windows = Array.from({ length: 1000 }, (_, i) => {
-      const reference = publicReference('metering_point', COMPANY, uuid(3, i + 1))
+      const reference = String(publicReference('metering_point', COMPANY, uuid(3, i + 1)))
       return { facility_reference: 'f', get metering_point_reference() { looked += 1; return reference }, from: '2026-06-01T00:00:00.000000Z', to: '2026-07-01T00:00:00.000000Z' }
     })
     io.references = 0

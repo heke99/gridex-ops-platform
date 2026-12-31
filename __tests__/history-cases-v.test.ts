@@ -98,11 +98,11 @@ function zip(files: Record<string, string>): Buffer {
   end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(Object.keys(files).length, 8); end.writeUInt16LE(Object.keys(files).length, 10); end.writeUInt32LE(directory.length, 12); end.writeUInt32LE(offset, 16)
   return Buffer.concat([...parts, directory, end])
 }
-const sheet = (cells: string, extra: Record<string, string> = {}) => parseEdielTgtUploadedTestDataFile({ fileName: 'test.xlsx', bytes: zip({
+const sheet = (cells: string, extra: Record<string, string> = {}) => parseEdielTgtUploadedTestDataFile({ fileName: 'test.xlsx', bytes: Uint8Array.from(zip({
   'xl/worksheets/sheet1.xml': `<worksheet><sheetData><row r="1">${cells}</row></sheetData></worksheet>`,
   'xl/styles.xml': '<styleSheet><numFmts><numFmt numFmtId="164" formatCode="yyyy\\-mm\\-dd"/><numFmt numFmtId="165" formatCode="0.00&quot; dygn&quot;"/></numFmts><cellStyleXfs><xf numFmtId="14"/></cellStyleXfs><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="164"/><xf numFmtId="165"/></cellXfs></styleSheet>',
   ...extra,
-}) }).text
+})).buffer }).text
 
 describe('PROD-304: datum från Excel', () => {
   it('visar datum som ÅÅÅÅ-MM-DD och rör inte vanliga tal', () => {
