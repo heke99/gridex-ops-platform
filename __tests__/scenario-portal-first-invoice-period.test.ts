@@ -44,3 +44,14 @@ it('handles a February start and keeps a neutral text without a known start', as
   expect(html).toContain('Den första fakturan avser tiden från leveransstart till slutet av samma månad')
   expect(html).not.toContain('första hela förbrukningsmånad')
 })
+
+it.each([
+  ['2027-07-10T00:00:00+01:00', '9 juli'],
+  ['2027-07-10T00:00:00+02:00', '9 juli'],
+  ['2027-07-10T00:00:00.000001+01:00', '10 juli'],
+  ['2027-07-10T12:00:00+02:00', '10 juli'],
+])('visar sista leveransdagen vid exklusivt slut %s', async (market_end_at, day) => {
+  io.periods = [{ start_date: '2027-07-01', market_end_at, status: 'ending', company_id: 'co-1', customer_id: 'cust-1' }]
+  expect(await render()).toContain('1 juli 2027 – ' + day + ' 2027')
+  expect(io.reads[0].searchParams.getAll('in')).toContain('status:active,confirmed_by_grid_owner,ending')
+})

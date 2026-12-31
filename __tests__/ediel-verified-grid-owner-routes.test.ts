@@ -126,6 +126,8 @@ beforeAll(async () => {
   await applyForwardMigration(db, '20270120679196_role_bound_verified_prodat_routes')
   await applyForwardMigration(db, '20270120679197_verified_permission_route_selection')
   await applyActorTestMigrations(db)
+  await applyForwardMigration(db, '20270120680240_moved_grid_owner_route_opens')
+  await applyForwardMigration(db, '20270120680243_approved_snapshot_reads_one_row')
 }, 300_000)
 beforeEach(async () => {
   await db.exec('begin')
@@ -189,41 +191,198 @@ it('adds a later verified owner to both active companies once, with separate sen
   }
 }, 60_000)
 
-it('håller bolaget i drift när en nätägare byter adress i registret: bara den gamla vägen spärras', async () => {
+/** Som importen: den gamla raden väntar på prövning, och den nya adressen är en ny rad i en ny fil för samma aktör. */
+async function moveNetwork(n: number, moved: string, address: string, from = network(n).route, set = '') {
+  const [x] = await rows<{ actor: string }>('select actor_id actor from platform_actor_routes where id=$1', [from]), sha = `encode(sha256('${moved}'::bytea),'hex')`
+  await db.exec(`update platform_actor_routes set is_verified=false,status='needs_review',auto_send_allowed=false where id='${from}'`)
+  await seed(db, `insert into platform_actor_routes(id,actor_id,environment,message_family,status,is_verified,auto_send_allowed,communication_type,communication_address,party_id,interchange_party_id,registry_market,subaddress,metadata)
+      select '${moved}',actor_id,environment,message_family,'active',true,true,communication_type,'${address}',party_id,interchange_party_id,registry_market,subaddress,metadata from platform_actor_routes where id='${from}';
+    ${set}
+    insert into gridex_registry_import.batches(source_sha256,normalized_sha256,source_bytes,source_kind,actor_user_id,import_run_id,ui_run_id,result,created_at)
+      select ${sha},b.normalized_sha256,'${moved}'::bytea,b.source_kind,b.actor_user_id,gen_random_uuid(),gen_random_uuid(),b.result,b.created_at+interval '1 millisecond'
+      from gridex_registry_import.batches b join gridex_registry_import.market_current m using(source_sha256) where m.actor_id='${x.actor}';
+    insert into gridex_registry_import.normalized_batches(source_sha256,records) select ${sha},n.records
+      from gridex_registry_import.normalized_batches n join gridex_registry_import.market_current m using(source_sha256) where m.actor_id='${x.actor}';
+    insert into gridex_registry_import.market_records(actor_id,market,source_sha256,record_sha256,record) select r.actor_id,r.market,${sha},r.record_sha256,r.record
+      from gridex_registry_import.market_records r join gridex_registry_import.market_current m using(actor_id,market,source_sha256) where r.actor_id='${x.actor}';
+    insert into gridex_registry_import.route_market_sources(route_id,actor_id,market,source_sha256,record_sha256,wire_tuple)
+      select r.id,m.actor_id,m.market,m.source_sha256,m.record_sha256,gridex_registry_import.route_tuple_v1(r) from platform_actor_routes r
+      join gridex_registry_import.market_records m on m.actor_id='${x.actor}' and m.source_sha256=${sha} where r.id='${moved}';
+    insert into gridex_registry_import.route_market_current(route_id,source_sha256) values ('${moved}',${sha});
+    update gridex_registry_import.market_current set source_sha256=${sha} where actor_id='${x.actor}'`)
+}
+const companyStates = () => rows(`select s.company_id,s.state,s.state_version,s.blocked_reason,l.locked from ediel_production_state s
+  join ediel_send_locks l on l.company_id=s.company_id and l.environment='production' order by 1`)
+const routesTo = (n: number, company: string = A.company) => rows(`select p.message_family as family,p.metadata->>'platform_actor_route_id' as registry,p.receiver_email as address,
+  p.is_enabled and r.is_active as open,p.production_mode as mode from ediel_route_profiles p join communication_routes r on r.id=p.communication_route_id
+  where p.company_id=$1 and p.receiver_ediel_id=$2 order by 1,4,2`, [company, network(n).id])
+
+it('öppnar den nya vägen utan handläggare när en nätägare byter adress, en och två gånger, och håller bolagen i drift', async () => {
   await addNetwork(2)
   for (const { company } of [A, B]) { await newApproval(company); expect(await finish(company)).toMatchObject({ status: 'live' }) }
   await sync()
-  const state = () => rows(`select s.company_id,s.state,s.state_version,s.blocked_reason,l.locked from ediel_production_state s
-    join ediel_send_locks l on l.company_id=s.company_id and l.environment='production' order by 1`)
-  const before = await state(), x = network(1), moved = uid(7802)
-  // Som importen: den gamla raden väntar på prövning och den nya adressen är en ny rad, här redan verifierad.
-  await db.exec(`update platform_actor_routes set is_verified=false,status='needs_review',auto_send_allowed=false where id='${x.route}'`)
-  await seed(db, `insert into platform_actor_routes(id,actor_id,environment,message_family,status,is_verified,auto_send_allowed,communication_type,communication_address,party_id,interchange_party_id,registry_market,subaddress,metadata)
-      select '${moved}',actor_id,environment,message_family,'active',true,true,communication_type,'ny@motpart.example',party_id,interchange_party_id,registry_market,subaddress,metadata from platform_actor_routes where id='${x.route}';
-    insert into gridex_registry_import.batches(source_sha256,normalized_sha256,source_bytes,source_kind,actor_user_id,import_run_id,ui_run_id,result,created_at)
-      select encode(sha256('ny fil'::bytea),'hex'),b.normalized_sha256,'ny fil'::bytea,b.source_kind,b.actor_user_id,'${uid(7803)}','${uid(7804)}',b.result,b.created_at
-      from gridex_registry_import.batches b join gridex_registry_import.market_current m using(source_sha256) where m.actor_id='${x.actor}';
-    insert into gridex_registry_import.normalized_batches(source_sha256,records) select encode(sha256('ny fil'::bytea),'hex'),n.records
-      from gridex_registry_import.normalized_batches n join gridex_registry_import.market_current m using(source_sha256) where m.actor_id='${x.actor}';
-    insert into gridex_registry_import.market_records(actor_id,market,source_sha256,record_sha256,record) select actor_id,market,encode(sha256('ny fil'::bytea),'hex'),record_sha256,record
-      from gridex_registry_import.market_records where actor_id='${x.actor}';
-    insert into gridex_registry_import.route_market_sources(route_id,actor_id,market,source_sha256,record_sha256,wire_tuple)
-      select r.id,m.actor_id,m.market,m.source_sha256,m.record_sha256,gridex_registry_import.route_tuple_v1(r) from platform_actor_routes r
-      join gridex_registry_import.market_records m on m.actor_id=r.actor_id and m.source_sha256=encode(sha256('ny fil'::bytea),'hex') where r.id='${moved}';
-    insert into gridex_registry_import.route_market_current(route_id,source_sha256) values ('${moved}',encode(sha256('ny fil'::bytea),'hex'));
-    update gridex_registry_import.market_current set source_sha256=encode(sha256('ny fil'::bytea),'hex') where actor_id='${x.actor}'`)
+  const before = await companyStates(), other = await routesTo(2), x = network(1), first = uid(7802), second = uid(7803)
+  const attested = () => rows('select id,ended_at from gridex_ediel_readiness.production_attestations order by id')
+  const signed = await attested()
+  await moveNetwork(1, first, 'ny@motpart.example')
+  expect(await sync()).toMatchObject({ opened: 2, held: 0, failed: 0, remaining: 0 })
+  for (const { company } of [A, B]) expect(await routesTo(1, company)).toEqual(['EDIEL_ACK', 'PRODAT'].flatMap(family => [
+    { family, registry: x.route, address: x.address, open: false, mode: 'disabled' }, { family, registry: first, address: 'ny@motpart.example', open: true, mode: 'live' }]))
+  expect(await sync()).toMatchObject({ opened: 0, held: 0, failed: 0, remaining: 0 })
+  await moveNetwork(1, second, 'nyast@motpart.example', first)
+  expect(await sync()).toMatchObject({ opened: 2, held: 0, failed: 0 })
+  expect((await routesTo(1)).filter(row => row.open)).toEqual(['EDIEL_ACK', 'PRODAT'].map(family => ({ family, registry: second, address: 'nyast@motpart.example', open: true, mode: 'live' })))
+  expect(await rows('select platform_actor_route_id as r from company_market_party_routes where company_id=$1 and market_party_id=$2 and active', [A.company, x.actor])).toEqual([{ r: second }])
+  expect(await companyStates()).toEqual(before); expect(await routesTo(2)).toEqual(other); expect(await attested()).toEqual(signed)
+  // De gamla adresserna går inte att sända till.
+  const source = (route: string) => rows<{ s: string }>(`select gridex_registry_import.route_source_v1($1)->>'status' as s`, [route])
+  for (const route of [x.route, first]) expect(await source(route)).toEqual([{ s: 'held' }])
+  for (const route of [second, network(2).route]) expect(await source(route)).toEqual([{ s: 'source_qualified' }])
+}, 90_000)
+
+it('flyttar inte vägen när någon har stängt kvittensvägen, säger varför och flyttar den när kvittensvägen är öppen igen', async () => {
+  await newApproval(); expect(await finish()).toMatchObject({ status: 'live' })
+  const before = await routesTo(1), next = uid(7802)
+  // Bara vägens regel prövas här. Att bolaget stoppas av en stängning för hand provas i r4456-own-changes-block-production.
+  const reply = (open: boolean) => seed(db, `update ediel_route_profiles set is_enabled=${open} where company_id='${A.company}' and message_family='EDIEL_ACK' and receiver_ediel_id='${network(1).id}'`)
+  await reply(false)
+  await moveNetwork(1, next, 'ny@motpart.example')
+  expect(await sync()).toMatchObject({ opened: 0, failed: 0, held: 1, heldReasons: { reply_route_closed: 1 } })
+  expect((await routesTo(1)).filter(row => row.registry === next)).toEqual([])
+  const { readUnmovedGridOwnerRoutes } = await import('@/lib/ediel/verifiedGridOwnerRoutes')
+  expect((await readUnmovedGridOwnerRoutes()).items).toEqual([{ receiver: network(1).id, family: 'PRODAT', reason: 'reply_route_closed', companies: 1 }])
+  await reply(true)
+  expect(await routesTo(1)).toEqual(before)
+  expect(await sync()).toMatchObject({ opened: 1, failed: 0, held: 0 })
+  expect((await routesTo(1)).filter(row => row.open).map(row => row.registry)).toEqual([next, next])
+  expect((await readUnmovedGridOwnerRoutes()).items).toEqual([])
+}, 90_000)
+
+/** Som i produktion: en äldre registerrad utan marknad, med samma adress, och bolagets äldre väg till den.
+ * PRODAT-vägen är öppen men aldrig aktiverad. Mätvärdesvägen spärrades av systemet för PRODAT:s referens. */
+async function legacyRoutes(list: number[], company: string, sender: string, setting: string) {
+  for (const [i, family] of (['PRODAT', 'UTILTS'] as const).entries()) {
+    const id = (kind: number, n: number) => uid(20000 + 20000 * kind + 10000 * i + n)
+    for (const n of list) {
+      const x = network(n)
+      await seed(db, `
+        insert into platform_actor_routes(id,actor_id,environment,message_family,status,is_verified,auto_send_allowed,communication_type,communication_address,party_id,interchange_party_id,registry_market,subaddress,metadata)
+          values ('${id(0, n)}','${x.actor}','production','${family}','needs_review',false,false,'SMTP','${x.address}','${x.id}','${x.id}',null,${family === 'PRODAT' ? "'PRODAT'" : 'null'},'{}');
+        insert into communication_routes(id,company_id,route_name,is_active,route_scope,route_type,grid_owner_id,target_system,endpoint,target_email,auth_config,supported_payload_version,environment_type,market_party_role,counterparty_ediel_id,route_group,supported_message_families)
+          values ('${id(1, n)}','${company}','Nät ${n} ${family}',true,'${family === 'PRODAT' ? 'supplier_switch' : 'meter_values'}','ediel_partner','${x.owner}','production_ediel','${x.address}','${x.address}','{"platform_actor_route_id":"${id(0, n)}"}','${family}','production','grid_owner','${x.id}','grid_owner','["${family}"]');
+        insert into ediel_route_profiles(id,company_id,communication_route_id,environment,environment_type,route_name,sender_ediel_id,own_ediel_id,receiver_ediel_id,counterparty_ediel_id,message_family,application_reference,is_active,is_enabled,production_mode,is_production_ready,receiver_email,smtp_to,metadata)
+          values ('${id(2, n)}','${company}','${id(1, n)}','production','production','Nät ${n} ${family}','${sender}','${sender}','${x.id}','${x.id}','${family}','23-DDQ-PRODAT',true,${family === 'PRODAT'},'disabled',false,'${x.address}','${x.address}',
+            '{"platform_actor_route_id":"${id(0, n)}","sender_settings_id":"${setting}","materialized_from":"gridex_materialize_company_operational_routes"${family === 'UTILTS' ? ',"quarantineReason":"legacy_utilts_route_contains_prodat_application_reference"' : ''}}');
+        insert into company_market_party_routes(company_id,market_party_id,message_family,environment,platform_actor_route_id,communication_route_id,route_profile_id,active,metadata)
+          values ('${company}','${x.actor}','${family}','production','${id(0, n)}','${id(1, n)}','${id(2, n)}',true,'{}')`)
+    }
+  }
+}
+/** Nätägaren har även en ny mätvärdesrad i den aktuella filen. */
+const meterRow = (n: number) => seed(db, `
+  insert into platform_actor_routes(id,actor_id,environment,message_family,status,is_verified,auto_send_allowed,communication_type,communication_address,party_id,interchange_party_id,registry_market,metadata)
+    select '${uid(90000 + n)}',actor_id,environment,'UTILTS','active',true,true,communication_type,communication_address,party_id,interchange_party_id,registry_market,'{"subaddress_status":"not_required_confirmed"}' from platform_actor_routes where id='${network(n).route}';
+  insert into gridex_registry_import.route_market_sources(route_id,actor_id,market,source_sha256,record_sha256,wire_tuple)
+    select r.id,s.actor_id,s.market,s.source_sha256,s.record_sha256,gridex_registry_import.route_tuple_v1(r) from platform_actor_routes r join gridex_registry_import.route_market_sources s on s.route_id='${network(n).route}' where r.id='${uid(90000 + n)}';
+  insert into gridex_registry_import.route_market_current(route_id,source_sha256) select '${uid(90000 + n)}',source_sha256 from gridex_registry_import.route_market_current where route_id='${network(n).route}';
+  update grid_owners set utilts_ready_for_metering_flow=true where id='${network(n).owner}'`)
+
+// Varje öppning sparar en bild av hela bolagets inställningar. Tiden växer därför med antalet. NATAGARE=150 provar full storlek.
+const LARGE = Number(process.env.NATAGARE ?? 20)
+
+it('flyttar alla vägar från äldre registerrader med samma adress när de nya får sändas till, och lämnar resten stängda med skäl', async () => {
+  const slot = (i: number) => i < 98 ? i + 2 : i + 902
+  const all = Array.from({ length: LARGE }, (_, i) => slot(i)), renewed = all.slice(0, LARGE - LARGE / 5), missing = all.slice(LARGE - LARGE / 5)
+  const later = `id in (${renewed.flatMap(n => [network(n).route, uid(90000 + n)]).map(id => `'${id}'`).join()})`
+  for (const n of all) await addNetwork(n)
+  for (const n of [1, ...renewed]) await meterRow(n)
+  await seed(db, `update platform_actor_routes set auto_send_allowed=false where ${later};
+    delete from gridex_registry_import.route_market_current where route_id in (${missing.map(n => `'${network(n).route}'`).join()});
+    delete from platform_actor_routes where id in (${missing.map(n => `'${network(n).route}'`).join()})`)
+  const setting = (await rows<{ id: string }>(`select id from ediel_actor_settings where company_id='${GRIDEX}' and environment='production' and is_active`))[0].id
+  const sender = (await rows<{ id: string }>(`select production_ediel_id id from companies where id='${GRIDEX}'`))[0].id
+  await approveFully(db, [GRIDEX], 'UTILTS')
+  const selection = ['supplier|PRODAT', 'supplier|UTILTS']
+  await newApproval(GRIDEX, true, selection)
+  await legacyRoutes([1, ...all], GRIDEX, sender, setting)
+  await newApproval(A.company); expect(await finish()).toMatchObject({ status: 'live' })
+  expect(await finish(GRIDEX, selection)).toMatchObject({ status: 'live' })
   await sync()
+  const open = () => rows<{ family: string; receiver: string; registry: string; n: number }>(`select p.message_family family,p.receiver_ediel_id receiver,min(p.metadata->>'platform_actor_route_id') registry,count(*)::int n
+    from ediel_route_profiles p join communication_routes r on r.id=p.communication_route_id join platform_actor_routes g on g.id::text=p.metadata->>'platform_actor_route_id'
+    where p.company_id='${GRIDEX}' and p.environment='production' and p.message_family in ('PRODAT','UTILTS') and p.is_enabled and p.is_active and r.is_active and g.is_verified group by 1,2 order by 2,1`)
+  const states = await companyStates(), other = await rows(`select id,updated_at,is_enabled,production_mode from ediel_route_profiles where company_id<>'${GRIDEX}' order by id`)
+  expect(await open()).toHaveLength(2)
+  // Inget får sändas till de nya raderna ännu. Varje väg redovisas med skäl.
+  expect(await sync()).toMatchObject({ opened: 0, failed: 0, held: 2 * LARGE, heldReasons: { new_address_missing: 2 * missing.length, new_address_not_approved_for_sending: 2 * renewed.length } })
+  expect(await open()).toHaveLength(2)
+  await seed(db, `update platform_actor_routes set auto_send_allowed=true where ${later}`)
+  const { readUnmovedGridOwnerRoutes } = await import('@/lib/ediel/verifiedGridOwnerRoutes')
+  expect((await readUnmovedGridOwnerRoutes()).opening).toBe(3 * renewed.length)
+  const started = Date.now()
+  // Som i drift: det som inte hinns med tas i nästa körning.
+  let result = await sync({ timeMs: 20_000 }), total = result.opened
+  for (; result.remaining > 0 && result.opened > 0; total += result.opened) result = await sync({ timeMs: 20_000 })
+  console.info(`[prov] ${total} vägar på ${Date.now() - started} ms`)
+  expect((await readUnmovedGridOwnerRoutes()).opening).toBe(0)
+  // Två vägar per nätägare för det ena bolaget och en ny PRODAT-väg för det andra.
+  expect(total).toBe(3 * renewed.length)
+  expect(result).toMatchObject({ failed: 0, remaining: 0, held: 2 * missing.length, heldReasons: { new_address_missing: 2 * missing.length } })
+  const now = await open()
+  expect(now).toHaveLength(2 * renewed.length + 2); expect(now.every(row => row.n === 1)).toBe(true)
+  // Aldrig två öppna vägar till samma nätägare, och ingen öppen väg till en nätägare utan ny rad utöver den gamla som inte går att sända till.
+  expect(await rows(`select receiver_ediel_id from ediel_route_profiles where company_id='${GRIDEX}' and environment='production' and message_family in ('PRODAT','UTILTS') and is_enabled group by receiver_ediel_id,message_family having count(*)>1`)).toEqual([])
+  expect(await rows(`select count(*)::int n from ediel_route_profiles where company_id='${GRIDEX}' and receiver_ediel_id in (${missing.map(n => `'${network(n).id}'`).join()}) and (is_production_ready or production_mode='live')`)).toEqual([{ n: 0 }])
+  expect(await companyStates()).toEqual(states)
+  expect(await rows(`select id,updated_at,is_enabled,production_mode from ediel_route_profiles where company_id<>'${GRIDEX}' order by id`)).toEqual(expect.arrayContaining(other))
+}, 3_600_000)
+
+it('håller bolaget i drift när kvittensvägarna öppnas före den nya vägen', async () => {
+  await newApproval(); expect(await finish()).toMatchObject({ status: 'live' })
+  const before = await companyStates(), moved = uid(7802)
+  await moveNetwork(1, moved, 'ny@motpart.example')
   const { openCompanyReplyRoutes } = await import('@/lib/ediel/replyRoutes')
   expect((await openCompanyReplyRoutes({ companyId: A.company, actorUserId: APPROVER, deadline: Date.now() + 60_000 })).opened).toHaveLength(1)
-  expect(await rows(`select metadata->>'platform_actor_route_id' as registry,receiver_email,is_enabled from ediel_route_profiles
-    where company_id=$1 and message_family='EDIEL_ACK' and receiver_ediel_id=$2 order by is_enabled`, [A.company, x.id])).toEqual([
-    { registry: x.route, receiver_email: x.address, is_enabled: false }, { registry: moved, receiver_email: 'ny@motpart.example', is_enabled: true }])
-  await db.exec(`update ediel_route_profiles set is_enabled=false where company_id='${A.company}' and message_family='PRODAT' and receiver_ediel_id='${x.id}'`)
-  expect(await state()).toEqual(before)
-  // Den gamla adressen går inte att sända till. Den andra nätägarens väg är oförändrad.
-  const source = (route: string) => rows<{ s: string }>(`select gridex_registry_import.route_source_v1($1)->>'status' as s`, [route])
-  expect(await source(x.route)).toEqual([{ s: 'held' }])
-  for (const route of [moved, network(2).route]) expect(await source(route)).toEqual([{ s: 'source_qualified' }])
+  expect(await companyStates()).toEqual(before)
+  expect(await sync()).toMatchObject({ opened: 1, held: 0, failed: 0 })
+  expect((await routesTo(1)).filter(row => row.open)).toMatchObject([{ family: 'EDIEL_ACK', registry: moved }, { family: 'PRODAT', registry: moved }])
+  expect(await companyStates()).toEqual(before)
+}, 60_000)
+
+it.each([
+  ['adressen inte är verifierad', `update platform_actor_routes set is_verified=false,status='needs_review' where id='${uid(7802)}';`, ''],
+  ['adressen inte är tillåten för automatisk sändning', `update platform_actor_routes set auto_send_allowed=false where id='${uid(7802)}';`, ''],
+  ['adressen tillhör en annan aktör', `update platform_actor_routes set actor_id='${network(2).actor}' where id='${uid(7802)}';`, ''],
+  ['Ediel-id är ett annat', `update platform_actor_routes set party_id='34002',interchange_party_id='34002' where id='${uid(7802)}';`, ''],
+  ['den gamla raden är stoppad för hand', `update platform_actor_routes set status='blocked' where id='${network(1).route}';`, ''],
+  ['den gamla raden finns kvar i den aktuella filen', '', `update gridex_registry_import.route_market_current set source_sha256=(select source_sha256 from gridex_registry_import.route_market_current where route_id='${uid(7802)}') where route_id='${network(1).route}'`],
+  ['bolagets väg är stängd för hand', '', `update ediel_route_profiles set is_enabled=false where message_family='PRODAT' and environment='production' and receiver_ediel_id='34001'`],
+  ['bolagets kvittensväg är stängd för hand', '', `update ediel_route_profiles set is_enabled=false where message_family='EDIEL_ACK' and environment='production' and receiver_ediel_id='34001'`],
+])('öppnar inte den nya vägen när %s, och rör inte den gamla', async (_, inside, after) => {
+  await newApproval(); expect(await finish()).toMatchObject({ status: 'live' })
+  await addNetwork(2)
+  await seed(db, `update platform_actor_routes set auto_send_allowed=false where id='${network(2).route}'`)
+  await moveNetwork(1, uid(7802), 'ny@motpart.example', network(1).route, inside)
+  if (after) await seed(db, `${after.replace(/update gridex/, `insert into gridex_registry_import.route_market_sources(route_id,actor_id,market,source_sha256,record_sha256,wire_tuple)
+    select '${network(1).route}',actor_id,market,source_sha256,record_sha256,wire_tuple from gridex_registry_import.route_market_sources where route_id='${uid(7802)}'; update gridex`)}`)
+  const before = await routesTo(1), states = await companyStates()
+  expect(await sync()).toMatchObject({ opened: 0, failed: 0 })
+  expect(await routesTo(1)).toEqual(before); expect(await companyStates()).toEqual(states)
+}, 60_000)
+
+it('öppnar inte den nya vägen med ett certifikat som inte passar, och öppnar den när certifikatet är rätt', async () => {
+  await newApproval(); expect(await finish()).toMatchObject({ status: 'live' })
+  await moveNetwork(1, uid(7802), 'ny@motpart.example')
+  const before = await routesTo(1), x = network(1)
+  io.resolve.mockRejectedValueOnce(Error('recipient_certificate_missing'))
+  expect(await sync()).toMatchObject({ opened: 0, held: 1, failed: 0 })
+  io.resolve.mockResolvedValueOnce({ raw: { id: x.certificate, owner_ediel_id: network(2).id, environment: 'production' }, fingerprintSha256: x.fingerprint })
+  expect(await sync()).toMatchObject({ opened: 0, held: 1, failed: 0 })
+  await db.exec(`update ediel_certificates set status='revoked' where id='${x.certificate}'`)
+  expect(await sync()).toMatchObject({ opened: 0, held: 1, failed: 0 })
+  expect(await routesTo(1)).toEqual(before)
+  await db.exec(`update ediel_certificates set status='active' where id='${x.certificate}'`)
+  expect(await sync()).toMatchObject({ opened: 1, held: 0, failed: 0 })
 }, 60_000)
 
 it('keeps absent or changed sources, gas, test, stopped routes and another company’s owners out of a fresh approval', async () => {
@@ -1771,6 +1930,40 @@ it.each(['supplier', 'esco'])('never adopts, duplicates or redirects the other r
   expect(await business()).toHaveLength(2)
 }, 60_000)
 
+it('öppnar den nya vägen för båda rollerna när nätägaren byter adress, och byten går till den nya vägen', async () => {
+  await seed(db,`update platform_actor_routes set auto_send_allowed=false where id='${network(1).route}'`)
+  const x = await verifiedOwner(45), moved = uid(7802)
+  await bothRoles()
+  await sync({ companyId: A.company, actorUserId: APPROVER })
+  expect(await finish(A.company, paired)).toMatchObject({ status: 'live' })
+  const before = await companyStates()
+  // Nätägarens verifiering skriver adressen och vilka registerrader den gäller. Innan den gäller den nya raden öppnas inget.
+  await moveNetwork(45, moved, 'ny@motpart.example', x.route)
+  expect(await sync()).toMatchObject({ opened: 0, failed: 0 })
+  expect((await routesTo(45)).filter(row => row.registry === moved)).toEqual([])
+  await seed(db, `update grid_owners set communication_email='ny@motpart.example',actor_registry_status='verified',verified_for_customer_flow=true,verification_metadata=verification_metadata||'{"verified_registry_routes":["${moved}"]}' where id='${x.owner}'`)
+  await db.query('select gridex_registry_import.refresh_grid_owners_v1($1)', [x.actor])
+  expect(await sync()).toMatchObject({ opened: 2, held: 0, failed: 0 })
+  expect((await routesTo(45)).filter(row => row.open && row.family === 'PRODAT')).toEqual([1, 2].map(() => ({ family: 'PRODAT', registry: moved, address: 'ny@motpart.example', open: true, mode: 'live' })))
+  expect((await routesTo(45)).filter(row => row.open && row.registry === x.route)).toEqual([])
+  expect(await switchProof(A.company, x.owner)).toMatchObject({ registryRouteId: moved, routeReadiness: { message_code: 'Z03', sender_settings_id: A.setting } })
+  expect(await companyStates()).toEqual(before)
+}, 60_000)
+
+it('öppnar den nya vägen för begäran om mätvärden när nätägaren byter adress', async () => {
+  await addNetwork(2, 'UTILTS')
+  await approveFully(db, [GRIDEX], 'UTILTS')
+  const selection = ['supplier|PRODAT', 'supplier|UTILTS'], moved = uid(7802)
+  await newApproval(GRIDEX, true, selection)
+  await sync({ companyId: GRIDEX, actorUserId: APPROVER })
+  expect(await finish(GRIDEX, selection)).toMatchObject({ status: 'live' })
+  const before = await companyStates()
+  await moveNetwork(2, moved, 'ny@motpart.example')
+  expect(await sync()).toMatchObject({ opened: 1, held: 0, failed: 0 })
+  expect((await routesTo(2, GRIDEX)).filter(row => row.open)).toEqual(['EDIEL_ACK', 'UTILTS'].map(family => ({ family, registry: moved, address: 'ny@motpart.example', open: true, mode: 'live' })))
+  expect(await companyStates()).toEqual(before)
+}, 60_000)
+
 it('keeps an explicit DGI registry declaration exclusive to the metering role and rejects stale source proof', async () => {
   await bothRoles()
   const x = network(1)
@@ -1787,3 +1980,53 @@ it('keeps an explicit DGI registry declaration exclusive to the metering role an
   expect(await finish(A.company,paired)).toMatchObject({status:'waiting'})
   expect(await business()).toMatchObject([{is_production_ready:false}])
 }, 60_000)
+
+// Körs på en riktig PostgreSQL 17 av scripts/r4456-owner-routes-native.sh. PGlite har bara en session.
+if (process.env.OWNER_ROUTES_NATIVE) it('två sessioner öppnar samma väg en gång, och två sessioner: en person stänger vägen medan systemet flyttar den', async () => {
+  const { secondSession, waitsForLock } = await import('../scripts/helpers/ownerRoutesPglite')
+  const [one, two] = [await secondSession(), await secondSession()], pid = (await two.query<{ pid: number }>('select pg_backend_pid() pid')).rows[0].pid
+  /** Anropet som nattkörningen skulle göra, utan att det görs. */
+  const planned = async () => {
+    const query = db.query.bind(db); let call: [string, unknown[]] | null = null
+    await db.exec('begin')
+    const spy = vi.spyOn(db, 'query').mockImplementation((async (sql: string, args: unknown[]) => {
+      if (sql.startsWith('select to_jsonb') && sql.includes('ediel_open_verified_grid_owner_route_v1')) call = [sql, args]
+      return query(sql, args)
+    }) as never)
+    try { expect(await sync()).toMatchObject({ opened: 1, failed: 0 }) } finally { spy.mockRestore(); await last; await db.exec('rollback') }
+    return call! as [string, unknown[]]
+  }
+  const run = async () => { await db.exec('begin'); const result = await sync(); await last; await db.exec('commit'); return result }
+  await newApproval(); expect(await finish()).toMatchObject({ status: 'live' })
+  const first = uid(7802), second = uid(7803)
+  await moveNetwork(1, first, 'ny@motpart.example')
+  await db.exec('commit')
+  let call = await planned()
+  for (const session of [one, two]) await session.query('begin; set local role service_role')
+  await one.query(...call)
+  // Den andra körningen får besked direkt och skriver inget. Vägen tas i nästa körning om den första inte blir klar.
+  expect((await two.query(...call)).rows).toEqual([{ value: { status: 'held' } }])
+  await one.query('commit')
+  await two.query('commit')
+  const open = async () => (await routesTo(1)).filter(row => row.open).map(row => `${row.family} ${row.registry}`)
+  expect(await open()).toEqual([`EDIEL_ACK ${first}`, `PRODAT ${first}`])
+  expect((await routesTo(1)).filter(row => row.registry === first)).toHaveLength(2)
+  expect(await run()).toMatchObject({ opened: 0, failed: 0, remaining: 0 })
+
+  // En person stänger vägen. Flytten som redan är på gång väntar och ser sedan stängningen.
+  await db.exec('begin')
+  await moveNetwork(1, second, 'nyast@motpart.example', first)
+  await db.exec('commit')
+  call = await planned()
+  await one.query('begin')
+  await one.query(`update ediel_route_profiles set is_enabled=false where company_id='${A.company}' and message_family='PRODAT' and environment='production' and is_enabled and receiver_ediel_id='${network(1).id}'`)
+  await two.query('begin; set local role service_role')
+  const moved = two.query(...call)
+  await waitsForLock(db, pid)
+  await one.query('commit')
+  expect((await moved).rows).toEqual([{ value: { status: 'held' } }])
+  await two.query('commit')
+  expect(await run()).toMatchObject({ opened: 0, failed: 0 })
+  expect((await routesTo(1)).filter(row => row.registry === second)).toEqual([])
+  expect((await routesTo(1)).filter(row => row.open && row.family === 'PRODAT')).toEqual([])
+}, 300_000)

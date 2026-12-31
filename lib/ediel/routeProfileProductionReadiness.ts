@@ -2,6 +2,7 @@ import { verifiedMeteringSmtp } from '@/lib/ediel/gridOwnerMailbox'
 import { isDeepStrictEqual } from 'node:util'
 import { certificateMessageScopeBlocker } from '@/lib/ediel/certificateScope'
 import { evaluateProductionTransportSecurity, type EdielRouteRuntimeRow } from '@/lib/ediel/config'
+import { failureText } from '@/lib/failureText'
 import { readRegistryRouteSource, requireRegistryDispatchSource } from '@/lib/actor-registry/registryMarketSource'
 import { EdielExecutionFailure } from '@/lib/ediel/core/failureDisposition'
 import { resolveCanonicalActorContext } from '@/lib/ediel/core/actorRegistry'
@@ -441,11 +442,18 @@ async function evaluateNetworkRequest(
     return held('sender_mismatch', 'Kontrollera bolagets eget Ediel-id och eventuellt ombud.')
   }
 
+  const problem = () => held('registry_route_not_verified', 'Kontrollera nätägarens adress i det senaste registret för el och se att bolaget använder rätt väg till nätägaren.')
+  // Registret svarar med ett eget fel när vägen inte längre gäller, till exempel när nätägaren har bytt adress.
+  // Det är ett besked om just den här vägen och får inte avbryta kontrollen av alla andra.
   const source = await requireRegistryDispatchSource({
     companyId, communicationRouteId: route.id, routeProfileId: profile.id, environment: 'production',
     messageFamily: 'UTILTS', applicationReference: profile.application_reference ?? null,
+  }).catch((error: { code?: unknown; message?: unknown }) => {
+    if (error?.message === 'ediel_registry_current_el_dispatch_source_required' ||
+      (error?.code === 'P0001' && String(error.message).startsWith('ediel_registry_'))) return null
+    throw error
   })
-  const problem = () => held('registry_route_not_verified', 'Kontrollera den aktuella EL-källan, nätägaren och bolagets koppling till den.')
+  if (!source) return problem()
   if (source.routeId !== channel.platform_actor_route_id || source.routeId !== saved.platform_actor_route_id ||
     source.market !== 'EL' || !source.roles.includes('grid_owner') || source.legalEdielId !== profile.receiver_ediel_id ||
     source.actorId !== source.wire.actorId || source.wire.interchangePartyId !== profile.receiver_ediel_id ||
@@ -464,7 +472,8 @@ async function evaluateNetworkRequest(
     getPlatformActorRoute(source.routeId),
     db.from('company_market_party_routes')
       .select('id,company_id,route_profile_id,communication_route_id,platform_actor_route_id,market_party_id,active,message_family,message_code,environment,metadata')
-      .eq('company_id', companyId)
+      // En avstängd koppling, till exempel till nätägarens gamla adress, räknas inte. Databasen kräver ändå ett enda par.
+      .eq('company_id', companyId).eq('active', true)
       .or([`route_profile_id.eq.${profile.id}`, `communication_route_id.eq.${route.id}`,
         `and(market_party_id.eq.${source.actorId},message_family.eq.UTILTS,or(environment.eq.production,and(environment.is.null,metadata->>environment.eq.production)))`,
         `and(platform_actor_route_id.eq.${source.routeId},or(message_family.is.null,message_family.neq.EDIEL_ACK))`,
@@ -606,7 +615,8 @@ async function checkBusinessRoute(
   const production = env === 'production'
   const transportFamily = family === 'UTILTS' && upper(text(profile.business_code) ?? text(profile.message_code)) === 'ERR' ? 'UTILTS_ERR' : family
   const owner = route && (route.grid_owner_id != null || route.market_party_role === 'grid_owner' || route.route_group === 'grid_owner')
-  const registryId = text(metadata(profile.metadata).platform_actor_route_id)
+  // En borttagen märkning på profilen tar inte bort kopplingen till registret.
+  const registryId = text(metadata(profile.metadata).platform_actor_route_id) ?? text(metadata(route?.auth_config).platform_actor_route_id)
   if (production && transportFamily === 'UTILTS' && !owner && registryId) {
     // A registry id alone does not establish a grid-owner relationship.
     // Preserve the established S/MIME checks for other qualified parties.
@@ -827,7 +837,7 @@ export async function refreshProductionRouteProfileReadiness(input?: {
       if (result.ready) ready += 1
       else blocked += 1
     } catch (err) {
-      errors.push({ routeProfileId: row.id, error: err instanceof Error ? err.message : String(err) })
+      errors.push({ routeProfileId: row.id, error: failureText(err) })
     }
   }
   return { checked, ready, blocked, errors }

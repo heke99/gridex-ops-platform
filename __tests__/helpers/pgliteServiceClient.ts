@@ -104,6 +104,12 @@ class Query implements PromiseLike<Result> {
     if (group) return `(${this.conditions(group[2]).join(` ${group[1]} `)})`
     const list = /^([a-z_][a-z0-9_]*)\.in\.\(([^()]*)\)$/.exec(expression)
     if (list) return list[2] ? `(${list[2].split(',').map(value => `${this.left(list[1])} = ${this.right(list[1], unquoted(value))}`).join(' or ')})` : 'false'
+    const outside = /^([a-z_][a-z0-9_]*)\.not\.in\.\(([^()]*)\)$/.exec(expression)
+    if (outside) return `(${outside[2].split(',').map(value => `${this.left(outside[1])} <> ${this.right(outside[1], unquoted(value))}`).join(' and ')})`
+    const search = /^([a-z_][a-z0-9_]*)\.ilike\.(.*)$/.exec(expression)
+    if (search) return `${this.left(search[1])} ilike ${this.bind(unquoted(search[2]).replaceAll('*', '%'))}`
+    const present = /^([a-z_][a-z0-9_]*)\.not\.is\.null$/.exec(expression)
+    if (present) return `${this.left(present[1])} is not null`
     const match = /^([a-z_][a-z0-9_]*(?:->>[A-Za-z_]+)?)\.(is|eq|neq|gt|gte|lt|lte)\.(.*)$/.exec(expression)
     if (!match) throw new Error(`unsupported filter ${expression}`)
     const [, column, operator, value] = match

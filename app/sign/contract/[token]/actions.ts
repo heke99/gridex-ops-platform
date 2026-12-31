@@ -41,6 +41,10 @@ export async function signContractAction(formData: FormData) {
       earlyStartVersion: Number.isSafeInteger(version) ? version : null,
       powerOfAttorneyAccepted: formData.get('power_of_attorney_accepted') === 'yes',
       powerOfAttorneyTermsVersion: String(formData.get('power_of_attorney_terms_version') ?? ''),
+      companySigner: formData.has('company_signer_name') ? {
+        name: String(formData.get('company_signer_name')), role: String(formData.get('company_signer_role') ?? ''),
+        confirmed: formData.get('company_signer_confirmed') === 'yes',
+      } : null,
       dynamicPriceConsentAccepted: formData.get('dynamic_price_consent') === 'yes',
       dynamicPriceRiskVersion: String(formData.get('dynamic_price_risk_version') ?? ''),
     })

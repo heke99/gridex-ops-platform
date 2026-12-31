@@ -165,10 +165,11 @@ export async function archiveLegalTextVersionAction(formData: FormData) {
     if (!existing) throw new Error('Versionen hittades inte.')
     if (existing.status === 'published') throw new Error('Publicerade juridikversioner är låsta och får inte arkiveras genom att ändras. Skapa en ny version i stället.')
 
-    const { error } = await supabaseService.rpc('gridex_archive_draft_tenant_legal_override', {
+    const { error } = await supabaseService.rpc('gridex_archive_draft_tenant_legal_override_v2' as never, {
       p_company_id: companyId,
       p_override_id: id,
-    })
+      p_actor_user_id: admin.userId,
+    } as never)
     if (error) throw error
 
     await auditTenantLegalOverride({

@@ -99,8 +99,6 @@ export async function getCompanyProductionReadiness(
   )
   if (snapshotError) throw snapshotError
   const configurationSnapshot = snapshotData as unknown as { id?: string; configuration_hash?: string } | null
-  // Ett nytt bolag har inget sparat underlag ännu. Första utvärderingen skapar det.
-  if (options.readOnly && !configurationSnapshot) return getCompanyProductionReadiness(companyId, { ...options, readOnly: false })
   if (!configurationSnapshot?.id || !configurationSnapshot.configuration_hash) {
     throw new Error('canonical_configuration_snapshot_missing')
   }

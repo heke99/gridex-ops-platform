@@ -183,6 +183,7 @@ export const ADMIN_PATH_ACCESS: Readonly<Record<string, AdminPathAccess>> = {
   '/admin/inbound-mail/[id]': platform,
   '/admin/inbound-mail/diagnostics': platform,
   '/admin/integrations/routes': platform,
+  '/admin/mail-reply/[id]': key('operations.tasks'),
   '/admin/mail-review': platform,
   '/admin/mail-review/[id]': platform,
   '/admin/manual-mailboxes': platform,

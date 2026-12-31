@@ -1,3 +1,4 @@
+import { invoiceFileParts } from '@/lib/billing/invoiceFileParts'
 import { INVOICE_DRAFT_VOIDED, INVOICE_DRAFT_VOID_MESSAGES } from '@/lib/billing/invoiceDraftVoidMessages'
 import { interruptedBillingRun, restartBillingPermissions } from '@/lib/billing/monthRecovery'
 import { readMonthlyBillingActorCase } from '@/lib/billing/monthlyBillingActorCase'
@@ -56,6 +57,10 @@ type PageProps = {
     approval_selection_changed?: string | string[]
     month_incomplete?: string | string[]
     prepared?: string | string[]
+    draft_created?: string
+    draft_existing?: string
+    draft_blocked?: string
+    draft_failed?: string
     mode?: string
     file?: string | string[]
     file_error?: string
@@ -182,6 +187,8 @@ function readPaymentPeriodNotice(params: { payment_period_invoice?: string | str
 export default async function AdminBillingPage({ searchParams }: PageProps) {
   const admin = await requirePermissionServer('billing_underlay.read')
   const params = await searchParams
+  const draftFailures = batchResultCount(params.draft_failed)
+  const draftBlocked = batchResultCount(params.draft_blocked)
   const approvalsInBatch = batchResultCount(params.approved)
   const receivedGroupErrors = new Set(Array.isArray(params.group_error) ? params.group_error : [params.group_error])
   const groupErrors = [...receivedGroupErrors].flatMap(raw => {
@@ -284,7 +291,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
   const invoiceFilesLookup: Promise<{ files: Awaited<ReturnType<typeof listInvoiceFiles>>; unavailable: boolean }> = companyId
     ? listInvoiceFiles(companyId).then(files => ({ files, unavailable: false }), () => ({ files: [], unavailable: true }))
     : Promise.resolve({ files: [], unavailable: false })
-  let fileIntent: { intentId: string; token: string; count: number; includesGroups: boolean } | null = null
+  let fileIntents: { intentId: string; token: string; count: number; includesGroups: boolean }[] | null = null
   let filePreviewError: string | null = null
   // OPS-1711-38: the file covers the company's whole month, so it is offered only in the month overview.
   if (companyId && !customerFilter && user && canExport && admin.permissions.includes('billing_underlay.export') && fileProvider &&
@@ -296,14 +303,15 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
           ? previewInvoiceFileGroups({ companyId, billingMonth: selectedMonth, environment: fileEnvironment, actorUserId: user.id })
           : Promise.resolve([]),
       ])
-      if (selection.length + groups.length > 1000) throw new Error('invoice_file_selection_too_large')
-      const intentId = randomUUID()
-      fileIntent = {
-        intentId,
-        token: signInvoiceFileIntent({ intentId, companyId, actorUserId: user.id, billingMonth: selectedMonth,
-          scope: { provider: fileProvider, environment: fileEnvironment, selection, ...(groups.length ? { groups } : {}) } }),
-        count: selection.length + groups.length, includesGroups:groups.length>0,
-      }
+      fileIntents = invoiceFileParts({ provider: fileProvider, environment: fileEnvironment, selection, groups }).map(scope => {
+        const intentId = randomUUID()
+        return {
+          intentId,
+          token: signInvoiceFileIntent({ intentId, companyId, actorUserId: user.id, billingMonth: selectedMonth, scope }),
+          count: scope.selection.length + (scope.groups?.length ?? 0),
+          includesGroups: Boolean(scope.groups?.length),
+        }
+      })
     } catch (error) {
       filePreviewError = (error instanceof InvoiceProviderConfigError ? FILE_ERRORS[error.code] : undefined) ??
         'Godkända fakturor kunde inte hämtas just nu. Ladda om sidan för att försöka igen.'
@@ -435,8 +443,13 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
           <p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900">{monthIncompleteMessage}</p>
         ) : null}
         {params.prepared === '1' ? (
-          <p role="status" className="rounded-2xl border border-slate-200 bg-white px-5 py-4 text-sm text-slate-800">
-            Fakturaunderlagen har uppdaterats. Nya utkast godkänns först när de har visats i listan.
+          <p role={draftFailures ? 'alert' : 'status'} className="rounded-2xl border border-slate-200 bg-white px-5 py-4 text-sm text-slate-800">
+            {draftFailures ? 'Det gick inte att förbereda alla utkast. Kontrollera felen i listan.' :
+              draftBlocked ? 'Vissa underlag behöver granskas. Öppna de stoppade underlagen i listan och kontrollera vad som saknas.' : 'Fakturaunderlagen har uppdaterats.'}
+            {params.draft_created !== undefined ? <span className="block">
+              Skapade {batchResultCount(params.draft_created)} · Befintliga {batchResultCount(params.draft_existing)} · Stoppade {draftBlocked} · Misslyckade {draftFailures}
+            </span> : null}
+            {' '}Nya utkast godkänns först när de har visats i listan.
           </p>
         ) : null}
 
@@ -584,14 +597,14 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
               <div>
                 <h2 id="invoice-file-heading" className="font-semibold text-slate-950">{!fileMode ? 'Fakturafiler' : fileProvider === 'nordfin' ? 'Fakturafil till Nordfin' : 'Fakturafil till fakturaleverantör'}</h2>
                 <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">
-                  {!fileMode ? 'Bolaget skapar inte längre fakturafiler. Tidigare filer finns kvar här.' : fileIntent?.includesGroups
+                  {!fileMode ? 'Bolaget skapar inte längre fakturafiler. Tidigare filer finns kvar här.' : fileIntents?.some(part => part.includesGroups)
                     ? 'Valda fakturor sparas i ett neutralt underlag. Överlämning och leveransstatus kräver ett separat kvitto.'
                     : 'Godkända fakturor läggs i en fil som du läser in hos fakturaleverantören. Varje fil kan laddas ner igen med samma innehåll.'}
                 </p>
                 {fileEnvironment === 'test' ? <p className="mt-2 text-xs font-semibold text-amber-700">Testmiljö: filen är märkt för test.</p> : null}
-                {fileIntent ? (
+                {fileIntents ? (
                   <p className="mt-2 text-sm text-slate-700">
-                    Omfattar bolagets alla valda fakturor för {selectedMonth} · miljö: {fileEnvironment === 'production' ? 'produktion' : 'test'} · mottagare: {fileProvider === 'nordfin' ? 'Nordfin' : 'fakturaleverantör'} · {fileIntent.count} underlag
+                    Omfattar bolagets alla valda fakturor för {selectedMonth} · miljö: {fileEnvironment === 'production' ? 'produktion' : 'test'} · mottagare: {fileProvider === 'nordfin' ? 'Nordfin' : 'fakturaleverantör'} · {fileIntents.reduce((total, part) => total + part.count, 0)} underlag
                   </p>
                 ) : null}
                 {fileMode && customerFilter ? (
@@ -601,7 +614,11 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
                   </p>
                 ) : null}
               </div>
-              {fileIntent ? <form action="/admin/billing/invoice-files/create" method="post">
+              {fileIntents ? <div className="space-y-3">
+                {fileIntents.length > 1 ? <p className="max-w-md text-sm text-slate-700">
+                  Månadens fakturor är uppdelade i {fileIntents.length} filer med högst 1 000 underlag per fil. Skapa en fil i taget. När sidan laddas om visas bara återstående underlag. Inget skickas automatiskt.
+                </p> : null}
+                {fileIntents.map((fileIntent, index) => <form key={fileIntent.intentId} action="/admin/billing/invoice-files/create" method="post">
                 <input type="hidden" name="billing_month" value={selectedMonth} />
                 <input type="hidden" name="export_intent_v2" value={fileIntent.token} />
                 <input type="hidden" name="export_receipt_v2" value={fileIntent.intentId} />
@@ -609,9 +626,12 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
                   disabled={fileIntent.count === 0}
                   className="h-11 rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white shadow-sm hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {fileIntent.includesGroups ? 'Skapa neutral månadsfil' : 'Skapa fakturafil'} ({fileIntent.count} valda)
+                  {fileIntents.length > 1
+                    ? `Skapa fil ${index + 1} av ${fileIntents.length}${fileIntent.includesGroups ? ' · neutral fil' : ''}`
+                    : fileIntent.includesGroups ? 'Skapa neutral månadsfil' : 'Skapa fakturafil'} ({fileIntent.count} valda)
                 </button>
-              </form> : fileMode && !canExport && !customerFilter ? <p className="text-sm text-slate-600">Läsbehörighet. En behörig handläggare behöver skapa fakturafilen.</p> : null}
+              </form>)}
+              </div> : fileMode && !canExport && !customerFilter ? <p className="text-sm text-slate-600">Läsbehörighet. En behörig handläggare behöver skapa fakturafilen.</p> : null}
             </div>
             {fileMode && providerSelection?.invoice_export_enabled !== true ? (
               <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Aktivera utskick under <Link href="/admin/billing/integrations" className="underline">Fakturering → Integrationer</Link> innan filer kan skapas.</p>

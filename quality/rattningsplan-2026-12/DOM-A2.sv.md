@@ -5,6 +5,7 @@
 | 20270120680050_first_mail_approval_page.sql | 85c480818588a9805088a2dd898d43498099ee022748446706348f88c34dcbc4 |
 | 20270120680051_first_send_owner_assignment.sql | 378fddc30728de5fea5fee90c1cec013edf787c2a983605e2827f852aae02bfa |
 | 20270120680052_first_mail_never_stuck.sql | c6073688fe452b520ea285773c91626580f37117af2dd824f1ce07c405c42a02 |
+| 20270120680520_stopped_mail_ways_out.sql | 429153bdab8d68176e4420d8c080bc4f55f3580f033f74203cc54e4a0c869fd5 |
 
 ## Granskarens punkter
 
@@ -25,3 +26,7 @@
 - [x] Solelspriset får vara 0 öre. "Skicka igen" för första kunden visas bara för superadmin. Uppföljning av ånger stoppar bara avtal som fanns då.
 - [x] Leverantörens listor, ärende, uppgifter och arbetskö ritas upp i prov som nekar koder.
 - [x] Loggen visar varför inloggningen inte går att nå, utan personuppgifter.
+- [x] Säger mejltjänsten nej (avsändaren, anslutningen eller innehållet) är mejlet säkert inte skickat. Databasen släpper reservationen, ärendet säger varför och andra mejl av samma slag går vidare. Tidsgräns, avbrott, 409, 429 och 5xx räknas inte som ett säkert nej.
+- [x] Support kan avbryta ett väntande, stoppat eller oklart mejl. Det loggas och ett nytt kan skapas.
+- [x] Support ser alla stoppade och oklara mejl och kan skicka ett säkert oskickat mejl igen. Ägarens godkännande prövas på nytt.
+- [x] Båda köarbetarna skiljer ett säkert nej från en oklar leverans. Support kan bläddra mellan mejlen i systemhälsa.

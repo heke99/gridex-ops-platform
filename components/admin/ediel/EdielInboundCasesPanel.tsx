@@ -185,6 +185,9 @@ function CaseRow({ item, technical }: { item: EdielInboundCaseRow; technical: bo
  {counts.appliedObjectCount} av {counts.totalObjectCount} egna objekt har bevisad tillämpad strukturhistorik. Övriga har inte tillämpats.
  </p>:null}
 
+ {isPending && item.message_family === 'PRODAT' ? <p className="mt-4 text-sm text-slate-800">
+ Knapparna här ändrar bara uppgifter i Gridex. De skickar inget svar till nätägaren. <Link href="/admin/operations/tasks?q=Svara%20p%C3%A5%20PRODAT&status=open" className="font-semibold underline">Svara nätägaren från uppgiften</Link>
+ </p> : null}
  {isPending ? (
  <div className="mt-4 grid gap-3 lg:grid-cols-[2fr_1fr]">
  <form action={approveEdielInboundCaseAction} className="rounded-2xl border border-slate-200 bg-slate-50 p-3">
@@ -224,7 +227,7 @@ function CaseRow({ item, technical }: { item: EdielInboundCaseRow; technical: bo
  className="mt-2 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
  />
  <button disabled={structural&&!structuralScopes.some(object=>object.applicationDecision==='accepted')} className="mt-2 rounded-xl bg-emerald-700 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">
- {structural?'Pröva och tillämpa valda objekt':objectReview.locked ? 'Återuppta återstående objekt' : 'Godkänn och applicera'}
+ {structural?'Pröva och tillämpa valda objekt':objectReview.locked ? 'Återuppta återstående objekt' : 'Spara kunduppgifterna i Gridex'}
  </button>
  </form>
 
@@ -242,7 +245,7 @@ function CaseRow({ item, technical }: { item: EdielInboundCaseRow; technical: bo
  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
  />
  <button className="mt-2 rounded-xl border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100">
- Avvisa ärende
+ Avvisa ärende i Gridex, utan svar till nätägaren
  </button>
  </form> : null}
  </div>

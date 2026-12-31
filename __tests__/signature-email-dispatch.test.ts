@@ -363,7 +363,7 @@ describe('signing link proof at dispatch',()=>{
     expect(io.sent).toHaveLength(0)
     expect(row().status).not.toBe('sent')
   })
-  it('säger rätt orsak när ett företags avtal inte kan signeras via länk',async()=>{
+  it('skickar länken till ett företag även när avtalet kräver fullmakt, men inte för ett äldre utkast',async()=>{
     const send=()=>sendOnlineContractSignatureRequest({...scope,recipientEmail:'signer@example.invalid',actorUserId:'staff-a'})
     io.tables.customers[0].customer_type='business'
     // Ett äldre utkast saknar villkorsversion. Det är inte samma sak som att fullmakt krävs.
@@ -371,12 +371,9 @@ describe('signing link proof at dispatch',()=>{
     expect((old as Error).message).toContain('Avtalsutkastet är äldre')
     expect((old as Error).message).not.toContain('firmatecknare')
     io.tables.customer_contracts[0].contract_product_version_id='product-a'
-    for(const rows of [[],[{id:'product-a',power_of_attorney_required:true}]]){
-      io.tables.contract_product_versions=rows
-      await expect(send()).rejects.toThrow('behörig firmatecknare')
-    }
     expect(io.mail).toHaveLength(0)
-    io.tables.contract_product_versions=[{id:'product-a',power_of_attorney_required:false}]
+    // Ägarbeslut 2026-12-31: undertecknaren intygar sin rätt på signeringssidan. Databasen kräver intyget vid signeringen.
+    io.tables.contract_product_versions=[{id:'product-a',power_of_attorney_required:true}]
     expect((await send()).deliveryStatus).toBe('sent')
   })
   it('refuses insecure fallback before saving template bytes',async()=>{

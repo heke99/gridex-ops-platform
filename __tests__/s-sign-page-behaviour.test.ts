@@ -30,15 +30,20 @@ it('visar bindningstid och uppsägningstid före signeringen', async () => {
   expect(html).toMatch(/Uppsägningstid<\/dt><dd[^>]*>1 månad</)
   expect(await render({ pricing_snapshot: { binding_months: 0, notice_months: 0 } })).toMatch(/Ingen bindningstid.*Ingen uppsägningstid/)
   expect(await render({ pricing_snapshot: {} })).toContain('Uppgift saknas')
+  expect(await render({ pricing_snapshot: { notice_days: 14 } })).toMatch(/Uppsägningstid<\/dt><dd[^>]*>14 dagar</)
 })
-it('ger ingen signeringsknapp till ett företag när fullmakt krävs', async () => {
-  const blocked = await render({}, { organization: true })
-  expect(blocked).toContain('behörig firmatecknare')
-  expect(blocked).not.toContain('Signera</button>')
-  expect(await render()).toContain('Signera</button>')
+it('låter ett företag lämna fullmakt med namn, roll och intyg, och visar inget av det för en privatperson', async () => {
+  const field = (html: string, name: string) => html.match(new RegExp(`<input[^>]*name="${name}"[^>]*>`))?.[0] ?? ''
+  const names = ['company_signer_name', 'company_signer_role', 'company_signer_confirmed']
+  const company = await render({}, { organization: true })
+  expect(company).toContain('Signera</button>')
+  expect(company).toContain('Jag har rätt att skriva under för företaget')
+  for (const name of [...names, 'power_of_attorney_accepted']) expect(field(company, name)).toContain('required')
   const optional = await render({}, { organization: true, required: false })
-  expect(optional).toContain('Signera</button>')
-  expect(optional).not.toContain('power_of_attorney_accepted')
+  for (const name of names) { expect(field(optional, name)).not.toBe(''); expect(field(optional, name)).not.toContain('required') }
+  const person = await render()
+  expect(person).toContain('Signera</button>')
+  expect(person).not.toContain('company_signer')
 })
 it('säger att avtalet inte kan signeras när bolaget är pausat', async () => {
   const html = await render({ can_be_signed: false })

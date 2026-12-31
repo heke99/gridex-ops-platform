@@ -663,7 +663,9 @@ async function terminalizeExhaustedJobs(limit: number): Promise<number> {
   return Number(data ?? 0) || 0
 }
 
-export async function processCustomerOperationJobs(input: { workerId: string; limit?: number; claimUntil?: number } = { workerId: 'customer-operation-worker' }) {
+type OperationJobInput = { workerId: string; limit?: number; claimUntil?: number; job?: { id: string; companyId: string } }
+
+export async function processCustomerOperationJobs(input: OperationJobInput = { workerId: 'customer-operation-worker' }) {
   return runOperationJobs(input)
 }
 
@@ -678,11 +680,11 @@ export async function processClaimedSignedSwitch(job: JobRow) {
   return runOperationJobs({ workerId: job.locked_by, limit: 1 }, job)
 }
 
-async function runOperationJobs(input: { workerId: string; limit?: number; claimUntil?: number }, signedJob?: JobRow) {
-  const limit = Math.min(Math.max(input.limit ?? 20, 1), 100)
+async function runOperationJobs(input: OperationJobInput, signedJob?: JobRow) {
+  const limit = input.job ? 1 : Math.min(Math.max(input.limit ?? 20, 1), 100)
   // Only new work has a deadline. Once a claim starts, finish the job and persist its result even if the lock arrives late.
   const mayClaim = () => input.claimUntil === undefined || Date.now() < input.claimUntil
-  const exhaustedTerminalized = !signedJob && mayClaim() ? await terminalizeExhaustedJobs(limit) : 0
+  const exhaustedTerminalized = !input.job && !signedJob && mayClaim() ? await terminalizeExhaustedJobs(limit) : 0
   const concurrency = Math.max(1, Math.min(Math.floor(Number(process.env.CUSTOMER_OPERATION_JOB_CONCURRENCY ?? 3)) || 1, limit))
 
   // A job is claimed (attempt charged, lock taken) only when a worker slot is
@@ -700,10 +702,14 @@ async function runOperationJobs(input: { workerId: string; limit?: number; claim
       jobs.push(signedJob)
       return signedJob
     }
-    const { data, error } = await supabaseService.rpc('gridex_claim_customer_operation_jobs', {
-      p_worker_id: input.workerId,
-      p_limit: 1,
-    })
+    const { data, error } = input.job
+      ? await (supabaseService.rpc.bind(supabaseService) as unknown as (
+          name: 'gridex_claim_customer_operation_job_v1',
+          args: { p_worker_id: string; p_company_id: string; p_job_id: string },
+        ) => PromiseLike<{ data: JobRow[] | null; error: unknown }>)('gridex_claim_customer_operation_job_v1', {
+          p_worker_id: input.workerId, p_company_id: input.job.companyId, p_job_id: input.job.id,
+        })
+      : await supabaseService.rpc('gridex_claim_customer_operation_jobs', { p_worker_id: input.workerId, p_limit: 1 })
     if (error) {
       drained = true
       if (missingSchema(error)) schemaMissing = true
@@ -714,6 +720,9 @@ async function runOperationJobs(input: { workerId: string; limit?: number; claim
     if (!row) {
       drained = true
       return null
+    }
+    if (input.job && (row.company_id !== input.job.companyId || row.id !== input.job.id || data?.length !== 1)) {
+      throw new Error('Databasen lämnade fel jobb. Ingen åtgärd startades.')
     }
     jobs.push(row)
     return row

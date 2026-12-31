@@ -3,7 +3,7 @@ import { stockholmMonthBounds } from '@/lib/time/stockholm'
 import { evaluateMeteringResolutionRequirement, type MeteringResolutionRequirement } from '@/lib/metering/contractMeteringResolution'
 import { readByIds } from '@/lib/db/completeRead'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
-import { loadBillingCivilMonthAuthority } from './civilMonthAuthority'
+import { loadBillingMonthFrames, type BillingMonthFrames } from './civilMonthAuthority'
 import { loadSupplyPeriods } from './underlayEngine'
 import { addDays, edielNormalTimeMonth, instantMicros, ongoingReceivedSupplyStart, plannedMarketWindow, segmentBounds, text, object, type JsonRecord } from './underlayIntervals'
 
@@ -44,6 +44,27 @@ async function bindDeliveryContracts(companyId: string, points: Map<string, Poin
   }
 }
 
+function exactChangeAtMonthEnd(periods: JsonRecord[], nextDay: JsonRecord[], point: Point, companyId: string,
+  civil: ReturnType<typeof stockholmMonthBounds>, normal: ReturnType<typeof edielNormalTimeMonth>, frames: BillingMonthFrames) {
+  const [next] = nextDay
+  if (nextDay.length !== 1 || next.company_id !== companyId || next.customer_id !== point.customer_id
+    || ongoingReceivedSupplyStart(next) === null) return null
+  const change = instantMicros(String(next.market_start_at))
+  const previous = periods.filter(period => (period.status === 'ended' || period.status === 'ending')
+    && instantMicros(String(period.market_end_at)) === change)
+  if (previous.length !== 1) return null
+  const [period] = previous
+  const lastDay = addDays(civil.endDateExclusive, -1)
+  if ([period.end_date, period.actual_end_date].some(date => text(date) && String(date) < lastDay)) return null
+
+  // Låsta kanter och svensk kalendermånad väljs på samma sätt som för fakturaunderlaget.
+  const day = text(period.actual_start_date) ?? text(period.start_date)
+  const marketStart = day === civil.startDate && normal.start !== civil.start
+    && instantMicros(String(period.market_start_at)) === instantMicros(normal.start)
+  const frame = frames.received.has(String(period.id)) ? frames.frameOf(period) : marketStart ? normal : civil
+  return change === instantMicros(frame.end) ? { period, frame } : null
+}
+
 /**
  * Leveransperioderna inom månaden för bolag med fakturafil, med samma gränser som fakturaunderlaget.
  * En mätpunkt kan byta kund under månaden och har då en period för varje kund. Punkten saknas i svaret
@@ -57,22 +78,33 @@ export async function deliveryMeteringPeriods(companyId: string, month: string, 
   const civil = stockholmMonthBounds(month)
   const normal = edielNormalTimeMonth(month)
   const byPoint = new Map<string, JsonRecord[]>()
-  for (const period of await loadSupplyPeriods(companyId, civil.start.slice(0, 10), addDays(civil.endDateExclusive, -1))) {
+  // Första dagen efter månaden får styrka ett kundbyte, aldrig lägga timmar på den nya kunden.
+  const nextDay = new Map<string, JsonRecord[]>()
+  for (const period of await loadSupplyPeriods(companyId, civil.start.slice(0, 10), civil.endDateExclusive)) {
     const id = String(period.metering_point_id)
-    if (consumers.has(id)) byPoint.set(id, [...byPoint.get(id) ?? [], period])
+    if (!consumers.has(id)) continue
+    const target = period.start_date === civil.endDateExclusive ? nextDay : byPoint
+    target.set(id, [...target.get(id) ?? [], period])
   }
   const certain = [...byPoint].filter(([id, periods]) =>
-    periods.some(period => period.customer_id === consumers.get(id)!.customer_id)
+    (nextDay.has(id) || periods.some(period => period.customer_id === consumers.get(id)!.customer_id))
     && periods.every(period => period.company_id === companyId && text(period.customer_id) !== null && exactInstant(period.market_start_at)
       && (ongoingReceivedSupplyStart(period) !== null || plannedMarketWindow(period) !== null
         || ((period.status === 'ended' || period.status === 'ending') && exactInstant(period.market_end_at)))))
-  const received = certain.flatMap(([, periods]) => periods.filter(period => ongoingReceivedSupplyStart(period) !== null))
-  const civilIds = !received.length || (civil.start === normal.start && civil.end === normal.end) ? new Set<string>()
-    : await loadBillingCivilMonthAuthority(companyId, month, received)
+  const frames = await loadBillingMonthFrames(companyId, month, certain.flatMap(([, periods]) => periods))
   const bound: { period: JsonRecord; delivery: Delivery }[] = []
   for (const [id, periods] of certain) {
+    const point = consumers.get(id)!
+    const current = periods.some(period => period.customer_id === point.customer_id)
+    const change = current ? null : exactChangeAtMonthEnd(periods, nextDay.get(id) ?? [], point, companyId, civil, normal, frames)
+    if (!current && !change) continue
     const rows = periods.map(period => {
-      const { start, end, missingMarketEnd } = segmentBounds(period, civil.start, civil.end, civilIds.has(String(period.id)) ? civil : normal)
+      const frame = change?.period === period ? change.frame : civil
+      const segment = segmentBounds(period, frame.start, frame.end, frames.frameOf(period))
+      const { start, missingMarketEnd } = segment
+      // Vid styrkt byte är slutet exakt. Ett inkluderande datum vid civil midnatt
+      // skulle annars kapa sista timmen av ett marknadsdygn under sommartid.
+      const end = change?.period === period ? frame.end : segment.end
       const delivery: Delivery = { customerId: String(period.customer_id), expectedPeriod: { start, end } }
       return { period, delivery, missingMarketEnd, from: instantMicros(start), to: instantMicros(end) }
     })

@@ -18,12 +18,6 @@ const PLATFORM_ONLY = [
   'components/admin/go-live/EdielGateAdminForms.tsx',
 ]
 
-/**
- * Filer som ett annat spår äger. Färdiga rättningar är lämnade till ägaren. Talet är antalet texter
- * som återstår och får bara minska. Ta bort raden när filen är klar.
- */
-const REMAINING: Record<string, { owner: string; count: number }> = {}
-
 /** Namnet på det som texten hamnar i, även genom villkor som `klar ? 'Klar' : 'Väntar'`. */
 function destination(node: ts.Node, file: ts.SourceFile): string | null {
   const parent = node.parent
@@ -109,12 +103,26 @@ describe('texter för leverantörens personal', () => {
     }
   })
 
-  it('visar inga tekniska ord utöver den krympande listan', () => {
+  it('omfattar alla elva filer som tidigare hade undantag för SIM-74', () => {
+    expect(supplierFiles).toEqual(expect.arrayContaining([
+      'app/admin/billing/page.tsx',
+      'app/admin/contracts/actions.ts',
+      'app/admin/customers/[id]/switch-actions.ts',
+      'app/admin/operations/grid-owner-requests/[id]/page.tsx',
+      'app/admin/operations/switches/[id]/page.tsx',
+      'app/admin/operations/switches/prepare-outbound-action.ts',
+      'components/admin/contracts/ContractOfferAdminForm.tsx',
+      'app/admin/customers/[id]/actions.part-2.ts',
+      'app/admin/operations/page.tsx',
+      'components/admin/customers/document-card/DocumentHistoryList.tsx',
+      'components/admin/customers/CustomerEdielOperationsCard.tsx',
+    ]))
+  })
+
+  it('visar inga tekniska ord i text och knappar', () => {
     const tooMany: string[] = []
     for (const path of supplierFiles) {
-      const found = messages(path, readFileSync(path, 'utf8'))
-      const allowed = REMAINING[path]?.count ?? 0
-      if (found.length > allowed) tooMany.push(...found)
+      tooMany.push(...messages(path, readFileSync(path, 'utf8')))
     }
     expect(tooMany, 'Skriv vad det betyder för handläggaren i stället för koden').toEqual([])
   }, 30_000)

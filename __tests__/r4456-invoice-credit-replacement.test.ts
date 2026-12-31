@@ -25,7 +25,7 @@ beforeAll(async () => {
   for (const company of companies) {
     await seed('insert into public.company_memberships(company_id,user_id) values($1,$2)', [company, finance])
     await seed('insert into public.user_permissions(company_id,user_id,permission_id) values($1,$2,$3)', [company, finance, uuid(55)])
-    await seed('insert into public.company_memberships(company_id,user_id) values($1,$2)', [company, ACTOR])
+    await seed('insert into public.company_memberships(company_id,user_id) values($1,$2) on conflict do nothing', [company, ACTOR])
     await seed('insert into public.user_permissions(company_id,user_id,permission_id) values($1,$2,$3)', [company, ACTOR, uuid(56)])
     if (company !== A) await seed("insert into public.price_plan_versions(id,company_id,price_plan_id,version_number,status,locked_at,content_sha256) values($1,$2,$3,1,'active',now(),repeat('a',64))", [version(company), company, uuid(100 + companies.indexOf(company))])
     await seed(`update public.companies set invoice_export_target_system='file_export', billing_provider_environment='test',

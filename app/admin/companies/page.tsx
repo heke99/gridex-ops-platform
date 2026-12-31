@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { formatSwedishTime } from '@/lib/time/swedishTime'
 import Link from 'next/link'
 import CompanyCreateForm from './CompanyCreateForm'
@@ -101,6 +102,7 @@ function StatBox({ label, value }: { label: string; value: string | number }) {
 
 function GovernanceActionForm({
   companyId,
+  expectedVersion,
   currentStatus,
   status,
   label,
@@ -108,6 +110,7 @@ function GovernanceActionForm({
   danger = false,
 }: {
   companyId: string
+  expectedVersion?: number
   currentStatus: CompanyOperationalStatus
   status: CompanyOperationalStatus
   label: string
@@ -119,6 +122,7 @@ function GovernanceActionForm({
   return (
     <form action={setCompanyStatusFormAction} className="grid gap-2 rounded-2xl border border-slate-200 bg-white p-3">
       <input type="hidden" name="company_id" value={companyId} />
+      <input type="hidden" name="expected_version" value={expectedVersion ?? ''} />
       <input type="hidden" name="next_status" value={status} />
       <input aria-label={reasonPlaceholder}
         name="reason"
@@ -189,6 +193,7 @@ export default async function CompaniesPage({
             </p>
 
             <CompanyCreateForm
+              provisionKey={randomUUID()}
               createAction={createCompanyFormAction}
               owners={companies.flatMap(company =>
                 company.status === 'active' && company.org_number && company.workspaceLegalCompanyId === null
@@ -299,11 +304,11 @@ export default async function CompaniesPage({
                           </p>
                         ) : (
                           <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                            <GovernanceActionForm companyId={company.id} currentStatus={company.status} status="paused" label="Pausa tillfälligt" reasonPlaceholder="Anledning till paus" />
-                            <GovernanceActionForm companyId={company.id} currentStatus={company.status} status="active" label="Återaktivera" reasonPlaceholder="Anledning, valfritt" />
-                            <GovernanceActionForm companyId={company.id} currentStatus={company.status} status="suspended" label="Stäng av" reasonPlaceholder="Anledning till avstängning" danger />
-                            <GovernanceActionForm companyId={company.id} currentStatus={company.status} status="closed" label="Stäng permanent" reasonPlaceholder="Obligatorisk stängningsorsak" danger />
-                            <GovernanceActionForm companyId={company.id} currentStatus={company.status} status="archived" label="Arkivera" reasonPlaceholder="Anledning till arkivering" />
+                            <GovernanceActionForm companyId={company.id} expectedVersion={company.lifecycle_state_version} currentStatus={company.status} status="paused" label="Pausa tillfälligt" reasonPlaceholder="Anledning till paus" />
+                            <GovernanceActionForm companyId={company.id} expectedVersion={company.lifecycle_state_version} currentStatus={company.status} status="active" label="Återaktivera" reasonPlaceholder="Anledning, valfritt" />
+                            <GovernanceActionForm companyId={company.id} expectedVersion={company.lifecycle_state_version} currentStatus={company.status} status="suspended" label="Stäng av" reasonPlaceholder="Anledning till avstängning" danger />
+                            <GovernanceActionForm companyId={company.id} expectedVersion={company.lifecycle_state_version} currentStatus={company.status} status="closed" label="Stäng permanent" reasonPlaceholder="Obligatorisk stängningsorsak" danger />
+                            <GovernanceActionForm companyId={company.id} expectedVersion={company.lifecycle_state_version} currentStatus={company.status} status="archived" label="Arkivera" reasonPlaceholder="Anledning till arkivering" />
                             {canRequestDeletion ? (
                               <form action={requestCompanyDeletionFormAction} className="grid gap-2 rounded-2xl border border-orange-200 bg-orange-50 p-3">
                                 <input type="hidden" name="company_id" value={company.id} />

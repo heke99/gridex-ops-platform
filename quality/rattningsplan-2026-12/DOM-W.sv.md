@@ -26,10 +26,10 @@ Migreringarna 20270120679600–679604 måste vara körda innan koden driftsätts
 | PROD-217 | RÄTTAD | Anläggningen länkar till Komplettera med rätt anläggning vald. Listan säger till vid 100 | kodgranskning, inget eget prov |
 | PROD-108 | RÄTTAD | Mejlet säger "tidigast den". Text som bolaget själv har ändrat påverkas inte | ratta-w-portal |
 | PROD-74 | RÄTTAD i OPS, VÄNTAR WEBB | Kundsynken får provas igen med samma nyckel. Webbens del nedan | ratta-w-portal |
-| PROD-292 | VÄNTAR A | Portalens fråga läser nu de verkliga datumen. Sidan återstår, se nedan | |
-| AVT-057 | VÄNTAR A | Avtalssidan och signeringen ägs av paket A | |
-| PROD-253 | VÄNTAR A | Se nedan | |
-| PROD-142 | VÄNTAR V | Se nedan | |
+| PROD-292 | RÄTTAD | Mina avtal använder samma start för visning och bindningstid. Faktisk start går före bekräftad, som går före planerad. Ett ogiltigt faktiskt datum ger ingen reservstart | portal-contract-binding-end, fyra röda före rättningen |
+| AVT-057 | REDAN RÄTTAT, PROVAT | Sedan 9c1ecee0f används inte mottagarens adress som support. När adressen saknas utelämnas kontaktraden och mejlet kan skickas. | `application-contact-address`, `online-signing` och mallproven, med och utan kontaktuppgift |
+| PROD-253 | RÄTTAD | Redan i 2111cf3b6 använder `onlineSigning.ts` bolagets supportadress eller svarsadress. Saknas båda tar `templateRenderer.ts` bort kontaktmeningen i text och HTML | email-template-variable-contract, signature-email-dispatch, e01-k15-sender-reply-to |
+| PROD-142 | RÄTTAD | Redan i 2111cf3b6 räknar `lib/ops/health.ts` webbmeddelanden med oklar leverans. Läsfel får inte visas som frisk kö | history-cases-v |
 | PROD-88 | ÄGARBESLUT | Se nedan | |
 | PROD-82, 257, 197, 212, 282 | VÄNTAR WEBB | Se nedan | |
 
@@ -58,8 +58,12 @@ Migreringarna 20270120679600–679604 måste vara körda innan koden driftsätts
 | OPS-127 | FINNS EJ som fel | De extra kontrollerna är avsiktliga. De stoppar ett konto som gallras medan sidan läses | kodläsning |
 | OPS-111 | FINNS EJ som fel | Stort svar delas redan i sidor. Behörigheten läses om per sida med avsikt | kodläsning |
 | OPS-053 | ÄGARBESLUT | Sammanfattningen följer det publika kontraktet. Webben kan redan be om färre delar med `include`. Att ändra standardsvaret kräver ny API-version | kodläsning |
-| OPS-068 | VÄNTAR V | Handläggarens detaljsida ägs av paket V. Läs huvuddelen först och historiken separat | |
-| OPS-048, 049, 050, 090, 092, 093 | VÄNTAR INKOMMANDE POST | `lib/inbound-mail` ägs av en annan session | |
+| OPS-068 | RÄTTAD | Ansökan visas medan kundhistoriken hämtas. Teknisk historik hämtas separat och endast för superadmin. Vid läsfel visas ett meddelande i rätt del | admin-website-application-copy. Med 500 ms syntetisk fördröjning i driftuppgifter respektive workflowhändelser väntade huvudsidan hela fördröjningen före ändringen och ingen del efteråt. Ingen mätning i drift |
+| OPS-048 | RÄTTAD | I 2111cf3b6 får saknade brev egna omtag och andra brev kan behandlas | i-post-hamtning-och-kopplingar, manual-mailbox-poll-scheduling |
+| OPS-049 | RÄTTAD | Samma brev via två kanaler delar ärende endast med samma underlag. En osäker kopia får inte ersätta ett verifierat ärende | i-post-hamtning-och-kopplingar, i-post-kvitton-sql |
+| OPS-050, OPS-093 | RÄTTAD | Ett kvitto per modellkörning, se DOM-I | i-post-modellkorningar, i-post-kvitton-sql |
+| OPS-090 | RÄTTAD | Vid öppning visas bara filuppgifter. Bilageinnehåll kräver separat behörig hämtning av vald del | manual319-controlled-read, manual-mail-review-page, manual-mail-review-attachment-access |
+| OPS-092 | RÄTTAD | Identiska bilagor i ett brev läses en gång och behåller skilda källhänvisningar | i-post-bilagor, manual-mail-document-evidence |
 
 ## Vad webben behöver göra (gridex-web)
 
@@ -72,9 +76,6 @@ Migreringarna 20270120679600–679604 måste vara körda innan koden driftsätts
 
 ## Färdiga förslag till andra paket
 
-- **A, PROD-292:** I `app/portal/avtal/page.tsx:189`: använd `resolveContractStartDate(contract, 'planning')` i stället för `contract.starts_at`, även för bindningstiden. Fälten `actual_start_date` och `confirmed_start_date` finns nu i svaret.
-- **A, PROD-253:** I `lib/customer-contracts/onlineSigning.ts`: ta bort kundens adress som reserv för `support_email`. Saknas bolagets kontakt utelämnas raden.
-- **V, PROD-142:** I `lib/ops/health.ts`: lägg en kontroll för webhookar i `delivery_uncertain`. SQL-listan används inte av appen.
 - **V, PROD-145:** I `lib/customer-portal/labels.ts`: ge läget `received` texten "Mottaget". I dag visas "Under handläggning".
 - **F, PROD-169:** I `app/portal/page.tsx`: visa "Bytet gick inte. Försök igen." vid `?bolag=ej-bytt`.
 

@@ -1,3 +1,4 @@
+import { noticePeriodText } from '@/lib/customer-contracts/noticePeriod'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { getBaseAppUrl } from '@/lib/auth/urls'
 import { buildLinesPdfBuffer, customerContractTypeLabel, wrapPdfLines, type PdfLine } from '@/lib/customer-contracts/agreementPdf'
@@ -139,13 +140,14 @@ export type TakeoverSnapshot = {
     status: string | null
     binding_ends_on: string | null
     notice_months: number | null
+    notice_days?: number | null
     termination_pending: boolean
     legal_bundle_version_id: string | null
   }>
   terms: Array<{ legal_bundle_version_id: string; title: string; content_sha256: string }>
 }
 
-const CONTRACT_COMMITMENT_COLUMNS = 'id,status,contract_type,binding_months,notice_months,ends_at,termination_notice_date,actual_start_date,confirmed_start_date,actual_start_at,confirmed_start_at,starts_at,expected_start_at,contract_number,legal_bundle_version_id'
+const CONTRACT_COMMITMENT_COLUMNS = 'id,status,contract_type,binding_months,notice_months,notice_days,ends_at,termination_notice_date,actual_start_date,confirmed_start_date,actual_start_at,confirmed_start_at,starts_at,expected_start_at,contract_number,legal_bundle_version_id'
 
 function snapshotSha256(snapshot: TakeoverSnapshot): string {
   return createHash('sha256').update(JSON.stringify(snapshot), 'utf8').digest('hex')
@@ -210,7 +212,7 @@ export function buildIdentityChangePdf(input: {
       const parts = [
         `Avtal ${contract.contract_number ?? contract.contract_id} (${contractTypeText(contract.contract_type)})`,
         contract.binding_ends_on ? `bindningstid till ${contract.binding_ends_on}` : null,
-        contract.notice_months ? `uppsägningstid ${contract.notice_months} mån` : null,
+        contract.notice_days ? `uppsägningstid ${noticePeriodText(contract)}` : contract.notice_months ? `uppsägningstid ${contract.notice_months} mån` : null,
         contract.termination_pending ? 'uppsägning pågår' : null,
       ].filter(Boolean)
       lines.push(...wrapPdfLines(`• ${parts.join(', ')}`))
@@ -292,6 +294,7 @@ export async function requestCustomerIdentityChange(input: {
         status: contract.status ?? null,
         binding_ends_on: commitment.bindingEndsOn,
         notice_months: commitment.noticeMonths,
+        ...(commitment.noticeDays ? { notice_days: commitment.noticeDays } : {}),
         termination_pending: commitment.terminationPending,
         legal_bundle_version_id: contract.legal_bundle_version_id ?? null,
       })),

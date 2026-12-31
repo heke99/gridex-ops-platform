@@ -15,7 +15,7 @@ const ended = {
 describe('ended supply period market start', () => {
   it('does not bill hours between the civil start and the market start', () => {
     expect(segmentBounds(ended, monthStart, monthEnd, normal)).toEqual({
-      start: '2026-09-10T05:00:00Z', end: '2026-09-20T22:00:00.000Z', missingMarketEnd: false,
+      start: '2026-09-10T05:00:00Z', end: '2026-09-20T22:00:00Z', missingMarketEnd: false,
     })
   })
 
@@ -31,9 +31,11 @@ describe('ended supply period market start', () => {
     }
   })
 
-  it('keeps the month start for a period that began in an earlier month', () => {
+  // Månaden före fakturerades i svensk normaltid medan leveransen pågick. Med svensk midnatt
+  // här skulle månadens första timme faktureras en gång till.
+  it('keeps the normal time month start for a period that began in an earlier month', () => {
     expect(segmentBounds({ ...ended, start_date: '2026-07-01', market_start_at: '2026-07-01T05:00:00Z' }, monthStart, monthEnd, normal).start)
-      .toBe(monthStart)
+      .toBe(normal.start)
   })
 
   it('ignores a malformed or timezone-free market start instead of widening or guessing', () => {

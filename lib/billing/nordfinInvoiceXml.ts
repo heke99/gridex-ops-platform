@@ -160,6 +160,7 @@ export function renderNordfinInvoiceXml(rows: InvoiceFileRow[], options: Nordfin
       out.push(el('BindingEndDate', c.binding_end_date, '        '))
       out.push(el('BindingMonthsRemaining', num(c.binding_months_remaining), '        '))
       out.push(el('NoticeMonths', num(c.notice_months), '        '))
+      if (c.notice_days) out.push(el('NoticeDays', num(c.notice_days), '        '))
       out.push(el('AutoRenew', c.auto_renew === null ? null : c.auto_renew ? 'true' : 'false', '        '))
       out.push(el('FixedPriceOrePerKwh', num(c.fixed_price_ore_per_kwh), '        '))
       out.push(el('SpotMarkupOrePerKwh', num(c.spot_markup_ore_per_kwh), '        '))

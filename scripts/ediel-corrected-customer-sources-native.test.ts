@@ -19,6 +19,7 @@ import { prepareZ03WithReasonAction } from '@/app/admin/operations/switches/prep
 import { prepareAndQueueSwitchCancellation } from '@/lib/ediel/flows/prodatSwitchCancellation'
 import { sendEdielMessageViaSmtp } from '@/lib/ediel/transport'
 import { buildCancellationProspectiveZ04 } from './helpers/ediel-cancellation-prospective-source-2ea'
+import { nativeProdatReception } from './helpers/nativeProdatReception'
 import { seedOriginalMailboxNative } from './helpers/originalMailboxNative'
 import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { processInboundEdielMessage } from '@/lib/ediel/flows/inboundProcessing'
@@ -230,14 +231,15 @@ it.each([['utan', false], ['med', true]] as const)('ett vanligt ärende utan spa
 
 /** Nätets svar kommer med post och går genom det vanliga intaget. `li` är ärendereferensen som nätet svarar på. */
 async function gridOwnerConfirms(c: Awaited<ReturnType<typeof switchWithApprovedSource>>, li: string, reason: 'Z22' | 'Z23') {
-  const { f } = c, raw = buildCancellationProspectiveZ04({ ...f, caseReference: li }).replace("CAV+Z22'", `CAV+${reason}'`)
+  const { received, receivedAt, edition } = nativeProdatReception()
+  const { f } = c, raw = buildCancellationProspectiveZ04({ ...f, caseReference: li }, received).replace("CAV+Z22'", `CAV+${reason}'`)
   expect(raw).toContain(`CAV+${reason}'`)
-  const arrived = await seedOriginalMailboxNative(sql, literal, { companyId: f.companyId, environment: 'test', raw, smtpFrom: assertEdielSmtpReadiness().from, reuseCompanyMailbox: true })
+  const arrived = await seedOriginalMailboxNative(sql, literal, { companyId: f.companyId, environment: 'test', raw, receivedAt, smtpFrom: assertEdielSmtpReadiness().from, reuseCompanyMailbox: true })
   const outboundMatch = await matchOutboundRequestForInbound({ companyId: f.companyId, environment: 'test', parsed: arrived.parsed, inboundEmailMessageId: arrived.inboundEmailMessageId, parseResultId: arrived.parseResultId })
   const meteringPointMatch = await matchMeteringPointForInbound({ companyId: f.companyId, parsed: arrived.parsed })
   const id = await createInboundEdielMessage({ companyId: f.companyId, actorUserId: f.actorUserId, environment: 'test', inboundEmailMessageId: arrived.inboundEmailMessageId, parseResultId: arrived.parseResultId, parsed: arrived.parsed, outboundMatch, meteringPointMatch })
   if (!id) throw Error(`z04_birth_required ${JSON.stringify({ outboundMatch, meteringPointMatch })}`)
-  expect((await getEdielMessageById(id))!).toMatchObject({ company_id: f.companyId, message_code: 'Z04', rule_profile_key: `PRODAT:Z04:${reason === 'Z22' ? 'L' : 'LK'}:26.A:r3` })
+  expect((await getEdielMessageById(id))!).toMatchObject({ company_id: f.companyId, message_code: 'Z04', rule_profile_key: `PRODAT:Z04:${reason === 'Z22' ? 'L' : 'LK'}:${edition}` })
   await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: id })
   const partition = sql<unknown>(`SELECT payload->'sourceObjectPartition' FROM public.ediel_message_events WHERE company_id=${literal(f.companyId)} AND ediel_message_id=${literal(id)} AND payload ? 'sourceObjectPartition' ORDER BY created_at DESC LIMIT 1`)
   return { id, partition }

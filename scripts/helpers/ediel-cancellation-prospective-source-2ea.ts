@@ -1,3 +1,4 @@
+import { selectRulebookVersion } from '@/lib/ediel/rulebook/versionSelector'
 import { randomUUID } from 'node:crypto'
 import { ownerSource, OWNER } from '../../__tests__/helpers/sourceOwnerFixtures'
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
@@ -15,15 +16,15 @@ export type CancellationProspectiveContext = {
   requestedStartDate: string
 }
 
-function envelope(f: CancellationProspectiveContext, source: string, code: 'Z04' | 'Z05') {
+function envelope(f: CancellationProspectiveContext, source: string, code: 'Z04' | 'Z05', messageTypeToken = 'PRODAT:D:97A:UN:E2SE6A') {
   const body = tokenizeEdifact(source).segments.filter(segment => !['UNA', 'UNB', 'UNH', 'UNT', 'UNZ'].includes(segment.tag))
     .map(segment => segment.tag === 'BGM' ? `BGM+${code}+${randomUUID().replaceAll('-', '').slice(0,20)}+9+AB` : segment.raw)
   return EdifactEnvelopeCodec.encode({ sender: f.receiver, receiver: f.sender, senderQualifier: '14', receiverQualifier: '14',
     applicationReference: '23-DDQ-PRODAT', acknowledgementRequest: true, environment: 'test',
     interchangeReference: randomUUID().replaceAll('-', '').slice(0,14), messages: [{ messageReference: randomUUID().replaceAll('-', '').slice(0,14),
-      messageTypeToken: 'PRODAT:D:97A:UN:E2SE6A', businessSegments: body }] })
+      messageTypeToken, businessSegments: body }] })
 }
-export function buildCancellationProspectiveZ04(f: CancellationProspectiveContext) {
+export function buildCancellationProspectiveZ04(f: CancellationProspectiveContext, receivedAt?: Date) {
   // Explicit synthetic active installation/profiled monthly settlement, before mail or
   // source birth. The source fixture's register111 is not a qualified READ.
   const wire = ownerSource({ readingDeclarations: true, environment: 'test',
@@ -81,5 +82,7 @@ export function buildCancellationProspectiveZ04(f: CancellationProspectiveContex
     || revised.segments[counter.index]?.raw !== `CAV${element}${component.repeat(3)}101`) {
     throw Error('native_cancellation_ordinary_l_wire_scope_required')
   }
-  return envelope(f, prospective, 'Z04')
+  // Historiska prov har 26.A. När nätet svarar i dag bestämmer mottagningsdagen versionen.
+  const token = receivedAt && selectRulebookVersion({ family: 'PRODAT', code: 'Z04', asOf: receivedAt }).messageTypeToken
+  return envelope(f, prospective, 'Z04', token)
 }

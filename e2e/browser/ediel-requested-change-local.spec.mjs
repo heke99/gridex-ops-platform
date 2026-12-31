@@ -10,7 +10,9 @@ test('actual browser upload, independent review and keyboard queue persist once 
  // On 1 October Stockholm observes daylight saving time. Field 216 uses standard time.
  const writer=await browser.newPage({timezoneId:'Europe/Stockholm'});await login(writer,f.submitterEmail);await writer.goto('/admin/ediel/requested-changes');await expect(writer.getByRole('heading',{name:'Ändringsunderlag',exact:true})).toBeVisible()
  await writer.getByLabel('Kund, anläggning och leveransperiod').selectOption(f.periodId)
- await writer.getByLabel('Gäller från, kl. 00.00 i svensk normaltid (UTC+1)',{exact:true}).fill('2026-10-01T00:00')
+ const standardTime=new Date(Date.parse(f.browser.effectiveAt)+60*60*1000).toISOString().slice(0,16)
+ expect(standardTime).toMatch(/T00:00$/)
+ await writer.getByLabel('Gäller från, kl. 00.00 i svensk normaltid (UTC+1)',{exact:true}).fill(standardTime)
  await writer.getByLabel('Originalunderlag',{exact:true}).setInputFiles({name:'synthetic-source.txt',mimeType:'text/plain',buffer:Buffer.from(f.sourceText)})
  await writer.getByLabel('Underlagets beteckning').fill(f.browser.source.reference);await writer.getByLabel('Version',{exact:true}).fill('1')
  await writer.getByLabel('Intyg från utfärdaren, om tillgängligt').setInputFiles({name:'synthetic-receipt.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(f.browser.issuerReceipt))})

@@ -76,8 +76,10 @@ it('visar svenska tidsintervall och skickar fortsatt originalvärden från prisf
   const html = renderToStaticMarkup(await MarketSourcesPage())
   expect(html).toContain('Kontrollera priskällans inställningar')
   expect(html).toContain('Kvart')
-  for (const code of ['monthly', 'hourly', 'quarterly', 'require_forecast']) {
+  for (const code of ['monthly', 'hourly', 'quarterly']) {
     expect(html).toContain('value="' + code + '"')
   }
+  // OPS-142: valen för framtida pris påverkade inget och är borttagna.
+  expect(html).not.toMatch(/forecast_policy|require_forecast|Prognosinställning/)
   expect(html).not.toMatch(/PRIVATE_DETAIL|>monthly<|>hourly<|>quarterly<|Forecast-policy/)
 })

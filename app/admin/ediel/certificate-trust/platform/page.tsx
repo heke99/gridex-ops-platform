@@ -1,6 +1,7 @@
 import { X509Certificate } from 'node:crypto'
 import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
 import IssuerPanel from './IssuerPanel'
+import SendApprovalPanel from './SendApprovalPanel'
 import RecipientCheckPanel from './RecipientCheckPanel'
 import Link from 'next/link'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
@@ -117,6 +118,7 @@ export default async function PlatformTrustPage({ searchParams }: { searchParams
       Visa nätägarnas certifikat för valt bolag
     </Link>}
     {isPlatformAdmin === true && <RecipientCheckPanel />}
+    {(isPlatformAdmin === true || roles?.some(isPlatformSuperAdminRole)) && <SendApprovalPanel />}
     <details className="space-y-4">
       <summary className="cursor-pointer font-semibold">Avancerat · Separata mottagarbeslut och tidigare underlag</summary>
       <p>Den äldre manuella processen nedan kräver två olika superadministratörer. Varje bolags egna kontroller och spärrar gäller fortfarande.</p>

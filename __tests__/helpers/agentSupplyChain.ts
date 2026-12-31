@@ -55,7 +55,7 @@ async function seedCompany(db: PGlite, c: Principal, billing: BillingMode) {
       values (${q(c.profile)},${q(c.id)},${q(c.route)},'Synthetic ACK profile','test','edifact','edifact',${q(gridex.ediel)},${q(NETWORK)},'23-DDQ-PRODAT',true,true,'unencrypted',${q(OPS_ADDRESS)},'smtp.example.invalid',465,'recipient@example.invalid','recipient@example.invalid')`)
 }
 
-async function prepare(db: PGlite, billing: BillingMode) {
+async function prepare(db: PGlite, billing: BillingMode, journey: boolean) {
   // Som i drift: regelutgåvan finns när migreringarna körs. Schemaexporten saknar dess rader.
   await db.exec(ruleEditionBlock(readFileSync('supabase/migrations/20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient.sql', 'utf8')))
   // Samma gäller regelpaketen från redan fångade migreringar. De väntande migreringarna lägger in sina egna.
@@ -64,6 +64,11 @@ async function prepare(db: PGlite, billing: BillingMode) {
   // Activation also records any interrupted reply. The receipt belongs to 21.0.
   await applyForwardMigration(db, '20270120602000_ediel_prodat_receive_every_subtype')
   await applyProductionOffset(db)
+  // Fakturaunderlaget och kundavtalet läser uppskattningar och uppsägningstid i dagar.
+  // installJourneyMigrations lägger in samma filer i nummerordning tillsammans med de övriga.
+  if (!journey) for (const file of ['20270120679285_correction_full_credit', '20270120679400_correction_task_on_finalized_underlay',
+    '20270120680500_billing_month_same_clock_after_end', '20270120680501_portal_month_same_clock_after_end',
+    '20270120680510_estimated_consumption_billing', '20270120680511_contract_notice_days']) await applyForwardMigration(db, file)
   for (const file of ['20261001012305_ediel_customer_record_class_retention.sql', '20261001070000_ediel_finance_copy_class_retention.sql'])
     await db.exec(readFileSync('supabase/migrations/' + file, 'utf8').match(/^INSERT INTO gridex_ediel_retention\.\w+_class_catalog[\s\S]*?;/m)![0].replace(/;$/, ' on conflict do nothing;'))
   await insertMigrationReferenceRows(db, ['gridex_ediel_retention.invoice_file_catalog', 'gridex_ediel_readiness.source_editions',
@@ -320,5 +325,5 @@ export function agentChain(stack: NativeRestStack, days: { start: string; end: s
     expect(await rows('select status,source_end_message_id from customer_supply_periods where company_id=$1 and id=$2', [c.id, period]),
       JSON.stringify(await rows('select message,payload from ediel_message_events where ediel_message_id=$1 order by created_at desc limit 2', [source]))).toEqual([{ status: 'ended', source_end_message_id: source }])
   }
-  return { start: () => stack.start(db => prepare(db, billing)), switchIn, stageActivation, activate, stageMoveOut, moveOut, readings, withdraw, invoice, planMove }
+  return { start: ({ journey = false } = {}) => stack.start(db => prepare(db, billing, journey)), switchIn, stageActivation, activate, stageMoveOut, moveOut, readings, withdraw, invoice, planMove }
 }

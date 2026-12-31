@@ -2,6 +2,8 @@ import {beforeEach,describe,it,expect,vi} from 'vitest'
 // Calls the real public underlay entrypoint with finite DB/source/gate ports.
 // This proves discovery/store intent, not qualified metering, DB commit or LIVE.
 const io=vi.hoisted(()=>({contract:{} as Record<string,unknown>,snapshots:[] as Array<Record<string,unknown>>,commands:[] as Array<Record<string,unknown>>,queries:[] as Array<{table:string;filters:Array<[string,unknown]>}>}))
+// Rättelsen av fakturerade uppskattningar har egna prov (ratta-u-estimate-calculation och ratta-u-estimate-sql).
+vi.mock('@/lib/billing/estimateCorrections', () => ({ saveEstimateCorrections: async () => [] }))
 vi.mock('server-only',()=>({}))
 vi.mock('@/lib/platform/schemaReadiness',()=>({assertPlatformSchemaReady:async()=>undefined}))
 vi.mock('@/lib/billing/invoiceReadiness',()=>({assertBillingPeriodOpen:async()=>undefined,getBillingPeriodLock:async()=>null}))

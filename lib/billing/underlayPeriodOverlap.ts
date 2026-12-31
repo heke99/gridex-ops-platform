@@ -79,3 +79,20 @@ export function directionMismatchWarnings(contractDirection: string | null | und
   return contractDirection === 'production' && energyDirection !== 'production'
     ? ['energy_direction_mismatch: Avtalet avser produktion men mätvärdena är sparade som förbrukning. Kontrollera mätpunktens riktning.'] : []
 }
+
+// Bara fel som lagringen anger utan DETAIL för en enskild leveransperiod.
+// Fel med ett eget omfång, exempelvis nekat prisunderlag, prövas av sin respektive läsare.
+const CUSTOMER_REFUSALS = new Map([
+  ['billing_underlay_invalid_segment', '22023'],
+  ['billing_underlay_invalid_energy_direction', '22023'],
+  ['billing_underlay_exact_period_required', '22023'],
+  ['billing_underlay_qualified_supply_source_required', '23514'],
+  ['billing_underlay_value_not_gate_eligible', '23514'],
+  ['billing_underlay_quantity_must_be_positive_direction_is_separate', '23514'],
+])
+
+export function isUnderlayDataRefusal(error: unknown): boolean {
+  const { code, message, details } = (error ?? {}) as WriteError
+  return details == null && typeof code === 'string' && typeof message === 'string' &&
+    CUSTOMER_REFUSALS.get(message) === code
+}

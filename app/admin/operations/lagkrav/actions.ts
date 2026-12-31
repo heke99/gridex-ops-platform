@@ -11,6 +11,8 @@ import {
   assignTerminationNotice, completeGridTerminationNotice, GRID_TERMINATION_NOTICE_TASK_TYPE,
 } from '@/lib/customer-contracts/terminationGridNotice'
 import { retryContractConfirmation } from '@/lib/customer-contracts/confirmationDelivery'
+import { listPendingCompanySigners, refuseCompanySigner, setSignerAuthorityMode } from '@/lib/customer-contracts/companySigner'
+import { isSignerAuthorityMode } from '@/lib/customer-contracts/organizationSigning'
 import { ASSIGNED_SUPPLY_INFO_TASK_TYPE, sendAssignedSupplyQuarterlyInformation } from '@/lib/customer-notifications/assignedSupplyInformation'
 import { canWriteOperationTaskCompany } from '@/lib/operations/db'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
@@ -21,7 +23,7 @@ import { isUuid } from '@/lib/validation/uuid'
 
 import {
   safeMessage, noticeAssignRefusal, noticeReceiptRefusal, ASSIGN_CHOOSE, ASSIGN_FAILURE, NOTICE_CHANNEL_REQUIRED, NOTICE_FIELDS_REQUIRED, NOTICE_LOG_FAILURE, QUARTERLY_LOG_FAILURE, NOTICE_FAILURE, QUARTERLY_FAILURE,
-  CONFIRMATION_RETRY_FAILURE,
+  CONFIRMATION_RETRY_FAILURE, SIGNER_FAILURE, SIGNER_NOT_WAITING,
 } from './feedback'
 
 const PAGE = '/admin/operations/lagkrav'
@@ -160,4 +162,62 @@ export async function retryContractConfirmationAction(formData: FormData): Promi
   }
   revalidatePath(PAGE)
   done('ok', restarted ? 'confirmation-retry' : 'confirmation-running')
+}
+
+async function signerContext(formData: FormData, permissions: string[]) {
+  const context = await requireAdminActionAccess(permissions)
+  const companyId = text(formData, 'company_id')
+  if (!isUuid(companyId)) throw new Error(SIGNER_FAILURE)
+  const scope = await resolveAdminTenantReadScope(context)
+  const client = await createSupabaseServerClient()
+  if ((scope.companyId && scope.companyId !== companyId) || !await canWriteOperationTaskCompany(client, companyId)) {
+    throw new Error('Uppgiften kan inte ändras i det här bolaget.')
+  }
+  return { companyId, client, actorUserId: context.userId }
+}
+
+/** Fullmakten måste vara en företagsfullmakt i valt bolag som väntar på just den här kontrollen. */
+async function pendingSigner(companyId: string, formData: FormData): Promise<string> {
+  const id = text(formData, 'power_of_attorney_id')
+  if (!isUuid(id) || !(await listPendingCompanySigners(companyId)).some((row) => row.powerOfAttorneyId === id)) throw new Error(SIGNER_NOT_WAITING)
+  return id
+}
+
+export async function setSignerAuthorityModeAction(formData: FormData): Promise<void> {
+  try {
+    const { companyId, actorUserId } = await signerContext(formData, ['contracts.write'])
+    const mode = text(formData, 'mode')
+    if (!isSignerAuthorityMode(mode)) throw new Error(SIGNER_FAILURE)
+    await setSignerAuthorityMode({ companyId, actorUserId, mode })
+  } catch (error) {
+    done('error', safeMessage(error, SIGNER_FAILURE))
+  }
+  revalidatePath(PAGE)
+  done('ok', 'signer-mode')
+}
+
+export async function confirmCompanySignerAction(formData: FormData): Promise<void> {
+  try {
+    const { companyId, client } = await signerContext(formData, ['customers.write'])
+    const id = await pendingSigner(companyId, formData)
+    // Samma beslut som på kundkortet: databasen prövar den inloggade och skriver vem som kontrollerade.
+    const { data, error } = await client.rpc('gridex_verify_power_of_attorney_v1' as never, { p_power_of_attorney_id: id, p_decision_reason: null } as never)
+    if (error) throw error
+    if ((data as { status?: string } | null)?.status !== 'signed') throw new Error(SIGNER_FAILURE)
+  } catch (error) {
+    done('error', safeMessage(error, SIGNER_FAILURE))
+  }
+  revalidatePath(PAGE)
+  done('ok', 'signer-confirmed')
+}
+
+export async function refuseCompanySignerAction(formData: FormData): Promise<void> {
+  try {
+    const { companyId, actorUserId } = await signerContext(formData, ['customers.write'])
+    await refuseCompanySigner({ companyId, actorUserId, powerOfAttorneyId: await pendingSigner(companyId, formData) })
+  } catch (error) {
+    done('error', safeMessage(error, SIGNER_FAILURE))
+  }
+  revalidatePath(PAGE)
+  done('ok', 'signer-refused')
 }

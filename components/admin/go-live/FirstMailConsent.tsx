@@ -5,6 +5,7 @@ import { formatAdminDateTime } from '@/lib/ui/format'
 
 const states: Record<FirstMailState, string> = {
   sent: 'Skickat.', queued: 'Ligger i kö och skickas automatiskt.', stopped: 'Inte skickat. Mejlet är stoppat.',
+  cancelled: 'Avbrutet av support. Skapa mejlet på nytt om det behövs.',
   failed: 'Inte skickat trots flera försök. Skapa mejlet på nytt.',
   unclear: 'Leveransen är oklar. Mejlet kan ha skickats. Fråga mottagaren om det har kommit fram, och kontakta support om det inte har det.',
 }
@@ -26,6 +27,7 @@ export function FirstMailConsent({ companyId, view }: { companyId: string; view:
           {item.subject ? <div><dt className="text-slate-500">Ämne</dt><dd className="break-words font-medium">{item.subject}</dd></div> : null}
           {item.attachments.length ? <div><dt className="text-slate-500">Bilagor</dt><dd className="break-words font-medium">{item.attachments.join(', ')}</dd></div> : null}
         </dl>
+        {item.approval && item.refused ? <p role="alert" className="text-amber-900">{item.refused}</p> : null}
         {item.content ? <details open><summary className="cursor-pointer font-semibold">Så här lyder mejlet</summary>
           <p className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-slate-50 p-3">{item.content}</p></details> : null}
         {item.approval ? <form action={approveFirstMailAction.bind(null, companyId, item.channel, item.id, item.approval.binding, item.approval.basis)} className="space-y-3">

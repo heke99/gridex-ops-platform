@@ -117,6 +117,7 @@ export type InvoiceFileContract = {
   binding_end_date: string | null
   binding_months_remaining: number | null
   notice_months: number | null
+  notice_days?: number | null
   auto_renew: boolean | null
   fixed_price_ore_per_kwh: number | null
   spot_markup_ore_per_kwh: number | null
@@ -351,6 +352,7 @@ function buildContract(contract: Row | null, invoiceDate: string): InvoiceFileCo
     binding_end_date: bindingEnd,
     binding_months_remaining: bindingEnd ? monthsRemaining(invoiceDate, bindingEnd) : null,
     notice_months: num(contract.notice_months),
+    ...(num(contract.notice_days) ? { notice_days: num(contract.notice_days) } : {}),
     auto_renew: typeof contract.auto_renew_enabled === 'boolean' ? contract.auto_renew_enabled : null,
     fixed_price_ore_per_kwh: num(contract.fixed_price_ore_per_kwh),
     spot_markup_ore_per_kwh: num(contract.spot_markup_ore_per_kwh) ?? num(contract.markup_ore_per_kwh),
@@ -431,7 +433,7 @@ async function loadFacility(companyId: string, underlay: Row) {
   const [site, mp, contract] = await Promise.all([
     siteId ? tenantSelect(companyId, 'customer_sites', 'facility_id,street,postal_code,city,grid_area_code,annual_consumption_kwh').eq('id', siteId).maybeSingle() : null,
     mpId ? tenantSelect(companyId, 'metering_points', 'metering_point_id,ediel_metering_point_id,site_facility_id,grid_area_code,grid_owner_name,estimated_annual_consumption_kwh').eq('id', mpId).maybeSingle() : null,
-    contractId ? tenantSelect(companyId, 'customer_contracts', 'contract_name,contract_number,contract_type,actual_start_date,actual_start_at,confirmed_start_date,confirmed_start_at,starts_at,expected_start_at,ends_at,binding_months,notice_months,auto_renew_enabled,fixed_price_ore_per_kwh,spot_markup_ore_per_kwh,markup_ore_per_kwh,monthly_fee_sek').eq('id', contractId).maybeSingle() : null,
+    contractId ? tenantSelect(companyId, 'customer_contracts', 'contract_name,contract_number,contract_type,actual_start_date,actual_start_at,confirmed_start_date,confirmed_start_at,starts_at,expected_start_at,ends_at,binding_months,notice_months,notice_days,auto_renew_enabled,fixed_price_ore_per_kwh,spot_markup_ore_per_kwh,markup_ore_per_kwh,monthly_fee_sek').eq('id', contractId).maybeSingle() : null,
   ])
   for (const result of [site, mp, contract]) if (result?.error) throw result.error
   return {
@@ -737,7 +739,7 @@ export async function previewInvoiceFileSelection(input: {
     p_environment: input.environment,
   })
   if (error) throw intentError(error)
-  if (!Array.isArray(data) || data.length > 1000 || !data.every(isInvoiceFileSelectionItem) ||
+  if (!Array.isArray(data) || !data.every(isInvoiceFileSelectionItem) ||
       new Set(data.map(item => item.itemId.toLowerCase())).size !== data.length) {
     throw staleSelection()
   }
@@ -755,7 +757,7 @@ export async function previewInvoiceFileGroups(input: {
     p_company_id: input.companyId, p_billing_month: input.billingMonth,
     p_environment: input.environment, p_actor_user_id: input.actorUserId,
   })
-  if (error || !Array.isArray(data) || data.length > 1000 || !data.every(isInvoiceFileGroupSelectionItem)) throw staleSelection()
+  if (error || !Array.isArray(data) || !data.every(isInvoiceFileGroupSelectionItem)) throw staleSelection()
   return data.map(({ invoiceId, reviewHash }) => ({ invoiceId, reviewHash }))
 }
 

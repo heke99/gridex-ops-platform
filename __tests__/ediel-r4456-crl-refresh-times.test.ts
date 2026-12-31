@@ -183,6 +183,17 @@ describe('SV.15 the fetch starts three minutes before nextUpdate', () => {
     } finally { vi.useRealTimers() }
   })
 
+  it('a source with a check time is also fetched once a day, and hourly after a failure; others are not', () => {
+    const day = { nextUpdate: '2027-01-20T14:00:00Z', checkedAt: '2027-01-14T08:00:00Z' }, due = (source: object, time: string) => crlFetchDue({ ...day, ...source }, new Date(`2027-01-15T${time}Z`))
+    expect(due({}, '07:59:59')).toBe(false)
+    expect(due({}, '08:00:00')).toBe(true)
+    expect(due({ checkedAt: undefined }, '08:00:00')).toBe(false)
+    expect(due({ lastFailureAt: '2027-01-15T08:00:00Z' }, '08:59:59')).toBe(false)
+    expect(due({ lastFailureAt: '2027-01-15T08:00:00Z' }, '09:00:00')).toBe(true)
+    // Nära utgången gäller den vanliga tiden, trots felet nyss.
+    expect(due({ nextUpdate: '2027-01-15T08:10:00Z', lastFailureAt: '2027-01-15T08:00:00Z' }, '08:07:00')).toBe(true)
+  })
+
   it('an unreadable saved time fetches rather than waits', () => {
     for (const nextUpdate of [null, undefined, 'not a time']) expect(crlFetchDue({ nextUpdate }, at('08:00'))).toBe(true)
   })

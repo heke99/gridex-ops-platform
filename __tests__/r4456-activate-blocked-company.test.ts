@@ -214,7 +214,7 @@ it('går från ändrad konfiguration till egen produktion utan att aktivera uppd
     const saved = () => sql(`select readiness_status from ediel_agt_readiness where company_id='${GRIDEX}' and message_family='${messageFamily}' and actor_role='supplier'`)
     await prepare(form({...agt,ediSystemSelected:''}))
     expect(await saved()).toEqual([{readiness_status:'not_ready'}])
-    await prepare(form(inputs(initial,'Spara readiness',agt)))
+    await prepare(form(inputs(initial,'Spara förberedelserna',agt)))
     expect(await saved()).toEqual([{readiness_status:'portal_ready'}])
     const system = {systemName:'Provplattform',systemVersion:'1.0'}
     expect(await submit(save,inputs(initial,'Spara '+messageFamily,system))).toMatchObject({nyaAffarer:'system_saved'})

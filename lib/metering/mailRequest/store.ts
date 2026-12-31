@@ -27,6 +27,14 @@ export async function meteringMailRpc<T>(name: string, args: Record<string, unkn
   return data as T
 }
 
+/** Som ovan, men null före databasuppdateringen när funktionen inte finns. */
+export async function optionalMeteringMailRpc<T>(name: string, args: Record<string, unknown>): Promise<T | null> {
+  try { return await meteringMailRpc<T>(name, args) } catch (error) {
+    if (['PGRST202', '42883'].includes(String((error as { code?: string }).code))) return null
+    throw error
+  }
+}
+
 export async function readCase(companyId: string, caseId: string): Promise<CaseRow | null> {
   const { data, error } = await tenantSelect(companyId, 'metering_request_cases', '*').eq('id', caseId).maybeSingle()
   if (error) throw error

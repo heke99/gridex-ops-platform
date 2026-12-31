@@ -420,13 +420,24 @@ function blockerCopy(code: string): string {
   }
 }
 
+async function readCompanyReadiness(companyId: string): Promise<'ready' | 'blocked' | null> {
+  try {
+    const { data, error } = await supabaseService.rpc('gridex_company_go_live_readiness', { p_company_id: companyId })
+    const result = data as { company_id?: string; status?: string } | null
+    if (error || result?.company_id !== companyId) return null
+    return result.status === 'ready' || result.status === 'blocked' ? result.status : null
+  } catch {
+    return null
+  }
+}
+
 function CompanySetupControlPanel({
   company,
   contractReadiness,
   websiteReadiness,
   legalDefaultStatus,
   eventMailReadiness,
-  edielConfig,
+  readiness,
   actorSummary,
 }: {
   company: GovernanceCompany
@@ -434,16 +445,9 @@ function CompanySetupControlPanel({
   websiteReadiness: TenantWebsiteReadiness | null
   legalDefaultStatus: TenantLegalDefaultStatus
   eventMailReadiness: TenantEventMailReadiness | null
-  edielConfig: CompanyActorConfiguration
+  readiness: Awaited<ReturnType<typeof readCompanyReadiness>>
   actorSummary: Awaited<ReturnType<typeof getActorTestingSummary>>
 }) {
-  const productionActor = primaryProductionActor(edielConfig)
-  const productionRoutes = enabledProductionRoutes(edielConfig)
-  const hasProdatProduction = productionRoutes.some((row) => rowFamily(row) === 'PRODAT')
-  const hasUtiltsProduction = productionRoutes.some((row) => rowFamily(row) === 'UTILTS')
-  const hasEdielId = Boolean(rowText(productionActor, 'ediel_id', 'actor_ediel_id'))
-  const productionBrp = primaryProductionBrp(edielConfig)
-  const hasBrp = Boolean(productionBrp)
   const internalReady = contractReadiness?.can_use_internal_customer_intake ?? false
   const websiteReady = Boolean(websiteReadiness?.has_api_client && websiteReadiness?.has_public_contracts)
   const legalReady = legalDefaultStatus.hasAllRequiredLegalTexts
@@ -451,9 +455,9 @@ function CompanySetupControlPanel({
   const companyRow = company as unknown as Record<string, unknown>
   const productionLive = Boolean(rowBool(companyRow, 'ediel_production_enabled') || rowBool(companyRow, 'live_ediel_enabled'))
   const productionStatus = rowText(companyRow, 'ediel_production_status', 'production_status') ?? 'not_ready'
-  const edielPrepared = hasEdielId && hasBrp && hasProdatProduction
+  const edielPrepared = readiness === 'ready'
   const edielLive = productionLive && productionStatus === 'live' && edielPrepared
-  const edielStatus = edielLive ? 'Markerat som live' : edielPrepared ? 'Förberedd' : hasEdielId ? 'Åtgärd krävs' : 'Ej konfigurerad'
+  const edielStatus = edielLive ? 'I drift' : edielPrepared ? 'Förberedd' : readiness === 'blocked' ? 'Åtgärd krävs' : 'Kunde inte kontrolleras'
   const edielTone = edielLive ? 'green' : edielPrepared ? 'amber' : 'slate'
   const testsApproved = actorSummary?.actorTestStatus === 'approved'
   const internalBlockers = simpleList(contractReadiness?.internal_blockers).map(blockerCopy)
@@ -507,12 +511,15 @@ function CompanySetupControlPanel({
           actionLabel="Hantera kundmail"
         />
         <SetupCard
-          title="Ediel production"
+          title="Ediel i drift"
           status={edielStatus}
           tone={edielTone}
-          description={edielLive ? `Bolaget har Ediel-ID ${rowText(productionActor, 'ediel_id', 'actor_ediel_id') ?? 'satt'}. PRODAT-rutten är aktiverad. Sändning prövas per meddelande. ${hasUtiltsProduction ? 'UTILTS-rutten är aktiverad.' : 'En aktiv UTILTS-rutt saknas.'}` : edielPrepared ? `Kontrollera produktionsberedskapen och genomför en provkörning före aktivering. ${hasUtiltsProduction ? 'UTILTS-rutten är aktiverad.' : 'En aktiv UTILTS-rutt saknas.'}` : `Påverkar leverantörsbyte och mätvärden. Saknas: ${[!hasEdielId ? 'Ediel-ID' : null, !hasBrp ? 'BRP' : null, !hasProdatProduction ? 'PRODAT route' : null].filter(Boolean).join(', ') || 'readiness'}.`}
-          href={`/admin/platform/go-live/${company.id}/route-wizard`}
-          actionLabel="Hantera Ediel routes"
+          description={edielLive ? 'Bolaget är i drift. Varje meddelande kontrolleras före sändning.'
+            : edielPrepared ? 'Grundkraven är uppfyllda. Kontrollera provkörningen innan bolaget sätts i drift.'
+            : readiness === 'blocked' ? 'Öppna driftkontrollen för att se vad som återstår för bolagets roll.'
+            : 'Driftkontrollen kunde inte läsas. Försök igen om en stund.'}
+          href={`/admin/platform/go-live/${company.id}`}
+          actionLabel="Öppna driftkontrollen"
         />
         <SetupCard
           title="Tester & certifiering"
@@ -1351,6 +1358,7 @@ export default async function CompanyDetailPage({
     company,
     actorSummary,
     edielConfig,
+    readiness,
     operationalStats,
     companyEmailSettings,
     companyDnsRecords,
@@ -1373,6 +1381,7 @@ export default async function CompanyDetailPage({
     getCompanyGovernanceSummary(row),
     getActorTestingSummary(row.id),
     getCompanyActorConfiguration(row.id),
+    readCompanyReadiness(row.id),
     getCompanyOperationalStats(row.id),
     emailSettings,
     getCompanyDnsRecords(row.id),
@@ -1493,7 +1502,7 @@ export default async function CompanyDetailPage({
           websiteReadiness={tenantWebsiteReadiness}
           legalDefaultStatus={tenantLegalDefaultStatus}
           eventMailReadiness={tenantEventMailReadiness}
-          edielConfig={edielConfig}
+          readiness={readiness}
           actorSummary={actorSummary}
         />
 

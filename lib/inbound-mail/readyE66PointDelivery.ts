@@ -1,7 +1,11 @@
-import { updateMeterValueBillingReadiness } from '@/lib/billing/meterValueBillingMatcher'
+import { updateMeterValueBillingReadiness, type MeterValueBillingGateCommand } from '@/lib/billing/meterValueBillingMatcher'
 import { loadQualifiedBillingValues } from '@/lib/billing/sourceBasis'
-import { supabaseService } from '@/lib/supabase/service'
+import { evaluateGatesTogether } from '@/lib/inbound-mail/e66GateBatch'
+import { saveE66PointGates } from '@/lib/inbound-mail/saveE66PointGates'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
+
+// Values whose decisions are saved together.
+const E66_POINT_GROUP = 32
 
 // A delivery may have several accepted IDEs. Evaluate each observation using
 // the ordinary meter-value matcher and its guarded, company-scoped writer.
@@ -54,32 +58,38 @@ export async function readyE66PointDelivery(
     if (Date.now() >= until) return false
     after = values[values.length - 1].id
     const qualifiedValues = await loadQualifiedBillingValues(companyId, values.map(row => row.id))
-    for (const [index, row] of values.entries()) {
-      // The write commits one value. A resumed claim reads only those that
-      // still lack an evaluation, even if the turn ended mid-page.
+    // Each group is saved in one transaction. A resumed claim reads only those
+    // that still lack an evaluation, even if the turn ended mid-page.
+    for (let first = 0; first < values.length; first += E66_POINT_GROUP) {
       if (Date.now() >= until) {
-        if (index > 0) await checkpoint()
+        if (first > 0) await checkpoint()
         return false
       }
-      const meterId = row.source_metering_value_id
-      if (!meterId) throw new Error('e66_point_delivery_meter_required')
-      await updateMeterValueBillingReadiness({
-        meterValue: {
-          id: meterId, company_id: companyId, metering_point_id: row.metering_point_id,
-          period_start: row.period_start, period_end: row.period_end, source_ediel_message_id: sourceId,
-        },
-        sourceMessageId: sourceId,
-        qualifiedValues,
-        async commitBillingGate(command) {
-          if (command.p_company_id !== companyId || command.p_gate.source_message_id !== sourceId ||
-              command.p_metering_value_id !== meterId || command.p_normalized_value_id !== row.id) {
-            throw new Error('e66_point_delivery_meter_changed')
-          }
-          const result = await supabaseService.rpc('gridex_set_metering_billing_gate', command)
-          if (result.error) throw result.error
-          return result.data
-        },
-      })
+      const group = values.slice(first, first + E66_POINT_GROUP)
+      const saved = await evaluateGatesTogether(group, (row, commit: (command: MeterValueBillingGateCommand) => Promise<unknown>) => {
+        const meterId = row.source_metering_value_id
+        if (!meterId) throw new Error('e66_point_delivery_meter_required')
+        return updateMeterValueBillingReadiness({
+          meterValue: {
+            id: meterId, company_id: companyId, metering_point_id: row.metering_point_id,
+            period_start: row.period_start, period_end: row.period_end, source_ediel_message_id: sourceId,
+          },
+          sourceMessageId: sourceId,
+          qualifiedValues,
+          async commitBillingGate(command) {
+            if (command.p_company_id !== companyId || command.p_gate.source_message_id !== sourceId ||
+                command.p_metering_value_id !== meterId || command.p_normalized_value_id !== row.id) {
+              throw new Error('e66_point_delivery_meter_changed')
+            }
+            // The database receipt goes back to the evaluation.
+            return await commit(command)
+          },
+        })
+      }, decisions => saveE66PointGates(companyId, decisions), () => Date.now() >= until)
+      if (saved.length < group.length) {
+        await checkpoint()
+        return false
+      }
     }
     await checkpoint()
     if (Date.now() >= until) return false

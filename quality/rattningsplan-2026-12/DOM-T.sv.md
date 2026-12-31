@@ -55,23 +55,28 @@ Två fall saknar eget beteendeprov och är bara typkontrollerade: PROD-49 (ett b
 | PROD-42 | Klockan mäts mot en annan dators tid. Utan svar blir det en varning. Plattformens mätning gäller alla bolag. Driftkontrollen visar en osäker klocka som varning. | logik |
 | ONB-06, ONB-07, ONB-08, ONB-09, ONB-10, ONB-11, GDX-01 | Startlistan räknas om på ett ställe, i databasen, med rätt krav. Energitjänsteföretag prövas mot sin egen roll. | 557, siffror |
 
+## Kö 2 på vågen 2111cf3b6
+
+| Id | Besked | Prov |
+|---|---|---|
+| PROD-29 | Rättat. Båda knapparna på kundkortet skickar bolag och jobb. Arbetaren hämtar enbart det jobbet och städar inga andra. | ko2-selected-job, ratta-t-drift |
+| PROD-47 | Rättat. Driftsidan läser utan att skriva även för ett nytt bolag. Administratören kan spara den första kontrollen med en knapp. | platform-go-live-admin-flow, ediel-production-readiness-mailbox, ediel-approval-pages |
+| PROD-43 | Rättat. Det syntetiska provet skickar en dold markering. Bara plattformens administratör får skapa bolaget. | ko2-company. Inget skarpt prov kört. |
+| PROD-200 | Rättat. Statusformuläret behåller den visade versionen. Vid samtidiga ändringar uppmanas administratören att läsa in bolagslistan på nytt. | ko2-company, two-tenant-p3-admin-companies-page |
+| ONB-02 | Rättat. Administratören kan välja elhandlare eller energitjänsteföretag. | ko2-company, two-tenant-p3-admin-companies-page |
+| ONB-03 | Rättat. Nyckeln hör till formuläret, även för en separat arbetsyta. Samma begäran omfattar också administratör och inbjudan. Databasen skiljer första försök från omtag under samma lås. | ko2-company, two-tenant-p3-admin-companies-page, r4456-new-principal-lifecycle |
+| ONB-05 | Enbart nyskapande får starta följdsteg eller städning. Omtag och oklart besked lämnar tidigare bolag och inbjudningar orörda. Kontrollerar även svaret om arkivering. | company-organization-number-provisioning, ko2-company |
+| ONB-12 | Rättat. Bolagskortet använder databasens driftkontroll för rätt bolag. Läser inte in elhandlarkrav för enbart energitjänst. | company-detail-disabled-email-readiness |
+| PROD-165 | Redan rättat. En avstängd ägare får ingen knapp för återaktivering. | company-user-role-labels |
+| PROD-269 | Redan rättat. Den visade plattformen skickas med både vid byte och vid ny koppling. | history-cases-v |
+| GDX-14 | Rättat. Kontroll av aktivt bolag, giltig roll och meddelandetyp före registrering. Pågående anslutning tillåter förberedelse inför drift. | ko2-readiness, r4456-company-new-business-gate |
+| PROD-15 | Rättat. Före start kontrolleras att exakt en aktiv inställning med rätt roll och testpaket finns för bolaget. Aktör, sändväg och underlag måste passa. Tidigare prov lämnas orörda. | ko2-configuration, ediel-recipient-preparation, ediel-agt-case-readiness-gate-display, ediel-agt-readiness-gate-display |
+
 ## Väntar
 
-| Id | Dom | Färdigt förslag |
+| Id | Dom | Underlag |
 |---|---|---|
-| PROD-29 | VÄNTAR A | Databasdelen är klar (553, drift). I `automation.part-3.ts`: lägg till `job?: { id: string; companyId: string }` i `processCustomerOperationJobs` och hämta då jobbet med `gridex_claim_customer_operation_job_v1(p_worker_id, p_company_id, p_job_id)`. Skicka sedan `job` från `customers/[id]/actions.part-2.ts` rad 737 och 793. |
-| PROD-47 | VÄNTAR A | Läsläget finns i `getCompanyProductionReadiness` och är provat (`ediel-production-readiness-mailbox`). I `go-live/[companyId]/page.tsx` rad 105: `{ checkedBy: admin.userId, readOnly: true }`. |
-| PROD-43 | VÄNTAR A | Spara `metadata.test_company = true` i `createCompanyAction` när provet skickar ett dolt fält, och låt bara plattformens administratör sätta det. Skicka sedan fältet från `tenant-bootstrap.spec.mjs`. |
-| PROD-52 | VÄNTAR A och V | Databasen stoppar redan status `deleted_test_only` när historik finns (`gridex_guard_company_disposable_status_v1`), så den delen FINNS EJ. Kvar: låt `safeCount` i `governance.ts` kasta vid läsfel, och kräv testmärkningen från PROD-43 i `deleteTestCompanyAction`. |
-| PROD-200 | VÄNTAR A och V | Lägg `expected_version` i formuläret i `companies/page.tsx`. Skicka det som förväntad version i `actions.ts` i stället för att läsa en färsk, och visa databasens konflikt. |
-| ONB-02 | VÄNTAR A | Lägg till rollval, elhandlare eller energitjänst, i skapandeformuläret. Skicka valt värde i stället för fast `electricity_supplier`. |
-| ONB-03 | VÄNTAR A | Skapa nyckeln när formuläret visas, skicka den som dolt fält och använd den i `tenant-provision:`. |
-| ONB-05 | VÄNTAR A | Läs `error` från båda uppdateringarna i städningen. Säg om bolaget arkiverades eller finns kvar. |
-| ONB-12 | VÄNTAR A | Ersätt `edielPrepared` i `companies/[id]/page.tsx` med svaret från `gridex_company_go_live_readiness`, samma som go-live-sidan. |
-| PROD-165 | VÄNTAR V | Visa inte Återaktivera när rollen är `owner` i `companies/[id]/users/page.tsx`. Databasen nekar den redan. |
-| PROD-269 | VÄNTAR V | Databasen (556) och åtgärden är klara och provade. Lägg till `<input type="hidden" name="expected_white_label_platform_id" value={company.white_label_platform_id ?? ''} />` i `white-labels/page.tsx`. Tills dess sparas som förut. |
-| GDX-14 | VÄNTAR G | Kontrollera på servern i `ediel/readiness/actions.ts` att bolaget är aktivt, att rollen finns i `tenant_actor_roles` och att meddelandetypen är känd. |
-| PROD-15 | VÄNTAR G | Läs aktiv testkonfiguration i `environmentGate.ts` med samma villkor som `canonical_bind_test_run_active_configuration`. Visa hindret före start. |
+| PROD-52 | VÄNTAR PÅ ÄGAREN | Radering undantagen från kö 2. Ta ställning till krav på testmärkning före eventuell hantering av felregistrerade bolag. |
 
 ## Ägarbeslut
 
@@ -90,6 +95,8 @@ Två fall saknar eget beteendeprov och är bara typkontrollerade: PROD-49 (ett b
 
 ## Kontrollsummor till migreringsmanifestet
 
+Lägg migrering 20270120680370 före formuläret i kö 2. Utan besked om nyskapande kan formuläret inte slutföra följdstegen.
+
 Raderna läggs under `files` i `scripts/migration-history-manifest.additions.json`.
 
 ```json
@@ -100,5 +107,6 @@ Raderna läggs under `files` i `scripts/migration-history-manifest.additions.jso
 "20270120679554_customer_file_deletion_hold.sql": "0e9a67ffcb44cd54a73672950b4a3a166c0fe3dfacbd517e53204f9afeb6202f",
 "20270120679555_portfolio_and_analytics_counts.sql": "b81e7202c4871218c54ff3a180d8897657637423323fabf1f2350d6ed066e913",
 "20270120679556_white_label_history.sql": "b170ef93f9f5956f7524164e8ff071d3417e62f377b56bd95c39464de2eb5f54",
-"20270120679557_company_onboarding_single_path.sql": "3d21498cdc3c48b118221c5be5a6a7ffad47dd226022341defe1031e69441fe1"
+"20270120679557_company_onboarding_single_path.sql": "3d21498cdc3c48b118221c5be5a6a7ffad47dd226022341defe1031e69441fe1",
+"20270120680370_company_form_replay.sql": "6cb2c705aaef38ce4d6b8fe6b43fe9d6a6589fe88578643926cdb5ce4f3784b4"
 ```

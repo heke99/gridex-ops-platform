@@ -1,3 +1,5 @@
+import { statusText } from "@/app/admin/ediel/agt/statusText";
+import { getSupplierAgtUtiltsSetupPackage } from "@/lib/ediel/systemTestPackages";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import AdminHeader from "@/components/admin/AdminHeader";
@@ -153,14 +155,14 @@ function MessageSummary({ message }: { message: EdielMessageRow }) {
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge tone={statusTone(message.status)}>{message.status}</Badge>
-        <Badge tone="slate">{message.direction}</Badge>
+        <Badge tone={statusTone(message.status)}>{statusText(message.status)}</Badge>
+        <Badge tone="slate">{message.direction === "inbound" ? "Inkommande" : "Utgående"}</Badge>
         <Badge tone="emerald">
           {message.message_family} {message.message_code}
         </Badge>
         {message.ack_outcome ? (
           <Badge tone={message.ack_outcome === "positive" ? "emerald" : "red"}>
-            {message.ack_outcome}
+            {message.ack_outcome === "positive" ? "Positivt svar" : "Negativt svar"}
           </Badge>
         ) : null}
       </div>
@@ -233,7 +235,7 @@ function LinkedTimeline({
           </p>
         </div>
         <Badge tone={run ? statusTone(run.status) : "slate"}>
-          {run ? `run ${run.status}` : "ingen run"}
+          {run ? statusText(run.status) : "ingen testkörning"}
         </Badge>
       </div>
 
@@ -372,6 +374,7 @@ export default async function AgtCasePage({
           actorRole: testCase.roleCode,
           messageFamily: testCase.messageFamily,
           environmentType: "agt_test",
+          ...(testCase.messageFamily === "UTILTS" ? { setupPackage: getSupplierAgtUtiltsSetupPackage(testCase.messageCode) } : {}),
         })
       : Promise.resolve(null),
   ]);
@@ -453,8 +456,8 @@ export default async function AgtCasePage({
         title={`${testCase.testCaseCode} · ${testCase.title}`}
         subtitle={
           companyId
-            ? "Tenantstyrd AGT-motor. Alla runs, routes och payloads är filtrerade till valt bolag."
-            : "Plattformens AGT-motor. Välj bolag från aktörstestkortet för tenantstyrd körning."
+            ? "Här visas bara testkörningar, sändvägar och meddelanden för det valda bolaget."
+            : "Välj bolag på sidan för aktörstest för att testa ett visst bolag."
         }
         userEmail={context.email}
         workspaceName="Plattformskontroll"
@@ -545,13 +548,13 @@ export default async function AgtCasePage({
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-4">
           <div className="text-xs font-semibold uppercase tracking-wide text-slate-700">
-            Run
+            Testkörning
           </div>
           <div className="mt-1 text-sm font-semibold text-slate-950">
-            {run ? run.status : "ingen aktiv run"}
+            {run ? statusText(run.status) : "ingen aktiv testkörning"}
           </div>
           <div className="mt-1 text-xs text-slate-700">
-            {run ? formatDate(run.created_at) : "skapa run först"}
+            {run ? formatDate(run.created_at) : "skapa testkörningen först"}
           </div>
         </div>
       </section>
@@ -567,17 +570,16 @@ export default async function AgtCasePage({
 
           <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-800">
             <p className="font-semibold">
-              Miljögrind för {testCase.messageFamily}: {environmentGate?.ok ? "villkor uppfyllda" : "blockerad"}
+              Startvillkor för {testCase.messageFamily}: {environmentGate?.ok ? "villkor uppfyllda" : "kontrollera uppgifterna nedan före start"}
             </p>
             <ul className="mt-2 list-disc space-y-1 pl-5">
-              {(environmentGate?.blockingIssues ?? ["Välj bolag för att utvärdera miljögrinden."]).map((issue) => <li key={issue}>{issue}</li>)}
+              {(environmentGate?.blockingIssues ?? ["Välj bolag för att se startvillkoren."]).map((issue) => <li key={issue}>{issue}</li>)}
               {(environmentGate?.warnings ?? []).map((warning) => <li key={warning}>{warning}</li>)}
-              {!runtime.isReady ? <li>Runtimekonfigurationen är ofullständig.</li> : null}
+              {!runtime.isReady ? <li>Fyll i de uppgifter som saknas i testinställningarna.</li> : null}
               {runtime.issues.map((issue) => <li key={issue.code}><span className="font-semibold">{issue.title}</span>: {issue.description}</li>)}
             </ul>
             <p className="mt-2">
-              Detta är miljögrindens resultat, inte certifiering eller ett genomfört test.
-              Serverns profil-, transport- och låskontroller gäller fortfarande vid start.
+              En godkänd kontroll innebär inte certifiering. Vid start kontrolleras även bolagets uppgifter, sändvägen och om ett test redan pågår.
             </p>
           </div>
 
@@ -621,7 +623,7 @@ export default async function AgtCasePage({
                 <option value="smime">Krypterat test</option>
               </select>
               <button disabled={!canCreateRun} className="rounded-xl bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-300">
-                {run ? "Skapa ny run" : "Skapa run"}
+                {run ? "Skapa ny testkörning" : "Skapa testkörning"}
               </button>
             </form>
 
@@ -640,7 +642,7 @@ export default async function AgtCasePage({
                   disabled={!run || !canCreateRun}
                   className="rounded-xl bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-300"
                 >
-                  Generera draft / öppna payload
+                  Skapa utkast och visa innehållet
                 </button>
               </form>
             ) : (
@@ -661,7 +663,7 @@ export default async function AgtCasePage({
                 />
                 <input type="hidden" name="limit" value="20" />
                 <button className="rounded-xl bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800">
-                  Importera från IMAP + koppla
+                  Hämta och koppla mejl från inkorgen
                 </button>
               </form>
             )}

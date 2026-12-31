@@ -1,3 +1,4 @@
+import { noticePeriodText } from '@/lib/customer-contracts/noticePeriod'
 import { invoicePeriodLastDay } from '@/lib/billing/invoicePaymentPeriod'
 import type { InvoiceFileRow } from '@/lib/billing/invoiceFileExport'
 
@@ -18,7 +19,7 @@ export function renderSettledInvoice(row: InvoiceFileRow, issuer: SettledInvoice
     ['Fakturanummer', row.invoice_number], ['Fakturadatum', invoiceDate], ['Kundnummer', row.customer_number ?? ''], ['Period', [row.period_start, invoicePeriodLastDay(row.period_end)].filter(Boolean).join(' – ')],
     ['Elområde', row.price_area ?? ''], ['Förbrukning', `${number(row.kwh, 3)} kWh`], ['Anläggning', all('facility_id')], ['Områdes-id', all('grid_area')], ['Nätföretag', all('grid_owner')], ['Er referens', row.reference ?? ''],
     ['Avtal', [contract?.name, contract?.number].filter(Boolean).join(', ')], ['Avtalet gäller från', contract?.start_date ?? ''], ['Bindningstiden slutar', contract?.binding_end_date ?? ''],
-    ['Uppsägningstid', contract?.notice_months == null ? '' : `${contract.notice_months} ${contract.notice_months === 1 ? 'månad' : 'månader'}`],
+    ['Uppsägningstid', noticePeriodText(contract) ?? ''],
     ['Förfallodag', 'ingen, det finns inget att betala'],
   ].filter((fact): fact is [string, string] => Boolean(fact[1]))
   const lines = (rows: InvoiceFileRow['lines']) => rows.map(l => ({

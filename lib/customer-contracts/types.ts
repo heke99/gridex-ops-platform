@@ -266,6 +266,7 @@ export type CustomerContractRow = {
   green_fee_value: number | null;
   binding_months: number | null;
   notice_months: number | null;
+  notice_days?: number | null;
   optional_fee_lines: Array<Record<string, unknown>> | null;
   starts_at: string | null;
   expected_start_at?: string | null;

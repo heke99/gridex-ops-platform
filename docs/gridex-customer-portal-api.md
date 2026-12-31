@@ -44,6 +44,14 @@ For HTTP 409, check the error code before retrying.
 
 When `next_step` is `automatic_processing`, Gridex has queued the `customer_application_continuation` job. Follow the application status instead of resubmitting.
 
+## Upcoming agreement fields (2027-01-01.1)
+
+After publication, documents from `GET /api/v1/customer/documents` and the portal bundle include an optional `contract_reference`. Match this value to the customer's contract list. A document without a unique contract available to that customer has a null reference. Invoice attachments without their own contract link also return null.
+
+The powers of attorney list and portal bundle include `revoked_at`, the recorded revocation timestamp or null. Check both the consent status and the revocation timestamp. The earliest validity end remains in `valid_to`. The [archive list](customer-poa-archive-api-supplement.md) also identifies the relevant contract, facility and signed purposes.
+
+Clients can continue using the existing fields. Pinned historical representations retain their existing response shapes.
+
 ## Customer documents and pagination
 
 `GET /api/v1/customer/documents` returns the opaque continuation in the JSON field `page.next_cursor`. Send it as the `cursor` query parameter while `page.has_more` is true, using the same linked customer.

@@ -17,7 +17,6 @@ type Policy = {
   allow_indicative_latest: boolean
   supported_resolutions: string[]
   price_areas: string[]
-  forecast_policy: string
   portfolio_policy: string
   last_tested_at: string | null
   last_success_at: string | null
@@ -51,7 +50,6 @@ export default async function MarketSourcesPage() {
       allow_indicative_latest: Boolean(policy.allow_indicative_latest ?? false),
       supported_resolutions: Array.isArray(policy.supported_resolutions) ? policy.supported_resolutions.map(String) : ['monthly', 'hourly', 'quarterly'],
       price_areas: Array.isArray(policy.price_areas) ? policy.price_areas.map(String) : ['SE1', 'SE2', 'SE3', 'SE4'],
-      forecast_policy: String(policy.forecast_policy ?? 'latest_available_indication'),
       portfolio_policy: String(policy.portfolio_policy ?? 'require_locked_period_price'),
       last_tested_at: policy.last_tested_at ? String(policy.last_tested_at) : null,
       last_success_at: policy.last_success_at ? String(policy.last_success_at) : null,
@@ -89,7 +87,6 @@ export default async function MarketSourcesPage() {
               <fieldset className="rounded-2xl border p-4 text-sm"><legend className="px-1 font-semibold">Elområden</legend>{['SE1','SE2','SE3','SE4'].map((area) => <label key={area} className="mr-4 inline-flex items-center gap-1"><input type="checkbox" name="price_areas" value={area} defaultChecked={row.price_areas.includes(area)} />{area}</label>)}</fieldset>
               <fieldset className="rounded-2xl border p-4 text-sm"><legend className="px-1 font-semibold">Upplösningar</legend>{['monthly','hourly','quarterly'].map((resolution) => <label key={resolution} className="mr-4 inline-flex items-center gap-1"><input type="checkbox" name="supported_resolutions" value={resolution} defaultChecked={row.supported_resolutions.includes(resolution)} />{resolution === 'monthly' ? 'Månad' : resolution === 'hourly' ? 'Timme' : 'Kvart'}</label>)}</fieldset>
               <label className="rounded-2xl border p-4 text-sm"><input type="checkbox" name="allow_indicative_latest" defaultChecked={row.allow_indicative_latest} className="mr-2" />Använd det senaste preliminära priset om ordinarie pris saknas</label>
-              <label className="text-sm">Prognosinställning<select name="forecast_policy" defaultValue={row.forecast_policy} className="mt-1 h-11 w-full rounded-xl border bg-white px-3"><option value="latest_available_indication">Senaste tillgängliga indikation</option><option value="require_forecast">Kräv prognos</option><option value="disabled">Inget ersättningspris för framtida perioder</option></select></label>
               <label className="text-sm">Portföljinställning<select name="portfolio_policy" defaultValue={row.portfolio_policy} className="mt-1 h-11 w-full rounded-xl border bg-white px-3"><option value="require_locked_period_price">Kräv låst periodpris</option><option value="indicative_until_locked">Indikativt tills periodpris låsts</option><option value="disabled">Prisförslag för portföljen avstängda</option></select></label>
               <div className="flex items-end"><button className="h-11 w-full rounded-xl bg-emerald-700 px-4 text-sm font-semibold text-white">Spara policy</button></div>
             </form>

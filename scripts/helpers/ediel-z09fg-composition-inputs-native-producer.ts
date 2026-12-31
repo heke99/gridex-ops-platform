@@ -405,7 +405,8 @@ async function baseline(f:Stage){
  // The canonical intake stores message_received_at as a millisecond ISO
  // instant (inboundStatusUpdater.ts:457). Retained mail, reception and source
  // must name the same instant, so the DB-clock receipt is millisecond-exact.
- const wire=buildCancellationProspectiveZ04({...f,caseReference:caseReference!}),receivedAt=new Date(Date.parse(clock())).toISOString()
+ const received=new Date(Date.parse(clock())),receivedAt=received.toISOString()
+ const wire=buildCancellationProspectiveZ04({...f,caseReference:caseReference!},received)
  expect(Date.parse(receivedAt)).toBeGreaterThanOrEqual(Date.parse(sent!.message_sent_at!))
  const mail=await seedOriginalMailboxNative(sql,literal,{companyId:f.companyId,environment:'test',raw:wire,receivedAt,smtpFrom:assertEdielSmtpReadiness().from})
  const outboundMatch=await matchOutboundRequestForInbound({companyId:f.companyId,environment:mail.environment,parsed:mail.parsed,inboundEmailMessageId:mail.inboundEmailMessageId,parseResultId:mail.parseResultId}),meteringPointMatch=await matchMeteringPointForInbound({companyId:f.companyId,parsed:mail.parsed})

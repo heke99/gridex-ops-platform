@@ -13,6 +13,7 @@ vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: sm
 import { seedNormalSwitchNativeFixture, futureNativeSupplyDate, nativeSql as sql, literal } from './helpers/ediel-normal-switch-native-fixture'
 import { seedOriginalMailboxNative } from './helpers/originalMailboxNative'
 import { buildCancellationProspectiveZ04 } from './helpers/ediel-cancellation-prospective-source-2ea'
+import { nativeProdatReception, type NativeProdatMail } from './helpers/nativeProdatReception'
 import { ownerSource, OWNER } from '../__tests__/helpers/sourceOwnerFixtures'
 import { closureFixture, CLOSURE_OBJECT } from '../__tests__/helpers/closureWireFixtures'
 import { renderProdat } from '@/lib/ediel/prodatEngine'
@@ -70,13 +71,18 @@ async function seed() {
 function envelope(f: Fixture, source: string, code: 'Z04' | 'Z05') {
   const body = tokenizeEdifact(source).segments.filter(segment => !['UNA', 'UNB', 'UNH', 'UNT', 'UNZ'].includes(segment.tag))
     .map(segment => segment.tag === 'BGM' ? `BGM+${code}+${randomUUID().replaceAll('-', '').slice(0,20)}+9+AB` : segment.raw)
-  return EdifactEnvelopeCodec.encode({ sender: f.receiver, receiver: f.sender, senderQualifier: '14', receiverQualifier: '14',
+  const reception = nativeProdatReception()
+  const wire = EdifactEnvelopeCodec.encode({ sender: f.receiver, receiver: f.sender, senderQualifier: '14', receiverQualifier: '14',
     applicationReference: '23-DDQ-PRODAT', acknowledgementRequest: true, environment: 'test',
     interchangeReference: randomUUID().replaceAll('-', '').slice(0,14), messages: [{ messageReference: randomUUID().replaceAll('-', '').slice(0,14),
-      messageTypeToken: 'PRODAT:D:97A:UN:E2SE6A', businessSegments: body }] })
+      messageTypeToken: reception.version.messageTypeToken, businessSegments: body }] })
+  return { ...reception, wire }
 }
 function z04(f: Fixture, reason = 'Z22') {
-  if (reason === 'Z22') return buildCancellationProspectiveZ04(f)
+  if (reason === 'Z22') {
+    const reception = nativeProdatReception()
+    return { ...reception, wire: buildCancellationProspectiveZ04(f, reception.received) }
+  }
   if (reason === 'Z24') return envelope(f, buildCancellationProspectiveZ04(f).replace('CAV+Z22', 'CAV+Z24'), 'Z04')
   const wire = ownerSource().raw_payload!.replaceAll(OWNER.external, f.external)
     .replaceAll('12345:160:SVK', `${f.receiver}:160:SVK`).replaceAll('54321:160:SVK', `${f.sender}:160:SVK`)
@@ -96,9 +102,10 @@ function z05(f: Fixture, reason = 'Z22', mutate: (wire: string) => string = wire
 // It deliberately names the supplier's same physical customer, point and LI.
 function z15cForSupplier(f: Fixture) {
   const reference = randomUUID().replaceAll('-', '').slice(0,20)
+  const reception = nativeProdatReception()
   const rendered = renderProdat({ code:'Z15', variant:'C', mode:'test',
     actor:{senderEdielId:f.receiver,receiverEdielId:f.sender}, route:{applicationReference:'23-DGI-PRODAT'},
-    version:{selectedVersion:'E2SE6A',messageTypeToken:'PRODAT:D:97A:UN:E2SE6A'},
+    version:reception.version,
     context:{code:'Z15',bgmReference:reference,transactionReference:f.caseReference,
       senderEdielId:f.receiver,receiverEdielId:f.sender,legalSenderId:f.receiver,legalReceiverId:f.sender,
       customerName:'Synthetic Own Customer',customerId:f.customerIdentity.id,customerIdCodeListQualifier:'SE2',
@@ -108,11 +115,12 @@ function z15cForSupplier(f: Fixture) {
   expect(rendered.issues.filter(issue => issue.severity==='error' && !/_UNDETERMINED$/.test(issue.code))).toEqual([])
   expect(rendered.diagnostics).toMatchObject({profileKey:'prodat_z15_permission_ended',
     code:'Z15',variant:'C',rulebookApplicationReference:'23-DGI-PRODAT'})
-  return EdifactEnvelopeCodec.encode({sender:f.receiver,receiver:f.sender,senderQualifier:'14',receiverQualifier:'14',
+  const wire = EdifactEnvelopeCodec.encode({sender:f.receiver,receiver:f.sender,senderQualifier:'14',receiverQualifier:'14',
     applicationReference:'23-DGI-PRODAT',environment:'test',acknowledgementRequest:true,
     interchangeReference:randomUUID().replaceAll('-','').slice(0,14),messages:[{
-      messageReference:randomUUID().replaceAll('-','').slice(0,14),messageTypeToken:'PRODAT:D:97A:UN:E2SE6A',
+      messageReference:randomUUID().replaceAll('-','').slice(0,14),messageTypeToken:reception.version.messageTypeToken,
       businessSegments:rendered.segments}]})
+  return { ...reception, wire }
 }
 // Preserves PR627/ac264's 30 case identities and original effect controls.
 // Public intake replaces private catalog/false-reading setup; committed healthy
@@ -122,9 +130,9 @@ async function nativePhase<T>(phase: string, run: () => Promise<T>): Promise<T> 
   try { return await run() }
   catch (cause) { throw new Error('native_cancellation_phase:'+phase, { cause }) }
 }
-async function receiveProdat(f: Fixture, wire: string, code: 'Z04' | 'Z05' | 'Z15', subtype: 'L' | 'LK' | 'C') {
+async function receiveProdat(f: Fixture, { wire, receivedAt, edition }: NativeProdatMail, code: 'Z04' | 'Z05' | 'Z15', subtype: 'L' | 'LK' | 'C') {
   return nativePhase('public_intake_'+code+subtype, async () => {
-    const receivedAt = new Date().toISOString(), config = assertEdielSmtpReadiness()
+    const config = assertEdielSmtpReadiness()
     const mail = await seedOriginalMailboxNative(sql, literal, { reuseCompanyMailbox: true, companyId: f.companyId, environment: 'test', raw: wire,
       receivedAt, smtpFrom: config.from })
     const outboundMatch = await matchOutboundRequestForInbound({ companyId: f.companyId, environment: mail.environment, parsed: mail.parsed,
@@ -139,7 +147,7 @@ async function receiveProdat(f: Fixture, wire: string, code: 'Z04' | 'Z05' | 'Z1
     expect(message).not.toBeNull()
     expect(message).toMatchObject({ id, company_id: f.companyId, environment: 'test', direction: 'inbound',
       message_code: code, raw_payload: wire, inbound_email_message_id: mail.inboundEmailMessageId,
-      rule_profile_key: `PRODAT:${code}:${subtype}:26.A:r3` })
+      rule_profile_key: `PRODAT:${code}:${subtype}:${edition}` })
     // Public creator owns the first reception. Read it; never call its writer again.
     const receptions = sql<Record<string, unknown>[]>(`SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY id),'[]')
       FROM gridex_ediel_inbound_receptions.receptions r WHERE company_id=${literal(f.companyId)}
@@ -161,8 +169,7 @@ async function receiveProdat(f: Fixture, wire: string, code: 'Z04' | 'Z05' | 'Z1
 }
 // Missing physical 223 cannot name a C profile. The real public creator stores the
 // original without one, and processing answers its installation with 41/223 only.
-async function answerMissingReasonFromPublicIntake(f: Fixture, wire: string) {
-  const receivedAt = new Date().toISOString()
+async function answerMissingReasonFromPublicIntake(f: Fixture, { wire, receivedAt }: NativeProdatMail) {
   const mail = await seedOriginalMailboxNative(sql, literal, { reuseCompanyMailbox: true, companyId:f.companyId, environment:'test', raw:wire,
     receivedAt, smtpFrom:assertEdielSmtpReadiness().from })
   expect(mail.parsed.rawPayload).toBe(wire)
@@ -847,7 +854,7 @@ describe('actual native supplier cancellation chains', () => {
       'esco',count(*) FILTER(WHERE role_code='energy_service_company')) FROM public.tenant_actor_roles
       WHERE company_id=${literal(f.companyId)} AND environment='test' AND actor_id=${literal(f.actorUserId)}
         AND valid_from<=clock_timestamp() AND (valid_to IS NULL OR clock_timestamp()<valid_to);`)).toEqual({supplier:1,esco:0})
-    const wire = z15cForSupplier(f), held = await receiveProdat(f,wire,'Z15','C')
+    const incoming = z15cForSupplier(f), { wire } = incoming, held = await receiveProdat(f,incoming,'Z15','C')
     expect(held.application_reference).toBe('23-DGI-PRODAT')
     const legalReceipt = () => sql(`SELECT to_jsonb(r) FROM gridex_ediel_inbound_context.receipts r
       WHERE company_id=${literal(f.companyId)} AND source_message_id=${literal(held.id)};`)

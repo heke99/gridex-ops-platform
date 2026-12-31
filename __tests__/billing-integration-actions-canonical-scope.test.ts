@@ -101,6 +101,14 @@ async function call(action: () => Promise<void>, redirect: string | null) {
   if (redirect) await expect(action()).rejects.toThrow('NEXT_REDIRECT:/admin/billing/integrations?provider=' + redirect)
   else await expect(action()).resolves.toBeUndefined()
 }
+it('PROD-274: knappen tar högst 100 händelser för valt bolag upp till 365 dagar bakåt', async () => {
+  await reprocessInvoiceProviderEventsAction()
+  expect(io.retry).toHaveBeenCalledExactlyOnceWith({ companyId: 'guard-A', limit: 100, maxAgeDays: 365 })
+  expect(io.audit).toHaveBeenCalledWith(expect.objectContaining({
+    companyId: 'guard-A', actorUserId: 'operator', action: 'invoice_provider_events_reprocessed',
+  }))
+})
+
 it.each(actions)('%s writes only to the company authorized by the tenant guard', async (_name, action, redirect, writer) => {
   await call(action, redirect)
   expect(writer).toHaveBeenCalledWith(expect.objectContaining({ companyId: 'guard-A' }))

@@ -51,8 +51,10 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120654001_e66_series_outcomes')
   await applyForwardMigration(stack.db(), '20270120654101_e66_reply_before_use')
   await applyForwardMigration(stack.db(), '20270120659201_sharing_metering_values')
+  await applyForwardMigration(stack.db(), '20270120663101_e66_large_files')
   await applyForwardMigration(stack.db(), '20270120672001_e66_service_company_series')
   await applyForwardMigration(stack.db(), '20270120672101_e66_older_file_after_decisions')
+  await applyForwardMigration(stack.db(), '20270120673101_e66_checks_before_lock')
   await applyForwardMigration(stack.db(), '20270120676401_e66_product_not_assigned')
   await applyForwardMigration(stack.db(), '20270120678001_e66_answers_per_series')
   await applyForwardMigration(stack.db(), '20270120679300_e66_single_series_rejection')
@@ -66,6 +68,10 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120679326_e66_rejected_reply_to_own_request')
   await applyForwardMigration(stack.db(), '20270120679327_e66_one_case_for_rejected_reply')
   await applyForwardMigration(stack.db(), '20270120679384_e66_newer_period_plan')
+  await applyForwardMigration(stack.db(), '20270120680260_ediel_e66_readiness_batches')
+  await applyForwardMigration(stack.db(), '20270120680261_ediel_e66_point_gate_batches')
+  await applyForwardMigration(stack.db(), '20270120680262_ediel_e66_reply_between_turns')
+  await applyForwardMigration(stack.db(), '20270120680263_e66_value_lookup_by_key')
   // Provets klocka går före den riktiga: starttiden läggs före provets första fil.
   await stack.db().exec(`insert into gridex_e66_intake.reply_transport_start(started_at) values ('2026-12-01') on conflict (only_row) do update set started_at=excluded.started_at`)
   for (const c of productionForm.checks.filter((row) =>

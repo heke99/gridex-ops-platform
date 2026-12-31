@@ -25,7 +25,7 @@ import { type EdielFileEngineMode } from "@/lib/ediel/fileEngine"
 
 import { getEdielTgtTestDataForCase, type EdielTgtCaseTestData } from "@/lib/ediel/testing/tgtTestData"
 
-import { getEdielTgtDynamicTestDataForCase, listEdielTgtDynamicTestData, type EdielTgtDynamicTestDataSummary } from "@/lib/ediel/testing/tgtTestDataStore"
+import { getEdielTgtDynamicTestDataForCase, listEdielTgtDynamicTestData, readTgtDataForLinkedMessage, type EdielTgtDynamicTestDataSummary } from "@/lib/ediel/testing/tgtTestDataStore"
 
 
 
@@ -663,6 +663,18 @@ export async function resolveTgtTestDataForAckAction(params: {
   requestedTestData: EdielTgtCaseTestData | null;
 }> {
   const { message, requestedTestCaseCode } = params;
+  const linked = await readTgtDataForLinkedMessage(message);
+  if (linked) {
+    const { source, test_suite, role_code, test_case_code } = linked;
+    const requestedTestData = source?.parsedPayload ??
+      getEdielTgtTestDataForCase(test_suite, role_code, test_case_code) ??
+      minimalRequestedTgtCaseData({ testSuite: test_suite, roleCode: role_code, testCaseCode: test_case_code });
+    return {
+      requestedTestData,
+      selectedRow: source,
+      testData: source ? effectiveTgtParsedPayloadForMessage(message, source) : requestedTestData,
+    };
+  }
   const testSuite: EdielTestSuite =
     params.testSuite ??
     (params.message.message_family === "UTILTS" ? "UTILTS" : "PRODAT");

@@ -113,7 +113,7 @@ beforeAll(async () => {
     CREATE TABLE public.customer_contracts (id uuid PRIMARY KEY, company_id uuid NOT NULL, customer_id uuid NOT NULL,
       site_id uuid, customer_site_id uuid, metering_point_id uuid,
       energy_direction text DEFAULT 'consumption' NOT NULL CHECK (energy_direction = ANY (ARRAY['consumption','production'])),
-      binding_months integer, notice_months integer, actual_start_date date, actual_start_at timestamptz, ends_at date,
+      binding_months integer, notice_months integer, notice_days integer, actual_start_date date, actual_start_at timestamptz, ends_at date,
       status text NOT NULL DEFAULT 'active', auto_renew_enabled boolean, auto_renew_term_months integer, termination_reason text,
       FOREIGN KEY (company_id, metering_point_id) REFERENCES public.metering_points(company_id, id));
     CREATE TABLE public.customer_contract_events (

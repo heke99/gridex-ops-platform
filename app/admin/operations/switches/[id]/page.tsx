@@ -1,3 +1,4 @@
+import { formatSwedishTime } from '@/lib/time/swedishTime'
 import { SwitchTechnicalDetail } from '@/components/admin/operations/SwitchTechnicalDetail'
 import { plainStaffText } from '@/lib/ui/plainStaffText'
 import { OperationFailure } from '@/components/admin/OperationFailure'
@@ -140,10 +141,7 @@ function readValidationSnapshot(
 
 function formatDateTime(value: string | null | undefined): string {
  if (!value) return '—'
- return new Intl.DateTimeFormat('sv-SE', {
- dateStyle: 'medium',
- timeStyle: 'short',
- }).format(new Date(value))
+ return formatSwedishTime(value, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 function tone(status: string): string {

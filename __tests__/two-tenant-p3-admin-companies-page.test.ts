@@ -56,7 +56,7 @@ vi.mock('@/app/admin/companies/actions', () => ({
 vi.mock('@/components/admin/AdminHeader', () => ({ default: ({ title }: { title: string }) => React.createElement('h1', null, title) }))
 
 const company = (companyId: string, name: string) => ({
-  id: companyId, name, slug: name.toLowerCase().replace(/\s+/g, '-'), org_number: null, status: 'active', created_at: '2026-11-01T00:00:00Z',
+  id: companyId, lifecycle_state_version: companyId === companyA ? 9 : 11, name, slug: name.toLowerCase().replace(/\s+/g, '-'), org_number: null, status: 'active', created_at: '2026-11-01T00:00:00Z',
   canHardDelete: false, deleteBlockers: [], missingEdielProfile: false, blockedBillingUnderlays: 0,
   activeUsers: 1, customers: 1, contractOffers: 0, publishedContractOffers: 0, customerContracts: 0, edielMessages: 0, meteringValues: 0, partnerExports: 0,
   latestAuditAt: null, latestEdielAt: null,
@@ -89,4 +89,20 @@ describe('ADM-02 platform company registry', () => {
     expect(html).toContain('Synthetic Company B')
     expect(io.governance).toHaveBeenCalledOnce()
   })
+})
+
+it('ONB-02, ONB-03 och PROD-200 visar roll, ny formulärnyckel och rätt version per bolag', async () => {
+  io.userId = platformAdmin
+  const html = renderToStaticMarkup(await open())
+  expect(html).toContain('name="industry"')
+  expect(html).toContain('value="energy_service_company"')
+  const key = html.match(/name="provision_key" value="([a-f0-9-]{36})"/)?.[1]
+  expect(key).toBeTruthy()
+  expect(renderToStaticMarkup(await open())).not.toContain(key!)
+  for (const [id, version] of [[companyA, 9], [companyB, 11]]) {
+    const forms = html.split('<form').map(item => item.split('</form>')[0])
+      .filter(item => item.includes('name="next_status"') && item.includes('value="' + id + '"'))
+    expect(forms.length).toBeGreaterThan(0)
+    for (const item of forms) expect(item).toContain('name="expected_version" value="' + version + '"')
+  }
 })

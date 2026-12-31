@@ -1,5 +1,7 @@
+import { mailReplyThread } from '@/lib/email/mailReplyThread'
 import { createHash, randomUUID } from 'node:crypto'
 import { getEmailProvider } from '@/lib/email/providers'
+import { EmailProviderRefusedError } from './providers/refusal'
 import { EmailProviderBeforeRequestError } from '@/lib/email/providers/resendProvider'
 import { guardFacilityAddress, manualFacilityIssue, manualFacilityRequest, SITE_ADDRESS_REVIEW } from '@/lib/customer-operations/manualFacilityAddress'
 import type { EmailAttachment } from '@/lib/email/providers/types'
@@ -1005,6 +1007,9 @@ async function processManualBatch(input: { companyId?: string | null; limit?: nu
           }
         }
         if (contact.email.toLowerCase() !== toEmail.toLowerCase()) {
+          if (recipientResolution.mail_reply) {
+            throw new PermanentManualSendError('reply_changed', 'Nätägarens adress har ändrats. Granska svaret igen innan du skickar det.')
+          }
           const previous = toEmail
           recipientResolution = {
             ...recipientResolution,
@@ -1094,6 +1099,7 @@ async function processManualBatch(input: { companyId?: string | null; limit?: nu
         continue
       }
       const rfcMessageId = manualOutboxRfcMessageId({ outboxId: id, requestId, fromEmail })
+      const reply = mailReplyThread(recipientResolution.mail_reply)
       const envelope = {
         from: fromEmail,
         to: toEmail,
@@ -1111,7 +1117,7 @@ async function processManualBatch(input: { companyId?: string | null; limit?: nu
             ? `${base}:to:${createHash('sha256').update(toEmail.toLowerCase()).digest('hex').slice(0, 16)}`
             : base
         })(),
-        headers: { 'Message-ID': rfcMessageId },
+        headers: { 'Message-ID': rfcMessageId, ...reply.headers },
       }
       // A lost response is indistinguishable from acceptance. Only an
       // explicit pre-request failure can safely return to automatic retry.
@@ -1120,20 +1126,32 @@ async function processManualBatch(input: { companyId?: string | null; limit?: nu
         request: { id: requestId, owner: gridOwnerId, customer: clean(request?.customer_id),
           site: clean(request?.customer_site_id), type: clean(request?.request_type), target: clean(target) },
       })
-      if (!permission.allowed) {
+      const hold = async (reason: string) => {
         const held = await tenantUpdate(companyId, 'manual_email_outbox', {
           status: 'blocked_tenant_state', delivery_status: 'blocked_tenant_state',
-          blocked_reason: permission.reason_code, blocked_at: new Date().toISOString(),
+          blocked_reason: reason, blocked_at: new Date().toISOString(),
           locked_at: null, locked_by: null, updated_at: new Date().toISOString(),
         }).eq('id', id).eq('status', 'sending').eq('locked_by', workerId).select('id').maybeSingle()
         result.skipped += 1
-        result.errors.push(held.error || !held.data ? 'manual_mail_hold_unconfirmed' : permission.reason_code)
+        result.errors.push(held.error || !held.data ? 'manual_mail_hold_unconfirmed' : reason)
+      }
+      if (!permission.allowed) {
+        await hold(permission.reason_code)
         continue
       }
       let receiptId: string | null = null
       try {
-        receiptId = clean((await provider.sendEmail(envelope))?.providerMessageId)
+        receiptId = clean((await provider.sendEmail(reply.fromName ? { ...envelope, from: `"${reply.fromName}" <${fromEmail}>` } : envelope))?.providerMessageId)
       } catch (error) {
+        if (error instanceof EmailProviderRefusedError) {
+          try {
+            await hold(error.reason)
+          } catch {
+            result.skipped += 1
+            result.errors.push('manual_mail_hold_unconfirmed')
+          }
+          continue
+        }
         if (error instanceof EmailProviderBeforeRequestError) throw error
       }
       transportMayHaveSucceeded = true

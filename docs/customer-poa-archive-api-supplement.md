@@ -33,6 +33,12 @@ endpoint cannot replace the website's authenticated server proxy. The proxy must
 recheck its logged-in customer and forward a newly issued matching assertion;
 it must not expose an OPS API key or enable arbitrary-customer URL forwarding.
 
+## Upcoming archive list fields (2027-01-01.1)
+
+After publication the discovery list adds three optional fields. Use `contract_reference` and `facility_reference` to match entries in the same customer's contract and facility lists. Each is null if the corresponding link cannot be established for that customer. The `signed_scopes` array lists each recorded purpose once, using `facility_information_lookup` and `supplier_switch`. An empty array indicates that neither purpose can be confirmed. Always check consent status and validity before using a power of attorney.
+
+These additions concern discovery only. Verification, PDF downloads and their authorization requirements remain unchanged. The examples below describe the earlier response shape.
+
 ## Discover archived documents
 
 `GET /api/v1/customer/powers-of-attorney/evidence?limit=50&cursor=...`
