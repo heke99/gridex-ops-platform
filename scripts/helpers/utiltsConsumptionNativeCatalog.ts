@@ -212,7 +212,9 @@ export function assertUtiltsConsumptionNativeCatalog() {
     expect(fn.securityDefiner, signature).toBe(serviceEntries.has(signature) || ['close_delivery_failure_v1', 'close_reply_failure_v1'].includes(fn.name))
     expect(fn.config, signature).toContain('search_path=pg_catalog')
     expect(fn.config!.filter(setting => /^(statement|lock)_timeout=/.test(setting)), signature).toEqual(checks.config(installed.config.slice(1)))
-    expect(fn.config!.every(setting => setting.startsWith('search_path=') || /^(statement|lock)_timeout=/.test(setting) || setting.toLowerCase() === 'timezone=utc'), signature).toBe(true)
+    const plan = fn.config!.filter(setting => setting.startsWith('enable_'))
+    expect(plan, signature).toEqual(signature === 'gridex_e66_intake.newer_period_owns_hour_v1(uuid,uuid)' ? ['enable_mergejoin=off'] : [])
+    expect(fn.config!.every(setting => setting.startsWith('search_path=') || /^(statement|lock)_timeout=/.test(setting) || setting.toLowerCase() === 'timezone=utc' || plan.includes(setting)), signature).toBe(true)
     const acl = [{ grantee: fn.owner, privilege: 'EXECUTE', grantable: false }]
     if (serviceEntries.has(signature)) acl.push({ grantee: 'service_role', privilege: 'EXECUTE', grantable: false })
     expect(fn.acl, signature).toEqual(acl)

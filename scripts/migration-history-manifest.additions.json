@@ -1146,6 +1146,7 @@
     "20270120679324_e66_receipts_after_period_known.sql": "9eacd5a033c5a64ed7f2a4f8eda851459977fd1de601059d58952635b6e8cf98",
     "20270120679325_e66_mail_closed_when_rejected.sql": "3c6db6551bb9b75ab3b9fc1cde3c5b07769600e7da2470231daa304741045cc3",
     "20270120679326_e66_rejected_reply_to_own_request.sql": "8c362b31c9b963f61d1f9b143ee34eda39a6ef68317e1ce743de17be3619c007",
-    "20270120679327_e66_one_case_for_rejected_reply.sql": "cce424b196dc017d7bf692630b55c6be7b6f0bf6e0922907a183ffba57d02b17"
+    "20270120679327_e66_one_case_for_rejected_reply.sql": "cce424b196dc017d7bf692630b55c6be7b6f0bf6e0922907a183ffba57d02b17",
+    "20270120679384_e66_newer_period_plan.sql": "574566382c4212cfe2d76fffb01c61222896f55b1cfc6685b4a8ad307c848c92"
   }
 }
