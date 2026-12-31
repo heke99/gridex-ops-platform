@@ -35,6 +35,20 @@ Begärt → Nekat med orsak → Mejlat → Svar → Granska värden → Klart. E
 - Ett mejlvärde med samma nyckel som ett Ediel-värde hade stoppat det senare Ediel-värdet. Mejlvärden har därför egen nyckel.
 - Stora filer från rätt avsändare fastnade i plattformens granskning. De läses nu om filen själv namnger vår anläggning.
 
+## Rättat efter granskningen
+
+- En köad påminnelse stoppas när ett svar har kommit, även innan svaret har lästs och när ett pausat mejl läggs i kö igen. Spärren sitter i databasen och i bakgrundskörningen.
+- En fil med komma både mellan kolumnerna och som decimaltecken stoppas. Tidigare blev 812,4 till 812.
+- Granskaren varnas för `1.234`, för nivåer som avviker från tidigare värden eller årsförbrukning, och för ovanligt höga enskilda värden var de än ligger i filen.
+- Inmatning blir aldrig förbrukning.
+- Efter avvisade eller ofullständiga värden finns knappen "Be om det som saknas". Bara det som saknas begärs, personen registreras som granskare av svaret och påminnelserna börjar om.
+- En begäran utan tydlig period eller med återkommande fel väntar och ger en uppgift. Bolagen turas om i kön, så att ingen stängs ute.
+- Provet för nätägarens värden använder den vanliga lagringen med alla tabellens regler påslagna.
+
+## Bolagets första mejl
+
+Första mejlet till en nätägare om mätvärden stannar i den gemensamma spärren för första mejl (`20270120679294_first_mail_gate.sql`). Bolagets utsedda ägare läser och godkänner det under Byten och flyttar (`20270120680050_first_mail_approval_page.sql` på A2:s gren). Sidan har redan slaget "Begäran om mätvärden". Det finns ingen egen spärr här. Ärendet säger att mejlet väntar på godkännande. Mejl som väntade samtidigt görs om när det första har skickats, eftersom ja:et bara gäller ett bestämt mejl.
+
 ## Inkopplat
 
 Allt i spåret är inkopplat i grenen. Samordnaren gav spår E inkopplingen även i filer som andra spår har haft.
@@ -64,7 +78,7 @@ D arbetar i `monthlyAutopilot.ts` och dess prov samtidigt. Ändringarna gick iho
 - En begäran som hör till testmiljön mejlas aldrig till den riktiga nätägaren.
 - Säger filen inte om en tid är början eller slut på ett värde stoppas den. Systemet gissar inte.
 
-Kontrollsumma (sha256) för `20270120679850_metering_mail_cases.sql`: `61d2af0aec8ace0ff18ccc1b812a632aeb3697e26e28390d03db58131e3937ff`
+Kontrollsumma (sha256) för `20270120679850_metering_mail_cases.sql`: `852f616e9ca5048d6996079de0a88f6116ee4d0b86d47d87d9708514dbc6390d`
 
 ## Två olika brytare
 

@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import type { CaseView, CustomerMetering, SharedCase } from '@/lib/metering/mailRequest/cases'
-import { ApproveForm, DecideForm, MailCaseForm, MailRequestForm, SendingForm } from './MeteringCaseForms'
+import { ApproveForm, DecideForm, MailCaseForm, MailRequestForm, SendingForm, SupplementForm } from './MeteringCaseForms'
 
 const STEPS = [['begart', 'Begärt'], ['nekat', 'Nekat'], ['mejlat', 'Mejlat'], ['svar', 'Svar'], ['granska', 'Granska värden'], ['klart', 'Klart']] as const
 const SOURCES = { mejl: 'Mejl', ediel: 'Ediel', annan: 'Annan källa' }
@@ -34,9 +34,9 @@ export function MeteringCaseChain({ item, companyId, customerId, canHandle }: { 
       {item.forslag.map(proposal => (
         <section key={proposal.id} className="mt-3 rounded-xl border border-slate-200 p-4 text-sm">
           <p className="flex flex-wrap items-center gap-2"><strong>{PROPOSAL[proposal.status]}</strong><a className="underline" href={`/api/admin/metering-proposals/${proposal.id}/file?bolag=${companyId}`}>Hämta originalfilen {proposal.fil}</a></p>
-          {proposal.antal ? <p className="mt-1">{proposal.antal} värden, totalt {kwh(proposal.summaKwh)}.</p> : null}
+          {proposal.antal ? <p className="mt-1">{proposal.antal} värden, totalt {kwh(proposal.summaKwh)}.{proposal.hogsta ? ` Högsta värdet är ${kwh(proposal.hogsta.kwh)}, ${proposal.hogsta.period}.` : ''}</p> : null}
           {proposal.anmarkningar.length ? <ul className="mt-2 list-disc pl-5">{proposal.anmarkningar.map(issue => <li key={issue.text} className={issue.severity === 'stopp' ? 'text-red-700' : ''}>{issue.text}</li>)}</ul> : null}
-          {proposal.rader.length ? <details className="mt-2"><summary className="cursor-pointer">Visa värden{proposal.antal > proposal.rader.length ? ` (de första ${proposal.rader.length})` : ''}</summary>
+          {proposal.rader.length ? <details className="mt-2"><summary className="cursor-pointer">Visa värden{proposal.antal > proposal.rader.length ? ` (${proposal.rader.length} av ${proposal.antal})` : ''}</summary>
             <table className="mt-2 w-full text-left"><thead><tr><th scope="col">Tid</th><th scope="col">Värde</th></tr></thead><tbody>{proposal.rader.map(row => <tr key={row.period}><td>{row.period}</td><td>{kwh(row.kwh)}</td></tr>)}</tbody></table></details> : null}
           {proposal.beslut ? <p className="mt-2">{proposal.beslut}</p> : null}
           {canHandle && proposal.status === 'forslag' ? <><p className="mt-3">Godkända värden visas som mätvärden med källan mejl. De används inte för fakturering.</p>
@@ -49,6 +49,7 @@ export function MeteringCaseChain({ item, companyId, customerId, canHandle }: { 
         <Link className="mt-2 inline-block underline" href={`/admin/operations/grid-owner-requests/${item.begaranId}`}>Öppna begäran</Link></details>
       {canHandle ? <div className="mt-4 grid gap-4 border-t border-slate-200 pt-4 md:grid-cols-2">
         {open && item.kanMejla ? <MailCaseForm {...scope} caseId={item.id} /> : null}
+        {open && item.kanKomplettera ? <SupplementForm {...scope} caseId={item.id} /> : null}
         <DecideForm {...scope} caseId={item.id} decision={open ? 'los' : 'oppna'} />
       </div> : null}
     </article>

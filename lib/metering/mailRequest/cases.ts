@@ -2,7 +2,7 @@ import { protectedCustomerIds } from '@/lib/customers/protectedIdentity'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { spanText, type Span } from './mailText'
-import { meteringMailRpc, meteringMailSendingEnabled, type CaseRow, type CaseStatus, type CaseStep, type ProposalRecord } from './store'
+import { SUPPLEMENT_ACTIONS, meteringMailRpc, meteringMailSendingEnabled, type CaseRow, type CaseStatus, type CaseStep, type ProposalRecord } from './store'
 
 /** Gemensam form för ärenden. Samlingssidan Ärenden, kundkortet och historiken läser samma sak. */
 export type SharedCase = {
@@ -111,10 +111,10 @@ export async function listMeteringCases(scope: { companyId: string | null }, fil
 }
 
 export type CaseView = SharedCase & {
-  stegNyckel: CaseStep; atgardKod: string | null; anlaggning: string | null; period: string; begaranId: string; mejlArendeId: string | null; losning: string | null; kanMejla: boolean
+  stegNyckel: CaseStep; atgardKod: string | null; anlaggning: string | null; period: string; begaranId: string; mejlArendeId: string | null; losning: string | null; kanMejla: boolean; kanKomplettera: boolean
   svar: Array<{ id: string; tid: string; text: string }>
   historik: Array<{ id: string; steg: string; text: string; tid: string }>
-  forslag: Array<{ id: string; fil: string; status: ProposalRecord['status']; hash: string; antal: number; summaKwh: number; anmarkningar: ProposalRecord['issues']; rader: Array<{ period: string; kwh: string }>; beslut: string | null }>
+  forslag: Array<{ id: string; fil: string; status: ProposalRecord['status']; hash: string; antal: number; summaKwh: number; anmarkningar: ProposalRecord['issues']; rader: Array<{ period: string; kwh: string }>; hogsta: { period: string; kwh: string } | null; beslut: string | null }>
 }
 export type CustomerMetering = {
   available: boolean; sendingEnabled: boolean; cases: CaseView[]
@@ -131,7 +131,7 @@ export async function readCustomerMetering(input: { companyId: string; customerI
   const ids = rows.map(row => row.id), points = [...new Set(rows.map(row => row.metering_point_id))]
   const none = Promise.resolve({ data: [], error: null })
   const replyIds = rows.map(row => row.information_request_id).filter((id): id is string => Boolean(id))
-  const [shared, events, proposals, facilities, differences, values, sendingEnabled, replies] = await Promise.all([
+  const [shared, events, proposals, facilities, differences, values, sendingEnabled, replies, mails] = await Promise.all([
     share(rows),
     ids.length ? tenantSelect(input.companyId, 'metering_request_case_events', 'id,case_id,step,message,occurred_at').in('case_id', ids).order('occurred_at', { ascending: true }).limit(500) : none,
     ids.length ? tenantSelect(input.companyId, 'metering_mail_proposals', '*').in('case_id', ids).order('created_at', { ascending: false }).limit(50) : none,
@@ -140,22 +140,26 @@ export async function readCustomerMetering(input: { companyId: string; customerI
     meteringMailRpc<CustomerMetering['values']>('gridex_metering_mail_value_sources_v1', { p_company_id: input.companyId, p_customer_id: input.customerId }),
     meteringMailSendingEnabled(input.companyId),
     replyIds.length ? tenantSelect(input.companyId, 'manual_inbound_messages', 'id,request_id,received_at,body_text').in('request_id', replyIds).order('received_at', { ascending: false }).limit(30) : none,
+    replyIds.length ? tenantSelect(input.companyId, 'manual_email_outbox', 'request_id').in('request_id', replyIds).eq('status', 'sent').limit(500) : none,
   ])
-  for (const result of [events, proposals, facilities, differences, replies]) if (result.error) throw result.error
+  for (const result of [events, proposals, facilities, differences, replies, mails]) if (result.error) throw result.error
   const facility = new Map(((facilities.data ?? []) as unknown as Array<{ id: string; metering_point_id: string | null }>).map(row => [row.id, row.metering_point_id]))
   const list = <T>(data: unknown) => (data ?? []) as T[]
+  const sent = new Set(list<{ request_id: string }>(mails.data).map(mail => mail.request_id)), mailed = (row: CaseRow) => sent.has(row.information_request_id ?? '')
+  const highest = (values: ProposalRecord['value_rows']) => { const top = values.reduce((a, b) => Number(b.kwh) > Number(a.kwh) ? b : a); return { period: spanText([top.start, top.end]), kwh: top.kwh } }
   return {
     available: true, sendingEnabled, values,
     differences: list<{ period_start: string; period_end: string; mail_kwh: number; ediel_kwh: number }>(differences.data).map(row => ({ period: spanText([row.period_start, row.period_end]), mejlKwh: Number(row.mail_kwh), edielKwh: Number(row.ediel_kwh) })),
     cases: rows.map((row, index) => ({
       ...shared[index], stegNyckel: row.step, atgardKod: row.action_code, anlaggning: facility.get(row.metering_point_id) ?? null, period: spanText([row.period_start, row.period_end] as Span), begaranId: row.data_request_id,
       mejlArendeId: row.information_request_id, losning: row.resolution_note,
-      kanMejla: row.status !== 'lost' && (!row.mail_requested_at && row.decision !== 'mejla' || row.action_code === 'leveransfel' || row.action_code === 'oppnat_igen'),
+      kanMejla: row.status !== 'lost' && (!row.mail_requested_at && row.decision !== 'mejla' || row.action_code === 'leveransfel' || row.action_code === 'oppnat_igen' && !mailed(row)),
+      kanKomplettera: row.status !== 'lost' && mailed(row) && SUPPLEMENT_ACTIONS.has(String(row.action_code)),
       svar: list<{ id: string; request_id: string; received_at: string; body_text: string | null }>(replies.data).filter(reply => reply.request_id === row.information_request_id).map(reply => ({ id: reply.id, tid: reply.received_at, text: (reply.body_text ?? '').trim().slice(0, 2000) })),
       historik: list<{ id: string; case_id: string; step: CaseStep; message: string; occurred_at: string }>(events.data).filter(event => event.case_id === row.id).map(event => ({ id: event.id, steg: stepText(event.step), text: event.message, tid: event.occurred_at })),
       forslag: list<ProposalRecord>(proposals.data).filter(item => item.case_id === row.id).map(item => ({ id: item.id, fil: item.file_name ?? 'bilaga', status: item.status, hash: item.rows_hash, antal: item.value_rows.length,
         summaKwh: Math.round(item.value_rows.reduce((sum, value) => sum + Number(value.kwh), 0) * 1000) / 1000, anmarkningar: item.issues,
-        rader: item.value_rows.slice(0, 48).map(value => ({ period: spanText([value.start, value.end]), kwh: value.kwh })), beslut: item.decision_note })),
+        rader: item.value_rows.slice(0, 48).map(value => ({ period: spanText([value.start, value.end]), kwh: value.kwh })), hogsta: item.value_rows.length > 48 ? highest(item.value_rows) : null, beslut: item.decision_note })),
     })),
   }
 }

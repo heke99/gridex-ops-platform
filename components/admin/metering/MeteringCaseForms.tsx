@@ -28,6 +28,9 @@ function Form({ action, scope, hidden, button, plain, children }: { action: (pre
 export const MailCaseForm = ({ caseId, ...scope }: Scope & { caseId: string }) =>
   <Form action={requestMeteringByMailAction} scope={scope} hidden={{ case_id: caseId }} button="Begär via mejl" />
 
+export const SupplementForm = ({ caseId, ...scope }: Scope & { caseId: string }) =>
+  <Form action={requestMeteringByMailAction} scope={scope} hidden={{ case_id: caseId, supplement: 'yes' }} button="Be om det som saknas" />
+
 export const MailRequestForm = ({ requests, ...scope }: Scope & { requests: Array<{ id: string; label: string }> }) =>
   <Form action={requestMeteringByMailAction} scope={scope} hidden={{}} button="Begär via mejl" plain>
     <label>Begär mätvärden via mejl i stället för<select name="data_request_id" required defaultValue="" className={field}><option value="" disabled>Välj begäran</option>{requests.map(request => <option key={request.id} value={request.id}>{request.label}</option>)}</select></label>

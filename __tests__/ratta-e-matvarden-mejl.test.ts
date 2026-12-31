@@ -137,3 +137,43 @@ describe('originalfilen', () => {
     expect((await readMeteringFile(file(workbook([['a']]), 'a.xlsm'))).kind).toBe('unreadable')
   })
 })
+
+describe('värden som är lätta att läsa fel', () => {
+  const november = { facilityIds: [FACILITY], periodStart: '2026-10-31T23:00:00Z', periodEnd: '2026-11-30T23:00:00Z', resolution: 'month' as const }
+  const read = async (content: string, more: Partial<Parameters<typeof buildProposal>[0]> = {}) => {
+    const bytes = Buffer.from(content)
+    const file = await readMeteringFile({ mimePart: 2, filename: 'svar.csv', contentType: 'text/csv', sha256: createHash('sha256').update(bytes).digest('hex'), contentBase64: bytes.toString('base64') })
+    if (file.kind !== 'table') throw new Error(file.reason)
+    return buildProposal({ ...november, tables: file.tables, ...more })
+  }
+  const texts = (p: { issues: Array<{ text: string }> }) => p.issues.map(issue => issue.text).join(' ')
+  it('komma både mellan kolumner och i värdet stoppar filen i stället för att tappa decimalerna', async () => {
+    const head = 'Anläggnings-id,Från,Till,Förbrukning (kWh)'
+    expect(await read(`${head}\n${FACILITY},2026-11-01,2026-11-30,812,4`)).toMatchObject({ rows: [], issues: [{ severity: 'stopp' }] })
+    expect(await read(`${head},Kvalitet\n${FACILITY},2026-11-01,2026-11-30,812,4`)).toMatchObject({ rows: [], issues: [{ severity: 'stopp' }] })
+    for (const value of ['812.4', '"812,4"']) expect((await read(`${head}\n${FACILITY},2026-11-01,2026-11-30,${value}`)).rows).toMatchObject([{ kwh: '812.4' }])
+  })
+  it('varnar för en punkt som kan betyda tusental, men inte för vanliga decimaler', async () => {
+    const one = (value: string) => read(`Anläggnings-id;Från;Till;kWh\n${FACILITY};2026-11-01;2026-11-30;${value}`)
+    expect(texts(await one('1.234'))).toContain('kan betyda tusental')
+    for (const value of ['0.125', '812.4', '1.234,5']) expect(texts(await one(value))).not.toContain('tusental')
+  })
+  it('varnar för en orimlig nivå jämfört med tidigare värden och årsförbrukning', async () => {
+    const one = (value: string, level: { perDay: number; from: 'values' | 'annual' } | null) => read(`Anläggnings-id;Från;Till;kWh\n${FACILITY};2026-11-01;2026-11-30;${value}`, { level })
+    expect(texts(await one('999999999', { perDay: 25, from: 'values' }))).toContain('Tidigare värden motsvarar 25 kWh per dygn')
+    expect(texts(await one('3', { perDay: 25, from: 'annual' }))).toContain('Årsförbrukningen')
+    expect(texts(await one('812,4', null))).toContain('Det finns inga tidigare värden')
+    expect((await one('812,4', { perDay: 25, from: 'values' })).issues).toEqual([])
+  })
+  it('inmatning blir aldrig förbrukning, och rätt kolumn väljs när båda finns', async () => {
+    const both = `Anläggnings-id;Från;Till;Uttag (kWh);Inmatning (kWh)\n${FACILITY};2026-11-01;2026-11-30;800;5`
+    expect(await read(`Anläggnings-id;Från;Till;Inmatning (kWh)\n${FACILITY};2026-11-01;2026-11-30;5`)).toMatchObject({ rows: [], issues: [{ severity: 'stopp' }] })
+    expect((await read(both)).rows).toMatchObject([{ kwh: '800' }])
+    expect((await read(both, { production: true })).rows).toMatchObject([{ kwh: '5' }])
+  })
+  it('namnger ett ovanligt högt värde långt ner i filen', async () => {
+    const stamp = (at: number) => new Date(at + 3_600_000).toISOString().slice(0, 16).replace('T', ' '), first = Date.parse(november.periodStart)
+    const hours = Array.from({ length: 720 }, (_, hour) => `${FACILITY};${stamp(first + hour * 3_600_000)};${stamp(first + (hour + 1) * 3_600_000)};${hour === 600 ? '9000' : '1,5'}`).join('\n')
+    expect(texts(await read(`Anläggnings-id;Från;Till;kWh\n${hours}`, { resolution: 'hour' }))).toContain('Ovanligt högt värde från 2026-11-26 00:00')
+  })
+})

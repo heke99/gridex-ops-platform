@@ -11,10 +11,13 @@ export type CaseRow = {
   status: CaseStatus; step: CaseStep; decision: 'mejla' | 'ratta_forst' | 'oklart' | 'inget_svar' | 'handlaggare'
   reason_text: string | null; action_code: string | null; action_text: string | null; mail_requested_at: string | null; mail_requested_by: string | null
   information_request_id: string | null; created_at: string; updated_at: string; resolved_at: string | null; resolved_by: string | null
-  resolution_note: string | null; reopened_at: string | null
+  resolution_note: string | null; reopened_at: string | null; supplement_requested_at: string | null
 }
 export type ProposalRecord = { id: string; case_id: string; inbound_message_id: string; mime_part: number | null; file_name: string | null; file_sha256: string
   status: 'forslag' | 'kan_inte_anvandas' | 'godkant' | 'avvisat'; value_rows: ProposalRow[]; rows_hash: string; issues: ProposalIssue[]; created_at: string; decided_at: string | null; decision_note: string | null }
+
+/** Lägen där nätägaren har svarat men värden fortfarande saknas. */
+export const SUPPLEMENT_ACTIONS: ReadonlySet<string> = new Set(['be_om_ny_fil', 'delar_saknas', 'las_svar', 'oppnat_igen'])
 
 /** Nya funktioner finns i databastyperna först efter nästa ordinarie export. */
 export async function meteringMailRpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
