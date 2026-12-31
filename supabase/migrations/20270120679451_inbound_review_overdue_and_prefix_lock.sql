@@ -3,6 +3,9 @@
 -- PROD-155: kundnumrets prefix får inte ändras när bolaget redan har fått en kund.
 -- Kontrollen görs efter att bolaget har låsts. gridex_next_customer_number tar samma lås,
 -- så en kund kan inte skapas mellan kontrollen och ändringen.
+-- Samma funktion prövar nu också att personen får ändra bolaget: medlem i bolaget med
+-- rätt att hantera bolagets användare och inställningar, eller plattformens administratör.
+-- Det är samma krav som de två sidåtgärderna som anropar den. Tomt svar nekas.
 -- Övriga delar av funktionerna är oförändrade. Migreringen avbryts om texten inte stämmer.
 DO $migration$
 DECLARE
@@ -40,6 +43,24 @@ $old$;
     raise exception using errcode = '23514', message = 'Kundnummerprefix kan inte ändras efter att bolaget har fått kunder.';
   end if;
 $new$;
+  IF length(v_definition) - length(replace(v_definition, v_before, '')) <> length(v_before) THEN
+    RAISE EXCEPTION 'gridex_update_company_and_rebuild_legal_profile_text_changed';
+  END IF;
+  v_definition := replace(v_definition, v_before, v_after);
+
+  v_before := $old$  select * into c
+  from public.companies
+  where id = p_company_id
+  for update;
+$old$;
+  v_after := $new$  if (public.canonical_actor_is_platform_admin(p_actor_user_id)
+    or public.gridex_actor_has_company_permission(p_actor_user_id, p_company_id, 'tenants.invite')
+    or public.gridex_actor_has_company_permission(p_actor_user_id, p_company_id, 'users.write')) is not true
+  then
+    raise exception using errcode = '42501', message = 'company_profile_actor_not_authorized';
+  end if;
+
+$new$ || v_before;
   IF length(v_definition) - length(replace(v_definition, v_before, '')) <> length(v_before) THEN
     RAISE EXCEPTION 'gridex_update_company_and_rebuild_legal_profile_text_changed';
   END IF;
