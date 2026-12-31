@@ -101,7 +101,7 @@ beforeAll(async () => {
   for (const [key, value] of Object.entries({
     ...BUILD, NEXT_PUBLIC_APP_URL: base, PUBLIC_SIGNING_BASE_URL: base,
     EDIEL_SMTP_FROM: SHARED_ADDRESS, EDIEL_SMTP_HOST: 'smtp.example.invalid', EDIEL_SMTP_PORT: '465',
-    EDIEL_SMTP_USER: 'synthetic-user', EDIEL_SMTP_PASS: 'synthetic-only', EDIEL_EMAIL_PROVIDER: 'strato',
+    EDIEL_SMTP_USER: 'synthetic-user', EDIEL_SMTP_PASS: 'synthetic-only', EDIEL_EMAIL_PROVIDER: 'strato', VERCEL_ENV: 'production',
   })) vi.stubEnv(key, value)
   await stack.start(async db => {
     await platform(db)
@@ -110,6 +110,7 @@ beforeAll(async () => {
       await applyForwardMigration(db, '20270120679289_first_z03_owner_consent.sql')
       await applyForwardMigration(db, '20270120679290_immediate_signed_switch.sql')
       await applyForwardMigration(db, '20270120679291_production_receipt_terms_evidence.sql')
+      await applyForwardMigration(db, '20270120679294_first_mail_gate.sql')
       await applyForwardMigration(db, '20270120679701_legal_version_publication_identity.sql')
     }
   })
@@ -1012,7 +1013,27 @@ it('visar inget utkast för en månad före den avtalade leveransstarten', async
 const digitalPoint = '735999888000000024'
 let digitalContractId = '', digitalCustomerId = '', digitalSiteId = '', digitalPointId = '', switchId = ''
 
+/** Ägaren läser vilket meddelande det gäller, godkänner det och den ordinarie kön skickar det. */
+async function sendFirstMail(type: string) {
+  const { rows } = await stack.db().query<{ id: string; status: string; blocked_reason: string }>(
+    'select id,status,blocked_reason from public.tenant_email_outbox where company_id=$1 and email_type=$2', [company, type])
+  expect(rows).toEqual([{ id: expect.any(String), status: 'blocked_tenant_state', blocked_reason: 'first_mail_owner_consent_required' }])
+  stack.signIn(APPROVER, company)
+  const client = await (await import('@/lib/supabase/server')).createSupabaseServerClient()
+  const mail = { p_company: company, p_channel: 'customer_email', p_id: rows[0].id }
+  const review = await client.rpc('gridex_review_first_mail_v1' as never, mail as never)
+  expect(review.error).toBeNull()
+  const { binding, basis } = review.data as unknown as { binding: string; basis: string }
+  const confirmed = await client.rpc('gridex_confirm_first_mail_v1' as never, { ...mail, p_binding: binding, p_basis: basis, p_confirm: true } as never)
+  expect(confirmed).toMatchObject({ data: true, error: null })
+  const { sendTenantEmailNow } = await import('@/lib/email/emailOutbox')
+  await sendTenantEmailNow(rows[0].id)
+}
+
 it('låter en andra kund signera digitalt och hämtar det arkiverade avtalet', async () => {
+  // Plattformens nödstopp är öppnat. Bolagets egen spärr för första mejlet gäller fortfarande.
+  await stack.db().query(`insert into public.platform_outbound_state(id,globally_frozen,freeze_reason) values(true,false,'Lokalt prov')
+    on conflict(id) do update set globally_frozen=false`)
   stack.signIn(users[2].id, company)
   const intake = (await import('@/app/admin/customers/intake/page')).default
   const html = await page(intake({ searchParams: Promise.resolve({ new: '1' }) }))
@@ -1038,8 +1059,12 @@ it('låter en andra kund signera digitalt och hämtar det arkiverade avtalet', a
   digitalPointId = customer.createdMeteringPointId!
   digitalContractId = customer.createdContractId!
   expect(customer.createdContractId).toBeTruthy()
-  expect(customer.signingLinkStatus, customer.signingLinkMessage ?? undefined).toBe('sent')
+  // Bolagets första signeringsmejl väntar på ägarens ja. Det skickas inte och går inte förlorat.
+  expect(customer.signingLinkStatus, customer.signingLinkMessage ?? undefined).toBe('needs_review')
+  expect(boundary.inbox).toHaveLength(0)
+  await sendFirstMail('contract.signature_requested')
   expect(boundary.inbox).toHaveLength(1)
+  stack.signIn(users[2].id, company)
   const token = boundary.inbox[0].match(/\/sign\/contract\/([a-f0-9]{64})/)?.[1]
   expect(Boolean(token)).toBe(true)
 
@@ -1234,7 +1259,8 @@ it('förbereder Z03 efter att både kundens uppgifter och mätmetod har granskat
     ])
     stack.signIn(REGISTRAR, company)
     const ready = await summary()
-    expect(ready.includes('Befintliga Z03: 1')).toBe(true)
+    const messages = async (request: unknown) => (await stack.db().query(`select id from public.ediel_messages where company_id=$1 and switch_request_id=$2 and message_code='Z03'`, [company, request])).rows
+    expect(await messages(id)).toHaveLength(1)
     stack.signIn(users[2].id, company)
     const events = (await import('@/app/admin/events/page')).default
     const history = await page(events({ searchParams: Promise.resolve({}) }))
@@ -1242,7 +1268,8 @@ it('förbereder Z03 efter att både kundens uppgifter och mätmetod har granskat
     expect(result.errors).toEqual([])
     stack.signIn(REGISTRAR, company)
     const other = await page(detail({ params: Promise.resolve({ id: switchId }) }))
-    expect(other.includes('Befintliga Z03: 0')).toBe(true)
+    expect(other.length).toBeGreaterThan(0)
+    expect(await messages(switchId)).toHaveLength(0)
     expect(ready.includes('Inga kopplade Ediel-meddelanden ännu.')).toBe(false)
     expect(boundary.sent).not.toHaveBeenCalled()
   } finally { storage.mockRestore() }

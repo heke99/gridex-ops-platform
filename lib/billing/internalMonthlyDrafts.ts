@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { lockedLinesHaveInvoiceFee } from '@/lib/customer-contracts/invoiceFeeRule'
 import { calculateUnderlayPricingWithCore } from '@/lib/pricing/underlayPricingAdapter'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
@@ -14,9 +15,7 @@ function check(condition: unknown): asserts condition {
 
 async function source(companyId: string, billingMonth: string, billingUnderlayId: string) {
   const [year, month] = billingMonth.split('-').map(Number)
-  const { data: row, error } = await supabaseService.from('billing_underlays')
-    .select('id,customer_id,status,readiness_status,energy_direction,settlement_type,billing_period_start,billing_period_end,total_kwh,currency,missing_values_count,billing_block_reason,billing_blocked_by_case_id,invoice_readiness_status,invoice_export_locked_at,invoice_export_run_id,exported_at,contract_price_snapshot_id')
-    .eq('company_id', companyId).eq('underlay_year', year).eq('underlay_month', month)
+  const { data: row, error } = await tenantSelect(companyId, 'billing_underlays', 'id,customer_id,status,readiness_status,energy_direction,settlement_type,billing_period_start,billing_period_end,total_kwh,currency,missing_values_count,billing_block_reason,billing_blocked_by_case_id,invoice_readiness_status,invoice_export_locked_at,invoice_export_run_id,exported_at,contract_price_snapshot_id').eq('underlay_year', year).eq('underlay_month', month)
     .eq('id', billingUnderlayId).maybeSingle()
   check(!error && row?.id === billingUnderlayId && row.customer_id && row.contract_price_snapshot_id &&
     row.currency === 'SEK' && row.status === 'validated' && row.readiness_status === 'ready' &&
@@ -35,7 +34,7 @@ async function source(companyId: string, billingMonth: string, billingUnderlayId
   const { requireInvoiceSourceCopiesAvailable } = await import('@/lib/ediel/retention/financeCopyRetention')
   await requireInvoiceSourceCopiesAvailable({ companyId, underlayId: billingUnderlayId })
   for (const table of ['customer_invoices', 'invoice_export_items', 'pricing_runs']) {
-    const query = supabaseService.from(table).select('id').eq('company_id', companyId).eq('billing_underlay_id', billingUnderlayId)
+    const query = tenantSelect(companyId, table, 'id').eq('billing_underlay_id', billingUnderlayId)
     if (table === 'pricing_runs') query.eq('status', 'locked')
     const result = await query.limit(1)
     check(!result.error && result.data?.length === 0)
@@ -95,8 +94,7 @@ export async function prepareInternalMonthlyDrafts(lease: BillingLease, environm
 // om mätvärden, spärrar eller priskälla har ändrats efteråt.
 export async function readInternalMonthlyDrafts(companyId: string, billingMonth: string, visibleUnderlays: string[]) {
   if (!visibleUnderlays.length) return []
-  const { data, error } = await supabaseService.from('billing_automation_runs')
-    .select('id,status,metadata').eq('company_id', companyId).eq('period_month', billingMonth)
+  const { data, error } = await tenantSelect(companyId, 'billing_automation_runs', 'id,status,metadata').eq('period_month', billingMonth)
     .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle()
   if (error) throw error
   if (data?.metadata?.source !== 'monthly_internal_drafts_v1' || data.status !== 'completed') return []

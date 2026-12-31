@@ -7,9 +7,14 @@ vi.mock('next/navigation', () => ({ redirect: (to: string) => { throw Object.ass
 vi.mock('@/app/admin/customers/[id]/actions', () => ({ createSupplierSwitchRequestAction: io.start }))
 vi.mock('@/lib/admin/guards', () => ({ requireAdminActionAccess: async () => ({ userId: 'handlaggare' }) }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({}) }))
+vi.mock('@/lib/ediel/production/firstZ03Consent', () => ({ readFirstZ03ResendState: async () => 'free', confirmFirstZ03Resend: async () => undefined }))
 vi.mock('@/lib/tenant/entityGuards', () => ({ assertCompanyAccessForGuard: async (company: string) => { if (!io.allowed) throw Error('Forbidden'); return company } }))
 vi.mock('@/lib/operations/db', () => ({ getSupplierSwitchRequestById: async () => io.rejected, findOpenSupplierSwitchRequestForSite: async () => io.open.shift() ?? null }))
-vi.mock('@/lib/supabase/tenantQuery', () => ({ tenantSelect: (company: string) => {
+vi.mock('@/lib/supabase/tenantQuery', () => ({ tenantSelect: (company: string, table: string) => {
+  if (table === 'supplier_switch_requests') {
+    const none = { eq: () => none, neq: () => none, gte: () => none, limit: async () => ({ data: [], error: null }) }
+    return none
+  }
   let rows = io.messages.filter(row => row.company_id === company)
   const q = { eq: (key: string, value: unknown) => { rows = rows.filter(row => row[key] === value); return q },
     in: async (key: string, values: unknown[]) => ({ data: rows.filter(row => values.includes(row[key])), error: null }),
@@ -26,7 +31,7 @@ beforeEach(() => {
   vi.stubGlobal('React', React); io.start.mockReset(); io.allowed = true; io.open = []
   io.messages = [{ id: 'ut', company_id: 'bolag', switch_request_id: 'byte', direction: 'outbound', related_message_id: 'in' },
     { id: 'in', company_id: 'bolag', direction: 'inbound', message_family: 'APERAK', raw_payload: two }]
-  io.rejected = { id: 'byte', company_id: 'bolag', customer_id: 'kund', site_id: 'anlaggning', request_type: 'move_in', status: 'rejected', failure_reason: 'APERAK avvisade Ediel-meddelandet.', confirmed_start_date: null }
+  io.rejected = { id: 'byte', company_id: 'bolag', customer_id: 'kund', site_id: 'anlaggning', contract_id: 'avtal', customer_contract_id: 'avtal', request_type: 'move_in', status: 'rejected', failure_reason: 'APERAK avvisade Ediel-meddelandet.', confirmed_start_date: null }
 })
 
 describe('nätägarens skäl visas i klartext', () => {
@@ -64,7 +69,12 @@ describe('ett nekat byte skickas igen utan att meddelandet skrivs för hand', ()
     io.open = [null, { id: 'nytt' }]
     await expect(resendRejectedSwitchAction(null, form())).rejects.toThrow('REDIRECT /admin/operations/switches/nytt')
     expect(io.start).toHaveBeenCalledOnce()
-    expect(Object.fromEntries(io.start.mock.calls[0][0])).toEqual({ customer_id: 'kund', site_id: 'anlaggning', request_type: 'move_in', requested_start_date: '2027-02-01' })
+    expect(Object.fromEntries(io.start.mock.calls[0][0])).toEqual({ contract_id: 'avtal', customer_id: 'kund', site_id: 'anlaggning', request_type: 'move_in', requested_start_date: '2027-02-01' })
+  })
+  it.each([[{ contract_id: null, customer_contract_id: null }], [{ contract_id: 'annat' }]])('utan ett bestämt avtal skickas inget %o', async change => {
+    io.rejected = { ...io.rejected, ...change }
+    expect((await resendRejectedSwitchAction(null, form()))?.error).toContain('saknar ett bestämt avtal')
+    expect(io.start).not.toHaveBeenCalled()
   })
   it('dubbelklick ger inget andra ärende', async () => {
     io.open = [{ id: 'nytt' }]
@@ -82,6 +92,10 @@ describe('ett nekat byte skickas igen utan att meddelandet skrivs för hand', ()
     io.start.mockClear(); io.allowed = false
     expect((await resendRejectedSwitchAction(null, form()))?.error).toBeTruthy()
     expect(io.start).not.toHaveBeenCalled()
+  })
+  it('första kunden: rutan kräver superadminens kryss, annars syns inget kryss', () => {
+    const show = (firstCustomer: boolean) => renderToStaticMarkup(React.createElement(RejectedSwitchPanel, { switchRequestId: 'byte', reasons: ['x'], customerHref: null, startDate: null, canResend: true, firstCustomer }))
+    expect(show(true)).toContain('Jag är superadmin och bekräftar en ny anmälan'); expect(show(false)).not.toContain('superadmin')
   })
   it('rutan visar skälen och en knapp, men inget fält för meddelandetext', () => {
     const html = renderToStaticMarkup(React.createElement(RejectedSwitchPanel, { switchRequestId: 'byte', reasons: gridOwnerRejectionReasons(two), customerHref: '/admin/customers/kund', startDate: '2027-02-01', canResend: true }))

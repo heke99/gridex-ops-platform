@@ -1,4 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import { evaluateEdielRouteContract } from '@/lib/ediel/outbox/routeContract'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { getProductionSendApprovalBlocker } from '@/lib/ediel/productionSendApproval'
@@ -30,8 +31,9 @@ async function isReplacedRescission(message: EdielMessageRow): Promise<boolean> 
 const PRODUCTION_ROUTE_REASONS = new Set(['missing_prodat_route', 'unsafe_or_missing_subaddress', 'missing_contact_path', 'missing_or_invalid_certificate'])
 
 /** Samma krav som vyn ställer i produktion, men på testmiljöns väg. Certifikatet är redan prövat för meddelandets egen väg. */
-async function hasTestRoute(actorId: string, family: string): Promise<boolean> {
-  const { data, error } = await supabaseService.from('platform_actor_routes')
+async function hasTestRoute(companyId: string, actorId: string, family: string): Promise<boolean> {
+  // service-role-undantag PLATTFORMSTABELL_UTAN_COMPANY_ID: aktörernas vägar är ett gemensamt register utan bolagskolumn.
+  const { data, error } = await tenantDb(companyId).unscoped().from('platform_actor_routes')
     .select('subaddress,communication_address,metadata')
     .eq('actor_id', actorId).eq('message_family', family).eq('environment', 'test').eq('status', 'active').eq('is_verified', true)
   if (error) throw error
@@ -86,7 +88,7 @@ export async function getEdielOutboundReadinessBlocker(message: EdielMessageRow)
   // Vyn räknar bara produktionens vägar och certifikat. Ett meddelande i testmiljön prövas mot testmiljöns väg.
   if (message.environment === 'test' && row.platform_market_actor_id
     && (row.blocking_reasons ?? []).every(reason => PRODUCTION_ROUTE_REASONS.has(reason))
-    && await hasTestRoute(row.platform_market_actor_id, message.message_family)) return null
+    && await hasTestRoute(message.company_id, row.platform_market_actor_id, message.message_family)) return null
 
   const reasons = Array.isArray(row.blocking_reasons) && row.blocking_reasons.length > 0
     ? row.blocking_reasons.join(',')

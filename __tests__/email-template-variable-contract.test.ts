@@ -170,3 +170,18 @@ describe('email template variable contract', () => {
     ).toThrow(/email_template_required_variable_missing/)
   })
 })
+
+describe('kontakt i signeringsmejlet', () => {
+  const mail = (support_email: string | null) => renderEmailTemplate({ ...template('contract.signature_requested', ''),
+    body_html: '<p>Hej {{customer_name}},</p><p><a href="{{portal_url}}">Öppna avtalet</a></p><p>Har du frågor når du oss på {{support_email}}.</p>',
+    body_text: 'Hej {{customer_name}}, öppna {{portal_url}} och läs villkoren. Frågor: {{support_email}}.' },
+  { customer_name: 'Prov Kund', company_name: 'Provbolag', contract_name: 'Avtal', contract_number: '1', portal_url: 'https://prov.example.invalid/a', support_email }, { eventKey: 'contract.signature_requested' })
+  it('saknas bolagets adress tas bara kontaktraden bort', () => {
+    expect(mail('').html).toBe('<p>Hej Prov Kund,</p><p><a href="https://prov.example.invalid/a">Öppna avtalet</a></p>')
+    expect(mail('').text).toBe('Hej Prov Kund, öppna https://prov.example.invalid/a och läs villkoren.')
+  })
+  it('finns adressen visas den', () => {
+    expect(mail('hjalp@example.invalid').html).toContain('når du oss på hjalp@example.invalid.')
+    expect(mail('hjalp@example.invalid').text).toContain('Frågor: hjalp@example.invalid.')
+  })
+})

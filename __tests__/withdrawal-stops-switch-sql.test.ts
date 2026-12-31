@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
-import { afterAll, beforeAll, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
 
@@ -156,4 +156,93 @@ it('kräver inte längre egen handläggning bara för att avtalet har ett byte',
   const started = await fixture()
   await seed(`update customer_contracts set actual_start_date=current_date-3 where id=$1`, [started.contract])
   expect(await followUp(started)).toBe(true)
+})
+
+// Ärenden utan avtal. Handläggaren har valt hela kunden, en anläggning eller en mätpunkt.
+const scoped = async (scopeType: string, scopeId: string | null, extra: { switchId?: string } = {}) => (await ask(`insert into customer_cases(company_id,customer_id,supplier_switch_request_id,case_type,status,title,source,metadata)
+  values($1,$2,$3,'withdrawal','billing_blocked','Ånger registrerad','customer_card_lifecycle_action',$4) returning *`, [company, customer, extra.switchId ?? null, { scopeType, scopeId }]))[0]
+const makulera = () => ask(`update customer_cases set status='cancelled' where company_id=$1 and case_type='withdrawal' and customer_contract_id is null`, [company])
+const stoppedState = { request: 'cancelled_before_start', message: 'cancelled', queue: 'superseded', outbound: 'cancelled' }
+const waiting = { request: 'prepared', message: 'queued', queue: 'queued', outbound: 'queued' }
+const unlink = (f: Fixture) => seed('update supplier_switch_requests set contract_id=null,customer_contract_id=null where id=$1', [f.request])
+
+describe('ånger utan ett bestämt avtal', () => {
+  afterEach(makulera)
+  it('hela kunden: varje köad anmälan stoppas, inte bara den nyaste', async () => {
+    const all = [await fixture(), await fixture(), await fixture()]
+    await unlink(all[1])
+    await scoped('customer', null, { switchId: all[2].request })
+    for (const f of all) {
+      expect(await state(f)).toEqual(stoppedState)
+      await expect(gate(f.message)).rejects.toMatchObject({ message: refusal })
+    }
+  })
+  it.each(['site', 'metering_point'])('%s: allt på platsen stoppas, men inget på kundens andra platser', async type => {
+    const a = await fixture(), other = await fixture({ status: 'prepared' })
+    await scoped(type, type === 'site' ? a.site : a.meter)
+    expect(await state(a)).toEqual(stoppedState)
+    expect(await state(other)).toEqual(waiting)
+    await expect(gate(other.message)).resolves.toBeDefined()
+  })
+  it('varje redan skickat byte får ett eget brådskande ärende som står kvar när kunden avslutas', async () => {
+    const old = await fixture({ queue: 'sent', message: 'sent', status: 'submitted' }), last = await fixture({ queue: 'sent', message: 'sent', status: 'submitted' })
+    await scoped('customer', null, { switchId: last.request })
+    for (const f of [old, last]) {
+      // Samma ändring som när kundkortet arkiveras. Raden får inte stänga ärendet.
+      expect(await recalls(f)).toEqual([expect.objectContaining({ status: 'open', priority: 'critical' })])
+      await ask(`update supplier_switch_requests set status='failed' where id=$1`, [f.request])
+      expect(await recalls(f)).toEqual([expect.objectContaining({ status: 'open' })])
+      await ask(`update supplier_switch_requests set status='cancelled_before_start' where id=$1`, [f.request])
+      expect(await recalls(f)).toEqual([expect.objectContaining({ status: 'done' })])
+    }
+    const [{ body }] = await ask(`select pg_get_functiondef('public.gridex_archive_customer_v1(uuid,uuid,uuid,text)'::regprocedure) as body`)
+    expect(body).toContain("t.task_type = 'confirmed_switch_customer_ended'")
+  })
+  it('ett avtal som kunden tecknar efter ångern berörs inte', async () => {
+    await scoped('customer', null)
+    const later = await fixture({ status: 'prepared' })
+    expect(await state(later)).toEqual(waiting)
+    await expect(gate(later.message)).resolves.toBeDefined()
+  })
+})
+
+it('ett byte utan avtalskoppling stoppas när avtalets ånger registreras', async () => {
+  const f = await fixture(), other = await fixture({ status: 'prepared' })
+  await unlink(f); await unlink(other)
+  await withdraw(f, 'phone')
+  expect(await state(f)).toEqual(stoppedState)
+  await expect(gate(f.message)).rejects.toMatchObject({ message: refusal })
+  expect(await state(other)).toEqual(waiting)
+})
+
+it('ett misslyckat byte vars leverans är osäker ger ett ärende om återtag', async () => {
+  const f = await fixture({ queue: 'delivery_uncertain', message: 'queued', status: 'failed' })
+  const work = await withdraw(f, 'phone')
+  expect(work).toMatchObject({ withdrawal_scenario: 'after_prodat_before_start', cancellation_required: true })
+  expect(await recalls(f)).toHaveLength(1)
+  expect((await state(f)).request).toBe('cancellation_requested')
+  await expect(gate(f.message)).rejects.toMatchObject({ message: refusal })
+})
+it('ett gammalt misslyckat byte utan utskick lämnas orört', async () => {
+  const f = await fixture({ queue: 'superseded', message: 'cancelled', status: 'failed' })
+  await withdraw(f, 'phone')
+  expect((await state(f)).request).toBe('failed'); expect(await recalls(f)).toEqual([])
+})
+
+it('ett ärende som blir en ånger i efterhand ger samma stopp', async () => {
+  const f = await fixture()
+  const [work] = await ask(`insert into customer_cases(company_id,customer_id,customer_contract_id,case_type,status,title) values($1,$2,$3,'other','open','Prov') returning id`, [company, customer, f.contract])
+  await expect(gate(f.message)).resolves.toBeDefined()
+  await ask(`update customer_cases set case_type='withdrawal' where id=$1`, [work.id])
+  expect(await state(f)).toEqual(stoppedState)
+  // En vanlig ändring av ärendet kör inte om stoppet.
+  const at = async () => (await ask(`select metadata#>>'{switchStop,at}' as at from customer_cases where id=$1`, [work.id]))[0].at
+  const before = await at()
+  await ask(`update customer_cases set next_action='Prov' where id=$1`, [work.id])
+  expect(await at()).toBe(before)
+})
+
+it.each(['cancellation_requested', 'cancelled_before_start'])('ett byte med status %s sänds aldrig, även utan ångerärende', async status => {
+  const f = await fixture({ status })
+  await expect(gate(f.message)).rejects.toMatchObject({ message: refusal })
 })

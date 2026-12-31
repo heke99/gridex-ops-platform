@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import { requireTenantInvoiceProvider } from './providers/registry'
 
 type Company = {
@@ -22,7 +23,7 @@ export function isMonthlyCompanyId(value: unknown): value is string {
 
 async function companySettings(companyId: string): Promise<Company> {
   if (!isMonthlyCompanyId(companyId)) throw new Error('Ogiltigt bolag.')
-  const { data, error, status } = await supabaseService.from('companies')
+  const { data, error, status } = await tenantDb(companyId).unscoped().from('companies')
     .select('id,updated_at,status,is_active,is_paused,operating_environment,billing_automation_enabled,invoice_export_enabled,invoice_export_target_system,billing_provider_environment,billing_settings')
     .eq('id', companyId).maybeSingle<Company>()
   if (error || status !== 200 || data?.id !== companyId || !data.updated_at ||
@@ -106,7 +107,7 @@ export async function saveMonthlyDraftSettings(companyId: string, actorUserId: s
   }
 
   // Samma versionsvillkor gäller vid dubbelklick och samtidiga ändringar av fakturavillkor.
-  const update = supabaseService.from('companies').update({
+  const update = tenantDb(companyId).unscoped().from('companies').update({
     billing_automation_enabled: enabled, billing_settings: settings,
     updated_by: actorUserId, updated_at: new Date().toISOString(),
   }).eq('id', companyId).eq('updated_at', row.updated_at)

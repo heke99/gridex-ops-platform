@@ -179,7 +179,9 @@ export async function runMeteringMarketDataAutopilot(input: {
     // Values too coarse for the contract are requested again at the contract's resolution.
     const missing = issueCodes.some((code) =>
       code === 'metering_values_missing' || code === 'metering_gap' || code === 'metering_resolution_insufficient')
-    const unsafeForBilling = issueCodes.some((code) => code === 'metering_overlap' || code === 'metering_estimated')
+    // Fel upplösning kräver en åtgärd även när en extern leverantör fakturerar.
+    const unsafeForBilling = issueCodes.some((code) => code === 'metering_overlap' || code === 'metering_estimated'
+      || code === 'metering_point_resolution_mismatch')
 
     if (!missing && !unsafeForBilling) {
       decisions.push({ meteringPointId: point.id, customerId, decision: 'AUTO', issueCodes })
