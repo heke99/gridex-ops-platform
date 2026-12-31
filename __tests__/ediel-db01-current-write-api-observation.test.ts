@@ -773,6 +773,8 @@ describe('DB01 current CONTRL source installation on the historical qualified ca
       '20270120633001', '20270120638001',
       // S mode of energy sharing, the attestations and the requeues of one file, read by the guards of collection 15.
       '20261222100000', '20261222100100', '20270120430000', '20270120655001', '20270120665001', '20270120678001',
+      // The preview, the file decisions, the plans and the electricity sources read by the guards of collection 16.
+      '20270120679240', '20270120679241', '20270120679242', '20270120679246',
       'guard-donors', 'provider-status',
     ])
     expect(result.runs).toBe(1)
