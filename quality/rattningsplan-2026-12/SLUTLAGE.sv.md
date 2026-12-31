@@ -2,7 +2,7 @@
 
 [Generalrepetition, prov av kundresan och kontrollsummor](GENERALREPETITION.sv.md) · [Samordning](https://github.com/heke99/gridex-ops-platform/issues/1655)
 
-Granskad kod omfattar [stora vågen](https://github.com/heke99/gridex-ops-platform/commit/be08726881b5bde59b4e5c14d9f86427b25a9614), [kedjan](https://github.com/heke99/gridex-ops-platform/commit/d245dbda63505275014281c54661fc3ea63e1945) och [följdvågen](https://github.com/heke99/gridex-ops-platform/commit/34235eb593b9519f0824b686591d793c5d72ff2a). Den här grenen lägger till riktade prov och avstämningen. Webbens prov ligger i ett eget projekt. Bedömningen avser kod och lokala prov. Driftsättning återstår.
+Granskad kod omfattar [stora vågen](https://github.com/heke99/gridex-ops-platform/commit/be08726881b5bde59b4e5c14d9f86427b25a9614), [kedjan](https://github.com/heke99/gridex-ops-platform/commit/d245dbda63505275014281c54661fc3ea63e1945) och [följdvågen](https://github.com/heke99/gridex-ops-platform/commit/1a14095dce9e58b7ca67f54d88ff145b8208452b). Den här grenen lägger till riktade prov och avstämningen. Webbens prov ligger i ett eget projekt. Bedömningen avser kod och lokala prov. Driftsättning återstår.
 
 Avstämningen omfattar 400 unika fall och nio kompletterande spår. Flera domar om samma fall finns på en rad. En senare rättning gäller före ett tidigare förslag.
 
