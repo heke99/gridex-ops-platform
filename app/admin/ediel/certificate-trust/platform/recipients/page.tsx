@@ -5,10 +5,11 @@ import { z } from 'zod'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { previewPublishedRecipients } from '@/lib/ediel/security/publishedRecipientPreview'
 import { supabaseService } from '@/lib/supabase/service'
+import ReportForm from './ReportForm'
 
 export const dynamic='force-dynamic'
 export const runtime='nodejs'
-// Rapporten läser hela publikationen sida för sida. Med fullt register tar det omkring en halv minut.
+// Rapporten läser hela publikationen sida för sida. Med fullt register tar det ungefär en minut.
 export const maxDuration = 300
 
 const platform='/admin/ediel/certificate-trust/platform'
@@ -116,11 +117,7 @@ export default async function RecipientPreviewPage({searchParams}:Props) {
     </div>
     <p>Här ser du vilka certifikat som kan höra till nätägarna i det publicerade elregistret.
       Rapporten läser sparade uppgifter. Inget ändras och inga meddelanden skickas.</p>
-    <form method="get" action={platform+'/recipients'}>
-      <button type="submit" name="visa" value="rapport" className="rounded-md bg-slate-900 px-4 py-2 font-medium text-white">
-        {requested?'Läs om rapporten':'Visa rapport'}
-      </button>
-    </form>
+    <ReportForm action={platform+'/recipients'} label={requested?'Läs om rapporten':'Visa rapport'}/>
     {requested && (result?.status==='inventory_only'
       ? <InventoryReport report={result}/>
       : <p role="alert">Det gick inte att läsa hela rapporten. Kontrollera att elregistret är publicerat och att bolaget är aktivt.</p>)}
