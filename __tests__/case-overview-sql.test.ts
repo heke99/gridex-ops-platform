@@ -566,7 +566,7 @@ describe('arkivet', () => {
     const site = uid('aa', 32), [open, done] = [uid('70', 47), uid('70', 48)]
     await raw(`insert into public.customer_sites(id,company_id,customer_id,facility_id) values ('${site}','${A}','${HIDDEN}','735999000000000303');`
       + [open, done].map(id => `insert into public.customer_operation_tasks(id,company_id,site_id,task_type,status,title,metadata)
-        values ('${id}','${A}','${site}','ediel_answer_review','open','Utan kund','{"createdBy":"ediel_answer_review","edielMessageId":"m"}');`).join(''))
+        values ('${id}','${A}','${site}','ediel_answer_review','open','Utan kund','{"createdBy":"ediel_answer_review","edielMessageId":"${id}"}');`).join(''))
     await as(null, () => db.query(`update public.customer_operation_tasks set status='done' where id=$1`, [done]))
     const look = async () => {
       const [work, archive] = [await list(OWNER_A), await list(OWNER_A, { tab: 'arkiv' })]
