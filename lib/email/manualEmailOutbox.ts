@@ -224,6 +224,9 @@ async function advanceLinkedRequest(input: {
   if (!requestUpdate.data?.length && retries) return advanceLinkedRequest(input, retries - 1)
   if (!requestUpdate.data?.length) throw new Error('Nätägarärendet kunde inte flyttas till vänteläge.')
 
+  // Mätvärden för en period säger inget om anläggningens uppgifter. Kund och anläggning lämnas orörda.
+  if (current.request_type === 'metering_values_request') return
+
   const customerId = clean(current.customer_id)
   const siteId = clean(current.customer_site_id)
   const supplierInformation = isManualSupplierInformationRequest(current)
