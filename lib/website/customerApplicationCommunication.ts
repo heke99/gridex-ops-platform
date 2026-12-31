@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { verifiedWebsiteEarlyStartRequest, type WebsiteEarlyStartRequest } from "./earlyStart";
 import type { IntegrationApiClient } from "@/lib/integrations/apiAuth";
 import { supabaseService } from "@/lib/supabase/service";
+import { tenantSelect } from "@/lib/supabase/tenantQuery";
 import { withdrawalLastDayForDisplay } from "@/lib/time/withdrawalDeadline";
 import { canonicalSwedishOrganizationNumber, canonicalSwedishPersonalNumber } from "@/lib/validation/customerFields";
 import { triggerEmailEvent } from "@/lib/email/emailEvents";
@@ -442,8 +443,8 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
 
   // Avtalets egna villkor. Erbjudandet kan ha flera prisalternativ med olika bindningstid.
   const signedTerms = acceptedPrice && input.contract
-    ? await supabaseService.from("customer_contracts").select("binding_months,notice_months")
-      .eq("id", input.contract.id).eq("company_id", input.companyId).maybeSingle()
+    ? await tenantSelect(input.companyId, "customer_contracts", "binding_months,notice_months")
+      .eq("id", input.contract.id).maybeSingle()
     : null;
   if (signedTerms?.error) throw signedTerms.error;
 

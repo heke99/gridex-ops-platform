@@ -6,7 +6,7 @@ import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { assertCompanyAccessForGuard } from '@/lib/tenant/entityGuards'
 import { assertUserCanOperateCompany } from '@/lib/tenant/scope'
 import { linkMailAttachmentCustomer } from '@/lib/customers/mailAttachmentCustomer'
-import { supabaseService } from '@/lib/supabase/service'
+import { tenantInsert } from '@/lib/supabase/tenantQuery'
 import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments'
 import { isUuid } from '@/lib/validation/uuid'
 import { resolveManualReplyReview } from '@/lib/inbound-mail/manualReplyReview'
@@ -37,7 +37,8 @@ export async function createPoaDocumentAction(form: FormData) {
   const powerOfAttorneyId = String(form.get('poa_id') ?? '')
   if (!isUuid(powerOfAttorneyId)) throw new Error('Ogiltig fullmaktsreferens.')
   if (!guard.isPlatformAdmin && !guard.companyId) throw new Error('Bolagskoppling saknas.')
-  let query = supabaseService.from('powers_of_attorney').select('company_id,customer_id').eq('id', powerOfAttorneyId)
+  const client = await createSupabaseServerClient()
+  let query = client.from('powers_of_attorney').select('company_id,customer_id').eq('id', powerOfAttorneyId)
   if (!guard.isPlatformAdmin) query = query.eq('company_id', guard.companyId!)
   const { data, error } = await query.maybeSingle()
   if (error) throw error
@@ -45,7 +46,7 @@ export async function createPoaDocumentAction(form: FormData) {
   await assertCompanyAccessForGuard(data.company_id, guard)
   await assertUserCanOperateCompany(guard.userId, data.company_id)
   const document = await ensurePoaPdfArchive({ companyId: data.company_id, customerId: data.customer_id, powerOfAttorneyId })
-  const logged = await supabaseService.from('audit_logs').insert({ company_id: data.company_id, actor_user_id: guard.userId,
+  const logged = await tenantInsert(data.company_id, 'audit_logs', { actor_user_id: guard.userId,
     action: 'POWER_OF_ATTORNEY_PDF_CREATED', entity_type: 'powers_of_attorney', entity_id: powerOfAttorneyId, new_values: { document_path: document.path } })
   if (logged.error) throw new Error('PDF:en är sparad, men åtgärden kunde inte loggas. Läs om sidan och meddela driften.')
   revalidatePath('/admin/powers-of-attorney')

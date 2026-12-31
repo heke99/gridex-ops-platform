@@ -2,6 +2,7 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 import { supabaseService } from "@/lib/supabase/service";
+import { tenantSelect } from "@/lib/supabase/tenantQuery";
 import { requireContractRecordsAvailable, requireCustomerRecordAvailable } from '@/lib/ediel/retention/customerRecordClasses';
 import {
   isCompanyPrefixedStorageObject,
@@ -409,8 +410,8 @@ export async function downloadAndVerifyCustomerContractDocumentBounded(
 
 /** Den arkiverade avtals-PDF som avtalet självt pekar på. Null innan den är sparad och kontrollerad. */
 export async function readArchivedSignedContractPdf(input: { companyId: string; contractId: string }): Promise<Buffer | null> {
-  const contract = await supabaseService.from("customer_contracts").select("document_sha256")
-    .eq("id", input.contractId).eq("company_id", input.companyId).maybeSingle();
+  const contract = await tenantSelect(input.companyId, "customer_contracts", "document_sha256")
+    .eq("id", input.contractId).maybeSingle();
   if (contract.error) throw contract.error;
   const documentSha256 = contract.data?.document_sha256;
   if (!documentSha256) return null;

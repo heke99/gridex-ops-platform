@@ -6,6 +6,7 @@ import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
 import { CANONICAL_LEGAL_MODULES, isCanonicalLegalModule } from '@/lib/legal/canonicalModules'
 import { seedGridexDefaultLegalPackage } from '@/lib/tenant/legalDefaults'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 
 const AUDIT_FAILED = 'Ändringen är sparad, men den kunde inte skrivas i revisionsloggen. Läs om sidan och meddela driften.'
 
@@ -85,8 +86,8 @@ export async function createLegalTextVersionAction(formData: FormData) {
 
     const id = typeof data === 'string' ? data : null
     if (!id) throw new Error('Den sparade versionen kunde inte läsas.')
-    const saved = await supabaseService.from('canonical_tenant_legal_overrides_v').select('status')
-      .eq('company_id', companyId).eq('id', id).maybeSingle()
+    const saved = await tenantSelect(companyId, 'canonical_tenant_legal_overrides_v', 'status')
+      .eq('id', id).maybeSingle()
     if (saved.error) throw saved.error
     const published = saved.data?.status === 'published'
     await auditTenantLegalOverride({

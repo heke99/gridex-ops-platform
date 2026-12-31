@@ -34,18 +34,18 @@ de nya uppgifterna i samtycken och villkorsändringar.
 | AVT-054 | medel | RÄTTAD | Migrering 679703: ett nytt slutdatum ger en ny avisering. Samma datum ger ingen dubblett. Prov: `s-signing-evidence-sql`. |
 | FL-03 | medel | VÄNTAR F | `assignedSupplyInformation.ts` ägs av F. Förslag: stäng uppgiften först när utskicket är bekräftat levererat, och öppna den igen med orsak när utskicket misslyckas. |
 | AVT-012 | medel | VÄNTAR V | Jämförelsen i `pricingValidation.ts` är klar och täcker start-, administrations-, bryt- och grön avgift, uppsägningstid och tillval (prov: `s-customer-agreement-behaviour`). `actions.part-2.ts` ägs av V och måste skicka `startFeeSek`, `adminFeeSek`, `breakFeeSek`, `greenFeeValue`, `noticeMonths` och `optionalFeeLines` till `catalogPricesOverridden`. Felet är kvar tills det är gjort. |
-| AVT-038 | medel | RÄTTAD | Portalen visar spotpåslag och rörligt påslag på egna rader. Ingen egen provfil för raden; typkontroll och `r4456-fakturaavgift-kundsidor`. |
+| AVT-038 | medel | RÄTTAD | Portalen visar spotpåslag och rörligt påslag på egna rader. Prov: `portal-contract-binding-end`. |
 | AVT-020 | medel | RÄTTAD | Skälet och uppgiften om uppsägningsrätt sparas. En tom referens nekas. Prov: `s-signing-evidence-sql`, `s-customer-agreement-behaviour`, `customer-legal-flow-wiring`. |
 | AVT-060 | medel | RÄTTAD | Rabatten visar hur länge den gäller. Prov: `s-customer-agreement-behaviour`. |
 | AVT-049 | medel | VÄNTAR V | `actions.part-2.ts` ägs av V. `parseOptionalFeeLines` ger tom lista både när fältet saknas och när personalen tagit bort alla tillval. Förslag: skicka `null` när fältet saknas och tom lista när allt är borttaget, och använd katalogens tillval bara vid `null`. |
 | AVT-005 | medel | RÄTTAD | Läget har inget förval, och åtgärden nekar när inget är valt. Prov: `s-customer-agreement-behaviour`. |
 | AVT-007 | medel | RÄTTAD | Texten säger publicerad bara när raden är det. Prov: `s-customer-agreement-behaviour`. |
 | AVT-008 | medel | RÄTTAD | Ett fel i revisionsloggen visas. Prov: `s-customer-agreement-behaviour`. |
-| AVT-052 | medel | RÄTTAD | Tillägg har ingen egen länk, och den publika sidan visar dem inte som hela villkor. Kontrollerad i kod och typkontroll, inget eget prov. |
+| AVT-052 | medel | RÄTTAD | Tillägg har ingen egen länk, och den publika sidan visar dem inte som hela villkor. Prov: `s-customer-agreement-behaviour`. |
 | AVT-062 | medel | RÄTTAD | Fullmaktens PDF visar anläggnings-ID och giltighetstid. Prov: `s-customer-agreement-behaviour`. |
 | PROD-85 | medel | RÄTTAD | En fullmakt som inte längre gäller stoppar inte kvittot eller informationen om ångerrätt. Den bifogas inte och släpper inget byte. Andra fel stoppar som förut. Prov: `signed-contract-receipt-continuation`. |
 | PROD-183 | medel | RÄTTAD | Bytesjobbet släpps först när både fullmakten och avtals-PDF:en är arkiverade. Prov: `s-signing-evidence-sql`. |
-| AVT-085 | medel | RÄTTAD | Dokumentkortet visar manuella brev och säger till när historiken är avkortad. Kontrollerad i kod och typkontroll, inget eget prov. |
+| AVT-085 | medel | RÄTTAD | Dokumentkortet visar manuella brev och säger till när historiken är avkortad. Prov: `s-customer-agreement-behaviour`. |
 | AVT-087 | medel | VÄNTAR (API-version) | `contract_reference` på dokument ändrar det publika svaret. Förslag: lägg till fältet i `publicPortalDocument` i en ny version och beskriv det i dokumentationen i samma ändring. |
 | AVT-099 | medel | RÄTTAD | `valid_to` är nu den tidigaste slutdagen, samma dag som statusen räknas på. Prov: `s-customer-agreement-behaviour`. `revoked_at` är ett nytt fält och väntar på nästa API-version. |
 | AVT-024 | medel | RÄTTAD | Avtals-PDF:en använder samma typsnitt. Namn får inte längre frågetecken. Prov: `s-pdf-unicode-names`. |
@@ -60,7 +60,7 @@ de nya uppgifterna i samtycken och villkorsändringar.
 | PROD-180 | medel | RÄTTAD | Samma orsak som AVT-044. |
 | AVT-010 | låg | RÄTTAD | Alla prisrader säger exkl. moms. Prov: `s-customer-agreement-behaviour`. |
 | AVT-048 | låg | RÄTTAD | Ett tomt belopp blir ingen rad. En riktig nolla visas. Prov: `s-customer-agreement-behaviour`. |
-| AVT-050 | låg | RÄTTAD | Länken går till rätt avsnitt och Publicera visas bara för utkast. Kontrollerad i kod och typkontroll, inget eget prov. |
+| AVT-050 | låg | RÄTTAD | Länken går till rätt avsnitt och Publicera visas bara för utkast. Prov: `platform-company-legal-profile-review`. |
 | AVT-098 | låg | RÄTTAD | Rätt fullmakt väljs i databasen före gränsen på 20 rader. Prov: `ediel-verified-grid-owner-switch`. |
 | PROD-219 | låg | RÄTTAD | Ett aktivt avtal visar att leveransen är igång i stället för Behöver åtgärd. Prov: `s-customer-agreement-behaviour`. |
 | AVT-068 | låg | RÄTTAD | Att läsa fullmakten i admin skriver ingenting. Saknas PDF:en svarar sidan 409, och personalen skapar den med en loggad knapp. Prov: `poa-storage-and-access`, `s-customer-agreement-behaviour`. |
@@ -69,7 +69,7 @@ de nya uppgifterna i samtycken och villkorsändringar.
 | AVT-076 | låg | RÄTTAD | Ett köat mejl stoppas när ärendet är avslutat eller avbrutet. Prov: `s-customer-agreement-behaviour`. |
 | AVT-077 | låg | VÄNTAR W | `manualEmailOutbox.ts` ägs av W. Förslag: första utskicket kräver exakt en fullmakt som bilaga, uppföljningen noll. |
 | AVT-081 | låg | VÄNTAR W | Samma fil. Förslag: läs brevlådan igen vid sändning och stoppa om den är avstängd eller inte verifierad. |
-| AVT-083 | låg | RÄTTAD | Händelsen skrivs även i handelsflödet och fel loggas. Prov: `manual-supplier-information-request` går igenom; inget eget prov för loggraden. |
+| AVT-083 | låg | RÄTTAD | Händelsen skrivs även i handelsflödet och fel loggas. Prov: `manual-supplier-information-request`. Loggraden har inget eget prov. |
 | AVT-084 | låg | VÄNTAR W | Samma fil. Förslag: spara vem som godkände omkörningen tillsammans med försöket. |
 | PROD-13 | låg | RÄTTAD | Felet loggas på båda ställena. Inget eget prov för loggraden. |
 | AVT-088 | låg | VÄNTAR (API-version) | Avtal, anläggning och ändamål i fullmaktslistan ändrar det publika svaret. Förslag: lägg till dem i `poaArchiveRead.ts` i nästa API-version. |
@@ -77,18 +77,22 @@ de nya uppgifterna i samtycken och villkorsändringar.
 | PROD-175 | låg | RÄTTAD | Den signerade sidan har en länk till den arkiverade PDF:en. Den lämnas bara ut för ett signerat avtal med giltig länk. Prov: `s-sign-page-behaviour`. |
 | AVT-032 | låg | RÄTTAD | Samtycket återanvänds bara för samma risktext, begäran och pris. Prov: `s-customer-agreement-behaviour`, `s-signing-evidence-sql`. |
 
+## Migreringar till vågens manifest
+
+- `20270120679700_started_supply_updates_customer_card.sql`: `b2d0e5e811c8ae6f57e779da089349d7234fc8b8d636d9c531a33acbbe12dcde`
+- `20270120679701_legal_version_publication_identity.sql`: `61efe1f57f9c27639bce636604861f8dd300ed894ace61df08c655065feebb77`
+- `20270120679702_website_contract_terms_from_offer.sql`: `8a313c803d38a2a2a3155942d3bd2cc23ed14774ac26ba3a12ffd1df41654e06`
+- `20270120679703_signing_evidence_and_legal_records.sql`: `c7d66b132d82bbcece33154c6dec22478fa97899fad52acea1b25d7944e865f2`
+
 ## Krockar med paket A
 
-Dessa filer ändras även i paket A. Ändringarna är små och ligger på andra rader:
-`onlineSigning.ts`, `app/sign/contract/[token]/page.tsx`, `app/portal/avtal/page.tsx`,
-`app/admin/companies/[id]/page.tsx`, `customerApplicationProcess.ts`,
-`customerApplicationCommunication.ts` och `automation.part-3.ts`.
+Paket A:s inlämnade version a4a8c31fd är inslagen i grenen. Två prov krockade:
+`normal-switch-explicit-start` och `r4456-new-principal-lifecycle`. Paket A:s innehåll är kvar.
+Manifestet är paket A:s; spår S kontrollsummor står ovan.
+Databasproven kör spår S migreringar ovanpå paket A:s.
 
-Sex prov föll redan på basen, eftersom `signatureContact.ts` kräver `server-only`. De har fått
-samma ersättning som övriga prov: `ops-1711-74-sign-outcome-unknown`,
-`customer-sync-poa-terminal-reference`, `manual-supplier-information-request`,
-`api-canonical-release`, `company-settings-user-deactivation` och
-`ediel-eu2026-855-current-supplier-checks`.
+Flera prov föll redan på basen, eftersom `signatureContact.ts` kräver `server-only`. De har fått
+samma ersättning som övriga prov. Den ändrar ingen kontroll.
 
 Till V: den gamla åtgärden för juridikprofilen i `company-profile-actions.ts` saknar
 kontrollvärdet och nekas alltid. Den kan tas bort.

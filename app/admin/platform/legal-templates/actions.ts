@@ -41,6 +41,13 @@ function assertLegalType(value: string) {
   }
 }
 
+type TemplateVersion = { id: string; type: string; version: string; title: string; status: string; metadata: unknown }
+
+/** The master templates belong to the platform, not to a company. */
+function readTemplateVersion(id: string, columns: string) {
+  return supabaseService.from('canonical_legal_template_versions_v').select(columns).eq('id', id).maybeSingle<TemplateVersion>()
+}
+
 async function auditPlatformLegalTemplate(input: {
   actorUserId: string
   action: string
@@ -87,7 +94,7 @@ export async function createPlatformLegalTemplateAction(formData: FormData) {
 
     const id = typeof data === 'string' ? data : null
     if (!id) throw new Error('The saved version could not be read.')
-    const saved = await supabaseService.from('canonical_legal_template_versions_v').select('status').eq('id', id).maybeSingle()
+    const saved = await readTemplateVersion(id, 'status')
     if (saved.error) throw saved.error
     const published = saved.data?.status === 'published'
     await auditPlatformLegalTemplate({
@@ -117,11 +124,7 @@ export async function updateDraftPlatformLegalTemplateAction(formData: FormData)
     if (!title) throw new Error('Title is required.')
     if (!body) throw new Error('Body is required.')
 
-    const { data: existing, error: existingError } = await supabaseService
-      .from('canonical_legal_template_versions_v')
-      .select('id,type,version,status,metadata')
-      .eq('id', id)
-      .maybeSingle()
+    const { data: existing, error: existingError } = await readTemplateVersion(id, 'id,type,version,status,metadata')
     if (existingError) throw existingError
     if (!existing) throw new Error('Template was not found.')
     if (existing.status !== 'draft') throw new Error('Only unlocked draft master templates can be edited.')
@@ -156,11 +159,7 @@ export async function publishPlatformLegalTemplateAction(formData: FormData) {
     const id = text(formData, 'id')
     if (!id) throw new Error('Template is missing.')
 
-    const { data: existing, error: existingError } = await supabaseService
-      .from('canonical_legal_template_versions_v')
-      .select('id,type,version,title,status')
-      .eq('id', id)
-      .maybeSingle()
+    const { data: existing, error: existingError } = await readTemplateVersion(id, 'id,type,version,title,status')
     if (existingError) throw existingError
     if (!existing) throw new Error('Template was not found.')
 
@@ -192,11 +191,7 @@ export async function archivePlatformLegalTemplateAction(formData: FormData) {
     const id = text(formData, 'id')
     if (!id) throw new Error('Template is missing.')
 
-    const { data: existing, error: existingError } = await supabaseService
-      .from('canonical_legal_template_versions_v')
-      .select('id,type,version,title,status')
-      .eq('id', id)
-      .maybeSingle()
+    const { data: existing, error: existingError } = await readTemplateVersion(id, 'id,type,version,title,status')
     if (existingError) throw existingError
     if (!existing) throw new Error('Template was not found.')
     if (existing.status === 'published') throw new Error('Published master templates are immutable. Publish a newer version instead.')
