@@ -216,6 +216,7 @@ async function storeTenantPortalUrl(input: {
   const branding = company?.branding && typeof company.branding === 'object' && !Array.isArray(company.branding)
     ? company.branding as Record<string, unknown>
     : {}
+  const previous: PreviousPortal = { customer_portal_url: company?.customer_portal_url ?? null, branding: company?.branding ?? {} }
   const primary = await supabaseService
     .from('companies')
     .update({
@@ -225,7 +226,7 @@ async function storeTenantPortalUrl(input: {
       updated_at: now,
     })
     .eq('id', input.companyId)
-  if (!primary.error) return { customer_portal_url: company?.customer_portal_url ?? null, branding: company?.branding ?? {} }
+  if (!primary.error) return previous
   if (PORTAL_SCHEMA_CODES.includes(primary.error.code ?? '')) throw portalSchemaError()
   throw primary.error
 }
