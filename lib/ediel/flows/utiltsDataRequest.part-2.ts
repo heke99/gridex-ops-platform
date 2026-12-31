@@ -1207,14 +1207,6 @@ async function processInboundUtiltsMessageOnce(params: {
   let historicalOnly = isE66 && transactionPersistenceResults.length > 0 &&
     transactionPersistenceResults.every(result => result.disposition === 'accepted' &&
       result.persistenceStatus === 'persisted' && storedUtiltsConsumptionVersionState(result, message.id) === 'late_older_history')
-  const acknowledgeOutbound = () => markDataRequestOutboundAcknowledged({
-    actorUserId,
-    dataRequestId: dataRequest.id,
-    externalReference: message.external_reference ?? null,
-    edielMessageId: message.id,
-    normalizedPayload,
-  })
-  let outboundRequestId = isE66 ? null : (await acknowledgeOutbound())?.id ?? null
 
   const peakReview = needsSeparatePeakReview({
     actorUserId, message, boundOutcomes: transactionPersistenceResults,
@@ -1249,6 +1241,14 @@ async function processInboundUtiltsMessageOnce(params: {
     message,
     normalizedPayload,
   })
+  // The request is answered only when its values are stored. A failed attempt leaves it open.
+  let outboundRequestId = isE66 ? null : (await markDataRequestOutboundAcknowledged({
+    actorUserId,
+    dataRequestId: dataRequest.id,
+    externalReference: message.external_reference ?? null,
+    edielMessageId: message.id,
+    normalizedPayload,
+  }))?.id ?? null
 
   if (!historicalOnly) {
     const response = {
