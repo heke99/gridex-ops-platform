@@ -13,6 +13,32 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: stri
 vi.mock('@/lib/email/providers', () => ({ getEmailProvider: () => ({ sendEmail: async (mail: { to: string; subject: string }) => { state.sent.push(mail); return { providerMessageId: `prov-${state.sent.length}` } } }) }))
 vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))
 vi.mock('@/lib/tenant/operationPolicy', () => ({ getTenantOperationDecision: async () => ({ allowed: true, reason_code: 'ok', company_status: 'active' }) }))
+// Rutten körs på riktigt. De andra spårens steg i den prövas i egna prov och är tomma här; påminnelserna och mätvärdesärendena är riktiga.
+const idle = vi.hoisted(() => async () => ({ ok: true }))
+vi.mock('@/lib/ediel/flows/supplyMarketTransition', () => ({ advanceSupplyMarketDeadlines: idle }))
+vi.mock('@/lib/ediel/permissions/permissionMarketTransition', () => ({ advancePermissionMarketDeadlines: idle }))
+vi.mock('@/lib/customer-operations/automation', () => ({ processCustomerOperationJobs: idle }))
+vi.mock('@/lib/customer-operations/automationConfig', () => ({ validateAutomationUserConfig: async () => ({ ok: false, issue: 'saknas', message: null, userId: null }) }))
+vi.mock('@/lib/customer-operations/facilityLookupEdifactDispatch', () => ({ processReadyFacilityLookupEdifactDispatches: idle }))
+vi.mock('@/lib/ediel/intent/resumeStuckIntents', () => ({ resumeStuckEdielIntents: idle }))
+vi.mock('@/lib/ediel/operations/z01ResponseSlaWatchdog', () => ({ runZ01ResponseSlaWatchdog: idle }))
+vi.mock('@/lib/operations/powerOfAttorneyExpiry', () => ({ expireOverduePowersOfAttorney: idle }))
+vi.mock('@/lib/operations/supplierSwitchActivationSweep', () => ({ processReadySupplierSwitchActivations: idle }))
+vi.mock('@/lib/website/customerApplicationReconciliation', () => ({ reconcileCustomerApplicationContinuationJobs: idle }))
+vi.mock('@/lib/customer-contracts/releaseWaitingNewBusiness', () => ({ releaseWaitingNewBusiness: idle }))
+vi.mock('@/lib/customer-contracts/onlineSigning', () => ({ processPendingContractConfirmations: idle }))
+vi.mock('@/lib/website/legacyFacilityRequestReconciliation', () => ({ reconcileLegacyFacilityRequestLinks: idle }))
+vi.mock('@/lib/energy/pendingExactAddressResolution', () => ({ processPendingExactAddressResolutions: idle }))
+vi.mock('@/lib/ediel/sla/checkAckDeadlines', () => ({ checkAckDeadlines: idle }))
+vi.mock('@/lib/ediel/operations/businessExpectationSweep', () => ({ sweepEdielBusinessExpectations: idle }))
+vi.mock('@/lib/customer-legal/contractEndNotices', () => ({ runContractEndNotices: idle }))
+vi.mock('@/lib/ediel/reviews/ruleReviewSweep', () => ({ runRuleReviewSweep: idle }))
+vi.mock('@/lib/production/finalPayouts', () => ({ runProductionFinalPayouts: idle, runProductionSpecifications: idle }))
+vi.mock('@/lib/ediel/retention/decisionEvidenceRetention', () => ({ advanceCompletedWitnessDisposition: idle, advanceCompletedParent: idle }))
+import { NextRequest } from 'next/server'
+import { GET as cronRoute } from '@/app/api/internal/customer-operations/cron/route'
+import { POST as outboxRoute } from '@/app/api/internal/manual-email/outbox/process/route'
+import { ingestManualInboundEmail } from '@/lib/inbound-mail/manualInboundIngestion'
 import { processManualEmailOutbox } from '@/lib/email/manualEmailOutbox'
 import { requestMeteringValuesByMail, runMeteringMailSweep } from '@/lib/metering/mailRequest/worker'
 import { hasOpenMeteringCase, meteringMailRpc } from '@/lib/metering/mailRequest/store'
@@ -316,5 +342,44 @@ describe('roller, arkiv och gemensam form', () => {
   })
   it('inloggade webbroller når inte tabellerna direkt', async () => {
     for (const table of ['metering_request_cases', 'metering_mail_proposals', 'metering_mail_settings']) expect(await rows(`select has_table_privilege('authenticated', 'public.${table}', 'select') a, has_table_privilege('anon', 'public.${table}', 'select') b`)).toEqual([{ a: false, b: false }])
+  })
+})
+
+describe('hela kedjan genom de riktiga rutterna', () => {
+  const call = (path: string, method: 'GET' | 'POST') => new NextRequest(`https://ops.example${path}`, { method, headers: { authorization: 'Bearer hemlig-i-prov' } })
+  const cron = async () => {
+    process.env.CUSTOMER_OPERATION_CRON_SECRET = 'hemlig-i-prov'
+    const response = await cronRoute(call('/api/internal/customer-operations/cron', 'GET')), body = await response.json()
+    expect([response.status, body.result.meteringMailCases.errors]).toEqual([200, []])
+  }
+  const outbox = async () => {
+    process.env.MANUAL_EMAIL_OUTBOX_CRON_SECRET = 'hemlig-i-prov'
+    expect((await outboxRoute(call('/api/internal/manual-email/outbox/process', 'POST'))).status).toBe(200)
+  }
+  it('nekad → ärende → mejl förberett → avstängt → på → påminnelse → svar → granskat → sparat → arkiverat', async () => {
+    await refuse(TECHNICAL); await cron(); await outbox()
+    expect(await theCase()).toMatchObject({ status: 'behover_atgard', step: 'nekat', action_code: 'utskick_avstangt' })
+    expect((await theCase()).information_request_id).toBeTruthy(); expect(state.sent).toEqual([])
+    await turnOn(); await cron(); await outbox(); await cron()
+    expect([(await theCase()).status, state.sent.length]).toEqual(['vantar_pa_svar', 1])
+    await seed(`update public.manual_email_outbox set sent_at = sent_at - interval '8 days'; update public.grid_owner_information_requests set sent_at = sent_at - interval '8 days'`)
+    await cron(); await outbox(); await cron(); await outbox()
+    expect(state.sent).toHaveLength(2); expect(state.sent[1].subject).toMatch(/påminnelse/i)
+
+    const file = csv(MONTH), from = 'matvarden@example.test', subject = `Re: ${state.sent[0].subject}`
+    const received = await ingestManualInboundEmail({ mailbox: 'svar@example.test', mailboxCompanyId: A, fromEmail: from, toEmail: 'svar@example.test', subject, bodyText: 'Hej! Värdena finns i filen.', providerMessageId: '<svar-1@example.test>',
+      attachments: [{ mimePart: 2, filename: 'svar.csv', contentType: 'text/csv', sizeBytes: file.length, sourceRole: 'attachment', sha256: createHash('sha256').update(file).digest('hex'), contentBase64: file.toString('base64') }],
+      senderVerification: { version: 1, status: 'verified', method: 'dkim', from_email: from, signing_domain: 'example.test', raw_sha256: 'a'.repeat(64), signed_headers: ['from', 'subject', 'content-type', 'content-transfer-encoding', 'mime-version'] } as never })
+    expect(received).toMatchObject({ resolutionStatus: 'matched', requestId: (await theCase()).information_request_id })
+    await cron(); expect(await rows('select 1 from public.metering_values')).toEqual([])
+    expect(await theCase()).toMatchObject({ step: 'granska', action_code: 'granska_varden' })
+    expect(await approve(handler)).toMatchObject({ saved: 1, complete: true })
+    await seed(`update public.manual_email_outbox set sent_at = sent_at - interval '30 days' where sent_at is not null`)
+    await cron(); await outbox()
+    expect(state.sent).toHaveLength(2)
+    expect(await rows('select source_system, value_kwh::float kwh from public.metering_values where is_current')).toEqual([{ source_system: 'mejl', kwh: 812.4 }])
+    expect(await listMeteringCases({ companyId: A }, { arkiv: true })).toMatchObject([{ status: 'löst', steg: 'Klart' }])
+    const view = await readCustomerMetering({ companyId: A, customerId: customer })
+    expect([...new Set(view.cases[0].historik.map(event => event.steg))]).toEqual(expect.arrayContaining(['Begärt', 'Nekat', 'Mejlat', 'Svar']))
   })
 })
