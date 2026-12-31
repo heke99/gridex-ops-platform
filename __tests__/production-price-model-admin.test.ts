@@ -119,6 +119,7 @@ it('preserves an explicitly entered positive price without consulting the compan
   }
   form.set('production_compensation_ore_per_kwh', '0')
   expect((await save(form)).production).toMatchObject({ compensation_ore_per_kwh: 0, price_model: { kind: 'fixed', fixedOrePerKwh: '0' } })
+  port.write.mockClear()
   form.set('production_compensation_ore_per_kwh', '72,5')
   const saved = await save(form)
   expect(saved.production).toMatchObject({

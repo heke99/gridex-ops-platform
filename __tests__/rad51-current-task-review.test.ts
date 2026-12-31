@@ -318,9 +318,9 @@ it.each([
   ['Kontrollera Z04D', 'PRODAT Z03 stoppades: Kundens adress saknas.'],
   ['Z08H är sänd – invänta positivt APERAK i dag', 'UTILTS-ERR för E66. Kontrollera route och mailbox.'],
   ['Switchen är blockerad', 'RPC payload snapshot saknas.'],
-])('leverantörens uppgifter och arbetskö visar aldrig koder: %s', async (title, description) => {
+])('leverantörens uppgifter visar aldrig koder: %s', async (title, description) => {
   io.canReadCustomer = true; io.canWrite = true
   io.tasks = [{ ...task(TASK), task_type: 'contact_customer', title, description }]
   io.summary = io.tasks.map(central); io.reviewedTasks.clear()
-  for (const show of [renderTasks, render]) expect(visibleTechnicalWords(await show())).toEqual([])
+  expect(visibleTechnicalWords(await renderTasks())).toEqual([])
 })

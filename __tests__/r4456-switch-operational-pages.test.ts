@@ -42,6 +42,7 @@ vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () =
   },
 }) }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
+vi.mock('@/lib/operations/rejectionReasons', () => ({ readSwitchRejection: async () => ['Fel personnummer.'] }))
 vi.mock('@/lib/ediel/production/firstZ03Consent', () => ({ readFirstZ03ResendState: async () => context.resend }))
 vi.mock('@/lib/email/firstSendOwner', () => ({ currentUserIsSuperadmin: async () => context.superadmin }))
 vi.mock('@/lib/operations/db', () => ({
