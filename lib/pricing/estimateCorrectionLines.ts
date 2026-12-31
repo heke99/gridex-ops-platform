@@ -11,6 +11,8 @@ export type OpenEstimateCorrection = {
   billedKwh: string
   actualKwh: string
   partlyApplied: boolean
+  /** Månaden fakturerades på mätvärden från nätägarens mejl, inte på en uppskattning. */
+  measured?: boolean
   /** Originalfakturan är krediterad eller ersatt. Det som redan är rättat återförs. */
   reversal?: boolean
   vatRate: number
@@ -46,7 +48,7 @@ export function estimateCorrectionLines(corrections: OpenEstimateCorrection[], i
       lineType: 'estimate_correction',
       description: correction.reversal
         ? `Återföring av tidigare rättelse för ${monthName(correction.billingMonth)}: fakturan för månaden är krediterad och ersätts av en ny` + (net !== whole ? ' (del av avdraget, resten dras av på nästa faktura)' : '')
-        : `Rättelse för ${monthName(correction.billingMonth)}: uppskattad ${kwh(billed)} kWh, verklig ${kwh(actual)} kWh, skillnad ${kwh(Math.round((actual - billed) * 1e6) / 1e6)} kWh`
+        : `Rättelse för ${monthName(correction.billingMonth)}: ${correction.measured ? 'fakturerad' : 'uppskattad'} ${kwh(billed)} kWh, verklig ${kwh(actual)} kWh, skillnad ${kwh(Math.round((actual - billed) * 1e6) / 1e6)} kWh`
         + (net !== whole ? ' (del av avdraget, resten dras av på nästa faktura)' : correction.partlyApplied ? ' (återstår efter tidigare rättelse)' : ''),
       quantity: 1, unit: 'st', unitPriceExVat: amount, amountExVat: amount, vatRate: correction.vatRate, vatAmount: 0, amountIncVat: 0,
       sortOrder: 10_000 + lines.length,

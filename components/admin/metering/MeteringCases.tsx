@@ -39,7 +39,7 @@ export function MeteringCaseChain({ item, companyId, customerId, canHandle }: { 
           {proposal.rader.length ? <details className="mt-2"><summary className="cursor-pointer">Visa värden{proposal.antal > proposal.rader.length ? ` (${proposal.rader.length} av ${proposal.antal})` : ''}</summary>
             <table className="mt-2 w-full text-left"><thead><tr><th scope="col">Tid</th><th scope="col">Värde</th></tr></thead><tbody>{proposal.rader.map(row => <tr key={row.period}><td>{row.period}</td><td>{kwh(row.kwh)}</td></tr>)}</tbody></table></details> : null}
           {proposal.beslut ? <p className="mt-2">{proposal.beslut}</p> : null}
-          {canHandle && proposal.status === 'forslag' ? <><p className="mt-3">Godkända värden visas som mätvärden med källan mejl. De används inte för fakturering.</p>
+          {canHandle && proposal.status === 'forslag' ? <><p className="mt-3">Värdena kunde inte godkännas automatiskt. Godkänner du dem går de vidare till fakturaunderlaget. Värden som nätägaren har märkt som beräknade eller preliminära faktureras inte.</p>
             <div className="mt-3 grid gap-4 md:grid-cols-2"><ApproveForm {...scope} caseId={item.id} proposalId={proposal.id} rowsHash={proposal.hash} /><DecideForm {...scope} caseId={item.id} proposalId={proposal.id} decision="avvisa" /></div></> : null}
         </section>
       ))}

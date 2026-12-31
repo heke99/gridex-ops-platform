@@ -304,7 +304,11 @@ export function evaluateBillingGate(input: {
       ),
     );
   }
-  if (!text(value.source_message_id)) {
+  // Värden från nätägarens mejl har inget Ediel-meddelande. Databasen har då prövat kvittot till mejlet och originalfilen.
+  const mailSource = !text(value.source_message_id) && basis?.sourceKind === 'mejl' && basis.qualified === true;
+  if (mailSource) {
+    // Inget meddelande att pröva. Övriga krav nedan gäller som för alla källor.
+  } else if (!text(value.source_message_id)) {
     reasons.push(
       reason(
         "source_message_missing",

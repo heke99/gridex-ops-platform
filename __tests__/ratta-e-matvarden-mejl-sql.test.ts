@@ -1,12 +1,11 @@
 // Hela kedjan för mätvärden via mejl mot hela schemat: nej, ärende, mejl, svar, förslag, godkännande och sent Ediel-svar.
 import { normalizeAndStoreMeteringValue } from '@/lib/metering/normalizeMeteringValues'
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { addBusinessDays } from '@/lib/ediel/rules/calendar/sfs1930_173'
 import { addCalendarDays, stockholmDateForInstant } from '@/lib/time/stockholm'
-import { captureBefore } from './helpers/forwardMigration'
+import { applyForwardMigration } from './helpers/forwardMigration'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
 import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteServiceClient'
@@ -70,12 +69,13 @@ const turnOn = () => meteringMailRpc('gridex_metering_mail_set_sending_v1', { p_
 const TECHNICAL = aperak('42', '202')
 const csv = (rowsText: string, facility = FACILITY) => Buffer.from(`Anläggnings-id;Från;Till;Förbrukning (kWh)\r\n${rowsText.replaceAll('@', facility)}`)
 const MONTH = '@;2026-11-01;2026-11-30;812,4\r\n'
-async function reply(n: number, file: Buffer | null, options: { filename?: string; credible?: boolean; held?: string[] } = {}) {
+async function reply(n: number, file: Buffer | null, options: { filename?: string; credible?: boolean; held?: string[]; from?: string; body?: string; proof?: string } = {}) {
   const info = (await theCase()).information_request_id
   const attachments = file ? [{ mimePart: 2, filename: options.filename ?? 'svar.csv', contentType: 'text/csv', sizeBytes: file.length, sourceRole: 'attachment', sha256: createHash('sha256').update(file).digest('hex'), contentBase64: file.toString('base64') }] : []
+  const from = options.from ?? 'nat@example.test', extracted = { sender_credible: options.credible ?? true, ...(options.from ? { sender_verification: { version: 1, status: options.proof ?? 'verified', method: 'dkim', from_email: from } } : {}) }
   const evidence = options.held ? { unverified_candidate: { requestId: info, companyId: A }, source_review_reasons: options.held } : {}
   await seed(`insert into public.manual_inbound_messages(id, company_id, request_id, from_email, body_text, attachments, extracted_payload, correlation_evidence, resolution_status)
-    values ('${id(n)}', ${options.held ? 'null, null' : `'${A}', '${info}'`}, 'nat@example.test', 'Se bilaga', '${JSON.stringify(attachments)}', '${JSON.stringify({ sender_credible: options.credible ?? true })}', '${JSON.stringify(evidence)}', '${options.held ? 'unmatched' : 'matched'}')`)
+    values ('${id(n)}', ${options.held ? 'null, null' : `'${A}', '${info}'`}, '${from}', '${options.body ?? 'Se bilaga'}', '${JSON.stringify(attachments)}', '${JSON.stringify(extracted)}', '${JSON.stringify(evidence)}', '${options.held ? 'unmatched' : 'matched'}')`)
 }
 const proposal = async () => (await rows<{ id: string; rows_hash: string; status: string; issues: Array<{ text: string }>; value_rows: unknown[] }>('select * from public.metering_mail_proposals order by created_at desc'))[0]
 const approve = async (actor: string, company = A) => { const p = await proposal(); return meteringMailRpc<{ saved: number; skipped: number; complete: boolean }>('gridex_approve_metering_mail_proposal_v1', { p_company_id: company, p_proposal_id: p.id, p_actor_user_id: actor, p_rows_hash: p.rows_hash }) }
@@ -95,13 +95,16 @@ const age = async (businessDays: number, from: 'min' | 'max' = 'min') => {
 
 beforeAll(async () => {
   process.env.GRIDEX_MANUAL_OPS_ENVIRONMENT = 'production'
-  db = await createFullCanonicalDatabase(captureBefore('20270120679850_metering_mail_cases'))
+  db = await createFullCanonicalDatabase()
   await prepareServiceRole(db)
   await db.exec(`select set_config('request.jwt.claims', '{"role":"service_role"}', false), set_config('request.jwt.claim.role', 'service_role', false)`)
   await insertMigrationReferenceRows(db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog'])
   await insertMigrationReferenceRows(db, ['gridex_ediel_retention.record_class_catalog'], file => file.startsWith('20261001012305_'))
+  await insertMigrationReferenceRows(db, ['gridex_ediel_retention.finance_class_catalog', 'gridex_ediel_retention.invoice_file_catalog'])
   state.client = pgliteServiceClient(() => db)
-  await db.exec(readFileSync('supabase/migrations/20270120679850_metering_mail_cases.sql', 'utf8'))
+  for (const name of ['20270120679400_correction_task_on_finalized_underlay', '20270120679850_metering_mail_cases', '20270120680510_estimated_consumption_billing', '20270120680515_mail_values_to_billing']) await applyForwardMigration(db, name)
+  // Leveransens eget Ediel-underlag prövas i egna prov. Här gäller det att källan mejl prövas på riktigt.
+  await db.exec(`create or replace function gridex_received_sources.billing_supply_basis_v1(p_company_id uuid, p_period_id uuid, p_start timestamptz, p_end timestamptz) returns jsonb language sql as $f$ select '{"qualified":true}'::jsonb $f$`)
   await seed(`
     insert into public.companies(id, name, legal_name, org_number, status, is_active) values ('${A}', 'Bolag A', 'Bolag A AB', '556000-0000', 'active', true), ('${B}', 'Bolag B', 'Bolag B AB', null, 'active', true);
     insert into public.customers(id, company_id, status, first_name, last_name, email) values ('${customer}', '${A}', 'active', 'Kund', 'Exempel', 'kund@example.test'), ('${foreign}', '${B}', 'active', 'Annan', 'Person', null);
@@ -131,7 +134,7 @@ afterAll(async () => { await db?.close() })
 beforeEach(async () => {
   state.sent.length = 0
   await seed(`
-    delete from public.metering_mail_deferrals; delete from public.normalized_metering_values; delete from public.metering_value_sources; delete from public.grid_owner_data_requests where id::text like 'f5550000%';
+    update public.metering_points set estimated_annual_consumption_kwh = null; delete from gridex_billing_source.mail_value_receipts; delete from gridex_billing_source.mail_source_receipts; delete from gridex_billing_source.annual_consumption_statements; delete from public.metering_mail_deferrals; delete from public.normalized_metering_values; delete from public.metering_value_sources; delete from public.grid_owner_data_requests where id::text like 'f5550000%';
     delete from public.metering_mail_value_differences; delete from public.metering_mail_proposals; delete from public.metering_request_case_events; delete from public.metering_request_cases; delete from public.metering_mail_settings;
     delete from public.manual_email_outbox; delete from public.manual_inbound_messages; delete from public.grid_owner_information_requests; delete from public.customer_data_tasks; delete from public.normalized_metering_values; delete from public.metering_values;
     delete from public.ediel_unresolved_items; delete from public.ediel_messages; delete from public.grid_owner_data_requests; delete from public.grid_owner_contact_channels; delete from public.customer_cases;
@@ -398,6 +401,12 @@ describe('bolag som bara gör interna utkast', () => {
   })
 })
 
+const snapshot = id(70), version = id(71), plan = id(72)
+const CONTRACT_WITH_PRICE = `update public.customer_contracts set metering_point_id = '${point}', starts_at = '2026-01-01', contract_price_snapshot_id = '${snapshot}', price_area_used = 'SE3', termination_reason = null, status = 'active'`
+beforeAll(() => seed(`
+  insert into public.price_plan_versions(id, company_id, price_plan_id, version_number, status, locked_at, content_sha256) values ('${version}', '${A}', '${plan}', 1, 'active', now(), repeat('a', 64));
+  insert into public.contract_price_snapshots(id, company_id, customer_id, contract_id, price_plan_version_id, snapshot_json, snapshot_hash, valid_from, source, base_price_components_snapshot, price_components_snapshot) values ('${snapshot}', '${A}', '${customer}', '${contract}', '${version}', '{"price_area":"SE3"}', repeat('a', 64), '2026-01-01', 'signature_prepare', '[{"source_type":"fixed","weight_percent":100,"fixed_price_sek_per_kwh":1}]', '[]')`))
+
 describe('hela kedjan genom de riktiga rutterna', () => {
   const call = (path: string, method: 'GET' | 'POST') => new NextRequest(`https://ops.example${path}`, { method, headers: { authorization: 'Bearer hemlig-i-prov' } })
   const cron = async () => {
@@ -423,6 +432,14 @@ describe('hela kedjan genom de riktiga rutterna', () => {
     await answer(csv(hours)); await cron()
     expect(await theCase(), JSON.stringify(await rows('select processing_state, correlation_evidence from public.manual_inbound_messages')).slice(0, 1500)).toMatchObject({ step: 'granska', action_code: 'granska_varden' })
     expect((await proposal()).value_rows).toHaveLength(720)
+  })
+  it('månadens värde från nätägaren går från nej till fakturerbart helt utan en person', async () => {
+    await seed(`update public.metering_points set estimated_annual_consumption_kwh = 9600; ${CONTRACT_WITH_PRICE}`)
+    await turnOn(); await refuse(TECHNICAL); await cron(); await outbox(); await cron()
+    await answer(csv(MONTH)); await cron()
+    expect(await theCase()).toMatchObject({ status: 'lost', step: 'klart' })
+    expect(await rows('select source_system, billing_status from public.metering_values')).toEqual([{ source_system: 'mejl', billing_status: 'billable' }])
+    await cron(); await outbox(); expect(state.sent).toHaveLength(1)
   })
   it('en fil om en annan anläggning ger inget förslag', async () => {
     await turnOn(); await refuse(TECHNICAL); await cron(); await outbox(); await cron()
@@ -533,5 +550,228 @@ describe('hela kedjan genom de riktiga rutterna', () => {
     expect(await listMeteringCases({ companyId: A }, { arkiv: true })).toMatchObject([{ status: 'löst', steg: 'Klart' }])
     const view = await readCustomerMetering({ companyId: A, customerId: customer })
     expect([...new Set(view.cases[0].historik.map(event => event.steg))]).toEqual(expect.arrayContaining(['Begärt', 'Nekat', 'Mejlat', 'Svar']))
+  })
+})
+
+describe('automatiskt godkännande och fakturaunderlag', () => {
+  const FROM = 'matvarden@example.test'
+  const mailed = async (annual: number | null = 9600) => {
+    await seed(`update public.metering_points set estimated_annual_consumption_kwh = ${annual}`)
+    await turnOn(); await refuse(TECHNICAL); await sweep(); await send(); await sweep()
+  }
+  const values = () => rows<{ id: string; status: string; gate: string; source: string }>(`select n.id, n.billing_status status, n.billing_gate_status gate, n.source_type source from public.normalized_metering_values n where revision_status = 'current' order by period_start`)
+  const basis = async (value: string) => (await rows<{ b: Record<string, unknown> }>('select gridex_billing_source.basis_v1($1, $2) b', [A, value]))[0].b
+  const source = async (underlay: string) => (await rows<{ b: { mail?: boolean; values: Array<Record<string, unknown>> } }>('select source_basis b from gridex_billing_source.underlay_bindings where underlay_id = $1', [underlay]))[0].b
+  const readRpc = <T>(name: string, args: Record<string, unknown>) => meteringMailRpc<T>(name, args)
+  /** Samma kommando som månadskörningen skickar, byggt av de värden som spärren har släppt fram. */
+  async function underlay() {
+    const ready = await rows<{ id: string; q: string; s: string; e: string }>(`select id, quantity_kwh::text q, period_start::text s, period_end::text e from public.normalized_metering_values where revision_status = 'current' and billing_status = 'billable' and billing_gate_status = 'eligible' order by period_start`)
+    const price = { pricing_snapshot_id: snapshot, contract_price_snapshot_id: snapshot, price_plan_version_id: version, pricing_snapshot: { price_area: 'SE3' }, price_area: 'SE3' }
+    const who = { customer_id: customer, metering_point_id: point }, kind = { energy_direction: 'consumption', settlement_type: 'invoice' }
+    return readRpc<string>('gridex_store_billing_underlay', { p_company_id: A, p_actor_user_id: null,
+      p_underlay: { ...who, ...price, ...kind, site_id: site, customer_site_id: site, supply_period_id: supply, contract_id: contract, customer_contract_id: contract, underlay_year: 2026, underlay_month: 11, billing_period_start: START, billing_period_end: END,
+        status: 'validated', readiness_status: 'ready', total_kwh: ready.reduce((sum, row) => sum + Number(row.q), 0), source_system: 'normalized_metering_values', payload: { ...kind, billing_period_start_instant: START, billing_period_end_instant: END } },
+      p_items: ready.map(row => ({ ...who, ...kind, source_normalized_metering_value_id: row.id, source_table: 'normalized_metering_values', period_start: row.s, period_end: row.e, quantity: Number(row.q), quantity_kwh: Number(row.q), unit: 'kWh', product_code: null, register_code: null, status: 'ready_for_pricing', warnings: [], metadata: {} })) })
+  }
+  const lockPrice = async (id_: string, n: number) => {
+    await seed(`insert into public.pricing_runs(id, company_id, billing_underlay_id, customer_id, status) values ('${id(n)}', '${A}', '${id_}', '${customer}', 'success')`)
+    await db.query(`update public.pricing_runs set status = 'locked' where id = $1`, [id(n)])
+  }
+  beforeEach(() => seed(`
+    delete from public.customer_invoices; delete from public.pricing_preview_lines; delete from gridex_billing_source.estimate_correction_applications; delete from gridex_billing_source.estimate_corrections; delete from gridex_billing_source.correction_journal; delete from gridex_billing_source.underlay_bindings; delete from public.billing_underlay_items; delete from public.billing_underlay_events; delete from public.billing_underlays; delete from public.pricing_runs; delete from public.customer_operation_tasks;
+    update public.metering_points set estimated_annual_consumption_kwh = null, product_direction = null;
+    ${CONTRACT_WITH_PRICE}`))
+
+  it('när allt stämmer sparas värdena utan granskning och går till fakturaunderlaget med spår till fil och mejl', async () => {
+    await mailed(); await reply(300, csv(MONTH), { from: FROM }); await sweep()
+    expect(await theCase()).toMatchObject({ status: 'lost', step: 'klart', action_text: null, resolution_note: 'Värdena från mejlet godkändes automatiskt.' })
+    expect(await proposal()).toMatchObject({ status: 'godkant', decided_by: null, decision_note: 'Godkänt automatiskt. Alla kontroller stämde.' })
+    const [value, ...rest] = await values()
+    expect([rest, value]).toMatchObject([[], { status: 'billable', gate: 'eligible', source: 'mejl' }])
+    const file = createHash('sha256').update(csv(MONTH)).digest('hex'), bound = await underlay()
+    expect(await source(bound)).toMatchObject({ mail: true, values: [{ sourceKind: 'mejl', qualified: true, automatic: true, sourceMessageId: null, inboundMessageId: id(300), proposalId: (await proposal()).id, sourcePayloadHash: file, quantityKwh: '812.4' }] })
+    expect(await rows('select status, readiness_status, total_kwh::float kwh from public.billing_underlays')).toEqual([{ status: 'validated', readiness_status: 'ready', kwh: 812.4 }])
+    expect(await rows(`select 1 from public.ediel_unresolved_items`)).toEqual([])
+    // En ny genomgång ändrar inget.
+    // Den riktiga månadskörningen tar med värdet.
+    const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
+    const run = await generateBillingUnderlaysForMonth({ companyId: A, billingMonth: '2026-11', createdBy: null })
+    expect(run.results).toMatchObject([{ status: 'ready_for_pricing', sourceRows: 1, warnings: [] }])
+    await sweep(); expect(await values()).toEqual([value]); expect(await underlay()).toBe(bound)
+  })
+  it('hela kedjan med timvärden går igenom utan en person', async () => {
+    await seed(`update public.grid_owner_data_requests set request_payload = request_payload || '{"requested_resolution":"hour"}'`)
+    await mailed()
+    const stamp = (at: number) => new Date(at + 3_600_000).toISOString().slice(0, 16).replace('T', ' '), first = Date.parse(START)
+    await reply(301, csv(Array.from({ length: 720 }, (_, hour) => `@;${stamp(first + hour * 3_600_000)};${stamp(first + (hour + 1) * 3_600_000)};1,1\r\n`).join('')), { from: FROM, held: ['document_text_limit', 'manual_reply_structure_incomplete'] })
+    await sweep()
+    expect((await theCase()).status).toBe('lost')
+    const stored = await values()
+    expect([stored.length, stored.every(value => value.status === 'billable')]).toEqual([720, true])
+  }, 120_000)
+
+  it('en hel november med kvartsvärden ger exakt ett fakturaunderlag utan handläggning', async () => {
+    await seed(`update public.grid_owner_data_requests set request_payload = request_payload || '{"requested_resolution":"quarter_hour"}'`)
+    await mailed()
+    const stamp = (at: number) => new Date(at + 3_600_000).toISOString().slice(0, 16).replace('T', ' '), first = Date.parse(START)
+    await reply(390, csv(Array.from({ length: 2880 }, (_, quarter) => `@;${stamp(first + quarter * 900_000)};${stamp(first + (quarter + 1) * 900_000)};0,25\r\n`).join('')), { from: FROM, held: ['document_text_limit', 'manual_reply_structure_incomplete'] })
+    await sweep()
+    expect((await theCase()).status).toBe('lost')
+    // Högst 1 000 köposter per körning. Nästa körning ska fortsätta utan dubbletter.
+    await sweep()
+    await sweep()
+    const stored = await values()
+    expect([stored.length, stored.every(value => value.status === 'billable')]).toEqual([2880, true])
+    expect(await proposal()).toMatchObject({ status: 'godkant', decided_by: null })
+    const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
+    const result = await generateBillingUnderlaysForMonth({ companyId: A, billingMonth: '2026-11', createdBy: null })
+    expect(result.results).toMatchObject([{ status: 'ready_for_pricing', sourceRows: 2880, warnings: [] }])
+    const [row] = await rows<{id: string; kwh: number}>('select id, total_kwh::float kwh from public.billing_underlays')
+    expect(row.kwh).toBe(720)
+    const evidence = await source(row.id)
+    expect(evidence.mail).toBe(true)
+    expect(evidence.values).toHaveLength(2880)
+    expect(evidence.values.every(item => item.sourceKind === 'mejl' && item.automatic === true && item.qualified === true)).toBe(true)
+    await sweep()
+    expect(await rows('select id from public.billing_underlays')).toEqual([{ id: row.id }])
+    expect(await values()).toHaveLength(2880)
+  }, 600_000)
+
+  const month = csv(MONTH), one = { from: FROM }
+  it.each<[string, Parameters<typeof reply>[1], Parameters<typeof reply>[2], string, string?]>([
+    ['avsändaren är inte bekräftad', month, { ...one, proof: 'unverified' }, 'Avsändaren är inte bekräftad.'],
+    ['en annan adress hos nätägaren', month, { from: 'nagon@example.test' }, 'annan adress än nätägarens kontrollerade'],
+    ['adressen är inte längre kontrollerad', month, one, 'annan adress än nätägarens kontrollerade', 'update public.grid_owner_contact_channels set is_verified = false'],
+    ['filen säger inte vilken anläggning den gäller', Buffer.from('Från;Till;kWh\r\n2026-11-01;2026-11-30;812,4'), one, 'vilken anläggning'],
+    ['serien har en lucka', csv('@;2026-11-01;2026-11-10;300\r\n'), one, 'Värden saknas'],
+    ['samma värde finns två gånger', csv(MONTH + MONTH), one, 'två gånger'],
+    ['värdena är preliminära', Buffer.from(`Anläggnings-id;Från;Till;Förbrukning (kWh);Status\r\n${FACILITY};2026-11-01;2026-11-30;812,4;Preliminärt`), one, 'preliminära'],
+    ['mejlet säger att värdena är preliminära', month, { ...one, body: 'Obs! Preliminära värden.' }, 'preliminära'],
+    ['nivån är orimlig', csv('@;2026-11-01;2026-11-30;81240\r\n'), one, 'Kontrollera att nivån är rimlig'],
+    ['nivån går inte att jämföra', month, one, 'inga tidigare värden', 'update public.metering_points set estimated_annual_consumption_kwh = null'],
+    ['upplösningen är en annan', csv(Array.from({ length: 30 }, (_, i) => `@;2026-11-${String(i + 1).padStart(2, '0')};2026-11-${String(i + 1).padStart(2, '0')};27\r\n`).join('')), one, 'annan upplösning'],
+    ['värden finns redan', month, one, 'finns redan värden', 'EDIEL'],
+    ['anläggningen matar in el', Buffer.from(`Anläggnings-id;Från;Till;Produktion (kWh)\r\n${FACILITY};2026-11-01;2026-11-30;812,4`), one, 'matar in el|inga tidigare värden', `update public.metering_points set product_direction = 'production'`],
+    ['kunden har ångrat avtalet', month, one, 'ångrat avtalet', 'update public.customer_contracts set withdrawal_requested_at = now()'],
+    ['kunden har flyttat', month, one, 'har flyttat', `update public.customer_contracts set termination_reason = 'move_out'`],
+  ])('avvikelse: %s ger ett ärende med skäl och inget sparas', async (_name, file, options, reason, change) => {
+    await mailed(); if (change === 'EDIEL') await edielValue(54, START, '2026-11-15T23:00:00+00:00', 400); else if (change) await seed(change)
+    const before = await values()
+    await reply(302, file, options); await sweep(); await sweep()
+    const row = await theCase()
+    expect(row).toMatchObject({ status: 'behover_atgard', step: 'granska', action_code: 'granska_varden' })
+    expect(row.action_text).toMatch(new RegExp(`^Värdena gick inte att godkänna automatiskt\\..*(${reason})`))
+    expect([(await proposal()).status, (await values()).map(value => value.source)]).toEqual(['forslag', before.map(value => value.source)])
+  })
+  it('flera filer i svaret avgörs av en person', async () => {
+    await mailed(); await reply(303, month, one); await reply(304, csv('@;2026-11-01;2026-11-30;700\r\n'), one); await sweep()
+    expect((await theCase()).action_text).toContain('flera filer')
+    expect(await values()).toEqual([])
+  })
+  it('ändrade värden i förslaget kan inte godkännas automatiskt', async () => {
+    await mailed(); await reply(305, month, { ...one, proof: 'unverified' }); await sweep()
+    await seed(`update public.metering_mail_proposals set value_rows = jsonb_set(value_rows, '{0,kwh}', '"800"'); update public.manual_inbound_messages set extracted_payload = jsonb_set(extracted_payload, '{sender_verification,status}', '"verified"')`)
+    await sweep(); expect((await theCase()).action_text).toContain('har ändrats sedan filen lästes')
+  })
+  it('en ändrad originalfil kan inte godkännas automatiskt', async () => {
+    await mailed(); await reply(312, month, { ...one, proof: 'unverified' }); await sweep()
+    await seed(`update public.manual_inbound_messages set attachments = jsonb_set(attachments, '{0,contentBase64}', to_jsonb('${csv('@;2026-11-01;2026-11-30;900\r\n').toString('base64')}'::text)), extracted_payload = jsonb_set(extracted_payload, '{sender_verification,status}', '"verified"')`)
+    await sweep(); expect((await theCase()).action_text).toContain('Originalfilen stämmer inte')
+  })
+  it('en granskad avvikelse går vidare till fakturering, men aldrig preliminära värden', async () => {
+    await mailed(null); await reply(306, month, one); await sweep(); await approve(handler); await sweep()
+    expect(await values()).toMatchObject([{ status: 'billable', gate: 'eligible' }])
+    await seed('delete from gridex_billing_source.mail_value_receipts; delete from gridex_billing_source.mail_source_receipts; delete from public.normalized_metering_values; delete from public.metering_values; delete from public.metering_mail_proposals; delete from public.manual_inbound_messages; delete from public.metering_request_case_events')
+    await seed(`update public.metering_request_cases set status = 'behover_atgard', step = 'svar', resolved_at = null`)
+    await reply(307, Buffer.from(`Anläggnings-id;Från;Till;Förbrukning (kWh);Status\r\n${FACILITY};2026-11-01;2026-11-30;812,4;Beräknat`), one); await sweep(); await approve(handler); await sweep()
+    const [value] = await values()
+    expect([value.status, (await basis(value.id)).reason]).toEqual(['pending_match', 'mail_source_not_final'])
+  })
+  it('källan gäller bara det som kvittot visar, och kravet på Ediel-meddelande är kvar för övriga källor', async () => {
+    await mailed(); await reply(308, month, one); await sweep()
+    const [value] = await values(), same = async () => (await basis(value.id)).qualified
+    expect(await same()).toBe(true)
+    for (const [change, undo] of [
+      [`update public.metering_mail_proposals set value_rows = jsonb_set(value_rows, '{0,kwh}', '"1"')`, `update public.metering_mail_proposals set value_rows = jsonb_set(value_rows, '{0,kwh}', '"812.4"')`],
+      [`update public.metering_mail_proposals set status = 'avvisat'`, `update public.metering_mail_proposals set status = 'godkant'`],
+      ['update public.normalized_metering_values set quantity_kwh = 1; update public.metering_values set value_kwh = 1', 'update public.normalized_metering_values set quantity_kwh = 812.4; update public.metering_values set value_kwh = 812.4'],
+      [`update public.metering_values set source_system = 'ediel_utilts'`, `update public.metering_values set source_system = 'mejl'`],
+      ['delete from gridex_billing_source.mail_value_receipts', ''],
+    ]) { await seed(change); expect(await same()).toBe(false); if (undo) { await seed(undo); expect(await same()).toBe(true) } }
+    await expect(db.query(`select public.gridex_set_metering_billing_gate('${A}', source_metering_value_id, id, '{"billing_status":"billable","billing_gate_status":"eligible"}') from public.normalized_metering_values`)).rejects.toThrow()
+  })
+  it('kvitton kan inte ändras, och inloggade roller når varken kvitton eller funktioner', async () => {
+    await mailed(); await reply(309, month, one); await sweep()
+    await expect(db.query('update gridex_billing_source.mail_value_receipts set kwh = 1')).rejects.toThrow(/append_only/)
+    await expect(db.query('delete from gridex_billing_source.mail_source_receipts')).rejects.toThrow(/append_only/)
+    expect(await rows(`select p.proname, r.rolname from pg_proc p cross join (values ('anon'), ('authenticated')) r(rolname) where p.proname like any (array['gridex_metering_mail_%', 'mail_rows%', 'mail_basis%', 'mail_proposal%', 'mail_corrected%', 'store_mail_%', 'gridex_approve_metering%']) and has_function_privilege(r.rolname, p.oid, 'execute')`)).toEqual([])
+    const p = await proposal()
+    await expect(meteringMailRpc('gridex_metering_mail_auto_approve_v1', { p_company_id: B, p_proposal_id: p.id, p_rows_hash: p.rows_hash })).rejects.toThrow(/not_found/)
+    await expect(meteringMailRpc('gridex_approve_metering_mail_proposal_v1', { p_company_id: A, p_proposal_id: p.id, p_actor_user_id: null, p_rows_hash: p.rows_hash })).rejects.toThrow(/forbidden/)
+  })
+  it('ett värde som stoppas av avtalet får ett ärende och följer med när avtalet är rättat', async () => {
+    await mailed(); await seed('update public.customer_contracts set metering_point_id = null, price_area_used = null'); await reply(313, month, one); await sweep()
+    expect(await values()).toMatchObject([{ status: 'blocked' }])
+    expect(await rows(`select status from public.ediel_unresolved_items where issue_type = 'billing_gate_blocked'`)).toEqual([{ status: 'open' }])
+    await seed(CONTRACT_WITH_PRICE); await sweep(); expect(await values()).toMatchObject([{ status: 'blocked' }])
+    await seed(`update public.normalized_metering_values set billing_gate_evaluated_at = now() - interval '2 days'`); await sweep()
+    expect(await values()).toMatchObject([{ status: 'billable', gate: 'eligible' }])
+  })
+  it('kommer Ediel-värden efter fakturan rättas skillnaden på nästa faktura, utan ärende', async () => {
+    await mailed(); await reply(310, month, one); await sweep()
+    const original = await underlay(); await lockPrice(original, 320)
+    const correctable = () => readRpc<Array<{ underlayId: string; billedKwh: string }>>('gridex_read_correctable_estimates_v1', { p_company_id: A, p_before_month: '2026-12' })
+    expect(await correctable()).toEqual([])
+    await edielValue(55, START, END, 800)
+    expect(await rows(`select 1 from gridex_billing_source.correction_journal`)).toEqual([])
+    expect(await rows(`select 1 from public.customer_operation_tasks`)).toEqual([])
+    expect(await correctable()).toMatchObject([{ underlayId: original, billedKwh: '812.4' }])
+  })
+  it('mejlmånad, faktura, senare Ediel-värde och rättelserad på nästa faktura med de riktiga motorerna', async () => {
+    const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
+    const { createBillingExportRun } = await import('@/lib/billing/exportCenter')
+    /** Underlag, låst pris och fakturautkast som i månadskörningen. */
+    const bill = async (billingMonth: string) => {
+      const run = await generateBillingUnderlaysForMonth({ companyId: A, billingMonth, createdBy: null })
+      expect(run.results, JSON.stringify(run)).toMatchObject([{ status: 'ready_for_pricing', warnings: [] }])
+      const exported = await createBillingExportRun({ companyId: A, actorUserId: null, periodMonth: billingMonth, targetSystem: 'nordfin', exportFormat: 'json' })
+      expect(exported, JSON.stringify(exported)).toMatchObject({ rows_ready: 1, rows_blocked: 0 })
+      const [invoice] = await rows<{ id: string; underlay: string; ex: number; inc: number }>(`select i.id, e.billing_underlay_id underlay, i.amount_ex_vat::float ex, i.amount_inc_vat::float inc from public.customer_invoices i join public.invoice_export_items e on e.id = i.invoice_export_item_id where to_char(i.period_start, 'YYYY-MM') = $1`, [billingMonth])
+      const lines = await rows<{ type: string; text: string; ex: number }>(`select l.line_type as type, l.description as text, l.amount_ex_vat::float ex from public.pricing_preview_lines l join public.pricing_runs r on r.id = l.pricing_run_id where r.billing_underlay_id = $1 and r.status = 'locked' order by l.sort_order`, [invoice.underlay])
+      return { invoice, lines }
+    }
+    await mailed(); await reply(314, month, one); await sweep()
+    const november = await bill('2026-11')
+    expect(november.invoice).toMatchObject({ ex: 812.4, inc: 1015.5 })
+    // Ediel-värdenas egen kvalificering prövas i egna prov och är ersatt här. Mejlvärdena går genom den riktiga funktionen.
+    await db.exec(`alter function gridex_billing_source.bases_v1(uuid, uuid[], boolean, boolean) rename to bases_real_v1;
+      create function gridex_billing_source.bases_v1(p_company uuid, p_values uuid[], p_precision boolean, p_capture boolean) returns jsonb language sql as $f$
+        select coalesce(jsonb_agg(case when n.source_message_id is null then gridex_billing_source.bases_real_v1(p_company, array[n.id], p_precision, p_capture) -> 0
+          else jsonb_build_object('b', jsonb_build_object('qualified', true, 'quality', null, 'qualityEstablished', true, 'productCode', n.product_code, 'registerCode', n.register_code, 'version', 1, 'reason', null,
+            'normalizedValueId', n.id, 'sourceMessageId', n.source_message_id, 'quantityType', '136', 'quantityKwh', gridex_utilts_binding.canonical_decimal_v2(n.quantity_kwh::text))) end order by v.i), '[]')
+        from unnest(p_values) with ordinality v(id, i) join public.normalized_metering_values n on n.id = v.id $f$`)
+    try {
+    await edielValue(57, START, END, 800); await edielValue(58, END, '2026-12-31T23:00:00+00:00', 500)
+    const { updateMeterValueBillingReadiness } = await import('@/lib/billing/meterValueBillingMatcher')
+    for (const value of await rows<{ id: string; s: Date; e: Date; m: string }>(`select id, period_start s, period_end e, source_ediel_message_id m from public.metering_values where is_current`))
+      expect(await updateMeterValueBillingReadiness({ meterValue: { id: value.id, company_id: A, metering_point_id: point, period_start: new Date(value.s).toISOString(), period_end: new Date(value.e).toISOString(), source_ediel_message_id: value.m, canonical_dedupe_key: null, source_transaction_reference: null } })).toBe('billable')
+    const december = await bill('2026-12')
+    expect(december.lines.map(line => line.ex)).toEqual([500, -12.4])
+    expect(december.lines[1].text.replace(/−/g, '-')).toBe('Rättelse för november 2026: fakturerad 812,4 kWh, verklig 800 kWh, skillnad -12,4 kWh')
+    expect(december.invoice).toMatchObject({ ex: 487.6, inc: 609.5 })
+    // Rättelsen tas bara ut en gång. Den första fakturan står kvar och ingen kreditering begärs.
+    expect(await readRpc('gridex_read_correctable_estimates_v1', { p_company_id: A, p_before_month: '2027-01' })).toMatchObject([{ underlayId: november.invoice.underlay, valueKey: expect.any(String) }])
+    expect(await rows('select amount_inc_vat::float inc from public.customer_invoices where id = $1', [november.invoice.id])).toEqual([{ inc: 1015.5 }])
+    expect(await rows('select 1 from gridex_billing_source.correction_journal')).toEqual([]); expect(await rows('select 1 from public.customer_operation_tasks')).toEqual([])
+    } finally {
+      await db.exec(`drop function gridex_billing_source.bases_v1(uuid, uuid[], boolean, boolean); alter function gridex_billing_source.bases_real_v1(uuid, uuid[], boolean, boolean) rename to bases_v1`)
+    }
+  }, 60_000)
+  it('kommer Ediel-värden före fakturan gäller de i stället för mejlvärdet', async () => {
+    await mailed(); await reply(311, month, one); await sweep()
+    const original = await underlay(); await edielValue(56, START, END, 800)
+    expect(await values()).toMatchObject([{ source: 'ediel_utilts' }])
+    // Underlaget är märkt för rättelse och kan inte faktureras på det gamla värdet.
+    expect(await rows('select underlay_id from gridex_billing_source.correction_journal')).toEqual([{ underlay_id: original }])
   })
 })

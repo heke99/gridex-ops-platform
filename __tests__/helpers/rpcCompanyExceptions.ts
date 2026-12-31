@@ -122,6 +122,7 @@ export const CROSS_COMPANY: Record<string, string> = {
   ediel_list_file_part_mails_v1: 'Mejlhämtningen läser delarna av ett brev som den själv har sparat. Id kommer aldrig från en användare.',
   gridex_confirm_first_z03_resend_v1: 'Bara en superadministratör får godkänna en ny anmälan efter nätägarens nej, i vilket bolag som helst. Provet visar att bolagets egen handläggare nekas i båda bolagen. Bytet hämtas alltid i det angivna bolaget, vilket prövas i first-z03-owner-consent.',
   gridex_metering_mail_candidates_v1: 'Bakgrundskörningen hämtar nekade och obesvarade begäranden för alla bolag. Varje rad behandlas i sitt eget bolag. Tar inget bolag eller id. Bara service_role har körrätt.',
+  gridex_metering_mail_billing_queue_v1: 'Bakgrundskörningen hämtar godkända värden som väntar på fakturaspärren, för alla bolag. Varje rad prövas i sitt eget bolag. Tar inget bolag eller id. Bara service_role har körrätt.',
   gridex_metering_mail_open_cases_v1: 'Bakgrundskörningen får bara ärendets och bolagets id. Ärendena läses sedan bolag för bolag. Bara service_role har körrätt.',
   gridex_metering_mail_case_companies_v1: 'Superadministratörens ärendelista frågar vilka bolag som har ärenden. Svarar bara med bolagens id. Bara service_role har körrätt.',
   gridex_metering_mail_close_rejected_files_v1: 'Bakgrundskörningen stänger ärenden vars period har värden, i radens eget bolag. Svarar bara med ett antal. Bara service_role har körrätt.',

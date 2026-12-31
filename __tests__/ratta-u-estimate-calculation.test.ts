@@ -45,6 +45,10 @@ describe('rättelsen på nästa faktura', () => {
     expect(result.lines[1].description.replace(/−/g, '-')).toBe('Rättelse för november 2026: uppskattad 300 kWh, verklig 240 kWh, skillnad -60 kWh')
   })
 
+  it('en månad som fakturerades på nätägarens mejlvärden kallas inte uppskattad', () => {
+    expect(estimateCorrectionLines([correction({ measured: true })], 500)[0].description).toContain('fakturerad 300 kWh, verklig 240 kWh')
+  })
+
   it('tillägg: 300 kWh fakturerade, 350 kWh verkliga', () => {
     expect(invoice(400, [correction({ actualKwh: '350', remainingExVat: 50 })])).toMatchObject({ totalExVat: 450, vatAmount: 112.5, totalIncVat: 562.5 })
   })

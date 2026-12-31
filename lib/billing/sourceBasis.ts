@@ -15,6 +15,8 @@ export type BillingSourceBasis = {
   contractHash: string | null
   sourcePayloadHash: string | null
   observationOrdinal: number | null
+  /** Bara för värden från nätägarens mejl. */
+  sourceKind?: 'mejl'
 }
 
 /** Bound each RPC while allowing values from one source to share qualification. */

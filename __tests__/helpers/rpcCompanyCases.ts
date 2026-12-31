@@ -938,5 +938,13 @@ export const CASES: Record<string, Case | Case[]> = {
     args: pick => ({ p_data_request_id: pick('grid_owner_data_requests'), p_start: '2026-10-31T23:00:00Z', p_end: '2026-11-30T23:00:00Z', p_resolution: 'month', p_decision: 'mejla' }) },
   gridex_metering_mail_defer_v1: { prepare: () => `${meteringMail}; delete from public.metering_mail_deferrals`, args: pick => ({ p_data_request_id: pick('grid_owner_data_requests'), p_source_key: 'tyst', p_unreadable: false }) },
   gridex_metering_mail_mark_refused_v1: meteringCase({ args: pick => ({ p_data_request_id: pick('grid_owner_data_requests') }) }),
+  gridex_metering_mail_auto_approve_v1: { prepare: () => meteringMail, args: pick => ({ p_proposal_id: pick('metering_mail_proposals'), p_rows_hash: 'PROV' }) },
+  gridex_metering_mail_annual_v1: { prepare: () => `${meteringMail}; update public.metering_points set estimated_annual_consumption_kwh=9600`, args: pick => ({ p_customer_id: pick('customers'), p_metering_point_id: pick('metering_points') }) },
+  gridex_metering_mail_set_billing_gates_v1: {
+    prepare: () => `${meteringMail.replace('delete from public.metering_values; ', '')}; update public.normalized_metering_values n set source_metering_value_id=v.id from public.metering_values v where v.company_id=n.company_id;
+      insert into gridex_billing_source.mail_source_receipts(proposal_id,company_id,case_id,inbound_message_id,file_sha256,rows_sha256,automatic,final) select p.id,p.company_id,p.case_id,gen_random_uuid(),repeat('a',64),repeat('b',64),true,true from public.metering_mail_proposals p on conflict do nothing;
+      insert into gridex_billing_source.mail_value_receipts(metering_value_id,company_id,proposal_id,ordinal,customer_id,metering_point_id,direction,period_start,period_end,kwh) select v.id,v.company_id,p.id,0,gen_random_uuid(),gen_random_uuid(),'consumption',now()-interval '1 day',now(),1 from public.metering_values v join public.metering_mail_proposals p on p.company_id=v.company_id on conflict do nothing`,
+    args: pick => ({ p_commands: [{ p_metering_value_id: pick('metering_values'), p_normalized_value_id: pick('normalized_metering_values'), p_gate: { billing_status: 'blocked', billing_gate_status: 'blocked' } }] }),
+  },
   gridex_approve_metering_mail_proposal_v1: { actor: 'platform', prepare: () => meteringMail, args: pick => ({ p_proposal_id: pick('metering_mail_proposals'), p_rows_hash: 'PROV' }) },
 }
