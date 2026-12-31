@@ -1,12 +1,13 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-const io = vi.hoisted(() => ({ rows: [] as unknown[], record: vi.fn() }))
+const io = vi.hoisted(() => ({ rows: [] as unknown[], one: {} as Record<string, unknown>, record: vi.fn() }))
 vi.mock('server-only', () => ({}))
-vi.mock('@/lib/customer-legal/db', () => ({ scopedSelect: () => {
-  const chain = { eq: () => chain, is: () => chain, limit: async () => ({ data: io.rows, error: null }) }
+vi.mock('@/lib/customer-legal/db', () => ({ scopedSelect: (_company: string, table: string) => {
+  const chain = { eq: () => chain, is: () => chain, limit: async () => ({ data: io.rows, error: null }),
+    maybeSingle: async () => ({ data: io.one[table] ?? null, error: null }) }
   return chain
 } }))
 vi.mock('@/lib/customer-legal/records', () => ({ recordCustomerLegalEvent: io.record }))
-import { DYNAMIC_PRICE_RISK_VERSION, ensureDynamicPriceConsentForSigning } from '@/lib/customer-legal/dynamicPriceConsent'
+import { confirmStaffDynamicPriceConsentForImport, DYNAMIC_PRICE_RISK_VERSION, ensureDynamicPriceConsentForSigning } from '@/lib/customer-legal/dynamicPriceConsent'
 
 const basis = { signatureRequestId: 'begäran', pricingSnapshotSha256: 'a'.repeat(64) }
 const save = () => ensureDynamicPriceConsentForSigning({ companyId: 'b', customerId: 'k', contractId: 'a', contractType: 'variable_hourly', accepted: true, riskInformationVersion: DYNAMIC_PRICE_RISK_VERSION, today: '2027-01-02', basis })
@@ -24,3 +25,14 @@ it('ett annat samtycke eller ett annat fel döljs inte', async () => {
   await expect(save()).rejects.toThrow('avbrott')
 })
 it('första klicket sparar', async () => { expect(await save()).toBe('recorded') })
+
+it.each([['contract_price_snapshots', { snapshot_json: { interval_resolution: 'hourly' } }],
+  ['contract_offers', { commercial_snapshot: { pricing_snapshot: { interval_resolution: 'quarterly' } } }]])('import av ett mixavtal: priset i %s avgör om personalen måste bekräfta samtycket', async (table, price) => {
+  const contract = { id: 'a', customer_id: 'k', contract_type: 'mixed', price_snapshot: null, contract_price_snapshot_id: 'p', contract_offer_id: 'e' }
+  const confirm = (confirmed: boolean) => confirmStaffDynamicPriceConsentForImport({ companyId: 'b', customerId: 'k', contractId: 'a', confirmed, actorUserId: 'u', today: '2027-01-02' })
+  io.one = { customer_contracts: contract, [table]: price }
+  await expect(confirm(false)).rejects.toThrow('dynamic_price_consent_required')
+  expect(await confirm(true)).toBe('recorded')
+  io.one = { customer_contracts: contract, contract_offers: { commercial_snapshot: { interval_resolution: 'monthly' } } }
+  expect(await confirm(false)).toBe('not_required')
+})

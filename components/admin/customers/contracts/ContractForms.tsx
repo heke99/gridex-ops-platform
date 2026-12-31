@@ -4,6 +4,7 @@ import Link from "next/link";
 import { InvoiceFeeNotice } from "@/components/admin/contracts/InvoiceFeeNotice";
 import { INVOICE_FEE_NOTICE } from "@/lib/customer-contracts/invoiceFeeRule";
 import { DynamicPriceConsentField } from "@/components/admin/customers/DynamicPriceConsentField";
+import { dynamicPriceContractType } from "@/lib/customer-legal/obligations";
 import { SupplierTerminationKindFields } from "@/components/admin/customers/contracts/SupplierTerminationKindFields";
 import type { OutboundRequestRow } from "@/lib/cis/types";
 import type {
@@ -1200,7 +1201,7 @@ export function CreateFromOfferForm({
 
         <SectionCard title="Grunduppgifter">
           <div className="grid gap-4 md:grid-cols-2">
-            <SigningMethodFieldset contractType={offer.contract_type} />
+            <SigningMethodFieldset contractType={dynamicPriceContractType(offer.contract_type, offer.version_snapshot, offer.commercial_snapshot)} />
 
             <Field label="Anläggning">
               <select

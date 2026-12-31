@@ -94,6 +94,7 @@ Typkontrollens fel ligger i `app/admin/manual-requests/page.tsx` och
 - `20270120679702_website_contract_terms_from_offer.sql`: `8a313c803d38a2a2a3155942d3bd2cc23ed14774ac26ba3a12ffd1df41654e06`
 - `20270120679703_signing_evidence_and_legal_records.sql`: `c7d66b132d82bbcece33154c6dec22478fa97899fad52acea1b25d7944e865f2`
 - `20270120679704_retry_and_review_evidence.sql`: `b00c7a0bce3457512bd017620c8f18cee759d250ee8f139a79b05361223dd592`
+- `20270120679705_mixed_dynamic_price_consent.sql`: `0d958201d8e0f4137547dbd48820a1b7b89d3071f0dca8de50d07d03d8bd7485`
 
 ## Krockar med paket A
 
@@ -107,9 +108,11 @@ samma ersättning som övriga prov. Den ändrar ingen kontroll.
 
 ## ÄGARBESLUT
 
-1. **Ska företag kunna lämna fullmakt på nätet?** I dag går det inte, eftersom ingen kontrollerar
-   firmatecknaren. Förslag: låt det vara så nu. Bygg senare en kontroll mot Bolagsverket före
-   signeringen.
-2. **Ska mixavtal kräva samma samtycke som timpris?** De har en rörlig del men räknas inte som
-   tim- eller kvartspris i dag. Förslag: kräv samtycke när den rörliga delen följer tim- eller
-   kvartspriset.
+Ägaren har beslutat båda frågorna 2026-12-31.
+
+1. **Företag får lämna fullmakt på nätet.** Varje bolag väljer hur undertecknarens behörighet
+   hanteras. Det byggs på en egen gren efter spår S.
+2. **Mixavtal kräver samma samtycke som timpris** när den rörliga delen följer tim eller kvart.
+   Infört på webben, i signeringslänken, vid import, i personalens formulär och i databasen
+   (`20270120679705`). Prov: `s-mixed-price-consent-sql`, `s-website-application-terms`,
+   `s-sign-page-behaviour`, `s-dynamic-price-consent-collision`.

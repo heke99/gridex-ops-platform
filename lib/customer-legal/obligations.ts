@@ -84,6 +84,23 @@ export function isDynamicPriceContract(contractType: string | null | undefined, 
   return DYNAMIC.test(String(contractType ?? '')) || ['PT15M', 'PT1H', '15min', 'hour'].includes(String(priceResolution ?? ''))
 }
 
+/**
+ * Avtalstypen som samtycket prövas mot. Ett mixavtal vars rörliga del följer tim eller kvart
+ * räknas som dynamiskt (ägarbeslut 2026-12-31). Prisbilderna är de låsta från avtalet eller erbjudandet.
+ */
+export function dynamicPriceContractType(contractType: string | null | undefined, ...priceSnapshots: unknown[]): string | null {
+  if (String(contractType ?? '').toLowerCase() !== 'mixed') return contractType ?? null
+  const fields = (value: unknown) => (value && typeof value === 'object' && !Array.isArray(value) ? value : {}) as Record<string, unknown>
+  for (const snapshot of priceSnapshots.map(fields)) {
+    for (const price of [snapshot, fields(snapshot.pricing), fields(snapshot.pricing_snapshot)]) {
+      const resolution = String(price.interval_resolution ?? '')
+      if (/quarter/i.test(resolution)) return 'mixed_quarterly'
+      if (/hour/i.test(resolution)) return 'mixed_hourly'
+    }
+  }
+  return contractType ?? null
+}
+
 export type DynamicPriceConsent = { consentedAt: string | null; riskInformationVersion: string | null; withdrawnAt: string | null }
 
 export function dynamicPriceConsentGap(contractType: string | null | undefined, consent: DynamicPriceConsent | null, priceResolution?: string | null): string | null {

@@ -1,7 +1,7 @@
 // Internal module extracted from customerApplications.ts to keep handwritten production files bounded.
 import { confirmWebsiteOrder, websiteOrderAnswer, websiteOrderTerms } from "@/lib/customer-contracts/productionReceiptTerms";
 import { DYNAMIC_PRICE_RISK_VERSION, websiteDynamicPriceConsent } from "@/lib/customer-legal/dynamicPriceConsent";
-import { isDynamicPriceContract } from "@/lib/customer-legal/obligations";
+import { dynamicPriceContractType, isDynamicPriceContract } from "@/lib/customer-legal/obligations";
 import type { IntegrationApiClient } from "@/lib/integrations/apiAuth";
 import { supabaseService } from "@/lib/supabase/service";
 import { completePoaCaptureEvidence } from "@/lib/customers/poaEvidenceCompletion";
@@ -742,7 +742,7 @@ export async function processWebsiteCustomerApplication(input: {
           });
         }
       }
-      if (isDynamicPriceContract(selectedPublicOffer.contract_type) && !websiteDynamicPriceConsent(body.consents)) {
+      if (isDynamicPriceContract(dynamicPriceContractType(selectedPublicOffer.contract_type, selectedPublicOffer.pricing_snapshot)) && !websiteDynamicPriceConsent(body.consents)) {
         throw new WebsiteApplicationError({
           message: "Kunden behöver läsa om riskerna med tim- eller kvartspris och samtycka till det innan avtalet kan tecknas.",
           status: 422, code: "dynamic_price_consent_required", field: "consents.dynamic_price_consent", stage: "legal_acceptance",

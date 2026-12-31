@@ -8,6 +8,7 @@ import { confirmOrder, orderTerms, type OrderTerms } from "./productionReceiptTe
 import { getEarlyStartOffer, hasWithdrawalInformation, recordEarlyStartRequest } from "@/lib/customer-legal/earlyStartRequest";
 import { getNewBusinessWait } from "./waitingNewBusiness";
 import { ensureDynamicPriceConsentForSigning } from "@/lib/customer-legal/dynamicPriceConsent";
+import { dynamicPriceContractType } from "@/lib/customer-legal/obligations";
 import { contractStartDateForEmail } from "@/lib/email/contractStartDate";
 import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery';
 import { tenantDb } from '@/lib/supabase/tenantDb';
@@ -917,7 +918,7 @@ export async function finalizeOnlineContractSignature(input: {
   if (pending && !pending.signed_at) {
     await ensureDynamicPriceConsentForSigning({
       companyId: pending.company_id, customerId: pending.customer_id, contractId: pending.contract_id,
-      contractType: pending.contract_type, accepted: input.dynamicPriceConsentAccepted === true,
+      contractType: dynamicPriceContractType(pending.contract_type, pending.pricing_snapshot), accepted: input.dynamicPriceConsentAccepted === true,
       riskInformationVersion: input.dynamicPriceRiskVersion ?? null,
       basis: { signatureRequestId: pending.request_id, pricingSnapshotSha256: pending.pricing_snapshot_sha256 },
       today: new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm" }).format(new Date()),

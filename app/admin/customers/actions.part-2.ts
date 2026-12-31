@@ -38,7 +38,7 @@ import { calculatedEarliestStartDate } from '@/lib/website/customerApplicationSh
 import { intakeAreaPrices } from '@/lib/customers/intakeAreaPrices'
 import { buildIntakePriceSnapshot } from '@/lib/customers/intakePriceSnapshot'
 import { confirmStaffDynamicPriceConsentForImport, STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE } from '@/lib/customer-legal/dynamicPriceConsent'
-import { isDynamicPriceContract } from '@/lib/customer-legal/obligations'
+import { dynamicPriceContractType, isDynamicPriceContract } from '@/lib/customer-legal/obligations'
 import { PRODUCTION_OFFERS_CLOSED_MESSAGE, productionOffersOpen } from '@/lib/production/offerGate'
 
 export async function uploadCustomerIntakeDocuments(params: {
@@ -892,7 +892,7 @@ export async function createCustomerGraph(
   const contractType = params.contractTypeOverride ?? offer?.contract_type ?? "variable_hourly";
   // G2-DYNPRIS-SAMTYCKE: an uploaded signed hourly/quarter agreement needs the
   // staff confirmation before anything is created.
-  if (hasSignedAgreement && hasContract && isDynamicPriceContract(contractType) && params.dynamicPriceConsentConfirmed !== true) {
+  if (hasSignedAgreement && hasContract && isDynamicPriceContract(dynamicPriceContractType(contractType, offer?.version_snapshot, offer?.commercial_snapshot)) && params.dynamicPriceConsentConfirmed !== true) {
     throw createValidationErrorFromFieldErrors({ dynamicPriceConsent: STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE });
   }
   const signedScopes = params.signedPowerOfAttorneyFile

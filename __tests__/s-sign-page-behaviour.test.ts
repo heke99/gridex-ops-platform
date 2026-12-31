@@ -60,3 +60,8 @@ it('lämnar bara ut den arkiverade PDF:en för ett signerat avtal', async () => 
   expect((await pdf()).status).toBe(404)
   expect(await render({ signed_at: '2026-12-31T00:00:00Z' })).toContain(`/sign/contract/${token}/pdf`)
 })
+it('visar riskinformation och samtycke för ett mixavtal per timme men inte per månad', async () => {
+  const mixed = (interval_resolution: string) => render({ contract_type: 'mixed', pricing_snapshot: { interval_resolution } })
+  expect(await mixed('hourly')).toMatch(/name="dynamic_price_consent"[^>]*required|required[^>]*name="dynamic_price_consent"/)
+  expect(await mixed('monthly')).not.toContain('dynamic_price_consent')
+})
