@@ -90,11 +90,15 @@ Tar räkningen för lång tid halveras gruppen tills bara det tunga bolaget är 
 | Migrering | Summa |
 |---|---|
 | 20270120679450_platform_company_counts.sql | `cc47e4d5979768bf36fe2a44a9d496f13d2ac8c17e52ef38536b1fb7f88c94a4` |
-| 20270120679451_inbound_review_overdue_and_prefix_lock.sql | `1e2f752281c9bd167254e0bed3c1b950ba89a8ac963e19d2e6f0aa65fcef355c` |
+| 20270120679451_inbound_review_overdue_and_prefix_lock.sql | `bb6989ff2977ca35b8d03389a9ab5abca4104be845cd327b62dea2d1373b80bb` |
 
 ### Frågor med full behörighet
 
 Spåret ligger på 2 335 direkta frågor, taket är 2 336. Nya frågor går genom den bolagsbundna klienten. En ny fråga finns kvar i `lib/cis/db-data.ts`, eftersom spår F äger filen: `listBillingUnderlaysByIds`, som filtrerar på bolag. Den vägs upp av en minskning i andra filer.
+
+### Vem får ändra bolagets uppgifter
+
+Funktionen som sparar bolagets uppgifter tog emot vilken person som helst. Migrering 79451 nekar nu alla utom en medlem i bolaget med rätt att hantera användare och inställningar, och plattformens administratör. Tomt svar nekas. Båda sidåtgärderna krävde redan rätt behörighet: bolagssidan plattformens administratör, bolagets inställningar en administratör i bolaget med samma rätt. Bevis: inbound-review-and-prefix-sql.
 
 ### SIM-74: kvar
 
