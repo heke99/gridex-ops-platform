@@ -4,9 +4,8 @@ import { findGridOwnerManualContact } from '@/lib/customer-operations/manualGrid
 import { resolveManualRecipient } from '@/lib/customer-operations/requestMissingFacilityInformationCore'
 import { resolveManualOperationsMailbox } from '@/lib/email/manualOperationsMailbox'
 import { addBusinessDays } from '@/lib/ediel/rules/calendar/sfs1930_173'
-import { e73InternSvarsfrist } from '@/lib/ediel/sla/bevakning'
+import { param } from '@/lib/ediel/rules/registry'
 import { assertOutboundAllowed, OutboundFrozenError } from '@/lib/platform/outboundFreeze'
-import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantInsert, tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
 import { addCalendarDays, stockholmDateForInstant, stockholmLocalToUtc } from '@/lib/time/stockholm'
@@ -77,28 +76,30 @@ async function openCase(input: { companyId: string; requestId: string; request: 
 async function registerCandidate(candidate: Candidate, now: Date): Promise<'case' | 'waiting' | 'no_period'> {
   const base = { companyId: candidate.company_id, requestId: candidate.request_id, request: candidate.request, environment: candidate.environment }
   if (!candidate.answer_id) {
-    const due = e73InternSvarsfrist({ sentAt: candidate.sent_at, svarAt: null, kontrolleradAt: now.toISOString() })
-    const passed = stockholmDateForInstant(now) > addBusinessDays(stockholmDateForInstant(candidate.sent_at), 5)
-    if (due.status === 'OK' || !passed) return 'waiting'
+    const deadline = addBusinessDays(stockholmDateForInstant(candidate.sent_at), param('E73-INTERN-SVARSFRIST', 'langd', candidate.sent_at))
+    if (stockholmDateForInstant(now) <= deadline) return 'waiting'
     const row = await openCase({ ...base, decision: 'inget_svar', reason: 'Nätägaren har inte svarat på begäran.' })
     if (!row) return 'no_period'
-    await addCaseEvent(row, `tyst:${candidate.request_id}`, 'begart', 'Nätägaren svarade inte inom fem arbetsdagar.')
+    await addCaseEvent(row, `tyst:${candidate.request_id}`, 'begart', 'Nätägaren svarade inte i tid.')
     if (row.decision === 'inget_svar' && !row.action_code) await updateCase(row, { action_code: 'foresla_mejl', action_text: ACTIONS.foresla_mejl })
     return 'case'
   }
-  const rejection = classifyRejection({ family: candidate.answer_family, raw: candidate.answer_raw })
-  let row = await openCase({ ...base, decision: rejection.decision, reason: `Nätägaren nekade. ${rejection.reason}` })
+  // En fil som inte godkändes är vårt nej till svaret, inte nätägarens nej till begäran.
+  const ownFile = candidate.answer_family === 'FIL'
+  const rejection = ownFile ? { decision: 'mejla' as const, reason: '' } : classifyRejection({ family: candidate.answer_family, raw: candidate.answer_raw })
+  const reason = ownFile ? 'Nätägaren svarade, men värdena i filen kunde inte godkännas.' : `Nätägaren nekade. ${rejection.reason}`
+  let row = await openCase({ ...base, decision: rejection.decision, reason })
   if (!row) return 'no_period'
   // Statusen på begäran och ärendet sparas före händelsen. Avbryts körningen görs samma steg om.
-  await meteringMailRpc('gridex_metering_mail_mark_refused_v1', { p_company_id: row.company_id, p_case_id: row.id, p_data_request_id: candidate.request_id, p_reason: `Nätägaren nekade. ${rejection.reason}` })
+  if (!ownFile) await meteringMailRpc('gridex_metering_mail_mark_refused_v1', { p_company_id: row.company_id, p_case_id: row.id, p_data_request_id: candidate.request_id, p_reason: reason })
   const mailed = row.mail_requested_at !== null || await hasDeliveredMail(row)
   const coverage = row.status === 'lost' ? await readCoverage(row) : null
   if (!mailed && !coverage?.complete) {
     const action = rejection.decision === 'ratta_forst' ? 'ratta_uppgift' : rejection.decision === 'oklart' ? 'las_nej' : null
     row = await updateCase(row, { data_request_id: candidate.request_id, status: action ? 'behover_atgard' : 'pagar', step: 'nekat', decision: rejection.decision,
-      reason_text: `Nätägaren nekade. ${rejection.reason}`, action_code: action, action_text: action ? ACTIONS[action] : null, resolved_at: null, resolved_by: null, resolution_note: null })
+      reason_text: reason, action_code: action, action_text: action ? ACTIONS[action] : null, resolved_at: null, resolved_by: null, resolution_note: null })
   }
-  await addCaseEvent(row, `nej:${candidate.answer_id}`, 'nekat', `Nätägaren nekade. ${rejection.reason}`, candidate.at)
+  await addCaseEvent(row, `nej:${candidate.answer_id}`, 'nekat', reason, candidate.at)
   return 'case'
 }
 
@@ -353,9 +354,7 @@ export async function runMeteringMailSweep(input: { limit?: number; now?: Date }
     } catch (error) { result.errors.push(`begäran ${candidate.request_id}: ${error instanceof Error ? error.message : 'okänt fel'}`) }
   }
   // Äldst kontrollerade först, så att alla bolag och ärenden får sin tur.
-  const open = await supabaseService.from('metering_request_cases' as never).select('id,company_id').neq('status' as never, 'lost' as never).order('checked_at' as never, { ascending: true, nullsFirst: true }).limit(limit * 4)
-  if (open.error) throw open.error
-  for (const { id, company_id } of (open.data ?? []) as unknown as Array<{ id: string; company_id: string }>) {
+  for (const { id, company_id } of await meteringMailRpc<Array<{ id: string; company_id: string }>>('gridex_metering_mail_open_cases_v1', { p_limit: limit * 4 })) {
     try {
       const row = await readCase(company_id, id)
       if (row) { await advanceCase(row, now); result.advanced += 1 }
@@ -363,7 +362,23 @@ export async function runMeteringMailSweep(input: { limit?: number; now?: Date }
     const checked = await tenantUpdate(company_id, 'metering_request_cases', { checked_at: new Date().toISOString() }).eq('id', id)
     if (checked.error) result.errors.push(`ärende ${id}: ${checked.error.message}`)
   }
+  try { await meteringMailRpc<number>('gridex_metering_mail_close_rejected_files_v1', {}) } catch (error) { result.errors.push(`avvisade filer: ${error instanceof Error ? error.message : 'okänt fel'}`) }
   return result
+}
+
+/** Miljön som begäran faktiskt skickades i. Går den inte att visa räknas begäran som test och inget mejl går. */
+async function sentEnvironment(companyId: string, dataRequestId: string): Promise<string | null> {
+  const outbound = await tenantSelect(companyId, 'outbound_requests', 'id').eq('source_type', 'grid_owner_data_request').eq('source_id', dataRequestId).limit(50)
+  if (outbound.error) throw outbound.error
+  const sent = () => tenantSelect(companyId, 'ediel_messages', 'environment').eq('direction', 'outbound').eq('message_code', 'E73')
+  const ids = ((outbound.data ?? []) as unknown as Array<{ id: string }>).map(row => row.id), none = Promise.resolve({ data: [], error: null })
+  const found = await Promise.all([sent().eq('grid_owner_data_request_id', dataRequestId).limit(50), ids.length ? sent().in('outbound_request_id', ids).limit(50) : none])
+  const seen = new Set<string>()
+  for (const { data, error } of found) {
+    if (error) throw error
+    for (const row of (data ?? []) as unknown as Array<{ environment: string }>) seen.add(row.environment)
+  }
+  return seen.size === 1 ? [...seen][0] : null
 }
 
 /** Handläggarens val "Begär via mejl", för ett ärende eller direkt för en begäran. Behörigheten har prövats av anroparen. */
@@ -374,7 +389,7 @@ export async function requestMeteringValuesByMail(input: { companyId: string; ac
     if (found.error) throw found.error
     if (found.data) {
       const request = record(found.data)
-      row = await openCase({ companyId: input.companyId, requestId: input.dataRequestId, request, environment: text(record(request.request_payload).ediel_environment), decision: 'handlaggare', reason: 'En medarbetare valde att begära värdena via mejl.' })
+      row = await openCase({ companyId: input.companyId, requestId: input.dataRequestId, request, environment: await sentEnvironment(input.companyId, input.dataRequestId), decision: 'handlaggare', reason: 'En medarbetare valde att begära värdena via mejl.' })
       if (!row) throw new Error('Begäran saknar en tydlig period.')
     }
   }

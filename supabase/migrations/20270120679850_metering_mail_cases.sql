@@ -130,7 +130,12 @@ returns boolean language sql stable security definer set search_path to 'pg_cata
   )
   select public.gridex_metering_mail_superadmin_v1(p_actor_user_id, p_company_id)
     or coalesce(public.gridex_actor_has_company_permission(p_actor_user_id, p_company_id, 'metering.write')
-      and (not exists (select 1 from held where owner_role) or exists (select 1 from held where handles and not owner_role)), false)
+      and (not exists (select 1 from held where owner_role) or exists (select 1 from held where handles and not owner_role)
+        -- Databasen tillåter en aktiv roll per person och bolag. En bolagsägare som även handlägger har därför
+        -- behörigheten tilldelad personligen i bolaget.
+        or exists (select 1 from public.user_permissions up left join public.permissions p on p.id = up.permission_id
+          where up.user_id = p_actor_user_id and up.company_id = p_company_id and up.is_active and up.status = 'active' and up.effect = 'allow'
+            and coalesce(p.key, up.permission_key) = 'metering.write')), false)
 $$;
 
 -- Riktig utsändning är avstängd för varje bolag tills superadmin slår på den.
@@ -331,6 +336,15 @@ returns jsonb language sql stable security definer set search_path to 'pg_catalo
     where s.ack_outcome = 'negative'
       and not exists (select 1 from public.metering_request_case_events e where e.company_id = s.company_id and e.source_key = 'nej:' || a.id)
     order by at limit p_limit
+  ), rejected_file as (
+    -- Nätägaren svarade, men filen eller en del av den kunde inte godkännas. Ärendet skapas när filen besvaras.
+    select i.company_id, r.id as request_id, i.environment, i.source_message_id as answer_id, 'FIL'::text as answer_family, null::text as answer_raw,
+      i.created_at as at, coalesce(r.sent_at, r.created_at) as sent_at
+    from public.ediel_unresolved_items i join public.grid_owner_data_requests r on r.id::text = i.extracted_identifiers ->> 'dataRequestId'
+      and r.company_id = i.company_id and r.request_scope = 'meter_values' and r.metering_point_id is not null and r.status <> 'cancelled'
+    where i.extracted_identifiers ->> 'reason' = 'e66_request_series_rejected' and i.status in ('open', 'manual_review', 'in_review') and i.source_message_id is not null
+      and not exists (select 1 from public.metering_request_case_events e where e.company_id = i.company_id and e.source_key = 'nej:' || i.source_message_id)
+    order by i.created_at limit p_limit
   ), silent as (
     select distinct on (r.id) r.company_id, r.id as request_id, s.environment, null::uuid as answer_id, null::text as answer_family, null::text as answer_raw,
       null::timestamptz as at, s.sent_at
@@ -341,7 +355,7 @@ returns jsonb language sql stable security definer set search_path to 'pg_catalo
     order by r.id, s.sent_at desc limit p_limit
   )
   select coalesce(jsonb_agg(to_jsonb(x) || jsonb_build_object('request', to_jsonb(r)) order by x.at nulls last, x.sent_at), '[]'::jsonb)
-  from (select * from refused union all select * from silent) x
+  from (select * from refused union all select * from rejected_file union all select * from silent) x
   join public.grid_owner_data_requests r on r.id = x.request_id and r.company_id = x.company_id
 $$;
 
@@ -408,6 +422,11 @@ begin
   if (v_cover ->> 'complete')::boolean then
     update public.metering_request_cases set status = 'lost', step = 'klart', resolved_at = now(), resolved_by = p_actor_user_id,
       action_code = null, action_text = null, resolution_note = 'Värdena från mejlet är godkända.', reopened_at = null, updated_at = clock_timestamp() where id = c.id;
+    -- Mejlbegäran avslutas i samma steg, så att ingen påminnelse kan gå efter godkännandet.
+    update public.manual_email_outbox set status = 'failed', last_error_code = 'metering_case_stopped', next_attempt_at = null, updated_at = now()
+      where company_id = p_company_id and request_id = c.information_request_id and status in ('queued', 'blocked_tenant_state');
+    update public.grid_owner_information_requests set status = 'completed', dispatch_status = 'completed', completed_at = now(), next_follow_up_at = null, updated_at = now()
+      where company_id = p_company_id and id = c.information_request_id and status not in ('completed', 'cancelled');
   else
     update public.metering_request_cases set status = 'behover_atgard', step = 'granska', action_code = 'delar_saknas',
       action_text = 'Värden saknas fortfarande för delar av perioden.', resolved_at = null, resolved_by = null, updated_at = clock_timestamp() where id = c.id;
@@ -444,6 +463,32 @@ end $$;
 create trigger metering_mail_replaced_by_ediel after insert on public.metering_values for each row
   when (new.source_ediel_message_id is not null and new.is_current and new.status is distinct from 'quarantined')
   execute function public.gridex_metering_mail_replaced_by_ediel_v1();
+
+-- Ärendet om en fil som inte godkändes stängs först när hela perioden har värden, oavsett hur de kom.
+create function public.gridex_metering_mail_close_rejected_files_v1()
+returns integer language sql security definer set search_path to 'pg_catalog' as $$
+  with done as (
+    update public.ediel_unresolved_items i set status = 'resolved', resolution_status = 'values_received', resolved_at = now(), updated_at = now()
+    from public.metering_request_case_events e
+    where i.extracted_identifiers ->> 'reason' = 'e66_request_series_rejected' and i.status in ('open', 'manual_review', 'in_review')
+      and e.company_id = i.company_id and e.source_key = 'nej:' || i.source_message_id
+      and (public.gridex_metering_mail_coverage_v1(e.company_id, e.case_id) ->> 'complete')::boolean
+    returning 1)
+  select count(*)::integer from done
+$$;
+
+-- Bara nycklar över bolagsgränsen. Själva ärendena läses sedan bolag för bolag.
+create function public.gridex_metering_mail_open_cases_v1(p_limit integer)
+returns jsonb language sql stable security definer set search_path to 'pg_catalog' as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'company_id', c.company_id) order by c.checked_at nulls first, c.id), '[]'::jsonb)
+  from (select id, company_id, checked_at from public.metering_request_cases where status <> 'lost'
+    order by checked_at nulls first, id limit least(greatest(p_limit, 1), 1000)) c
+$$;
+create function public.gridex_metering_mail_case_companies_v1()
+returns jsonb language sql stable security definer set search_path to 'pg_catalog' as $$
+  select coalesce(jsonb_agg(jsonb_build_object('company_id', c.company_id)), '[]'::jsonb)
+  from (select distinct company_id from public.metering_request_cases) c
+$$;
 
 do $grants$
 declare f regprocedure;

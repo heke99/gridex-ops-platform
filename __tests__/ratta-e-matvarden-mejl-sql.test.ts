@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
 import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteServiceClient'
 
 const state = vi.hoisted(() => ({ client: null as unknown, sent: [] as Array<{ to: string; subject: string; text?: string; idempotencyKey?: string }> }))
@@ -58,6 +59,8 @@ beforeAll(async () => {
   process.env.GRIDEX_MANUAL_OPS_ENVIRONMENT = 'production'
   db = await createFullCanonicalDatabase()
   await prepareServiceRole(db)
+  await insertMigrationReferenceRows(db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog'])
+  await insertMigrationReferenceRows(db, ['gridex_ediel_retention.record_class_catalog'], file => file.startsWith('20261001012305_'))
   state.client = pgliteServiceClient(() => db)
   await db.exec(readFileSync('supabase/migrations/20270120679850_metering_mail_cases.sql', 'utf8'))
   await seed(`
@@ -75,8 +78,11 @@ beforeAll(async () => {
     insert into public.roles(id, key, name) values ('${id(32)}', 'operations_agent', 'operations_agent'), ('${id(33)}', 'company_admin', 'company_admin'), ('${id(34)}', 'customer_service', 'customer_service') on conflict do nothing;
     insert into public.role_permissions(role_id, permission_id) select r.id, p.id from public.roles r, public.permissions p where (r.key in ('operations_agent', 'company_admin') and p.key in ('metering.write', 'metering.read')) or (r.key = 'customer_service' and p.key = 'metering.read') on conflict do nothing;
     insert into public.company_memberships(company_id, user_id, status, is_active, role) values ('${A}', '${handler}', 'active', true, 'operations_agent'), ('${A}', '${companyOwner}', 'active', true, 'company_admin'), ('${A}', '${both}', 'active', true, 'company_admin'), ('${A}', '${reader}', 'active', true, 'customer_service'), ('${B}', '${foreignHandler}', 'active', true, 'operations_agent');
-    insert into public.user_roles(user_id, company_id, role_id, role, status, is_active) select u, c, r.id, r.key, 'active', true from (values ('${handler}'::uuid, '${A}'::uuid, 'operations_agent'), ('${companyOwner}', '${A}', 'company_admin'), ('${both}', '${A}', 'company_admin'), ('${both}', '${A}', 'operations_agent'), ('${reader}', '${A}', 'customer_service'), ('${foreignHandler}', '${B}', 'operations_agent')) x(u, c, k) join public.roles r on r.key = k;
-    insert into public.admin_users(user_id, role, is_active) values ('${superadmin}', 'super_admin', true)`)
+    insert into public.user_roles(user_id, company_id, role_id, role, status, is_active) select u, c, r.id, r.key, 'active', true from (values ('${handler}'::uuid, '${A}'::uuid, 'operations_agent'), ('${companyOwner}', '${A}', 'company_admin'), ('${both}', '${A}', 'company_admin'), ('${reader}', '${A}', 'customer_service'), ('${foreignHandler}', '${B}', 'operations_agent')) x(u, c, k) join public.roles r on r.key = k;
+    insert into public.admin_users(user_id, role, is_active) values ('${superadmin}', 'super_admin', true);
+    insert into public.user_permissions(user_id, company_id, permission_id, permission_key) select '${both}', '${A}', id, key from public.permissions where key = 'metering.write';
+    update auth.users set email_confirmed_at = now() where id::text like 'e5550000%';
+    insert into public.user_profiles(id, user_status) select id, 'active' from auth.users where id::text like 'e5550000%' on conflict (id) do update set user_status = 'active'`)
 }, 120_000)
 afterAll(async () => { await db?.close() })
 
@@ -85,7 +91,7 @@ beforeEach(async () => {
   await seed(`
     delete from public.metering_mail_value_differences; delete from public.metering_mail_proposals; delete from public.metering_request_case_events; delete from public.metering_request_cases; delete from public.metering_mail_settings;
     delete from public.manual_email_outbox; delete from public.manual_inbound_messages; delete from public.grid_owner_information_requests; delete from public.customer_data_tasks; delete from public.normalized_metering_values; delete from public.metering_values;
-    delete from public.ediel_messages; delete from public.grid_owner_data_requests; delete from public.grid_owner_contact_channels; delete from public.customer_cases;
+    delete from public.ediel_unresolved_items; delete from public.ediel_messages; delete from public.grid_owner_data_requests; delete from public.grid_owner_contact_channels; delete from public.customer_cases;
     update public.customer_contracts set withdrawal_requested_at = null; update public.customer_sites set protected_identity = false; update public.customer_supply_periods set end_date = null, status = 'active';
     insert into public.grid_owner_contact_channels(grid_owner_id, channel_type, email, is_enabled, is_verified, verified_at) values ('${owner}', 'facility_information_request', 'matvarden@example.test', true, true, now());
     insert into public.grid_owner_data_requests(id, company_id, customer_id, site_id, metering_point_id, grid_owner_id, request_scope, status, sent_at, request_payload, requested_period_start, requested_period_end)
@@ -117,6 +123,30 @@ describe('nej från nätägaren', () => {
   it('kopplar inte ett svar från ett annat bolag', async () => {
     await refuse(TECHNICAL); await seed(`update public.ediel_messages set company_id = '${B}' where id = '${answer}'`); await sweep()
     expect(await theCase()).toBeUndefined()
+  })
+})
+
+describe('nätägarens fil godkändes inte', () => {
+  const rejectFile = (n: number, company = A) => seed(`insert into public.ediel_unresolved_items(id, company_id, source_message_id, issue_type, severity, environment, reason, extracted_identifiers, status)
+    values ('${id(n)}', '${company}', '${id(n + 1)}', 'business_match_or_authorization', 'warning', 'production', 'Serien kunde inte godkännas.', '${JSON.stringify({ reason: 'e66_request_series_rejected', dataRequestId: request, rejectedSeries: ['1'], storedSeries: [] })}', 'open')`)
+  const items = () => rows('select status, resolution_status from public.ediel_unresolved_items order by id')
+  it('ger ett mejl en gång och ärendet stängs först när värdena har kommit', async () => {
+    await turnOn(); await rejectFile(80); await sweep(); await rejectFile(82); await sweep(); await send(); await sweep(); await send()
+    expect(await theCase()).toMatchObject({ status: 'vantar_pa_svar', reason_text: 'Nätägaren svarade, men värdena i filen kunde inte godkännas.' })
+    expect(await rows('select 1 from public.metering_request_cases')).toHaveLength(1)
+    expect(state.sent).toHaveLength(1)
+    const waiting = { status: 'open', resolution_status: null }
+    expect(await items()).toEqual([waiting, waiting])
+    await edielValue(53, START, '2026-11-15T23:00:00+00:00', 400); await sweep()
+    expect(await items()).toEqual([waiting, waiting])
+    await edielValue(53, '2026-11-15T23:00:00+00:00', END, 410); await sweep()
+    expect((await theCase()).status).toBe('lost')
+    const closed = { status: 'resolved', resolution_status: 'values_received' }
+    expect(await items()).toEqual([closed, closed])
+  })
+  it('i ett annat bolag påverkar inte begäran', async () => {
+    await turnOn(); await rejectFile(84, B); await sweep(); await send()
+    expect([await theCase(), state.sent]).toEqual([undefined, []])
   })
 })
 
@@ -191,6 +221,11 @@ describe('uteblivet svar och eget val', () => {
     expect([await theCase(), state.sent]).toMatchObject([{ status: 'behover_atgard', action_code: 'foresla_mejl' }, []])
     await requestMeteringValuesByMail({ companyId: A, actorUserId: handler, caseId: (await theCase()).id }); await send()
     expect(state.sent).toHaveLength(1)
+  })
+  it('ett eget val för en begäran i testmiljön skickar inget', async () => {
+    await turnOn(); await seed(`update public.ediel_messages set environment = 'test'`)
+    await requestMeteringValuesByMail({ companyId: A, actorUserId: handler, dataRequestId: request }); await send()
+    expect([(await theCase()).action_code, state.sent]).toEqual(['testmiljo', []])
   })
   it('handläggaren kan begära via mejl direkt och får inget andra mejl', async () => {
     await turnOn(); await requestMeteringValuesByMail({ companyId: A, actorUserId: handler, dataRequestId: request }); await send(); await sweep()

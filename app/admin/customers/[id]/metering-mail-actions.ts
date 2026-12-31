@@ -1,14 +1,17 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import { requireAdminActionAccess } from '@/lib/admin/guards'
+import { protectedCustomerAccess, RESTRICTED_CUSTOMER_MESSAGE } from '@/lib/customers/protectedIdentity'
+import { assertUserCanOperateCompany } from '@/lib/tenant/scope'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { requestMeteringValuesByMail, closeCaseMail } from '@/lib/metering/mailRequest/worker'
 import { canHandleMeteringCases, meteringMailRpc, readCase } from '@/lib/metering/mailRequest/store'
 import type { CustomerActionState } from './customer-action-state'
 import { CustomerActionError, runCustomerCardAction } from './profile-actions.part-1'
-import { customerScope, formText as text } from './productionCustomerScope'
 
 type Scope = { companyId: string; customerId: string; actorUserId: string }
+const text = (form: FormData, key: string) => String(form.get(key) ?? '').trim()
 const problem = (message: string) => new CustomerActionError('metering_case', message)
 const MESSAGES: Record<string, string> = {
   metering_mail_forbidden: 'Du kan läsa ärendet men inte ändra det.',
@@ -23,8 +26,13 @@ const MESSAGES: Record<string, string> = {
 /** Bolag, kund och roll prövas här på servern. Databasen prövar rollen en gång till vid varje ändring. */
 function change(form: FormData, run: (scope: Scope) => Promise<string>): Promise<CustomerActionState> {
   return runCustomerCardAction(async () => {
-    const found = await customerScope(form)
-    const scope = { companyId: found.p_company_id, customerId: found.p_customer_id, actorUserId: found.p_actor_user_id }
+    const { userId: actorUserId } = await requireAdminActionAccess(['metering.write'])
+    const customerId = text(form, 'customer_id'), expected = text(form, 'expected_company_id')
+    if (!customerId || !expected) throw problem('Kund eller bolag saknas.')
+    const companyId = await assertUserCanOperateCompany(actorUserId, expected)
+    if (companyId !== expected) throw problem('Kunden hör till ett annat bolag.')
+    if (await protectedCustomerAccess({ companyId, actorUserId, customerId }) === 'denied') throw problem(RESTRICTED_CUSTOMER_MESSAGE)
+    const scope = { companyId, customerId, actorUserId }
     if (!await canHandleMeteringCases(scope.actorUserId, scope.companyId)) throw problem(MESSAGES.metering_mail_forbidden)
     let message: string
     try { message = await run(scope) } catch (error) {

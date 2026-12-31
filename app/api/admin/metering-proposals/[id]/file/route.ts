@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto'
 import { jsonError, requireAdminApiAccess } from '@/lib/admin/apiGuards'
 import { protectedCustomerAccess, RESTRICTED_FILE_MESSAGE } from '@/lib/customers/protectedIdentity'
 import { originalAttachmentResponse } from '@/lib/inbound-mail/originalAttachmentResponse'
-import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 
@@ -10,16 +9,16 @@ export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
 
 /** Originalfilen bakom ett förslag, för den som får läsa bolagets mätvärden. */
-export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
+export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params
   const access = await requireAdminApiAccess(['metering.read'], { denialAudit: async () => ({ resourceType: 'metering_mail_proposal', resourceId: id, operation: 'read' }) })
   if (access.response) return access.response
   if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return jsonError('Filen hittades inte.', 404)
   const { guard } = access
-  if (!guard.isPlatformAdmin && !guard.companyId) return jsonError('Filen hittades inte.', 404)
-  let query = supabaseService.from('metering_mail_proposals' as never).select('company_id,case_id,inbound_message_id,file_sha256').eq('id' as never, id as never)
-  if (!guard.isPlatformAdmin) query = query.eq('company_id' as never, guard.companyId as never)
-  const found = await query.maybeSingle()
+  // Superadmin saknar eget bolag och anger det i länken. Alla andra är bundna till sitt eget.
+  const companyId = guard.isPlatformAdmin ? new URL(request.url).searchParams.get('bolag') ?? guard.companyId : guard.companyId
+  if (!companyId || !/^[0-9a-f-]{36}$/i.test(companyId)) return jsonError('Filen hittades inte.', 404)
+  const found = await tenantSelect(companyId, 'metering_mail_proposals', 'company_id,case_id,inbound_message_id,file_sha256').eq('id', id).maybeSingle()
   if (found.error) return jsonError('Filen kunde inte hämtas.', 500)
   const proposal = found.data as unknown as { company_id: string; case_id: string; inbound_message_id: string; file_sha256: string } | null
   if (!proposal) return jsonError('Filen hittades inte.', 404)
