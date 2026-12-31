@@ -126,6 +126,12 @@ describe('svepning med en märkt skyddad kund (R19)', { timeout: 300_000 }, () =
     expect(results.filter(row => row.reader === 'anon' && row.protected_hit).map(row => row.name).filter(name => !allowed(name) && !/actor|grid_owner|tenant_|spot_|public_contract/.test(name))).toEqual([])
   })
 
+  it('sidan Ärenden ger den behöriga båda kundernas ärenden och den vanliga medarbetaren bara grannens', () => {
+    const page = (reader: string) => results.find(row => row.reader === reader && row.name.includes('.gridex_case_overview_v1('))
+    expect(page('handler')).toMatchObject({ answered: true, error: null, protected_hit: true, neighbour_hit: true })
+    expect(page('ordinary')).toMatchObject({ answered: true, error: null, protected_hit: false, neighbour_hit: true })
+  })
+
   it('en funktion som aldrig svarade räknas inte som godkänd: den står i listan med vad som är prövat i stället', () => {
     const called = results.filter(row => row.kind === 'function' && row.reader !== 'anon'), short = (name: string) => name.replace(/^(\w+)\.\1\./, '$1.')
     const never = [...new Set(called.map(row => short(row.name)))].filter(name => !called.some(row => short(row.name) === name && row.answered)).sort()

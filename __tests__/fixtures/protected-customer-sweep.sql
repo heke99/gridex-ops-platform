@@ -155,6 +155,9 @@ BEGIN
             ELSE sweep.id(who, coalesce(sweep.target(a.name), sweep.target(regexp_replace(a.name, '^p_', '')), 'customers')) END) || '::uuid';
         ELSIF f.nspname = 'public' AND f.proname = 'gridex_read_manual_mail_v1' AND a.name = 'p_part' THEN
           v := 'NULL::integer'; -- Öppna själva brevet, inte en påhittad bilaga.
+        ELSIF f.nspname = 'public' AND f.proname = 'gridex_case_overview_v1' AND a.name IN ('p_sources', 'p_filter', 'p_extra', 'p_offset') THEN
+          v := CASE a.name WHEN 'p_sources' THEN '''{customer_operation_tasks,customer_info_requests,grid_owner_data_requests,grid_owner_information_requests,supplier_switch_requests,customer_cases,ediel_inbound_cases,customer_operation_events,customer_operation_jobs,outbound_requests}''::text[]'
+            WHEN 'p_filter' THEN '''{"tab":"atgard"}''::jsonb' WHEN 'p_extra' THEN '''[]''::jsonb' ELSE '0' END;
         ELSIF i < f.pronargs - f.pronargdefaults THEN
           v := CASE WHEN a.typ = 'uuid[]' THEN format('ARRAY[%L, %L]::uuid[]', sweep.id(who, 'customers'), sweep.id(who, 'grid_owner_information_requests'))
             WHEN a.typ = 'jsonb' THEN quote_literal(jsonb_build_object('customer_id', sweep.id(who, 'customers'), 'contractId', sweep.id(who, 'customer_contracts'), 'supplyPeriodId', sweep.id(who, 'customer_supply_periods'), 'automation_key', who)) || '::jsonb'
