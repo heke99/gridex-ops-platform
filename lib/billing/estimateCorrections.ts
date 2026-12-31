@@ -31,7 +31,7 @@ export function correctionAmounts(actual: Line[], billed: Line[]) {
 
 const issue = (original: Original, reason: string): EstimateCorrectionIssue => ({
   underlayId: original.underlayId, customerId: original.customerId, meteringPointId: original.meteringPointId,
-  message: `Rättelsen av den uppskattade förbrukningen från ${original.periodStart.slice(0, 10)} ${reason}`,
+  message: `Rättelsen av den fakturerade förbrukningen från ${original.periodStart.slice(0, 10)} ${reason}`,
 })
 
 export async function saveEstimateCorrections(input: {
