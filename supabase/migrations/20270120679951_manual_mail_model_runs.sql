@@ -22,6 +22,10 @@ create table public.manual_mail_model_runs (
 );
 comment on table public.manual_mail_model_runs is
   'Ett kvitto per modellkörning. Startad utan slut betyder att svaret är okänt. Tom kostnad betyder att den inte är känd.';
+insert into public.platform_table_classification (table_name, kind, rationale, null_company_meaning, classified_by) values
+  ('manual_mail_model_runs', 'mixed', 'Kvitto per modellkörning på ett inkommande brev: utfall, förbrukning och kostnad. Bara tjänsterollen läser, och bara databasen skriver.',
+   'Brevet var inte kopplat till något bolag när modellen kördes.', 'migration:20270120679951')
+  on conflict (table_name) do nothing;
 create index manual_mail_model_runs_message_idx on public.manual_mail_model_runs (inbound_message_id, started_at);
 create index manual_mail_model_runs_company_idx on public.manual_mail_model_runs (company_id, started_at);
 create index manual_mail_model_runs_open_idx on public.manual_mail_model_runs (started_at) where status = 'startad';

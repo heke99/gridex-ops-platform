@@ -1,4 +1,5 @@
 // OPS-050, OPS-090 och OPS-093 mot hela schemat: kvitton, slutregistrering, bilagedel och bolagsgräns.
+import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { applyForwardMigration } from './helpers/forwardMigration'
@@ -30,7 +31,7 @@ beforeAll(async () => {
   await seed(`insert into public.companies(id, name) values ('${A}', 'Bolag A'), ('${B}', 'Bolag B');
     insert into public.customers(id, company_id, customer_type, status, customer_number) values ('${kund}', '${A}', 'private', 'active', '1'), ('${annanKund}', '${A}', 'private', 'active', '2')`)
   await db.exec(`insert into public.manual_inbound_messages(id, company_id, from_email, extracted_payload) values ('${okant}', '${A}', 'a@example.invalid', '${JSON.stringify({ ai_read_only: { ...booking('tolkning', id(90)), ...done, model: undefined } })}')`)
-  for (const name of ['20270120679950_manual_mail_original_part', '20270120679951_manual_mail_model_runs']) await applyForwardMigration(db, name)
+  for (const name of ['20270120679950_manual_mail_original_part', '20270120679951_manual_mail_model_runs', '20270120679952_manual_mail_event_source']) await applyForwardMigration(db, name)
 }, 600_000)
 afterAll(async () => { await db?.close() })
 beforeEach(() => seed(`delete from public.manual_mail_model_runs where id <> '${id(90)}'; delete from public.manual_inbound_messages where id <> '${okant}';
@@ -126,5 +127,27 @@ describe('en bilagedel i taget', () => {
     expect(await part(9)).toEqual([])
     expect(await part(2, B)).toBeNull()
     expect(await part(2, null)).toBeNull()
+  })
+})
+
+describe('bolagsgräns och händelser', () => {
+  it('kontrollen av bolagsgränser har inget att anmärka på tabellen, men gör det när klassningen saknas', async () => {
+    const gate = readFileSync('scripts/sql/tenant-isolation-invariants.sql', 'utf8').replace(/^\\set.*$/gm, '')
+    const breaches = async () => { try { await db.exec(gate); return '' } catch (error) { return (error as Error).message } }
+    // Schemaexporten har inga klassningsrader för övriga tabeller, så de räknas upp. Här prövas bara det som grenen lägger till.
+    const with_ = await breaches()
+    expect(with_).not.toMatch(/manual_mail_model|manual_mail_original|manual_mail_event/)
+    expect(await rows("select kind, null_company_meaning is not null as explained from public.platform_table_classification where table_name = 'manual_mail_model_runs'")).toEqual([{ kind: 'mixed', explained: true }])
+    await db.exec("begin; delete from public.platform_table_classification where table_name = 'manual_mail_model_runs'")
+    expect(await breaches()).toContain('manual_mail_model_runs is not classified')
+    await db.exec('rollback')
+  })
+  it('en händelse från ett underlag som raden inte längre har nekas, och det aktuella går igenom', async () => {
+    const event = (source: string | null) => asRole('service_role', `insert into public.inbound_operation_events(source_transport, source_id, tenant_resolution_status, evidence, idempotency_key)
+      values ('email', $1, 'unmatched', $2, 'email:' || $1) on conflict (idempotency_key) do update set evidence = excluded.evidence`, [brev, JSON.stringify(source ? { source_fingerprint: source } : {})])
+    await expect(event('9'.repeat(64))).rejects.toThrow('manual_mail_source_changed')
+    await event(FINGER)
+    await expect(event('9'.repeat(64))).rejects.toThrow('manual_mail_source_changed')
+    await event(null)
   })
 })

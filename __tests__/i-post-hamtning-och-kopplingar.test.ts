@@ -6,7 +6,13 @@ import { createFakeDb } from './helpers/poaMailFakeDb'
 
 type Row = Record<string, unknown>
 const io = vi.hoisted(() => ({ db: null as unknown as ReturnType<typeof createFakeDb>, letters: [] as Row[], broken: new Set<number>(), fetched: [] as number[],
-  reads: [] as string[], usable: true, dropConnection: new Set<number>(), verified: true }))
+  reads: [] as string[], usable: true, dropConnection: new Set<number>(), verified: true, retired: [] as string[], linked: false }))
+vi.mock('@/lib/inbound-mail/manualInboundRouting', async original => {
+  const real = await original<typeof import('@/lib/inbound-mail/manualInboundRouting')>()
+  // Bara proven för två samtidiga kanaler får en färdig koppling. Övriga prov kör den riktiga.
+  return { ...real, resolveManualDocumentRouting: async (input: Parameters<typeof real.resolveManualDocumentRouting>[0]) => io.linked ? { resolutionStatus: 'matched', companyId: 'bolag-a', customerId: 'kund',
+    requestId: 'fraga', request: { ...io.db.tables.grid_owner_information_requests[0] }, sites: [{ customerSiteId: 'plats', facilityId: null, units: [], bodyText: input.authoredText }], reasons: [], evidence: {}, senderCredible: true } : real.resolveManualDocumentRouting(input) }
+})
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   from: (table: string) => {
     const q = io.db.client.from(table) as Record<string, (...args: unknown[]) => unknown>
@@ -20,7 +26,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
       }
     } })
   },
-  rpc: async () => ({ data: false, error: null }),
+  rpc: async (_name: string, args: Record<string, unknown>) => ({ data: io.retired.includes(String(args?.p_provider_id)), error: null }),
 } }))
 vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))
 vi.mock('@/lib/email/manualOperationsMailbox', () => ({ resolveManualMailboxSecret: () => 'synthetic-password' }))
@@ -58,7 +64,7 @@ const round = async (minutes = 5) => { vi.setSystemTime(new Date(Date.now() + mi
 
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(start); vi.stubEnv('MANUAL_MAIL_AI_ENABLED', '0')
-  io.letters = []; io.broken = new Set(); io.dropConnection = new Set(); io.fetched = []; io.reads = []; io.verified = true
+  io.letters = []; io.broken = new Set(); io.dropConnection = new Set(); io.fetched = []; io.reads = []; io.verified = true; io.retired = []; io.linked = false
   io.db = createFakeDb({ manual_communication_mailboxes: [{ id: 'mailbox-1', company_id: null, environment: 'production', is_active: true, is_verified: true,
     imap_host: 'imap.example.test', imap_username: 'post@example.test', from_email: 'post@example.test', last_polled_at: null, poll_interval_minutes: 5, locked_at: null, metadata: {} }],
   manual_inbound_messages: [], inbound_operation_events: [], grid_owner_information_requests: [], grid_owner_contact_channels: [], platform_actor_contacts: [],
@@ -66,6 +72,17 @@ beforeEach(async () => {
   const db = io.db.client as { from: (table: string) => Record<string, unknown> }, from = db.from
   db.from = table => { const q = from(table); q.not = () => q; const eq = q.eq as (c: string, v: unknown) => unknown
     q.eq = (c: string, v: unknown) => c === 'metadata' && typeof v === 'string' ? (isDeepStrictEqual(mailbox().metadata, JSON.parse(v)) ? q : eq('id', 'none')) : eq(c, v)
+    // Databasens spärr för händelsen, se 20270120679952. SQL-provet kör den riktiga.
+    if (table === 'inbound_operation_events') {
+      const upsert = q.upsert as (value: Row, options: unknown) => unknown, then = q.then as (ok: unknown, no: unknown) => unknown
+      let next: Row = {}
+      q.upsert = (value: Row, options: unknown) => { next = value; return upsert(value, options) }
+      q.then = (ok: (value: unknown) => unknown, no: unknown) => {
+        const source = (next.evidence as Row | undefined)?.source_fingerprint
+        if (source && stored().some(row => row.id === next.source_id && (row.extracted_payload as Row).source_fingerprint !== source)) return Promise.resolve({ data: null, error: { code: '23514', message: 'manual_mail_source_changed' } }).then(ok)
+        return then(ok, no)
+      }
+    }
     const or = q.or as (e: string) => unknown
     q.or = (e: string) => { or(e.replace(/(locked_at\.lt\.)(.*)$/, '$1"$2"')); return q }
     return q }
@@ -195,6 +212,101 @@ describe('OPS-049: samma brev via två kanaler', () => {
     const before = JSON.stringify(stored())
     await viaImap(10)
     expect(JSON.stringify(stored())).toBe(before)
+  })
+  /** Kör den andra kanalen mitt i den första, precis före en viss databasåtgärd. */
+  const during = (table: string, step: string, nth: number, other: () => Promise<unknown>) => {
+    const db = io.db.client as { from: (table: string) => Record<string, (...args: unknown[]) => unknown> }, from = db.from
+    let seen = 0, started = false
+    db.from = name => {
+      const q = from(name)
+      if (name !== table || started) return q
+      const act = q[step]
+      q[step] = (...args: unknown[]) => {
+        const result = act.apply(q, args)
+        if (started || ++seen !== nth) return result
+        started = true
+        for (const end of ['then', 'maybeSingle'] as const) {
+          const finish = q[end]
+          q[end] = end === 'then' ? (ok: unknown, no: unknown) => other().then(() => finish.call(q, ok, no)) : async (...rest: unknown[]) => { await other(); return finish.apply(q, rest) }
+        }
+        return result
+      }
+      return q
+    }
+    return () => started
+  }
+  const linkable = () => {
+    io.linked = true
+    io.db.tables.grid_owner_information_requests = [{ id: 'fraga', company_id: 'bolag-a', customer_id: 'kund', customer_site_id: 'plats', grid_owner_id: 'nat', case_reference: 'GX-FIR-ABCDEF12',
+      recipient_email: 'svar@natbolag.example', request_type: 'other', channel: 'manual_email', status: 'waiting_manual_response', metadata: {} }]
+    io.db.tables.grid_owner_contact_channels = [{ id: 'kontakt', grid_owner_id: 'nat', email: 'svar@natbolag.example', is_active: true, is_verified: true, channel_type: 'manual_email' }]
+    io.db.tables.customer_sites = [{ id: 'plats', company_id: 'bolag-a', customer_id: 'kund', facility_id: '735999100000000001' }]
+    io.db.tables.customers = [{ id: 'kund', company_id: 'bolag-a' }]
+  }
+  const reference = 'Svar om GX-FIR-ABCDEF12'
+  const viaMailbox = () => viaImap(10, reference), viaWebhook = () => ingestManualInboundEmail(webhook(10, { bodyText: reference }))
+  const events = () => io.db.tables.inbound_operation_events
+  const outcome = () => ({ rader: stored().length, bolag: stored()[0].company_id, fraga: stored()[0].request_id, status: stored()[0].resolution_status,
+    verifierad: (stored()[0].extracted_payload as Row).sender_verification && ((stored()[0].extracted_payload as Row).sender_verification as Row).status, handelse: events().map(row => [row.company_id, row.tenant_resolution_status]) })
+  const linked = { rader: 1, bolag: 'bolag-a', fraga: 'fraga', status: 'matched', verifierad: 'verified', handelse: [['bolag-a', 'matched']] }
+
+  it('motprov: den verifierade hämtningen ensam kopplar brevet', async () => {
+    linkable(); expect(await viaMailbox()).toMatchObject({ errors: [] })
+    expect(outcome()).toEqual(linked)
+  })
+  it.each([['kopplingen', 'manual_inbound_messages', 'update', 1], ['underlaget', 'manual_inbound_messages', 'update', 2], ['händelsen', 'inbound_operation_events', 'upsert', 1],
+    ['slutläget', 'manual_inbound_messages', 'update', 3]] as const)('den verifierade hämtningen hinner klart precis före den osäkra kopians skrivning av %s', async (_name, table, step, nth) => {
+    linkable()
+    const ran = during(table, step, nth, viaMailbox)
+    expect(await viaWebhook()).toMatchObject({ companyId: 'bolag-a', resolutionStatus: 'matched' })
+    expect(ran()).toBe(true)
+    expect(outcome()).toEqual(linked)
+  })
+  it.each([1, 2, 3])('den osäkra kopian hinner klart mitt i den verifierade hämtningen, före skrivning %i, utan att ta över', async nth => {
+    linkable()
+    await viaWebhook()
+    const ran = during('manual_inbound_messages', 'update', nth, viaWebhook)
+    expect(await viaMailbox()).toMatchObject({ errors: [] })
+    expect(ran()).toBe(true)
+    expect(outcome()).toEqual(linked)
+  })
+  it('båda kanalerna är mitt i: den osäkra har sparat brevet men inte kopplat det när hämtningen tar vid', async () => {
+    linkable()
+    let resume!: () => void
+    const wait = new Promise<void>(resolve => { resume = resolve })
+    let reached!: () => void
+    const waiting = new Promise<void>(resolve => { reached = resolve })
+    during('manual_inbound_messages', 'update', 1, async () => { reached(); await wait })
+    const slow = viaWebhook()
+    await waiting
+    // Den osäkra kopian skriver sin koppling mellan hämtningens förstärkning och hämtningens egen koppling.
+    during('manual_inbound_messages', 'update', 2, async () => { resume(); await slow })
+    expect(await viaMailbox()).toMatchObject({ errors: [] })
+    expect(outcome()).toEqual(linked)
+  })
+  it('ett brev som den osäkra kopian kallade automatsvar kan stärkas, men inte ett som en person har valt bort', async () => {
+    linkable()
+    await ingestManualInboundEmail(webhook(10, { bodyText: reference, autoReplyHeaders: { 'auto-submitted': 'auto-replied' } }))
+    expect(stored()[0].resolution_status).toBe('ignored')
+    await viaMailbox()
+    expect(outcome()).toEqual(linked)
+    Object.assign(stored()[0], { company_id: null, request_id: null, resolution_status: 'ignored', correlation_evidence: {}, extracted_payload: { source_fingerprint: 'annan', source_fingerprint_version: 2 } })
+    const before = JSON.stringify(stored())
+    io.letters[0].seen = false; io.letters.push(letter(11)); Object.assign(io.letters[1], { source: io.letters[0].source, envelope: io.letters[0].envelope })
+    await round()
+    expect(JSON.stringify(stored())).toBe(before)
+  })
+  it.each(['<brev-10@natbolag.example>', 'brev-10@natbolag.example'])('ett raderat brev kommer inte tillbaka via den andra kanalens skrivsätt: %s', async retired => {
+    io.retired = [retired]
+    for (const id of ['<brev-10@natbolag.example>', 'brev-10@natbolag.example']) expect(await ingestManualInboundEmail(webhook(10, { providerMessageId: id }))).toMatchObject({ reason: 'retired_source' })
+    expect(stored()).toEqual([])
+  })
+  it('brev-id sparas likadant från båda kanalerna, och ett äldre id utan parenteser hittas', async () => {
+    await ingestManualInboundEmail(webhook(10, { providerMessageId: 'brev-10@natbolag.example' }))
+    expect(stored()[0].provider_message_id).toBe('<brev-10@natbolag.example>')
+    stored()[0].provider_message_id = 'brev-10@natbolag.example'
+    await viaImap(10)
+    expect(stored()).toHaveLength(1)
   })
   it('de två matchningsstegen gör inget uppslag två gånger', async () => {
     Object.assign(io.letters, [])

@@ -8,7 +8,8 @@ Utan den andra fungerar läsningen som förut, men utan kvitton.
 | Migrering | SHA-256 |
 | --- | --- |
 | `20270120679950_manual_mail_original_part.sql` | `2ee92121f544098d184d60258780decf62f266695fc3f763fa4626b1a063c996` |
-| `20270120679951_manual_mail_model_runs.sql` | `0a2a9eb4cc4aaa3fc67699fdace91bff5286ee508697c1f16733642e6c1a57ce` |
+| `20270120679951_manual_mail_model_runs.sql` | `dbe541ff0e779c88f15f1ef166e19c7a2471374d159aff1f41ca4563aede5da8` |
+| `20270120679952_manual_mail_event_source.sql` | `3b585beaea8ed57a794543138a00661614ca6592981b3fe79a8f92eb65f73f08` |
 
 Schemafil, databastyper och manifest är inte ändrade. De tas om vid nästa samling.
 
@@ -17,11 +18,11 @@ Schemafil, databastyper och manifest är inte ändrade. De tas om vid nästa sam
 | Fall | Allvar | Dom | Bevis |
 | --- | --- | --- | --- |
 | OPS-048 | hög | RÄTTAD | Ett brev som inte går att läsa får egna omtag, även när det är markerat som läst, och senare brev tas i samma varv. Efter fem försök prövas det en gång per dygn tills det går att läsa eller har tagits bort. Varv med fel räknas inte som lyckade. Brevlådan visar felet så länge ett brev saknas. Tre fel i rad avslutar varvet, så att ett driftavbrott inte förbrukar alla brevens försök. Prov: `i-post-hamtning-och-kopplingar`, `manual-mailbox-poll-scheduling`. |
-| OPS-049 | hög | RÄTTAD | De två matchningsstegen delar uppslag inom ett brev. Samma brev via två kanaler blir ett ärende när avsändare, ämne, text, bilagor, svarshänvisningar, brevlåda och bolag är lika. En osäker kopia ändrar aldrig något. En verifierad kopia får bara stärka ett ärende som ännu inte är kopplat till ett bolag. Skiljer något sig hålls breven isär för granskning som förut. Prov: `i-post-hamtning-och-kopplingar`. |
+| OPS-049 | hög | RÄTTAD | De två matchningsstegen delar uppslag inom ett brev. Samma brev via två kanaler blir ett ärende när avsändare, ämne, text, bilagor, svarshänvisningar, brevlåda och bolag är lika. En osäker kopia ändrar aldrig något. En verifierad kopia får bara stärka ett ärende som ännu inte är kopplat till ett bolag. Behandlas båda samtidigt kan den osäkra kopian varken skriva över eller ta över det verifierade ärendet, och dess händelse nekas av databasen. Brev-id sparas likadant från båda kanalerna. Skiljer något sig hålls breven isär för granskning som förut. Prov: `i-post-hamtning-och-kopplingar`. |
 | OPS-050 | hög | RÄTTAD | Se OPS-093. |
 | OPS-090 | medel | RÄTTAD för hämtningen, VÄNTAR A för sidan | Hämtningen läser bara den valda bilagan. Behörighet och skyddad kund prövas innan filen läses, och brevet måste fortfarande höra till samma bolag. Kontrollsumma och en åtkomstlogg per hämtning är kvar. Prov: `manual-mail-review-attachment-access`, `i-post-kvitton-sql`. **Sidan:** `manualMailReviewQueue.ts` ägs av A. A:s migrering `manual_mail_controlled_open` och dess ändring av `getManualMailReviewDetail` lämnar redan bara filuppgifter till sidan, så inget mer behövs när A slås ihop. |
 | OPS-092 | medel | RÄTTAD | Samma fil i samma brev läses en gång, både lokalt och av modellen. Varje original får egna poster med sin egen hänvisning. Ett sparat svar där två kopior skiljer sig används inte. Långa stycken i bilagor delas efter samma regel i båda vägarna, aldrig intill en siffra. Går det inte att dela säkert blir det granskning. Prov: `i-post-bilagor`, `manual-mail-document-evidence`. |
-| OPS-093 | hög | RÄTTAD | Tabellen `manual_mail_model_runs` får ett kvitto per körning i samma transaktion som bokningen: modell, utfall, skäl, förbrukning och kostnad om den är känd. Den innehåller ingen brevtext. Vid upprepade skrivkonflikter avslutar databasen samma körning under radlås, utan nytt modellanrop och utan att skriva över annat. Har brevet flyttats sparas bara kvittot. Prov: `i-post-modellkorningar`, `i-post-kvitton-sql`. |
+| OPS-093 | hög | RÄTTAD | Tabellen `manual_mail_model_runs` får ett kvitto per körning i samma transaktion som bokningen: modell, utfall, skäl, förbrukning och kostnad om den är känd. Den innehåller ingen brevtext och är klassad som blandad: tomt bolag betyder att brevet inte var kopplat. Vid upprepade skrivkonflikter avslutar databasen samma körning under radlås, utan nytt modellanrop och utan att skriva över annat. Har brevet flyttats sparas bara kvittot. Prov: `i-post-modellkorningar`, `i-post-kvitton-sql`. |
 
 ## Ändrade äldre prov
 
