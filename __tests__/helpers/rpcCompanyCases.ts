@@ -870,6 +870,8 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_void_invoice_draft_v1: { prepare: () => invoiceItem },
   gridex_void_invoice_fee_group_draft_v1: { args: () => ({ p_review_hash: 'a'.repeat(64) }) },
   gridex_list_consolidated_invoice_reviews_v1: { args: () => ({ p_billing_month: '2026-12', p_after_invoice_id: null }), prepare: () => both('gridex_invoice_groups.drafts', "billing_month='2026-12'") },
+  gridex_preview_mixed_invoice_group_selection_v1: { args: () => ({ p_billing_month: '2026-12', p_environment: 'test' }),
+    prepare: () => `delete from gridex_invoice_file_archive.mixed_members; ${exportCompany('file_export')}; ${both('gridex_invoice_groups.drafts', "billing_month='2026-12',environment='test',provider='file_export'")}` },
   gridex_prepare_mixed_invoice_month_file_v1: { args: pick => ({ p_billing_month: '2026-12', p_intent_id: '60000000-0000-4000-8000-000000000002', p_selection: [{ kind: 'group', invoiceId: pick('customer_invoices'), reviewHash: 'a'.repeat(64) }] }),
     prepare: () => `delete from gridex_invoice_file_archive.mixed_members; ${exportCompany('file_export')}; ${both('gridex_invoice_groups.drafts', "billing_month='2026-12',environment='test',provider='file_export'")}` },
   gridex_approve_invoice_export_item_v1: { args: pick => ({ p_export_item_id: pick('invoice_export_items'), p_expected_context: { item: {}, invoice: {}, underlay: {}, pricing_run: {} }, p_review_hash: 'a'.repeat(64) }), prepare: () => `${exportCompany('nordfin')}; ${invoiceItem}` },

@@ -208,6 +208,7 @@ export const WITHOUT_ID: Record<string, string> = {
     'gridex_metering_archive_members_v1', 'gridex_missing_metering_points_v1', 'gridex_monthly_billing_state_v1',
     'gridex_producer_candidates_v1', 'gridex_producer_handlers_v1', 'gridex_transport_reviews_v1',
     'public_contract_feed_fingerprint_v1', 'ediel_read_production_settlement_settings_v1', 'gridex_preview_invoice_file_selection_v2'),
+  ...each('Förhandsvisar grupper för en månad. Endast bolag och aktör, inget grupp-id i anropet.', 'gridex_preview_mixed_invoice_group_selection_v1'),
   ...each('Läser prognosunderlag, filterval eller portfölj bara för det angivna bolaget.',
     'gridex_analytics_filter_options_v1', 'gridex_customer_portfolio_bidding_zones', 'gridex_customer_portfolio_monthly_internal', 'gridex_forecast_point_inventory_v2'),
   ...each('Skriver bara för det angivna bolaget.', 'gridex_claim_invoice_provider_events', 'gridex_claim_invoice_provider_events_for_operator_v1', 'canonical_run_architecture_reconciliation', 'gridex_reconcile_company_onboarding_tasks_v1', 'gridex_run_end_to_end_reconciliation', 'gridex_refresh_metering_actuals_v1', 'gridex_snapshot_customer_portfolio_month', 'ediel_propose_production_payouts_v1',

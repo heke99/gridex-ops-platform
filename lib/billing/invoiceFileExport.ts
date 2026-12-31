@@ -737,7 +737,7 @@ export async function previewInvoiceFileSelection(input: {
     p_environment: input.environment,
   })
   if (error) throw intentError(error)
-  if (!Array.isArray(data) || data.length > 1000 || !data.every(isInvoiceFileSelectionItem) ||
+  if (!Array.isArray(data) || !data.every(isInvoiceFileSelectionItem) ||
       new Set(data.map(item => item.itemId.toLowerCase())).size !== data.length) {
     throw staleSelection()
   }
@@ -755,7 +755,7 @@ export async function previewInvoiceFileGroups(input: {
     p_company_id: input.companyId, p_billing_month: input.billingMonth,
     p_environment: input.environment, p_actor_user_id: input.actorUserId,
   })
-  if (error || !Array.isArray(data) || data.length > 1000 || !data.every(isInvoiceFileGroupSelectionItem)) throw staleSelection()
+  if (error || !Array.isArray(data) || !data.every(isInvoiceFileGroupSelectionItem)) throw staleSelection()
   return data.map(({ invoiceId, reviewHash }) => ({ invoiceId, reviewHash }))
 }
 

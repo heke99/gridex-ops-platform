@@ -80,6 +80,7 @@ vi.mock('@/lib/billing/providers/registry', async (importOriginal) => ({
   loadTenantInvoiceProviderSelection: ports.providerSelection,
 }))
 
+import { readSignedInvoiceFileIntent } from '@/lib/billing/invoiceFileIntentToken'
 import Page from '@/app/admin/billing/page'
 import type { InvoiceReviewRow } from '@/lib/billing/invoiceReviewData'
 
@@ -106,6 +107,21 @@ describe('OPS-1711-38 invoice file scope in a customer-filtered view', () => {
     ports.rows.mockResolvedValue([reviewRow('customer-a', 'underlay-a'), reviewRow('customer-b', 'underlay-b')])
     ports.fileSelection.mockResolvedValue([item(1), item(2)])
     ports.fileHistory.mockResolvedValue([])
+  })
+
+  it.each([999, 1000, 1001, 2001])('delar %i fakturor i stabil ordning med egen nyckel per del', async count => {
+    const items = Array.from({ length: count }, (_, n) => item(n + 1)).reverse()
+    ports.fileSelection.mockResolvedValue(items)
+    const html = await renderBillingFeedback({})
+    const keys = [...html.matchAll(/name="export_receipt_v2" value="([^"]+)"/g)].map(match => match[1])
+    const parts = [...html.matchAll(/name="export_intent_v2" value="([^"]+)"/g)].map(match => readSignedInvoiceFileIntent(match[1]))
+    expect(parts).toHaveLength(Math.ceil(count / 1000))
+    expect(new Set(keys).size).toBe(parts.length)
+    expect(parts.map(part => part.intentId)).toEqual(keys)
+    expect(parts.map(part => part.scope.selection.length)).toEqual(parts.map((_, i) => Math.min(1000,count-i*1000)))
+    expect(parts.flatMap(part => part.scope.selection.map(row => row.itemId))).toEqual(items.map(row => row.itemId).sort())
+    if (parts.length > 1) expect(html).toContain('Skapa fil 1 av ' + parts.length)
+    expect(ports.createFile).not.toHaveBeenCalled()
   })
 
   it('does not offer the company month file from a customer-filtered view and links to the month overview', async () => {
