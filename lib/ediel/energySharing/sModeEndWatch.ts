@@ -88,6 +88,7 @@ export async function defaultSModeEndWatchDeps(): Promise<SModeEndWatchDeps> {
       const targets: SModeWatchTarget[] = []
       let after: string | null = null
       for (;;) {
+        // service-role-undantag PLATTFORMSJOBB_ALLA_BOLAG: svepet läser gällande bevis för alla bolag och prövar sedan varje bolag för sig.
         let query = supabaseService.from('ediel_energy_sharing_s_activations')
           .select('id, company_id, environment').is('revoked_at', null).eq('edition', 'P27')
           .in('environment', [...environments])
