@@ -3,7 +3,8 @@ import { tenantSelect } from '@/lib/supabase/tenantQuery'
 type Metering = { review: number; stopped: number; requested: number
   decisions: ReadonlyArray<{ meteringPointId: string; customerId: string | null; decision: string }> }
 type Underlays = { results: ReadonlyArray<{ underlayId: string | null; status: string; heldPoint?: unknown; stoppedCustomerId?: string }>
-  heldPoints?: ReadonlyArray<{ meteringPointId: string }>; priceTimelineReviewContractIds?: readonly string[] }
+  heldPoints?: ReadonlyArray<{ meteringPointId: string }>; priceTimelineReviewContractIds?: readonly string[]
+  priceTimelineReviewOwners?: Readonly<Record<string, string | null>> }
 
 const pointOf = (held: unknown): string | null => {
   const id = held && typeof held === 'object' ? (held as { meteringPointId?: unknown }).meteringPointId : null
@@ -81,9 +82,15 @@ async function stoppedCustomers(companyId: string, metering: Metering, underlays
     else rowsWithoutCustomer += 1
   }
   for (const point of underlays.heldPoints ?? []) hold(point.meteringPointId)
-  // Ett avtal vars prisversioner ändrades har alltid minst en egen rad ovan.
+  // Avtal med flera prisdelar kan också ha enbart färdiga rader.
+  let contractsWithoutCustomer = 0
+  for (const id of underlays.priceTimelineReviewContractIds ?? []) {
+    const owner = underlays.priceTimelineReviewOwners?.[id]
+    if (typeof owner === 'string' && owner) customers.add(owner)
+    else contractsWithoutCustomer += 1
+  }
   const unknown = meteringWithoutCustomer + heldWithoutCustomer.size
-    + Math.max(rowsWithoutCustomer, underlays.priceTimelineReviewContractIds?.length ?? 0)
+    + Math.max(rowsWithoutCustomer, contractsWithoutCustomer)
   return { customers, unknown, blocked: customers.size + unknown }
 }
 

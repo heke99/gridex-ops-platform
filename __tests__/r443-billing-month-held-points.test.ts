@@ -301,6 +301,12 @@ it('nekat prisunderlag med rätt bolag och avtal håller bara det avtalet', asyn
   const result = await refusing('billing_underlay_supply_contract_price_basis_required', '23514', () => automate(),
     { companyId: A, contractId: own.contract, reason: 'supply_contract_price_basis' })
   expect(result).toMatchObject({ priceTimelineReviewContractIds: [own.contract], readyForPricing: 1, needsReview: 1 })
+  const { selectInternalDrafts } = await import('@/lib/billing/stoppedCustomers')
+  const ready = result.results.find(row => row.status === 'ready_for_pricing')!
+  const checks = { decisions: [], stopped: 0, review: 0, requested: 0 }
+  expect(await selectInternalDrafts(A, checks, result, result.failedCustomerIds ?? []))
+    .toEqual({ blocked: 1, ids: [ready.underlayId] })
+  expect(result.results.find(row => row.status === 'needs_review')).toMatchObject({ stoppedCustomerId: own.id })
   expect(await live()).toMatchObject([{ kwh: 700 }])
 }, LIMIT)
 

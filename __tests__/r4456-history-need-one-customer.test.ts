@@ -300,7 +300,7 @@ describe.each([
     it.each(companies)('$key: slutet är bekräftat i nästa månad och månaden behåller den svenska kalendern som är begärd', async company => {
       const late = await chain.switchIn(company, 'extra'), period = await chain.activate(late)
       await requestMonth(late)
-      const read = async () => (await run(company)).results.map(row => row.historyNeed).filter(row => row?.supplyPeriodId === period)
+      const read = async () => (await run(company)).results.map(row => row.historyNeed).filter(row => row && typeof row === 'object' && 'supplyPeriodId' in row && row.supplyPeriodId === period)
       const expected = [{ state: 'awaiting_qualification', customerId: late.customer, meteringPointId: late.pointId, supplyPeriodId: period, start: scenario.from, end: scenario.monthTo }]
       expect(await read()).toEqual(expected)
       const end = days.end

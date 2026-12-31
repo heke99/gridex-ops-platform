@@ -708,6 +708,7 @@ type GenerateUnderlaysInput = {
 
 type GeneratedUnderlays = Awaited<ReturnType<typeof storeUnderlayGenerationReceipt>> & {
   priceTimelineReviewContractIds?: readonly string[];
+  priceTimelineReviewOwners?: Readonly<Record<string, string | null>>;
   lockedEstimateReconciliationReviewCount?: number;
   failedCustomerIds?: readonly string[];
   /** Mätpunkter som databasen nekade i den här körningen, och varför. Övriga är sparade. */
@@ -833,7 +834,13 @@ async function generateBillingUnderlaysOnce(
   }
 
   const results: UnderlayResult[] = [];
-  const priceTimelineReviewContracts = new Set<string>();
+  // Flera prisdelar kräver särskild hantering även när varje enskild del är giltig.
+  // Vid motstridiga kunduppgifter får interna utkast aldrig gissa vem stoppet gäller.
+  const priceTimelineReviewContracts = new Map<string, string | null>();
+  const reviewPrice = (id: string, customer: string | null) => {
+    const previous = priceTimelineReviewContracts.get(id);
+    priceTimelineReviewContracts.set(id, previous === undefined || previous === customer ? customer : null);
+  };
   const heldPoints: HeldUnderlayPoint[] = [];
   const pendingStores: Array<{
     underlay: JsonRecord;
@@ -990,7 +997,7 @@ async function generateBillingUnderlaysOnce(
         pricedPeriods.push({ ...windows[0], period, contract, priceTimeline });
         return;
       }
-      if (contractId) priceTimelineReviewContracts.add(contractId);
+      if (contractId) reviewPrice(contractId, customerId);
       const scopedValues = (valuesByMeter.get(meteringPointId) ?? [])
         .filter((row) => text(row.supply_period_id) === text(period.id))
         .filter((row) => clipMeteringRowToSegment(row, entry.start, entry.end) !== null);
@@ -1019,7 +1026,7 @@ async function generateBillingUnderlaysOnce(
       }
       if (blocker) {
         for (const row of scopedValues) coveredValueIds.add(String(row.id));
-        results.push({ underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values",
+        results.push({ ...stopCustomer(customerId), underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values",
           sourceRows: scopedValues.length, warnings: [blocker] });
         return;
       }
@@ -1809,10 +1816,10 @@ async function generateBillingUnderlaysOnce(
         // held for review and the remaining commands are re-sent as a new batch.
         const basisContractId = refusedPriceBasisContract(error, input.companyId);
         if (basisContractId && eligibleStores.some(({ underlay }) => underlay.contract_id === basisContractId)) {
-          priceTimelineReviewContracts.add(basisContractId);
           const refused = eligibleStores.filter(({ underlay }) => underlay.contract_id === basisContractId);
           eligibleStores = eligibleStores.filter(({ underlay }) => underlay.contract_id !== basisContractId);
           for (const { result, underlay } of refused) {
+            reviewPrice(basisContractId, text(underlay.customer_id));
             const period = periods.find(row => row.id === underlay.supply_period_id);
             if (period && (period.status === "ending" || period.status === "ended")) {
               const description = `Kontrollera avtal och pris vid avslut för leveransperiod ${period.id} i ${input.billingMonth}. Fakturaunderlaget kunde inte sparas.`;
@@ -1821,6 +1828,7 @@ async function generateBillingUnderlaysOnce(
             }
             results.push({
               ...result,
+              ...stopCustomer(text(underlay.customer_id)),
               underlayId: null,
               status: "needs_review",
               warnings: [
@@ -1862,12 +1870,13 @@ async function generateBillingUnderlaysOnce(
           break;
         }
 
-        priceTimelineReviewContracts.add(contractId);
         const conflicted = eligibleStores.filter(({ underlay }) => underlay.contract_id === contractId);
         eligibleStores = eligibleStores.filter(({ underlay }) => underlay.contract_id !== contractId);
-        for (const { result } of conflicted) {
+        for (const { result, underlay } of conflicted) {
+          reviewPrice(contractId, text(underlay.customer_id));
           results.push({
             ...result,
+            ...stopCustomer(text(underlay.customer_id)),
             underlayId: null,
             status: "needs_review",
             warnings: [
@@ -1892,7 +1901,8 @@ async function generateBillingUnderlaysOnce(
     sourceRows: values.length,
     ...(heldPoints.length ? { heldPoints } : {}),
     ...(input.automationRun ? {
-      priceTimelineReviewContractIds: [...priceTimelineReviewContracts],
+      priceTimelineReviewContractIds: [...priceTimelineReviewContracts.keys()],
+      priceTimelineReviewOwners: Object.fromEntries(priceTimelineReviewContracts),
       lockedEstimateReconciliationReviewCount: reviews.length,
       ...(failedCustomers.size ? { failedCustomerIds: [...failedCustomers] } : {}),
     } : {}),

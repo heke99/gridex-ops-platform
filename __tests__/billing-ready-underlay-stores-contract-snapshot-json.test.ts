@@ -479,7 +479,7 @@ function priceConflict(details: string | null) {
   return { code: 'PT409', message: 'billing_price_timeline_changed', details }
 }
 
-it('holds a repeatedly conflicting contract and submits the unrelated customer through the ordinary batch', async () => {
+it.each([false, true])('holds a repeatedly conflicting contract and submits the unrelated customer through the ordinary batch (automation=%s)', async automated => {
   seedEngine(true)
   const customer = uuid(21), point = uuid(22), period = uuid(23), contract = uuid(24)
   tables.customer_supply_periods.push({
@@ -494,7 +494,12 @@ it('holds a repeatedly conflicting contract and submits the unrelated customer t
   storeErrors.push(error, error)
 
   const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
-  const result = await generateBillingUnderlaysForMonth({ companyId: C, billingMonth: '2026-09' })
+  const result = await generateBillingUnderlaysForMonth({ companyId: C, billingMonth: '2026-09',
+    ...(automated ? { automationRun: { id: uuid(70), lockToken: uuid(71) } } : {}) })
+  if (automated) {
+    expect(result).toMatchObject({ priceTimelineReviewOwners: { [CT]: CU }, failedCustomerIds: [CU] })
+    expect(result.results.find(row => row.status === 'needs_review')).toMatchObject({ stoppedCustomerId: CU })
+  }
   expect(result).toMatchObject({ readyForPricing: 1, needsReview: 1 })
   expect(result.results).toContainEqual(expect.objectContaining({
     underlayId: null, status: 'needs_review', sourceRows: 1,
@@ -503,7 +508,7 @@ it('holds a repeatedly conflicting contract and submits the unrelated customer t
   const contracts = rpcCalls.filter(call => call.fn === 'gridex_store_billing_underlay_batch').map(call =>
     (call.args.p_commands as Array<{ underlay: Row }>).map(command => command.underlay.contract_id),
   )
-  expect(contracts).toEqual([[CT, contract], [CT, contract], [contract]])
+  expect(contracts).toEqual(automated ? [[CT], [CT], [contract]] : [[CT, contract], [CT, contract], [contract]])
 })
 
 it.each([
@@ -895,7 +900,7 @@ describe('signed addendum effective price periods in ordinary underlay generatio
     const result = await runAutomation()
     expect(result).toMatchObject({
       status: 'completed', prepared: 1, blocked: 0, failed: 0,
-      underlayResult: { readyForPricing: 2, priceTimelineReviewContractIds: [CT] },
+      underlayResult: { readyForPricing: 2, priceTimelineReviewContractIds: [CT], priceTimelineReviewOwners: { [CT]: CU } },
     })
     expect(rpcCalls.filter(({ fn }) => fn === 'gridex_prepare_test_price_series_by_underlays_v1')).toEqual([{
       fn: 'gridex_prepare_test_price_series_by_underlays_v1',

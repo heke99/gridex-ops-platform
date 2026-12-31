@@ -86,3 +86,10 @@ it('väljer inte sista kunden godtyckligt vid ett byte på en hållen mätpunkt'
   expect(await selectInternalDrafts('b', checks, { results: [{ ...held, stoppedCustomerId: 'k1' }, ...ready] }, ['k1']))
     .toEqual({ blocked: 1, ids: ['u2'] })
 })
+it('flera prisdelar hos en kund håller enbart den kundens interna utkast', async () => {
+  const results = ['u1','u2','u3'].map(underlayId => ({ underlayId, status: 'ready_for_pricing' }))
+  const batch = { results, priceTimelineReviewContractIds: ['a','b'], priceTimelineReviewOwners: { a: 'k1', b: 'k1' } }
+  expect(await selectInternalDrafts('b', metering(), batch, [])).toEqual({ blocked: 1, ids: ['u2'] })
+  expect(await selectInternalDrafts('b', metering(), { ...batch, priceTimelineReviewOwners: { a: 'k1', b: null } }, []))
+    .toEqual({ blocked: 2, ids: [] })
+})
