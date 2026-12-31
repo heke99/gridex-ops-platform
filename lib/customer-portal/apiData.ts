@@ -680,7 +680,7 @@ export async function readPortalDocumentReferenceAlias(
   const payload = data as { kind?: unknown; document?: unknown }
   if (payload.kind === 'matched' && payload.document && typeof payload.document === 'object' && !Array.isArray(payload.document)) {
     await logPortalAccess({ context, route: '/api/v1/customer/documents', action: 'read_document_reference' })
-    const [document] = await withDocumentContractReferences(context, [payload.document as Record<string, unknown>])
+    const [document] = await withDocumentContractReferences(context, [payload.document as Record<string, unknown>], reference)
     return { kind: 'matched', document }
   }
   if (payload.kind === 'unmatched' || payload.kind === 'unavailable' || payload.kind === 'ambiguous') return { kind: payload.kind }

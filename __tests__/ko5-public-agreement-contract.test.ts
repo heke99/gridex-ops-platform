@@ -143,3 +143,59 @@ it('använder avtalsfältens schema för listor och båda metoderna för portalp
     expect(validate('portal-bundle', method, { documents: [{ contract_reference: 42 }] })).not.toEqual([])
   }
 })
+
+// portal_customer_document_reference_v2 returns physical documents without
+// source_table or contract IDs when legacy_reference supplied the match.
+function legacyDocument(documentId: string, authorization = false) {
+  return {
+    id: documentId, document_type: 'agreement', status: 'active', title: 'Avtal',
+    file_name: 'avtal.pdf', mime_type: 'application/pdf', file_size_bytes: 123,
+    public_url: null, document_version: null, created_at: revoked,
+    ...(authorization ? { uploaded_at: revoked } : {}),
+  }
+}
+
+it.each(['customer_documents', 'customer_authorization_documents'])('behåller avtalet från %s vid uppslag utan fullmakt med sidans dokumentreferens', async table => {
+  const physical = io.db.tables[table][0]
+  physical.power_of_attorney_id = null
+  const projected = legacyDocument(String(physical.id), table === 'customer_authorization_documents')
+  io.rpc.mockResolvedValueOnce({ data: [{ ...document, ...projected, source_table: table, cursor_id: physical.id,
+    public_reference_source: physical.id, cursor_source_rank: table === 'customer_authorization_documents' ? 1 : 2, power_of_attorney_id: null }], error: null })
+  const result = await listCompatiblePortalDocuments(context, page, true)
+  const listed = publicPortalDocument(context.companyId, result.items[0])
+  expect(listed.contract_reference).toBe(contract)
+  io.rpc.mockResolvedValueOnce({ data: { kind: 'matched', document: projected }, error: null })
+  const alias = await readPortalDocumentReferenceAlias(context, String(listed.document_reference))
+  expect(io.rpc).toHaveBeenLastCalledWith('portal_customer_document_reference_v2', {
+    p_company_id: owner.company_id, p_customer_id: owner.customer_id, p_public_reference: listed.document_reference,
+  })
+  expect(alias.kind === 'matched' && publicPortalDocument(context.companyId, alias.document)).toMatchObject({
+    contract_reference: contract, document_reference: listed.document_reference,
+  })
+})
+
+it('lämnar anläggningen tom vid motstridiga kopplingar till två av samma kunds anläggningar', async () => {
+  io.db.tables.customer_sites.push({ ...owner, id: id(9), facility_reference: 'facility_zyxwvutsrqponmlkjihgfedcba012345' })
+  const power = io.db.tables.powers_of_attorney[0]
+  power.site_id = id(9)
+  expect(await list()).toMatchObject({ contract_reference: contract, facility_reference: null })
+  power.site_id = power.customer_site_id
+  expect(await list()).toMatchObject({ facility_reference: facility })
+  power.customer_site_id = null
+  expect(await list()).toMatchObject({ facility_reference: facility })
+})
+
+it.each(['annan kund', 'annat bolag', 'arkiverat', 'dubbla källor', 'utbytt källa', 'fel referens'])('avvisar osäker avtalskoppling i äldre dokumentuppslag, %s', async reason => {
+  const source = io.db.tables.customer_authorization_documents[0]
+  const projected = legacyDocument(String(source.id), true)
+  const dto = publicPortalDocument(context.companyId, projected)
+  if (reason === 'annan kund') source.customer_id = id(10)
+  if (reason === 'annat bolag') source.company_id = id(11)
+  if (reason === 'arkiverat') source.status = 'archived'
+  if (reason === 'dubbla källor' || reason === 'utbytt källa') io.db.tables.customer_documents[0].id = source.id
+  if (reason === 'utbytt källa') io.db.tables.customer_authorization_documents = []
+  io.rpc.mockResolvedValueOnce({ data: { kind: 'matched', document: projected }, error: null })
+  const reference = reason === 'fel referens' ? 'document_abcdefghijklmnopqrstuvwxy0123456' : String(dto.document_reference)
+  const alias = await readPortalDocumentReferenceAlias(context, reference)
+  expect(alias.kind === 'matched' && publicPortalDocument(context.companyId, alias.document).contract_reference).toBeNull()
+})
