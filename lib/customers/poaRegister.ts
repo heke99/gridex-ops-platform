@@ -1,3 +1,4 @@
+import { readAllRows } from '@/lib/db/completeRead'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { GuardResult } from '@/lib/admin/guards'
 import { tenantReadCompanyId } from '@/lib/tenant/adminScope'
@@ -34,7 +35,7 @@ export async function readPoaRegister(client: Pick<SupabaseClient, 'from'>, admi
   const companyKeys = Array.from(new Set(powers.map((row) => text(row.company_id)).filter(Boolean)))
   const [customers, companies, requests] = await Promise.all([
     customerKeys.length ? client.from('customers').select('id,company_id,customer_number,full_name,company_name').in('id', customerKeys).in('company_id', companyKeys) : { data: [], error: null },
-    admin.isPlatformAdmin ? client.from('companies').select('id,name,legal_name,org_number').order('name').limit(500)
+    admin.isPlatformAdmin ? readAllRows<Row>((from, to) => client.from('companies').select('id,name,legal_name,org_number').order('name').order('id').range(from, to)).then((data) => ({ data, error: null }))
       : client.from('companies').select('id,name,legal_name,org_number').eq('id', companyId!),
     powers.length ? client.from('grid_owner_information_requests').select('id,company_id,customer_id,poa_id,last_error_message,metadata').in('company_id', companyKeys).in('poa_id', powers.map((row) => String(row.id))).eq('metadata->counterparty_reply->>requires_review', 'true') : { data: [], error: null },
   ])

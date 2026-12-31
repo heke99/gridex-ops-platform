@@ -1,3 +1,5 @@
+import { formatSwedishTime } from '@/lib/time/swedishTime'
+import { readByIds } from '@/lib/db/completeRead'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { isPlatformAdminContext } from '@/lib/admin/guards'
 import { canPresentAdminAction, canPresentAdminLink, canPresentOperationalAction } from '@/lib/admin/actionPresentation'
@@ -7,7 +9,7 @@ import AdminHeader from '@/components/admin/AdminHeader'
 import SubmitButton from '@/components/admin/customers/document-card/SubmitButton'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
-import { listAllBillingUnderlays, listAllPartnerExports } from '@/lib/cis/db'
+import { listBillingUnderlaysByIds, listAllPartnerExports } from '@/lib/cis/db'
 import { updatePartnerExportStatusAction } from '@/app/admin/cis/actions'
 import { canChangePartnerExportHandling } from '@/lib/cis/partnerExportHandling'
 import { REJECTED_EXPORT_MESSAGES, REJECTED_EXPORT_SAVED, REJECTED_EXPORT_SETTLED } from '@/lib/billing/rejectedPartnerExport'
@@ -82,19 +84,13 @@ export default async function AdminPartnerExportsPage({
  const exportKind = (params.exportKind ?? 'all').trim()
  const query = (params.q ?? '').trim()
 
- const [exports, underlays] = await Promise.all([
- listAllPartnerExports({
+ const exports = await listAllPartnerExports({
  status,
  exportKind,
  query,
  companyId,
- }),
- listAllBillingUnderlays({
- status: 'all',
- query: '',
- companyId,
- }),
- ])
+ })
+ const underlays = await listBillingUnderlaysByIds(exports.flatMap(row => row.billing_underlay_id ? [row.billing_underlay_id] : []), companyId)
 
  const underlayMap = new Map(underlays.map((row) => [row.id, row]))
  const exportCompanies = [...new Set(exports.map(row => row.company_id ?? companyId).filter((id): id is string => Boolean(id)))]
@@ -107,11 +103,10 @@ export default async function AdminPartnerExportsPage({
  // En rad som väntar på ett nytt försök, eller som stoppades efter att den köades, kan avgöras här; databasen prövar resten.
  const failedIds = writableCompanies.size ? exports.filter(row => row.status === 'failed' && row.export_kind === 'billing_underlay').map(row => row.id) : []
  const waitingRows = failedIds.length
-   ? await labelClient.from('billing_export_run_items').select('partner_export_id,partner_result_type,status,retry_count,customer_id,message:last_error').in('company_id', exportCompanies).in('partner_export_id', failedIds).in('status', ['ready_for_retry', 'blocked'])
-   : { data: [], error: null }
- if (waitingRows.error) throw waitingRows.error
+   ? await readByIds<{ partner_export_id: string; partner_result_type: string | null; status: string; retry_count: number; customer_id: string; message: string | null }>(failedIds, ids => labelClient.from('billing_export_run_items').select('partner_export_id,partner_result_type,status,retry_count,customer_id,message:last_error').in('company_id', exportCompanies).in('partner_export_id', ids).in('status', ['ready_for_retry', 'blocked']), { key: row => row })
+   : []
  // Partnerns skäl gäller bara den egna raden. Det läses som message med kundens id, så att masken döljer en skyddad kunds text.
- const waiting = new Map((waitingRows.data ?? []).map(row => {
+ const waiting = new Map(waitingRows.map(row => {
    const rejected = row.status === 'ready_for_retry' && row.partner_result_type === 'rejected'
    return [row.partner_export_id, { rejected, attempted: !rejected || row.retry_count > 0, partnerReason: (rejected && row.message?.slice(0, 300)) || null }]
  }))
@@ -121,17 +116,17 @@ export default async function AdminPartnerExportsPage({
  // The page's export rows already select the company. Names remain subject to
  // customer-read policy and the same explicit company scope.
  const scopedLabels = (table: 'customers' | 'customer_sites', columns: string, ids: string[]) => {
-   const read = labelClient.from(table).select(columns).in('id', ids)
-   return companyId ? read.eq('company_id', companyId) : read
+   return readByIds<Record<string, unknown>>(ids, chunk => {
+     const read = labelClient.from(table).select(columns).in('id', chunk)
+     return companyId ? read.eq('company_id', companyId) : read
+   })
  }
  const [customerLabels, siteLabels] = canReadCustomers && customerIds.length ? await Promise.all([
    scopedLabels('customers', 'id,full_name,first_name,last_name,company_name,customer_number', customerIds),
-   siteIds.length ? scopedLabels('customer_sites', 'id,customer_id,site_name,street,facility_id', siteIds) : Promise.resolve({ data: [], error: null }),
- ]) : [{ data: [], error: null }, { data: [], error: null }]
- if (customerLabels.error) throw customerLabels.error
- if (siteLabels.error) throw siteLabels.error
- const customerById = new Map(((customerLabels.data ?? []) as unknown as Array<Record<string, unknown>>).map(row => [String(row.id), row]))
- const siteById = new Map(((siteLabels.data ?? []) as unknown as Array<Record<string, unknown>>).map(row => [String(row.id), row]))
+   siteIds.length ? scopedLabels('customer_sites', 'id,customer_id,site_name,street,facility_id', siteIds) : [],
+ ]) : [[], []]
+ const customerById = new Map(customerLabels.map(row => [String(row.id), row]))
+ const siteById = new Map(siteLabels.map(row => [String(row.id), row]))
  const text = (value: unknown) => typeof value === 'string' && value.trim() ? value : null
  const exportLabel = (kind: string) => ({ billing_underlay: 'Faktureringsunderlag', meter_values: 'Mätvärden', customer_snapshot: 'Kunduppgifter' })[kind] ?? 'Export till anslutet system'
 
@@ -242,7 +237,7 @@ export default async function AdminPartnerExportsPage({
  <div>Anläggning: <span className="font-medium break-words">{siteLabel}</span></div>
  <div>Mottagare: <span className="font-medium">{exportRow.target_system === 'billing_partner' ? 'Fakturapartner' : exportRow.target_system === 'nordfin' ? 'Nordfin' : exportRow.target_system === 'capway' ? 'Capway' : 'Anslutet system'}</span></div>
  <div>Extern referens: <span className="font-medium">{exportRow.external_reference ?? '—'}</span></div>
- <div>Köad: <span className="font-medium">{new Date(exportRow.queued_at).toLocaleString('sv-SE')}</span></div>
+ <div>Köad: <span className="font-medium">{formatSwedishTime(exportRow.queued_at)}</span></div>
  <div>Felorsak: <span className="font-medium">{exportRow.status === 'failed' ? 'Överföringen behöver kontrolleras. Kontakta ansvarig för anslutningen.' : 'Ingen felorsak registrerad för aktuell status.'}</span></div>
  </div>
  {showTechnicalDetails ? <details className="mt-3 rounded-xl border border-slate-200 p-3 text-xs"><summary className="cursor-pointer font-semibold">Tekniska uppgifter</summary><p className="mt-2 break-all">Export: {exportRow.id} · Kund: {exportRow.customer_id} · Anläggning: {exportRow.site_id} · Mätpunkt: {exportRow.metering_point_id} · Underlag: {exportRow.billing_underlay_id} · Källbegäran: {relatedUnderlay?.source_request_id} · System: {exportRow.target_system} · Typ: {exportRow.export_kind}</p><p className="mt-2 break-words">{exportRow.failure_reason}</p></details> : null}

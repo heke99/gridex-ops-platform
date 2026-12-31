@@ -1,3 +1,5 @@
+import { readAllRows, type ReadPage } from "@/lib/db/completeRead";
+import { mapWithConcurrency } from "@/lib/performance/mapWithConcurrency";
 import { pairedProductionProfile } from "@/lib/ediel/core/marketRole";
 import { activeProductionProfile, selectProductionMailboxes, productionTransportMode } from "./productionMailboxScope";
 import { tenantSelect } from "@/lib/supabase/tenantQuery"
@@ -141,6 +143,15 @@ export function goLiveReadErrorBlocker(label: string): string {
   return `Kunde inte läsa ${label}; beredskapen är okänd tills läsningen lyckas.`;
 }
 
+/** Alla rader, även fler än databasen lämnar i ett svar. */
+async function everyRow(readPage: (from: number, to: number) => ReadPage, key: string): Promise<{ data: DbRow[] | null; error: unknown }> {
+  try {
+    return { data: await readAllRows<DbRow>(readPage, { key: (row) => row[key] }), error: null };
+  } catch (error) {
+    return { data: null, error };
+  }
+}
+
 async function safeRows<T extends DbRow>(
   label: string,
   loader: () => Promise<{ data: unknown[] | null; error: unknown }>,
@@ -170,16 +181,18 @@ async function safeMaybeSingle<T extends DbRow>(
 }
 
 async function listCompanies(companyId?: string | null, sink?: GoLiveReadErrorSink): Promise<DbRow[]> {
-  const detailed = await safeRows<DbRow>("companies", async () => {
+  const detailed = await safeRows<DbRow>("companies", () => everyRow((from, to) => {
     let query = supabaseService
       .from("companies")
       .select(
         "id,name,org_number,organization_number,ediel_id,production_ediel_id,production_sender_sub_address,production_mailbox,production_application_reference,ediel_production_enabled,production_readiness_status,ediel_route_resolution_mode,ediel_shared_transport_mode",
       )
-      .order("name", { ascending: true });
+      .order("name", { ascending: true })
+      .order("id")
+      .range(from, to);
     if (companyId) query = query.eq("id", companyId);
     return query;
-  }, sink);
+  }, "id"), sink);
 
   if (detailed.length > 0) return detailed;
 
@@ -653,12 +666,13 @@ export async function listPlatformGoLiveSetupSummaries(): Promise<
   const viewErrors: GoLiveReadErrorSink = [];
   const viewRows = await safeRows<DbRow>(
     "platform_go_live_readiness_v",
-    async () =>
+    () => everyRow((from, to) =>
       supabaseService
         .from("platform_go_live_readiness_v")
         .select("*")
         .order("company_name", { ascending: true })
-        .limit(300),
+        .order("company_id")
+        .range(from, to), "company_id"),
     viewErrors,
   );
   if (viewRows.length > 0) {
@@ -691,12 +705,10 @@ export async function listPlatformGoLiveSetupSummaries(): Promise<
   if (companies.length === 0 && viewErrors.length > 0) {
     throw new Error(`go_live_read_failed:${unique(viewErrors).join(",")}`);
   }
-  const limited = companies.slice(0, 80);
+  // Den äldre vägen gör många läsningar per bolag. Fyra bolag åt gången räcker.
   return (
-    await Promise.all(
-      limited.map((company) =>
-        getCompanyGoLiveSetupSummary(String(company.id)),
-      ),
+    await mapWithConcurrency(companies, 4, (company) =>
+      getCompanyGoLiveSetupSummary(String(company.id)),
     )
   ).filter((summary): summary is GoLiveSetupSummary => Boolean(summary));
 }

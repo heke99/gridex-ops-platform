@@ -1,3 +1,4 @@
+import { databaseSearch, readByIds } from '@/lib/db/completeRead'
 import { supabaseService } from '@/lib/supabase/service'
 import type { LatestContractBucketFilter } from '@/lib/customer-contracts/db'
 import { tenantDb } from '@/lib/supabase/tenantDb'
@@ -127,6 +128,7 @@ type CustomerQuery = PromiseLike<CustomerQueryResult> & {
   eq: (column: string, value: string) => CustomerQuery
   not: (column: string, operator: string, value: unknown) => CustomerQuery
   or: (filters: string) => CustomerQuery
+  is: (column: string, value: boolean | null) => CustomerQuery
   order: (column: string, options?: { ascending?: boolean }) => CustomerQuery
   range: (from: number, to: number) => CustomerQuery
 }
@@ -374,6 +376,7 @@ async function loadPagedCustomerRows(params: {
     params.status
   )
     .order('created_at', { ascending: false })
+    .order('id', { ascending: true })
     .range(from, to)
 
   const [{ data, error, count }, counts, restricted] = await Promise.all([
@@ -399,18 +402,34 @@ async function loadPagedCustomerRows(params: {
   }
 }
 
+/**
+ * Databasen väljer ut kunder som kan passa. `matchesText` avgör sedan, efter att
+ * skyddade kunders uppgifter har dolts. Längsta ordet räcker som urval eftersom
+ * för- och efternamn kan ligga i olika fält.
+ */
+function customerSearchFilter(query: string): string | null {
+  const word = query.split(/\s+/).reduce((longest, part) => part.length > longest.length ? part : longest, '')
+  return databaseSearch(word, { texts: [
+    'full_name', 'company_name', 'email', 'phone', 'personal_number', 'org_number', 'customer_number', 'first_name', 'last_name',
+  ] })
+}
+
 async function loadCustomerRows(
   companyId: string | null,
-  includeHidden = false
+  options: { includeHidden: boolean; excludeTestData: boolean; customerType: CustomerTypeFilter; query: string; possibleDuplicate: boolean }
 ): Promise<CustomerListRow[]> {
+  const search = customerSearchFilter(options.query)
   const read = await readCompletePages<RawCustomerRow & { id: string }>(async (from, to) => {
-    const query = applyBaseCustomerFilters(
+    let filtered = applyCustomerTypeQueryFilter(applyBaseCustomerFilters(
       supabaseService.from('customers').select(CUSTOMER_LIST_SELECT, { count: 'exact' }) as unknown as CustomerQuery,
-      companyId, includeHidden
-    ).order('created_at', { ascending: false }).order('id', { ascending: true }).range(from, to)
+      companyId, options.includeHidden, options.excludeTestData
+    ), options.customerType)
+    if (search) filtered = filtered.or(search)
+    if (options.possibleDuplicate) filtered = filtered.is('possible_duplicate', true)
+    const query = filtered.order('created_at', { ascending: false }).order('id', { ascending: true }).range(from, to)
     const result = await query
     return { data: result.data as Array<RawCustomerRow & { id: string }> | null, error: result.error, count: result.count ?? null }
-  })
+  }, { pageSize: 1000, maxRows: 200_000, maxPages: 400 })
   if (read.kind !== 'complete') throw new Error(`customer_list_complete_read_required:${read.reason}`)
   if (read.rows.some(row => !row.company_id || (companyId && row.company_id !== companyId))) {
     throw new Error('customer_list_company_scope_mismatch')
@@ -472,17 +491,10 @@ async function hydrateDerivedCustomerData(rows: CustomerListRow[], companyId: st
 
   const siteContextPromise = (async () => {
     try {
-      let siteQuery = supabaseService
-        .from('customer_sites')
-        .select('id, customer_id, status, grid_owner_id')
-        .in('customer_id', customerIds)
-
-      if (companyId) siteQuery = siteQuery.eq('company_id', companyId)
-
-      const { data, error } = await siteQuery
-      if (error) throw error
-
-      const sites = (data ?? []) as CustomerSiteCountRow[]
+      const sites = await readByIds<CustomerSiteCountRow>(customerIds, (ids, from, to) => {
+        const query = supabaseService.from('customer_sites').select('id, customer_id, status, grid_owner_id').in('customer_id', ids)
+        return (companyId ? query.eq('company_id', companyId) : query).order('id').range(from, to)
+      })
       const customerIdBySiteId = new Map<string, string>()
       const siteIds: string[] = []
 
@@ -509,13 +521,12 @@ async function hydrateDerivedCustomerData(rows: CustomerListRow[], companyId: st
 
   const powersOfAttorneyPromise = (async () => {
     try {
-      const { data, error } = await supabaseService
+      return await readByIds<{ customer_id: string | null; status: string | null }>(customerIds, (ids, from, to) => supabaseService
         .from('powers_of_attorney')
         .select('id, customer_id, status')
-        .in('customer_id', customerIds)
-
-      if (error) throw error
-      return (data ?? []) as Array<{ customer_id: string | null; status: string | null }>
+        .in('customer_id', ids)
+        .eq('status', 'signed')
+        .order('id').range(from, to))
     } catch (error) {
       if (isMissingRelationError(error)) {
         return [] as Array<{ customer_id: string | null; status: string | null }>
@@ -528,13 +539,11 @@ async function hydrateDerivedCustomerData(rows: CustomerListRow[], companyId: st
     if (siteIds.length === 0) return [] as MeteringPointCountRow[]
 
     try {
-      const { data, error } = await supabaseService
+      return await readByIds<MeteringPointCountRow>(siteIds, (ids, from, to) => supabaseService
         .from('metering_points')
         .select('id, site_id, status')
-        .in('site_id', siteIds)
-
-      if (error) throw error
-      return (data ?? []) as MeteringPointCountRow[]
+        .in('site_id', ids)
+        .order('id').range(from, to))
     } catch (error) {
       if (isMissingRelationError(error)) return [] as MeteringPointCountRow[]
       throw error
@@ -658,7 +667,9 @@ export async function listCustomersPage(options: {
   }
 
   const includeHiddenRows = status === 'archived'
-  const baseRows = await loadCustomerRows(companyId, includeHiddenRows)
+  const baseRows = await loadCustomerRows(companyId, {
+    includeHidden: includeHiddenRows, excludeTestData, customerType, query, possibleDuplicate: flag === 'possible_duplicate',
+  })
   const visibleRows = excludeTestData
     ? baseRows.filter((row) => !matchesFlag(row, 'test_customers'))
     : baseRows

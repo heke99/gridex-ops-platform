@@ -19,7 +19,7 @@ const row = (company: string, message: string, rule: string, outcome: 'would_rej
 function fakeTenantDb(stored: Record<string, unknown>[], opts: { failUpsert?: boolean } = {}) {
   const calls: { companyId: string; unscoped: boolean }[] = []
   const chain = (rows: Record<string, unknown>[]) => ({
-    gte: (c: string, v: string) => ({ order: () => ({ limit: async (n: number) => ({ data: rows.filter(r => String(r[c]) >= v).slice(0, n), error: null }) }) }),
+    gte: (c: string, v: string) => ({ order: () => ({ order: () => ({ range: async (from: number, to: number) => ({ data: rows.filter(r => String(r[c]) >= v).slice(from, Math.min(to + 1, from + 1000)), error: null }) }) }) }),
   })
   const db = ((companyId: string) => ({
     companyId,
@@ -131,5 +131,15 @@ describe('läget logg ändrar aldrig kvittens eller affärseffekt', () => {
     await recordRuntimeRuleLog({ ...loggFel, company_id: X }, runtime, {}, fakeTenantDb(saved).write)
     expect(saved).toContainEqual(expect.objectContaining({ company_id: X, rule_id: 'UTILTS-MOTT-206-SVENSK-OFFSET', outcome: 'would_reject', ediel_message_id: loggFel.id }))
     expect(saved.every(r => !('raw_payload' in r) && !('payload' in r))).toBe(true)
+  })
+})
+
+describe('många mätningar', () => {
+  it('räknar alla rader även när databasen lämnar högst 1 000 per svar (OPS-016)', async () => {
+    const stored = Array.from({ length: 2_501 }, (_, n) => ({ ...row(X, `m${n}`, 'R-1', n === 2_500 ? 'would_reject' : 'passed'), id: `id-${n}` }))
+    const { db } = fakeTenantDb(stored)
+    const result = await readEdielRuleLogSummary({ companyId: X, periodDays: 28, now: new Date('2026-12-11T00:00:00Z') }, db)
+    expect(result.summaries[0]).toMatchObject({ assessed: 2_501, wouldReject: 1 })
+    expect(result.truncated).toBe(false)
   })
 })

@@ -1,3 +1,5 @@
+import { readAllRows } from '@/lib/db/completeRead'
+import { readCompanyCounts, type CompanyCounts } from '@/lib/platform/companyCounts'
 import { supabaseService } from '@/lib/supabase/service'
 import { systemAccountIdInList, withoutSystemAccounts } from '@/lib/auth/systemAccounts'
 import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
@@ -313,10 +315,13 @@ async function safeCount(table: string, filters: CountFilter[] = []): Promise<nu
     }
 
     const { count, error } = await query
-    if (error) return 0
-    return count ?? 0
-  } catch {
-    return 0
+    if (error) throw error
+    if (typeof count !== 'number') throw new Error('Antalet kunde inte läsas.')
+    return count
+  } catch (error) {
+    // Bara en tabell som inte finns är tom. Ett läsfel får aldrig se ut som noll och öppna för radering.
+    if (['42P01', '42703', 'PGRST205'].includes((error as { code?: string } | null)?.code ?? '')) return 0
+    throw error
   }
 }
 
@@ -394,35 +399,48 @@ export async function getCompanyDeleteBlockers(companyId: string): Promise<Gover
   return counts.filter((item) => item.count > 0)
 }
 
-// History tables whose per-company counts are NOT already computed by
-// getCompanyGovernanceSummary. The other HISTORY_TABLES counts are reused from
-// the summary to avoid duplicate exact-count queries per company.
-const EXTRA_DELETE_BLOCKER_TABLES = new Set([
-  'customer_authorization_documents',
-  'powers_of_attorney',
-  'supplier_switch_requests',
-  'grid_owner_data_requests',
-])
+type GovernanceCounts = {
+  activeUsers: number
+  pendingInvites: number | 'Ej tillgängligt'
+  contractOffers: number
+  publishedContractOffers: number
+  blockedBillingUnderlays: number
+  actorProfiles: number
+  latestAuditAt: string | null
+  latestEdielAt: string | null
+  history: Record<string, number>
+}
 
-export async function getCompanyGovernanceSummary(company: CompanyRow): Promise<GovernanceCompany> {
-  const companyId = company.id
+function governanceCounts(counts: CompanyCounts): GovernanceCounts {
+  return {
+    activeUsers: counts.count('activeMemberships'),
+    pendingInvites: counts.count('pendingInvitations'),
+    contractOffers: counts.count('contractOffers'),
+    publishedContractOffers: counts.count('publishedContractOffers'),
+    blockedBillingUnderlays: counts.count('blockedBillingUnderlays'),
+    actorProfiles: counts.count('actorProfiles'),
+    latestAuditAt: counts.at('auditAt'),
+    latestEdielAt: counts.at('edielMessagesCreatedAt'),
+    history: {
+      customers: counts.count('customers'),
+      customer_contracts: counts.count('contracts'),
+      customer_authorization_documents: counts.count('authorizationDocuments'),
+      powers_of_attorney: counts.count('powersOfAttorney'),
+      supplier_switch_requests: counts.count('supplierSwitches'),
+      grid_owner_data_requests: counts.count('gridOwnerRequests'),
+      ediel_messages: counts.count('edielMessages'),
+      metering_values: counts.count('meteringValues'),
+      billing_underlays: counts.count('billingUnderlays'),
+      partner_exports: counts.count('partnerExports'),
+      outbound_requests: counts.count('outboundRequests'),
+    },
+  }
+}
+
+async function readGovernanceCounts(companyId: string): Promise<GovernanceCounts> {
   const [
-    activeUsers,
-    pendingInvites,
-    customers,
-    contractOffers,
-    publishedContractOffers,
-    customerContracts,
-    edielMessages,
-    meteringValues,
-    billingUnderlays,
-    partnerExports,
-    outboundRequests,
-    actorProfiles,
-    blockedBillingUnderlays,
-    latestAuditAt,
-    latestEdielAt,
-    extraBlockerCounts,
+    activeUsers, pendingInvites, contractOffers, publishedContractOffers, actorProfiles,
+    blockedBillingUnderlays, latestAuditAt, latestEdielAt, history,
   ] = await Promise.all([
     safeCount('company_memberships', [
       { column: 'company_id', value: companyId },
@@ -430,18 +448,11 @@ export async function getCompanyGovernanceSummary(company: CompanyRow): Promise<
       { column: 'user_id', value: systemAccountIdInList(), op: 'not_in' },
     ]),
     countPendingCompanyInvitations(companyId),
-    safeCount('customers', [{ column: 'company_id', value: companyId }]),
     safeCount('contract_offers', [{ column: 'company_id', value: companyId }]),
     safeCount('public_contract_offers', [
       { column: 'company_id', value: companyId },
       { column: 'is_public', value: true },
     ]),
-    safeCount('customer_contracts', [{ column: 'company_id', value: companyId }]),
-    safeCount('ediel_messages', [{ column: 'company_id', value: companyId }]),
-    safeCount('metering_values', [{ column: 'company_id', value: companyId }]),
-    safeCount('billing_underlays', [{ column: 'company_id', value: companyId }]),
-    safeCount('partner_exports', [{ column: 'company_id', value: companyId }]),
-    safeCount('outbound_requests', [{ column: 'company_id', value: companyId }]),
     safeCount('ediel_actor_settings', [
       { column: 'company_id', value: companyId },
       { column: 'is_active', value: true },
@@ -452,33 +463,23 @@ export async function getCompanyGovernanceSummary(company: CompanyRow): Promise<
     ]),
     latestTimestamp('audit_logs', companyId),
     latestTimestamp('ediel_messages', companyId),
-    Promise.all(
-      HISTORY_TABLES.filter((item) => EXTRA_DELETE_BLOCKER_TABLES.has(item.table)).map(
-        async (item) => ({
-          ...item,
-          count: await safeCount(item.table, [{ column: 'company_id', value: companyId }]),
-        })
-      )
-    ),
+    Promise.all(HISTORY_TABLES.map(async ({ table }) =>
+      [table, await safeCount(table, [{ column: 'company_id', value: companyId }])] as const)),
   ])
-
-  // Rebuild the delete-blocker list in HISTORY_TABLES order, reusing already
-  // computed counts for the overlapping tables (same values as before, ~7 fewer
-  // count queries per company).
-  const reusedCounts: Record<string, number> = {
-    customers,
-    customer_contracts: customerContracts,
-    ediel_messages: edielMessages,
-    metering_values: meteringValues,
-    billing_underlays: billingUnderlays,
-    partner_exports: partnerExports,
-    outbound_requests: outboundRequests,
+  return {
+    activeUsers, pendingInvites, contractOffers, publishedContractOffers, actorProfiles,
+    blockedBillingUnderlays, latestAuditAt, latestEdielAt, history: Object.fromEntries(history),
   }
-  const extraByTable = new Map(extraBlockerCounts.map((item) => [item.table, item.count]))
-  const deleteBlockers: GovernanceCount[] = HISTORY_TABLES.map((item) => ({
-    ...item,
-    count: reusedCounts[item.table] ?? extraByTable.get(item.table) ?? 0,
-  })).filter((item) => item.count > 0)
+}
+
+export async function getCompanyGovernanceSummary(company: CompanyRow, counted?: CompanyCounts): Promise<GovernanceCompany> {
+  const {
+    activeUsers, pendingInvites, contractOffers, publishedContractOffers, actorProfiles,
+    blockedBillingUnderlays, latestAuditAt, latestEdielAt, history,
+  } = counted ? governanceCounts(counted) : await readGovernanceCounts(company.id)
+  const deleteBlockers: GovernanceCount[] = HISTORY_TABLES
+    .map((item) => ({ ...item, count: history[item.table] ?? 0 }))
+    .filter((item) => item.count > 0)
 
   return {
     id: company.id,
@@ -531,15 +532,15 @@ export async function getCompanyGovernanceSummary(company: CompanyRow): Promise<
     updated_at: company.updated_at ?? null,
     activeUsers,
     pendingInvites,
-    customers,
+    customers: history.customers ?? 0,
     contractOffers,
     publishedContractOffers,
-    customerContracts,
-    edielMessages,
-    meteringValues,
-    billingUnderlays,
-    partnerExports,
-    outboundRequests,
+    customerContracts: history.customer_contracts ?? 0,
+    edielMessages: history.ediel_messages ?? 0,
+    meteringValues: history.metering_values ?? 0,
+    billingUnderlays: history.billing_underlays ?? 0,
+    partnerExports: history.partner_exports ?? 0,
+    outboundRequests: history.outbound_requests ?? 0,
     missingEdielProfile: actorProfiles === 0,
     blockedBillingUnderlays,
     latestAuditAt,
@@ -549,33 +550,31 @@ export async function getCompanyGovernanceSummary(company: CompanyRow): Promise<
   }
 }
 
-// Upper bound for the governance overview. Each company summary fans out into
-// ~19 count/timestamp queries, so both the list and the fan-out concurrency are
-// bounded to protect the database connection pool on large platforms.
-const GOVERNANCE_COMPANY_LIST_LIMIT = 200
-const GOVERNANCE_SUMMARY_CONCURRENCY = 5
+const GOVERNANCE_SUMMARY_CONCURRENCY = 4
 
 export async function listCompanyGovernanceSummaries(): Promise<GovernanceCompany[]> {
   const fields = 'id, name, legal_name, slug, org_number, vat_number, customer_number_prefix, status, status_reason, primary_contact_email, primary_contact_name, phone, website, customer_service_hours, billing_contact_email, billing_contact_phone, billing_address_line_1, billing_address_line_2, billing_postal_code, billing_city, billing_country_code, billing_terms_summary, support_email, address_line_1, address_line_2, postal_code, city, country_code, complaints_contact_name, complaints_email, complaints_phone, complaints_address_line_1, complaints_address_line_2, complaints_postal_code, complaints_city, complaints_country_code, complaints_description, data_protection_contact_name, data_protection_email, data_protection_phone, data_protection_address_line_1, data_protection_address_line_2, data_protection_postal_code, data_protection_city, data_protection_country_code, ediel_id, actor_role, sender_sub_address, ediel_mailbox, operating_environment, production_status, live_ediel_enabled, live_approved_at, live_blocked_reason, production_ediel_id, production_mailbox, production_application_reference, production_counterparty_ediel_id, branding, created_at, updated_at'
-  const read = <Columns extends string>(columns: Columns) => supabaseService
+  const read = (columns: string) => readAllRows<CompanyRow>((from, to) => supabaseService
     .from('companies')
     .select(columns)
     .neq('status', 'deleted_test_only')
     .order('created_at', { ascending: false })
-    .limit(GOVERNANCE_COMPANY_LIST_LIMIT)
+    .order('id', { ascending: true })
+    .range(from, to))
 
-  const current = await read(`${fields},workspace_owner:legal_company_id`)
-  // Keep the registry readable during rollout, without guessing owner relationships.
-  const { data, error } = current.error?.code === '42703' && current.error.message.includes('legal_company_id')
-    ? await read(fields)
-    : current
-  if (error) throw error
+  let companies: CompanyRow[]
+  try {
+    companies = await read(`${fields},workspace_owner:legal_company_id`)
+  } catch (error) {
+    // Keep the registry readable during rollout, without guessing owner relationships.
+    const { code, message } = error as { code?: string; message?: string }
+    if (code !== '42703' || !message?.includes('legal_company_id')) throw error
+    companies = await read(fields)
+  }
 
-  return mapWithConcurrency(
-    ((data as CompanyRow[] | null) ?? []),
-    GOVERNANCE_SUMMARY_CONCURRENCY,
-    getCompanyGovernanceSummary
-  )
+  const counts = await readCompanyCounts(companies.map((company) => company.id), 'governance')
+  return mapWithConcurrency(companies, GOVERNANCE_SUMMARY_CONCURRENCY, (company) =>
+    getCompanyGovernanceSummary(company, counts?.get(company.id)))
 }
 
 export async function requireCompanyOperationalForWrites(companyId: string): Promise<CompanyRow> {

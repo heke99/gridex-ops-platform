@@ -1,3 +1,4 @@
+import { readByIds } from '@/lib/db/completeRead'
 import { canOpenCustomerDetail, getAdminPageRequirement } from '@/lib/admin/accessModel'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { canPresentOperationalAction, canPresentAdminLink } from '@/lib/admin/actionPresentation'
@@ -34,22 +35,22 @@ export default async function OperationsPeriodsPage() {
   const admin = await requireAdminPageKeyAccess('operations.automation')
   const scope = await resolveAdminSelectedCompanyReadScope(admin, { allowMissing: true })
   const canWrite = await canPresentOperationalAction({ anyOf: ['metering.write', 'billing_underlay.export', 'cases.write'] }, scope.companyId)
-  const queues = scope.companyId ? await listBatch2CDriftQueue(scope.companyId) : []
-  const gaps = queues.filter((row) => row.queue_type === 'metering_period_gap')
+  const gaps = scope.companyId ? await listBatch2CDriftQueue(scope.companyId, 'metering_period_gap') : []
   const canReadCustomers = canPresentAdminLink(admin, { anyOf: ['customers.read', 'masterdata.read'] })
   const canOpenCustomer = scope.isPlatformAdmin || canOpenCustomerDetail(admin.permissions)
   const canReadMetering = canPresentAdminLink(admin, { anyOf: ['metering.read', 'masterdata.read'] })
   const client = await createSupabaseServerClient()
   const customerIds = [...new Set(gaps.flatMap(row => row.customer_id ? [row.customer_id] : []))]
   const meterIds = [...new Set(gaps.flatMap(row => row.metering_point_id ? [row.metering_point_id] : []))]
-  const [customerLabels, meterLabels] = await Promise.all([
-    canReadCustomers && scope.companyId && customerIds.length ? client.from('customers').select('id,full_name,first_name,last_name,company_name,customer_number').eq('company_id', scope.companyId).in('id', customerIds) : Promise.resolve({ data: [], error: null }),
-    canReadMetering && scope.companyId && meterIds.length ? client.from('metering_points').select('id,meter_point_id').eq('company_id', scope.companyId).in('id', meterIds) : Promise.resolve({ data: [], error: null }),
+  const companyId = scope.companyId
+  const [customers, meters] = await Promise.all([
+    canReadCustomers && companyId ? readByIds<{ id: string; full_name: string | null; first_name: string | null; last_name: string | null; company_name: string | null; customer_number: string | null }>(customerIds, (ids, from, to) =>
+      client.from('customers').select('id,full_name,first_name,last_name,company_name,customer_number').eq('company_id', companyId).in('id', ids).order('id').range(from, to)) : [],
+    canReadMetering && companyId ? readByIds<{ id: string; meter_point_id: string | null }>(meterIds, (ids, from, to) =>
+      client.from('metering_points').select('id,meter_point_id').eq('company_id', companyId).in('id', ids).order('id').range(from, to)) : [],
   ])
-  if (customerLabels.error) throw customerLabels.error
-  if (meterLabels.error) throw meterLabels.error
-  const customerById = new Map((customerLabels.data ?? []).map(row => [row.id, row]))
-  const meterById = new Map((meterLabels.data ?? []).map(row => [row.id, row.meter_point_id]))
+  const customerById = new Map(customers.map(row => [row.id, row]))
+  const meterById = new Map(meters.map(row => [row.id, row.meter_point_id]))
   const customerLabel = (id: string | null) => {
     const row = id ? customerById.get(id) : null
     return row ? [row.company_name || row.full_name || [row.first_name, row.last_name].filter(Boolean).join(' '), row.customer_number].filter(Boolean).join(' · ') || 'Kunduppgifter saknas' : canReadCustomers ? 'Kunduppgifter saknas' : 'Kunduppgifter kräver kundläsbehörighet'

@@ -1,3 +1,6 @@
+import { readAllRows } from '@/lib/db/completeRead'
+import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
+import { readCompanyCounts, type CompanyCounts } from '@/lib/platform/companyCounts'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { getActiveCustomerCounts } from '@/lib/analytics/customerPortfolio'
 import { excludeSystemAccounts } from '@/lib/auth/systemAccounts'
@@ -133,14 +136,18 @@ function latestTimestamp(values: Array<string | null | undefined>): string | nul
   return dates[0]?.value ?? null
 }
 
+function latestActivity(counts: CompanyCounts): string | null {
+  return latestTimestamp(['usageEventsAt', 'customersAt', 'contractsAt', 'edielMessagesAt', 'exportRunsAt'].map(counts.at))
+}
+
 async function listCompanies(requireOperationalScope = false): Promise<Array<{ id: string; name: string | null; status: string | null }>> {
-  const { data, error } = await supabaseService
+  const data = await readAllRows<{ id: string; name: string | null; status: string | null }>((from, to) => supabaseService
     .from('companies')
     .select('id, name, status')
     .order('created_at', { ascending: false })
-    .limit(250)
+    .order('id', { ascending: true })
+    .range(from, to), { key: (row) => row })
 
-  if (error) throw error
   if (requireOperationalScope) {
     const ids = new Set<string>()
     if (!Array.isArray(data) || data.some((row: unknown) => {
@@ -156,7 +163,7 @@ async function listCompanies(requireOperationalScope = false): Promise<Array<{ i
       throw Object.assign(new Error('Current company inventory is unavailable'), { code: 'TENANT_OPERATIONAL_COMPANIES_UNAVAILABLE' })
     }
   }
-  return (data ?? []) as Array<{ id: string; name: string | null; status: string | null }>
+  return data
 }
 
 async function operationalCount(table: string, companyId: string, status: string): Promise<number> {
@@ -176,10 +183,22 @@ async function operationalCount(table: string, companyId: string, status: string
 }
 
 /** Fresh operational subset; statistics retain their separate five-minute cache.
- * Company discovery keeps the existing 250-row cap. This is not a complete
- * inventory of every company or every task family. */
+ * This is not a complete inventory of every task family. */
 export async function listTenantOperationalUsageStats(): Promise<TenantOperationalUsageRow[]> {
   const companies = await listCompanies(true)
+  const counted = await readCompanyCounts(companies.map((company) => company.id), 'operational')
+  if (counted) return companies.map((company) => {
+    const counts = counted.get(company.id)!
+    return {
+      companyId: company.id,
+      companyName: company.name ?? 'Bolag utan namn',
+      customerBlockers: counts.count('openBlockers'),
+      waitingInfoRequests: counts.count('waitingInfoRequests'),
+      blockedBillingRows: counts.count('blockedExportItems'),
+      lastActivityAt: latestActivity(counts),
+    }
+  })
+
   const rows: TenantOperationalUsageRow[] = []
   // Four companies at a time: at most 32 count/activity reads in flight.
   for (let start = 0; start < companies.length; start += 4) {
@@ -214,8 +233,49 @@ async function listTenantUsageStatsUncached(): Promise<TenantUsageStatsRow[]> {
   // Supplied customers today: the shared Kundportfölj definition, one batch call.
   const activeCounts = await getActiveCustomerCounts(companies.map((company) => company.id))
 
-  return Promise.all(
-    companies.map(async (company) => {
+  const counted = await readCompanyCounts(companies.map((company) => company.id), 'usage')
+  if (counted) return companies.map((company) => {
+    const counts = counted.get(company.id)!
+    return {
+      companyId: company.id,
+      companyName: company.name ?? 'Bolag utan namn',
+      companyStatus: company.status,
+      customers: counts.count('customers'),
+      activeCustomers: activeCounts.get(company.id)?.activeCustomers ?? 0,
+      contracts: counts.count('contracts'),
+      sites: counts.count('sites'),
+      meteringPoints: counts.count('meteringPoints'),
+      authorizations: counts.count('authorizationScopes'),
+      infoRequests: counts.count('infoRequests'),
+      meteringPermissions: counts.count('meteringPermissions'),
+      meteringValues: counts.count('meteringValues'),
+      supplierSwitches: counts.count('supplierSwitches'),
+      edielMessages: counts.count('edielMessages'),
+      prodat: counts.count('prodat'),
+      utilts: counts.count('utilts'),
+      contrl: counts.count('contrl'),
+      aperak: counts.count('aperak'),
+      billingUnderlays: counts.count('billingUnderlays'),
+      billingExportRuns: counts.count('exportRuns'),
+      partnerExports: counts.count('partnerExports'),
+      authorizationScopes: counts.count('authorizationScopes'),
+      powerOfAttorneys: counts.count('powersOfAttorney'),
+      customerBlockers: counts.count('openBlockers'),
+      openCustomerCases: counts.count('openTasks'),
+      waitingInfoRequests: counts.count('waitingInfoRequests'),
+      openSupplierSwitches: counts.count('waitingSupplierSwitches'),
+      blockedBillingRows: counts.count('blockedExportItems'),
+      users: counts.count('memberships'),
+      activeUsers: counts.count('activeMemberships'),
+      membershipCounts: { total: counts.count('memberships'), active: counts.count('activeMemberships') },
+      adminUsageEvents: counts.count('usageEvents'),
+      billableUsageEvents: counts.count('billableUsageEvents'),
+      lastActivityAt: latestActivity(counts),
+    }
+  })
+
+  // Äldre databas utan den samlade räkningen: högst fyra bolag åt gången.
+  return mapWithConcurrency(companies, 4, async (company) => {
       const companyId = company.id
       const authorizationScopeCount = safeCount('authorization_scopes', [{ column: 'company_id', value: companyId }])
       const [
@@ -326,8 +386,7 @@ async function listTenantUsageStatsUncached(): Promise<TenantUsageStatsRow[]> {
         billableUsageEvents,
         lastActivityAt: latestTimestamp([latestUsageAt, latestCustomerAt, latestContractAt, latestEdielAt, latestExportAt]),
       }
-    })
-  )
+  })
 }
 
 export const listTenantUsageStats = unstable_cache(
