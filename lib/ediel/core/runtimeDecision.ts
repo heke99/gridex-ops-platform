@@ -1,6 +1,7 @@
 import {decideZ04DReferences} from '@/lib/ediel/prodat/receivedZ04DReferenceLookup'
 import type {EdielRulebookIssue} from '@/lib/ediel/rulebook/rulebook'
 import { receivedAreaAnswerIssues } from '@/lib/ediel/lastResort/receivedArea'
+import { receivedOwnFactIssues } from '@/lib/ediel/prodat/receivedOwnFacts'
 import { receivedSenderTransportIssues, type SenderTransportIssue } from '@/lib/ediel/prodat/receivedSenderTransport'
 type AreaIssues = Awaited<ReturnType<typeof receivedAreaAnswerIssues>>
 import { E66_SG11_TIMESTAMP_REVIEW } from '@/lib/ediel/utilts/e66ObservationTimestampDiagnostic'
@@ -925,6 +926,8 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
   const syntaxOk=validateEdifactSyntax({...message,status:'received',syntax_check_status:'not_checked',validation_report:{},failure_reason:null}).ok
   // ID-03: an agent in UNB needs a registered relation to the legal sender, whatever the message is about.
   if(receivedProdat&&syntaxOk)senderIssues=await receivedSenderTransportIssues(message)
+  // An unknown agent answers every object already. Otherwise only facts that lock one answer (SIM-12).
+  if(receivedProdat&&syntaxOk&&!senderIssues?.length)senderIssues=await receivedOwnFactIssues(message)
   if(!(receivedProdat&&message.message_code==='Z02')&&syntaxOk){
     // Resolve PM.13 only for the original inbound D notice. A failed read
     // must stop the assessment before an application response can be chosen.
