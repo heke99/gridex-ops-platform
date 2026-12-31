@@ -281,7 +281,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
     : 0
   const fileEnvironment = providerSelection?.billing_provider_environment ?? null
   // OPS-1711-39: a failed history read is shown as unknown, never as an empty history.
-  const invoiceFilesLookup: Promise<{ files: Awaited<ReturnType<typeof listInvoiceFiles>>; unavailable: boolean }> = companyId && fileMode && fileEnvironment
+  const invoiceFilesLookup: Promise<{ files: Awaited<ReturnType<typeof listInvoiceFiles>>; unavailable: boolean }> = companyId
     ? listInvoiceFiles(companyId).then(files => ({ files, unavailable: false }), () => ({ files: [], unavailable: true }))
     : Promise.resolve({ files: [], unavailable: false })
   let fileIntent: { intentId: string; token: string; count: number; includesGroups: boolean } | null = null
@@ -578,13 +578,13 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
           </p>
         ) : null}
 
-        {companyId && fileMode ? (
+        {companyId && (fileMode || invoiceFiles.length > 0 || invoiceFilesUnavailable) ? (
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm" aria-labelledby="invoice-file-heading">
             <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
               <div>
-                <h2 id="invoice-file-heading" className="font-semibold text-slate-950">{fileProvider === 'nordfin' ? 'Fakturafil till Nordfin' : 'Fakturafil till fakturaleverantör'}</h2>
+                <h2 id="invoice-file-heading" className="font-semibold text-slate-950">{!fileMode ? 'Fakturafiler' : fileProvider === 'nordfin' ? 'Fakturafil till Nordfin' : 'Fakturafil till fakturaleverantör'}</h2>
                 <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">
-                  {fileIntent?.includesGroups
+                  {!fileMode ? 'Bolaget skapar inte längre fakturafiler. Tidigare filer finns kvar här.' : fileIntent?.includesGroups
                     ? 'Valda fakturor sparas i ett neutralt JSON-underlag. Överlämning och leveransstatus kräver ett separat kvitto.'
                     : 'Godkända fakturor läggs i en fil som du läser in hos fakturaleverantören. Varje fil kan laddas ner igen med samma innehåll.'}
                 </p>
@@ -594,7 +594,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
                     Omfattar bolagets alla valda fakturor för {selectedMonth} · miljö: {fileEnvironment === 'production' ? 'produktion' : 'test'} · mottagare: {fileProvider === 'nordfin' ? 'Nordfin' : 'fakturaleverantör'} · {fileIntent.count} underlag
                   </p>
                 ) : null}
-                {customerFilter ? (
+                {fileMode && customerFilter ? (
                   <p className="mt-2 text-sm text-slate-700">
                     Fakturafilen gäller hela bolagets månad, inte bara vald kund.{' '}
                     <Link href={`/admin/billing?month=${selectedMonth}#invoice-file-heading`} className="underline">Skapa den från månadsöversikten</Link>
@@ -611,9 +611,9 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
                 >
                   {fileIntent.includesGroups ? 'Skapa neutral månadsfil' : 'Skapa fakturafil'} ({fileIntent.count} valda)
                 </button>
-              </form> : !canExport && !customerFilter ? <p className="text-sm text-slate-600">Läsbehörighet. En behörig handläggare behöver skapa fakturafilen.</p> : null}
+              </form> : fileMode && !canExport && !customerFilter ? <p className="text-sm text-slate-600">Läsbehörighet. En behörig handläggare behöver skapa fakturafilen.</p> : null}
             </div>
-            {providerSelection?.invoice_export_enabled !== true ? (
+            {fileMode && providerSelection?.invoice_export_enabled !== true ? (
               <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Aktivera utskick under <Link href="/admin/billing/integrations" className="underline">Fakturering → Integrationer</Link> innan filer kan skapas.</p>
             ) : null}
             {filePreviewError ? (
