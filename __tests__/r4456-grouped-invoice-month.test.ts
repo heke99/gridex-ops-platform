@@ -24,7 +24,7 @@ vi.mock('@/lib/billing/brpDayReview', () => ({ reviewBrpDays: async () => ({ rec
 vi.setConfig({ testTimeout: 120_000 })
 setupSelfBillingDocuments(['20270120655501_consumer_contract_without_invoice_fee', '20270120655801_no_invoice_fee_for_any_customer',
   '20270120657001_production_invoice_offset', '20270120658001_production_offset_settlement', '20270120658101_production_offset_after_partner_credit',
-  '20270120661031_once_fee_on_replacement_invoice', '20270120667001_locked_invoice_fee_stops_issue', '20270120668001_once_fee_locked_on_one_run', '20270120670001_one_charge_per_event', '20270120674001_invoice_group_prices_locked_together', '20270120676301_void_any_unsent_invoice_draft'], ['billing_underlay.export', 'billing_underlay.write'])
+  '20270120661031_once_fee_on_replacement_invoice', '20270120667001_locked_invoice_fee_stops_issue', '20270120668001_once_fee_locked_on_one_run', '20270120670001_one_charge_per_event', '20270120674001_invoice_group_prices_locked_together', '20270120676301_void_any_unsent_invoice_draft', '20270120679400_correction_task_on_finalized_underlay', '20270120680000_estimated_consumption_billing'], ['billing_underlay.export', 'billing_underlay.write'])
 
 function nested(): PGlite {
   let queue: Promise<unknown> = Promise.resolve()
