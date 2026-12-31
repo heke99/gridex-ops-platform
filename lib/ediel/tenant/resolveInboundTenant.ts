@@ -1,8 +1,9 @@
-import { isUtiltsReference, operationalProfileRole, processActorRole } from '@/lib/ediel/core/marketRole'
+import { isUtiltsReference, operationalProfileRole, processActorRole, type EdielActorRole } from '@/lib/ediel/core/marketRole'
 import { inboundRouteMessageCodeMatches } from '@/lib/ediel/tenant/inboundRouteSemantics'
 import { supabaseService } from '@/lib/supabase/service'
 import { resolveCanonicalTenantEdielIdentityWithEvidence } from '@/lib/ediel/tenant/tenantEdielIdentity'
 import { canonicalBusinessSemanticsProjection, canonicalProdatProfileForMessage } from '@/lib/ediel/rulebook/canonicalEdielFacade'
+import { getRule, periodAt } from '@/lib/ediel/rules/registry'
 import { tokenizeEdifact, segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
 
 export type InboundTenantResolutionStatus = 'resolved' | 'ambiguous' | 'unresolved'
@@ -64,6 +65,8 @@ export type ResolveInboundTenantInput = {
   referenceCandidates?: string[]
   /** When the mail reached the mailbox. Only used after a transport-agent assignment has ended. */
   receivedAt?: string | null
+  /** The role in the header of a UTILTS file (NAD+DDQ or NAD+DGI), see utiltsSubordinateRole. */
+  subordinateRole?: EdielActorRole | null
 }
 
 function clean(value: unknown): string | null {
@@ -129,6 +132,17 @@ export function extractMarketActorEdielIdFromRawPayload(rawPayload: string | nul
   if (parties.length !== 1 || parties[0].elements[0] !== 'NAD'
     || segmentComposite(parties[0], 1, source.una)[0] !== receiverQualifier) return null
   return clean(segmentComposite(parties[0], 2, source.una)[0])
+}
+
+/** The one subordinate role in the header of a UTILTS file: NAD+DDQ or NAD+DGI. Null when it is missing, repeated or another. */
+export function utiltsSubordinateRole(rawPayload: string | null | undefined): EdielActorRole | null {
+  const source = rawPayload ? tokenizeEdifact(rawPayload) : null
+  if (!source || wireFamily(source) !== 'UTILTS') return null
+  const detail = source.segments.findIndex(segment => segment.tag === 'IDE')
+  const roles = source.segments.slice(0, detail < 0 ? undefined : detail).filter(segment => segment.tag === 'NAD')
+    .map(segment => segmentComposite(segment, 1, source.una)[0]).filter(role => role !== 'MS' && role !== 'MR')
+  if (roles.length !== 1) return null
+  return roles[0] === 'DDQ' ? 'supplier' : roles[0] === 'DGI' ? 'energy_service_company' : null
 }
 
 /** TEN-06: PRODAT/UTILTS name their legal receiver only in NAD+DO/NAD+MR. When
@@ -573,8 +587,14 @@ async function resolveInboundTenantAt(input: ResolveInboundTenantInput, at: stri
   // for the other. The canonical receiver list still bounds eligibility.
   const processRole = normalized.messageFamily === 'UTILTS' && isUtiltsReference(normalized.applicationReference)
     ? processActorRole(normalized.applicationReference) : null
+  // SIM-11: when the reference and the header name different roles, the file is always refused (42, field 311).
+  // The receiver is still known, and every received file is answered (ACK-01). So the company may hold either role,
+  // but only from the day the rule refuses the file.
+  const refusedRole = processRole && input.subordinateRole && input.subordinateRole !== processRole &&
+    getRule('UTILTS-MOTT-311-ROLL').scope.meddelanden.some(code => code === normalized.messageCode) &&
+    periodAt('UTILTS-MOTT-311-ROLL', clean(input.receivedAt) ?? at).lage === 'aktiv' ? [input.subordinateRole] : []
   const expectedRoles = processRole && allowedRoles.includes('supplier') && allowedRoles.includes('energy_service_company')
-    ? [processRole]
+    ? [processRole, ...refusedRole]
     : allowedRoles
   const roleName = (role: string) => role === 'electricity_supplier' ? 'supplier'
     : normalized.messageFamily === 'PRODAT' && role === 'energy_service_company' ? 'esco' : role

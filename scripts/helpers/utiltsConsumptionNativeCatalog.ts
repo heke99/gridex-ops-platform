@@ -6,7 +6,7 @@ import { lit, sql } from './utiltsConsumptionNativeSql'
 import {
   committedDurableE66WrapperBody, committedLargeFileStep, committedMixedE66SealBody, committedOtherPeriodMeterBody, committedPatchedBody, committedPersistenceBody, committedPointDeliveryMixedBody, committedPointRequestPatch, committedSeriesChecks, committedReplacedHourPatch, committedResponseActorBody, committedSeriesOutcomePatch, committedAreaSeriesPrecisionBody, committedS01AreaPrecisionBody, committedSc046ReturnStateBody, committedSg11E66WrapperBody, committedSupplyOwnerMeterBody, committedUnrequestedFilePatch, committedWaitingReplyBody, type PersistenceCatalogReceipt,
 } from './utiltsPersistenceCatalog'
-import { committedSeriesAnswers, seriesAnswersPredecessor, committedValueMeteringBody, valueMetering } from './utiltsSeriesStepCatalog'
+import { committedLaterE66Body, committedSeriesAnswers, seriesAnswersPredecessor, committedValueMeteringBody, valueMetering } from './utiltsSeriesStepCatalog'
 import { createUtiltsPersistenceCatalogFixture, nativeCatalogDiscoverySource, persistenceCatalogBodyPatches, persistenceCatalogOwners, scannerCases } from './utiltsPersistenceCatalogFixture'
 
 export function assertUtiltsConsumptionNativeCatalog() {
@@ -186,7 +186,7 @@ export function assertUtiltsConsumptionNativeCatalog() {
     const checks = committedSeriesChecks(revision, signature)
     if (signature === scopedMetering) {
       const value = actual.get(valueMetering)!
-      expect(value.source, valueMetering).toBe(committedValueMeteringBody(revision, signature, checks.apply(installed.body), value))
+      expect(value.source, valueMetering).toBe(committedLaterE66Body(revision, valueMetering, committedValueMeteringBody(revision, signature, checks.apply(installed.body), value)))
       expect(value.owner, valueMetering).toBe(fn.owner)
       expect(value.securityDefiner, valueMetering).toBe(false)
       expect(value.config, valueMetering).toEqual(fn.config)
@@ -207,7 +207,7 @@ export function assertUtiltsConsumptionNativeCatalog() {
     const installed = committedLargeFileStep(revision, signature, committedWaitingReplyBody(revision, signature,
       seriesOutcomePatches.includes(signature) ? committedSeriesOutcomePatch(revision, signature).apply(body) : body))
     const checks = committedSeriesChecks(revision, signature)
-    expect(fn.source, signature).toBe(committedSeriesAnswers(revision, signature, checks.apply(installed.body), fn))
+    expect(fn.source, signature).toBe(committedLaterE66Body(revision, signature, committedSeriesAnswers(revision, signature, checks.apply(installed.body), fn)))
     expect(fn.owner, signature).toBe(actual.get(publicEntry)!.owner)
     expect(fn.securityDefiner, signature).toBe(serviceEntries.has(signature) || ['close_delivery_failure_v1', 'close_reply_failure_v1'].includes(fn.name))
     expect(fn.config, signature).toContain('search_path=pg_catalog')

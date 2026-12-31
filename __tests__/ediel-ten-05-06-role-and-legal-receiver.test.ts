@@ -15,7 +15,7 @@ import {canonicalProdatApplicationReferenceForProcessGroup} from '@/lib/ediel/ru
 import {validateProdatApplicationReference} from '@/lib/ediel/rulebook/prodatRulebook'
 import {selectRuleProfile} from '@/lib/ediel/rulebook/ruleProfileSelector'
 import {applyPermissionMarketSource} from '@/lib/ediel/permissions/permissionMarketTransition'
-import {extractMarketActorEdielIdFromRawPayload,inboundLegalReceiverEdielId,resolveInboundTenantFromIdentifiers} from '@/lib/ediel/tenant/resolveInboundTenant'
+import {extractMarketActorEdielIdFromRawPayload,inboundLegalReceiverEdielId,resolveInboundTenantFromIdentifiers,utiltsSubordinateRole} from '@/lib/ediel/tenant/resolveInboundTenant'
 
 const tenantA='7300000000001',tenantB='7300000000002',sender='7300000000005',customer='CUST-4711'
 const companyA='00000000-0000-4000-8000-00000000000a',companyB='00000000-0000-4000-8000-00000000000b'
@@ -112,5 +112,30 @@ describe('TEN-06 shared mailbox: legal receiver only from the family qualifier',
   expect(resolution).toMatchObject({status:'unresolved',companyId:null})
   expect(io.identity).not.toHaveBeenCalled()
   expect(io.lookups.join('\n')).not.toContain(customer)
+ })
+ it('SIM-11: en UTILTS-fil där rollen i Application Reference och NAD skiljer sig når det bolag som har den ena rollen, så att den kan avvisas med svar',async()=>{
+  const ask=(roles:string[],applicationReference:string,subordinateRole:'supplier'|'energy_service_company'|null,receivedAt:string)=>{
+   io.rows.tenant_actor_identifiers=[{company_id:companyA,identifier_value:tenantA,...valid}]
+   io.identity.mockResolvedValue({...identity(companyA,tenantA,roles),evidence:{records:{identifiers:[],profiles:[],roles:[]}}})
+   return resolveInboundTenantFromIdentifiers({environment:'test',messageFamily:'UTILTS',messageCode:'E66',applicationReference,subordinateRole,receivedAt,
+    senderEdielId:sender,receiverEdielId:tenantA,marketActorEdielId:tenantA}).then(row=>row.status)
+  }
+  const after='2026-12-31T10:00:00Z'
+  for(const [role,own,other,code] of [['electricity_supplier','23-DDQ-E66-T','23-DGI-E66-T','supplier'],['energy_service_company','23-DGI-E66-T','23-DDQ-E66-T','energy_service_company']] as const){
+   expect(await ask([role],other,code,after)).toBe('resolved')
+   expect(await ask([role],own,code,after)).toBe('resolved')
+   // Rollerna stämmer överens, men bolaget har inte rollen: ingen roll byts ut mot en annan.
+   expect(await ask([role],other,code==='supplier'?'energy_service_company':'supplier',after)).toBe('unresolved')
+   expect(await ask([role],other,null,after)).toBe('unresolved')
+   // Före regelns datum avvisas filen inte, så den får inte heller ett bolag.
+   expect(await ask([role],other,code,'2026-12-30T10:00:00Z')).toBe('unresolved')
+  }
+ })
+ it('SIM-11: underrollen läses bara ur ett entydigt huvud',()=>{
+  const role=(nads:string)=>utiltsSubordinateRole(edifact('UTILTS','E66','23-DGI-E66-T',nads))
+  expect(role(`NAD+MS+${sender}::260'NAD+MR+${tenantA}::260'NAD+DDQ'`)).toBe('supplier')
+  expect(role(`NAD+MR+${tenantA}::260'NAD+DGI'`)).toBe('energy_service_company')
+  for(const nads of ["NAD+DDQ'NAD+DGI'","NAD+DDK'","IDE+24+X'NAD+DDQ'",'']) expect(role(nads)).toBeNull()
+  expect(utiltsSubordinateRole(edifact('PRODAT','Z04','23-DGI-PRODAT',"NAD+DDQ'"))).toBeNull()
  })
 })

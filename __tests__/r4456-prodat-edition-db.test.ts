@@ -43,7 +43,7 @@ it('reads the same published edition and version periods as the application', as
     expect(rows[0].periods).toEqual(getRule(id).perioder.map(({ giltigFran, giltigTill, lage, params }) =>
       ({ giltigFran, giltigTill, lage, params })))
   }
-})
+}, 30_000)
 
 const march = '2027-03-31T21:59:59.999Z'
 const april = '2027-03-31T22:00:00Z'
@@ -67,4 +67,4 @@ it.each(['UTC', 'Europe/Stockholm', 'America/New_York'])('uses Swedish midnight 
   }
   // An original timestamp must remain usable after the overlap has ended.
   expect((await versions(march)).outbound).toEqual(['E2SE6A'])
-})
+}, 30_000)

@@ -2,7 +2,7 @@ import { registeredSenderMatches } from '@/lib/ediel/core/registeredSenderSubadd
 import { AmbiguousAckOwner } from './ackOwnerReview'
 // lib/ediel/core/routeRegistry.ts
 
-import { isUtiltsReference, processActorRole } from '@/lib/ediel/core/marketRole'
+import { isUtiltsReference, processActorRole, type EdielActorRole } from '@/lib/ediel/core/marketRole'
 import { findBestCommunicationRoute } from '@/lib/cis/db-routes'
 import type { CommunicationRouteRow } from '@/lib/cis/types'
 import type { GridOwnerRow } from '@/lib/masterdata/types'
@@ -13,6 +13,7 @@ import type {
 } from '@/lib/ediel/types'
 import {
   getEdielRouteRuntimeByCommunicationRouteId,
+  getActiveEdielActorSettings,
   type EdielRouteRuntimeRow,
   type EdielAckRouteProfileSelection,
 } from '@/lib/ediel/config'
@@ -152,6 +153,8 @@ export async function resolveCanonicalRouteContext(params: {
   applicationReference?: string | null
   ackSourceQualification?: import('./ackSourceRulePackEvidence').SourceQualifiedOutboundAck
   ackProfile?: Pick<EdielAckRouteProfileSelection, 'family' | 'code'>
+  /** Only for the refusal of a UTILTS file: the role its header names (NAD+DDQ or NAD+DGI). */
+  refusedHeaderRole?: EdielActorRole | null
 }): Promise<CanonicalRouteContext> {
   const environment = params.environment
   const companyId = trimOrNull(params.companyId)
@@ -168,7 +171,11 @@ export async function resolveCanonicalRouteContext(params: {
   }
 
   // TEN-02/TEN-05: the process (application reference) selects the tenant's role profile.
-  const role = processActorRole(params.applicationReference)
+  const referenceRole = processActorRole(params.applicationReference)
+  // SIM-11: a file refused because its reference names a role the company does not have is answered in the
+  // role the header names. The company must hold that role itself; resolveCanonicalActorContext checks it.
+  const role = params.requestType === 'ediel_ack' && params.refusedHeaderRole && referenceRole && params.refusedHeaderRole !== referenceRole
+    && !await getActiveEdielActorSettings(environment, companyId, referenceRole) ? params.refusedHeaderRole : referenceRole
   const utilts = isUtiltsReference(params.applicationReference)
   const actor = params.ackSourceQualification && params.ackProfile?.family === 'APERAK' && params.requestType === 'ediel_ack'
     ? await resolveCanonicalActorContext(environment, companyId, role, utilts ? 'UTILTS' : 'PRODAT', params.ackSourceQualification)
