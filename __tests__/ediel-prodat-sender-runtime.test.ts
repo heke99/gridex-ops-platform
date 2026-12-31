@@ -47,11 +47,14 @@ describe('hela meddelandet avvisas utan uppgifter om anläggning eller kund', ()
   const answer = async (value: string) => {
     const { decision } = await decide(value), plan = decision.responsePlan.find(item => item.family === 'APERAK')!
     const wire = String(buildAckDraftForSource({ sourceMessage: message(value), ackFamily: 'APERAK', outcome: 'negative', applicationErrors: plan.applicationErrors }).rawPayload)
-    return { wire, erc: [...wire.matchAll(/ERC\+(\d+)[^']*'FTX\+AAO\+\+(\d+)/g)].map(own => `${own[1]}/${own[2]}`), objects: decision.prodatApplicationValidation?.objects.map(own => own.applicationDecision) }
+    return { wire, erc: [...wire.matchAll(/ERC\+(\d+)[^']*'FTX\+AAO\+\+(\d+)/g)].map(own => `${own[1]}/${own[2]}`), functional: decision.functionalDecision, header: decision.prodatApplicationValidation?.headerDecision, objects: decision.prodatApplicationValidation?.objects.map(own => own.applicationDecision) }
   }
   const whole = async (value: string, code: string) => {
-    const { wire, erc, objects } = await answer(value)
+    const { wire, erc, objects, functional, header } = await answer(value)
     expect(erc).toEqual([code])
+    // Databasens effekter kräver 'accepted' här. En helavvisning får aldrig bära det värdet.
+    expect(functional).toBe('not_applicable')
+    expect(header).not.toBe('accepted')
     expect(wire).toContain('BGM+++27\'')
     expect(wire).not.toMatch(/RFF\+(Z07|LI)|kundid|7351234567890123/)
     expect(objects?.length).toBeGreaterThan(0)

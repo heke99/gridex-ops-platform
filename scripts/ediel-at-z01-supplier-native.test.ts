@@ -607,11 +607,11 @@ function assertCausalSourceHold(raw: string, report: unknown, decision: Awaited<
 async function assertSenderRefusal(f: Fixture, original: Original, received: Awaited<ReturnType<typeof receiveZ01SupplierReply>>,
   contrast: 'legal sender' | 'transport sender', decision: Awaited<ReturnType<typeof resolveCanonicalRuntimeDecisionWithRegistry>>) {
   const unknown = contrast === 'legal sender', incoming = tokenizeEdifact(received.message.raw_payload!)
-  const [application, functional, code] = unknown ? ['rejected', 'manual_review', 'PRODAT_SENDER_TRANSPORT_MANDATE_MISSING']
+  const [application, functional, code] = unknown ? ['rejected', 'not_applicable', 'PRODAT_SENDER_TRANSPORT_MANDATE_MISSING']
     : ['manual_review', 'not_applicable', 'PRODAT_SENDER_TRANSPORT_UNDECIDED']
-  expect(decision).toMatchObject({syntaxDecision: 'accepted', applicationDecision: application, issues: expect.arrayContaining([expect.objectContaining({code})])})
-  expect(unknown ? ['accepted', 'manual_review'] : [functional]).toContain(decision.functionalDecision)
-  expect(received.message.validation_report).toMatchObject({applicationDecision: application,
+  expect(decision).toMatchObject({syntaxDecision: 'accepted', applicationDecision: application, functionalDecision: functional,
+    issues: expect.arrayContaining([expect.objectContaining({code})])})
+  expect(received.message.validation_report).toMatchObject({applicationDecision: application, functionalDecision: functional,
     canonicalRuntime: {issues: expect.arrayContaining([expect.objectContaining({code})])}})
   expect(sql(`SELECT jsonb_agg(jsonb_build_object('type',issue_type,'status',status)) FROM public.ediel_manual_review_items
     WHERE company_id=${literal(f.companyId)} AND ediel_message_id=${literal(received.id)} AND issue_type=${literal(code)}`)).toEqual([{type: code, status: 'open'}])
