@@ -9,7 +9,7 @@
 - Bolagsärenden utan kund visas. Går en källa inte att läsa visas resten, och sidan namnger det som saknas.
 - Registreringspunkten är `lib/cases/caseSources.ts`. Spår E:s mätvärden via mejl är kopplade där och ersätter raderna för samma begäran.
 - Menyn har en rad, Ärenden, i stället för Arbetskö, Supportärenden, Uppgiftsbegäran och Anläggningsuppgifter. De gamla sidorna och adresserna finns kvar och nås från sidan. Behörigheterna är oförändrade.
-- Ett nekat eller misslyckat ärende är aldrig löst. Det ligger under Behöver åtgärd tills ett nytt av samma slag finns för samma kund och anläggning. Ett avbrutet nytt försök räknas inte. Det gäller byten, uppgiftsbegäran, begäran till nätägare, anläggningsuppgifter och utskick.
+- Ett nekat eller misslyckat ärende är aldrig löst. Det ligger under Behöver åtgärd tills ett nytt av samma slag finns för samma kund och anläggning. Ett avbrutet nytt försök räknas inte. Är anläggningen inte ifylld ligger ärendet kvar. Det gäller byten, uppgiftsbegäran, begäran till nätägare, anläggningsuppgifter och utskick.
 - Ett nekat byte visar "Nätägaren nekade", skälet i klartext när det går att avgöra säkert, och ett konkret nästa steg.
 - Det som stoppar en kund (customer_blockers) läses av servern med bolaget låst, eftersom radregeln bara släpper servern. Databasen tar bort rader för kunder som läsaren inte får se.
 - Öppna ärenden för arkiverade kunder visas. Pågående inläsning av mätvärden visas. Superadmin ser också inkommande meddelanden som ska granskas.
@@ -22,8 +22,8 @@
 `20270120679901` ändrar fem läsregler så att bolaget prövas en gång per fråga i stället för en gång per rad. Migreringen avbryts om en regel inte har den väntade texten. `case-overview-read-policies-sql.test.ts` visar att ägare, skyddsansvarig, annat bolag, superadmin och utloggad ser exakt samma rader före och efter, i alla lägen för bolag, medlemskap och inloggning.
 
 ## Kontrollsummor
-- `20270120679900_case_overview.sql`: 3788fb046179baee4736fcb3718fd95d239238ab01c0bb5d439586034aeeeb9c
-- `20270120679901_case_read_policies_once_per_query.sql`: a6e4f27dddad55a2fa77f1cd6881d2267c39de727c9601c48c1b2a47cbbaa8c2
+- `20270120679900_case_overview.sql`: 2db8c19bd9d8b0fc6fc838b5693094f422f7969c558bb20908da784b95da50de
+- `20270120679901_case_read_policies_once_per_query.sql`: 4b9c57c46dc43d20cee00be962955d190d64a1839b4644eede43c739037c082c
 - `20270120679902_customer_metering_days.sql`: ea30189333deb579ffe00b26c830f5590f983beb2771baa43ac75cd461a5193b
 
 ## VÄNTAR A

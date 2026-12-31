@@ -148,11 +148,13 @@ BEGIN
     UNION ALL
     SELECT 'customer_info_requests', r.id, r.company_id, r.customer_id, r.site_id, r.grid_owner_id, r.operation_id, r.request_type,
       r.target_party_type, NULL,
-      -- Ett nekat eller misslyckat ärende är avklarat först när ett nytt av samma slag har skapats efteråt.
+      -- Ett nekat eller misslyckat ärende är avklarat först när ett nytt av samma slag har skapats efteråt för samma anläggning.
+      -- Saknas både plats och mätpunkt vet vi inte vilken anläggning det gäller, och ärendet ligger kvar.
       CASE WHEN r.status IN ('failed','rejected','negative_aperak') AND EXISTS (SELECT FROM public.customer_info_requests n WHERE n.company_id = r.company_id
         AND n.customer_id = r.customer_id AND n.created_at > r.created_at AND n.status NOT IN ('cancelled','cancelled_before_start')
         AND n.request_type = r.request_type AND n.target_party_type IS NOT DISTINCT FROM r.target_party_type
-        AND (n.site_id, n.metering_point_id) IS NOT DISTINCT FROM (r.site_id, r.metering_point_id)) THEN 'replaced' ELSE r.status END,
+        AND (n.site_id, n.metering_point_id) IS NOT DISTINCT FROM (r.site_id, r.metering_point_id)
+        AND coalesce(r.site_id, r.metering_point_id) IS NOT NULL) THEN 'replaced' ELSE r.status END,
       CASE WHEN r.status IN ('missing_authorization','blocked','negative_aperak','route_missing') THEN 'high' ELSE 'normal' END,
       gridex_case_overview.type_v1(r.request_type), r.created_at, r.updated_at, NULL, NULL, NULL, coalesce(r.blocker_reason, r.notes)
     FROM public.customer_info_requests r
@@ -165,7 +167,8 @@ BEGIN
       CASE WHEN r.status IN ('failed') AND EXISTS (SELECT FROM public.grid_owner_data_requests n WHERE n.company_id = r.company_id
         AND n.customer_id = r.customer_id AND n.created_at > r.created_at AND n.status NOT IN ('cancelled','cancelled_before_start')
         AND n.request_scope = r.request_scope AND (n.site_id, n.metering_point_id, n.requested_period_start, n.requested_period_end)
-          IS NOT DISTINCT FROM (r.site_id, r.metering_point_id, r.requested_period_start, r.requested_period_end)) THEN 'replaced' ELSE r.status END,
+          IS NOT DISTINCT FROM (r.site_id, r.metering_point_id, r.requested_period_start, r.requested_period_end)
+        AND coalesce(r.site_id, r.metering_point_id) IS NOT NULL) THEN 'replaced' ELSE r.status END,
       CASE WHEN r.status = 'failed' THEN 'high' ELSE 'normal' END,
       gridex_case_overview.type_v1(r.request_scope), r.created_at, r.updated_at,
       CASE WHEN r.status = 'received' THEN r.received_at END, NULL, NULL, coalesce(r.failure_reason, r.notes)
@@ -178,7 +181,8 @@ BEGIN
       r.request_type, 'grid_owner', NULL,
       CASE WHEN r.status IN ('failed','timeout','grid_owner_rejected_request','negative_aperak_received','z02_rejected') AND EXISTS (SELECT FROM public.grid_owner_information_requests n WHERE n.company_id = r.company_id
         AND n.customer_id = r.customer_id AND n.created_at > r.created_at AND n.status NOT IN ('cancelled','cancelled_before_start')
-        AND n.request_type = r.request_type AND (n.customer_site_id, n.metering_point_id) IS NOT DISTINCT FROM (r.customer_site_id, r.metering_point_id)) THEN 'replaced'
+        AND n.request_type = r.request_type AND (n.customer_site_id, n.metering_point_id) IS NOT DISTINCT FROM (r.customer_site_id, r.metering_point_id)
+        AND coalesce(r.customer_site_id::text, nullif(btrim(r.metering_point_id), '')) IS NOT NULL) THEN 'replaced'
         WHEN r.status <> ALL(v_final) AND r.dispatch_status = 'failed' THEN 'failed'
         WHEN r.status IN ('draft','ready_to_send') AND r.dispatch_status IN ('queued','sent','waiting_response') THEN r.dispatch_status
         ELSE r.status END,

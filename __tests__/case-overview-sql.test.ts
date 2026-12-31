@@ -220,6 +220,30 @@ describe('nekat eller misslyckat är aldrig löst utan uppföljare', () => {
     await insert(3, table === 'supplier_switch_requests' ? 'submitted' : 'sent', '2026-12-03')
     expect((await where())).toEqual({ open: [], closed: expect.arrayContaining([[uid('77', 1), 'replaced']]) })
   })
+  // Granskarens prov: ett nytt ärende för en annan eller okänd anläggning döljer aldrig det nekade.
+  const [S1, S2, P1, P2] = [uid('bb', 30), uid('bb', 31), uid('bb', 41), uid('bb', 42)]
+  const PLACES: Array<[string, [string | null, string | null], [string | null, string | null], boolean]> = [
+    ['annan plats och mätpunkt', [S1, P1], [S2, P2], true], ['samma plats, annan mätpunkt', [S1, P1], [S1, P2], true],
+    ['gammal utan mätpunkt, ny på annan plats', [S1, null], [S2, P2], true], ['ny utan mätpunkt på annan plats', [S1, P1], [S2, null], true],
+    ['ingen anläggning ifylld', [null, null], [null, null], true], ['samma plats', [S1, null], [S1, null], false], ['samma plats och mätpunkt', [S1, P1], [S1, P1], false],
+  ]
+  it.each([
+    ['supplier_switch_requests', 'incoming_supplier_name,site_id,metering_point_id', `'P'`, 'rejected', 'submitted'],
+    ['supplier_switch_requests', 'incoming_supplier_name,site_id,metering_point_id', `'P'`, 'failed', 'submitted'],
+    ['customer_info_requests', 'request_type,site_id,metering_point_id', `'z01_customer_masterdata'`, 'negative_aperak', 'sent'],
+    ['grid_owner_data_requests', 'request_scope,site_id,metering_point_id', `'meter_values'`, 'failed', 'sent'],
+    ['grid_owner_information_requests', 'request_type,customer_site_id,metering_point_id', `'facility_lookup'`, 'z02_rejected', 'sent'],
+  ])('annan anläggning: %s', async (table, columns, first, denied, next) => {
+    onTestFinished(async () => { await raw(`delete from public.${table} where company_id='${B}'`) })
+    const place = (values: Array<string | null>) => values.map(value => value ? `'${value}'` : 'null').join()
+    for (const [name, old, fresh, stays] of PLACES) {
+      // Ett byte har alltid både plats och mätpunkt.
+      if (table === 'supplier_switch_requests' && [...old, ...fresh].includes(null)) continue
+      await raw(`delete from public.${table} where company_id='${B}'; insert into public.${table}(id,company_id,customer_id,status,created_at,updated_at,${columns}) values
+        ('${uid('77', 1)}','${B}','${BO}','${denied}','2026-12-01','2026-12-01',${first},${place(old)}),('${uid('77', 2)}','${B}','${BO}','${next}','2026-12-02','2026-12-02',${first},${place(fresh)})`)
+      expect([name, (await list(OWNER_B, { company: B, sources: [table], part: 'oppna' })).rows.some(row => row.id === uid('77', 1))]).toEqual([name, stays])
+    }
+  }, 60_000)
   it.each(['failed', 'waiting_attention', 'syntax_rejected', 'application_rejected', 'functional_rejected'])('utskick med läget %s', async status => {
     const insert = (id: number, state: string, day: string) => raw(`
       insert into public.outbound_requests(id,company_id,customer_id,request_type,source_id,status,created_at,updated_at) values ('${uid('78', id)}','${B}','${BO}','supplier_switch','${uid('79', 1)}','${state}','${day}','${day}')`)
