@@ -92,6 +92,8 @@ const db = new PGlite()
 const migration = readFileSync(new URL('../supabase/migrations/20270120679260_registry_ca_guard.sql', import.meta.url), 'utf8')
 const evidence = readFileSync(new URL('../supabase/migrations/20270120679262_registry_ca_evidence.sql', import.meta.url), 'utf8')
 const comparison = readFileSync(new URL('../supabase/migrations/20270120679268_registry_recipient_comparison.sql', import.meta.url), 'utf8')
+const publicationCheck = readFileSync(new URL('../supabase/migrations/20270120679242_registry_publication.sql', import.meta.url), 'utf8')
+  .match(/CREATE FUNCTION gridex_registry_import\.validate_publication_plan_v1\([\s\S]*?END \$\$;/)![0]
 const id = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0')
 const [company, owner, actor, route, plan, primary, second, root] = Array.from({length: 8}, (_, n) => id(n + 1))
 const address=mailbox
@@ -212,6 +214,11 @@ beforeAll(async () => {
     ${readFileSync(new URL('../supabase/migrations/20270120679271_registry_recipient_lookup.sql', import.meta.url), 'utf8')}
     ${readFileSync(new URL('../supabase/migrations/20270120679272_registry_recipient_lookup_binding.sql', import.meta.url), 'utf8')}
     ${readFileSync(new URL('../supabase/migrations/20270120679275_registry_recipient_projection_scope.sql', import.meta.url), 'utf8')}
+    alter table gridex_registry_import.publication_plans add column publication jsonb;
+    ${publicationCheck}
+    ${readFileSync(new URL('../supabase/migrations/20270120679274_registry_recipient_preview.sql', import.meta.url), 'utf8')}
+    ${readFileSync(new URL('../supabase/migrations/20270120679801_registry_recipient_row.sql', import.meta.url), 'utf8')}
+    ${readFileSync(new URL('../supabase/migrations/20270120679803_empty_certificate_rows.sql', import.meta.url), 'utf8')}
   `)
 },30_000)
 beforeEach(async () => {
@@ -668,4 +675,104 @@ it('stops before the SQL write if the same administrator changes the selected co
     .mockResolvedValueOnce({isAdmin:true,isPlatformAdmin:true,userId:admin,companyId:id(72)})
   expect(await registerPublishedRecipientCandidates(checked)).toEqual(held)
   expect(await totals()).toEqual(empty)
+})
+
+// Hela kedjan i samma databas: rapporten, den valda raden, jämförelsen och
+// registreringen. Raden är den som den nattliga kontrollen skapar.
+async function emptyRow(patch:Record<string,unknown>={}) {
+  await db.query(`insert into public.platform_actor_certificates
+    select (jsonb_populate_record(null::public.platform_actor_certificates,$1::jsonb)).*`,
+    [JSON.stringify({id:id(400),actor_id:actor,ediel_id:'70101',environment:'production',certificate_type:'unknown',
+      purpose:'encryption',status:'missing',source:'auto_readiness_missing_certificate',created_at:'2026-06-14T00:00:00Z',
+      updated_at:'2026-06-14T00:00:00Z',metadata:{reason:'missing',created_by:'gridex_refresh_actor_certificate_statuses'},...patch})])
+}
+async function publish() {
+  await db.query('update gridex_registry_import.publication_plans set publication=$1',[JSON.stringify({version:1,
+    entries:[{edielId:'70101',role:'grid_owner',status:'candidate',reasons:[]}],
+    routes:[{edielId:'70101',family:'PRODAT',status:'candidate',reason:null,routeSha256:wire},
+      {edielId:'70101',family:'UTILTS',status:'held',reason:'missing_route',routeSha256:null}]})])
+}
+type Report={rows:{state:string;inventory:string;leaves:number}[]}|null
+async function report() {
+  await db.exec('set local role service_role')
+  const {rows}=await db.query<{list:Report;one:Report}>(`select
+    public.ediel_registry_recipient_preview_v1($1,$2,null,0) list,public.ediel_registry_recipient_row_v1($1,$2,'70101') one`,[admin,company])
+  await db.exec('reset role')
+  expect(rows[0].list?.rows).toHaveLength(1)
+  expect(rows[0].one?.rows).toEqual(rows[0].list?.rows)
+  return {inventory:rows[0].list?.rows[0].inventory,leaves:rows[0].list?.rows[0].leaves}
+}
+it('ignores an entirely empty placeholder from the report through the registration and leaves it untouched',async()=>{
+  await publish()
+  expect(await report()).toEqual({inventory:'candidate',leaves:2})
+  await emptyRow()
+  const before=await inventory()
+  expect(await report()).toEqual({inventory:'candidate',leaves:2})
+  const checked=await dryRun()
+  expect(await registerPublishedRecipientCandidates(checked)).toMatchObject({status:'recorded',count:2})
+  expect(await totals()).toEqual({leaves:2,receipts:1})
+  expect(await inventory()).toEqual(before)
+  expect(await report()).toEqual({inventory:'existing',leaves:0})
+})
+it('completes a missing lookup address next to an empty placeholder without amending the placeholder',async()=>{
+  await publish()
+  await missingAddress(primary)
+  await emptyRow()
+  expect(await report()).toEqual({inventory:'refresh',leaves:2})
+  const proof=await pairedDryRun()
+  if(proof.status!=='compared') throw Error('missing paired proof')
+  expect(await registerPublishedRecipientLookup({...query,expectedSha256:proof.evidenceSha256})).toMatchObject({status:'recorded',count:2})
+  expect(await addressCount()).toBe(2)
+  expect((await inventory()).at(-1)).toMatchObject({id:id(400),metadata:{reason:'missing'}})
+})
+it('never turns a placeholder alone into a certificate',async()=>{
+  await publish()
+  await emptyRow()
+  await db.query('delete from public.platform_actor_certificates where id<>$1',[id(400)])
+  expect(await report()).toEqual({inventory:'absent',leaves:0})
+  expect(await preview()).toMatchObject(held)
+  expect(await totals()).toEqual(empty)
+})
+it.each<[string,Record<string,unknown>,string]>([
+  ['missing with a certificate',{raw_certificate_pem:'certificate'},'inventory'],
+  ['missing with an empty text',{raw_certificate_pem:''},'inventory'],
+  ['missing with a fingerprint',{fingerprint_sha256:'a'.repeat(64)},'inventory'],
+  ['missing with a start date',{valid_from:'2026-01-01T00:00:00Z'},'inventory'],
+  ['missing with an end date',{valid_to:'2099-01-01T00:00:00Z'},'inventory'],
+  ['missing with a serial number',{serial_number:'10'},'inventory'],
+  ['missing with a revocation',{metadata:{crlStatus:'revoked'}},'inventory'],
+  ['missing for another owner',{metadata:{ownerEdielId:'70202'}},'inventory'],
+  ['missing for another route',{metadata:{routeId:id(950)}},'route_mismatch'],
+  ['unknown without dates',{status:'unknown'},'inventory'],
+  ['valid without dates',{status:'valid'},'inventory'],
+  ['invalid without dates',{status:'invalid'},'inventory'],
+  ['mismatch without dates',{status:'mismatch'},'inventory'],
+])('still holds a row that is %s in every step',async(_label,patch,reason)=>{
+  await publish()
+  const checked=await dryRun()
+  await emptyRow(patch)
+  expect(await report()).toEqual({inventory:reason,leaves:0})
+  expect(await preview()).toMatchObject(held)
+  expect(await registerPublishedRecipientCandidates(checked)).toEqual(held)
+  expect(await totals()).toEqual(empty)
+})
+it.each([
+  [{status:'unknown',metadata:{ownerEdielId:'70202'}},'GX274'],
+  [{metadata:{crl_status:'revoked'}},'GX274'],
+  [{metadata:{route_id:id(950)}},'GX273'],
+  [{raw_certificate_pem:'certificate'},'GX274'],
+])('keeps the locked inventory guard for %j',async(patch,code)=>{
+  const guardOnly=()=>db.query('select gridex_certificate_trust.require_registration_inventory_v1($1,$2,$3,$4,false)',
+    [actor,'70101',route,mailbox])
+  await emptyRow()
+  await guardOnly()
+  await emptyRow({id:id(401),...patch})
+  await db.exec('savepoint guard_only')
+  await expect(guardOnly()).rejects.toMatchObject({code})
+  await db.exec('rollback to savepoint guard_only')
+})
+it.each(['anon','authenticated','service_role'])('gives %s no direct access to the shared row rule',async role=>{
+  expect((await db.query(`select has_function_privilege($1,
+    'gridex_certificate_trust.empty_certificate_row_v1(public.platform_actor_certificates)','execute') allowed`,[role])).rows)
+    .toEqual([{allowed:false}])
 })
