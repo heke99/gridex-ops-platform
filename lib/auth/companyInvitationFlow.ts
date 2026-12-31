@@ -316,20 +316,24 @@ export async function deliverCompanyInvitationIntent(input: {
 }
 
 type EarlierInvitation = {
-  id: string; token: string | null; status: string; expires_at: string | null; idempotency_key: string | null
+  id: string; token: string | null; status: string; expires_at: string | null; idempotency_key: string | null; role_key: string | null
 }
 const REPLACEABLE_INVITATION_STATUSES = ['pending', 'invited', 'sending', 'sent', 'delivery_uncertain', 'failed']
 
-/** Väljer nyckel när handläggaren bjuder in utan egen nyckel. Pågående utskick återanvänds, annars blir det en ny inbjudan. */
+/**
+ * Väljer nyckel när handläggaren bjuder in utan egen nyckel. Pågående utskick återanvänds, annars blir det en ny inbjudan.
+ * En person har en roll i bolaget. Därför ersätts alla öppna inbjudningar till personen, även med annan roll.
+ */
 async function nextInvitationAttempt(companyId: string, email: string, roleKey: string, baseKey: string): Promise<
   { idempotencyKey: string; ongoing: EarlierInvitation | null; replaces: EarlierInvitation[] }> {
-  const { data, error } = await tenantSelect(companyId, 'company_invitations', 'id, token, status, expires_at, idempotency_key')
-    .eq('email', email).eq('role_key', roleKey)
-    .order('created_at', { ascending: false }).limit(50)
+  const { data, error } = await tenantSelect(companyId, 'company_invitations', 'id, token, status, expires_at, idempotency_key, role_key')
+    .eq('email', email)
+    .order('created_at', { ascending: false }).limit(200)
   if (error) throw error
   const earlier = (data ?? []) as unknown as EarlierInvitation[]
-  const latest = earlier[0]
-  if (!latest) return { idempotencyKey: baseKey, ongoing: null, replaces: [] }
+  const replaceable = earlier.filter((row) => REPLACEABLE_INVITATION_STATUSES.includes(row.status))
+  const latest = earlier.find((row) => row.role_key === roleKey)
+  if (!latest) return { idempotencyKey: baseKey, ongoing: null, replaces: replaceable }
   const open = latest.status === 'pending' && (!latest.expires_at || new Date(latest.expires_at).getTime() > Date.now())
   if (open && latest.token && latest.idempotency_key) {
     const { data: job, error: jobError } = await tenantSelect(companyId, 'company_provisioning_jobs', 'status')
@@ -337,13 +341,23 @@ async function nextInvitationAttempt(companyId: string, email: string, roleKey: 
     if (jobError) throw jobError
     const status = (job as { status?: string } | null)?.status ?? ''
     if (['pending', 'processing', 'retry', 'blocked_tenant_state'].includes(status)) {
-      return { idempotencyKey: latest.idempotency_key, ongoing: latest, replaces: [] }
+      return { idempotencyKey: latest.idempotency_key, ongoing: latest, replaces: replaceable.filter((row) => row.id !== latest.id) }
     }
   }
   return {
-    idempotencyKey: `${baseKey}:after:${latest.id}`, ongoing: null,
-    replaces: earlier.filter((row) => REPLACEABLE_INVITATION_STATUSES.includes(row.status)),
+    idempotencyKey: `${baseKey}:after:${latest.id}`, ongoing: null, replaces: replaceable,
   }
+}
+
+/** Bara den senaste länken ska gälla. Faller steget stängs de gamla vid nästa försök. */
+async function revokeReplacedInvitations(companyId: string, replaces: EarlierInvitation[]): Promise<void> {
+  if (replaces.length === 0) return
+  const now = new Date().toISOString()
+  const { error } = await supabaseService.from('company_invitations')
+    .update({ status: 'invitation_revoked', revoked_at: now, updated_at: now })
+    .eq('company_id', companyId).in('id', replaces.map((row) => row.id))
+    .in('status', REPLACEABLE_INVITATION_STATUSES)
+  if (error) throw error
 }
 
 export async function provisionCompanyInvitation(input: CompanyInviteInput): Promise<CompanyInviteProvisionResult> {
@@ -361,7 +375,10 @@ export async function provisionCompanyInvitation(input: CompanyInviteInput): Pro
 
   const attempt = input.idempotencyKey ? null : await nextInvitationAttempt(input.companyId, email, input.roleKey,
     `tenant-invitation:${input.companyId}:${hashCompanyInvitationToken(`${email}:${input.roleKey}`)}`)
-  if (attempt?.ongoing) return pendingInvitationResult({ invitation_id: attempt.ongoing.id, token: attempt.ongoing.token }, email, portalOrigin)
+  if (attempt?.ongoing) {
+    await revokeReplacedInvitations(input.companyId, attempt.replaces)
+    return pendingInvitationResult({ invitation_id: attempt.ongoing.id, token: attempt.ongoing.token }, email, portalOrigin)
+  }
   const idempotencyKey = input.idempotencyKey ?? attempt!.idempotencyKey
   const { data, error } = await supabaseService.rpc('canonical_create_tenant_invitation', {
     p_command: {
@@ -377,14 +394,7 @@ export async function provisionCompanyInvitation(input: CompanyInviteInput): Pro
     },
   })
   if (error) throw error
-  if (attempt?.replaces.length) {
-    // Bara den senaste länken ska gälla. Den nya inbjudan finns redan om det här steget faller.
-    const { error: revokeError } = await supabaseService.from('company_invitations')
-      .update({ status: 'invitation_revoked', revoked_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-      .eq('company_id', input.companyId).in('id', attempt.replaces.map((row) => row.id))
-      .in('status', REPLACEABLE_INVITATION_STATUSES)
-    if (revokeError) throw revokeError
-  }
+  if (attempt) await revokeReplacedInvitations(input.companyId, attempt.replaces)
   // Provider delivery is owned exclusively by the leased provisioning worker.
   // Returning after the durable intent commits removes the race where the
   // request and cron worker could send competing, non-idempotent Auth emails.

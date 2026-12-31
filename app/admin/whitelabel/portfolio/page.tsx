@@ -2,7 +2,7 @@ import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { CustomerPortfolioPanel, PortfolioInsightsPanel } from '@/components/admin/analytics/CustomerPortfolioViews'
 import { requireAdminPageAccess } from '@/lib/admin/guards'
-import { getCustomerPortfolio, getCustomerPortfolioInsights, type WhiteLabelPlatformOption } from '@/lib/analytics/customerPortfolio'
+import { getCustomerPortfolio, getCustomerPortfolioInsights, getWhiteLabelCompanyDetail, type WhiteLabelPlatformOption } from '@/lib/analytics/customerPortfolio'
 import { formatMwh, formatNumber } from '@/lib/analytics/utils'
 import { resolveWhiteLabelPortfolio, summarizeWhiteLabelOverview } from './scope'
 
@@ -69,10 +69,10 @@ export default async function WhiteLabelPortfolioPage({ searchParams }: PageProp
   }
 
   const { platforms, platform, tenants, selected, from, month } = scope
-  const detail = selected ? await Promise.all([
+  const detail = selected ? await getWhiteLabelCompanyDetail(() => Promise.all([
     getCustomerPortfolio(selected.companyId, from, month),
     getCustomerPortfolioInsights(selected.companyId, from, month),
-  ]) : null
+  ])) : null
   const totals = summarizeWhiteLabelOverview(tenants)
   const href = (company?: string) => `${portfolioPath}?${queryFor(month, platform.id, company)}`
   const exportHref = `${portfolioPath}/export?${queryFor(month, platform.id, selected?.companyId)}`
@@ -98,7 +98,12 @@ export default async function WhiteLabelPortfolioPage({ searchParams }: PageProp
           <button className="rounded-2xl bg-slate-950 px-4 py-2.5 text-sm font-black text-white hover:bg-slate-800">Visa</button>
         </form>
 
-        {selected && detail ? (
+        {selected && !detail ? (
+          <p role="status" className="text-sm font-semibold text-slate-800">
+            {selected.companyName} har lämnat plattformen. Bara de sparade månadssiffrorna i översikten visas.{' '}
+            <Link href={href()} className="font-bold text-emerald-800 underline">Visa alla bolag</Link>
+          </p>
+        ) : selected && detail ? (
           <>
             <p className="text-sm font-bold text-slate-600">
               <Link href={href()} className="text-emerald-800 underline">← Alla bolag</Link> · {selected.companyName} ·{' '}

@@ -129,8 +129,21 @@ describe('plattformens historik', () => {
     await assign(second, first)
     const seen = async (platform: string, m: string) => (await rows('select company_id from gridex_whitelabel_portfolio_overview($1,$2)', [platform, m])).length
     const now = (await one<{ m: string }>(`select date_trunc('month',now())::date::text m`)).m
+    await seed(db, `insert into company_monthly_metrics(company_id,month,portfolio_computed_at) values ('${c}','2026-02-01',now())`)
     expect([await seen(first, '2026-02-01'), await seen(second, '2026-02-01')]).toEqual([1, 0])
+    await seed(db, `delete from company_monthly_metrics where company_id='${c}'`)
     expect([await seen(first, now), await seen(second, now)]).toEqual([0, 1])
+    // Den tidigare plattformen ser bara det som sparades för dess egna månader, med dåvarande namn.
+    await seed(db, `update companies set name='Nytt namn',status='paused' where id='${c}';
+      insert into company_monthly_metrics(company_id,month,active_customers,portfolio_computed_at) values ('${c}','2026-02-01',7,now());
+      insert into customer_portfolio_forecast_snapshots(company_id,as_of_month,month,month_index,forecast_kwh) values ('${c}','2026-02-01','2026-02-01',1,50)`)
+    const row = (platform: string, m: string) => one(`select company_name n,company_status s,active_customers a,forecast_month_kwh f from gridex_whitelabel_portfolio_overview($1,$2)`, [platform, m])
+    const old = await row(first, '2026-02-01')
+    expect(old).toMatchObject({ s: 'active', a: 7 }); expect(old.n).not.toBe('Nytt namn'); expect(Number(old.f)).toBe(50)
+    await seed(db, `delete from customer_portfolio_forecast_snapshots where company_id='${c}'`)
+    expect(await row(first, '2026-02-01')).toMatchObject({ a: 7, f: null })
+    expect(await row(first, '2026-03-01')).toBeUndefined()
+    expect(await row(second, now)).toMatchObject({ n: 'Nytt namn', s: 'paused' })
     await signedIn(READER)
     await expect(assign(first, second)).rejects.toThrow('Only platform superadmins')
   })
@@ -180,6 +193,31 @@ describe('inbjudan', () => {
     await seed(db, `update company_invitations set status='invitation_revoked',created_at=now()-interval '1 day' where company_id='${c}' and status='pending'`)
     expect((await invite()).invitationToken).not.toBe(second.invitationToken)
     expect((await list()).filter(({ status }) => status === 'pending')).toHaveLength(1)
+  })
+
+  it('PROD-132: en gammal inbjudan stängs även när första försöket att stänga den föll', async () => {
+    await invite()
+    await seed(db, `update company_provisioning_jobs set status='completed' where company_id='${c}'`)
+    const from = h.service.from as (table: string) => object
+    h.service.from = ((table: string) => table === 'company_invitations'
+      ? new Proxy(from(table), { get: (target, key) => { if (key === 'update') throw new Error('avbrott'); const value = Reflect.get(target, key); return typeof value === 'function' ? value.bind(target) : value } })
+      : from(table)) as never
+    try { await expect(invite()).rejects.toThrow('avbrott') } finally { h.service.from = from }
+    expect((await list()).filter(({ status }) => status === 'pending')).toHaveLength(2)
+    await invite()
+    expect((await list()).map(({ status }) => status)).toEqual(['invitation_revoked', 'pending'])
+  })
+
+  it('PROD-132: en felaktig administratörsinbjudan lever inte kvar när rätt roll skickas, men andra personer berörs inte', async () => {
+    const base = { companyId: c, fullName: 'Annat Namn', actorUserId: ADMIN, source: 'prov' }
+    await provisionCompanyInvitation({ ...base, email: 'annan@person.test', membershipRole: 'support', roleKey: 'customer_service_agent' })
+    await provisionCompanyInvitation({ ...base, email: EMAIL, membershipRole: 'admin', roleKey: 'company_admin' })
+    await invite()
+    expect(await rows(`select email,role_key,status from company_invitations where company_id=$1 order by email,role_key`, [c])).toEqual([
+      { email: 'annan@person.test', role_key: 'customer_service_agent', status: 'pending' },
+      { email: EMAIL, role_key: 'company_admin', status: 'invitation_revoked' },
+      { email: EMAIL, role_key: 'customer_service_agent', status: 'pending' },
+    ])
   })
 
   it('PROD-289: en utgången inbjudan visas som utgången och nekas med samma besked', async () => {
