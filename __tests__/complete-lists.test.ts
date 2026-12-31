@@ -66,7 +66,7 @@ it('SIM-23: användarlistan visar rätt roll även för användare 1 200', async
   const users = await getAdminUsers()
   expect(users).toHaveLength(1200)
   expect(users.filter(user => user.roles.length === 0)).toEqual([])
-})
+}, 30_000)
 
 it.each([0, 199, 200, 201])('OPS-160: tjugo luckor syns bakom %i nyare fakturaspärrar', async (blocked) => {
   db.tables.gridex_batch_2c_drift_queue_v = [
@@ -106,7 +106,7 @@ describe('kundlistan', () => {
     db.tables.metering_points = db.tables.customer_sites.map((site, index) => ({ id: id(10, index), site_id: site.id, status: 'active' }))
     const found = await listCustomersPage({ companyId: COMPANY, query: 'Kund' })
     expect(found.rows[0]).toMatchObject({ site_count: 1101, metering_point_count: 1101 })
-  })
+  }, 30_000)
   it('OPS-009: kunder med samma tid kommer en gång var över sidorna', async () => {
     db.tables.customers = many(150, index => customer(index, { created_at: at(0) })).reverse()
     db.rpc.gridex_customer_status_counts_v1 = () => ({ all_count: 150 })

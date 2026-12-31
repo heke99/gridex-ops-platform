@@ -39,7 +39,7 @@ describe('DB01 reader scope pin for the committed schema capture', () => {
 it('extracts the exact bound mail reader from pg_dump and rejects changes to its scope', () => {
   const script = String.raw`
 import ast, json, pathlib, re, textwrap
-text=pathlib.Path('.github/workflows/ediel-db01-current-native.yml').read_text()
+text=__import__('runpy').run_path('scripts/ediel-db01/workflow_source.py')['read']()
 lines=text.splitlines()
 start=next(i for i,line in enumerate(lines) if 'cat > "$DB01_PRIVATE/qualify-current-guards.py"' in line)+1
 end=next(i for i in range(start,len(lines)) if lines[i].strip()=='PY')

@@ -13,6 +13,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: stri
     in(column: string, value: unknown) { call.filters.push(['in', column, value]); return q },
     is(column: string, value: unknown) { call.filters.push(['is', column, value]); return q },
     insert: async () => ({ error: null }),
+    maybeSingle: async () => ({ error: null, data: { id: call.filters.find(([, column]) => column === 'id')?.[2], customer_id: 'customer-1', site_id: '00000000-0000-4000-8000-00000000000a' } }),
     then(resolve: (value: unknown) => unknown) { return Promise.resolve({ error: call.kind === 'update' ? io.errors[table] ?? null : null, count: 2, data: null }).then(resolve) },
   }
   return q
@@ -27,7 +28,7 @@ vi.mock('@/lib/ediel/db', () => ({ createEdielMessage: vi.fn() }))
 import { applyCustomerCaseOperationalStops, previewCustomerCaseOperationalStops } from '@/lib/customer-cases/engine'
 import type { CustomerCaseRow } from '@/lib/customer-cases/types'
 
-const COMPANY = 'company-1', CUSTOMER = 'customer-1', CONTRACT_A = 'contract-A', SITE_A = 'site-A', METER_A = 'meter-A'
+const COMPANY = 'company-1', CUSTOMER = 'customer-1', CONTRACT_A = 'contract-A', SITE_A = '00000000-0000-4000-8000-00000000000a', METER_A = '00000000-0000-4000-8000-00000000000b'
 function caseRow(extra: Partial<CustomerCaseRow> = {}): CustomerCaseRow {
   return { id: 'case-1', company_id: COMPANY, customer_id: CUSTOMER, title: 'Ånger registrerad', case_type: 'withdrawal',
     withdrawal_scenario: 'before_prodat_sent', customer_contract_id: null, site_id: null, metering_point_id: null, ...extra } as CustomerCaseRow

@@ -72,6 +72,25 @@ export async function ensureDynamicPriceConsentForSigning(input: {
 }
 
 /**
+ * Avtalstypen som samtycket prövas mot, läst ur avtalets sparade priser i samma ordning som databasen:
+ * avtalets prisbild, det låsta priset och avtalets kommersiella underlag.
+ */
+export async function consentContractType(input: { companyId: string; customerId: string; contractId: string }): Promise<string | null> {
+  const { data, error } = await scopedSelect(input.companyId, 'customer_contracts', 'id,customer_id,contract_type,price_snapshot,contract_price_snapshot_id,commercial_snapshot')
+    .eq('id', input.contractId).eq('customer_id', input.customerId).maybeSingle()
+  if (error) throw error
+  const contract = data as { id?: string; customer_id?: string; contract_type?: string | null; price_snapshot?: unknown; contract_price_snapshot_id?: string | null; commercial_snapshot?: unknown } | null
+  if (!contract || contract.id !== input.contractId || contract.customer_id !== input.customerId) throw new Error('dynamic_price_consent_contract_not_in_company')
+  let locked: unknown = null
+  if (contract.contract_type === 'mixed' && contract.contract_price_snapshot_id) {
+    const saved = await scopedSelect(input.companyId, 'contract_price_snapshots', 'id,snapshot_json').eq('id', contract.contract_price_snapshot_id).maybeSingle()
+    if (saved.error) throw saved.error
+    locked = (saved.data as { snapshot_json?: unknown } | null)?.snapshot_json
+  }
+  return dynamicPriceContractType(contract.contract_type, contract.price_snapshot, locked, contract.commercial_snapshot)
+}
+
+/**
  * Import av ett redan signerat avtal (ägarbeslut): personalen bekräftar att det
  * signerade avtalet innehåller kundens samtycke till dynamiskt pris. Avtalstypen
  * läses i bolaget; samtycket sparas med personalen som aktör före importen, så
@@ -87,25 +106,10 @@ export async function confirmStaffDynamicPriceConsentForImport(input: {
   today: string
 }): Promise<'not_required' | 'recorded' | 'existing'> {
   if (!input.actorUserId) throw new Error('dynamic_price_consent_actor_required')
-  const { data, error } = await scopedSelect(input.companyId, 'customer_contracts', 'id,customer_id,contract_type,price_snapshot,contract_price_snapshot_id,contract_offer_id')
-    .eq('id', input.contractId).eq('customer_id', input.customerId).maybeSingle()
-  if (error) throw error
-  const contract = data as { id?: string; customer_id?: string; contract_type?: string | null; price_snapshot?: unknown; contract_price_snapshot_id?: string | null; contract_offer_id?: string | null } | null
-  if (!contract || contract.id !== input.contractId || contract.customer_id !== input.customerId) throw new Error('dynamic_price_consent_contract_not_in_company')
-  const prices: unknown[] = [contract.price_snapshot]
-  if (contract.contract_type === 'mixed') {
-    for (const [table, columns, id] of [['contract_price_snapshots', 'id,snapshot_json', contract.contract_price_snapshot_id],
-      ['contract_offers', 'id,version_snapshot,commercial_snapshot', contract.contract_offer_id]] as const) {
-      if (!id) continue
-      const saved = await scopedSelect(input.companyId, table, columns).eq('id', id).maybeSingle()
-      if (saved.error) throw saved.error
-      const row = (saved.data ?? {}) as unknown as Record<string, unknown>
-      prices.push(row.snapshot_json, row.version_snapshot, row.commercial_snapshot)
-    }
-  }
+  const contractType = await consentContractType(input)
   return ensureDynamicPriceConsentForSigning({
     companyId: input.companyId, customerId: input.customerId, contractId: input.contractId,
-    contractType: dynamicPriceContractType(contract.contract_type, ...prices),
+    contractType,
     accepted: input.confirmed === true, riskInformationVersion: DYNAMIC_PRICE_RISK_VERSION, today: input.today,
     actorUserId: input.actorUserId, channel: 'staff_confirmed_signed_agreement',
   })

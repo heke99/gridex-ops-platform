@@ -289,7 +289,7 @@
       "ddl": "CREATE TRIGGER customer_contracts_dynamic_price_consent BEFORE INSERT OR UPDATE OF status ON customer_contracts FOR EACH ROW EXECUTE FUNCTION gridex_require_dynamic_price_consent_v1()",
       "enabled": "O",
       "function": "public.gridex_require_dynamic_price_consent_v1()",
-      "bodyMD5": "1276896d4baa52faf027047148c684d0"
+      "bodyMD5": "44f9714c1b99d2e7b4b05769c3bb2ea0"
     },
     {
       "name": "customer_contracts_lock_signed",

@@ -1,6 +1,7 @@
 {
   "description": "Routes vars importgraf når lib/ediel/rulebook/faltkrav.ts. next.config.ts spårar lib/ediel/rules/generated/falt.*.json och index.json till dem. Skrivs av: node scripts/ediel-rule-route-tracing.cjs --write",
   "routes": [
+    "/admin/arenden",
     "/admin/billing",
     "/admin/billing/export-center/[id]/download",
     "/admin/billing/production",
@@ -9,15 +10,18 @@
     "/admin/companies/[id]/users",
     "/admin/company-actor-status",
     "/admin/company-settings",
+    "/admin/contracts",
     "/admin/controltower",
     "/admin/customer-cases",
     "/admin/customer-cases/[caseId]",
     "/admin/customer-cases/[caseId]/attachments/[reference]",
     "/admin/customer-info-requests",
+    "/admin/customers",
     "/admin/customers/[id]",
     "/admin/customers/[id]/contracts/[contractId]/signature",
     "/admin/customers/imports",
     "/admin/customers/intake",
+    "/admin/customers/segments",
     "/admin/ediel/agt",
     "/admin/ediel/agt/[testCaseCode]",
     "/admin/ediel/ai-list",
@@ -199,6 +203,10 @@
     "/api/v1/staff/cases/[reference]/notes",
     "/api/v1/staff/cases/[reference]/phone-interactions",
     "/api/v1/staff/cases/[reference]/status",
+    "/api/v1/staff/customers",
+    "/api/v1/staff/customers/[ref]",
+    "/api/v1/staff/customers/[ref]/contact",
+    "/api/v1/staff/customers/[ref]/identity-change",
     "/api/v1/website/customer-applications",
     "/api/v1/website/customer-events",
     "/api/v1/website/energy-area/resolve",
@@ -207,6 +215,7 @@
     "/api/webhooks/manual-inbound",
     "/confirm/identity/[token]",
     "/portal/avtal",
-    "/sign/contract/[token]"
+    "/sign/contract/[token]",
+    "/sign/contract/[token]/pdf"
   ]
 }

@@ -18,6 +18,7 @@ import { requireEdielInboundLegalContext } from '@/lib/ediel/tenant/sourceLegalC
 import { tokenizeEdifact, segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
 import {
   inboundLegalReceiverEdielId,
+  utiltsSubordinateRole,
   resolveInboundTenantFromIdentifiers,
   tenantResolutionForStorage,
   type InboundTenantEvidence,
@@ -528,6 +529,7 @@ export async function resolveInboundTenantForMessage(params: {
     messageFamily: snapshot.messageFamily,
     messageCode: snapshot.messageCode,
     receivedAt: params.message.message_received_at,
+    subordinateRole: utiltsSubordinateRole(params.message.raw_payload),
   })
 
   const referenceFallbackAllowed = isReferenceRoutableAckFamily(snapshot.messageFamily, snapshot.messageCode)

@@ -287,17 +287,17 @@ describe('FK-U-F-056-1-08/E66 F245 calendar volumes through the RPC boundary', (
   }
 
   it.each([
-    ['802', '202607180000', '2026-07-17T22:00:00.000Z'],
-    ['802', '202608010000', '2026-07-31T22:00:00.000Z'],
-    ['801', '202608010000', '2026-07-31T22:00:00.000Z'],
-    ['801', '202707010000', '2027-06-30T22:00:00.000Z'],
-    ['801', '202709010000', '2027-08-31T22:00:00.000Z'],
-    ['801', '202807010000', '2028-06-30T22:00:00.000Z'],
+    ['802', '202607180000', '2026-07-17T23:00:00.000Z'],
+    ['802', '202608010000', '2026-07-31T23:00:00.000Z'],
+    ['801', '202608010000', '2026-07-31T23:00:00.000Z'],
+    ['801', '202707010000', '2027-06-30T23:00:00.000Z'],
+    ['801', '202709010000', '2027-08-31T23:00:00.000Z'],
+    ['801', '202807010000', '2028-06-30T23:00:00.000Z'],
   ])('binds one 1:%s volume to its own DTM+324 ending %s', async (format, end, periodEnd) => {
     const input = await prepare(format, end)
     expect(input.contracts[0].observations[0].periodEnd).toBe(periodEnd)
     const { p_transactions } = prepareUtiltsPersistenceRpcArguments(input)
-    const periodStart = '2026-06-30T22:00:00.000Z'
+    const periodStart = '2026-06-30T23:00:00.000Z'
     expect(p_transactions).toMatchObject([{ transactionId: tx, periodStart, periodEnd,
       consumptionContract: { metering: { capability: 'write', meteringPointId: 'point' },
         observations: [{ sourceOrdinal: 2, periodStart, periodEnd, readAt: periodEnd, resolution: format === '801' ? 'P1Y' : 'P1M' }] },
@@ -306,7 +306,7 @@ describe('FK-U-F-056-1-08/E66 F245 calendar volumes through the RPC boundary', (
 
   it.each(['periodStart', 'periodEnd', 'readAt'] as const)('rejects a shifted %s before the RPC', async field => {
     const input = await prepare('802', '202608010000')
-    input.contracts[0].observations[0][field] = '2026-07-17T22:00:00.000Z'
+    input.contracts[0].observations[0][field] = '2026-07-17T23:00:00.000Z'
     expect(() => prepareUtiltsPersistenceRpcArguments(input)).toThrow('observation_interval_unresolved')
   })
 
@@ -384,7 +384,7 @@ describe('FK-U-F-056-1-08/E66 F245 calendar volumes through the RPC boundary', (
     if (change === 'before sequence') input.rawPayload = recountEdifactUnt(input.rawPayload.replace('SEQ++1', "QTY+136:500'SEQ++1"))
     if (change === 'extra energy') input.rawPayload = recountEdifactUnt(input.rawPayload.replace("QTY+136:500'", "QTY+136:500'QTY+136:500'"))
     if (change === 'reading ordinal') input.contracts[0].observations[0].sourceOrdinal = 0
-    if (change === 'duplicate offset') input.rawPayload = recountEdifactUnt(input.rawPayload.replace("DTM+735:?+0200:406'", "DTM+735:?+0200:406'DTM+735:?+0200:406'"))
+    if (change === 'duplicate offset') input.rawPayload = recountEdifactUnt(input.rawPayload.replace("DTM+735:?+0100:406'", "DTM+735:?+0100:406'DTM+735:?+0100:406'"))
     expect(() => prepareUtiltsPersistenceRpcArguments(input)).toThrow('observation_interval_unresolved')
   })
 })

@@ -324,6 +324,7 @@ async function configureProspectiveProfiles(s: Fixture) {
     test_actor_name: testProfile!.actor_name, production_actor_name: productionProfile!.actor_name,
     test_application_reference: '23-DDQ-PRODAT', production_application_reference: '23-DDQ-PRODAT',
     test_mailbox: mailbox, production_mailbox: mailbox, smtp_from_email: mailbox,
+    test_smtp_reply_to_email: 'tr09-svar-test@example.invalid', production_smtp_reply_to_email: 'tr09-svar-skarp@example.invalid',
     test_counterparty_ediel_id: s.f.receiver, production_counterparty_ediel_id: s.prospective.receiver,
     test_primary_route_id: s.prospective.testRouteProfileId, production_primary_route_id: s.prospective.profileId,
     brp_ediel_id: s.f.brpEdielId, brp_name: 'Synthetic BRP',
@@ -385,9 +386,11 @@ async function configureProspectiveProfiles(s: Fixture) {
       if (!profiles.some(p => p.id === previous.id)) {expect(profile).toEqual(previous); continue}
       expect(profile).toEqual({...previous, actor_name: previous.actor_name, legal_name: previous.actor_name,
         sender_name: oldCompany.name, actor_role: 'supplier', role: 'supplier', actor_ediel_id: s.f.sender, ediel_id: s.f.sender,
+        // Svarsadressen sparas per miljö (PROD-115).
+        smtp_reply_to_email: previous.environment === 'production' ? command.production_smtp_reply_to_email : command.test_smtp_reply_to_email,
         is_active: true, default_application_reference: '23-DDQ-PRODAT', application_reference: '23-DDQ-PRODAT',
         mailbox, default_test_flag: previous.environment === 'production' ? 0 : 1,
-        smtp_from_email: mailbox, smtp_reply_to_email: mailbox, brp_name: 'Synthetic BRP', brp_ediel_id: s.f.brpEdielId,
+        smtp_from_email: mailbox, brp_name: 'Synthetic BRP', brp_ediel_id: s.f.brpEdielId,
         brp_status: 'missing', esett_status: 'missing', updated_by: s.f.actorUserId, updated_at: profile.updated_at})
       assertTime(profile.updated_at, previous.updated_at)
     }
