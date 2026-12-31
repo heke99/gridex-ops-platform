@@ -28,7 +28,24 @@ export function activeCompaniesQuery() {
     .is('archived_at', null)
 }
 
-export async function listActiveCompanies(limit = 300): Promise<ActiveCompanyOption[]> {
+/** Utan gräns läses alla aktiva bolag. Svep får inte tyst stanna vid ett visst antal bolag. */
+export async function listActiveCompanies(limit?: number): Promise<ActiveCompanyOption[]> {
+  if (limit === undefined) {
+    const all: ActiveCompanyOption[] = []
+    let after: string | null = null
+    for (;;) {
+      let query = activeCompaniesQuery()
+      if (after !== null) query = query.gt('id', after)
+      const { data, error } = await query.order('id', { ascending: true }).limit(1000)
+      if (error) throw error
+      const page = (data ?? []) as ActiveCompanyOption[]
+      if (page.length === 0) return all.sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '', 'sv'))
+      const last = page[page.length - 1].id
+      if (after !== null && last <= after) throw new Error('active_company_page_not_advancing')
+      all.push(...page)
+      after = last
+    }
+  }
   const { data, error } = await activeCompaniesQuery()
     .order('name', { ascending: true })
     .limit(limit)

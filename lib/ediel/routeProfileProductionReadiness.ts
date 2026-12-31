@@ -780,21 +780,33 @@ export async function refreshProductionRouteProfileReadiness(input?: {
   actorUserId?: string | null
   limit?: number
 }): Promise<{ checked: number; ready: number; blocked: number; errors: Array<{ routeProfileId: string; error: string }> }> {
-  const { data, error } = await supabaseService
-    .from('ediel_route_profiles')
-    .select('id')
-    .eq('environment', 'production')
-    // Receipt routes from the registry are tried by openCompanyReplyRoutes, not by the rules for business messages.
-    .or('message_family.is.null,message_family.neq.EDIEL_ACK')
-    .limit(input?.limit ?? 500)
-  if (error) throw error
-  if (!Array.isArray(data) || data.some(row => !row?.id)) throw new Error('ediel_profile_inventory_missing')
+  // The limit is the page size. Every profile is read before any check starts.
+  const pageSize = input?.limit ?? 500
+  const profiles: Array<{ id: string }> = []
+  let after: string | null = null
+  for (;;) {
+    let query = supabaseService
+      .from('ediel_route_profiles')
+      .select('id')
+      .eq('environment', 'production')
+      // Receipt routes from the registry are tried by openCompanyReplyRoutes, not by the rules for business messages.
+      .or('message_family.is.null,message_family.neq.EDIEL_ACK')
+    if (after !== null) query = query.gt('id', after)
+    const { data, error } = await query.order('id', { ascending: true }).limit(pageSize)
+    if (error) throw error
+    if (!Array.isArray(data) || data.some(row => !row?.id)) throw new Error('ediel_profile_inventory_missing')
+    if (data.length === 0) break
+    const last: string = data[data.length - 1].id
+    if (after !== null && last <= after) throw new Error('ediel_profile_page_not_advancing')
+    profiles.push(...data)
+    after = last
+  }
 
   let checked = 0
   let ready = 0
   let blocked = 0
   const errors: Array<{ routeProfileId: string; error: string }> = []
-  for (const row of data as Array<{ id: string }>) {
+  for (const row of profiles) {
     try {
       const result = await evaluateRouteProfileProductionReadiness({ routeProfileId: row.id, actorUserId: input?.actorUserId ?? null, applyFixes: true })
       checked += 1
