@@ -65,7 +65,7 @@ const PERSONAL = new RegExp(`(${[
   'apartmentnumber', 'postalcode', 'zipcode', 'postnummer', 'postnr', 'postort', 'city', 'municipality',
 ].join('|')})$`)
 const POSITION = /^(latitude|longitude|sweref99x|sweref99y|coordinates|geometry)$/
-/** Under these keys a plain name belongs to somebody else than the customer. */
+/** Under these keys a plain name belongs to somebody else than the customer. companySigner is the person who signed for the customer. */
 const NAMED_THING = /(compan|tenant|grid|supplier|network|product|plan|legal|scope|campaign|client|template|role|document|module|area|brp|actor|price|owner)/
 const EDIFACT_PARTY = /(^|['\n])\s*(NAD|RFF|CTA|COM)\+/
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
@@ -83,7 +83,7 @@ type Hiding = { nameIsPersonal: boolean; page: boolean }
 function maskValue(value: unknown, key: string, hiding: Hiding): unknown {
   if (value === null || value === undefined || value === '') return value
   if (Array.isArray(value)) return value.map(item => maskValue(item, key, hiding))
-  if (typeof value === 'object') return maskRow(value as Record<string, unknown>, { ...hiding, nameIsPersonal: !NAMED_THING.test(normal(key)) })
+  if (typeof value === 'object') return maskRow(value as Record<string, unknown>, { ...hiding, nameIsPersonal: normal(key) === 'companysigner' || !NAMED_THING.test(normal(key)) })
   if (normal(key) === 'protectedidentity' || POSITION.test(normal(key))) return null
   const personal = isPersonal(key) || (hiding.nameIsPersonal && normal(key) === 'name')
   if (typeof value !== 'string') return personal && typeof value === 'number' ? null : value

@@ -11,6 +11,7 @@ import {
 } from '@/lib/customer-contracts/terminationGridNotice'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { formatAdminDateTime } from '@/lib/ui/format'
+import { companySignerPanel } from './companySignerPanel'
 import { confirmationPanel } from './confirmationPanel'
 import { invoiceLawPanel } from './invoiceLawPanel'
 import { ASSIGNED_SUPPLY_INFO_TASK_TYPE, type AssignedSupplyDelivery } from '@/lib/customer-notifications/assignedSupplyInformation'
@@ -63,6 +64,10 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
   }
   const db = await createSupabaseServerClient()
   const confirmations = await confirmationPanel({ companyId: access.companyId, canOpenCustomer, canRetry: await canPresentAdminAction(['contracts.write']) })
+  const companySigners = await companySignerPanel({
+    companyId: access.companyId, canOpenCustomer,
+    canChange: await canPresentAdminAction(['contracts.write']), canReview: await canPresentAdminAction(['customers.write']),
+  })
   const invoiceLaw = await invoiceLawPanel({
     db, companyId: access.companyId, canOpenCustomer,
     canReadContracts: await canPresentAdminAction(['contracts.read']),
@@ -264,6 +269,7 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
         ))}
       </section>
       {confirmations}
+      {companySigners}
       {invoiceLaw}
     </main>
   )

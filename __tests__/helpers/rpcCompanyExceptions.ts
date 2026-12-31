@@ -176,6 +176,8 @@ export const WEAK_CONTROL: Record<string, string> = {
 
 /** Tar inget id utöver bolag och handläggare. Prövas med bolag B angivet när funktionen tar en handläggare. Ett skäl som börjar med ! betyder att det egna anropet inte behöver lyckas. */
 export const WITHOUT_ID: Record<string, string> = {
+  gridex_set_signer_authority_mode_v1: 'Bolagsinställningen har endast bolag och aktör. Annat bolag nekas.',
+  gridex_record_company_signer_v1: '!Enbart engångskoden väljer begäran. Ogiltig kod nekas och giltig kod prövas i s-company-signer-sql.',
   gridex_create_legal_template_version: 'Plattformens gemensamma mall. Tar modul och text men varken bolag eller id från en kund. Bara service_role har körrätt.',
   gridex_create_tenant_legal_override: 'Skriver bara det angivna bolagets egen text. Modulen är en nyckel i plattformens gemensamma mallista, inte en rad i ett bolag. Bara plattformens administratör får köra den, även i databasen. Bara service_role har körrätt.',
   gridex_review_company_legal_profile_v2: 'Tar bara bolag, granskare och kontrollsumman av det som granskaren såg. Läser och skriver bara det angivna bolagets profil. Bara plattformens administratör får köra den, även i databasen. Bara service_role har körrätt.',

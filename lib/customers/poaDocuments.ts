@@ -14,6 +14,12 @@ type Row = Record<string, unknown>
 export type PoaDocumentScope = { companyId: string; customerId: string; powerOfAttorneyId: string }
 const clean = (value: unknown): string | null => typeof value === 'string' && value.trim() ? value.trim() : null
 const record = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {}
+/** Den som skrev under för ett företag, fryst vid signeringen. Saknas för privatpersoner. */
+function companySignerOf(snapshot: Row) {
+  const signer = record(snapshot.company_signer), name = clean(signer.name)
+  return name ? { name, role: clean(signer.role) ?? '', statement: clean(signer.statement) ?? '' } : null
+}
+
 /** Use the immutable producer's format, never whichever hash happens to match. */
 function acceptedDocumentHash(bundle: Row, document: Row): string | null {
   if (!bundle.locked_at || document.module_key !== 'power_of_attorney' || typeof document.rendered_body !== 'string') return null
@@ -316,7 +322,7 @@ export async function ensurePoaPdfArchive(scope: PoaDocumentScope) {
     legalTextTitle: proof.legalTextTitle, legalTextVersion: proof.legalTextVersion, legalTextVersionId: clean(poa.legal_text_version_id),
     legalText: proof.legalText, signedScopes: proof.signedScopes, verificationReference: proof.verificationReference,
     signerIpAddress: proof.signerIpAddress, bankidVerified: proof.bankidVerified, bankidReference: proof.bankidReference,
-    acceptedAt: clean(poa.accepted_at) ?? clean(poa.signed_at), signerName: clean(poa.signer_name),
+    acceptedAt: clean(poa.accepted_at) ?? clean(poa.signed_at), signerName: clean(poa.signer_name), companySigner: companySignerOf(snapshot),
     signerIdentityNumber: clean(poa.signer_identity_number), method: clean(poa.method), source: clean(poa.source),
   })
   return savePoaPdfArchive(scope, pdf, evidenceFingerprint(poa))

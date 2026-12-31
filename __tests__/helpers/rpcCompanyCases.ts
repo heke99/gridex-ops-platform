@@ -321,6 +321,16 @@ const websiteOffer = (graph: SeedGraph) => (['A', 'B'] as const).map(side => {
 }).join(';')
 
 export const CASES: Record<string, Case | Case[]> = {
+  gridex_set_signer_authority_mode_v1: { prepare: () => 'update public.companies set legal_company_id=null', args: () => ({ p_mode: 'company_checks_first' }) },
+  gridex_record_company_signer_v1: { args: () => ({ p_token_hash: 'syntetiskt-okant', p_name: 'Prov Person', p_role: 'VD', p_statement: 'Jag har rätt att skriva under för företaget' }) },
+  gridex_refuse_company_signer_v1: {
+    args: pick => ({ p_power_of_attorney_id: pick('powers_of_attorney') }),
+    prepare: () => "update public.powers_of_attorney set source='ops_online_signature',status='pending_verification'",
+  },
+  gridex_archive_draft_tenant_legal_override_v2: {
+    actor: 'platform', args: pick => ({ p_override_id: pick('tenant_legal_overrides') }),
+    prepare: () => "update public.tenant_legal_overrides set status='draft'",
+  },
   gridex_finalize_supplier_switch_v1: { args: pick => ({ p_request_id: pick('supplier_switch_requests') }) },
   gridex_create_website_customer_contract: {
     args: (pick, graph) => ({ p_contract_payload: { public_contract_offer_id: pick('public_contract_offers'), offer_reference: 'PROV-A', customer_id: pick('customers'), site_id: pick('customer_sites'),
