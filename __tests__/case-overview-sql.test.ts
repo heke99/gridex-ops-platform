@@ -368,7 +368,7 @@ describe('mätvärdenas läge', () => {
       expect(await month(MAY, 'start_date,actual_end_date,market_end_at,status', `'2026-01-01','2026-04-20','2026-04-16 00:00+01','ended'`)).toEqual([['2026-04', 15, 15, 360]])
     })
     it('market_start_at styr första dagen', async () => {
-      expect(await month(MAY, 'start_date,actual_start_date,market_start_at,end_date,status', `'2026-04-01','2026-04-05','2026-04-10 00:00+01','2026-04-15','confirmed_by_grid_owner'`)).toEqual([['2026-04', 6, 6, 144]])
+      expect(await month(MAY, 'start_date,actual_start_date,market_start_at,end_date,status', `'2026-04-01','2026-04-05','2026-04-10 00:00+01','2026-04-15','confirmed_by_grid_owner'`)).toEqual([['2026-04', 6, 6, 6 * 24 - 1]])
     })
     it('ett slut i dag eller senare räknas högst till i går', async () => {
       for (const end of ['2026-05-20', '2026-06-30']) {
