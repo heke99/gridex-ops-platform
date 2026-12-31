@@ -10,6 +10,7 @@ import AdminHeader from '@/components/admin/AdminHeader'
 import ReceivedStructureReview from '@/components/admin/ediel/ReceivedStructureReview'
 import EdielTransportCopiesPanel from '@/components/admin/ediel/EdielTransportCopiesPanel'
 import EdielDeliveryReportsPanel from '@/components/admin/ediel/EdielDeliveryReportsPanel'
+import { readAnswerTaskId } from '@/lib/ediel/answers/gridOwnerAnswer'
 import EdielInboundCasesPanel from '@/components/admin/ediel/EdielInboundCasesPanel'
 import ReceivedSeriesPanel from '@/components/admin/ediel/ReceivedSeriesPanel'
 import { getEdielInboundCaseForMessage } from '@/lib/ediel/inboundCases'
@@ -379,7 +380,7 @@ export default async function AdminEdielMessageDetailPage({
  const mailChecks = message.company_id && message.direction === 'inbound' && message.message_family === 'UTILTS'
    ? await (await import('@/lib/ediel/utilts/mailChecks')).mailChecksSummary(message.company_id, message.id)
    : null
- const [relatedAckStatus, linked, routeRuntime, inboundReview] = await Promise.all([
+ const [relatedAckStatus, linked, routeRuntime, inboundReview, answerTaskId] = await Promise.all([
  readBusinessAckStatusForDisplay({ actorUserId: context.userId, sourceMessageId: message.id, companyId, environment: message.environment }),
  message.related_message_id && message.company_id
  ? getEdielMessageById(message.related_message_id, { companyId: message.company_id })
@@ -390,6 +391,9 @@ export default async function AdminEdielMessageDetailPage({
  message.direction === 'inbound' && message.message_family === 'PRODAT' && message.company_id
  ? getEdielInboundCaseForMessage(message.company_id, message.id)
  : Promise.resolve(null),
+ message.direction === 'inbound' && message.message_family === 'PRODAT' && message.company_id
+ ? readAnswerTaskId(message.company_id, message.id)
+ : null,
  ])
 
  const linkedMessage = linked && linked.company_id === message.company_id && linked.environment === message.environment &&
@@ -546,6 +550,12 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  <DiagnosticDetails allowed={isPlatformAdmin}>PRODAT_ENERGY_PRODUCT_ACK_REVIEW_REQUIRED</DiagnosticDetails>
  </div>
  </form>
+ ) : null}
+
+ {answerTaskId ? (
+ <Link href={`/admin/operations/tasks?taskId=${answerTaskId}#svara`} className="block rounded-2xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-800">
+ Svara nätägaren
+ </Link>
  ) : null}
 
  {String(message.message_standard) === 'email' ? (
