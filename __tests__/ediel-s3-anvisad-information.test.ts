@@ -16,6 +16,7 @@ vi.mock('@/lib/email/emailEvents', () => ({ triggerEmailEvent: vi.fn() }))
 import {
   addMonths,
   planAssignedSupplyInformation,
+  completeAssignedSupplyQuarterlyInformation,
   sendAssignedSupplyQuarterlyInformation,
   startAssignedSupplyInformation,
 } from '@/lib/customer-notifications/assignedSupplyInformation'
@@ -42,11 +43,11 @@ async function rpc(name: string, args: Row) {
 
 // Ändlig läs- och insättningsport mot PGlite. Behåller varje filter från anroparen.
 function from(table: string) {
-  if (!['customer_operation_jobs', 'company_email_templates'].includes(table)) throw Error(`Unexpected table ${table}`)
+  if (!['customer_operation_jobs', 'company_email_templates', 'customer_operation_tasks'].includes(table)) throw Error(`Unexpected table ${table}`)
   const column = (value: string) => { if (!/^[a-z_]+$/.test(value)) throw Error(`Unexpected column ${value}`); return value }
   const values: unknown[] = [], where: string[] = []
   const p = (value: unknown) => { values.push(value); return `$${values.length}` }
-  let selection = '*', insertRow: Row | null = null
+  let selection = '*', insertRow: Row | null = null, updateRow: Row | null = null
   const run = async () => {
     if (insertRow) {
       const cols = Object.keys(insertRow).map(column)
@@ -54,11 +55,16 @@ function from(table: string) {
       const sql = `INSERT INTO ${table}(${cols.join(',')}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(',')}) RETURNING ${selection}`
       return (await db().query<Row>(sql, params.map((v) => (v && typeof v === 'object' ? JSON.stringify(v) : v)))).rows
     }
+    if (updateRow) {
+      const changes = Object.entries(updateRow).map(([c, v]) => `${column(c)}=${p(v && typeof v === 'object' ? JSON.stringify(v) : v)}`).join(',')
+      return (await db().query<Row>(`UPDATE ${table} SET ${changes} WHERE ${where.join(' AND ')} RETURNING ${selection}`, values)).rows
+    }
     return (await db().query<Row>(`SELECT ${selection} FROM ${table}${where.length ? ` WHERE ${where.join(' AND ')}` : ''}`, values)).rows
   }
   const q = {
     select(columns = '*') { selection = columns === '*' ? '*' : columns.split(',').map((c) => column(c.trim())).join(','); return q },
     insert(row: Row) { insertRow = row; return q },
+    update(row: Row) { updateRow = row; return q },
     eq(c: string, v: unknown) { where.push(`${column(c)}=${p(v)}`); return q },
     order() { return q },
     limit() { return q },
@@ -163,9 +169,17 @@ describe('kvartalsinformationen', () => {
     return String((await tasks())[0].id)
   }
 
+  /** Köar och bekräftar skickat, som jobbet gör. */
+  async function sendAndConfirm(input: Parameters<typeof sendAssignedSupplyQuarterlyInformation>[0]) {
+    const { jobId } = await sendAssignedSupplyQuarterlyInformation(input)
+    expect((await tasks())[0]).toMatchObject({ status: 'in_progress', metadata: { delivery: { state: 'queued', attempt: 1, jobId } } })
+    await expect(sendAssignedSupplyQuarterlyInformation(input)).rejects.toThrow(/redan köad/)
+    return completeAssignedSupplyQuarterlyInformation({ ...input, jobId })
+  }
+
   it('köar notisen, stänger uppgiften och schemalägger nästa kvartal', async () => {
     const taskId = await scheduled()
-    const result = await sendAssignedSupplyQuarterlyInformation({ companyId: companyA, taskId, customerId: customerA, sentAt: '2027-03-01T09:00:00+01:00', stillAssigned: true, actorUserId: uid(5) })
+    const result = await sendAndConfirm({ companyId: companyA, taskId, customerId: customerA, sentAt: '2027-03-01T09:00:00+01:00', stillAssigned: true, actorUserId: uid(5) })
     expect(result).toMatchObject({ taskId, onTime: true })
     expect(result.nextTaskId).toEqual(expect.any(String))
     const rows = await tasks()
@@ -179,13 +193,13 @@ describe('kvartalsinformationen', () => {
 
   it('schemalägger ingen påminnelse efter att anvisade avtal avvecklats 2027-06-30', async () => {
     const taskId = await scheduled()
-    expect((await sendAssignedSupplyQuarterlyInformation({ companyId: companyA, taskId, customerId: customerA, sentAt: '2027-04-10T09:00:00+02:00', stillAssigned: true, actorUserId: null })).nextTaskId).toBeNull()
+    expect((await sendAndConfirm({ companyId: companyA, taskId, customerId: customerA, sentAt: '2027-04-10T09:00:00+02:00', stillAssigned: true, actorUserId: null })).nextTaskId).toBeNull()
     expect(await tasks()).toHaveLength(1)
   })
 
   it('schemalägger ingen ny påminnelse när kunden inte längre har anvisat avtal; en stängd uppgift kan inte skickas igen', async () => {
     const taskId = await scheduled()
-    expect((await sendAssignedSupplyQuarterlyInformation({ companyId: companyA, taskId, customerId: customerA, sentAt: '2027-03-01T09:00:00+01:00', stillAssigned: false, actorUserId: null })).nextTaskId).toBeNull()
+    expect((await sendAndConfirm({ companyId: companyA, taskId, customerId: customerA, sentAt: '2027-03-01T09:00:00+01:00', stillAssigned: false, actorUserId: null })).nextTaskId).toBeNull()
     expect(await tasks()).toHaveLength(1)
     await expect(sendAssignedSupplyQuarterlyInformation({ companyId: companyA, taskId, customerId: customerA, sentAt: '2027-04-11T09:00:00+02:00', stillAssigned: true, actorUserId: null }))
       .rejects.toThrow(/assigned_supply_info_task_closed/)

@@ -10,6 +10,7 @@ import { MASTERDATA_PERMISSIONS } from '@/lib/admin/masterdataPermissions'
 import {
   assignTerminationNotice, completeGridTerminationNotice, GRID_TERMINATION_NOTICE_TASK_TYPE,
 } from '@/lib/customer-contracts/terminationGridNotice'
+import { retryContractConfirmation } from '@/lib/customer-contracts/confirmationDelivery'
 import { ASSIGNED_SUPPLY_INFO_TASK_TYPE, sendAssignedSupplyQuarterlyInformation } from '@/lib/customer-notifications/assignedSupplyInformation'
 import { canWriteOperationTaskCompany } from '@/lib/operations/db'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
@@ -20,6 +21,7 @@ import { isUuid } from '@/lib/validation/uuid'
 
 import {
   safeMessage, noticeAssignRefusal, noticeReceiptRefusal, ASSIGN_CHOOSE, ASSIGN_FAILURE, NOTICE_CHANNEL_REQUIRED, NOTICE_FIELDS_REQUIRED, NOTICE_LOG_FAILURE, QUARTERLY_LOG_FAILURE, NOTICE_FAILURE, QUARTERLY_FAILURE,
+  CONFIRMATION_RETRY_FAILURE,
 } from './feedback'
 
 const PAGE = '/admin/operations/lagkrav'
@@ -120,14 +122,14 @@ export async function sendAssignedSupplyQuarterlyInformationAction(formData: For
     const { context, task } = await writableTask(text(formData, 'task_id'), ASSIGNED_SUPPLY_INFO_TASK_TYPE)
     if (!task.customer_id) throw new Error('Uppgiften saknar kund.')
     const stillAssigned = text(formData, 'still_assigned') === 'yes'
-    const result = await sendAssignedSupplyQuarterlyInformation({
+    await sendAssignedSupplyQuarterlyInformation({
       companyId: task.company_id, taskId: task.id, customerId: task.customer_id, siteId: task.site_id,
       meteringPointId: task.metering_point_id, sentAt: new Date().toISOString(), stillAssigned, actorUserId: context.userId,
     })
-    message = result.nextTaskId ? 'quarterly-next' : 'quarterly-end'
+    message = stillAssigned ? 'quarterly-next' : 'quarterly-end'
     await audit({ actorUserId: context.userId, companyId: task.company_id, entityId: task.id,
-      action: 'assigned_supply_quarterly_information_sent',
-      metadata: { customerId: task.customer_id, nextTaskId: result.nextTaskId, onTime: result.onTime, stillAssigned } })
+      action: 'assigned_supply_quarterly_information_queued',
+      metadata: { customerId: task.customer_id, stillAssigned } })
   } catch (error) {
     if (message) {
       revalidatePath(PAGE)
@@ -139,4 +141,23 @@ export async function sendAssignedSupplyQuarterlyInformationAction(formData: For
   revalidatePath(PAGE)
   revalidatePath('/admin/operations/tasks')
   done('ok', message)
+}
+
+/** PROD-84: starta om en avtalsbekräftelse som slutat försöka. Databasen prövar kopplingen och loggar vem. */
+export async function retryContractConfirmationAction(formData: FormData): Promise<void> {
+  let restarted = false
+  try {
+    const context = await requireAdminActionAccess(['contracts.write'])
+    const [companyId, contractId, requestId] = ['company_id', 'contract_id', 'request_id'].map((key) => text(formData, key))
+    if (![companyId, contractId, requestId].every(isUuid)) throw new Error(CONFIRMATION_RETRY_FAILURE)
+    const scope = await resolveAdminTenantReadScope(context)
+    if ((scope.companyId && scope.companyId !== companyId) || !await canWriteOperationTaskCompany(await createSupabaseServerClient(), companyId)) {
+      throw new Error('Uppgiften kan inte ändras i det här bolaget.')
+    }
+    restarted = await retryContractConfirmation({ companyId, contractId, requestId, actorUserId: context.userId })
+  } catch (error) {
+    done('error', safeMessage(error, CONFIRMATION_RETRY_FAILURE))
+  }
+  revalidatePath(PAGE)
+  done('ok', restarted ? 'confirmation-retry' : 'confirmation-running')
 }

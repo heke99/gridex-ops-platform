@@ -8,6 +8,7 @@ import { stockholmDateForInstant, stockholmLocalToUtc } from '@/lib/time/stockho
 import { editionHash, evaluateRule, param } from '@/lib/ediel/rules/registry'
 import { enqueueCustomerLifecycleNotification } from '@/lib/customer-notifications/notificationOrchestrator'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
 
 export const ASSIGNED_SUPPLY_INFO_TASK_TYPE = 'assigned_supply_quarterly_info'
 export const ASSIGNED_SUPPLY_INFO_RULE = 'ANVISAD-INFO-FRIST' as const
@@ -119,9 +120,22 @@ export async function startAssignedSupplyInformation(input: {
   return { notice: notice.queued ? 'queued' : 'skipped', schedule, ...(notice.skippedReason ? { skippedReason: notice.skippedReason } : {}) }
 }
 
+export type AssignedSupplyDelivery = {
+  state: 'queued' | 'failed'
+  jobId: string
+  sourceEventId: string
+  attempt: number
+  stillAssigned: boolean
+  actorUserId: string | null
+  queuedAt: string
+  failure?: string
+}
+
+export const ASSIGNED_SUPPLY_ALREADY_QUEUED = 'Informationen är redan köad. Uppgiften stängs när mejlet har skickats.'
+
 /**
- * Kvartalsinformationen skickas: köa notisen och registrera utskicket. När
- * kunden fortfarande har anvisat avtal schemaläggs nästa utskick.
+ * Kvartalsinformationen köas. Uppgiften är öppen tills mejlet har skickats
+ * (reconcileAssignedSupplyDeliveries), och ett nytt försök får ett eget nummer.
  */
 export async function sendAssignedSupplyQuarterlyInformation(input: {
   companyId: string
@@ -132,24 +146,53 @@ export async function sendAssignedSupplyQuarterlyInformation(input: {
   sentAt: string
   stillAssigned: boolean
   actorUserId: string | null
-}): Promise<{ taskId: string; nextTaskId: string | null; onTime: boolean }> {
+}): Promise<{ taskId: string; jobId: string }> {
   if (!input.companyId) throw new Error('assigned_supply_info_company_required')
-  const plan = planAssignedSupplyInformation(input.sentAt)
+  const found = await tenantSelect(input.companyId, 'customer_operation_tasks', 'id,status,metadata')
+    .eq('id', input.taskId).eq('customer_id', input.customerId).eq('task_type', ASSIGNED_SUPPLY_INFO_TASK_TYPE).maybeSingle()
+  if (found.error) throw found.error
+  const task = found.data as unknown as { status: string; metadata: Record<string, unknown> | null } | null
+  if (!task) throw new Error('assigned_supply_info_task_not_in_company')
+  if (['completed', 'done', 'cancelled'].includes(task.status)) throw new Error('assigned_supply_info_task_closed')
+  const previous = task.metadata?.delivery as AssignedSupplyDelivery | undefined
+  if (previous?.state === 'queued') throw new Error(ASSIGNED_SUPPLY_ALREADY_QUEUED)
+  const attempt = (previous?.attempt ?? 0) + 1
+  const sourceEventId = `assigned_supply_quarterly:${input.taskId}${attempt > 1 ? `:${attempt}` : ''}`
   const notice = await enqueueCustomerLifecycleNotification({
     companyId: input.companyId,
     customerId: input.customerId,
     eventType: 'supply_period.assigned_quarterly',
-    sourceEventId: `assigned_supply_quarterly:${input.taskId}`,
+    sourceEventId,
     siteId: input.siteId ?? null,
     meteringPointId: input.meteringPointId ?? null,
     payload: { task_id: input.taskId },
   })
   if (!notice.queued || !notice.jobId) throw new Error(`assigned_supply_info_notice_not_queued:${notice.skippedReason ?? 'okänt skäl'}`)
+  const delivery: AssignedSupplyDelivery = { state: 'queued', jobId: notice.jobId, sourceEventId, attempt, stillAssigned: input.stillAssigned,
+    actorUserId: input.actorUserId, queuedAt: input.sentAt }
+  const marked = await tenantUpdate(input.companyId, 'customer_operation_tasks', {
+    status: 'in_progress', metadata: { ...task.metadata, delivery }, updated_at: input.sentAt, updated_by: input.actorUserId,
+  }).eq('id', input.taskId).eq('status', task.status).select('id').maybeSingle()
+  if (marked.error) throw marked.error
+  if (!marked.data) throw new Error('assigned_supply_info_task_changed')
+  return { taskId: input.taskId, jobId: notice.jobId }
+}
+
+/** Mejlet har skickats: stäng uppgiften och schemalägg nästa utskick när kunden fortfarande har anvisat avtal. */
+export async function completeAssignedSupplyQuarterlyInformation(input: {
+  companyId: string
+  taskId: string
+  jobId: string
+  sentAt: string
+  stillAssigned: boolean
+  actorUserId: string | null
+}): Promise<{ taskId: string; nextTaskId: string | null; onTime: boolean }> {
+  const plan = planAssignedSupplyInformation(input.sentAt)
   const { data, error } = await rpc('gridex_complete_assigned_supply_info_v1', {
     p_company_id: input.companyId,
     p_task_id: input.taskId,
     p_sent_at: input.sentAt,
-    p_notification_job_id: notice.jobId,
+    p_notification_job_id: input.jobId,
     p_next_due_at: input.stillAssigned && plan ? plan.nextDueAt : null,
     p_edition_hash: plan?.editionHash ?? editionHash(),
     p_actor_user_id: input.actorUserId,

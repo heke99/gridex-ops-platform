@@ -21,7 +21,7 @@ async function started(status = 'draft') {
     values(gen_random_uuid(),$1,gen_random_uuid(),$2,'{}',jsonb_build_object('customer_id',$3::text),jsonb_build_object('supplier_switch_request_id',$4::text))`, [company, actor, customer, request])
   return { site, meter }
 }
-const card = async (f: { site: string; meter: string }) => ({
+const card = async (f: { site: string; meter: string }): Promise<Record<string, unknown>> => ({
   ...(await ask('select status,current_supplier_name from customer_sites where id=$1', [f.site]))[0],
   meter: (await ask('select status from metering_points where id=$1', [f.meter]))[0].status,
 })
