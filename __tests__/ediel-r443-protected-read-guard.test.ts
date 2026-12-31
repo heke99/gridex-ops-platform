@@ -85,6 +85,8 @@ describe('vakt mot nya läsningar av kundens namn och adress (R19)', () => {
     for (const file of later) {
       for (const [, name, body] of read(`supabase/migrations/${file}`).matchAll(/^ALTER TABLE public\.(\w+)\n([\s\S]*?);/gm)) if (/^\s*ADD COLUMN (IF NOT EXISTS )?customer_id /m.test(body)) tables.push(name)
       for (const [, name, body] of read(`supabase/migrations/${file}`).matchAll(/CREATE TABLE (?:IF NOT EXISTS )?public\.(\w+)\s*\(([\s\S]*?)\n\);/gi)) if (/^\s*customer_id /m.test(body)) tables.push(name)
+      // Även nya vyer som visar kund-id, eller alla kolumner i en tabell, måste stå i maskningens lista.
+      for (const [, name, body] of read(`supabase/migrations/${file}`).matchAll(/CREATE\s+(?:OR REPLACE\s+)?VIEW\s+public\.(\w+)([\s\S]*?);/gi)) if (/\bcustomer_id\b|\bAS\s+SELECT\s+\w+\.\*/i.test(body)) views.push(name)
     }
     // NY.64, NY.65. Kundens elproduktion ligger i ett eget schema.
     const production = fs.readdirSync(path.join(root, 'supabase/migrations')).filter(name => name.endsWith('.sql'))
