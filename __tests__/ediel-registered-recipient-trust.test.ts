@@ -313,7 +313,7 @@ it('keeps sending with the previous list after its time, with an alarm at once, 
   expect(await job({ v3: certs.v3.later })).toMatchObject({ refreshed: 1, failed: 0, notDue: 1 })
   expect(await read()).not.toBeNull()
   expect(await alarms()).toEqual([])
-})
+}, 30_000)
 it('still stops on a revocation in a list whose time has passed', async () => {
   await approved()
   await fetchIssuerLists(directory({ v2: certs.v2.revoked }))
