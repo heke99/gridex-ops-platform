@@ -76,13 +76,14 @@ function form(fields: Fields) {
   return values
 }
 async function submit(action: (data: FormData) => Promise<unknown>, fields: Fields) {
-  try { await action(form(fields)) }
+  let result: unknown
+  try { result = await action(form(fields)) }
   catch (e) {
     const url = (e as { url?: string }).url
     if (!url) throw e
     return Object.fromEntries(new URL(url, base).searchParams)
   }
-  throw Error('Omdirigeringen saknas för ' + action.name)
+  throw Error('Omdirigeringen saknas för ' + action.name + ': ' + JSON.stringify(result))
 }
 async function page(node: Promise<React.ReactNode>) {
   const html = await new Response(await renderToReadableStream(await node)).text()
@@ -1114,7 +1115,7 @@ it('tar med kundens valda tillägg i avtalets pris och på fakturan', async () =
   const { createContractFromOfferAction } = await import('@/components/admin/customers/contracts/actions')
   await submit(createContractFromOfferAction, {
     customer_id: digitalCustomerId, contract_offer_id: offerId, site_id: digitalSiteId, metering_point_id: digitalPointId, signing_method: 'draft',
-    starts_at: startDate, price_option_reference: 'fast_el', invoice_delivery_method: 'email', selected_component_references: 'service',
+    requested_start_mode: 'specific_date', starts_at: startDate, price_option_reference: 'fast_el', invoice_delivery_method: 'email', selected_component_references: 'service',
   })
   const { rows } = await stack.db().query<{ status: string; price_snapshot: Record<string, unknown> }>(
     'select status,price_snapshot from public.customer_contracts where customer_id=$1 order by created_at', [digitalCustomerId])
