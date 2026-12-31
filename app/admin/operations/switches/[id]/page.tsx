@@ -855,7 +855,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  Inget utskick finns ännu för det här leverantörsbytet.
  <div className="mt-4">
  {canPrepareInitial || (!preparation.normal && !preparation.hasMessage) ? (
- <PrepareSwitchOutboundForm requestId={request.id} initial={preparation.initial} label="Förbered utskick nu" className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white" />
+ <PrepareSwitchOutboundForm requestId={request.id} initial={preparation.initial} label={noticeLabel} className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white" />
  ) : null}
  </div>
  </div>
@@ -893,7 +893,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
 
  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
  {canPrepareInitial ? (
- <PrepareSwitchOutboundForm requestId={request.id} initial label="Förbered utskick" className="w-full rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white" />
+ <PrepareSwitchOutboundForm requestId={request.id} initial label={noticeLabel} className="w-full rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white" />
  ) : outboundRequest.status === 'queued' && !preparation.queuedOnly ? (
  <form action={updateOutboundRequestStatusAction}>
  <input type="hidden" name="outbound_request_id" value={outboundRequest.id} />

@@ -1,0 +1,37 @@
+import { approveFirstMailAction } from '@/app/admin/platform/go-live/first-mail-actions'
+import PendingButton from '@/components/admin/PendingButton'
+import type { FirstMailView } from '@/lib/email/firstMailApproval'
+import { formatAdminDateTime } from '@/lib/ui/format'
+
+/** Bolagets första mejl av varje slag. Bara den utsedda ägaren får se innehållet och godkänna. */
+export function FirstMailConsent({ companyId, view }: { companyId: string; view: FirstMailView | null }) {
+  if (view && !view.waiting && !view.decisions.length) return null
+  const manual = view?.items.length ? view.items.every(item => item.channel === 'manual_email') : false
+  return <section id="forsta-mejlet" className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-800">
+    <h2 className="text-lg font-semibold text-slate-950">{manual ? 'Godkänn första mejlet till nätägaren' : 'Godkänn första mejlet till kund'}</h2>
+    {!view ? <p role="alert">Det gick inte att läsa vilka mejl som väntar. Läs in sidan igen.</p> : <>
+      {view.waiting && !view.isOwner ? <p>{view.waiting === 1 ? 'Ett mejl har' : `${view.waiting} mejl har`} inte skickats, eftersom bolagets första mejl av varje slag måste godkännas.{' '}
+        {view.ownerName ? `${view.ownerName} kan godkänna.` : 'Bolaget har ingen utsedd ägare som kan godkänna. Kontakta support.'}</p> : null}
+      {view.items.map(item => <article key={item.id} className="space-y-3 rounded-xl border border-slate-200 p-4">
+        <h3 className="font-semibold text-slate-950">{item.kind}</h3>
+        <dl className="grid gap-2 sm:grid-cols-2">
+          <div><dt className="text-slate-500">Till</dt><dd className="break-words font-medium">{item.recipientName}{item.recipientAddress ? `, ${item.recipientAddress}` : ''}</dd></div>
+          {item.sender ? <div><dt className="text-slate-500">Från</dt><dd className="break-words font-medium">{item.sender}</dd></div> : null}
+          {item.subject ? <div><dt className="text-slate-500">Ämne</dt><dd className="break-words font-medium">{item.subject}</dd></div> : null}
+          {item.attachments.length ? <div><dt className="text-slate-500">Bilagor</dt><dd className="break-words font-medium">{item.attachments.join(', ')}</dd></div> : null}
+        </dl>
+        {item.content ? <details open><summary className="cursor-pointer font-semibold">Så här lyder mejlet</summary>
+          <p className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-slate-50 p-3">{item.content}</p></details> : null}
+        {item.approval ? <form action={approveFirstMailAction.bind(null, companyId, item.channel, item.id, item.approval.binding, item.approval.basis)} className="space-y-3">
+          <label className="block"><input type="checkbox" required name="first_mail" value="approve" /> Jag har läst mejlet och godkänner att det skickas.</label>
+          <PendingButton className="min-h-11 rounded-xl bg-emerald-700 px-4 py-2 font-semibold text-white" pendingLabel="Godkänner">
+            {item.channel === 'manual_email' ? 'Godkänn första mejlet till nätägaren' : 'Godkänn första mejlet till kund'}</PendingButton>
+        </form> : <p role="alert" className="text-amber-900">{item.obstacle}</p>}
+      </article>)}
+      {view.isOwner && view.waiting > view.items.length ? <p>{view.waiting - view.items.length} mejl till väntar. De visas när de här är klara.</p> : null}
+      {view.decisions.length ? <ul className="space-y-1" aria-label="Godkända första mejl">
+        {view.decisions.map(decision => <li key={decision.kind + decision.approvedAt}>{decision.kind}: godkänt av {decision.actorName} {formatAdminDateTime(decision.approvedAt)}. {decision.sent ? 'Skickat.' : 'Inte skickat ännu.'}</li>)}
+      </ul> : null}
+    </>}
+  </section>
+}
