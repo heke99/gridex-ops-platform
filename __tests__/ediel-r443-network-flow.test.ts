@@ -5,6 +5,8 @@ import { reviewMetering, type MeteringEvent } from '@/lib/ediel/operations/meter
 import { runDailyMeteringControl } from '@/lib/metering/dailyMeteringControl'
 import { runMeteringMarketDataAutopilot } from '@/lib/metering/monthlyAutopilot'
 const mock = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn(), task: vi.fn(), request: vi.fn(), prepare: vi.fn(), structure:vi.fn() }))
+vi.mock('@/lib/metering/requestSettings', () => ({ automaticMeteringRequestsEnabled: async () => true, meteringRequestEnvironment: async () => 'test' }))
+vi.mock('@/lib/ediel/utilts/e73LocationReview', async original => ({ ...await original<object>(), staffE73Document: async () => 'document' }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: mock.rpc, from: mock.from } }))
 vi.mock('@/lib/analytics/alerts', () => ({ createDashboardAlert: vi.fn() }))
 vi.mock('@/lib/cis/db', () => ({ createGridOwnerDataRequest: mock.request }))
@@ -91,7 +93,7 @@ beforeAll(async () => {
     return {data:await control(p.p_company_id,p.p_measurement_day,p.p_now,p.p_final_due_date),error:null}
   })
   mock.request.mockImplementation(async input => ({ id:id(77),
-    automation_origin: input.automationOrigin, automation_key: input.automationKey, request_payload: input.requestPayload,
+    automation_origin: input.automationOrigin, authorization_document_id: input.authorizationDocumentId, automation_key: input.automationKey, request_payload: input.requestPayload,
   }))
   mock.from.mockImplementation(table => {
     const filters = new Map<string,unknown>()

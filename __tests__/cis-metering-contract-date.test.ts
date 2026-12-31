@@ -2,6 +2,8 @@ import { expect, it, vi } from 'vitest'
 import { createGridOwnerDataRequest } from '@/lib/cis/db-data'
 
 const { from, rpc } = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }))
+vi.mock('@/lib/metering/requestSettings', () => ({ automaticMeteringRequestsEnabled: async () => true, meteringRequestEnvironment: async () => 'test' }))
+vi.mock('@/lib/ediel/utilts/e73LocationReview', async original => ({ ...await original<object>(), staffE73Document: async () => 'document' }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from, rpc } }))
 vi.mock('@/lib/tenant/governance', () => ({ requireCompanyOperationalForWrites: vi.fn() }))
 vi.mock('@/lib/cis/db-shared', async (original) => ({
