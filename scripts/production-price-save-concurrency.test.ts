@@ -26,7 +26,7 @@ beforeAll(async () => {
   owner = await cluster.start()
   const db = await createNewBusinessDatabase()
   await prepareSigning(db)
-  await applyForwardMigration(db, '20270120679285_production_offer_price_at_save')
+  await applyForwardMigration(db, '20270120679286_production_offer_price_at_save')
   await seed(db, `insert into gridex_production_settings.offer_decisions(company_id,enabled,valid_from,reason,decided_by)
     values ('${CLIENT_A}',true,current_date-1,'Lokalt test','${REGISTRAR}'), ('${CLIENT_B}',true,current_date-1,'Lokalt test','${REGISTRAR}');`)
   editor = await cluster.connect()

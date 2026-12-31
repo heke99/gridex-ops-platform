@@ -84,7 +84,7 @@ const reset = 'rollback to savepoint fixture'
 beforeAll(async () => {
   db = await createFullCanonicalDatabase()
   if (!await value("to_regnamespace('gridex_first_z03') is not null")) {
-    await exec(readFileSync('supabase/migrations/20270120679288_first_z03_owner_consent.sql', 'utf8'))
+    await exec(readFileSync('supabase/migrations/20270120679289_first_z03_owner_consent.sql', 'utf8'))
   }
   expect(await count('gridex_first_z03.owner_bindings')).toBe(0)
   expect(await count('gridex_first_z03.decisions')).toBe(0)

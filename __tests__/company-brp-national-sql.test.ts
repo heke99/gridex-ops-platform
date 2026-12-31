@@ -21,7 +21,7 @@ import { prepareAndQueueBrpChangeZ09 } from '@/lib/ediel/flows/prodatBrpChange'
 let db:PGlite
 beforeAll(async()=>{
   db=await createRegisteredSupplyDatabase()
-  await applyForwardMigration(db,'20270120679286_company_brp_national.sql')
+  await applyForwardMigration(db,'20270120679287_company_brp_national.sql')
 },180000)
 beforeEach(async()=>{ await db.exec('begin') })
 afterEach(async()=>{ await db.exec('rollback') })

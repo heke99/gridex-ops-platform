@@ -82,7 +82,7 @@ beforeAll(async () => {
     create table ediel_production_state(company_id uuid primary key,state text,configuration_snapshot_id uuid,
       readiness_check_id uuid,first_live_send_approved_at timestamptz,first_live_send_approved_by uuid);
     insert into ediel_production_state values('${company}','live','${uuid(101)}','${uuid(102)}',now(),'${owner}');
-    ${readFileSync('supabase/migrations/20270120679288_first_z03_owner_consent.sql','utf8').split('-- Keep automation preferences')[0]}
+    ${readFileSync('supabase/migrations/20270120679289_first_z03_owner_consent.sql','utf8').split('-- Keep automation preferences')[0]}
     insert into gridex_first_z03.owner_bindings(id,company_id,membership_id,owner_user_id,membership_accepted_at,
         live_approved_at,snapshot_id,readiness_id)
     select '${binding}',m.company_id,m.id,m.user_id,m.accepted_at,s.first_live_send_approved_at,s.configuration_snapshot_id,s.readiness_check_id
@@ -120,7 +120,7 @@ $$;
       recipient_resolution jsonb default '{"resolution_mode":"real_grid_owner_contact"}', attempts integer default 0);
     grant update,select on grid_owner_information_requests to authenticated;
     grant select,update on tenant_email_outbox,manual_email_outbox to service_role;
-    ${readFileSync('supabase/migrations/20270120679293_first_mail_gate.sql','utf8')}
+    ${readFileSync('supabase/migrations/20270120679294_first_mail_gate.sql','utf8')}
     ${readFileSync('supabase/migrations/20270120679298_contract_mail_complaint_guard.sql','utf8')}
   `)
   for(const item of [mail(5),mail(6),mail(7,true),mail(8,true),mail(15),mail(16,true)]) {

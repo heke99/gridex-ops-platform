@@ -15,7 +15,7 @@ let run: string
 
 beforeAll(async () => {
   db = await createRegisteredSupplyDatabase()
-  await applyForwardMigration(db, '20270120679292_internal_monthly_brp_review')
+  await applyForwardMigration(db, '20270120679293_internal_monthly_brp_review')
   await prepareServiceRole(db)
   // Ett helt mätdygn utan styrkt balansansvar måste kvarstå för granskning.
   await db.exec(`set session_replication_role=replica;
@@ -108,7 +108,7 @@ it.each([
 })
 
 it('bevarar båda exakta förlagorna utanför urvalet och avvisar alla andra avtryck', async () => {
-  const change = readFileSync('supabase/migrations/20270120679292_internal_monthly_brp_review.sql', 'utf8')
+  const change = readFileSync('supabase/migrations/20270120679293_internal_monthly_brp_review.sql', 'utf8')
   const digest = (body: string) => createHash('sha256').update(body).digest('hex')
   const read = async () => (await db.query<{ body: string; ddl: string }>(
     `select prosrc as body, pg_get_functiondef(oid) as ddl from pg_proc
