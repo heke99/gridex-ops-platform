@@ -109,6 +109,16 @@ BEGIN
   RAISE EXCEPTION 'service_role_required' USING ERRCODE='42501'; END IF;
 END $$;
 
+-- Den som anges som utförare ska höra till bolaget eller vara plattformsadministratör, som i månadskörningen.
+-- Nattjobb utan person anger ingen utförare.
+CREATE FUNCTION gridex_billing_source.require_underlay_actor_v1(p_company uuid,p_actor uuid) RETURNS void
+LANGUAGE plpgsql STABLE SET search_path TO 'pg_catalog' AS $$
+BEGIN
+ IF p_actor IS NOT NULL AND public.canonical_actor_is_platform_admin(p_actor) IS NOT TRUE AND NOT EXISTS(SELECT FROM public.company_memberships m
+  WHERE m.company_id=p_company AND m.user_id=p_actor AND m.status='active' AND m.is_active) THEN
+  RAISE EXCEPTION 'billing_underlay_actor_forbidden' USING ERRCODE='42501'; END IF;
+END $$;
+
 -- Plattformens förval för alla bolag. Värdena är antaganden, inte officiella uppgifter. En ny version används först när den
 -- har ett eget godkännande för exakt samma innehåll. Till dess gäller den senaste godkända versionen.
 CREATE TABLE gridex_billing_source.estimate_template_versions (
@@ -215,6 +225,8 @@ BEGIN
  ELSIF public.gridex_actor_has_company_permission(p_actor_user_id,p_company_id,'billing_underlay.write') IS NOT TRUE THEN
   RAISE EXCEPTION 'annual_consumption_forbidden' USING ERRCODE='42501'; END IF;
  PERFORM gridex_billing_source.require_estimate_point_v1(p_company_id,p_customer_id,p_metering_point_id);
+ IF p_source_message_id IS NOT NULL AND NOT EXISTS(SELECT FROM public.ediel_messages e WHERE (e.company_id,e.id,e.customer_id,e.metering_point_id)=(p_company_id,p_source_message_id,p_customer_id,p_metering_point_id)) THEN
+  RAISE EXCEPTION 'annual_consumption_message_not_found' USING ERRCODE='P0002'; END IF;
  INSERT INTO gridex_billing_source.annual_consumption_statements(company_id,customer_id,metering_point_id,source,annual_kwh,source_message_id,note,created_by)
  VALUES(p_company_id,p_customer_id,p_metering_point_id,p_source,p_annual_kwh,p_source_message_id,nullif(btrim(p_note),''),p_actor_user_id)
  ON CONFLICT DO NOTHING RETURNING id INTO v_id;
@@ -251,6 +263,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
 DECLARE s jsonb; v_from date; v_month date; v_streak integer; v_annual jsonb; v_unconfirmed jsonb; v_type text; v_apartment boolean; v_reminded boolean; v_label text; v_key text; v_facts jsonb;
 BEGIN
  PERFORM gridex_billing_source.require_estimate_service_v1();
+ PERFORM gridex_billing_source.require_underlay_actor_v1(p_company_id,p_actor_user_id);
  IF p_start IS NULL OR p_end IS NULL OR p_end<=p_start THEN RAISE EXCEPTION 'estimate_period_invalid' USING ERRCODE='22023'; END IF;
  PERFORM gridex_billing_source.require_estimate_point_v1(p_company_id,p_customer_id,p_metering_point_id);
  s:=gridex_billing_source.estimate_settings_v1(p_company_id);
@@ -298,13 +311,13 @@ BEGIN
   RETURN v_facts||jsonb_build_object('state','waiting_reminder');
  END IF;
  -- Serien bryts bara av en månad med riktiga värden: ett beräknat underlag utan uppskattning, eller en uppskattning som är
- -- rättad med riktiga värden. En månad som stannade och saknar underlag bryter den inte. Även senare månader räknas.
+ -- rättad med riktiga värden. En månad som stannade i väntan på mätvärden bryter den inte. Även senare månader räknas.
  WITH months AS (
   SELECT make_date(u.underlay_year,u.underlay_month,1) AS month,bool_or(b.source_basis ? 'estimate'
     AND NOT EXISTS(SELECT FROM gridex_billing_source.estimate_corrections c WHERE c.company_id=u.company_id AND c.original_underlay_id=u.id)) AS estimated
   FROM public.billing_underlays u JOIN gridex_billing_source.underlay_bindings b ON b.underlay_id=u.id AND b.company_id=u.company_id
   WHERE (u.company_id,u.customer_id,u.metering_point_id)=(p_company_id,p_customer_id,p_metering_point_id) AND u.energy_direction='consumption' AND gridex_billing_source.is_live_underlay_v1(u)
-   AND make_date(u.underlay_year,u.underlay_month,1)<>v_month GROUP BY 1
+   AND (b.source_basis ? 'estimate' OR coalesce(u.missing_values_count,0)=0) AND make_date(u.underlay_year,u.underlay_month,1)<>v_month GROUP BY 1
  ), limits AS (
   SELECT coalesce(max(m.month) FILTER (WHERE NOT m.estimated AND m.month<v_month),'-infinity') AS lower,coalesce(min(m.month) FILTER (WHERE NOT m.estimated AND m.month>v_month),'infinity') AS upper FROM months m
  ) SELECT count(*) INTO v_streak FROM months m,limits l WHERE m.estimated AND m.month>l.lower AND m.month<l.upper;
@@ -322,6 +335,7 @@ CREATE FUNCTION public.gridex_request_annual_consumption_v1(p_company_id uuid,p_
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
 BEGIN
  PERFORM gridex_billing_source.require_estimate_service_v1();
+ PERFORM gridex_billing_source.require_underlay_actor_v1(p_company_id,p_actor_user_id);
  PERFORM gridex_billing_source.require_estimate_point_v1(p_company_id,p_customer_id,p_metering_point_id);
  IF p_billing_month IS NULL OR p_billing_month!~'^\d{4}-(0[1-9]|1[0-2])$' THEN RAISE EXCEPTION 'estimate_period_invalid' USING ERRCODE='22023'; END IF;
  RETURN gridex_billing_source.open_estimate_task_v1(p_company_id,p_customer_id,p_metering_point_id,'annual_consumption_missing',p_billing_month,'Ange företagets årsförbrukning',
@@ -337,6 +351,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
 DECLARE v_id uuid; v_start timestamptz:=(p_estimate->>'periodStart')::timestamptz; v_end timestamptz:=(p_estimate->>'periodEnd')::timestamptz; v_total numeric; v_time tstzmultirange; v_count integer; v_length interval; v_hash text; v_basis jsonb; v_source text:=p_estimate->>'source';
 BEGIN
  PERFORM gridex_billing_source.require_estimate_service_v1();
+ PERFORM gridex_billing_source.require_underlay_actor_v1(p_company_id,p_actor_user_id);
  IF jsonb_typeof(p_estimate->'intervals') IS DISTINCT FROM 'array' OR jsonb_array_length(p_estimate->'intervals') NOT BETWEEN 1 AND 3200 THEN RAISE EXCEPTION 'estimate_intervals_invalid' USING ERRCODE='22023'; END IF;
  SELECT sum((i.value->>'quantity_kwh')::numeric),range_agg(tstzrange((i.value->>'period_start')::timestamptz,(i.value->>'period_end')::timestamptz,'[)')),count(*),
   sum((i.value->>'period_end')::timestamptz-(i.value->>'period_start')::timestamptz) INTO v_total,v_time,v_count,v_length FROM jsonb_array_elements(p_estimate->'intervals') i;
@@ -399,16 +414,6 @@ BEGIN
   d:=replace(d,p_pairs[i][1],p_pairs[i][2]);
  END LOOP;
  EXECUTE d;
-END $$;
-
--- Den som anges som utförare ska höra till bolaget eller vara plattformsadministratör, som i månadskörningen.
--- Nattjobb utan person anger ingen utförare.
-CREATE FUNCTION gridex_billing_source.require_underlay_actor_v1(p_company uuid,p_actor uuid) RETURNS void
-LANGUAGE plpgsql STABLE SET search_path TO 'pg_catalog' AS $$
-BEGIN
- IF p_actor IS NOT NULL AND public.canonical_actor_is_platform_admin(p_actor) IS NOT TRUE AND NOT EXISTS(SELECT FROM public.company_memberships m
-  WHERE m.company_id=p_company AND m.user_id=p_actor AND m.status='active' AND m.is_active) THEN
-  RAISE EXCEPTION 'billing_underlay_actor_forbidden' USING ERRCODE='42501'; END IF;
 END $$;
 
 SELECT pg_temp.patch('public.gridex_store_billing_underlay(uuid,jsonb,jsonb,uuid)',ARRAY[
@@ -545,6 +550,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
 DECLARE u public.billing_underlays%rowtype; b gridex_billing_source.underlay_bindings%rowtype; last gridex_billing_source.estimate_corrections%rowtype; v_time tstzmultirange; v_length interval; v_sum numeric; v_count integer; v_id uuid;
 BEGIN
  PERFORM gridex_billing_source.require_estimate_service_v1();
+ PERFORM gridex_billing_source.require_underlay_actor_v1(p_company_id,p_actor_user_id);
  PERFORM pg_advisory_xact_lock(hashtextextended('estimate-correction:'||p_company_id::text||':'||p_original_underlay_id::text,0));
  SELECT * INTO u FROM public.billing_underlays x WHERE (x.company_id,x.id)=(p_company_id,p_original_underlay_id) FOR SHARE;
  IF NOT FOUND OR NOT gridex_billing_source.correctable_estimate_v1(u) THEN RAISE EXCEPTION 'estimate_correction_original_unavailable' USING ERRCODE='23514'; END IF;
@@ -578,6 +584,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
 DECLARE r record; v_opened integer:=0;
 BEGIN
  PERFORM gridex_billing_source.require_estimate_service_v1();
+ PERFORM gridex_billing_source.require_underlay_actor_v1(p_company_id,p_actor_user_id);
  IF p_company_id IS NULL THEN RAISE EXCEPTION 'estimate_company_required' USING ERRCODE='22023'; END IF;
  PERFORM pg_advisory_xact_lock(hashtextextended('estimate-final:'||p_company_id::text,0));
  FOR r IN SELECT u.*,c.id AS correction_id,c.actual_kwh FROM public.billing_underlays u
