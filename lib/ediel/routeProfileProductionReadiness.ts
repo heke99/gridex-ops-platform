@@ -464,7 +464,8 @@ async function evaluateNetworkRequest(
     getPlatformActorRoute(source.routeId),
     db.from('company_market_party_routes')
       .select('id,company_id,route_profile_id,communication_route_id,platform_actor_route_id,market_party_id,active,message_family,message_code,environment,metadata')
-      .eq('company_id', companyId)
+      // En avstängd koppling, till exempel till nätägarens gamla adress, räknas inte. Databasen kräver ändå ett enda par.
+      .eq('company_id', companyId).eq('active', true)
       .or([`route_profile_id.eq.${profile.id}`, `communication_route_id.eq.${route.id}`,
         `and(market_party_id.eq.${source.actorId},message_family.eq.UTILTS,or(environment.eq.production,and(environment.is.null,metadata->>environment.eq.production)))`,
         `and(platform_actor_route_id.eq.${source.routeId},or(message_family.is.null,message_family.neq.EDIEL_ACK))`,

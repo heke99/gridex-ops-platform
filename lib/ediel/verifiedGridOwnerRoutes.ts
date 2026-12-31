@@ -19,6 +19,9 @@ type Target = {
   unb: string; address: string; application: string | null; code: string | null; codes: string[]; prepared: string | null; live: boolean
 }
 
+/** En väg till en registerrad som inte längre gäller, och skälet till att den inte har flyttats. */
+type Unmoved = { company: string; family: string; receiver: string; reason: string }
+
 type Input = { companyId?: string; actorUserId?: string; limit?: number; timeMs?: number }
 
 async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
@@ -135,30 +138,55 @@ export async function syncVerifiedGridOwnerRoutes(input: Input = {}) {
   if (actor && !input.companyId) throw Error('verified_routes_company_required')
   const fingerprint = currentEdielCapabilityFingerprint()
   const deadline = Date.now() + (input.timeMs ?? 20_000)
-  const batch = await rpc<{ targets: Target[]; total: number }>('ediel_verified_grid_owner_routes_v1', {
-    p_company_id: input.companyId ?? null, p_actor_user_id: actor,
-    p_capability_fingerprint: fingerprint, p_limit: input.limit ?? 50,
-  })
-  if (!Array.isArray(batch?.targets) || !Number.isInteger(batch.total)) throw Error('verified_routes_response_missing')
-  const result = { prepared: 0, opened: 0, held: 0, failed: 0, remaining: batch.total }
+  const read = async () => {
+    const batch = await rpc<{ targets: Target[]; total: number; unmoved?: Unmoved[] }>('ediel_verified_grid_owner_routes_v1', {
+      p_company_id: input.companyId ?? null, p_actor_user_id: actor,
+      p_capability_fingerprint: fingerprint, p_limit: input.limit ?? 50,
+    })
+    if (!Array.isArray(batch?.targets) || !Number.isInteger(batch.total)) throw Error('verified_routes_response_missing')
+    return batch
+  }
+  let batch = await read()
+  const result = { prepared: 0, opened: 0, held: 0, failed: 0, remaining: batch.total, heldReasons: {} as Record<string, number> }
   const staged = new Set<string>()
   const senders = new Set<string>()
-  for (const target of batch.targets) {
-    if (Date.now() >= deadline) break
-    const key = [target.company, target.role, target.family].join('|')
-    // En enda förberedelse per saknad roll och familj räcker för provkörningen.
-    if (!target.live && staged.has(key)) continue
-    result.remaining--
-    try {
-      if ((input.companyId && target.company !== input.companyId) || target.live !== !actor || (actor && target.approver !== actor) ||
-          !(await provision(target, actor, fingerprint, senders))) result.held++
-      else if (target.live) result.opened++
-      else { staged.add(key); result.prepared++ }
-    } catch {
-      result.failed++
-      console.error('[verified-grid-owner-routes] route check failed')
+  const path = (item: { company: string; family: string; receiver: string }) => [item.company, item.family, item.receiver].join('|')
+  const tried = new Set<string>(), checked = new Set<string>()
+  // Många nätägare kan bli klara samtidigt. Fortsätt med nästa omgång så länge något öppnas och tiden räcker.
+  for (let progress = true; progress;) {
+    progress = false
+    for (const target of batch.targets) {
+      const candidate = [target.company, target.role, target.family, target.registry].join('|')
+      if (tried.has(candidate)) continue
+      if (Date.now() >= deadline) break
+      const key = [target.company, target.role, target.family].join('|')
+      // En enda förberedelse per saknad roll och familj räcker för provkörningen.
+      if (!target.live && staged.has(key)) continue
+      tried.add(candidate)
+      result.remaining--
+      try {
+        if ((input.companyId && target.company !== input.companyId) || target.live !== !actor || (actor && target.approver !== actor) ||
+            !(await provision(target, actor, fingerprint, senders))) { result.held++; checked.add(path(target)) }
+        else if (target.live) { result.opened++; progress = true }
+        else { staged.add(key); result.prepared++ }
+      } catch {
+        result.failed++
+        checked.add(path(target))
+        console.error('[verified-grid-owner-routes] route check failed')
+      }
     }
+    if (!progress || input.limit || result.remaining <= 0 || Date.now() >= deadline) break
+    batch = await read()
   }
+  // En väg till en ersatt registerrad får inte passera tyst. En väg som redan räknats ovan räknas inte två gånger.
+  if (batch.unmoved?.length && (result.opened || result.prepared)) batch = await read()
+  for (const item of batch.unmoved ?? []) {
+    const reason = checked.has(path(item)) ? 'check_not_passed'
+      : item.reason === 'waiting_for_check' && result.remaining > 0 ? 'next_run' : item.reason
+    result.heldReasons[reason] = (result.heldReasons[reason] ?? 0) + 1
+    if (reason !== 'check_not_passed' && reason !== 'next_run') result.held++
+  }
+  if (batch.unmoved?.length) console.warn('[verified-grid-owner-routes] routes not moved', result.heldReasons)
   return result
 }
 
