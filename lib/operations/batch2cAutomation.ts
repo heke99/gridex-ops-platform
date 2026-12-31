@@ -266,7 +266,7 @@ async function readKnownGaps(companyId: string, pointIds: string[], months: stri
       .in('metering_point_id', pointIds.slice(offset, offset + 25))
       .in('period_month', months)
     if (error) throw error
-    for (const gap of data ?? []) known.set(`${gap.metering_point_id}|${gap.period_month}`, gap.id)
+    for (const gap of (data ?? []) as Array<{ id: string; metering_point_id: string; period_month: string }>) known.set(`${gap.metering_point_id}|${gap.period_month}`, gap.id)
   }
   return known
 }
