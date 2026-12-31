@@ -28,7 +28,7 @@ vi.mock('@/lib/automation/locks', () => ({
 }))
 vi.mock('@/lib/billing/invoiceReadiness', () => ({ getBillingPeriodLock: db.period }))
 vi.mock('@/lib/metering/monthlyAutopilot', () => ({
-  runMeteringMarketDataAutopilot: async () => ({ review: 0, stopped: 0, requested: 0, failedCustomerIds: ['held'] }),
+  runMeteringMarketDataAutopilot: async () => ({ review: 0, stopped: 0, requested: 0, decisions: [], failedCustomerIds: ['held'] }),
 }))
 vi.mock('@/lib/billing/underlayEngine', () => ({
   generateBillingUnderlaysForMonth: async () => ({ results: [], priceTimelineReviewContractIds: ['revised'] }),

@@ -10,7 +10,7 @@ vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: vi
 vi.mock('@/lib/billing/providers/registry', () => ({ requireTenantInvoiceProvider: () => ({ environment: 'test', provider: 'file_export' }) }))
 vi.mock('@/lib/automation/locks', () => ({ releaseAutomationLock: vi.fn() }))
 vi.mock('@/lib/billing/invoiceReadiness', () => ({ getBillingPeriodLock: vi.fn(async () => null) }))
-vi.mock('@/lib/metering/monthlyAutopilot', () => ({ runMeteringMarketDataAutopilot: vi.fn(async () => ({ review: 0, stopped: 0, requested: 0 })) }))
+vi.mock('@/lib/metering/monthlyAutopilot', () => ({ runMeteringMarketDataAutopilot: vi.fn(async () => ({ review: 0, stopped: 0, requested: 0, decisions: [] })) }))
 vi.mock('@/lib/billing/underlayEngine', () => ({ generateBillingUnderlaysForMonth: vi.fn(async () => ({ results: io.underlayResults, priceTimelineReviewContractIds: [] })) }))
 vi.mock('@/lib/billing/invoiceReviewPrepare', () => ({ prepareInvoiceDraftsForReview: vi.fn(async () => ({ underlays: 1, created: 1, blocked: 0, failed: 0 })) }))
 vi.mock('@/lib/supabase/service', () => ({ renewMonthlyBillingLease: vi.fn(async () => true), supabaseService: {

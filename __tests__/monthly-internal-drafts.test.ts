@@ -11,7 +11,7 @@ vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: new Proxy({}, { get: (_t, key) => (port.client as Record<string | symbol, unknown>)[key] }), renewMonthlyBillingLease: async () => true }))
 vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))
 // Månadens underlag och produktionens beräkning har egna prov.
-vi.mock('@/lib/metering/monthlyAutopilot', () => ({ runMeteringMarketDataAutopilot: async () => ({ review: 0, stopped: 0, requested: 0 }) }))
+vi.mock('@/lib/metering/monthlyAutopilot', () => ({ runMeteringMarketDataAutopilot: async () => ({ review: 0, stopped: 0, requested: 0, decisions: [] }) }))
 vi.mock('@/lib/billing/underlayEngine', () => ({ generateBillingUnderlaysForMonth: async () => ({ results: port.ids.map(underlayId => ({ underlayId, status: 'ready_for_pricing' })), failedCustomerIds: port.failed ? [id(21)] : [], priceTimelineReviewContractIds: [] }) }))
 vi.mock('@/lib/production/compensationMonth', async original => ({ ...await original<object>(), prepareProductionMonth: async () => ({ receipts: [], blocked: 0 }) }))
 vi.mock('@/lib/billing/brpDayReview', () => ({ reviewBrpDays: async () => ({ receipts: [], blocked: 0, missingReviewTasks: [] }) }))

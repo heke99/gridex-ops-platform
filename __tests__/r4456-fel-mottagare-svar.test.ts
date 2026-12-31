@@ -118,6 +118,8 @@ beforeAll(async () => {
   await applyForwardMigration(io.db, '20270120540200_ediel_wrong_recipient_answer_hold.sql')
   await applyForwardMigration(io.db, '20270120669001_wrong_recipient_resent_content.sql')
   await applyForwardMigration(io.db, '20270120666001_cases_outlive_customer_ending.sql')
+  // Kolumnrätten på olösta meddelanden. Samma fil körs i drift.
+  await applyForwardMigration(io.db, '20270120679280_ediel_unresolved_notice_columns.sql')
   // Driftens villkor för svarsfristen. Det saknas i schema.sql: utan det märks inte att ett svar aldrig kan sparas i drift.
   const ackDue = [...ALIGNMENT.matchAll(/\$q\$(CHECK \(\(\(ack_due_at IS NULL\)[^$]*)\$q\$/g)].at(-1)![1]
   await io.db.exec(`alter table ediel_messages add constraint ediel_messages_ack_due_requires_pending_ack ${ackDue}`)
