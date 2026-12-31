@@ -20,7 +20,7 @@ begin
         and s.status in ('active','confirmed_by_grid_owner','ending','ended')
         and s.actual_start_date <= p_month
         and s.market_start_at = (s.actual_start_date::timestamp at time zone interval '+01:00')
-        and (s.actual_start_date = p_month or (
+        and ((s.actual_start_date = p_month and s.market_start_at <> civil.starts_at) or (
           s.source = 'ediel_qualified_source' and s.source_message_id is not null
           and coalesce(s.market_end_at, 'infinity'::timestamptz) > (p_month::timestamp at time zone interval '+01:00')
           and coalesce(s.actual_end_date, s.end_date, 'infinity'::date) >= p_month
