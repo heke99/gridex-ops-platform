@@ -15,7 +15,7 @@ import type {EdielMessageRow} from '@/lib/ediel/types'
 import {segmentUntrimmedRaw,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
 import type { UtiltsBoundPersistenceInput } from '@/lib/ediel/utilts/transactionPersistence'
 
-const io = vi.hoisted(() => ({ reuse: vi.fn(), timers: vi.fn(), get: vi.fn(), update: vi.fn(), event: vi.fn(), ack: vi.fn(), rpc: vi.fn(), from: vi.fn(), meter: vi.fn(), readiness: vi.fn(), bill: vi.fn(), complete: vi.fn(), findOutbound: vi.fn() }))
+const io = vi.hoisted(() => ({ reuse: vi.fn(), timers: vi.fn(), get: vi.fn(), update: vi.fn(), event: vi.fn(), ack: vi.fn(), rpc: vi.fn(), from: vi.fn(), meter: vi.fn(), readiness: vi.fn(), bill: vi.fn(), complete: vi.fn(), findOutbound: vi.fn(), acknowledge: vi.fn(), syncOutbound: vi.fn() }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: io.from, rpc: io.rpc } }))
 vi.mock('@/lib/ediel/db', () => ({ getEdielMessageById: async(...args:unknown[])=>{const message=await io.get(...args);if(!message)return message;if(args[0]!==message.id||message.execution_context_snapshot.receivedUtiltsContext.payloadHash!==hash(message.raw_payload))throw Error('fixture_actual_immutable_source_scope_required');return message}, updateEdielMessageStatus: io.update, createEdielMessageEvent: io.event, linkEdielMessage: vi.fn(), listEdielTestRuns: vi.fn().mockResolvedValue([]) }))
@@ -23,7 +23,8 @@ vi.mock('@/lib/ediel/core/kernel', () => ({ createCanonicalAckMessage: io.ack })
 vi.mock('@/lib/ediel/flows/shared', () => ({ ensureActorUserId: (id: string) => id }))
 vi.mock('@/lib/metering/normalizeMeteringValues', () => ({ normalizeAndStoreMeteringValue: io.meter }))
 vi.mock('@/lib/billing/meterValueBillingMatcher', () => ({ updateMeterValueBillingReadiness: io.readiness }))
-vi.mock('@/lib/cis/db', () => ({ ingestBillingUnderlay: io.bill, findOpenOutboundBySource: io.findOutbound, syncGridOwnerDataRequestReceivedFromEdiel: io.complete }))
+vi.mock('@/lib/cis/db', () => ({ ingestBillingUnderlay: io.bill, findOpenOutboundBySource: io.findOutbound, syncGridOwnerDataRequestReceivedFromEdiel: io.complete,
+  applyEdielOutboundProviderStatus: io.acknowledge, syncGridOwnerDataRequestFromOutbound: io.syncOutbound }))
 vi.mock('@/lib/ediel/matching', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/ediel/matching')>(),
   matchMeteringPointIdByIdentifier: vi.fn().mockResolvedValue('point-a'),
@@ -1205,6 +1206,36 @@ it('steg 8 measurement: the E66 data-request path runs its UTILTS runtime within
   // defers its evaluation (PR-E), so only the final pass on the business-matched
   // message runs. See also ediel-s8-utilts-runtime-budget.test.ts.
   expect(count).toBe(1)
+})
+
+// PROD-78: begäran får inte bli kvitterad när värdena i ett E30 inte kunde lagras.
+describe('E30 som svarar på vår begäran', () => {
+  function answer() {
+    const message = incoming(false, false, '2026-10-15')
+    message.message_code = 'E30'; message.application_reference = '23-MDR-E30-S'
+    message.raw_payload = recountEdifactUnt(message.raw_payload!.replace('BGM+E66::260', 'BGM+E30::260').replace('23-DDQ-E66-T', '23-MDR-E30-S').replace("MEA+AAZ++KWH'", ''))
+    io.get.mockResolvedValue(declaredTestSource(message))
+    results = undefined
+    io.findOutbound.mockResolvedValue({ id: 'outbound-a', company_id: message.company_id })
+    io.acknowledge.mockImplementation(async ({ outboundRequestId }) => ({ id: outboundRequestId }))
+    return () => processInboundUtiltsMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
+  }
+  it('kvitterar inte begäran när lagringen misslyckas, och en gång när omkörningen lyckas', async () => {
+    const run = answer(), refused = new Error('lagringen misslyckades')
+    io.meter.mockRejectedValueOnce(refused)
+    await expect(run()).rejects.toBe(refused)
+    expect(io.acknowledge).not.toHaveBeenCalled(); expect(io.syncOutbound).not.toHaveBeenCalled(); expect(io.complete).not.toHaveBeenCalled()
+
+    expect(await run()).toMatchObject({ outboundRequestId: 'outbound-a', ingestedMeterValueIds: ['meter-value'] })
+    expect(io.acknowledge).toHaveBeenCalledTimes(1); expect(io.syncOutbound).toHaveBeenCalledTimes(1)
+    expect(io.complete).toHaveBeenCalledTimes(1)
+  })
+  it('kvitterar inte begäran när fakturaunderlaget inte kunde sparas', async () => {
+    const run = answer(), refused = new Error('underlaget misslyckades')
+    io.bill.mockRejectedValueOnce(refused)
+    await expect(run()).rejects.toBe(refused)
+    expect(io.meter).toHaveBeenCalledTimes(1); expect(io.acknowledge).not.toHaveBeenCalled(); expect(io.complete).not.toHaveBeenCalled()
+  })
 })
 
 it('keeps an E66 quality conflict under review through persistence and replies only to the valid IDE', async () => {

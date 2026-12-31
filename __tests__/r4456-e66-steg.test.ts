@@ -105,6 +105,7 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120679323_e66_correction_after_customer_change')
   await applyForwardMigration(stack.db(), '20270120679324_e66_receipts_after_period_known')
   await applyForwardMigration(stack.db(), '20270120679325_e66_mail_closed_when_rejected')
+  await applyForwardMigration(stack.db(), '20270120679326_e66_rejected_reply_to_own_request')
   // Provets klocka går före den riktiga: starttiden läggs före provets första fil.
   await stack.db().exec(`insert into gridex_e66_intake.reply_transport_start(started_at) values ('2026-01-01') on conflict (only_row) do update set started_at=excluded.started_at`)
   for (const c of productionForm.checks.filter((row) =>
@@ -2078,6 +2079,69 @@ it('SIM-33: mejlet stängs när en fil är avvisad för fel i formatet', async (
   expect(await run(4)).toBe('[]')
   expect(await status(payload)).toMatchObject({ phase: 'technical_rejected', replies: [CONTRL] })
   expect(await mailState(payload)).toEqual(finishedMail)
+}, 300000)
+
+/** Kör stängningen på nytt med ändrade rader. Inget sparas. */
+const closesWith = async (source: string, change: string) => {
+  try {
+    await stack.db().exec(`begin;set local session_replication_role=replica;update inbound_email_messages set processing_status='manual_review',match_status='missing'
+      where id=(select mail_id from gridex_e66_intake.work where source_id='${source}');${change}`)
+    return (await rows<{ closed: boolean }>('select gridex_e66_intake.close_finished_mail_v1($1) closed', [source]))[0].closed
+  } finally { await stack.db().exec('rollback') }
+}
+
+it('SIM-33: mejlet stängs när handläggaren avslutar filen', async () => {
+  const { payload, source } = await changedOwner(false, 0, true)
+  expect(await mailState(payload)).toEqual(waitingMail)
+  expect(await decide(source, null, 'close', 'Punkten är såld')).toBe('ok')
+  expect(await status(payload)).toMatchObject({ phase: 'closed', replies: [CONTRL] })
+  expect(await mailState(payload)).toEqual(finishedMail)
+  expect(await rows(`select j.review_resolution text from inbound_processing_jobs j join ediel_messages m on m.inbound_email_message_id=j.inbound_email_message_id where m.id=$1`, [source]))
+    .toEqual([{ text: 'En handläggare avslutade filen. Inga fler mätvärden läses in.' }])
+  expect(await closesWith(source, 'select 1')).toBe(true)
+  // Utan handläggarens beslut är filen inte klar.
+  expect(await closesWith(source, `delete from gridex_e66_intake.delivery_decisions where source_id='${source}'`)).toBe(false)
+}, 300000)
+
+it.each([['utan begäran', false], ['som svar på egen begäran', true]] as const)('SIM-33: handläggaren avvisar filen %s: mejlet stängs först när svaret är klart', async (_name, requested) => {
+  const { a, payload, source } = await changedOwner(false, 0, true)
+  const [{ customer_id: customer, site_id: site }] = await rows<{ customer_id: string; site_id: string }>('select customer_id,site_id from metering_points where id=$1', [a.id])
+  const request = requested ? await ownRequest(a, '20261114', '20261115', 'meter_values', c, { customer, site }) : null
+  if (request) await stack.db().exec(`set session_replication_role=replica;update ediel_messages set grid_owner_data_request_id='${request.id}' where id='${source}';set session_replication_role=origin`)
+  const asked = () => rows(`select status,extracted_identifiers->>'dataRequestId' request from ediel_unresolved_items where source_message_id=$1 and extracted_identifiers->>'reason'='e66_request_series_rejected'`, [source])
+  expect(await reject(source, null, 'E50')).toBe('ok')
+  expect(await mailState(payload)).toEqual(waitingMail)
+  expect(await asked()).toEqual(request ? [{ status: 'open', request: request.id }] : [])
+  await release(payload)
+  expect(await run(3)).toBe('[]')
+  expect(await sentReplies(payload)).toEqual([errorReply('E50')])
+  expect(await mailState(payload)).toEqual(finishedMail)
+  expect(await closesWith(source, `delete from ediel_unresolved_items where source_message_id='${source}'`)).toBe(!request)
+}, 300000)
+
+it('SIM-33: mejlet stängs när värdena är sparade och handläggaren avslutar väntan på begäran', async () => {
+  const x = await asked(false, 26), request = await askFor(x), payload = await x.send(() => 3, request.reference)
+  // Svaret går, men begäran kan inte uppdateras.
+  const refused = await interruptWhen('grid_owner_data_requests', 'update', "new.status='received'")
+  send(payload)
+  for (let i = 0; i < 6; i++) { await release(payload); await run() }
+  const source = await sourceOf(payload)
+  expect(await status(payload)).toMatchObject({ phase: 'complete' })
+  expect(await rows('select outcome from gridex_e66_request_retry.commands where source_id=$1', [source])).toEqual([{ outcome: null }])
+  // Så ser det ut när mejlet inte gick att koppla säkert vid mottagningen.
+  await stack.db().exec(`set session_replication_role=replica;
+    update inbound_email_messages set processing_status='manual_review',match_status='missing' where id=(select mail_id from gridex_e66_intake.work where source_id='${source}');
+    update inbound_processing_jobs set status='manual_review',step='manual_review',review_reason='manual_review_unclassified' where id=(select job_id from gridex_e66_intake.handoffs where source_id='${source}');
+    update gridex_e66_intake.handoffs set final_status='manual_review' where source_id='${source}';set session_replication_role=origin`)
+  expect(await mailState(payload)).toEqual(waitingMail)
+  expect(await decide(source, null, 'close', 'Begäran hanteras för hand')).toBe('ok')
+  expect(await mailState(payload)).toEqual(finishedMail)
+  await refused()
+  expect(await run(2)).toBe('[]')
+  expect(await x.hours()).toEqual([{ hours: 24, kwh: 72 }])
+  expect(await requestState(request.id)).toMatchObject({ status: 'sent', received: false })
+  // Utan beslutet väntar filen fortfarande på begäran.
+  expect(await closesWith(source, `delete from gridex_e66_intake.delivery_decisions where source_id='${source}'`)).toBe(false)
 }, 300000)
 
 it('SIM-33: mejlet stängs när alla serier är klara, men inte medan en serie väntar', async () => {
