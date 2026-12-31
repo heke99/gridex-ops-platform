@@ -120,6 +120,7 @@ export function additionalEdielTgtTestCases(): EdielTgtTestCaseDefinition[] {
         outboundCode: "Z13",
         inboundCode: "Z14",
         inboundVariant: "Z14VH/Z14V",
+        outboundVariant: "VH",
         purpose:
           "Verifierar Z13VH och positivt Z14-svar för energitjänsteföretag.",
         testDataHint:

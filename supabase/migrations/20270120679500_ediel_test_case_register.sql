@@ -236,9 +236,11 @@ INSERT INTO pg_temp.gridex_step_facts VALUES
  ('AGT_UTILTS_ESCO','UE1',1,'UTILTS','E66','inbound',null,true,'KVART','Ta emot UTILTS E66-KVART'),
  ('AGT_UTILTS_ESCO','UE1',2,'CONTRL','CONTRL','outbound','positive',true,null,'Skicka positiv CONTRL på E66-KVART'),
  ('AGT_UTILTS_ESCO','UE1',3,'UTILTS_ERR','UTILTS_ERR','outbound','negative',true,null,'Skicka negativ UTILTS_ERR på E66-KVART'),
+ ('AGT_UTILTS_ESCO','UE1',4,'APERAK','APERAK','inbound',null,true,null,'Ta emot portalens APERAK på UTILTS_ERR'),
  ('AGT_UTILTS_ESCO','UE2',1,'UTILTS','E66','inbound',null,true,'SCH','Ta emot UTILTS E66-SCH'),
  ('AGT_UTILTS_ESCO','UE2',2,'CONTRL','CONTRL','outbound','positive',true,null,'Skicka positiv CONTRL på E66-SCH'),
  ('AGT_UTILTS_ESCO','UE2',3,'UTILTS_ERR','UTILTS_ERR','outbound','negative',true,null,'Skicka negativ UTILTS_ERR på E66-SCH'),
+ ('AGT_UTILTS_ESCO','UE2',4,'APERAK','APERAK','inbound',null,true,null,'Ta emot portalens APERAK på UTILTS_ERR'),
  ('TGT_PRODAT_ESCO','8.1.1',1,'PRODAT','Z13','outbound',null,true,'V','Skicka PRODAT Z13'),
  ('TGT_PRODAT_ESCO','8.1.1',2,'CONTRL','CONTRL','inbound','positive',true,null,'Ta emot positiv CONTRL'),
  ('TGT_PRODAT_ESCO','8.1.1',3,'APERAK','APERAK','inbound','positive',true,null,'Ta emot positiv APERAK'),
@@ -759,6 +761,11 @@ begin
       raise exception 'unknown_test_step_blocks_evidence';
     end if;
 
+    -- Simulerade portalsvar är till för övning och blir aldrig bevis.
+    if v_message.mailbox='tgt-mock-portal' or v_message.parsed_payload->>'mockOnly'='true'
+       or v_message.parsed_payload->>'source'='batch_6e1_tgt_mock_portal_response' or v_message.validation_report->>'mockOnly'='true' then
+      raise exception 'simulated_message_cannot_be_test_evidence';
+    end if;
     v_receipt:=null;
     if v_message.direction='outbound' then
       v_receipt:=gridex_ediel_readiness.test_transport_receipt_v1(v_company_id,v_message.id);

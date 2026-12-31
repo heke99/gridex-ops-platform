@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { EDIEL_AGT_SUPPLIER_2026A_CASES } from '@/lib/ediel/testing/agtRegistry'
 import { getEdielTgtTestCases } from '@/lib/ediel/testing/tgtRegistry'
 import { applyForwardMigration, topLevelStatements } from './helpers/forwardMigration'
-import { APPROVER, begin, CLIENT_A, CLIENT_B, configure, createEdielTestDatabase, linkMessage, OUTSIDER, record, refusal, REGISTRAR, rollback, startRun, type Setup } from './helpers/edielTestRunDatabase'
+import { APPROVER, begin, CLIENT_A, CLIENT_B, configure, createEdielTestDatabase, linkMessage, OUTSIDER, record, refusal, REGISTRAR, rollback, seed, startRun, type Setup } from './helpers/edielTestRunDatabase'
 
 type Definition = { suite_key: string; test_case_code: string; actor_role: string; message_family: string; message_code: string; subtype: string | null; direction: string; expected_contrl: string; expected_aperak: string; expected_utilts_err: string; rule_version: string }
 type Step = { step_no: number; expected_family: string; expected_code: string; expected_direction: 'inbound' | 'outbound'; expected_ack: string | null; required: boolean; variants: string[] }
@@ -64,6 +64,7 @@ describe('registret i databasen är kodens testfall', () => {
       for (const [n, s] of c.expectedSteps.entries()) {
         if ('outcome' in s && s.outcome) expect([c.testCaseCode, n, steps[n].expected_ack]).toEqual([c.testCaseCode, n, s.outcome])
         if ('z14Variants' in s && s.z14Variants) expect(steps[n].variants.map((v) => `Z14${v}`)).toEqual(s.z14Variants)
+        if ('permissionVariant' in s && s.permissionVariant) expect(steps[n].variants).toEqual([s.permissionVariant])
       }
       if ('expectedResponses' in c) {
         const wanted = c.expectedResponses.filter((r) => /^(positive|negative)_/.test(r)).map((r) => r.replace('negative_utilts', 'negative_utilts_err'))
@@ -135,6 +136,12 @@ describe('maskinbevis för hela kedjan', () => {
     await db.exec('rollback to savepoint a')
     // En fil som laddats upp för hand i portalen har inget kvitto i journalen. Då påstås inget sådant heller.
     expect(await evidence(null)).toEqual([])
+  })
+
+  it.each(["mailbox='tgt-mock-portal'", `parsed_payload='{"mockOnly":true}'`, `validation_report='{"mockOnly":true}'`])('ett simulerat portalsvar (%s) blir aldrig bevis', async (mark) => {
+    const d = (await definitions()).find((x) => x.test_case_code === '1.2.1')!, run = await play(d)
+    await seed(db, `update ediel_messages set ${mark} where id=(select ediel_message_id from ediel_test_run_messages r join ediel_messages m on m.id=r.ediel_message_id where test_run_id='${run}' and message_code='Z04')`)
+    expect((await refusal(db, () => record(db, CLIENT_A, run, '1.2.1')))?.message).toContain('simulated_message')
   })
 
   it('ett annat bolag eller en person utan behörighet kan inte skapa beviset', async () => {

@@ -54,7 +54,7 @@ import { supabaseService } from "@/lib/supabase/service"
 
 
 
-import { autoAttachImportedMessageToActiveTgtRun, createMockPortalMessageForNextStep, runTgtAutopilotForRun } from "@/lib/ediel/testing/tgtAutopilot"
+import { autoAttachImportedMessageToActiveTgtRun, createMockPortalMessageForNextStep, recordCompleteTgtRunsForMessage, runTgtAutopilotForRun } from "@/lib/ediel/testing/tgtAutopilot"
 
 import { processInboundEdielMessage } from "@/lib/ediel/flows/inboundProcessing"
 import { requireCompanyOperationalForWrites } from "@/lib/tenant/governance"
@@ -191,6 +191,12 @@ export async function sendEdielMessageAction(formData: FormData) {
       actorUserId: context.userId,
       edielMessageId,
     });
+
+    if (messageCompanyId && message.environment === "test") {
+      // The message is already sent. A later check of the test catches up if this fails.
+      await recordCompleteTgtRunsForMessage({ actorUserId: context.userId, companyId: messageCompanyId, edielMessageId })
+        .catch((evidenceError: unknown) => console.error("Could not update the test run after sending", { edielMessageId, evidenceError }));
+    }
 
     await revalidateRelatedMessage(edielMessageId);
   } catch (error) {
