@@ -57,8 +57,12 @@ Fakturan stannar när gränsen för preliminär fakturering i åtta månader nå
 
 Migreringen skapar inga tabeller i `public`. De fem tabellerna ligger i det stängda schemat `gridex_billing_source`, utan rättigheter för någon roll och med tvingad radsäkerhet. `platform_table_classification` och grinden i `tenant-isolation-invariants.sql` gäller bara `public`, så inga rader läggs till där. Alla sammansatta unika nycklar börjar med `company_id`. Provet kontrollerar det.
 
+## Vem som får spara fakturaunderlag
+
+`gridex_store_billing_underlay` prövade inte om den angivna personen hör till bolaget. Anroparna är genomgångna och ingen öppen väg finns: sidrutten tar bolaget ur den inloggades behörighet, månadsknappen prövar behörighet i bolaget, testcentret kräver plattformsbehörighet och nattjobbet kräver sin hemlighet. Migrering 680000 lägger ändå in kontrollen i databasen: medlem i bolaget, plattformsadministratör, eller ingen person alls (nattjobb). Bolagsprovets listor (`rpcCompanyCases`, `rpcCompanyExceptions`) är låsta av A. Funktionen ska tas bort ur undantagslistan och U:s nya funktioner läggas in där när A är inne.
+
 ## Kontrollsummor
 
 | Migrering | sha256 |
 |---|---|
-| 20270120680000_estimated_consumption_billing.sql | 3f45c69af4e9a78822baceb4044f4a94b5970cf85e3a37c8ddb81e57e03e3287 |
+| 20270120680000_estimated_consumption_billing.sql | 0b0e0153e85a0f8409635c4bf2f2594922436e695cd715be313994138ed688cb |

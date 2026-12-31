@@ -39,7 +39,7 @@ beforeAll(async () => {
   for (const [j,key] of ['billing_underlay.write','billing_underlay.export','billing_adjustment.full_credit_decide'].entries()) {
     await seed('insert into permissions(id,key,name) values($1,$2,$2)',[uuid(60+j),key])
     for (const c of companies) {
-      if (!j) await seed("insert into company_memberships(company_id,user_id) values($1,$2),($1,$3)",[c,ACTOR,finance])
+      if (!j) await seed("insert into company_memberships(company_id,user_id) values($1,$2),($1,$3) on conflict do nothing",[c,ACTOR,finance])
       await seed('insert into user_permissions(company_id,user_id,permission_id) values($1,$2,$3)',[c,j===2 ? finance : ACTOR,uuid(60+j)])
     }
   }

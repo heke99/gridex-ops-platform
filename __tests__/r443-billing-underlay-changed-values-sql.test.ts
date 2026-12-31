@@ -17,7 +17,7 @@ beforeAll(async () => {
   await seed('update auth.users set email_confirmed_at = now()')
   for (const [user, company] of [[ACTOR, A], [OUTSIDER, B]]) {
     await seed(`insert into public.user_profiles(id, email, user_status) values ($1::uuid, $1::uuid::text, 'active') on conflict (id) do update set user_status = 'active'`, [user])
-    await seed(`insert into public.company_memberships(company_id, user_id, membership_role, role, role_key, status, is_active) values ($1, $2, 'operations', 'member', 'operations', 'active', true)`, [company, user])
+    await seed(`insert into public.company_memberships(company_id, user_id, membership_role, role, role_key, status, is_active) values ($1, $2, 'operations', 'member', 'operations', 'active', true) on conflict (company_id, user_id) do update set membership_role = excluded.membership_role, role = excluded.role, role_key = excluded.role_key`, [company, user])
     await seed(`insert into public.user_permissions(user_id, company_id, permission_id, permission_key, effect, status, is_active) values ($1, $2, $3, 'billing_underlay.write', 'allow', 'active', true)`, [user, company, PERMISSION])
   }
 }, 180_000)

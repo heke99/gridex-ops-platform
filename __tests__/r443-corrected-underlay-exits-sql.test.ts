@@ -74,7 +74,7 @@ beforeAll(async () => {
   await applyForwardMigration(db, '20270120676301_void_any_unsent_invoice_draft')
   await seed('update auth.users set email_confirmed_at = now()')
   await seed(`insert into public.user_profiles(id, email, user_status) values ($1::uuid, 'staff@example.test', 'active') on conflict (id) do update set user_status = 'active'`, [ACTOR])
-  await seed(`insert into public.company_memberships(company_id, user_id, membership_role, role, role_key, status, is_active) values ($1, $2, 'operations', 'member', 'operations', 'active', true)`, [A, ACTOR])
+  await seed(`insert into public.company_memberships(company_id, user_id, membership_role, role, role_key, status, is_active) values ($1, $2, 'operations', 'member', 'operations', 'active', true) on conflict (company_id, user_id) do update set membership_role = excluded.membership_role, role = excluded.role, role_key = excluded.role_key`, [A, ACTOR])
   for (const [i, key] of ['billing_underlay.export', 'billing_underlay.write', 'partner_exports.write'].entries()) {
     await seed(`insert into public.permissions(id, key, name, is_active) values ($1, $2, 'x', true)`, [PERMISSIONS[i], key])
     await seed(`insert into public.user_permissions(user_id, company_id, permission_id, permission_key, effect, status, is_active) values ($1, $2, $3, $4, 'allow', 'active', true)`, [ACTOR, A, PERMISSIONS[i], key])
@@ -715,7 +715,7 @@ describe('1c. en rad som partnern har avvisat får en väg vidare', () => {
     const { id, healthy } = await rejected()
     for (const options of [{ company: B }, { actor: uuid(0x9999) }]) for (const action of ['release', 'cancel'] as const) await expect(settle(id, action, true, options)).rejects.toThrow('rejected_export_forbidden')
     await seed(`insert into public.user_permissions(user_id, company_id, permission_id, permission_key, effect, status, is_active) values ($1, $2, $3, 'partner_exports.write', 'allow', 'active', true)`, [ACTOR, B, PERMISSIONS[2]])
-    await seed(`insert into public.company_memberships(company_id, user_id, membership_role, role, role_key, status, is_active) values ($1, $2, 'operations', 'member', 'operations', 'active', true)`, [B, ACTOR])
+    await seed(`insert into public.company_memberships(company_id, user_id, membership_role, role, role_key, status, is_active) values ($1, $2, 'operations', 'member', 'operations', 'active', true) on conflict (company_id, user_id) do update set membership_role = excluded.membership_role, role = excluded.role, role_key = excluded.role_key`, [B, ACTOR])
     try { await expect(settle(id, 'release', true, { company: B })).rejects.toThrow('rejected_export_not_found') } finally { for (const table of ['user_permissions', 'company_memberships']) await seed(`delete from public.${table} where company_id = $1`, [B]) }
     await expect(settle(id, 'cancel', true, { reason: 'nej' })).rejects.toThrow('rejected_export_invalid')
     await expect(settle(healthy, 'cancel', true)).rejects.toThrow('rejected_export_delivered')

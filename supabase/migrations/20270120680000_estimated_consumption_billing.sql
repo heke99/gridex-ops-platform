@@ -338,7 +338,19 @@ BEGIN
  EXECUTE d;
 END $$;
 
+-- Den som anges som utförare ska höra till bolaget eller vara plattformsadministratör, som i månadskörningen.
+-- Nattjobb utan person anger ingen utförare.
+CREATE FUNCTION gridex_billing_source.require_underlay_actor_v1(p_company uuid,p_actor uuid) RETURNS void
+LANGUAGE plpgsql STABLE SET search_path TO 'pg_catalog' AS $$
+BEGIN
+ IF p_actor IS NOT NULL AND public.canonical_actor_is_platform_admin(p_actor) IS NOT TRUE AND NOT EXISTS(SELECT FROM public.company_memberships m
+  WHERE m.company_id=p_company AND m.user_id=p_actor AND m.status='active' AND m.is_active) THEN
+  RAISE EXCEPTION 'billing_underlay_actor_forbidden' USING ERRCODE='42501'; END IF;
+END $$;
+
 SELECT pg_temp.patch('public.gridex_store_billing_underlay(uuid,jsonb,jsonb,uuid)',ARRAY[
+ ARRAY[$a$ start_at:=(p_underlay->>'billing_period_start')::timestamptz;end_at:=$a$,$b$ PERFORM gridex_billing_source.require_underlay_actor_v1(p_company_id,p_actor_user_id);
+ start_at:=(p_underlay->>'billing_period_start')::timestamptz;end_at:=$b$],
  ARRAY['i integer:=0;replaced_id uuid;','i integer:=0;replaced_id uuid;estimate jsonb;all_items jsonb:=p_items;'],
  ARRAY[$a$ IF jsonb_array_length(p_items)=0 OR (SELECT$a$,$b$ -- Uppskattade rader prövas mot den sparade uppskattningen. Resten av funktionen prövar bara riktiga mätvärden.
  estimate:=gridex_billing_source.underlay_estimate_basis_v1(p_company_id,p_underlay,p_items);
@@ -377,6 +389,15 @@ SELECT pg_temp.patch('gridex_billing_source.lock_ordinary_invoice_pricing_source
 
 SELECT pg_temp.patch('gridex_billing_source.name_replacements_v1(uuid,uuid[],uuid[],uuid)',ARRAY[
  ARRAY[$a$s.source_system='normalized_metering_values'$a$,$b$s.source_system IN ('normalized_metering_values','consumption_estimate','normalized_metering_values+consumption_estimate')$b$]]);
+
+-- Uppskattade rader har inget mätvärde att låsa.
+SELECT pg_temp.patch('gridex_billing_source.replace_before_batch_v1(uuid,jsonb,uuid)',ARRAY[
+ ARRAY[$a$THEN c->'items' ELSE '[]'::jsonb END) i),$a$,$b$THEN c->'items' ELSE '[]'::jsonb END) i WHERE i.value->>'source_normalized_metering_value_id' IS NOT NULL),$b$]]);
+-- En uppskattning med andra datum, till exempel före en flytt, ersätts som ett vanligt månadsunderlag. Villkoret står på två ställen.
+DO $$ DECLARE f regprocedure:='gridex_billing_source.replace_before_batch_v1(uuid,jsonb,uuid)'; d text:=pg_get_functiondef(f); old_text text:='(b.source_system=''normalized_metering_values'''; BEGIN
+ IF cardinality(string_to_array(d,old_text))<>3 THEN RAISE EXCEPTION 'estimate_prerequisite_changed: %',f; END IF;
+ EXECUTE replace(d,old_text,'(b.source_system IN (''normalized_metering_values'',''consumption_estimate'',''normalized_metering_values+consumption_estimate'')');
+END $$;
 
 -- En fakturerad uppskattning rättas på nästa faktura och ska inte spärras av att de riktiga värdena kommer.
 SELECT pg_temp.patch('gridex_billing_source.settle_source_underlay_v1(uuid,uuid,text,text,uuid)',ARRAY[

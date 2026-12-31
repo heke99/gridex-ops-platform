@@ -21,7 +21,7 @@ const slots = (from: number, until: number, kwh: number) => Array.from({ length:
 const estimate = (intervals: Row[], extra: Row = {}) => ({ customerId: own.id, meteringPointId: own.point, supplyPeriodId: own.supply, contractId: own.contract, periodStart: NOVEMBER[0], periodEnd: NOVEMBER[1],
   method: 'annual_consumption_profile', source: 'template', settingsRevision: 0, basis: { annualKwh: 5000 }, intervals, ...extra })
 const save = (value: Row, company = A) => service<string>('select public.gridex_save_consumption_estimate_v1($1, $2, null) r', [company, JSON.stringify(value)])
-async function store(id: string, estimated: Row[], extra: Row = {}) {
+async function store(id: string, estimated: Row[], extra: Row = {}, actor: string | null = ACTOR) {
   const values = await rows<{ id: string; q: string; s: string; e: string }>(`select id, quantity_kwh::text q, period_start::text s, period_end::text e from public.normalized_metering_values where metering_point_id = $1 and revision_status = 'current' order by period_start`, [own.point])
   const underlay = { customer_id: own.id, site_id: own.site, customer_site_id: own.site, metering_point_id: own.point, supply_period_id: own.supply, contract_id: own.contract, customer_contract_id: own.contract, pricing_snapshot_id: own.price,
     contract_price_snapshot_id: own.price, price_plan_version_id: uuid(6), pricing_snapshot: { price_area: 'SE3' }, price_area: 'SE3', energy_direction: 'consumption', settlement_type: 'invoice', underlay_year: 2026, underlay_month: 11,
@@ -30,7 +30,7 @@ async function store(id: string, estimated: Row[], extra: Row = {}) {
   const item = { customer_id: own.id, metering_point_id: own.point, unit: 'kWh', energy_direction: 'consumption', settlement_type: 'invoice', status: 'ready_for_pricing', warnings: [], metadata: {} }
   const items = [...values.map((v) => ({ ...item, source_normalized_metering_value_id: v.id, source_table: 'normalized_metering_values', period_start: v.s, period_end: v.e, quantity: Number(v.q), quantity_kwh: Number(v.q), product_code: '8716867000030', register_code: null })),
     ...estimated.map((x) => ({ ...item, source_normalized_metering_value_id: null, source_table: 'consumption_estimate', period_start: x.period_start, period_end: x.period_end, quantity: x.quantity_kwh, quantity_kwh: x.quantity_kwh }))]
-  return service<string>('select public.gridex_store_billing_underlay($1, $2, $3, $4) r', [A, JSON.stringify(underlay), JSON.stringify(items), ACTOR])
+  return service<string>('select public.gridex_store_billing_underlay($1, $2, $3, $4) r', [A, JSON.stringify(underlay), JSON.stringify(items), actor])
 }
 /** Ett pris för underlaget, låst på samma sätt som låsfunktionen gör. */
 let run = 0
@@ -213,5 +213,18 @@ describe('rättelse', () => {
     const keys = await rows<{ first: string }>(`select distinct pg_get_indexdef(x.indexrelid, 1, true) first from pg_index x join pg_class c on c.oid = x.indrelid
       where c.relnamespace = 'gridex_billing_source'::regnamespace and c.relname = any($1) and x.indisunique and not (x.indisprimary and x.indnatts = 1)`, [names])
     expect(keys).toEqual([{ first: 'company_id' }])
+  }, LIMIT)
+
+  it('underlag sparas bara av någon som hör till bolaget, av plattformen eller av ett nattjobb utan person', async () => {
+    const part = slots(1, 30, 10), outsider = uuid(0xb0001)
+    await seed(`insert into auth.users(id, email) values ($1, 'annan@example.test') on conflict do nothing`, [outsider])
+    await seed(`insert into public.company_memberships(company_id, user_id, membership_role, status, is_active) values ($1, $2, 'member', 'active', true) on conflict do nothing`, [B, outsider])
+    const id = await save(estimate(part))
+    await expect(store(id, part, {}, outsider)).rejects.toThrow('billing_underlay_actor_forbidden')
+    expect(await rows('select id from public.billing_underlays')).toEqual([])
+    const stored = await store(id, part, {}, null)
+    expect(await store(id, part, {}, ACTOR)).toBe(stored)
+    await seed(`update public.company_memberships set is_active = false where company_id = $1 and user_id = $2`, [A, ACTOR])
+    try { await expect(store(id, part)).rejects.toThrow('billing_underlay_actor_forbidden') } finally { await seed(`update public.company_memberships set is_active = true where company_id = $1 and user_id = $2`, [A, ACTOR]) }
   }, LIMIT)
 })

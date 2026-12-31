@@ -34,7 +34,7 @@ beforeAll(async () => {
   await seed('update auth.users set email_confirmed_at=now() where id=$1', [ACTOR])
   await seed("insert into public.user_profiles(id,email,user_status) values ($1,'staff@example.test','active')", [ACTOR])
   await seed(`insert into public.company_memberships(company_id,user_id,membership_role,status,is_active,accepted_at)
-    values ($1,$2,'admin','active',true,now())`, [A, ACTOR])
+    values ($1,$2,'admin','active',true,now()) on conflict (company_id, user_id) do update set membership_role = excluded.membership_role`, [A, ACTOR])
   await seed("insert into permissions(key,name,is_active) values ('billing_underlay.export','Underlag',true) on conflict do nothing")
   await seed(`insert into user_permissions(user_id,company_id,permission_id,permission_key,effect,status,is_active)
     select $1,$2,id,key,'allow','active',true from permissions where key='billing_underlay.export'`, [ACTOR, A])
