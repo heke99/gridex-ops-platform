@@ -1,3 +1,4 @@
+import { withDocumentContractReferences } from './portalAgreementReferences'
 import { ApiInputError } from '@/lib/api/strictRequest'
 import { supabaseService } from '@/lib/supabase/service'
 import { meterValueWithinSupply, readCustomerSupplyWindows, supplyWindowBounds } from '@/lib/customer-portal/consumptionAccess'
@@ -569,7 +570,7 @@ export async function listPortalDocuments(context: PortalCustomerContext, route 
   ]
 
   const seen = new Set<string>()
-  return documents
+  const visible = documents
     .filter((row) => {
       const id = String(row.id ?? '')
       const key = String(row.power_of_attorney_id ?? id)
@@ -578,6 +579,7 @@ export async function listPortalDocuments(context: PortalCustomerContext, route 
       return true
     })
     .sort((a, b) => String(b.created_at ?? b.uploaded_at ?? '').localeCompare(String(a.created_at ?? a.uploaded_at ?? '')))
+  return withDocumentContractReferences(context, visible)
 }
 
 export async function listPortalDocumentsPage(
@@ -600,10 +602,11 @@ export async function listPortalDocumentsPage(
       p_limit: limit + 1,
     })
     if (error) throw new PlatformSchemaNotReadyError('Canonical document pagination is unavailable.', portalQueryErrorMetadata(error))
-    return buildPortalDatabasePage((data ?? []) as unknown as Array<Record<string, unknown>>, {
+    const result = buildPortalDatabasePage((data ?? []) as unknown as Array<Record<string, unknown>>, {
       limit, companyId: context.companyId, customerId: context.customerId,
       resource: 'documents', orderColumn: 'created_at', sourceRankColumn: 'source_rank',
     })
+    return { ...result, items: await withDocumentContractReferences(context, result.items) }
   })
 }
 
@@ -648,11 +651,12 @@ export async function listCompatiblePortalDocuments(
         typeof row.cursor_id !== 'string' || ![1, 2, 3].includes(row.cursor_source_rank))) {
       throw new PlatformSchemaNotReadyError('Canonical document pagination returned an invalid projection.')
     }
-    return buildPortalDatabasePage(data as Record<string, unknown>[], {
+    const result = buildPortalDatabasePage(data as Record<string, unknown>[], {
       limit, companyId: context.companyId, customerId: context.customerId,
       resource: DOCUMENT_CANONICAL_RESOURCE, orderColumn: 'cursor_created_at',
       sourceRankColumn: 'cursor_source_rank', idColumn: 'cursor_id',
     })
+    return { ...result, items: await withDocumentContractReferences(context, result.items) }
   })
 }
 
@@ -676,7 +680,8 @@ export async function readPortalDocumentReferenceAlias(
   const payload = data as { kind?: unknown; document?: unknown }
   if (payload.kind === 'matched' && payload.document && typeof payload.document === 'object' && !Array.isArray(payload.document)) {
     await logPortalAccess({ context, route: '/api/v1/customer/documents', action: 'read_document_reference' })
-    return { kind: 'matched', document: payload.document as Record<string, unknown> }
+    const [document] = await withDocumentContractReferences(context, [payload.document as Record<string, unknown>])
+    return { kind: 'matched', document }
   }
   if (payload.kind === 'unmatched' || payload.kind === 'unavailable' || payload.kind === 'ambiguous') return { kind: payload.kind }
   throw new PlatformSchemaNotReadyError('Document reference resolution returned an invalid projection.')
