@@ -44,7 +44,6 @@ vi.mock('@/lib/analytics/db', () => ({
 vi.mock('@/lib/analytics/customerPortfolio', () => ({
   getCustomerPortfolio: fixture.readPortfolio,
   getWhiteLabelPortfolioOverview: fixture.readWhiteLabelOverview,
-  getWhiteLabelCompanyDetail: <T>(read: () => Promise<T>) => read(),
   listReadableWhiteLabelPlatforms: async () => [{ id: fixture.platformId }],
   portfolioMonthsCsv: (months: Array<{ month: string; source: string }>) =>
     months.map(({ month, source }) => `${month};${source}`).join('\n'),

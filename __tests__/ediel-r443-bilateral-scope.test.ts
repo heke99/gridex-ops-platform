@@ -69,7 +69,6 @@ vi.mock('@/lib/ediel/rulebook/canonicalRulePackRegistry', () => ({ resolveCanoni
 vi.mock('@/lib/ediel/flows/prodatSwitchCancellation', () => ({ prepareAndQueueSwitchCancellation: vi.fn() }))
 vi.mock('@/lib/ediel/intent/switchRenderGateway', () => ({ renderAndQueueNormalSwitch: vi.fn() }))
 vi.mock('@/lib/ediel/intent/intentEngine', () => ({ createEdielMessageIntent: vi.fn() }))
-vi.mock('@/lib/legal/authorizationChain', () => ({ resolveAuthorizationDocumentIdForPowerOfAttorney: async () => id(61) }))
 
 for (const [variant, reason] of [['L', 'Z22'], ['LK', 'Z23'], ['H', 'Z25']]) {
   it.each([
@@ -90,7 +89,7 @@ for (const [variant, reason] of [['L', 'Z22'], ['LK', 'Z23'], ['H', 'Z25']]) {
     io.point.mockResolvedValue({ ...common, grid_owner_id: scenario === 'point conflict' ? id(59) : common.grid_owner_id, id: selection.pointId, site_id: selection.siteId })
     io.grid.mockResolvedValue({ id: common.grid_owner_id, company_id: scope.companyId, ediel_id: '54321',
       environment: 'test', is_active: true, lifecycle_status: 'active', ...change })
-    rpc.mockReset().mockResolvedValue({ data: { power_of_attorney_id: id(60) }, error: null })
+    rpc.mockReset().mockResolvedValue({ error: null })
     io.route.mockReset().mockRejectedValue(new Error('route reached'))
     await expect(prepareAndQueueProdatSwitch({ actorUserId: scope.actorUserId, switchRequestId: scope.switchId,
       messageCode: 'Z03', environment: 'test' })).rejects.toThrow(allowed ? 'route reached' : 'prodat_grid_owner_mismatch')
