@@ -772,5 +772,6 @@ export const CASES: Record<string, Case | Case[]> = {
     prepare: () => `${both('public.portfolio_monthly_settlements', "status='final',is_current=true,delivery_month='2026-11-01',superseded_by_settlement_id=null")};
       insert into public.portfolio_settlement_permission_grants(user_id,permission,company_id,granted_by,reason,valid_from)
         values ('${MEMBER.A}','portfolio_settlement.correct','${COMPANY.A}','${PLATFORM_ADMIN}','Prov','2026-01-01')` },
+  gridex_materialize_publication_price_options_v1: { args: pick => ({ p_publication_version_id: pick('contract_publication_versions') }) },
   gridex_platform_company_counts_v1: { args: () => ({ p_view: 'usage', p_excluded_user_ids: [] }) },
 }
