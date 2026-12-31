@@ -98,6 +98,9 @@ it('runs the scheduled December preparation, spot updates and twelve-month analy
       await stack.db().exec(`update gridex_internal_jobs.tracking set since='2026-12-31 21:00Z';
         update companies set created_at='2026-01-01' where id in (select c from cohort);`)
     }
+    // Månadssummor i svensk tid, färdiga körningar, sena utfall och prisindikationer.
+    for (const name of ['20270120679650_metering_months_stockholm', '20270120679651_forecast_basis',
+      '20270120679653_analytics_completed_run_and_actuals', '20270120679655_price_preview_same_content']) await applyForwardMigration(stack.db(), name)
     // The schema capture omits private functions. Restore the original pricing calculation.
     const source = readFileSync('supabase/migrations/20260819070622_pr164_review_remediation_v2.sql', 'utf8')
     await stack
@@ -139,7 +142,8 @@ it('runs the scheduled December preparation, spot updates and twelve-month analy
         const res = await daily(request(spot + '?price_areas=SE3'))
         const data = await res.json()
         expect(data, JSON.stringify(data).slice(0, 600)).toMatchObject({
-          ok: true,
+          // PROD-80: ett dygn som saknar en kvart är ett ofullständigt utfall, inte en lyckad körning.
+          ok: minute >= 120,
           calendar_dates: minute < 120 ? ['2026-12-30', '2026-12-31', '2027-01-01'] : ['2026-12-31', '2027-01-01'],
         })
         expect(await lastPrice()).toEqual([
@@ -191,7 +195,7 @@ it('runs the scheduled December preparation, spot updates and twelve-month analy
         expect(
           await rows(`select month::text as month,kwh::float kwh,value_count n from metering_point_monthly_consumption
           join cohort on company_id=c and metering_point_id=pt where month='2026-12-01'`),
-        ).toEqual(Array(3).fill({ month: '2026-12-01', kwh: 745.25, n: 743 }))
+        ).toEqual(Array(3).fill({ month: '2026-12-01', kwh: 746.25, n: 744 })) // svensk december: 31 dygn
       }
     }
     expect(await rows('select id from customer_invoices')).toEqual([])

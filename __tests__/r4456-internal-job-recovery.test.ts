@@ -9,7 +9,7 @@ const io = vi.hoisted(() => ({
 }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc } }))
 vi.mock('@/lib/analytics/monthlyMetricsBuilder', () => ({
-  buildCompanyMonthlyMetrics: io.metrics, rebuildMeteringMonthlyConsumption: io.consumption,
+  buildCompanyMonthlyMetrics: io.metrics, refreshMeteringActuals: io.consumption,
   hasCustomerAnalyticsData: async () => true,
 }))
 vi.mock('@/lib/forecasting/forecastRuns', () => ({ runCompanyForecast: io.forecast }))
@@ -52,7 +52,8 @@ it('avbruten äldre dag lämnar luckan men dagens körning kommer fram', async (
 it('månadsanalysen återskapar föregående månad och dess tolvmånadersunderlag', async () => {
   periods = [period('2027-01-01'),period('2027-02-01',true)]
   await runInternalJob(B,'analytics/monthly')
-  expect(io.consumption.mock.calls).toEqual([[B,'2026-01-01','2026-12-01'],[B,'2026-02-01','2027-01-01']])
+  expect(io.consumption.mock.calls).toEqual([[B,'2026-01-01','2026-11-01'],[B,'2026-02-01','2026-12-01']])
+  // OPS-019: månaden själv byggs en gång, med sin förbrukning, i nyckeltalssteget.
   expect(io.metrics.mock.calls).toEqual([[B,'2026-12-01'],[B,'2027-01-01']])
 })
 

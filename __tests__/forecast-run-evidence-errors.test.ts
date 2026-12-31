@@ -17,6 +17,7 @@ const io = vi.hoisted(() => ({
 vi.mock('@/lib/forecasting/meteringPointForecast', async original => ({
   ...await original<typeof import('@/lib/forecasting/meteringPointForecast')>(), calculateMeteringPointForecast: io.forecast,
 }))
+vi.mock('@/lib/analytics/dataQuality', () => ({ resolveManagedDataQualityIssue: async () => undefined, upsertManagedDataQualityIssue: async () => undefined }))
 vi.mock('@/lib/analytics/monthlyMetricsBuilder', () => ({ buildCompanyMonthlyMetrics: io.build }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   async rpc(name: string, args: Record<string, string>) {
@@ -69,7 +70,7 @@ it('rejects actual evidence errors before inserting a false zero or completing a
   io.actualError = { message: 'actual_evidence_unavailable' }
   await expect(generateForecastRunItems(input)).rejects.toMatchObject(io.actualError)
   expect(io.inserts).toEqual([])
-  expect(io.updates).toEqual([])
+  expect(io.updates).toEqual([expect.objectContaining({ status: 'failed' })])
   expect(io.build).not.toHaveBeenCalled()
 })
 
@@ -77,6 +78,7 @@ it('rejects completion-write errors without building a healthy monthly rollup', 
   io.completionError = { message: 'completion_write_failed' }
   await expect(generateForecastRunItems(input)).rejects.toMatchObject(io.completionError)
   expect(io.inserts).toHaveLength(1)
+  expect(io.updates.map(update => update.status)).toEqual(['completed', 'failed'])
   expect(io.build).not.toHaveBeenCalled()
 })
 
@@ -90,7 +92,7 @@ it('uses canonical values including zero, falling back to legacy quantities only
   ]))
   expect(io.rpcCalls).toEqual([{ name: 'gridex_forecast_metering_period_totals_v1', args: {
     p_company_id: 'company', p_metering_point_id: 'point',
-    p_period_start: '2026-09-01T00:00:00.000Z', p_period_end: '2026-10-01T00:00:00.000Z',
+    p_period_start: '2026-08-31T22:00:00.000Z', p_period_end: '2026-09-30T22:00:00.000Z',
   } }])
   expect(io.build).toHaveBeenCalledExactlyOnceWith('company', '2026-09-01')
 })
@@ -98,6 +100,6 @@ it('uses canonical values including zero, falling back to legacy quantities only
 it('retains item-write failure behavior without marking the run completed', async () => {
   io.itemError = { message: 'item_write_failed' }
   await expect(generateForecastRunItems(input)).rejects.toMatchObject(io.itemError)
-  expect(io.updates).toEqual([])
+  expect(io.updates).toEqual([expect.objectContaining({ status: 'failed' })])
   expect(io.build).not.toHaveBeenCalled()
 })

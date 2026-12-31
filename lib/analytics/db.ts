@@ -73,17 +73,19 @@ async function readIds<T>(table: string, columns: string, companyId: string, val
 }
 
 export async function listAnalyticsFilterOptions(companyId: string) {
-  const [meteringRows, gridOwners] = await Promise.all([
-    topRows<{ bidding_zone_code: string | null; metering_method: string | null; status: string | null }>('metering_points', 'bidding_zone_code, metering_method, status', companyId, 2000),
-    topRows<{ id: string; name: string }>('grid_owners', 'id, name', companyId, 500, query => query.order('name', { ascending: true })),
+  const [options, gridOwners] = await Promise.all([
+    supabaseService.rpc('gridex_analytics_filter_options_v1' as never, { p_company_id: companyId } as never) as unknown as PromiseLike<{ data: unknown; error: unknown }>,
+    safeRows<{ id: string; name: string }>('grid_owners', 'id, name', companyId, query => query.order('name', { ascending: true })),
   ])
-
-  return {
-    biddingZones: Array.from(new Set(meteringRows.map((row) => row.bidding_zone_code).filter(Boolean))).sort() as string[],
-    gridOwners,
-    meteringMethods: Array.from(new Set(meteringRows.map((row) => row.metering_method).filter(Boolean))).sort() as string[],
-    statuses: Array.from(new Set(meteringRows.map((row) => row.status).filter(Boolean))).sort() as string[],
+  if (options.error) throw options.error
+  const values = (options.data ?? {}) as Record<string, unknown>
+  const list = (key: string): string[] => {
+    const value = values[key]
+    if (!Array.isArray(value) || value.some(item => typeof item !== 'string')) throw new Error('Filtervalen kunde inte läsas.')
+    return [...value].sort()
   }
+
+  return { biddingZones: list('bidding_zones'), gridOwners, meteringMethods: list('metering_methods'), statuses: list('statuses') }
 }
 
 export async function getMonthlyMetric(companyId: string, month: string): Promise<MonthlyMetricRow | null> {
@@ -228,20 +230,27 @@ async function readForecastRunItems(companyId: string, filters: AnalyticsFilters
     if (filters.gridOwnerId) query = query.eq('grid_owner_id', filters.gridOwnerId)
     return query
   })
-  if (filters.status || filters.meteringMethod) {
+  // Newer rows carry the properties from the run. Only rows from before they were stored use today's values.
+  const matches = (row: Record<string, any>) => (!filters.status || row.metering_point_status === filters.status)
+    && (!filters.meteringMethod || row.metering_method === filters.meteringMethod)
+    && (!filters.customerType || row.customer_type === filters.customerType)
+  const older = rows.filter(row => row.filter_basis_recorded !== true)
+  let olderPoints: Set<string> | null = null
+  if (older.length && (filters.status || filters.meteringMethod)) {
     const points = await safeRows<{id: string}>('metering_points', 'id', companyId, query => {
       if (filters.status) query = query.eq('status', filters.status)
       if (filters.meteringMethod) query = query.eq('metering_method', filters.meteringMethod)
       return query
     })
-    const allowed = new Set(points.map(row => row.id))
-    rows = rows.filter(row => allowed.has(row.metering_point_id))
+    olderPoints = new Set(points.map(row => row.id))
   }
-  if (filters.customerType) {
+  let olderCustomers: Set<string> | null = null
+  if (older.length && filters.customerType) {
     const customers = await safeRows<{id: string}>('customers', 'id', companyId, query => query.eq('customer_type', filters.customerType))
-    const allowed = new Set(customers.map(row => row.id))
-    rows = rows.filter(row => allowed.has(row.customer_id))
+    olderCustomers = new Set(customers.map(row => row.id))
   }
+  rows = rows.filter(row => row.filter_basis_recorded === true ? matches(row)
+    : (!olderPoints || olderPoints.has(row.metering_point_id)) && (!olderCustomers || olderCustomers.has(row.customer_id)))
   const sourceCreatedAt = runs?.[0]?.created_at ?? null
   return { runId, sourceCreatedAt, rows: rows.map(row => ({ ...row, analytics_source_created_at: sourceCreatedAt })) }
 }
@@ -272,6 +281,7 @@ function forecastGroups(rows: Array<Record<string, any>>, key: string): Forecast
       forecastAvailable: known('forecast_kwh'), actualAvailable: known('actual_kwh'),
       missingDataAvailable: items.every(row => typeof row.method === 'string' && row.method.trim().length > 0),
       missingDataCount: items.filter(row => row.method === 'missing_basis').length,
+      forecastCount: items.length,
     }
   })
 }

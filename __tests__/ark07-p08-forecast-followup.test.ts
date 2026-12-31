@@ -114,6 +114,12 @@ beforeEach(() => {
       return new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } })
     }
     expect(url.origin).toBe('http://127.0.0.1:1')
+    // Filtervalen läses för hela bolaget i databasen, bara för det aktiva bolaget.
+    if (url.pathname.endsWith('/rpc/gridex_analytics_filter_options_v1')) {
+      expect(JSON.parse(String(init?.body))).toEqual({ p_company_id: fixture.companyId })
+      fixture.dataReads.push(url)
+      return Response.json({ bidding_zones: [], metering_methods: [], statuses: [] })
+    }
     expect(init?.method).toBe('GET')
     fixture.dataReads.push(url)
     const table = url.pathname.split('/').at(-1)!
