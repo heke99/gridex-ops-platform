@@ -180,3 +180,11 @@ it('två angivna tider är två beslut, och en omsparning behåller ärendets ti
   expect(new Set(keys()).size).toBe(2)
   expect(io.rpc.mock.calls.filter(([name]) => name === 'gridex_register_customer_lifecycle_decision_v1').map(([, args]) => args.p_received_at)).toEqual([now, now])
 })
+
+it('en vald mätpunkt utan byte får med sin anläggning i ärendet', async () => {
+  switchesAhead([])
+  io.point.mockResolvedValue({ id: pointId, site_id: siteId })
+  await registerCustomerLifecycleDecisionAction(form({ decision_type: 'withdrawal', scope_target: `metering_point:${pointId}` }))
+  expect(io.case).toHaveBeenCalledWith(expect.objectContaining({ siteId, meteringPointId: pointId, supplierSwitchRequestId: null,
+    metadata: expect.objectContaining({ scopeType: 'metering_point', scopeId: pointId }) }))
+})

@@ -95,6 +95,10 @@ köra den första, enligt koordinatorns kontroll i produktion, så den gick bara
 tjänstekonto. Appen krävde redan plattformens administratör. Migrering 679704 lägger samma krav i
 båda funktionerna.
 
+Att publicera eller arkivera ett bolags egen lagtext (`gridex_publish_tenant_legal_override`,
+`gridex_archive_draft_tenant_legal_override`) går i databasen bara via tjänstekontot. Appen
+prövar vem som gör det. En kontroll även i databasen läggs i följdgrenen S2.
+
 ## Migreringar till vågens manifest
 
 - `20270120679700_started_supply_updates_customer_card.sql`: `b2d0e5e811c8ae6f57e779da089349d7234fc8b8d636d9c531a33acbbe12dcde`
