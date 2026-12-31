@@ -1066,6 +1066,14 @@
     "20270120679653_analytics_completed_run_and_actuals.sql": "a0dd35b21dc9e0a30cb5535d7a303271919f45a82b4d3084eb6c384112bedfba",
     "20270120679654_price_readiness_stockholm_date.sql": "0ba2ac6c1ba013274c0f3fa848ea10db0ac892db5e747a7d588a2803786653e6",
     "20270120679655_price_preview_same_content.sql": "49d5cf32986b0422f0228a3346904c6b2c74bd0285f6e538abb2dbdb534d5d44",
-    "20270120679656_running_import_index.sql": "073b68f4897f1436e5fa9c1aada06d6dafb202c0f3a1215d6cc5ab1dbadf690e"
+    "20270120679656_running_import_index.sql": "073b68f4897f1436e5fa9c1aada06d6dafb202c0f3a1215d6cc5ab1dbadf690e",
+    "20270120679400_correction_task_on_finalized_underlay.sql": "49cbc44c46e913b5d7fa09a060c87c3f4b8f98ecb5081505b02cc745a9dae152",
+    "20270120679401_feed_fingerprint_follows_validity.sql": "60570b87c98a584c9bca0631c66848cc829358aa66987224664a5fa4254759ed",
+    "20270120679402_spot_month_contiguous_weighted.sql": "95efae214222405118bf50c89ab8ecd11080ab78716bfebb84283a9f8cae652a",
+    "20270120679403_operator_provider_event_rotation.sql": "780cc61ad653c4135d34dcadc98a53ff927421b60475a3e1b76a306612dcb139",
+    "20270120679404_publish_chosen_default_price_option.sql": "c864a14441ffa842712fea9b6d0b5ad6c61d099b0bb6f7bdbb266d8e0de158dd",
+    "20270120679405_portfolio_settlement_correction_order.sql": "e833f09134a1dff073f035423d6a0c201acf8b18766d79c4325ce2a7e0bc0b83",
+    "20270120679406_reopened_invoice_clears_paid_at.sql": "4644566ecb3fd99d1726c98bc086ab501ee38eccc76bc44e29a13c057313c444",
+    "20270120679407_interrupted_provider_events_stop.sql": "41daf9fa9865e27b7fc5183359aaa3d8ee0248b9d99778be58cd3c205cd81d5b"
   }
 }
