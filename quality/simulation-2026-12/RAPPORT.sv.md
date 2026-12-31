@@ -17,7 +17,7 @@ Allt är påhittade uppgifter i en avskild lokal miljö. Ingen produktkod, migre
 | 2 Ediel, alla fall | klart så långt det går lokalt. Fall som inte är provade står nedan |
 | 3 Avtal, mätvärden, faktura | klart så långt det går lokalt |
 | 4 Inloggning, API, sidor | klart så långt det går lokalt |
-| 5 Femtio kunder | 12 kunder körda. Två körningar med 50 kunder från tom databas pågår |
+| 5 Femtio kunder | klart. Två körningar från tom databas, 9 minuter var |
 | 6 Effektivitet | klart. Inget är ändrat eller borttaget |
 
 ## Godkända fall
@@ -67,9 +67,29 @@ En sida i taget, en användare, produktionsbygge på denna dator. Alla tal finns
 | Mätvärden | 118 ms | 128 ms |
 | Fakturor | 139 ms | 140 ms |
 | Superadmin: alla bolag (138 bolag) | 1,7 s | 1,9 s |
-| Superadmin: bolagsstatistik (138 bolag) | inte klar | 12,6 s |
+| Superadmin: bolagsstatistik (138 bolag) | 12,3 s | 12,6 s |
 
 **Slutsats:** handläggarens sidor klarar 5 000 kunder. Superadmins sidor växer med antalet bolag (SIM-72). Sparande av mätvärden är det långsammaste i Ediel-flödet (SIM-65). Alla sidor svarade utan serverfel.
+
+## Femtio kunder, två körningar
+Tre påhittade bolag med 20, 15 och 15 kunder. Varje kund: avtal, Z03, Z04, sedan 24 timvärden (E66). Tre fel var inlagda: dubbel Z04, okänd anläggning och värde med fyra decimaler. Planen sa två bolag, men uppsättningen gav tre.
+
+| Kontroll | Rätt | Körning 1 | Körning 2 |
+|---|---|---|---|
+| Z03 sända | 50 | 50 (se not) | 50 |
+| Bekräftade leveranser | 49 | 48 | 48 |
+| Sparade timvärden | 1 152 | 1 200 | 1 200 |
+| Data i fel bolag | 0 | 0 | 0 |
+| Utgående brev som inte kom iväg | 0 | 0 | 0 |
+| Tid för alla 50 | | 8 min 44 s | 9 min 17 s |
+
+- Resultatet blev lika i båda körningarna.
+- **En leverans saknas** i körning 2 på grund av SIM-32. I körning 1 är antalet detsamma, men orsaken är inte kontrollerad.
+- **För många timvärden:** värden sparas också för kunder utan bekräftad leverans (SIM-03) och för värdet med fyra decimaler (SIM-31).
+- **Not:** i körning 1 låg tre äldre brev kvar i den lokala brevlådan, så mitt prov räknade 53. Körning 2 började med tom brevlåda.
+
+## Version
+Allt är kört på main f2a8b02f. Under körningen kom #1648 (tom underadress) in på main. Den är inte provad här och ändrar ingen fil i fynden nedan.
 
 ## Alla fynd, viktigast först
 
@@ -92,6 +112,7 @@ En sida i taget, en användare, produktionsbygge på denna dator. Alla tal finns
 | SIM-22 | hög | fel | Arbetskön blir ofullständig när bolaget har cirka 200 kunder eller fler | bekräftat | litet | nej |
 | SIM-27 | hög | fel | Fakturans period visas en dag för långt för kunden och i fakturafilen | bekräftat | litet | nej |
 | SIM-28 | hög | risk | Mottagning av PRODAT och sparande av mätvärden låser hela tabeller och kan låsa varandra | bekräftat | litet för steg 1, stort för steg 2 | nej |
+| SIM-32 | hög | fel | Samma fil två gånger inom samma sekund: båda stoppas och ingen får svar | bekräftat | litet | nej |
 | SIM-60 | hög | fel | Handläggarens sidor visar klockslag i UTC, inte svensk tid | bekräftat | litet | delvis #1647 |
 | SIM-61 | hög | långsamt | Samma enhetsprov körs två till tre gånger för varje PR | bekräftat | medel | nej |
 | SIM-62 | hög | långsamt | Databasproven är ojämnt delade | bekräftat | litet | nej |
@@ -106,6 +127,7 @@ En sida i taget, en användare, produktionsbygge på denna dator. Alla tal finns
 | SIM-26 | medel | krångligt | Ett nekat Z03 rättas genom att handläggaren skriver om EDIFACT-texten för hand | bekräftat | medel | nej |
 | SIM-29 | medel | fel | Nekat Z03 går inte att rätta om nätägaren skriver "Kund-id" med stort K i sin kvittens | bekräftat | litet | nej |
 | SIM-30 | medel | krångligt | Fel orsak visas när kundens e-post och adress saknas på fakturan | bekräftat | litet | nej |
+| SIM-33 | medel | fel | Varje mätvärdesfil blir kvar som "manuell granskning" fast den är klar | bekräftat | medel | nej |
 | SIM-63 | medel | långsamt | Databasen byggs från noll minst 20 gånger per PR | bekräftat | medel | nej |
 | SIM-64 | medel | långsamt | Jobbet clean-migration-replay kör allt i rad i 54 minuter och skriver inget i loggen under tiden | bekräftat | medel | nej |
 | SIM-66 | medel | risk | 704 främmande nycklar saknar ett index som hjälper | bekräftat | medel | nej |
@@ -262,6 +284,14 @@ En sida i taget, en användare, produktionsbygge på denna dator. Alla tal finns
 - **Minsta rättning:** 1. Ta tabellåsen först i append_prodat_validation_v6, i samma ordning som UTILTS. 2. Byt sedan tabellås mot lås per bolag eller meddelande. Arbete: litet för steg 1, stort för steg 2.
 - **Öppen PR:** nej
 
+### SIM-32 Samma fil två gånger inom samma sekund: båda stoppas och ingen får svar
+- **Allvar och typ:** hög, fel, bekräftat
+- **Plats:** lib/inbound-mail/interchangeReferenceReuse.ts (findInterchangeReferenceReuse, villkoret t1 === t2 kastar interchange_reception_unproven)
+- **Så syns det:** EDIEL02.01c, återskapat två gånger: samma Z04 i två mejl med samma mottagningssekund. Båda jobben blir manual_review. Ingen CONTRL, ingen leverans, inget olöst ärende och ingen uppgift. Mejlet står kvar som "received". Med olika sekund fungerar det (EDIEL02.01b). I körning 2 med 50 kunder tappade en kund sin leverans så här.
+- **Rätt:** En av filerna behandlas och den andra får negativ CONTRL (T 24.A r7 s. 13 och 24, citerad i filen). CONTRL inom 30 minuter.
+- **Minsta rättning:** När innehållet är lika: välj den rad som sparades först (created_at, sedan id). När innehållet skiljer sig: behåll stoppet men skapa ett synligt ärende. Arbete: litet.
+- **Öppen PR:** nej
+
 ### SIM-60 Handläggarens sidor visar klockslag i UTC, inte svensk tid
 - **Allvar och typ:** hög, fel, bekräftat
 - **Plats:** 45 ställen, se steg6/tidszon.txt. Till exempel components/admin/customers/contracts/helpers.ts:15,24; app/admin/operations/switches/[id]/page.tsx:135; app/admin/work-queue/page.tsx:109; lib/customer-portal/labels.ts:172
@@ -372,6 +402,14 @@ En sida i taget, en användare, produktionsbygge på denna dator. Alla tal finns
 - **Så syns det:** DELIVERY01.04: samma underlag, men mottagare, e-post och adress borttagna. Utkastet stoppas, vilket är rätt. Texten säger "Bolagets betalvillkor kunde inte frysas". Med mottagare och e-post skapas utkastet utan andra ändringar.
 - **Rätt:** "Kunden saknar e-post eller fakturaadress", med länk till kunden.
 - **Minsta rättning:** Visa den spärr som faktiskt stoppade fakturaberedskapen. Arbete: litet.
+- **Öppen PR:** nej
+
+### SIM-33 Varje mätvärdesfil blir kvar som "manuell granskning" fast den är klar
+- **Allvar och typ:** medel, fel, bekräftat
+- **Plats:** supabase/migrations/20261123203100_install_durable_e66_work_and_cutover.sql:73-85; lib/inbound-mail/edielMailboxPoller.part-2.ts:1066-1082
+- **Så syns det:** N22 med 50 kunder: 50 av 50 E66 fick positivt APERAK och värdena sparades. Ändå har alla 50 mejl status manual_review med orsaken manual_review_unclassified och en frist på 24 timmar. Inget av dem stängs. De räknas i systemhälsan (manual_review_over_sla) och i listan för inkommande mejl.
+- **Rätt:** En fil som är godkänd och sparad ska vara klar. Listan ska bara visa det som behöver en människa. Annars syns inte verkliga stopp som SIM-32.
+- **Minsta rättning:** Sätt jobbet och mejlet till klart när E66-arbetet är avslutat. Arbete: medel.
 - **Öppen PR:** nej
 
 ### SIM-63 Databasen byggs från noll minst 20 gånger per PR

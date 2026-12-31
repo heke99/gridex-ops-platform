@@ -17,7 +17,7 @@ Allt är påhittade uppgifter i en avskild lokal miljö. Ingen produktkod, migre
 | 2 Ediel, alla fall | klart så långt det går lokalt. Fall som inte är provade står nedan |
 | 3 Avtal, mätvärden, faktura | klart så långt det går lokalt |
 | 4 Inloggning, API, sidor | klart så långt det går lokalt |
-| 5 Femtio kunder | 12 kunder körda. Två körningar med 50 kunder från tom databas pågår |
+| 5 Femtio kunder | klart. Två körningar från tom databas, 9 minuter var |
 | 6 Effektivitet | klart. Inget är ändrat eller borttaget |
 
 ## Godkända fall
@@ -67,6 +67,26 @@ En sida i taget, en användare, produktionsbygge på denna dator. Alla tal finns
 | Mätvärden | 118 ms | 128 ms |
 | Fakturor | 139 ms | 140 ms |
 | Superadmin: alla bolag (138 bolag) | 1,7 s | 1,9 s |
-| Superadmin: bolagsstatistik (138 bolag) | inte klar | 12,6 s |
+| Superadmin: bolagsstatistik (138 bolag) | 12,3 s | 12,6 s |
 
 **Slutsats:** handläggarens sidor klarar 5 000 kunder. Superadmins sidor växer med antalet bolag (SIM-72). Sparande av mätvärden är det långsammaste i Ediel-flödet (SIM-65). Alla sidor svarade utan serverfel.
+
+## Femtio kunder, två körningar
+Tre påhittade bolag med 20, 15 och 15 kunder. Varje kund: avtal, Z03, Z04, sedan 24 timvärden (E66). Tre fel var inlagda: dubbel Z04, okänd anläggning och värde med fyra decimaler. Planen sa två bolag, men uppsättningen gav tre.
+
+| Kontroll | Rätt | Körning 1 | Körning 2 |
+|---|---|---|---|
+| Z03 sända | 50 | 50 (se not) | 50 |
+| Bekräftade leveranser | 49 | 48 | 48 |
+| Sparade timvärden | 1 152 | 1 200 | 1 200 |
+| Data i fel bolag | 0 | 0 | 0 |
+| Utgående brev som inte kom iväg | 0 | 0 | 0 |
+| Tid för alla 50 | | 8 min 44 s | 9 min 17 s |
+
+- Resultatet blev lika i båda körningarna.
+- **En leverans saknas** i körning 2 på grund av SIM-32. I körning 1 är antalet detsamma, men orsaken är inte kontrollerad.
+- **För många timvärden:** värden sparas också för kunder utan bekräftad leverans (SIM-03) och för värdet med fyra decimaler (SIM-31).
+- **Not:** i körning 1 låg tre äldre brev kvar i den lokala brevlådan, så mitt prov räknade 53. Körning 2 började med tom brevlåda.
+
+## Version
+Allt är kört på main f2a8b02f. Under körningen kom #1648 (tom underadress) in på main. Den är inte provad här och ändrar ingen fil i fynden nedan.

@@ -1,0 +1,109 @@
+{
+ "fall": "EDIEL02.01b",
+ "kord": "2026-12-31T00:07:57.036Z",
+ "resultat": "ALLA KONTROLLER STÄMMER",
+ "kontroller": [
+  {
+   "kontroll": "samma fil två gånger innan någon behandlas: en bekräftad leverans",
+   "facit": 1,
+   "utfall": 1,
+   "ok": true
+  },
+  {
+   "kontroll": "CONTRL och positivt APERAK sänds",
+   "facit": "båda",
+   "utfall": [
+    [
+     "CONTRL",
+     "1"
+    ],
+    [
+     "APERAK",
+     "++34",
+     "100",
+     "/OK"
+    ]
+   ],
+   "ok": true
+  }
+ ],
+ "bevis": {
+  "lage": {
+   "byten": [
+    {
+     "status": "accepted"
+    }
+   ],
+   "perioder": 1,
+   "jobb": [
+    {
+     "fel": null,
+     "status": "done"
+    },
+    {
+     "fel": null,
+     "status": "manual_review"
+    }
+   ],
+   "medd": [
+    {
+     "id": "d0798cb3-aa38-4e35-bbcc-bb38397772f4",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40003:ZZ+60003:ZZ+261231:0107+DFC5FC2ED5",
+     "status": "sent",
+     "direction": "outbound",
+     "created_at": "2026-12-31T00:07:36.063658+00:00",
+     "ack_outcome": null,
+     "message_code": "Z03",
+     "message_family": "PRODAT",
+     "external_reference": "Z037AD5B6D395D7460C996DFCFF6E41A17E"
+    },
+    {
+     "id": "102a4803-e208-4206-ae00-c8c52539929e",
+     "ra": "UNA:+.? '\r\nUNB+UNOC:3+60003:ZZ+40003:ZZ+261231:0107+N286A80E",
+     "status": "parsed",
+     "direction": "inbound",
+     "created_at": "2026-12-31T00:07:39.945993+00:00",
+     "ack_outcome": null,
+     "message_code": "Z04",
+     "message_family": "PRODAT",
+     "external_reference": "Z0418E603DE376340E"
+    },
+    {
+     "id": "f5a4d775-1dc4-4816-9657-e6664e120a36",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40003:ZZ+60003:ZZ+261231:0107+2A5E152755",
+     "status": "sent",
+     "direction": "outbound",
+     "created_at": "2026-12-31T00:07:41.99288+00:00",
+     "ack_outcome": "positive",
+     "message_code": "CONTRL",
+     "message_family": "CONTRL",
+     "external_reference": null
+    },
+    {
+     "id": "020e0bd8-6eae-4c65-a888-f1ccaa1fc194",
+     "ra": "UNA:+.? 'UNB+UNOC:3+40003:ZZ+60003:ZZ+261231:0107+6084307152",
+     "status": "sent",
+     "direction": "outbound",
+     "created_at": "2026-12-31T00:07:42.678045+00:00",
+     "ack_outcome": "positive",
+     "message_code": "APERAK",
+     "message_family": "APERAK",
+     "external_reference": ""
+    }
+   ],
+   "uppgifter": []
+  },
+  "ut": [
+   {
+    "typ": "CONTRL",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40003:ZZ+60003:ZZ+261231:0107+2A5E152755D2DB++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+N286A80E732E74+60003:ZZ+40003:ZZ+1'UNT+3+1'UNZ+1+2A5E152755D2DB'"
+   },
+   {
+    "typ": "APERAK",
+    "app": "23-DDQ-PRODAT",
+    "ra": "UNA:+.? 'UNB+UNOC:3+40003:ZZ+60003:ZZ+261231:0107+6084307152E3DC++23-DDQ-PRODAT++1++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202612310107:203'DTM+178:202612310107:203'RFF+ACW:Z0418E603DE376340E'NAD+FR+40003:160:SVK+++++++SE'NAD+DO+60003:160:SVK+++++++SE'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789999768'RFF+LI:LI06030FC90F2A433FAC9F8C2AC624C1AA'UNT+12+1'UNZ+1+6084307152E3DC'"
+   }
+  ]
+ }
+}

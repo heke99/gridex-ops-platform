@@ -1,0 +1,55 @@
+{
+ "fall": "EDIEL02.01c",
+ "kord": "2026-12-31T00:10:21.393Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "samma fil två gånger samma sekund: en bekräftad leverans",
+   "facit": 1,
+   "utfall": 0,
+   "ok": false
+  },
+  {
+   "kontroll": "CONTRL sänds inom 30 minuter",
+   "facit": "CONTRL",
+   "utfall": [],
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "tider": [
+   {
+    "received_at": "2026-12-31T00:10:05+00:00",
+    "match_status": "not_checked",
+    "processing_status": "received"
+   },
+   {
+    "received_at": "2026-12-31T00:10:05+00:00",
+    "match_status": "not_checked",
+    "processing_status": "received"
+   }
+  ],
+  "jobb": [
+   {
+    "status": "manual_review",
+    "review_owner": "tenant_operations",
+    "error_message": null,
+    "review_reason": "manual_review",
+    "review_sla_due_at": "2027-01-01T00:10:06.976+00:00"
+   },
+   {
+    "status": "manual_review",
+    "review_owner": "tenant_operations",
+    "error_message": null,
+    "review_reason": "manual_review",
+    "review_sla_due_at": "2027-01-01T00:10:06.956+00:00"
+   }
+  ],
+  "synligt": [
+   {
+    "olosta": 0,
+    "uppgifter": 0
+   }
+  ]
+ }
+}

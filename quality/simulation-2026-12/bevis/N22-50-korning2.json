@@ -1,0 +1,179 @@
+{
+ "fall": "N22-50",
+ "kord": "2026-12-31T00:07:19.164Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [
+  {
+   "kontroll": "en Z03 per anläggning",
+   "facit": [
+    20,
+    true
+   ],
+   "utfall": [
+    20,
+    true
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "en Z03 per anläggning",
+   "facit": [
+    15,
+    true
+   ],
+   "utfall": [
+    15,
+    true
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "en Z03 per anläggning",
+   "facit": [
+    15,
+    true
+   ],
+   "utfall": [
+    15,
+    true
+   ],
+   "ok": true
+  },
+  {
+   "kontroll": "leveranser: alla utom den med fel anläggning",
+   "facit": 49,
+   "utfall": 48,
+   "ok": false
+  },
+  {
+   "kontroll": "inget värde i fel bolag",
+   "facit": 0,
+   "utfall": 0,
+   "ok": true
+  },
+  {
+   "kontroll": "värden: 24 per rätt anläggning med leverans",
+   "facit": 1152,
+   "utfall": 1200,
+   "ok": false
+  }
+ ],
+ "bevis": {
+  "utko": [
+   [
+    {
+     "n": 20,
+     "fel": null,
+     "status": "sent"
+    }
+   ],
+   [
+    {
+     "n": 15,
+     "fel": null,
+     "status": "sent"
+    }
+   ],
+   [
+    {
+     "n": 15,
+     "fel": null,
+     "status": "sent"
+    }
+   ]
+  ],
+  "z4": [
+   {
+    "perioder": 18
+   },
+   {
+    "perioder": 15
+   },
+   {
+    "perioder": 15
+   }
+  ],
+  "resultat": [
+   {
+    "anlaggningar": 20,
+    "svar": {
+     "PRODAT Z03": 20,
+     "CONTRL 1": 39,
+     "APERAK ++34 100 /OK": 18,
+     "APERAK 312+APE+9 100 /OK": 20
+    },
+    "perioder": 18,
+    "varden": 480,
+    "inkomna": 79,
+    "utgaende": [
+     {
+      "n": 97,
+      "status": "sent"
+     }
+    ],
+    "uppgifter": [
+     [
+      "Svara på PRODAT Z04 (test)",
+      1
+     ]
+    ],
+    "felBolag": 0
+   },
+   {
+    "anlaggningar": 15,
+    "svar": {
+     "PRODAT Z03": 15,
+     "CONTRL 1": 30,
+     "APERAK ++34 100 /OK": 15,
+     "APERAK 312+APE+9 100 /OK": 15
+    },
+    "perioder": 15,
+    "varden": 360,
+    "inkomna": 60,
+    "utgaende": [
+     {
+      "n": 75,
+      "status": "sent"
+     }
+    ],
+    "uppgifter": [],
+    "felBolag": 0
+   },
+   {
+    "anlaggningar": 15,
+    "svar": {
+     "PRODAT Z03": 15,
+     "CONTRL 1": 30,
+     "APERAK ++34 100 /OK": 15,
+     "APERAK 312+APE+9 100 /OK": 15
+    },
+    "perioder": 15,
+    "varden": 360,
+    "inkomna": 60,
+    "utgaende": [
+     {
+      "n": 75,
+      "status": "sent"
+     }
+    ],
+    "uppgifter": [],
+    "felBolag": 0
+   }
+  ],
+  "tid": {
+   "kunder 1": 53,
+   "kunder 2": 93,
+   "kunder 3": 134,
+   "Z03 sända": 134,
+   "Z04 postade": 156,
+   "Z04 klara 1": 296,
+   "Z04 klara 2": 332,
+   "Z04 klara 3": 364,
+   "E66 postade": 373,
+   "E66 klara 1": 447,
+   "E66 klara 2": 502,
+   "E66 klara 3": 557
+  },
+  "varden": 1200
+ }
+}
