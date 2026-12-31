@@ -7,7 +7,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: vi.fn() } }))
 // Hela vägen i databasen: avtalet skapar ett mejl, mejlet stoppas, ägaren godkänner och mejlet ligger i kö. Inget skickas.
 const db = new PGlite()
 const uuid = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0')
-const company = uuid(1), owner = uuid(3), binding = uuid(4), hold = 'first_mail_owner_consent_required', second = uuid(30)
+const company = uuid(1), owner = uuid(3), binding = uuid(4), hold = 'first_mail_owner_consent_required', second = uuid(30), support = uuid(32)
 const mail = (n: number, manual = false): MailTransportClaim => ({
   channel: manual ? 'manual_email' : 'customer_email', id: uuid(n), lock: uuid(n + 100),
   request: manual ? { id: uuid(10), owner: uuid(11), customer: uuid(9), site: uuid(12), type: 'facility_identifier_lookup', target: null } : undefined,
@@ -57,12 +57,13 @@ beforeAll(async () => {
     create function auth.role() returns text language sql as $$select current_setting('role')$$;
     create function public.gridex_is_current_session_allowed() returns boolean language sql as $$select true$$;
     create function gridex_ediel_readiness.actor_is_super_admin_v1(actor uuid) returns boolean language sql as $$select actor='${owner}'$$;
+    create function public.canonical_actor_is_platform_admin(actor uuid) returns boolean language sql as $$select actor='${support}'$$;
     create function public.gridex_actor_has_company_permission(a uuid,c uuid,text) returns boolean language sql as $$select a='${second}' and c='${company}'$$;
     create function gridex_ediel_ack_replay.archive_member_v1(c uuid,actor uuid,strict_mode boolean) returns boolean
       language sql as $$select strict_mode and c='${company}' and actor in ('${owner}','${second}')$$;
     create table companies(id uuid primary key,is_active boolean,is_paused boolean,status text,operating_environment text,
       metadata jsonb, outbound_frozen boolean,outbound_frozen_channels text[],live_approved_at timestamptz default now(),
-      live_ediel_enabled boolean default true,ediel_production_enabled boolean default true,ediel_production_status text default 'live');
+      live_ediel_enabled boolean default true,ediel_production_enabled boolean default true,ediel_production_status text default 'live',name text default 'Provbolaget');
     insert into companies values('${company}',true,false,'active','production','{}',false,'{}');
     create table company_memberships(id uuid primary key,company_id uuid,user_id uuid,accepted_at timestamptz,status text,
       is_active boolean,membership_role text,disabled_at timestamptz,suspended_at timestamptz,removed_at timestamptz);
@@ -98,15 +99,16 @@ $$;
     insert into customer_sites values('${uuid(13)}','${company}','${uuid(9)}','site-b',null,null,null);
     create table grid_owner_information_requests(id uuid primary key,company_id uuid,grid_owner_id uuid,customer_id uuid default '${uuid(9)}',
       customer_site_id uuid default '${uuid(12)}',site_address_hash text,request_type text default 'facility_identifier_lookup',poa_id uuid,
-      facility_id text,metering_point_id text,metadata jsonb default '{}',channel text default 'manual_email');
+      facility_id text,metering_point_id text,metadata jsonb default '{}',channel text default 'manual_email',
+      status text default 'manual_email_queued',dispatch_status text,dispatch_error_code text,updated_at timestamptz);
     insert into grid_owner_information_requests values('${uuid(10)}','${company}','${uuid(11)}');
     create table tenant_email_outbox(created_at timestamptz default now(),blocked_reason text, blocked_at timestamptz, company_status_snapshot text, last_error text, next_attempt_at timestamptz, updated_at timestamptz,id uuid primary key,company_id uuid,status text,email_type text,to_email text,from_email text,
       subject text,html_body text,attachments jsonb,lock_token uuid,sent_at timestamptz,provider_message_id text,delivery_uncertain_at timestamptz,
-      communication_log_id uuid, customer_id uuid default '${uuid(9)}', attempts integer default 0);
+      communication_log_id uuid, customer_id uuid default '${uuid(9)}', attempts integer default 0, failure_reason text);
     create table manual_email_outbox(created_at timestamptz default now(),blocked_reason text, blocked_at timestamptz, company_status_snapshot text, last_error text, last_error_code text, delivery_status text, next_attempt_at timestamptz, updated_at timestamptz,id uuid primary key,company_id uuid,status text,to_email text,from_email text,subject text,
       body_html text,attachments jsonb,locked_by text,sent_at timestamptz,provider_message_id text,delivery_uncertain_at timestamptz,
       actual_recipient_email text,external_delivery boolean,request_id uuid default '${uuid(10)}',
-      recipient_resolution jsonb default '{"resolution_mode":"real_grid_owner_contact"}', attempts integer default 0);
+      recipient_resolution jsonb default '{"resolution_mode":"real_grid_owner_contact"}', attempts integer default 0, failed_at timestamptz);
     grant update,select on grid_owner_information_requests to authenticated;
     grant select,update on tenant_email_outbox,manual_email_outbox to service_role;
     ${readFileSync('supabase/migrations/20270120679294_first_mail_gate.sql','utf8')}
@@ -120,6 +122,7 @@ $$;
       entity_type text,entity_id text,action text,old_values jsonb,new_values jsonb,metadata jsonb);
     ${readFileSync('supabase/migrations/20270120680051_first_send_owner_assignment.sql','utf8')}
     ${readFileSync('supabase/migrations/20270120680052_first_mail_never_stuck.sql','utf8')}
+    ${readFileSync('supabase/migrations/20270120680053_stopped_mail_ways_out.sql','utf8')}
   `)
 }, 30000)
 afterAll(() => db.close())
@@ -364,4 +367,97 @@ isolated('ett godkänt mejl som gett upp utan att nå leverantören låser inte 
   await enqueue(next); await work(next)
   expect(await yes(next)).toBe('queued')
   expect(await work(next)).toBe('allowed')
+})
+
+/** Arbetaren stoppar raden när leverantören har svarat nej, som i emailOutbox och manualEmailOutbox. */
+const refuse = (item: MailTransportClaim, reason: string) => as('service_role', owner, () => db.query('update ' + table(item) + " set status='blocked_tenant_state',blocked_reason=$2,blocked_at=now()," + (item.channel === 'manual_email' ? 'locked_by' : 'lock_token') + '=null where id=$1', [item.id, reason]))
+const press = (what: 'cancel_mail' | 'retry_stopped_mail', item: MailTransportClaim, actor = support, confirm = true, role = 'authenticated', target = company) => as(role, actor, async () =>
+  (await db.query<{ a: string }>(`select public.gridex_${what}_v1($1,$2,$3,$4) a`, [target, item.channel, item.id, confirm])).rows[0].a)
+const stopped = (actor = support) => as('authenticated', actor, async () => (await db.query<{ v: { total: number; mails: Record<string, unknown>[] } }>('select public.gridex_stopped_mail_v1() v')).rows[0].v)
+const logged = async () => (await db.query<Record<string, unknown>>('select action,actor_user_id,company_id,entity_id,old_values from audit_logs order by action')).rows
+
+for (const manual of [false, true]) {
+  const name = manual ? 'nätägaren' : 'kund'
+  isolated(`leverantörens nej till mejlet till ${name} släpper reservationen, säger varför och låser inte nästa mejl`, async () => {
+    const item = mail(manual ? 71 : 70, manual), other = mail(manual ? 73 : 72, manual)
+    await enqueue(item); await work(item); await yes(item)
+    expect(await work(item)).toBe('allowed')
+    await refuse(item, 'mail_sender_not_approved')
+    expect(await row(item)).toMatchObject({ status: 'blocked_tenant_state', attempts: 0 })
+    expect(await tasks(item)).toMatchObject([{ status: 'open', title: `Mejlet till ${name} kunde inte skickas` }])
+    expect((await db.query<{ d: string }>("select description d from customer_operation_tasks where metadata->>'outboxId'=$1", [item.id])).rows[0].d).toContain('avsändaren inte är godkänd')
+    expect(await state(item)).toBe('stopped')
+    expect((await db.query('select reserved_claim from gridex_first_mail.decisions')).rows).toEqual([{ reserved_claim: null }])
+    expect((await db.query('select * from gridex_first_mail.open_calls')).rows).toEqual([])
+    // Ett annat mejl av samma slag kan godkännas och skickas.
+    await db.exec('savepoint andra')
+    await enqueue(other); expect(await work(other)).toBe(hold)
+    expect(await yes(other)).toBe('queued'); expect(await work(other)).toBe('allowed')
+    await db.exec('rollback to savepoint andra')
+    // När felet är rättat går samma mejl iväg efter ett klick, utan nytt godkännande.
+    expect(await press('retry_stopped_mail', item)).toBe('queued')
+    expect(await press('retry_stopped_mail', item)).toBe('unchanged')
+    expect(await work(item)).toBe('allowed'); await sent(item)
+    expect(await state(item)).toBe('sent')
+    expect(await logged()).toMatchObject([{ action: 'mail_retried', actor_user_id: support, company_id: company, entity_id: item.id, old_values: { reason: 'mail_sender_not_approved' } }])
+  })
+  isolated(`support avbryter ett oklart mejl till ${name}: det loggas en gång, ärendet stängs och ett nytt kan skickas`, async () => {
+    const item = mail(manual ? 75 : 74, manual), next = mail(manual ? 77 : 76, manual)
+    await enqueue(item); await work(item); await yes(item); await work(item); await failed(item)
+    expect(await row(item)).toMatchObject({ status: 'delivery_uncertain' })
+    await enqueue(next); expect(await work(next)).toBe(hold)
+    await refused(() => yes(next), 'first_mail_already_reserved')
+    expect(await press('cancel_mail', item)).toBe('cancelled')
+    const after = await row(item)
+    expect(after).toMatchObject(manual ? { status: 'failed', last_error_code: 'cancelled_by_support' } : { status: 'cancelled', failure_reason: 'cancelled_by_support' })
+    expect(await press('cancel_mail', item)).toBe('unchanged')
+    expect(await row(item)).toEqual(after)
+    expect(await state(item)).toBe('cancelled')
+    expect(await tasks(item)).toMatchObject([{ status: 'cancelled' }])
+    expect(await logged()).toMatchObject([{ action: 'mail_cancelled', actor_user_id: support, company_id: company, entity_id: item.id }])
+    if (manual) expect((await db.query('select status,dispatch_status from grid_owner_information_requests')).rows).toEqual([{ status: 'needs_review', dispatch_status: 'failed' }])
+    else expect((await db.query("select status from communication_logs where id=$1", [after.communication_log_id])).rows).toEqual([{ status: 'cancelled' }])
+    expect(await yes(next)).toBe('queued')
+    expect(await work(next)).toBe('allowed')
+  })
+}
+isolated('avbryta och skicka igen kräver support i egen session, rätt bolag och ett mejl som säkert inte är skickat', async () => {
+  const item = mail(78); await enqueue(item); await work(item); await yes(item); await work(item)
+  for (const what of ['cancel_mail', 'retry_stopped_mail'] as const) {
+    await refused(() => press(what, item, second), 'mail_support_required')
+    await refused(() => press(what, item, support, true, 'service_role'), 'permission denied')
+    await refused(() => press(what, item, support, false), 'mail_confirmation_required')
+    await refused(() => press(what, item, support, true, 'authenticated', uuid(2)), 'mail_not_found')
+  }
+  await refused(() => stopped(second), 'mail_support_required')
+  // Skickas just nu, och sedan skickat.
+  await refused(() => press('cancel_mail', item), 'mail_not_cancellable')
+  await failed(item)
+  await refused(() => press('retry_stopped_mail', item), 'mail_not_retryable')
+  await sent(item)
+  await refused(() => press('cancel_mail', item), 'mail_not_cancellable')
+  // Mejl om lösenord har ett eget flöde.
+  const own = mail(79); await enqueue(own, 'password_reset')
+  await refused(() => press('cancel_mail', own), 'mail_not_found')
+  expect(await logged()).toEqual([])
+})
+isolated('ett mejl som stannade när kontrollen inte nåddes syns för support och går vidare, men aldrig förbi ägarens ja', async () => {
+  const item = mail(80), held = mail(81); await enqueue(item)
+  await db.query("update tenant_email_outbox set status='processing',lock_token=$2 where id=$1", [item.id, item.lock])
+  await refuse(item, 'mail_delivery_unverified')
+  await enqueue(held, 'contract.confirmation_sent'); await work(held)
+  expect(await stopped()).toMatchObject({ total: 1, mails: [{ id: item.id, companyName: 'Provbolaget', reason: 'mail_delivery_unverified', canRetry: true, canCancel: true }] })
+  expect(JSON.stringify(await stopped())).not.toMatch(/example\.invalid|<p>/)
+  await refused(() => press('retry_stopped_mail', held), 'mail_not_retryable')
+  expect(await press('retry_stopped_mail', item)).toBe('queued')
+  expect((await stopped()).total).toBe(0)
+  expect(await work(item)).toBe(hold)
+})
+isolated('leverantörens nej efter ett tidigare oklart försök visas som oklart och kan inte skickas igen av misstag', async () => {
+  const item = mail(82); await enqueue(item); await work(item); await yes(item); await work(item)
+  await db.query("update gridex_first_mail.open_calls set claim='flera'")
+  await refuse(item, 'mail_content_rejected')
+  expect(await tasks(item)).toMatchObject([{ status: 'open', title: 'Leveransen av mejlet till kund är oklar' }])
+  expect(await stopped()).toMatchObject({ mails: [{ reason: 'unclear', canRetry: false, canCancel: true }] })
+  await refused(() => press('retry_stopped_mail', item), 'mail_not_retryable')
 })
