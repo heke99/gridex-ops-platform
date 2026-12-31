@@ -25,9 +25,9 @@ const item: CaseView = {
   id: CASE, typ: 'matvarden', typText: 'Begäran av mätvärden', kund: { id: 'kund', namn: 'Kund' }, bolag: { id: 'bolag', namn: 'Bolag' }, natagare: { id: 'n', namn: 'Exempelnät' },
   status: 'behöver åtgärd', steg: 'Granska värden', stegNyckel: 'granska', orsak: 'Nätägaren nekade. Tekniskt fel hos nätägaren.', atgard: 'Granska värdena i svaret.', atgardKod: 'granska_varden',
   skapad: '2026-12-01T10:00:00Z', senastAndrad: '2026-12-08T10:00:00Z', lostTid: null, lank: `/admin/customers/kund?tab=billing-metering#arende-${CASE}`,
-  anlaggning: '735999000000000017', period: '2026-11-01 00:00 till 2026-12-01 00:00', begaranId: 'b', mejlArendeId: 'm', losning: null, kanMejla: true,
+  anlaggning: '735999000000000017', period: '2026-11-01 00:00 till 2026-12-01 00:00', begaranId: 'b', mejlArendeId: 'm', losning: null, kanMejla: true, kanKomplettera: true,
   svar: [{ id: 's', tid: '2026-12-08T09:00:00Z', text: 'Se bilaga <script>' }], historik: [{ id: 'h', steg: 'Begärt', text: 'Begärt från nätägaren.', tid: '2026-12-01T10:00:00Z' }],
-  forslag: [{ id: 'f', fil: 'svar.csv', status: 'forslag', hash: 'hash', antal: 1, summaKwh: 812.4, anmarkningar: [], rader: [{ period: 'november', kwh: '812.4' }], beslut: null }],
+  forslag: [{ id: 'f', fil: 'svar.csv', status: 'forslag', hash: 'hash', antal: 1, summaKwh: 812.4, anmarkningar: [], rader: [{ period: 'november', kwh: '812.4' }], hogsta: { period: 'den 3 november', kwh: '99' }, beslut: null }],
 }
 const metering: CustomerMetering = { available: true, sendingEnabled: false, cases: [item, { ...item, id: 'arkiv', status: 'löst', lostTid: '2026-12-09T10:00:00Z', kanMejla: false, forslag: [] }],
   values: [{ meteringPointId: 'p', month: '2026-10', source: 'ediel', count: 1, kwh: '700', from: '2026-09-30T22:00:00Z', to: '2026-10-31T23:00:00Z' }, { meteringPointId: 'p', month: '2026-11', source: 'mejl', count: 1, kwh: '812.4', from: '2026-10-31T23:00:00Z', to: '2026-11-30T23:00:00Z' }], differences: [{ period: 'november', mejlKwh: 812.4, edielKwh: 810 }] }
@@ -45,7 +45,7 @@ describe('vyn', () => {
   })
   it('visar knapparna för handläggaren men inte brytaren för utskick', () => {
     const html = render(true)
-    for (const word of ['Godkänn värdena', 'Avvisa värdena', 'Begär via mejl', 'Markera som löst', 'Öppna igen']) expect(html).toContain(word)
+    for (const word of ['Godkänn värdena', 'Avvisa värdena', 'Begär via mejl', 'Be om det som saknas', 'Högsta värdet är 99 kWh', 'Markera som löst', 'Öppna igen']) expect(html).toContain(word)
     expect(html).not.toContain('Slå på mejl'); expect(render(true, true)).toContain('Slå på mejl till nätägaren')
   })
   it('använder inga tekniska koder och har länkmålet för ärendet', () => {

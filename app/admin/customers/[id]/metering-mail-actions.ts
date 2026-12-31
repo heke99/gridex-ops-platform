@@ -15,6 +15,7 @@ const text = (form: FormData, key: string) => String(form.get(key) ?? '').trim()
 const problem = (message: string) => new CustomerActionError('metering_case', message)
 const MESSAGES: Record<string, string> = {
   metering_mail_forbidden: 'Du kan läsa ärendet men inte ändra det.',
+  metering_mail_supplement_unavailable: 'Det går inte att be om mer just nu. Läs in sidan igen.',
   metering_mail_internal_drafts: 'Bolaget gör bara interna utkast till fakturor. Inget mejl skickas till nätägaren.',
   metering_mail_case_changed: 'Ärendet ändrades samtidigt. Läs in sidan igen.',
   metering_mail_note_required: 'Skriv kort varför, minst tre tecken.',
@@ -54,7 +55,7 @@ async function ownCase(scope: Scope, form: FormData) {
 
 export async function requestMeteringByMailAction(_previous: CustomerActionState, form: FormData): Promise<CustomerActionState> {
   return change(form, async scope => {
-    if (text(form, 'case_id')) return (await requestMeteringValuesByMail({ ...scope, caseId: (await ownCase(scope, form)).id })).message
+    if (text(form, 'case_id')) return (await requestMeteringValuesByMail({ ...scope, caseId: (await ownCase(scope, form)).id, ...(text(form, 'supplement') === 'yes' ? { supplement: true } : {}) })).message
     const id = text(form, 'data_request_id')
     const request = /^[0-9a-f-]{36}$/i.test(id) ? await tenantSelect(scope.companyId, 'grid_owner_data_requests', 'id').eq('id', id).eq('customer_id', scope.customerId).maybeSingle() : null
     if (request?.error) throw request.error
