@@ -426,6 +426,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
    customerHref={customerHref} startDate={request.requested_start_date}
    canResend={access.permissions.includes(MASTERDATA_PERMISSIONS.WRITE) && !request.paused_at && !request.lifecycle_blocked
      && (await readWritableSwitchCompanyIds(supabase, [requestCompanyId])).has(requestCompanyId)}
+   superadmin={tenantScope.isPlatformAdmin}
    firstCustomer={await readFirstZ03ResendState(requestCompanyId, request.id).catch(() => null) === 'confirm'} /> : null
 
  const [warningRequest] = await withEarlyStartEvidence([request])

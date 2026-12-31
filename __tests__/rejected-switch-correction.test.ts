@@ -94,8 +94,10 @@ describe('ett nekat byte skickas igen utan att meddelandet skrivs för hand', ()
     expect(io.start).not.toHaveBeenCalled()
   })
   it('första kunden: rutan kräver superadminens kryss, annars syns inget kryss', () => {
-    const show = (firstCustomer: boolean) => renderToStaticMarkup(React.createElement(RejectedSwitchPanel, { switchRequestId: 'byte', reasons: ['x'], customerHref: null, startDate: null, canResend: true, firstCustomer }))
-    expect(show(true)).toContain('Jag är superadmin och bekräftar en ny anmälan'); expect(show(false)).not.toContain('superadmin')
+    const show = (firstCustomer: boolean, superadmin = true) => renderToStaticMarkup(React.createElement(RejectedSwitchPanel, { switchRequestId: 'byte', reasons: ['x'], customerHref: null, startDate: null, canResend: true, firstCustomer, superadmin }))
+    expect(show(true)).toContain('Jag bekräftar en ny anmälan'); expect(show(false)).not.toContain('confirm_first_resend')
+    expect(show(true, false)).toContain('Be en superadmin bekräfta'); expect(show(true, false)).not.toContain('<button')
+    expect(show(false, false)).toContain('Skicka igen')
   })
   it('rutan visar skälen och en knapp, men inget fält för meddelandetext', () => {
     const html = renderToStaticMarkup(React.createElement(RejectedSwitchPanel, { switchRequestId: 'byte', reasons: gridOwnerRejectionReasons(two), customerHref: '/admin/customers/kund', startDate: '2027-02-01', canResend: true }))
