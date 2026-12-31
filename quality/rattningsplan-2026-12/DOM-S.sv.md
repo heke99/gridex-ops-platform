@@ -6,7 +6,17 @@ Två frågor till ägaren står längst ner. Proven ligger i `__tests__/`.
 Migreringarna 20270120679700–679703 måste köras före koden. Annars nekar databasen
 de nya uppgifterna i samtycken och villkorsändringar.
 
-@@PROV@@
+## Provläge
+
+Proven för de ändrade delarna går igenom, även databasproven ovanpå paket A:s migreringar
+a4a8c31fd. Spår S lägger inte till någon direkt databasfråga med full behörighet.
+
+Kvar som fel, lika på paket A utan spår S: fyra prov av 44 i `r4456-new-principal-lifecycle`.
+Signeringslänken till den digitala kunden får läget "behöver granskas" i stället för skickad,
+och tre prov efter det bygger på samma kund. `production-price-model-admin` har ett fel som
+handlar om kvittots `order_terms`. Det är inte jämfört med paket A.
+Typkontrollens fel ligger i `app/admin/manual-requests/page.tsx` och
+`lib/inbound-mail/manualMailReviewQueue.ts`, som spår S inte ändrar.
 
 ## Domar
 

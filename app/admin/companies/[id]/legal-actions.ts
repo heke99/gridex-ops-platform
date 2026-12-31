@@ -87,7 +87,7 @@ export async function createLegalTextVersionAction(formData: FormData) {
     const id = typeof data === 'string' ? data : null
     if (!id) throw new Error('Den sparade versionen kunde inte läsas.')
     const saved = await tenantSelect(companyId, 'canonical_tenant_legal_overrides_v', 'status')
-      .eq('id', id).maybeSingle()
+      .eq('id', id).maybeSingle<{ status: string }>()
     if (saved.error) throw saved.error
     const published = saved.data?.status === 'published'
     await auditTenantLegalOverride({

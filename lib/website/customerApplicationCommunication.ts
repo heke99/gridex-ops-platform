@@ -444,7 +444,7 @@ export async function dispatchInitialWebsiteApplicationEmails(input: {
   // Avtalets egna villkor. Erbjudandet kan ha flera prisalternativ med olika bindningstid.
   const signedTerms = acceptedPrice && input.contract
     ? await tenantSelect(input.companyId, "customer_contracts", "binding_months,notice_months")
-      .eq("id", input.contract.id).maybeSingle()
+      .eq("id", input.contract.id).maybeSingle<{ binding_months: number | null; notice_months: number | null }>()
     : null;
   if (signedTerms?.error) throw signedTerms.error;
 

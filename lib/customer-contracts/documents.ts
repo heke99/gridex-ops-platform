@@ -411,7 +411,7 @@ export async function downloadAndVerifyCustomerContractDocumentBounded(
 /** Den arkiverade avtals-PDF som avtalet självt pekar på. Null innan den är sparad och kontrollerad. */
 export async function readArchivedSignedContractPdf(input: { companyId: string; contractId: string }): Promise<Buffer | null> {
   const contract = await tenantSelect(input.companyId, "customer_contracts", "document_sha256")
-    .eq("id", input.contractId).maybeSingle();
+    .eq("id", input.contractId).maybeSingle<{ document_sha256: string | null }>();
   if (contract.error) throw contract.error;
   const documentSha256 = contract.data?.document_sha256;
   if (!documentSha256) return null;
