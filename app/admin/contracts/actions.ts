@@ -760,7 +760,7 @@ export async function closeContractOfferAction(formData: FormData) {
     }
     revalidateContractSurfaces(companyId);
     success =
-      "Avtalet stängdes för ny försäljning och kan nu arkiveras. Historiska kundavtal och snapshots bevarades.";
+      "Avtalet stängdes för ny försäljning och kan nu arkiveras. Kundavtal och sparade avtalskopior finns kvar.";
   } catch (error) {
     unstable_rethrow(error)
     redirectBack({

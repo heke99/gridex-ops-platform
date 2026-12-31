@@ -37,7 +37,7 @@ export async function prepareInitialSwitchEdielFromCustomerAction(
     switchRequestId,
   );
   if (!switchRequest) {
-    throw new Error("Switch request hittades inte");
+    throw new Error("Leverantörsbytet hittades inte");
   }
   const companyId = await assertCompanyAccessForGuard(switchRequest.company_id, guard);
 
@@ -52,7 +52,7 @@ export async function prepareInitialSwitchEdielFromCustomerAction(
   if (automation.blocked) {
     throw new Error(
       automation.blockers[0]?.message ??
-        "Z03 kan inte skickas ännu: sändfönster eller readiness blockerar utskicket.",
+        "Anmälan om leverantörsbyte kan inte skickas ännu. Kontrollera startdatum och uppgifterna som krävs.",
     );
   }
 
@@ -85,7 +85,7 @@ export async function continueSwitchEdielAutomationFromCustomerAction(
   }
 
   if (step !== "Z03" && step !== "Z05" && step !== "Z09") {
-    throw new Error("message_type/step måste vara Z03, Z05 eller Z09");
+    throw new Error("Välj vilket meddelande som ska skapas");
   }
 
   const switchRequest = await getSupplierSwitchRequestById(
@@ -93,7 +93,7 @@ export async function continueSwitchEdielAutomationFromCustomerAction(
     switchRequestId,
   );
   if (!switchRequest) {
-    throw new Error("Switch request hittades inte");
+    throw new Error("Leverantörsbytet hittades inte");
   }
   await assertCompanyAccessForGuard(switchRequest.company_id, guard);
 
@@ -107,7 +107,7 @@ export async function continueSwitchEdielAutomationFromCustomerAction(
     if (automation.blocked) {
       throw new Error(
         automation.blockers[0]?.message ??
-          "Z03 kan inte skickas ännu: sändfönster eller readiness blockerar utskicket.",
+          "Anmälan om leverantörsbyte kan inte skickas ännu. Kontrollera startdatum och uppgifterna som krävs.",
       );
     }
   } else {

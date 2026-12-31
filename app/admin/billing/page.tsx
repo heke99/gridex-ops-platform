@@ -585,7 +585,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
                 <h2 id="invoice-file-heading" className="font-semibold text-slate-950">{fileProvider === 'nordfin' ? 'Fakturafil till Nordfin' : 'Fakturafil till fakturaleverantör'}</h2>
                 <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">
                   {fileIntent?.includesGroups
-                    ? 'Valda fakturor sparas i ett neutralt JSON-underlag. Överlämning och leveransstatus kräver ett separat kvitto.'
+                    ? 'Valda fakturor sparas i ett neutralt underlag. Överlämning och leveransstatus kräver ett separat kvitto.'
                     : 'Godkända fakturor läggs i en fil som du läser in hos fakturaleverantören. Varje fil kan laddas ner igen med samma innehåll.'}
                 </p>
                 {fileEnvironment === 'test' ? <p className="mt-2 text-xs font-semibold text-amber-700">Testmiljö: filen är märkt för test.</p> : null}
