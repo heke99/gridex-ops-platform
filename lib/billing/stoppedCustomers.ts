@@ -2,9 +2,13 @@ import { tenantSelect } from '@/lib/supabase/tenantQuery'
 
 type Metering = { review: number; stopped: number; requested: number
   decisions: ReadonlyArray<{ meteringPointId: string; customerId: string | null; decision: string }> }
-type Underlays = { results: ReadonlyArray<{ underlayId: string | null; status: string; heldPoint?: { meteringPointId: string } }>
+type Underlays = { results: ReadonlyArray<{ underlayId: string | null; status: string; heldPoint?: unknown }>
   heldPoints?: ReadonlyArray<{ meteringPointId: string }>; priceTimelineReviewContractIds?: readonly string[] }
 
+const pointOf = (held: unknown): string | null => {
+  const id = held && typeof held === 'object' ? (held as { meteringPointId?: unknown }).meteringPointId : null
+  return typeof id === 'string' && id ? id : null
+}
 const STOPS = new Set(['REVIEW', 'STOP', 'RETRY'])
 
 /**
@@ -42,8 +46,9 @@ export async function countStoppedCustomers(companyId: string, metering: Meterin
   let rowsWithoutCustomer = 0
   for (const row of stopped) {
     const customer = row.underlayId ? customerByUnderlay.get(row.underlayId) : undefined
+    const point = pointOf(row.heldPoint)
     if (customer) customers.add(customer)
-    else if (row.heldPoint) hold(row.heldPoint.meteringPointId)
+    else if (point) hold(point)
     else rowsWithoutCustomer += 1
   }
   for (const point of underlays.heldPoints ?? []) hold(point.meteringPointId)
