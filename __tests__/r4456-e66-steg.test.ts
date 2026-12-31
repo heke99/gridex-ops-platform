@@ -98,6 +98,7 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120678001_e66_answers_per_series')
   await applyForwardMigration(stack.db(), '20270120679381_ediel_e66_readiness_batches')
   await applyForwardMigration(stack.db(), '20270120679382_ediel_e66_point_gate_batches')
+  await applyForwardMigration(stack.db(), '20270120679383_ediel_e66_reply_between_turns')
   // Provets klocka går före den riktiga: starttiden läggs före provets första fil.
   await stack.db().exec(`insert into gridex_e66_intake.reply_transport_start(started_at) values ('2026-01-01') on conflict (only_row) do update set started_at=excluded.started_at`)
   for (const c of productionForm.checks.filter((row) =>
@@ -443,6 +444,31 @@ it.each([
   expect(await state(payload)).toMatchObject(complete([...drafts, CONTRL].sort()))
   for (const p of [a, b]) expect(await values(p.id)).toEqual(header ? [] : day())
   await expectOneQueueEntry(payload, drafts.length + 1, contrlStatus)
+}, 300000)
+
+it('ett köat svar får sändas mellan två turer, men en serie utan svar får det inte', async () => {
+  const a = await register(newId()), b = await register(newId())
+  const payload = file(wire(a.external), wire(b.external))
+  const [first, second] = [...payload.matchAll(/IDE\+24\+([^']+)'/g)].map(match => match[1])
+  const release = await interruptAt('public.ediel_messages', `new.direction='outbound' and new.message_family='APERAK' and new.raw_payload like '%${second}%'`)
+  send(payload)
+  expect(await run()).toContain('interrupted_test_step')
+  await release()
+  await expire(payload)
+  expect(await state(payload)).toMatchObject({ phase: 'qualification', replies: [APERAK, CONTRL].sort() })
+  const authority = (transaction: string, withReply: boolean) => rows(`select public.gridex_require_utilts_positive_ack_authority_v1(m.company_id,m.environment,m.id,$2,
+    case when $3 then a.id end,case when $3 then a.raw_payload end)->>'transactionId' transaction
+    from ediel_messages m join ediel_messages a on a.related_message_id=m.id and a.message_family='APERAK' where m.raw_payload=$1`, [payload, transaction, withReply])
+  expect(await authority(first, true)).toEqual([{ transaction: first }])
+  // Serien utan svar kräver fortfarande en pågående tur, och svaret gäller bara så länge varje timme är oförändrad.
+  await expect(authority(second, false)).rejects.toThrow(/e66_(completion_unavailable|existing_work_held)/)
+  await stack.db().exec('begin; set local session_replication_role=replica')
+  try {
+    await rows(`update metering_values set value_kwh=value_kwh+1 where company_id=$1 and metering_point_id=$2`, [c.id, a.id])
+    await expect(authority(first, true)).rejects.toThrow('e66_completion_unavailable')
+  } finally { await stack.db().exec('rollback') }
+  expect(await run(2)).toBe('[]')
+  expect(await state(payload)).toMatchObject(complete([APERAK, APERAK, CONTRL]))
 }, 300000)
 
 it('flera kända punkter och ingen okänd', async () => {
