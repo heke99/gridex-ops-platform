@@ -196,7 +196,7 @@ const tally = (rows: ValueState[]) => rows.reduce<Record<string, number>>((acc, 
 
 const WINTER_START = '2026-10-28'
 const MARKET_START = '2026-09-29T23:00:00Z', BEFORE_MARKET_START = '2026-09-29T22:00:00Z'
-const S: { winter?: { f: Ground; periodId: string; received: Received; result: Awaited<ReturnType<typeof ingest>> }; winterSnapshot?: unknown; summer?: { f: Ground; periodId: string; received: Received }; summerFirst?: ValueState[]; summerItems?: ReturnType<typeof openItems> } = {}
+const S: { winter?: { f: Ground; periodId: string; received: Received; result: Awaited<ReturnType<typeof ingest>> }; winterSnapshot?: unknown; summer?: { f: Ground; periodId: string; received: Received }; summerFirst?: ValueState[]; summerItems?: ReturnType<typeof openItems>; unqualified?: string } = {}
 
 /** Tenant B / winter control: supply from WINTER_START (CET, after the 2026-10-25 DST change, inside the E66 rule-pack basis), E66 for that day. Created once. */
 async function winterTenant(): Promise<NonNullable<typeof S.winter>> {
@@ -309,6 +309,7 @@ describe('billing gate: the hour before market start is pending_match, and a dat
     // billing_gate_qualified_supply_source_required (ERRCODE 23514) from its function body for an eligible gate. The TS gate cannot see this.
     const { f, periodId } = await activatedSupply(WINTER_START, false)
     expect(sql<number>(`SELECT to_jsonb(count(*)) FROM gridex_received_sources.normal_supply_activations WHERE company_id=${literal(f.companyId)}`)).toBe(0)
+    S.unqualified = f.companyId
     const received = await receiveHourlyE66(f, 2026, 10, 28)
     expect(received.readIn).toBe(HOURS)
     expect(await ingest(f, received)).toEqual({ error: null, returned: HOURS })
@@ -319,6 +320,54 @@ describe('billing gate: the hour before market start is pending_match, and a dat
     const items = openItems(f.companyId)
     expect(items).toHaveLength(1)
     expect(items[0]).toMatchObject({ issue_type: 'billing_gate_blocked', ids: { meteringPointId: f.pointId, supplyPeriodIds: [periodId], reasonCodes: ['supply_source_unqualified'] } })
+  })
+  it('(h) several values in one call: same rows as one by one, a refusal per value, and another company\'s value stops the whole call', async () => {
+    must(S.winter && S.summer, 'previous_cases_missing')
+    const companyId = S.winter.f.companyId
+    type Value = { meteringId: string; normalizedId: string; gate: Record<string, unknown> }
+    const stored = (company: string) => sql<Value[]>(`SELECT jsonb_agg(jsonb_build_object('meteringId',m.id,'normalizedId',n.id,'gate',jsonb_strip_nulls(jsonb_build_object(
+      'customer_id',m.customer_id,'supply_period_id',m.supply_period_id,'contract_id',m.contract_id,'billing_status',m.billing_status,'billing_gate_status',m.billing_gate_status,
+      'billing_gate_reasons',m.billing_gate_reasons,'billing_gate_snapshot',m.billing_gate_snapshot,'billing_gate_evaluated_at',m.billing_gate_evaluated_at))) ORDER BY m.period_start)
+      FROM public.metering_values m JOIN public.normalized_metering_values n ON n.company_id=m.company_id AND n.source_metering_value_id=m.id AND n.revision_status='current' WHERE m.company_id=${literal(company)} AND m.supply_period_id IS NOT NULL`)
+    const rows = (company: string) => sql<string>(`SELECT to_jsonb(md5(string_agg((to_jsonb(m)-'updated_at')::text||(to_jsonb(n)-'updated_at')::text,',' ORDER BY m.id)))
+      FROM public.metering_values m JOIN public.normalized_metering_values n ON n.source_metering_value_id=m.id WHERE m.company_id=${literal(company)}`)
+    const together = (company: string, p_values: unknown[]) => (supabaseService.rpc as unknown as (name: string, args: unknown) => PromiseLike<{ data: Array<{ saved?: unknown; refused?: { code: string; message: string } }>; error: { code: string } | null }>)
+      .call(supabaseService, 'gridex_set_metering_billing_gates_v1', { p_company_id: company, p_values })
+
+    const own = stored(companyId)
+    expect(own).toHaveLength(HOURS)
+    const receipts: unknown[] = []
+    for (const value of own) {
+      const one = await supabaseService.rpc('gridex_set_metering_billing_gate', { p_company_id: companyId, p_metering_value_id: value.meteringId, p_normalized_value_id: value.normalizedId, p_gate: value.gate as never })
+      expect(one.error).toBeNull()
+      receipts.push(one.data)
+    }
+    const oneByOne = rows(companyId)
+    const all = await together(companyId, own)
+    expect(all.error).toBeNull()
+    expect(all.data.map(answer => answer.saved)).toEqual(receipts)
+    expect(rows(companyId)).toBe(oneByOne)
+
+    // Another company's value, two supply periods or an oversized call stop everything. Nothing is saved.
+    const foreign = stored(S.summer.f.companyId)[0]
+    const changed = own.map(value => ({ ...value, gate: { ...value.gate, billing_gate_evaluated_at: '2027-01-01T00:00:00Z' } }))
+    expect((await together(companyId, [...changed.slice(0, 3), { ...foreign, gate: changed[0].gate }])).error).not.toBeNull()
+    expect((await together(companyId, [changed[0], { ...changed[1], gate: { ...changed[1].gate, supply_period_id: null } }])).error?.code).toBe('22023')
+    expect((await together(companyId, [changed[0], changed[0]])).error?.code).toBe('22023')
+    expect((await together(companyId, Array.from({ length: 65 }, () => changed[0]))).error?.code).toBe('22023')
+    expect(rows(companyId)).toBe(oneByOne)
+
+    // A supply period without a qualified source refuses each value by itself, as the single call does.
+    const refusedCompany = S.unqualified
+    must(refusedCompany, 'unqualified_case_missing')
+    const before = rows(refusedCompany)
+    const eligible = stored(refusedCompany).map(value => ({ ...value, gate: { ...value.gate, billing_status: 'billable', billing_gate_status: 'eligible', billing_gate_reasons: [] } }))
+    const refused = await together(refusedCompany, eligible)
+    expect(refused.error).toBeNull()
+    expect(refused.data.map(answer => `${answer.refused?.code} ${answer.refused?.message}`)).toEqual(Array(HOURS).fill('23514 billing_gate_qualified_supply_source_required'))
+    expect(rows(refusedCompany)).toBe(before)
+
+    expect(sql<string[]>(`SELECT coalesce(jsonb_agg(r.rolname ORDER BY 1),'[]') FROM pg_roles r WHERE r.rolname IN ('anon','authenticated','service_role') AND has_function_privilege(r.oid,'public.gridex_set_metering_billing_gates_v1(uuid,jsonb)','execute')`)).toEqual(['service_role'])
   })
   // (e) Any other database refusal still aborts: asserted at unit level in
   // __tests__/billing-gate-unqualified-supply-source.test.ts ('still fails on any other database refusal');

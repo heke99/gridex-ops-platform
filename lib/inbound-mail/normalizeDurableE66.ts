@@ -29,7 +29,7 @@ export async function normalizeNextDurableE66(
   limits: { maxChunks: number; budgetMs: number },
   onClaim?: E66Claimed,
 ): Promise<NormalizeResult> {
-  if (!Number.isInteger(limits.maxChunks) || limits.maxChunks < 1 || limits.maxChunks > 8 ||
+  if (!Number.isInteger(limits.maxChunks) || limits.maxChunks < 1 || limits.maxChunks > 32 ||
       !Number.isInteger(limits.budgetMs) || limits.budgetMs < 1 || limits.budgetMs > 30_000) {
     throw new Error('e66_normalization_limits_invalid')
   }
@@ -66,7 +66,7 @@ export async function normalizeNextDurableE66(
   }
 
   let next = nextOrdinal
-  let batchLimit = 8
+  let batchLimit = 32
   for (let chunks = 0; chunks < limits.maxChunks && next < observationCount; chunks += 1) {
     if (chunks > 0 && performance.now() - started >= limits.budgetMs) break
     let limit = Math.min(batchLimit, observationCount - next)
