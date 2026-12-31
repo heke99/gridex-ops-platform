@@ -80,17 +80,17 @@ Migreringarna 20270120679600–679604 måste vara körda innan koden driftsätts
 
 ## Väntar innan sammanslagning
 
-- **A, bolagsprovet:** `r4456-rpc-company-isolation.test.ts` är rött för tre nya databasfunktioner tills de får fall i `helpers/rpcCompanyCases.ts` och `helpers/rpcCompanyExceptions.ts`. Filerna ägs av paket A. Fallen är skrivna och provade i en egen kopia: 524 av 524 gröna.
+- **A, bolagsprovet:** `r4456-rpc-company-isolation.test.ts` är rött för fyra databasfunktioner (`gridex_add_customer_support_message_v2`, `gridex_failed_portal_access_closure_notices_v1`, `gridex_replace_failed_portal_access_closure_notice_v1` och den ändrade `gridex_portal_access_closure_status_v1`) tills de får fall i `helpers/rpcCompanyCases.ts` och `helpers/rpcCompanyExceptions.ts`. Filerna ägs av paket A. Fallen är skrivna och provade i en egen kopia: 525 av 525 gröna.
 
-- **A, manifestet:** `scripts/migration-history-manifest.additions.json` ägs av paket A. Dessa kontrollsummor (sha256) ska in där innan sammanslagning:
+- **Vågen, manifestet:** `scripts/migration-history-manifest.additions.json` ägs av vågen. Dessa kontrollsummor (sha256) ska in där innan sammanslagning:
 
 | Migrering | Kontrollsumma |
 |---|---|
-| 20270120679600_usage_application_billed_once.sql | `83565db0b4a028fcc79b95035ff3f50d41c2b68ce48fdb1fa7c32e8e763423ee` |
+| 20270120679600_usage_application_billed_once.sql | `77e253178a206cd2d48697d8d3305f246811d33b1940d38a1f4906db13e2d0aa` |
 | 20270120679601_portal_reply_marks_request_received.sql | `308a7eed869a845eb4755ca7eb59e7db79a1f905c8ac0e852c4fa39456cf47ef` |
 | 20270120679602_contract_closed_webhook.sql | `3e2820f276e1ead5b1cc63d7414d9180f26ca5890f8c682c6c7de36c69aa4bd0` |
 | 20270120679603_support_message_receipt.sql | `a90bcc9a30fbc58d945f06790040e1984e2f73ff9aa7339bb76dbed5b7b671b3` |
-| 20270120679604_portal_closure_failed_notice.sql | `37dc703e3bc08bc2bf916ea0da0ce173cbf5f3141bdf5af4c802a71eed1cccf5` |
+| 20270120679604_portal_closure_failed_notice.sql | `3c1c54a77966799177c08de29f7e05f51b466cbd276f984e0ccbe16667a0520f` |
 
 ## Rättat efter granskning
 
@@ -98,6 +98,11 @@ Migreringarna 20270120679600–679604 måste vara körda innan koden driftsätts
 - **PROD-96:** Ett mejl som studsat efter sändning räknas inte som framme. Portalen stängs inte, och handläggaren får en uppgift (ratta-w-portal-sql).
 - **PROD-96:** En uppgift som handläggaren stängt skapas inte om för samma mejl. Ett nytt misslyckat försök ger en ny uppgift (ratta-w-portaluppgift).
 - **PROD-268:** Mejlet om stängd portal länkar till bolagets egen adress (portal-retention-cron).
+
+- **PROD-179:** Ett signeringsmejl vars begäran gäller men vars länk går till en gammal adress får en egen orsak, och handläggaren får en uppgift om att skicka en ny länk (ratta-w-mejlkoer).
+- **PROD-96:** Ett nytt mejl som redan köats när körningen avbröts kopplas till aviseringen. Det skickas inte igen och räknas inte som ett nytt försök (ratta-w-portal, ratta-w-portal-sql).
+- **PROD-24:** Tabellen låses under rensningen, så att ingen ny dubblett hinner in.
+- Nya databasfrågor går via den bolagsbundna klienten. Spårets ökning av direkta frågor är noll eller lägre.
 
 ## Ägarbeslut
 

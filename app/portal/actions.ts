@@ -3,7 +3,7 @@
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
-import { supabaseService } from '@/lib/supabase/service'
+import { tenantUpdate } from '@/lib/supabase/tenantQuery'
 import { isUuid } from '@/lib/validation/uuid'
 
 export async function switchPortalAccountAction() {
@@ -23,11 +23,8 @@ export async function choosePortalCompanyAction(formData: FormData) {
   if (typeof companyId !== 'string' || !isUuid(companyId)) redirect('/portal?bolag=ej-bytt')
 
   const now = new Date().toISOString()
-  const { data, error } = await supabaseService
-    .from('customer_portal_accounts')
-    .update({ activated_at: now, updated_at: now })
+  const { data, error } = await tenantUpdate(companyId, 'customer_portal_accounts', { activated_at: now, updated_at: now })
     .eq('user_id', user.id)
-    .eq('company_id', companyId)
     .eq('is_active', true)
     .eq('status', 'active')
     .select('id')

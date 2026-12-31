@@ -1,4 +1,5 @@
 import { supabaseService } from "@/lib/supabase/service";
+import { tenantSelect } from "@/lib/supabase/tenantQuery";
 import type {
   CompanyEmailSettings,
   EffectiveSender,
@@ -521,22 +522,22 @@ export async function listWebsiteApplicationsForCustomer(
   // ordinarie arbetsvyn avgöra vilka ärenden som finns och vilket läge de har. Varje ansökan har
   // högst en spegel, så 20 externa poster räcker för tio skilda ärenden.
   const [external, website] = await Promise.all([
-    supabaseService.from("external_contract_intakes").select("id")
-      .eq("company_id", companyId).eq("created_customer_id", customerId)
+    tenantSelect(companyId, "external_contract_intakes", "id")
+      .eq("created_customer_id", customerId)
       .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(20),
-    supabaseService.from("website_customer_applications").select("id")
-      .eq("company_id", companyId).eq("customer_id", customerId)
+    tenantSelect(companyId, "website_customer_applications", "id")
+      .eq("customer_id", customerId)
       .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(10),
   ]);
   if (external.error && !missingSchema(external.error)) throw external.error;
   if (website.error && !missingSchema(website.error)) throw website.error;
-  const ids = [...new Set([...(external.data ?? []), ...(website.data ?? [])].map((row) => String(row.id)))];
+  const ids = [...new Set(([...(external.data ?? []), ...(website.data ?? [])] as unknown as Array<{ id: string }>).map((row) => String(row.id)))];
   if (!ids.length) return [];
-  const { data, error } = await supabaseService.from("gridex_website_application_work_items_v")
-    .select(WORK_ITEM_FIELDS).eq("company_id", companyId).in("application_id", ids)
+  const { data, error } = await tenantSelect(companyId, "gridex_website_application_work_items_v", WORK_ITEM_FIELDS)
+    .in("application_id", ids)
     .order("created_at", { ascending: false }).order("application_id", { ascending: false }).limit(10);
   if (error) throw error;
-  return hydrateApplicationWorkRows((data ?? []) as WebsiteApplicationWorkRow[], companyId);
+  return hydrateApplicationWorkRows((data ?? []) as unknown as WebsiteApplicationWorkRow[], companyId);
 }
 
 export async function getWebsiteApplicationAdminRow(

@@ -198,11 +198,24 @@ async function requireCurrentSignatureEmail(row: TenantEmailOutboxRow) {
     }
   }
   // PROD-179: en länk till en adress som inte längre används får inte skickas.
-  if (current && !usesCurrentSigningAddress(row.html_body)) current = false;
-  if (current) return applyCurrentSender(row);
+  const outdatedAddress = current && !usesCurrentSigningAddress(row.html_body);
+  if (current && !outdatedAddress) return applyCurrentSender(row);
+  if (outdatedAddress) {
+    // Begäran gäller fortfarande, så någon måste skicka en ny länk. Kan uppgiften inte sparas väntar mejlet.
+    const { data: contract, error } = await tenantSelect(row.company_id, 'customer_contracts', 'contract_number,contract_name')
+      .eq('id', log!.contract_id!).eq('customer_id', row.customer_id!).maybeSingle();
+    if (error) throw error;
+    const name = contract as unknown as { contract_number?: string | null; contract_name?: string | null } | null;
+    const { createCustomerDataTask } = await import('@/lib/customers/dataTasks');
+    await createCustomerDataTask({
+      companyId: row.company_id, customerId: row.customer_id!, taskType: 'contact_customer', priority: 'high',
+      matchDescription: true, requirePersisted: true,
+      description: `Signeringsmejlet för avtal ${name?.contract_number ?? name?.contract_name ?? 'utan nummer'} skickades inte. Länken går till en adress som inte längre används. Skicka en ny signeringslänk till kunden.`,
+    });
+  }
   const now = new Date().toISOString();
   const cancelled = await tenantUpdate(row.company_id, 'tenant_email_outbox', {
-    status: 'cancelled', failure_reason: 'signature_request_no_longer_current',
+    status: 'cancelled', failure_reason: outdatedAddress ? 'signature_link_address_outdated' : 'signature_request_no_longer_current',
     last_error: null, next_attempt_at: null, locked_at: null, locked_by: null, lock_token: null, updated_at: now,
   }).eq('id', row.id).eq('company_id', row.company_id).eq('status', 'processing')
     .eq('lock_token', row.lock_token ?? '').select('id').maybeSingle();
@@ -214,7 +227,9 @@ async function requireCurrentSignatureEmail(row: TenantEmailOutboxRow) {
     if (update.error) throw update.error;
   }
   // A lost cancellation CAS also cannot authorize a provider call.
-  throw new CancelledSignatureEmail('Signeringslänken har ersatts, använts eller löpt ut.');
+  throw new CancelledSignatureEmail(outdatedAddress
+    ? 'Signeringslänken går till en adress som inte längre används. Skicka en ny länk.'
+    : 'Signeringslänken har ersatts, använts eller löpt ut.');
 }
 
 function clean(value: string | null | undefined) {
