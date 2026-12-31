@@ -126,7 +126,7 @@ export async function prepareConsumptionEstimate(input: {
       p_company_id: input.companyId, p_customer_id: input.customerId, p_metering_point_id: input.meteringPointId,
       p_billing_month: input.billingMonth, p_template_kwh: basis.templateKwh, p_actor_user_id: input.actorUserId,
     })
-    return { kind: 'annual_missing', message: 'estimate_annual_missing: Företaget saknar tidigare förbrukning och uppgift om årsförbrukning. Ange eller bekräfta årsförbrukningen under Mätvärden → Uppskattad förbrukning.' }
+    return { kind: 'annual_missing', message: 'estimate_annual_missing: Företaget saknar tidigare förbrukning och uppgift om årsförbrukning. Ange eller bekräfta årsförbrukningen under Fakturainställningar → Uppskattad förbrukning.' }
   }
   const source: EstimateSource = estimate.method === 'annual_consumption_profile' && annual ? annual.source : 'history'
   const annualKwh = source === 'history' ? null : annual?.annualKwh ?? null

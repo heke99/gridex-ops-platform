@@ -153,6 +153,9 @@ export default function CustomerBillingMeteringCard({
     rows.push(row)
     underlaysByPeriod.set(period, rows)
   }
+  const estimatedPeriods = [...underlaysByPeriod].filter(([, rows]) => rows.some((row) =>
+    row.status !== 'cancelled' && ['consumption_estimate', 'normalized_metering_values+consumption_estimate'].includes(row.source_system),
+  )).map(([period]) => period).sort().slice(-3)
   const latestPeriod = [...underlaysByPeriod.keys()].sort().at(-1) ?? null
   const currentRows = latestPeriod ? underlaysByPeriod.get(latestPeriod) ?? [] : []
   const progress = latestPeriod || customerUnderlays.length === 0 ? billingProgress(currentRows) : 'processing'
@@ -283,6 +286,14 @@ export default function CustomerBillingMeteringCard({
                   </div>
                 ))}
               </dl>
+            </div>
+          ) : null}
+
+          {estimatedPeriods.length > 0 ? (
+            <div className="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-950">
+              <div className="font-semibold">Uppskattad förbrukning för {estimatedPeriods.join(', ')}</div>
+              <p className="mt-1 leading-6">Nätägarens mätvärden saknades helt eller delvis. När de har kommit rättas skillnaden på en senare faktura.</p>
+              {canReadBilling ? <Link href="/admin/billing/settings#uppskattad-forbrukning" className="mt-1 inline-block font-semibold underline">Visa hur förbrukningen är beräknad</Link> : null}
             </div>
           ) : null}
 

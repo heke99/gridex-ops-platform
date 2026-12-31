@@ -303,6 +303,9 @@ function underlayToInput(
   };
 }
 
+export const ESTIMATED_CONSUMPTION_NOTICE =
+  "Uppskattad förbrukning: nätägarens mätvärden saknades helt eller delvis när fakturan skapades. När mätvärdena har kommit rättas skillnaden på en senare faktura.";
+
 async function persistPricingRun(
   companyId: string,
   result: PricingPreviewResult,
@@ -701,6 +704,10 @@ export async function calculatePricingPreviewForUnderlay(input: {
   const calculatedLines = zeroEnergy && feeWaived && labelledLines.length === 0
     ? [{ lineType: "base_price", description: "Elförbrukning", quantity: 0, unit: "kWh", unitPriceExVat: 0, amountExVat: 0, vatRate: 0, vatAmount: 0, amountIncVat: 0, sortOrder: 0, metadata: {} }]
     : labelledLines;
+  // Raden följer med till faktura, PDF, fakturafil och Mina sidor.
+  if (underlay.preliminary && calculatedLines.length) {
+    calculatedLines.push({ lineType: "estimate_notice", description: ESTIMATED_CONSUMPTION_NOTICE, quantity: 1, unit: "st", unitPriceExVat: 0, amountExVat: 0, vatRate: 0, vatAmount: 0, amountIncVat: 0, sortOrder: 9_000, metadata: { estimate_notice: true } });
+  }
   const finalize = (extra: UnfinalizedPricingLine[] = []) => finalizePricingPreview({
     billingUnderlayId: input.billingUnderlayId,
     lines: [

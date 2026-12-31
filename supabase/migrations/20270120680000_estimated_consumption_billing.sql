@@ -265,7 +265,7 @@ BEGIN
  PERFORM gridex_billing_source.require_estimate_point_v1(p_company_id,p_customer_id,p_metering_point_id);
  IF p_billing_month IS NULL OR p_billing_month!~'^\d{4}-(0[1-9]|1[0-2])$' THEN RAISE EXCEPTION 'estimate_period_invalid' USING ERRCODE='22023'; END IF;
  RETURN gridex_billing_source.open_estimate_task_v1(p_company_id,p_customer_id,p_metering_point_id,'annual_consumption_missing',p_billing_month,'Ange företagets årsförbrukning',
-  format('Företagskunden saknar både tidigare mätvärden och uppgift om årsförbrukning. Begär årsförbrukningen från nätägaren eller fråga kunden, och ange den under Mätvärden → Uppskattad förbrukning. Finns ingen uppgift kan schablonen %s kWh per år bekräftas eller ändras där. Fakturan för %s väntar.',
+  format('Företagskunden saknar både tidigare mätvärden och uppgift om årsförbrukning. Begär årsförbrukningen från nätägaren eller fråga kunden, och ange den under Fakturainställningar → Uppskattad förbrukning. Finns ingen uppgift kan schablonen %s kWh per år bekräftas eller ändras där. Fakturan för %s väntar.',
    coalesce(p_template_kwh::text,'saknas'),p_billing_month),jsonb_build_object('billingMonth',p_billing_month,'templateKwh',p_template_kwh),p_actor_user_id);
 END $$;
 
