@@ -351,7 +351,15 @@ describe('billing gate: the hour before market start is pending_match, and a dat
     // Another company's value, two supply periods or an oversized call stop everything. Nothing is saved.
     const foreign = stored(S.summer.f.companyId)[0]
     const changed = own.map(value => ({ ...value, gate: { ...value.gate, billing_gate_evaluated_at: '2027-01-01T00:00:00Z' } }))
-    expect((await together(companyId, [...changed.slice(0, 3), { ...foreign, gate: changed[0].gate }])).error).not.toBeNull()
+    const theirs = rows(S.summer.f.companyId)
+    expect((await together(companyId, [...changed.slice(0, 3), { ...foreign, gate: changed[0].gate }])).error).toMatchObject({ code: 'P0002', message: 'billing_source_value_missing' })
+    // Another company's meter row together with this company's own value stops the call with the same answer as the single writer gives.
+    const alone = await supabaseService.rpc('gridex_set_metering_billing_gate', { p_company_id: companyId, p_metering_value_id: foreign.meteringId, p_normalized_value_id: changed[0].normalizedId, p_gate: changed[0].gate as never })
+    const mixed = await together(companyId, [{ ...changed[0], meteringId: foreign.meteringId }, changed[1]])
+    expect(mixed.error).toMatchObject({ code: 'P0001', message: 'billing_gate_value_scope_mismatch' })
+    expect(alone.error).toMatchObject({ code: 'P0001', message: 'billing_gate_value_scope_mismatch' })
+    expect(rows(companyId)).toBe(oneByOne)
+    expect(rows(S.summer.f.companyId)).toBe(theirs)
     expect((await together(companyId, [changed[0], { ...changed[1], gate: { ...changed[1].gate, supply_period_id: null } }])).error?.code).toBe('22023')
     expect((await together(companyId, [changed[0], changed[0]])).error?.code).toBe('22023')
     expect((await together(companyId, Array.from({ length: 65 }, () => changed[0]))).error?.code).toBe('22023')
