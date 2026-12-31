@@ -4,6 +4,7 @@ import { validateAutomationUserConfig } from '@/lib/customer-operations/automati
 import { EdielExecutionFailure } from '@/lib/ediel/core/failureDisposition'
 import { assertEdielTenantActor } from '@/lib/ediel/services/authorization'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import { isCompanyWritableInTenantWorkspace } from '@/lib/tenant/lifecycle'
 
@@ -24,7 +25,7 @@ export async function checkSelectedSwitchAccount(admin: GuardResult) {
     const actorUserId = account.userId
     await assertEdielTenantActor({ companyId, actorUserId, permission: 'communication.write' })
     const [company, operations] = await Promise.all([
-      supabaseService.from('companies').select('id,status,is_active').eq('id', companyId).maybeSingle(),
+      tenantDb(companyId).unscoped().from('companies').select('id,status,is_active').eq('id', companyId).maybeSingle(),
       supabaseService.rpc('gridex_actor_has_company_permission', {
         p_actor_user_id: actorUserId, p_company_id: companyId, p_permission: 'operations.write',
       }),
