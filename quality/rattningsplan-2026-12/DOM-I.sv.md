@@ -8,7 +8,7 @@ Utan den andra fungerar läsningen som förut, men utan kvitton.
 | Migrering | SHA-256 |
 | --- | --- |
 | `20270120679950_manual_mail_original_part.sql` | `2ee92121f544098d184d60258780decf62f266695fc3f763fa4626b1a063c996` |
-| `20270120679951_manual_mail_model_runs.sql` | `dbe541ff0e779c88f15f1ef166e19c7a2471374d159aff1f41ca4563aede5da8` |
+| `20270120679951_manual_mail_model_runs.sql` | `8a7ecdea649f9bb2087ed5a28a2fdf7233a18783e9bb35250faed3d6c0f65457` |
 | `20270120679952_manual_mail_event_source.sql` | `3b585beaea8ed57a794543138a00661614ca6592981b3fe79a8f92eb65f73f08` |
 
 Schemafil, databastyper och manifest är inte ändrade. De tas om vid nästa samling.

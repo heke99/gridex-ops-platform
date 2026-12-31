@@ -63,7 +63,7 @@ export async function recordManualMailAiReading(
     // merge their latest siblings, retaining an exact attempt/payload CAS.
     // These bounded storage retries never repeat the paid provider request.
     // If they do not succeed the database finishes the same attempt under a row lock.
-    const finish = async () => await finishManualMailModelRun(input.inboundId, 'tolkning', attempt.attempt_id, result) ? result : undefined
+    const finish = async () => await finishManualMailModelRun(input.inboundId, 'tolkning', attempt.attempt_id, result, input.companyId) ? result : undefined
     for (let mergeAttempt = 0; mergeAttempt < 3; mergeAttempt++) {
       const fresh = await scope().select('extracted_payload')
         .eq('id', input.inboundId).eq('company_id', input.companyId).eq('customer_id', input.customerId)

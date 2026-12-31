@@ -22,7 +22,7 @@ const withStage = (purpose: string, stage: unknown) => purpose === 'bilaga' ? { 
 const save = (payload: unknown, message = brev) => rows('update public.manual_inbound_messages set extracted_payload = $2 where id = $1', [message, JSON.stringify(payload)])
 const payload = async (message = brev) => (await rows<{ p: Record<string, never> }>('select extracted_payload p from public.manual_inbound_messages where id = $1', [message]))[0].p
 const receipts = () => rows('select id, inbound_message_id, company_id, purpose, model, status, reason, input_tokens::int, output_tokens::int, estimated_cost_usd::float8 as cost, result_saved, finished_at is not null as finished from public.manual_mail_model_runs order by id <> \''+id(90)+'\', started_at, id')
-const finish = async (purpose: string, result: unknown, attempt = forsok, message = brev) => (await asRole<{ r: string }>('service_role', 'select public.gridex_finish_manual_mail_model_run_v1($1, $2, $3, $4) r', [message, purpose, attempt, JSON.stringify(result)]))[0].r
+const finish = async (purpose: string, result: unknown, attempt = forsok, message = brev, company: string | null = A) => (await asRole<{ r: string }>('service_role', 'select public.gridex_finish_manual_mail_model_run_v1($1, $2, $3, $4, $5) r', [message, purpose, attempt, JSON.stringify(result), company]))[0].r
 const done = { status: 'completed', model: 'modell-x', usage: { input_tokens: 200, output_tokens: 100 }, estimated_cost_usd: 0.00007, svar: 'text' }
 
 beforeAll(async () => {
@@ -64,7 +64,7 @@ describe('kvitto för varje körning', () => {
   it('ett okopplat brev får kvitto utan bolag och kvittot finns kvar när brevet tas bort', async () => {
     await rows('update public.manual_inbound_messages set company_id = null, customer_id = null, request_id = null, resolution_status = \'unmatched\' where id = $1', [brev])
     await save(withStage('bilaga', booking('bilaga', forsok, null)))
-    expect(await finish('bilaga', done)).toBe('sparad')
+    expect(await finish('bilaga', done, forsok, brev, null)).toBe('sparad')
     await rows('delete from public.manual_inbound_messages where id = $1', [brev])
     expect((await receipts())[1]).toMatchObject({ company_id: null, inbound_message_id: null, status: 'klar' })
   })
@@ -105,12 +105,13 @@ describe('slutregistrering', () => {
     await save(withStage('tolkning', booking('tolkning')))
     await expect(finish('tolkning', done, id(63))).rejects.toThrow('manual_mail_model_run_missing')
     await expect(finish('tolkning', done, forsok, okant)).rejects.toThrow('manual_mail_model_run_missing')
+    for (const company of [B, null]) await expect(finish('tolkning', done, forsok, brev, company)).rejects.toThrow('manual_mail_model_run_missing')
     await expect(finish('tolkning', { status: 'processing' })).rejects.toThrow('manual_mail_model_run_invalid')
   })
   it('bara servern kan läsa kvitton och slutregistrera, och servern kan inte ändra kvitton direkt', async () => {
     for (const role of ['anon', 'authenticated']) {
       await expect(asRole(role, 'select * from public.manual_mail_model_runs')).rejects.toThrow(/permission denied/)
-      await expect(asRole(role, `select public.gridex_finish_manual_mail_model_run_v1('${brev}', 'tolkning', '${forsok}', '{"status":"failed"}')`)).rejects.toThrow(/permission denied/)
+      await expect(asRole(role, `select public.gridex_finish_manual_mail_model_run_v1('${brev}', 'tolkning', '${forsok}', '{"status":"failed"}', '${A}')`)).rejects.toThrow(/permission denied/)
       await expect(asRole(role, `select public.gridex_manual_mail_original_part_v1('${brev}', 1, '${A}')`)).rejects.toThrow(/permission denied/)
     }
     await expect(asRole('service_role', 'delete from public.manual_mail_model_runs')).rejects.toThrow(/permission denied/)
