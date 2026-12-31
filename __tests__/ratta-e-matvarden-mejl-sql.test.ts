@@ -100,7 +100,7 @@ beforeAll(async () => {
   await db.exec(`select set_config('request.jwt.claims', '{"role":"service_role"}', false), set_config('request.jwt.claim.role', 'service_role', false)`)
   await insertMigrationReferenceRows(db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog'])
   await insertMigrationReferenceRows(db, ['gridex_ediel_retention.record_class_catalog'], file => file.startsWith('20261001012305_'))
-  await insertMigrationReferenceRows(db, ['gridex_ediel_retention.finance_class_catalog'])
+  await insertMigrationReferenceRows(db, ['gridex_ediel_retention.finance_class_catalog', 'gridex_ediel_retention.invoice_file_catalog'])
   state.client = pgliteServiceClient(() => db)
   for (const name of ['20270120679400_correction_task_on_finalized_underlay', '20270120679850_metering_mail_cases', '20270120680000_estimated_consumption_billing', '20270120680100_mail_values_to_billing']) await applyForwardMigration(db, name)
   // Leveransens eget Ediel-underlag prövas i egna prov. Här gäller det att källan mejl prövas på riktigt.
@@ -716,7 +716,18 @@ describe('automatiskt godkännande och fakturaunderlag', () => {
     await mailed(); await reply(314, month, one); await sweep()
     const november = await bill('2026-11')
     expect(november.invoice).toMatchObject({ ex: 812.4, inc: 1015.5 })
+    // Ediel-värdenas egen kvalificering prövas i egna prov och är ersatt här. Mejlvärdena går genom den riktiga funktionen.
+    await db.exec(`alter function gridex_billing_source.bases_v1(uuid, uuid[], boolean, boolean) rename to bases_real_v1;
+      create function gridex_billing_source.bases_v1(p_company uuid, p_values uuid[], p_precision boolean, p_capture boolean) returns jsonb language sql as $f$
+        select coalesce(jsonb_agg(case when n.source_message_id is null then gridex_billing_source.bases_real_v1(p_company, array[n.id], p_precision, p_capture) -> 0
+          else jsonb_build_object('b', jsonb_build_object('qualified', true, 'quality', null, 'qualityEstablished', true, 'productCode', n.product_code, 'registerCode', n.register_code, 'version', 1, 'reason', null,
+            'normalizedValueId', n.id, 'sourceMessageId', n.source_message_id, 'quantityType', '136', 'quantityKwh', gridex_utilts_binding.canonical_decimal_v2(n.quantity_kwh::text))) end order by v.i), '[]')
+        from unnest(p_values) with ordinality v(id, i) join public.normalized_metering_values n on n.id = v.id $f$`)
+    try {
     await edielValue(57, START, END, 800); await edielValue(58, END, '2026-12-31T23:00:00+00:00', 500)
+    const { updateMeterValueBillingReadiness } = await import('@/lib/billing/meterValueBillingMatcher')
+    for (const value of await rows<{ id: string; s: Date; e: Date; m: string }>(`select id, period_start s, period_end e, source_ediel_message_id m from public.metering_values where is_current`))
+      expect(await updateMeterValueBillingReadiness({ meterValue: { id: value.id, company_id: A, metering_point_id: point, period_start: new Date(value.s).toISOString(), period_end: new Date(value.e).toISOString(), source_ediel_message_id: value.m, canonical_dedupe_key: null, source_transaction_reference: null } })).toBe('billable')
     const december = await bill('2026-12')
     expect(december.lines.map(line => line.ex)).toEqual([500, -12.4])
     expect(december.lines[1].text.replace(/−/g, '-')).toBe('Rättelse för november 2026: fakturerad 812,4 kWh, verklig 800 kWh, skillnad -12,4 kWh')
@@ -725,6 +736,9 @@ describe('automatiskt godkännande och fakturaunderlag', () => {
     expect(await readRpc('gridex_read_correctable_estimates_v1', { p_company_id: A, p_before_month: '2027-01' })).toMatchObject([{ underlayId: november.invoice.underlay, valueKey: expect.any(String) }])
     expect(await rows('select amount_inc_vat::float inc from public.customer_invoices where id = $1', [november.invoice.id])).toEqual([{ inc: 1015.5 }])
     expect(await rows('select 1 from gridex_billing_source.correction_journal')).toEqual([]); expect(await rows('select 1 from public.customer_operation_tasks')).toEqual([])
+    } finally {
+      await db.exec(`drop function gridex_billing_source.bases_v1(uuid, uuid[], boolean, boolean); alter function gridex_billing_source.bases_real_v1(uuid, uuid[], boolean, boolean) rename to bases_v1`)
+    }
   }, 60_000)
   it('kommer Ediel-värden före fakturan gäller de i stället för mejlvärdet', async () => {
     await mailed(); await reply(311, month, one); await sweep()

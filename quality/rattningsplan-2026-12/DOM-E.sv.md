@@ -111,6 +111,10 @@ Godkända värden prövas av samma fakturaspärr som alla andra. Bara kravet på
 
 Kommer nätägarens Ediel-värden senare gäller de. Är månaden inte fakturerad görs underlaget om. Är den fakturerad går skillnaden på nästa faktura, som för en uppskattad månad (spår U).
 
+Hela vägen är provad med de riktiga motorerna: mejlmånad, låst pris och fakturautkast, senare Ediel-värde och nästa månads faktura med raden "Rättelse för november 2026: fakturerad 812,4 kWh, verklig 800 kWh". Ediel-värdenas egen kvalificering är ersatt i det provet.
+
+Mätt i PostgreSQL 16 med en hel månad kvartsvärden (2 880 värden): godkännandet tar 10 sekunder, fakturaspärren högst 0,6 sekunder per 100 värden och underlaget 18 sekunder. En genomgång prövar högst 1 000 värden, så en sådan månad är klar efter tre genomgångar.
+
 Det här blir alltid ett ärende:
 
 - Inmatad el. Ersättningen kräver Ediel-värden.
