@@ -153,7 +153,7 @@ async function item(companyId: string, userId: string, channel: FirstMailChannel
   return { ...base, recipientName: who.name ?? 'Mottagare saknas', recipientAddress: text(row.to_email), sender: text(row.from_email), subject: text(row.subject),
     content: mailPreview(String(row.html_body ?? row.body_html ?? '') || text(row.text_body ?? row.body_text)),
     attachments: Array.isArray(row.attachments) ? row.attachments.flatMap(a => text((a as Row)?.filename) || []) : [],
-    refused: REFUSED[text(row.blocked_reason) as MailRefusal] ?? null,
+    refused: approval && !obstacle ? REFUSED[text(row.blocked_reason) as MailRefusal] ?? null : null,
     approval: obstacle ? null : approval, obstacle }
 }
 

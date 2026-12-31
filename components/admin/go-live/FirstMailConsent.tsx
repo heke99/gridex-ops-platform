@@ -27,7 +27,7 @@ export function FirstMailConsent({ companyId, view }: { companyId: string; view:
           {item.subject ? <div><dt className="text-slate-500">Ämne</dt><dd className="break-words font-medium">{item.subject}</dd></div> : null}
           {item.attachments.length ? <div><dt className="text-slate-500">Bilagor</dt><dd className="break-words font-medium">{item.attachments.join(', ')}</dd></div> : null}
         </dl>
-        {item.refused ? <p role="alert" className="text-amber-900">{item.refused}</p> : null}
+        {item.approval && item.refused ? <p role="alert" className="text-amber-900">{item.refused}</p> : null}
         {item.content ? <details open><summary className="cursor-pointer font-semibold">Så här lyder mejlet</summary>
           <p className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-slate-50 p-3">{item.content}</p></details> : null}
         {item.approval ? <form action={approveFirstMailAction.bind(null, companyId, item.channel, item.id, item.approval.binding, item.approval.basis)} className="space-y-3">

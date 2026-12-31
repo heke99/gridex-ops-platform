@@ -442,22 +442,40 @@ isolated('avbryta och skicka igen kräver support i egen session, rätt bolag oc
   expect(await logged()).toEqual([])
 })
 isolated('ett mejl som stannade när kontrollen inte nåddes syns för support och går vidare, men aldrig förbi ägarens ja', async () => {
+  await db.exec('delete from tenant_email_outbox; delete from manual_email_outbox')
   const item = mail(80), held = mail(81); await enqueue(item)
   await db.query("update tenant_email_outbox set status='processing',lock_token=$2 where id=$1", [item.id, item.lock])
   await refuse(item, 'mail_delivery_unverified')
   await enqueue(held, 'contract.confirmation_sent'); await work(held)
-  expect(await stopped()).toMatchObject({ total: 1, mails: [{ id: item.id, companyName: 'Provbolaget', reason: 'mail_delivery_unverified', canRetry: true, canCancel: true }] })
+  expect(await stopped()).toMatchObject({ total: 2, mails: expect.arrayContaining([
+    expect.objectContaining({ id: item.id, companyName: 'Provbolaget', reason: 'mail_delivery_unverified', canRetry: true, canCancel: true }),
+    expect.objectContaining({ id: held.id, reason: hold, canRetry: false, canCancel: true }),
+  ]) })
   expect(JSON.stringify(await stopped())).not.toMatch(/example\.invalid|<p>/)
   await refused(() => press('retry_stopped_mail', held), 'mail_not_retryable')
   expect(await press('retry_stopped_mail', item)).toBe('queued')
-  expect((await stopped()).total).toBe(0)
+  expect(await stopped()).toMatchObject({ total: 2, mails: [{ id: held.id, canRetry: false }, { id: item.id, reason: 'queued', canRetry: false }] })
   expect(await work(item)).toBe(hold)
 })
 isolated('leverantörens nej efter ett tidigare oklart försök visas som oklart och kan inte skickas igen av misstag', async () => {
+  await db.exec('delete from tenant_email_outbox; delete from manual_email_outbox')
   const item = mail(82); await enqueue(item); await work(item); await yes(item); await work(item)
   await db.query("update gridex_first_mail.open_calls set claim='flera'")
   await refuse(item, 'mail_content_rejected')
   expect(await tasks(item)).toMatchObject([{ status: 'open', title: 'Leveransen av mejlet till kund är oklar' }])
   expect(await stopped()).toMatchObject({ mails: [{ reason: 'unclear', canRetry: false, canCancel: true }] })
   await refused(() => press('retry_stopped_mail', item), 'mail_not_retryable')
+})
+isolated('sida två nås även efter 50 oklara mejl, kön får aldrig en extra skicka-knapp', async () => {
+  await db.exec('delete from tenant_email_outbox; delete from manual_email_outbox')
+  for (let i=100; i<150; i++) {
+    await enqueue(mail(i))
+    await db.query("update tenant_email_outbox set status='delivery_uncertain',provider_message_id='receipt' where id=$1", [mail(i).id])
+  }
+  const last = mail(150)
+  await enqueue(last)
+  expect((await stopped()).mails).toHaveLength(50)
+  const next = await as('authenticated', support, async () => (await db.query('select public.gridex_stopped_mail_v1(2) v')).rows[0].v)
+  expect(next).toMatchObject({ total: 51, mails: [{ id: last.id, reason: 'queued', canCancel: true, canRetry: false }] })
+  expect(await press('cancel_mail', last)).toBe('cancelled')
 })

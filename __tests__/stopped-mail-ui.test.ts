@@ -57,3 +57,14 @@ it('utan plattformsbehörighet eller giltigt val sker inget', async () => {
   await expect(press('cancel')).rejects.toThrow('nej')
   expect(io.session).not.toHaveBeenCalled()
 })
+it('når nästa sida trots 50 kvarvarande mejl och går tillbaka efter sista avbrottet', async () => {
+  io.session.mockResolvedValue({ data: { total: 51, mails: [mail] } })
+  expect(renderToStaticMarkup(await stoppedMailPanel())).toContain('mailPage=2')
+  io.session.mockResolvedValue({ data: { total: 50, mails: [] } })
+  expect(renderToStaticMarkup(await stoppedMailPanel('2'))).toContain('mailPage=1')
+  expect(io.session).toHaveBeenLastCalledWith('gridex_stopped_mail_v1', { p_page: 2 })
+})
+it('ett avbrott kan inte ta tillbaka ett tidigare utskick', async () => {
+  io.session.mockResolvedValue({ data: 'cancelled' })
+  expect((await press('cancel')).message).toContain('kan ha kommit fram')
+})

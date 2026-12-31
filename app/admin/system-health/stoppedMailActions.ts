@@ -6,7 +6,7 @@ import { changeStoppedMail, type StoppedMailAnswer } from '@/lib/email/stoppedMa
 
 export type StoppedMailResult = { ok: boolean; message: string }
 const answers: Record<StoppedMailAnswer, StoppedMailResult> = {
-  cancelled: { ok: true, message: 'Mejlet är avbrutet och skickas inte. Skapa ett nytt mejl från kunden eller ärendet.' },
+  cancelled: { ok: true, message: 'Mejlet är avbrutet. Ett tidigare utskick kan ha kommit fram. Kontrollera med mottagaren innan du skapar ett nytt mejl.' },
   queued: { ok: true, message: 'Mejlet ligger i kö. Saknas ägarens godkännande stannar det och väntar på det.' },
   unchanged: { ok: true, message: 'Mejlet är redan hanterat. Inget ändrades.' },
   busy: { ok: false, message: 'Mejlet behandlas just nu. Försök igen om en stund.' },

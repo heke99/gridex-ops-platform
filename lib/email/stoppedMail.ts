@@ -17,8 +17,8 @@ async function sessionRpc(): Promise<Rpc> {
   return session.rpc.bind(session) as unknown as Rpc
 }
 
-export async function readStoppedMail(): Promise<StoppedMailView> {
-  const { data, error } = await (await sessionRpc())('gridex_stopped_mail_v1')
+export async function readStoppedMail(page = 1): Promise<StoppedMailView> {
+  const { data, error } = await (await sessionRpc())('gridex_stopped_mail_v1', { p_page: page })
   const view = data as { total?: unknown; mails?: unknown } | null
   if (error || !view || typeof view.total !== 'number' || !Array.isArray(view.mails)) throw new Error('stopped_mail_unavailable')
   return { total: view.total, mails: view.mails.map((mail: Record<string, unknown>) => ({

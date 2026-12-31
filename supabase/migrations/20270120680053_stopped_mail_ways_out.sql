@@ -221,36 +221,46 @@ begin
  return 'queued';
 end $$;
 
--- Mejl som inte kommer vidare av sig själva. Inga adresser, texter eller kunduppgifter.
-create function public.gridex_stopped_mail_v1() returns jsonb
+-- Support ser stoppade och oklara mejl först, därefter kön. Inga adresser eller kunduppgifter.
+create function public.gridex_stopped_mail_v1(p_page integer default 1) returns jsonb
 language plpgsql stable security definer set search_path=pg_catalog as $$
 begin
  perform gridex_first_mail.require_support_v1();
  return (with stopped as (
    select 'customer_email' as channel,x.id,x.company_id,x.email_type as purpose,x.status,x.blocked_reason,
-     coalesce(x.delivery_uncertain_at,x.blocked_at,x.updated_at) as since,x.provider_message_id,x.sent_at,to_jsonb(x)-array['html_body','text_body','attachments'] as m
-    from public.tenant_email_outbox x where x.status in ('blocked_tenant_state','delivery_uncertain')
+     coalesce(x.delivery_uncertain_at,x.blocked_at,x.updated_at) as since,x.provider_message_id,x.sent_at
+    from public.tenant_email_outbox x where x.status in ('queued','blocked_tenant_state','delivery_uncertain')
       and x.email_type not in ('ops.alarm','withdrawal_received','password_reset','company_invite')
    union all
    select 'manual_email',x.id,x.company_id,r.request_type,x.status,x.blocked_reason,
-     coalesce(x.delivery_uncertain_at,x.blocked_at,x.updated_at),x.provider_message_id,x.sent_at,to_jsonb(x)-array['body_html','body_text','attachments']
+     coalesce(x.delivery_uncertain_at,x.blocked_at,x.updated_at),x.provider_message_id,x.sent_at
     from public.manual_email_outbox x left join public.grid_owner_information_requests r on r.company_id=x.company_id and r.id=x.request_id
-    where x.status in ('blocked_tenant_state','delivery_uncertain')
-  ), shown as (
-   select s.*,s.status='blocked_tenant_state' and gridex_first_mail.untried_v1(s.channel,s.m) as unsent from stopped s
-    where s.status='delivery_uncertain' or s.blocked_reason='mail_delivery_unverified' or gridex_first_mail.refusal_v1(s.blocked_reason) is not null
-  ), first_ones as (select * from shown order by since nulls first,id limit 50)
-  select jsonb_build_object('total',(select count(*) from shown),'mails',coalesce((select jsonb_agg(jsonb_build_object(
+    where x.status in ('queued','blocked_tenant_state','delivery_uncertain')
+  ), page as (
+   select * from stopped order by (status='queued'),since nulls first,id,channel
+    limit 50 offset (greatest(1,p_page)::bigint-1)*50
+  ), checked as (
+   select p.*,p.status<>'delivery_uncertain' and gridex_first_mail.untried_v1(p.channel,case p.channel
+     when 'customer_email' then (select to_jsonb(x) from public.tenant_email_outbox x where x.company_id=p.company_id and x.id=p.id)
+     else (select to_jsonb(x) from public.manual_email_outbox x where x.company_id=p.company_id and x.id=p.id) end) as unsent
+   from page p
+  )
+  select jsonb_build_object('total',(select count(*) from stopped),'mails',coalesce((select jsonb_agg(jsonb_build_object(
      'id',f.id,'channel',f.channel,'companyId',f.company_id,'companyName',c.name,'purpose',f.purpose,'since',f.since,
-     'reason',case when f.unsent then f.blocked_reason else 'unclear' end,'canRetry',f.unsent,
-     'canCancel',f.provider_message_id is null and f.sent_at is null) order by f.since nulls first,f.id)
-    from first_ones f left join public.companies c on c.id=f.company_id),'[]'::jsonb)));
+     'reason',case when not f.unsent then 'unclear' when f.status='queued' then 'queued'
+       when f.blocked_reason in ('first_mail_owner_consent_required','mail_delivery_unverified')
+         or gridex_first_mail.refusal_v1(f.blocked_reason) is not null then f.blocked_reason else 'held' end,
+     'canRetry',f.unsent and f.status='blocked_tenant_state' and
+       (f.blocked_reason='mail_delivery_unverified' or gridex_first_mail.refusal_v1(f.blocked_reason) is not null) is true,
+     'canCancel',f.provider_message_id is null and f.sent_at is null)
+     order by (f.status='queued'),f.since nulls first,f.id,f.channel)
+    from checked f left join public.companies c on c.id=f.company_id),'[]'::jsonb)));
 end $$;
 
 revoke all on all functions in schema gridex_first_mail from public,anon,authenticated,service_role;
 revoke all on function public.gridex_cancel_mail_v1(uuid,text,uuid,boolean),public.gridex_retry_stopped_mail_v1(uuid,text,uuid,boolean),
- public.gridex_stopped_mail_v1() from public,anon,authenticated,service_role;
+ public.gridex_stopped_mail_v1(integer) from public,anon,authenticated,service_role;
 -- Bara den inloggades egen session.
 grant execute on function public.gridex_cancel_mail_v1(uuid,text,uuid,boolean),public.gridex_retry_stopped_mail_v1(uuid,text,uuid,boolean),
- public.gridex_stopped_mail_v1() to authenticated;
+ public.gridex_stopped_mail_v1(integer) to authenticated;
 commit;
