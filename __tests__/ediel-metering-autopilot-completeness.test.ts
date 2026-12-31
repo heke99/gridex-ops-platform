@@ -20,6 +20,7 @@ type PageRead = { startAfter: string | null; order: string | null; revision: str
 const io = vi.hoisted(() => ({
   production: false,
   meterCannotDeliver: false,
+  mailCases: [] as Array<{ id: string; status: string }>,
   rows: [] as Interval[],
   pages: [] as PageRead[],
   serverCap: 1000,
@@ -101,6 +102,10 @@ async function serveLocalQuery(input: RequestInfo | URL, init?: RequestInit): Pr
     if (io.production) expect(query.get('select')?.split(',')).toEqual(expect.arrayContaining(['product_direction', 'measurement_type']))
     return json([{ product_direction: io.production ? 'production' : null, id: point, customer_id: customer, site_id: site, grid_owner_id: gridOwner, status: 'active' }])
   }
+  if (url.pathname === '/rest/v1/metering_request_cases') {
+    expect([query.get('metering_point_id'), query.get('period_start'), query.get('period_end')]).toEqual([`eq.${point}`, `lt.${end}`, `gt.${start}`])
+    return json(io.mailCases)
+  }
   expect(url.pathname).toBe('/rest/v1/normalized_metering_values_readable_v1')
   expect(query.get('metering_point_id')).toBe(`in.(${point})`)
   expect(query.get('period_start')).toBe(`lt.${end}`)
@@ -125,6 +130,7 @@ async function serveLocalQuery(input: RequestInfo | URL, init?: RequestInit): Pr
 beforeEach(() => {
   io.production = false
   io.meterCannotDeliver = false
+  io.mailCases = []
   io.taskApi.mockReset()
   io.rows = []
   io.pages = []
@@ -194,6 +200,13 @@ describe('ordinary metering autopilot completeness through the PostgREST client'
     expect(outcome.decisions).toMatchObject([{ meteringPointId: point, decision: 'RETRY', issueCodes: ['metering_gap'] }])
     expectWholeMonthRequest()
     expect(io.createTask).not.toHaveBeenCalled()
+  })
+
+  it('begär inte en tom månad igen medan ett ärende om perioden är öppet', async () => {
+    io.mailCases = [{ id: fixtureId(20_000), status: 'behover_atgard' }]
+    const result = await decide()
+    expect(io.createRequest).not.toHaveBeenCalled()
+    expect(JSON.stringify(result)).toContain('"REVIEW"')
   })
 
   it('requests data for an empty month rather than treating absent values as zero', async () => {

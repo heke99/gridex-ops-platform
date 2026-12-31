@@ -1,4 +1,5 @@
 import { isSharedBillingFailure } from '@/lib/billing/monthlyReview'
+import { hasOpenMeteringCase } from '@/lib/metering/mailRequest/store'
 import { supabaseService } from '@/lib/supabase/service'
 import { createGridOwnerDataRequest } from '@/lib/cis/db'
 import { ensureAndPrepareUtiltsFromDataRequest } from '@/lib/cis/edielAutomation'
@@ -206,6 +207,12 @@ export async function runMeteringMarketDataAutopilot(input: {
 
     if (missing && !e73RequestAllowed(bounds.end, input.now ?? new Date())) {
       decisions.push({ meteringPointId: point.id, customerId, decision: 'WAIT', issueCodes })
+      return
+    }
+
+    // Ett öppet ärende betyder att nätägaren har nekat eller att värdena begärs via mejl. En ny likadan begäran skulle nekas igen.
+    if (missing && await hasOpenMeteringCase(input.companyId, point.id, bounds)) {
+      decisions.push({ meteringPointId: point.id, customerId, decision: 'REVIEW', issueCodes })
       return
     }
 

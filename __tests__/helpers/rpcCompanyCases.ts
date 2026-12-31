@@ -622,6 +622,8 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_commit_e66_e10_rejection_v1: { prepare: () => qualification }, gridex_commit_e66_registration_rejection_v1: { prepare: () => qualification },
   gridex_finish_e66_e10_rejection_v1: { prepare: () => qualification }, gridex_finish_e66_registration_rejection_v1: { prepare: () => qualification }, gridex_review_e66_points_v1: { prepare: () => qualification },
   gridex_commit_e66_unassigned_rejection_v1: { prepare: () => qualification }, gridex_finish_e66_unassigned_rejection_v1: { prepare: () => qualification },
+  gridex_commit_e66_series_rejection_v1: { prepare: () => qualification }, gridex_finish_e66_series_rejection_v1: { prepare: () => qualification },
+  gridex_read_e66_series_basis_v1: { prepare: () => qualification },
   gridex_seal_e66_completion_v1: { prepare: () => `${e66.replace("phase='persistence'", "phase='readiness'")}; delete from gridex_e66_intake.completions` },
   gridex_release_decided_e66_v1: { prepare: () => decidedE66 },
   gridex_hold_e66_service_decision_v1: { prepare: () => qualification },

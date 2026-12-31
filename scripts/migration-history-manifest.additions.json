@@ -1109,6 +1109,11 @@
     "20270120679702_website_contract_terms_from_offer.sql": "8a313c803d38a2a2a3155942d3bd2cc23ed14774ac26ba3a12ffd1df41654e06",
     "20270120679703_signing_evidence_and_legal_records.sql": "c7d66b132d82bbcece33154c6dec22478fa97899fad52acea1b25d7944e865f2",
     "20270120679505_ediel_test_and_route_references.sql": "00061ee5851c3ee0e815c594a8fbc87426847d6601b74e884922bf161afe4305",
-    "20270120679506_ediel_system_test_cleanup_and_settings.sql": "7fb946e5f064f15ab038e248d3cb88a6bfd18509210d27346bf4290c5157b13c"
+    "20270120679506_ediel_system_test_cleanup_and_settings.sql": "7fb946e5f064f15ab038e248d3cb88a6bfd18509210d27346bf4290c5157b13c",
+    "20270120679300_e66_single_series_rejection.sql": "8457eb174fa8f26826e2f903f6999b31fedc532d6316b51a550adc3d67bfded6",
+    "20270120679301_e66_sender_and_supply_time.sql": "f15b40f4f7e456ea081fc9e2bcc2b955baa5c5035f5b3f014037abe359f7e39e",
+    "20270120679302_ediel_rule_edition_utilts_header.sql": "3c9a148d8f67e21385646dc51969a1d81095eb5ee5aa1459809e0de93032f045",
+    "20270120679850_metering_mail_cases.sql": "d8b542f66b0a4dd457e562de6c01fd31b02ecf4baa9b4dc8c9a73934689fe075",
+    "20270120679900_case_overview.sql": "7e5c19a42746a3788f5b0227025a1b44f4dbb236a9d3cd9c4e9ee815f8418114"
   }
 }
