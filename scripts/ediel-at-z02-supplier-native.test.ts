@@ -379,7 +379,8 @@ async function unavailableSource(f: Fixture, original: Original, id: string, raw
   expect(id).not.toBe(control.row.id)
   // ID-03 (SIM-02): the sender is decided before the address source. A legal sender outside the registry is refused with
   // 40/110 (R-PRODAT-X-009-SVAR). A known one with an agent that is not approved waits for a person, without an answer.
-  const [application, functional, code] = sender === 'legalSender' ? ['rejected', 'manual_review', 'PRODAT_SENDER_TRANSPORT_MANDATE_MISSING']
+  // The whole message is refused (BGM 27) before the address is read, so there is no function to assess, as for every refused header.
+  const [application, functional, code] = sender === 'legalSender' ? ['rejected', 'not_applicable', 'PRODAT_SENDER_TRANSPORT_MANDATE_MISSING']
     : sender === 'transportSender' ? ['manual_review', 'not_applicable', 'PRODAT_SENDER_TRANSPORT_UNDECIDED']
       : ['manual_review', 'manual_review', 'RECEIVED_Z02_END_USER_ADDRESS_SOURCE_UNAVAILABLE']
   const row = (await observeZ02NativeOperation('negative.message.read', () => getEdielMessageById(id)))!

@@ -2,7 +2,7 @@ import {observeAssignedProdatHeaderNegativeField} from '@/lib/inbound-mail/proda
 import {qualifiedReceivedProdatHeaderRejectionErrors} from './receivedProdatHeaderRejection'
 import {segmentComposite,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
 import {isolatedSequenceSource,prodatRegisterGroups,prodatRegisterMessageSegments,type ProdatRegisterGroup} from './prodatRegisterGroups'
-import {isQualifiedProdatApplicationError} from './prodatDiagnosticProjection'
+import {isQualifiedProdatApplicationError,rejectsWholeProdat} from './prodatDiagnosticProjection'
 import {prodatErrorOccurrence,validProdatWireDiagnostic} from './prodatFieldDiagnostic'
 import {isListedProdatDocumentCode,prodatDocumentValue} from './prodatDocumentFields'
 import {PRODAT_GREY_FIELDS} from './prodatGreyFields'
@@ -38,6 +38,15 @@ export function prodatSequenceRejection(params:{
    occurrence.objectId===group.itemId&&occurrence.identityAgency===group.identityAgency&&
    occurrence.messageReference===messageReference)
  }))}
+}
+
+/** 40/103 or 40/110 for the message itself. Every error of the answer then belongs to the header, so no installation is named. */
+export function prodatWholeMessageRejection(params:{sourceWire:ReturnType<typeof tokenizeEdifact>|null;errors?:readonly AperakEngineApplicationError[]|null}):boolean{
+ const {sourceWire,errors}=params
+ if(!sourceWire||!errors?.some(error=>rejectsWholeProdat(error.prodatFieldDiagnostic)))return false
+ const unh=sourceWire.segments.find(token=>token.tag==='UNH')
+ const messageReference=unh?segmentComposite(unh,1,sourceWire.una)[0]||null:null
+ return errors.every(error=>error.prodatOccurrence?.scope==='header'&&error.prodatOccurrence.messageReference===messageReference&&isQualifiedProdatApplicationError(error))
 }
 
 /** True when every installation lacks its own metering point (209) or case reference (226) and has a qualified error for it.
@@ -112,8 +121,9 @@ export function resolveProdatAckMessageFunction(params:{
   // Without a known message name (202) no LIN rule of that message has been run, so no 314 error
   // can exist. The qualified 202 error above already rejects the whole message.
   const unknownMessage = Boolean(header202?.qualified && sourceWire && !isListedProdatDocumentCode(prodatDocumentValue('202',sourceWire.segments,sourceWire.una)))
-  if (sequence.defect && !unknownMessage && (params.outcome !== 'negative' || !sequence.qualified)) throw new Error('aperak_prodat_sequence_response_unqualified')
-  return sequence.defect || header311 || header202?.qualified || header313?.qualified || header205?.qualified || header206?.qualified ? '27' : '34'
+  const whole = hasProdatWire && params.outcome === 'negative' && prodatWholeMessageRejection({sourceWire,errors:params.applicationErrors})
+  if (sequence.defect && !unknownMessage && !whole && (params.outcome !== 'negative' || !sequence.qualified)) throw new Error('aperak_prodat_sequence_response_unqualified')
+  return whole || sequence.defect || header311 || header202?.qualified || header313?.qualified || header205?.qualified || header206?.qualified ? '27' : '34'
 }
 
 // R44.3 Z14N excludes both 209 and 258. A positive object response may

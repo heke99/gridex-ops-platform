@@ -60,7 +60,7 @@ it('två PRODAT samtidigt väntar på varandra och blir båda klara', async () =
   }
 }, 60_000)
 
-// SIM-32. Två likadana filer i var sin brevlåda: den som får senare tid får inte synas före den med tidigare tid.
+// SIM-32, migrering 20270120679341_imap_intake_one_order_per_reference.sql. Två likadana filer i var sin brevlåda: den som får senare tid får inte synas före den med tidigare tid.
 it('filer med samma referens sparas en i taget, och andra filer väntar aldrig', async () => {
   const key = randomUUID().slice(0, 8), hex = (value: string) => createHash('sha256').update(value).digest('hex')
   const store = (reference: string) => {
