@@ -7,6 +7,7 @@ vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: string) => io.db.client.from(table), rpc: (...args: unknown[]) => io.rpc(...args) } }))
 
 import { applyCustomerCaseOperationalStops, customerCaseStopMessage } from '@/lib/customer-cases/engine'
+import { createCustomerCase } from '@/lib/customer-cases/db'
 import type { CustomerCaseRow } from '@/lib/customer-cases/types'
 
 const C = 'bolag', K = 'kund', A = 'anl-1', B = 'anl-2', M1 = 'mp-1', M2 = 'mp-2'
@@ -49,5 +50,46 @@ describe('PROD-152: valt mål', () => {
     for (const table of Object.keys(REGISTERS)) io.db.tables[table] = []
     io.db.tables.supplier_switch_requests = []
     expect(customerCaseStopMessage(await applyCustomerCaseOperationalStops(row({ metadata: { scopeType: 'site' } }), 'u'))).toContain('Det fanns inget att stoppa för hela den valda anläggningen.')
+  })
+})
+
+describe('PROD-153: samma beslut en gång till', () => {
+  const base = { companyId: C, customerId: K, siteId: A, caseType: 'onboarding_aborted' as const, title: 'Kundprocess avbruten', metadata: { scopeType: 'site' }, actorUserId: 'u' }
+  const decide = (operationKey: string | null = 'nyckel') => createCustomerCase({ ...base, operationKey })
+  const events = (type: string) => io.db.tables.customer_case_events.filter(event => event.event_type === type)
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    Object.assign(io.db.tables, { customer_cases: [], customers: [{ id: K, company_id: C, email: null }], audit_logs: [] })
+    io.db.hooks.push(({ table, op, next }) => {
+      const key = (row: Record<string, unknown>) => (row.metadata as { operation_key?: string } | null)?.operation_key
+      return table === 'customer_cases' && op === 'insert' && key(next) && io.db.tables.customer_cases.some(row => row.company_id === next.company_id && key(row) === key(next))
+        ? { code: '23505', message: 'customer_cases_operation_key_uidx' } : null
+    })
+  })
+  it('ett stopp som avbryts syns för personalen och görs klart utan ett nytt ärende', async () => {
+    let broken = true
+    io.db.hooks.push(({ table }) => broken && table === 'partner_exports' ? { code: '57014', message: 'avbrott' } : null)
+    await expect(decide()).rejects.toMatchObject({ message: 'avbrott' })
+    expect(events('operational_stop_failed')).toHaveLength(1)
+    expect(io.db.tables.customer_cases[0].next_action).toContain('Beslutet avbröts innan allt hade stoppats')
+    broken = false
+    await decide()
+    expect(io.db.tables.customer_cases).toHaveLength(1)
+    expect(stoppedIds('partner_exports')).toEqual(['m1', 'm2', 'utan'])
+    for (const type of ['created', 'operational_stop_applied', 'registration_completed']) expect(events(type), type).toHaveLength(1)
+    expect(io.db.tables.customer_cases[0].next_action).not.toContain('avbröts')
+  })
+  it('ett klart beslut som skickas igen ändrar ingenting', async () => {
+    const first = await decide(), before = io.db.writes.length
+    expect((await decide()).id).toBe(first.id)
+    expect(io.db.writes.slice(before).filter(write => !write.error)).toEqual([])
+  })
+  it('ett andra klick under pågående sparande får vänta', async () => {
+    io.db.tables.customer_cases.push({ id: 'pågår', company_id: C, customer_id: K, created_at: new Date().toISOString(), metadata: { operation_key: 'nyckel' } })
+    await expect(decide()).rejects.toThrow('Beslutet sparas redan')
+  })
+  it('ett annat beslut får ett eget ärende', async () => {
+    await decide(); await decide('annan'); await decide(null)
+    expect(io.db.tables.customer_cases).toHaveLength(3)
   })
 })

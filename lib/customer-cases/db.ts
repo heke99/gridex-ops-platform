@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
-import { tenantSelect } from '@/lib/supabase/tenantQuery'
+import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
 import { assessWithdrawal, applyCustomerCaseOperationalStops, customerCaseStopMessage, createCancellationDraftForCase } from './engine'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { TENANT_SUPPORT_CASE_FILTER } from './supportPolicy'
@@ -48,6 +48,8 @@ type CustomerCaseInput = {
   source?: string | null
   metadata?: Record<string, unknown> | null
   actorUserId?: string | null
+  /** Samma nyckel ger samma ärende. Ett avbrutet försök görs klart i stället för att skapas igen. */
+  operationKey?: string | null
   /**
    * 'none' for plain customer support cases: they record a conversation and must never
    * stop billing, onboarding, outbound traffic or switches as a side effect. Operational
@@ -330,6 +332,31 @@ async function queueCaseEmail(row: CustomerCaseRow, actorUserId?: string | null)
   }).catch(() => null)
 }
 
+const CASE_IN_PROGRESS_MS = 2 * 60_000
+export const CUSTOMER_CASE_IN_PROGRESS_MESSAGE = 'Beslutet sparas redan. Vänta ett par minuter och ladda om sidan.'
+const INTERRUPTED_NEXT_ACTION = 'Beslutet avbröts innan allt hade stoppats. Spara samma beslut igen med samma tidpunkt, så görs resten klart.'
+
+async function readCaseForOperation(companyId: string, operationKey: string) {
+  const found = await tenantSelect(companyId, 'customer_cases', '*').eq('metadata->>operation_key', operationKey).maybeSingle()
+  if (found.error) throw found.error
+  if (!found.data) return null
+  const row = found.data as unknown as CustomerCaseRow
+  const events = await tenantSelect(companyId, 'customer_case_events', 'event_type').eq('customer_case_id', row.id).limit(500)
+  if (events.error) throw events.error
+  return { row, events: new Set(((events.data ?? []) as unknown as { event_type: string }[]).map((event) => event.event_type)) }
+}
+
+/** Personalen ska se att stoppet inte blev klart och hur det görs klart. */
+async function reportInterruptedStop(row: CustomerCaseRow, error: unknown, actorUserId: string | null) {
+  console.error('[customer-cases] stoppet avbröts', { customerCaseId: row.id, error })
+  await createCustomerCaseEvent({
+    companyId: row.company_id, customerCaseId: row.id, customerId: row.customer_id, eventType: 'operational_stop_failed', eventStatus: 'error',
+    message: INTERRUPTED_NEXT_ACTION, payload: {}, actorUserId,
+  }).catch(() => null)
+  await tenantUpdate(row.company_id, 'customer_cases', { next_action: INTERRUPTED_NEXT_ACTION, updated_at: new Date().toISOString() })
+    .eq('id', row.id).then(() => null, () => null)
+}
+
 export async function createCustomerCase(input: CustomerCaseInput): Promise<CustomerCaseRow> {
   // Staff support must use the shared support command's atomic case/event/audit path.
   // Refuse bypassing it before the first write; ordinary OPS and customer defaults are unchanged.
@@ -403,6 +430,7 @@ export async function createCustomerCase(input: CustomerCaseInput): Promise<Cust
     source: input.source ?? 'admin_customer_cases',
     metadata: {
       ...(input.metadata ?? {}),
+      ...(input.operationKey ? { operation_key: input.operationKey } : {}),
       ...(supportCaseId ? { support_public_reference: publicReference('support_case', input.companyId.toLowerCase(), supportCaseId) } : {}),
       prodatSentAt: input.prodatSentAt ?? null,
       assessment,
@@ -412,11 +440,20 @@ export async function createCustomerCase(input: CustomerCaseInput): Promise<Cust
   }
 
   const { data, error } = await supabaseService.from('customer_cases').insert(payload).select('*').single()
-  if (error) throw error
+  const earlier = error?.code === '23505' && input.operationKey ? await readCaseForOperation(input.companyId, input.operationKey) : null
+  if (error && !earlier) throw error
 
-  const row = data as CustomerCaseRow
+  const row = earlier?.row ?? data as CustomerCaseRow
+  const done = earlier?.events ?? new Set<string>()
+  if (earlier) {
+    // Samma beslut är redan sparat. Ett avbrutet beslut görs klart, ett pågående får arbeta i fred.
+    if (done.has('registration_completed')) return row
+    if (!done.has('operational_stop_failed') && Date.now() - Date.parse(row.created_at) < CASE_IN_PROGRESS_MS) {
+      throw new Error(CUSTOMER_CASE_IN_PROGRESS_MESSAGE)
+    }
+  }
 
-  await createCustomerCaseEvent({
+  if (!done.has('created')) await createCustomerCaseEvent({
     companyId: row.company_id,
     customerCaseId: row.id,
     customerId: row.customer_id,
@@ -427,8 +464,11 @@ export async function createCustomerCase(input: CustomerCaseInput): Promise<Cust
     actorUserId: input.actorUserId ?? null,
   })
 
-  if (row.billing_blocked || row.case_type === 'withdrawal') {
-    const stops = await applyCustomerCaseOperationalStops(row, input.actorUserId ?? null)
+  if ((row.billing_blocked || row.case_type === 'withdrawal') && !done.has('operational_stop_applied')) {
+    const stops = await applyCustomerCaseOperationalStops(row, input.actorUserId ?? null).catch(async (stopError: unknown) => {
+      if (input.operationKey) await reportInterruptedStop(row, stopError, input.actorUserId ?? null)
+      throw stopError
+    })
     await createCustomerCaseEvent({
       companyId: row.company_id,
       customerCaseId: row.id,
@@ -457,7 +497,7 @@ export async function createCustomerCase(input: CustomerCaseInput): Promise<Cust
     }
   }
 
-  await queueCaseEmail(row, input.actorUserId ?? null).catch(async (error) => {
+  if (!done.has('tenant_email_queued')) await queueCaseEmail(row, input.actorUserId ?? null).catch(async (error) => {
     await createCustomerCaseEvent({
       companyId: row.company_id,
       customerCaseId: row.id,
@@ -478,6 +518,19 @@ export async function createCustomerCase(input: CustomerCaseInput): Promise<Cust
     actorUserId: input.actorUserId ?? null,
     newValues: row,
   })
+
+  if (input.operationKey) {
+    await createCustomerCaseEvent({
+      companyId: row.company_id, customerCaseId: row.id, customerId: row.customer_id, eventType: 'registration_completed',
+      eventStatus: 'success', message: 'Alla steg i beslutet är genomförda.', payload: {}, actorUserId: input.actorUserId ?? null,
+    })
+    // Uppmaningen från ett avbrutet försök gäller inte längre.
+    if (row.next_action === INTERRUPTED_NEXT_ACTION) {
+      const { error: restoreError } = await tenantUpdate(row.company_id, 'customer_cases', { next_action: payload.next_action, updated_at: new Date().toISOString() })
+        .eq('id', row.id).eq('next_action', INTERRUPTED_NEXT_ACTION)
+      if (restoreError) throw restoreError
+    }
+  }
 
   return (await getCustomerCaseById(row.id, row.company_id)) ?? row
 }

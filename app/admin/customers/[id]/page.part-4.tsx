@@ -1419,6 +1419,7 @@ export async function CustomerAdminDetailPage({
             meteringPoints={meteringPoints}
             contracts={customerContracts as CustomerContractRow[]}
             companyEndingWaits={resolvedSearchParams.decision === "waits"}
+            decisionInProgress={resolvedSearchParams.decision === "in-progress"}
             confirmedSwitchAhead={resolvedSearchParams.decision === "confirmed-switch"}
           />
         </SectionAnchor>

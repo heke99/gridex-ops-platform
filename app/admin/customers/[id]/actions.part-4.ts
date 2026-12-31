@@ -12,6 +12,7 @@ import { MASTERDATA_PERMISSIONS } from "@/lib/admin/masterdataPermissions"
 
 
 import { supabaseService } from "@/lib/supabase/service"
+import { tenantSelect } from "@/lib/supabase/tenantQuery"
 import { companyEndingRefusal } from "@/lib/customer-contracts/waitingNewBusiness"
 import { hasConfirmedSwitchAhead } from "@/lib/customer-contracts/confirmedSwitchEnding"
 import { syncCustomerOperationsForCustomer } from "@/lib/operations/db"
@@ -34,7 +35,8 @@ import { emitCustomerOperationEvent } from "@/lib/customers/customerOperationEve
 
 import { normalizeUuidOrNull } from "@/lib/validation/uuid"
 
-import { createCustomerCase } from "@/lib/customer-cases/db"
+import { createHash } from 'node:crypto'
+import { createCustomerCase, CUSTOMER_CASE_IN_PROGRESS_MESSAGE } from "@/lib/customer-cases/db"
 import { assessWithdrawal } from "@/lib/customer-cases/engine"
 import { stockholmDateTimeInputToUtc } from "@/lib/time/stockholm"
 import type { ContractWithdrawalPreview } from "./withdrawal-decision-form"
@@ -688,6 +690,10 @@ export async function registerCustomerLifecycleDecisionAction(
       blockBilling,
     },
     actorUserId: actor.id,
+    operationKey: createHash("sha256").update(JSON.stringify([companyId, customerId, decisionType, scopeType, scopeId, receivedAt])).digest("hex"),
+  }).catch((error: unknown) => {
+    if (!(error instanceof Error) || error.message !== CUSTOMER_CASE_IN_PROGRESS_MESSAGE) throw error;
+    redirect(`/admin/customers/${encodeURIComponent(customer.id)}?tab=lifecycle-decisions&decision=in-progress#lifecycle-decisions`);
   });
 
   // The decision's effect for the chosen scope is one transaction.
@@ -705,6 +711,14 @@ export async function registerCustomerLifecycleDecisionAction(
     },
   );
   if (decisionError) throw decisionError;
+
+  // Ett beslut som sparas igen räknas och loggas en gång.
+  const logged = await tenantSelect(companyId, "audit_logs", "id").eq("entity_type", "customer_lifecycle_decision").eq("entity_id", customerCase.id).limit(1);
+  if (logged.error) throw logged.error;
+  if (logged.data?.length) {
+    revalidatePath(`/admin/customers/${customerId}`);
+    return;
+  }
 
   const entityLabel =
     scopeType === "customer"
