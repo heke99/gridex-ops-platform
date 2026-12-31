@@ -38,6 +38,8 @@ const scope=[1,2,3].map(n=>({
 const customers=scope.map(r=>r.customer_id)
 const tables:Record<string,Row[]>={}
 const detail='synthetic confidential'
+// Lagringen måste uttryckligen ha nekat uppgifterna. Ett okänt fel kan även komma efter att de sparats.
+const refusedSegment = { error: { code: '22023', message: 'billing_underlay_invalid_segment', details: null, hint: detail } }
 const fail=()=>{throw new Error(detail)}
 
 function query(table:string) {
@@ -99,7 +101,7 @@ it.each(['pris','lagring','utan fel'])('sparar underlagen runt fel på en mätpu
     }
     if(name!=='gridex_store_billing_underlay_batch') throw new Error(name)
     const customer=args.p_commands[0].underlay.customer_id
-    if(phase==='lagring' && customer===customers[1]) fail()
+    if(phase==='lagring' && customer===customers[1]) return refusedSegment
     saved.push(customer)
     return {data:[id(100+customers.indexOf(customer))]}
   })
@@ -158,7 +160,7 @@ it.each(['utkastfel','äldre underlag'])('flera prisperioder hos en kund stoppar
   }
 })
 
-it.each(['behörighet','databaskrav','förlorat lås','okänt kvitto','manuell'])('fortsätter inte på osäker grund, %s',async kind=>{
+it.each(['behörighet','databaskrav','förlorat lås','okänt kvitto','okänt skrivfel','manuell'])('fortsätter inte på osäker grund, %s',async kind=>{
   io.rpc.mockImplementation(async(name,args)=>{
     if(name==='gridex_read_metering_value_versions_v1') return {data:{}}
     if(name==='gridex_read_effective_contract_price_timeline_v1') return {data:{kind:'legacy'}}
@@ -167,6 +169,7 @@ it.each(['behörighet','databaskrav','förlorat lås','okänt kvitto','manuell']
     if(args.p_commands[0].underlay.customer_id!==customers[1]) return {data:[id(100)]}
     if(kind==='förlorat lås') throw Error('Månadskörningen avbröts. En annan körning kan ha tagit över.')
     if(kind==='okänt kvitto') return {data:[]}
+    if(kind==='okänt skrivfel') fail()
     return {error:{code:kind==='behörighet'?'42501':'23514'}}
   })
   await expect(generateBillingUnderlaysForMonth(kind==='manuell'?{...input,automationRun:undefined}:input)).rejects.toBeDefined()
@@ -184,7 +187,7 @@ it.each(['fetch', 'timeout', 'ärendet saknas'])('avbryter månadens lagring nä
     const customer=args.p_commands[0].underlay.customer_id
     attempted.push(customer)
     if(customer===customers[0]) return {data:[id(100)]}
-    if(kind==='ärendet saknas') fail()
+    if(kind==='ärendet saknas') return refusedSegment
     if(kind==='timeout') throw Object.assign(new Error(detail),{cause:{code:'ETIMEDOUT'}})
     throw new TypeError('fetch failed')
   })

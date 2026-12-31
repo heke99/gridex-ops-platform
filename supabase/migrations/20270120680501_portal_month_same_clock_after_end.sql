@@ -14,6 +14,9 @@ $n$            and greatest(sp.actual_start_date::timestamp at time zone 'Europe
 $n$,
 $n$        case when basis.fixed then cal.local_start at time zone interval '+01:00' else cal.starts_at end as starts_at,
         case when basis.fixed then (cal.local_start + interval '1 month') at time zone interval '+01:00' else cal.ends_at end as ends_at
+$n$,
+$n$      ) basis
+    ) m
 $n$];
   replacements constant text[]:=ARRAY[
 $r$            and greatest(sp.actual_start_date::timestamp at time zone 'Europe/Stockholm',sp.market_start_at)=w.starts_at
@@ -28,12 +31,19 @@ $r$            and greatest(sp.actual_start_date::timestamp at time zone 'Europe
         ) end as received_period,
 $r$,
 $r$        -- A supply can end in the hour between the two midnights. That hour belongs to its last month.
-        case when basis.fixed or (b.received_period is not null and b.ends_at > cal.starts_at
+        coalesce(edge.starts_at, case when basis.fixed or (b.received_period is not null and b.ends_at > cal.starts_at
             and b.ends_at <= cal.local_start at time zone interval '+01:00')
-          then cal.local_start at time zone interval '+01:00' else cal.starts_at end as starts_at,
-        case when basis.fixed or (b.received_period is not null and b.ends_at > cal.ends_at
+          then cal.local_start at time zone interval '+01:00' else cal.starts_at end) as starts_at,
+        coalesce(edge.ends_at, case when basis.fixed or (b.received_period is not null and b.ends_at > cal.ends_at
             and b.ends_at <= (cal.local_start + interval '1 month') at time zone interval '+01:00')
-          then (cal.local_start + interval '1 month') at time zone interval '+01:00' else cal.ends_at end as ends_at
+          then (cal.local_start + interval '1 month') at time zone interval '+01:00' else cal.ends_at end) as ends_at
+$r$,
+$r$      ) basis
+      -- Samma sparade gräns gäller på båda sidor av ett månadsskifte.
+      left join lateral gridex_underlay_generation.month_edges_v1(
+        p_company_id,cal.local_start::date,array[b.received_period]
+      ) edge on edge.period_id=b.received_period
+    ) m
 $r$];
 BEGIN
   FOREACH target IN ARRAY ARRAY[

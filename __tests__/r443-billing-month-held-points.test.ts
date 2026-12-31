@@ -76,6 +76,8 @@ const snapshot = { snapshot_schema: 'gridex_contract_pricing_v7_signed_receipt',
 beforeAll(async () => {
   await fixture.bootUnderlayDatabase()
   io.db = fixture.db
+  // Ladda månadsflödet under uppstarten, innan ett enskilt prov skapar sin tillfälliga trigger.
+  await import('@/lib/billing/underlayEngine')
   await applyForwardMigration(fixture.db, '20270120679400_correction_task_on_finalized_underlay')
   for (const file of ['20270120680500_billing_month_same_clock_after_end', '20270120680501_portal_month_same_clock_after_end']) await applyForwardMigration(fixture.db, file)
   await applyForwardMigration(fixture.db, '20270120680510_estimated_consumption_billing')
@@ -213,18 +215,23 @@ const automate = async (billingMonth = '2026-11') => {
   const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
   return generateBillingUnderlaysForMonth({ companyId: A, billingMonth, createdBy: fixture.ACTOR, automationRun: { id: uuid(911), lockToken: uuid(912) } })
 }
-/** Databasen nekar en enda mätpunkt med det angivna felet. */
-async function refusing<T>(message: string, code: string, work: () => Promise<T>): Promise<T> {
+/** Databasen nekar en enda kund med det angivna felet. */
+async function refusing<T>(message: string, code: string, work: () => Promise<T>, detail?: Record<string, string>): Promise<T> {
   await fixture.db.exec(`create function public.ft_probe() returns trigger language plpgsql as $f$ begin
-      if new.metering_point_id = '${own.point}' then raise exception '${message}' using errcode = '${code}'; end if; return new; end $f$;
+      if new.metering_point_id = '${own.point}' and new.customer_id = '${own.id}' then
+        raise exception '${message}' using errcode = '${code}'${detail ? ", detail = '" + JSON.stringify(detail) + "'" : ''}; end if; return new; end $f$;
     create trigger ft_probe before insert on public.billing_underlays for each row execute function public.ft_probe()`)
   try { return await work() } finally { await fixture.db.exec('drop trigger ft_probe on public.billing_underlays; drop function public.ft_probe()') }
 }
 
-it('en kund vars uppgifter databasen nekar blir ett ärende, och bolagets andra kund får sitt underlag', async () => {
+it.each([
+  ['billing_underlay_invalid_segment', '22023'], ['billing_underlay_invalid_energy_direction', '22023'],
+  ['billing_underlay_exact_period_required', '22023'], ['billing_underlay_qualified_supply_source_required', '23514'],
+  ['billing_underlay_value_not_gate_eligible', '23514'], ['billing_underlay_quantity_must_be_positive_direction_is_separate', '23514'],
+])('en kund vars uppgifter databasen nekar blir ett ärende, och bolagets andra kund får sitt underlag: %s', async (message, code) => {
   await receive(whole(500))
   await receive(whole(700), { who: other })
-  const result = await refusing('billing_underlay_invalid_segment', '22023', () => automate())
+  const result = await refusing(message, code, () => automate())
   expect(result).toMatchObject({ readyForPricing: 1, needsReview: 1, failedCustomerIds: [own.id] })
   expect(await live()).toMatchObject([{ kwh: 700 }])
   expect(io.tasks).toMatchObject([{ customerId: own.id, meteringPointId: own.point }])
@@ -234,11 +241,40 @@ it('en kund vars uppgifter databasen nekar blir ett ärende, och bolagets andra 
 }, LIMIT)
 
 it.each([
+  ['billing_underlay_unexpected_failure', 'P0001'], ['billing_underlay_unexpected_failure', '23514'],
+  ['billing_underlay_company_mismatch', '23503'], ['billing_underlay_commands_must_be_array', '22023'],
+  ['billing_underlay_invalid_segment', '23514'], ['billing_underlay_supply_contract_price_basis_required', '23514'],
   ['billing_underlay_customer_tenant_mismatch', '23503'], ['billing_underlay_invalid_segment', '42501'], ['något annat', '23514'],
 ])('motprov: %s (%s) stoppar fortfarande hela körningen', async (message, code) => {
   await receive(whole(500))
   await expect(refusing(message, code, () => automate())).rejects.toMatchObject({ code })
   expect(await live()).toEqual([])
+  expect(io.tasks).toEqual([])
+}, LIMIT)
+
+it('nekat prisunderlag med rätt bolag och avtal håller bara det avtalet', async () => {
+  await receive(whole(500))
+  await receive(whole(700), { who: other })
+  const result = await refusing('billing_underlay_supply_contract_price_basis_required', '23514', () => automate(),
+    { companyId: A, contractId: own.contract, reason: 'supply_contract_price_basis' })
+  expect(result).toMatchObject({ priceTimelineReviewContractIds: [own.contract], readyForPricing: 1, needsReview: 1 })
+  expect(await live()).toMatchObject([{ kwh: 700 }])
+}, LIMIT)
+
+it.each([
+  { companyId: fixture.B, contractId: own.contract }, { companyId: A, contractId: other.contract },
+  { companyId: fixture.B, contractId: other.contract },
+])('nekat prisunderlag utanför aktuell kund och bolag stoppar körningen: %j', async detail => {
+  await receive(whole(500))
+  await expect(refusing('billing_underlay_supply_contract_price_basis_required', '23514', () => automate(), detail))
+    .rejects.toMatchObject({ code: '23514' })
+  expect(io.tasks).toEqual([])
+}, LIMIT)
+
+it('ett fel med fel bolag i omfånget stoppar även ett annars känt kundfel', async () => {
+  await receive(whole(500))
+  await expect(refusing('billing_underlay_invalid_segment', '22023', () => automate(), { companyId: fixture.B }))
+    .rejects.toMatchObject({ code: '22023' })
   expect(io.tasks).toEqual([])
 }, LIMIT)
 
@@ -296,3 +332,30 @@ it('en timme som blir över efter en redan sparad kalendermånad blir ett ärend
     expect(await underlay(id)).toEqual(before)
   } finally { await restore() }
 }, LIMIT)
+
+it('kundbyte 10 juli på samma mätpunkt: nekad första kund hindrar inte den andra', async () => {
+  const end = '2027-07-10T00:00:00+01:00', { next } = fixture
+  try {
+    await summer(end)
+    await seed('update public.customer_supply_periods set start_date=$2 where id=$1', [other.supply, '2027-08-01'])
+    await seed("update public.customer_contracts set status='terminated' where id=$1", [own.contract])
+    await seed('update public.customer_contracts set status=$2 where id=$1', [next.contract, 'active'])
+    await seed(`insert into public.customer_supply_periods(id,company_id,customer_id,metering_point_id,contract_id,status,start_date,
+      actual_start_date,market_start_at,source,source_process,source_message_id)
+      values ($1,$2,$3,$4,$5,'active','2027-07-10','2027-07-10',$6,'ediel_qualified_source','supplier_switch_confirmation',gen_random_uuid())`,
+      [next.supply,A,next.id,next.point,next.contract,end])
+    await receive([{ from: '2027-06-30T23:00:00Z', until: end, kwh: 216 }])
+    await receive([{ from: end, until: '2027-07-31T23:00:00Z', kwh: 528 }], { who: next })
+    const result = await refusing('billing_underlay_invalid_segment', '22023', () => automate('2027-07'))
+    expect(result).toMatchObject({ readyForPricing: 1, needsReview: 1, failedCustomerIds: [own.id] })
+    expect(io.tasks).toMatchObject([{ customerId: own.id, meteringPointId: own.point }])
+    expect(await rows("select customer_id,total_kwh::int kwh from public.billing_underlays where status='validated'"))
+      .toEqual([{ customer_id: next.id, kwh: 528 }])
+    expect(await automate('2027-07')).toMatchObject({ readyForPricing: 2, needsReview: 0 })
+    expect(await billed()).toBe(744)
+  } finally {
+    await seed('delete from public.customer_supply_periods where id=$1', [next.supply])
+    await fixture.supplyTo(own, next)
+    await restore()
+  }
+}, 90_000)

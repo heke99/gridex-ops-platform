@@ -844,16 +844,21 @@ async function generateBillingUnderlaysOnce(
   const snapshotReviews: UnderlayGenerationRow[] = [];
   const failedCustomers = new Set<string>();
   const failedPeriods = new Set<string>();
-  const reviewFailure = async (row: JsonRecord, error: unknown) => {
+  const reviewFailure = async (row: JsonRecord, error: unknown, stage: "prepare" | "store" = "prepare") => {
     const customerId = text(row.customer_id);
     const meteringPointId = text(row.metering_point_id);
     const periodId = text(row.supply_period_id) ?? text(row.id);
     if (!customerId || !meteringPointId || !periodId) throw error;
-    // A transfer shares a single receipt. Only a local price check can hold
-    // one supply while the other is stored. Read and write failures still abort.
-    const manualSnapshot = input.intentKey && !customerScope && meteringPointId === meteringPointScope &&
+    // The manual receipt covers the whole point. Only a local price check can
+    // hold one supply while the other is stored.
+    const manualSnapshot = stage === "prepare" && input.intentKey && !customerScope && meteringPointId === meteringPointScope &&
       error instanceof UnderlaySnapshotError;
-    if (!manualSnapshot && (!input.automationRun || !(canReviewRow(error) || isUnderlayDataRefusal(error)))) throw error;
+    if (stage === "store") {
+      const ownSupply = periodsByMeter.get(meteringPointId)?.some(period =>
+        period.company_id === input.companyId && period.customer_id === customerId && period.id === periodId);
+      if (!input.automationRun || !ownSupply || !isUnderlayDataRefusal(error) || isSharedBillingFailure(error))
+        throw underlayWriteError(error);
+    } else if (!manualSnapshot && (!input.automationRun || !canReviewRow(error))) throw error;
     if (failedPeriods.has(periodId)) return;
     failedPeriods.add(periodId);
     const source = (valuesByMeter.get(meteringPointId) ?? []).filter(value =>
@@ -1674,11 +1679,12 @@ async function generateBillingUnderlaysOnce(
       ],
   }] : [];
 
-  // Keep the manual receipt atomic. During automation each point gets its own
-  // statement budget, including all segments for transfers on that point.
+  // Keep the manual receipt atomic. In automation, a transfer must not couple
+  // two customers. All price segments of one supply period still commit together.
   // A retry revalidates the sources and reuses the database's existing IDs.
   const batches = input.automationRun
-    ? Map.groupBy(pendingStores, entry => entry.underlay.metering_point_id).values()
+    ? Map.groupBy(pendingStores, ({ underlay }) =>
+        JSON.stringify([underlay.metering_point_id, underlay.customer_id, underlay.supply_period_id])).values()
     : [pendingStores];
   const intent = input.intentKey && input.createdBy ? {
     key: input.intentKey, companyId: input.companyId, actorUserId: input.createdBy, billingMonth: input.billingMonth,
@@ -1827,10 +1833,11 @@ async function generateBillingUnderlaysOnce(
         if (!contractId || !eligibleStores.some(({ underlay }) =>
           underlay.contract_id === contractId && object(underlay.payload).contract_price_timeline,
         )) {
-          if (!input.automationRun || !(canReviewRow(error) || isUnderlayDataRefusal(error))) throw underlayWriteError(error);
-          // The write is atomic per point. Do not retry an uncertain receipt
-          // or report any of its segments as saved in this pass.
-          for (const { underlay } of eligibleStores) await reviewFailure(underlay, error);
+          // An unscoped data refusal can only be attributed to the single supply
+          // behind this automated write. A manual receipt or unknown error must fail.
+          const refused = eligibleStores[0]?.underlay;
+          if (!refused || !input.automationRun) throw underlayWriteError(error);
+          await reviewFailure(refused, error, "store");
           break;
         }
 

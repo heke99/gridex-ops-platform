@@ -80,10 +80,19 @@ export function directionMismatchWarnings(contractDirection: string | null | und
     ? ['energy_direction_mismatch: Avtalet avser produktion men mätvärdena är sparade som förbrukning. Kontrollera mätpunktens riktning.'] : []
 }
 
-/** Databasen nekade just det här underlagets uppgifter, och inget sparades. Då granskas mätpunkten i
- *  stället för att bolagets körning stoppas. Fel bolag, behörighet och oväntade fel stoppar fortfarande. */
+// Bara fel som lagringen anger utan DETAIL för en enskild leveransperiod.
+// Fel med ett eget omfång, exempelvis nekat prisunderlag, prövas av sin respektive läsare.
+const CUSTOMER_REFUSALS = new Map([
+  ['billing_underlay_invalid_segment', '22023'],
+  ['billing_underlay_invalid_energy_direction', '22023'],
+  ['billing_underlay_exact_period_required', '22023'],
+  ['billing_underlay_qualified_supply_source_required', '23514'],
+  ['billing_underlay_value_not_gate_eligible', '23514'],
+  ['billing_underlay_quantity_must_be_positive_direction_is_separate', '23514'],
+])
+
 export function isUnderlayDataRefusal(error: unknown): boolean {
-  const { code, message } = (error ?? {}) as WriteError
-  return ['22023', '23503', '23514', 'P0001'].includes(String(code)) && typeof message === 'string' &&
-    /^billing_underlay_[a-z_]+$/.test(message) && !/tenant|_intent_|batch_result_count_mismatch/.test(message)
+  const { code, message, details } = (error ?? {}) as WriteError
+  return details == null && typeof code === 'string' && typeof message === 'string' &&
+    CUSTOMER_REFUSALS.get(message) === code
 }

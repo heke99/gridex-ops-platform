@@ -72,3 +72,24 @@ it('ett annat bolag kan inte läsa kunden', async () => {
   const customer = await supply('2027-07-10', company)
   await expect(months(customer, other)).rejects.toThrow('portal_consumption_customer_scope_invalid')
 })
+
+it('sparad juni i svensk kalender styr båda gränserna även när maj och juli följer normaltid', async () => {
+  const customer = await supply('2027-07-10', company)
+  await db.exec(`set session_replication_role=replica;
+    insert into billing_underlays(id,company_id,customer_id,metering_point_id,supply_period_id,underlay_year,underlay_month,
+      billing_period_start,billing_period_end,status,energy_direction,payload)
+    select gen_random_uuid(),company_id,customer_id,metering_point_id,id,2027,6,'2027-06-01','2027-07-01','validated','consumption',
+      jsonb_build_object('billing_period_start_instant','2027-05-31T22:00:00Z','billing_period_end_instant','2027-06-30T22:00:00Z')
+    from customer_supply_periods where customer_id='${customer}' and company_id='${company}';
+    set session_replication_role=origin`)
+  const totals = [743, 720, 217]
+  const page = await months(customer)
+  expect(page.map(row => row.total_kwh)).toEqual(totals)
+  expect(page.map(row => row.expected_seconds)).toEqual(totals.map(hours => hours * 3600))
+  await db.exec('set role service_role')
+  try {
+    const { rows } = await db.query<{ kwh: number }>(`select (r->>'total_kwh')::float8 kwh from jsonb_array_elements(
+      public.gridex_portal_consumption_page_v1($1,array[$2::uuid],'2027-05-01','2027-07-01')->'site_months') r order by r->>'month_key'`, [company, customer])
+    expect(rows.map(row => row.kwh)).toEqual(totals)
+  } finally { await db.exec('reset role') }
+})
