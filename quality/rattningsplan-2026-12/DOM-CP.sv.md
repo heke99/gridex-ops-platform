@@ -1,0 +1,32 @@
+# Spår CP: spärrlistor för godkända certifikatutfärdare
+
+## Vad som gäller när en lista har gått ut (SV.03)
+
+Den nya tillitskällan följer samma regel som de två äldre. Källorna säger samma sak.
+
+- **SV.03**, byggplanen avsnitt 8: "Går den inte att hämta gäller C06: sänd med föregående lista och larma. Det är beslutat av bolaget (SV.03)."
+- **SV.03**, övergången från R44.4: "beslutat den 21 december 2026. Sändningen fortsätter med föregående spärrlista och larm. Driftsättning godkänns separat."
+- **C06**: "Fortsätt sända med föregående lista, även när den har gått ut. Använd bara certifikat som är giltiga och inte finns i listan. Logga listans tid och resultat och larma direkt." Och: "Saknas även en tidigare lista stoppas sändningen."
+- **Teknisk Ediel-anvisning 24.A r7, A.3.2.1 s. 44**: "Om det inte går att hämta ny CRL från någon CDP så används närmast föregående CRL, även om dess giltighetstid har gått ut. Detta är en händelse som skall generera ett larm till administratören så att problemet kan åtgärdas."
+
+Den äldre koden, `crlTransportDecision` i `lib/ediel/security/crl/crlRefresh.ts`:
+
+```ts
+if (!input.snapshot || !(input.snapshot.thisUpdate.getTime() <= at)) return { action: 'hold', code: 'crl_missing_encrypted_send_stopped' }
+return at < input.snapshot.nextUpdate.getTime() ? { action: 'encrypt' } : { action: 'encrypt', previousCrl: true }
+```
+
+Samma funktion prövar även den nya källans lista vid varje sändning. Databasen kräver bara att en lista är hämtad och har börjat gälla.
+
+| Läge | Utfall |
+|---|---|
+| Listan har gått ut | Sändningen fortsätter. Larmet `crl_overdue` kommer direkt, och en påminnelse efter den inställda tiden. |
+| Ingen lista har hämtats | Stopp, som tidigare. |
+| Certifikatet finns i en hämtad lista | Stopp, även om listan har gått ut. |
+| En ny väg ska godkännas | Båda utfärdarnas listor måste gälla just då. |
+
+## Hämtning minst en gång per dygn
+
+Det befintliga jobbet hämtar utfärdarnas listor senast 24 timmar efter den senaste lyckade kontrollen, och som tidigare från tre minuter före listans slut (SV.15). En oförändrad lista är inget fel. En misslyckad förtida hämtning provas igen efter en timme. Den sparade listan används under tiden.
+
+Anvisningen s. 45 säger: "Om giltig CRL ej är inom marginaltiden, dvs CRL är ej på väg att gå ut, skall sökning i katalogen ej ske." Den dagliga hämtningen är en egen driftregel som går längre än så, men bara för en lista som gäller längre än ett dygn. En vanlig lista gäller i 24 timmar enligt A.3.5 och hämtas då redan enligt SV.15.

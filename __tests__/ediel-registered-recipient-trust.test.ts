@@ -19,7 +19,8 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc } }))
 vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: guard }))
 import { verifyEdielCertificateTrust, type EdielCertificateTrustAuthority } from '@/lib/ediel/security/certificateTrust'
 import { fetchIssuerLists, readIssuerLists } from '@/lib/ediel/security/crl/issuerLists'
-import { refreshCrlSources, supabaseCrlSnapshotStore } from '@/lib/ediel/security/crl/crlRefresh'
+import { crlTransportDecision, refreshCrlSources, supabaseCrlSnapshotStore } from '@/lib/ediel/security/crl/crlRefresh'
+import { effectiveCrlTimeLimit } from '@/lib/ediel/security/crl/crlSendGate'
 import type { CrlLdapPort } from '@/lib/ediel/security/crl/crlFetch'
 
 const actor = id(15), owner = id(16), route = id(17), receiver = '39901', address = 'nat@example.invalid'
@@ -51,8 +52,8 @@ function chain(v: Version) {
     const clean = list(0, 7200), later = list(1, 25 * 3600)
     run('ca', '-config', 'ca.cnf', '-revoke', 'leaf.pem')
     const pem = (file: string) => new X509Certificate(readFileSync(join(cwd, file)))
-    return { root: pem('issuer.pem'), leaf: pem('leaf.pem'), clean, later, revoked: list(2, 7200) }
-  } finally { rmSync(cwd, { recursive: true, force: true }) }
+    return { root: pem('issuer.pem'), leaf: pem('leaf.pem'), clean, later, revoked: list(2, 7200), make: list, remove: () => rmSync(cwd, { recursive: true, force: true }) }
+  } catch (error) { rmSync(cwd, { recursive: true, force: true }); throw error }
 }
 let db: PGlite, certs: Record<Version, ReturnType<typeof chain>>
 const one = async <T>(sql: string, args: unknown[] = []) => (await db.query<{ v: T }>(sql, args)).rows[0]?.v
@@ -152,7 +153,7 @@ beforeEach(async () => {
   guard.mockReset().mockResolvedValue({ isAdmin: true, isPlatformAdmin: true, userId: ADMIN })
 })
 afterEach(async () => { await db.exec('rollback'); vi.unstubAllEnvs(); expect(network).not.toHaveBeenCalled() })
-afterAll(async () => { await db?.close() })
+afterAll(async () => { for (const v of versions) certs?.[v].remove(); await db?.close() })
 
 it('trusts the exact registered certificates of both issuers only after lists and approval', async () => {
   expect(await read()).toBeNull()
@@ -219,20 +220,85 @@ it('lets an older edition decide alone, also when it says no', async () => {
   expect(await read()).toBeNull()
   expect(await read(B)).not.toBeNull()
 })
-it('stops when a list expires, raises an alarm and starts again with the next list', async () => {
-  await approved()
-  const keys = () => db.query<{ kind: string; event_key: string }>('select kind,event_key from gridex_certificate_trust.crl_alarms_v1()').then(r => r.rows)
-  expect(await keys()).toEqual([])
-  await seed(db, `update gridex_certificate_trust.issuer_crl_snapshots set this_update=now()-interval '2 hours',next_update=now()-interval '1 minute' where decision_id='${roots.v3}'`)
-  expect(await read()).toBeNull()
+const alarms = () => db.query<{ kind: string }>('select kind from gridex_certificate_trust.crl_alarms_v1() order by kind').then(r => r.rows.map(row => row.kind))
+const job = (over: Parameters<typeof directory>[0] = {}, now?: Date) => refreshCrlSources({ store: supabaseCrlSnapshotStore(), allowedHosts: [host],
+  fetch: async () => { throw Error('ldap only') }, ldap: directory(over), now })
+const saved = (v: Version, set: string) => seed(db, `update gridex_certificate_trust.issuer_crl_snapshots set ${set} where decision_id='${roots[v]}'`)
+// SV.03: en lista som har gått ut används vidare, med larm. En spärr i den stoppar ändå.
+it('keeps sending with the previous list after its time, with an alarm at once, and starts over with the next list', async () => {
+  // En verklig lista som går ut om några sekunder. Utgången prövas i databasen och i OpenSSL.
+  const short = certs.v3.make(0, Math.ceil((Date.now() - Date.parse(certs.v3.root.validFrom)) / 1000) + 4)
+  await fetchIssuerLists(directory({ v3: short }))
+  await approve((await evidence()).digest)
+  expect(await alarms()).toEqual([])
+  await new Promise(done => setTimeout(done, 5000))
+  const authority = (await read())!
+  expect(authority).toMatchObject({ registrationId: receipt })
+  const scope = { companyId: A, environment: 'production' as const, receiverEdielId: receiver }
+  expect(await verifyEdielCertificateTrust({ scope, leafPem: certs.v3.leaf.toString(), authority })).toMatchObject({ verified: true, previousCrl: true })
+  expect(crlTransportDecision({ snapshot: effectiveCrlTimeLimit(authority.crls), now: new Date(), family: 'PRODAT' })).toEqual({ action: 'encrypt', previousCrl: true })
+  // En ny väg godkänns bara med listor som gäller.
   expect(await ready()).toBe(false)
-  expect((await keys()).map(k => k.kind)).toEqual(['crl_issuer_stopped'])
-  expect((await readIssuerLists(ADMIN)).lists[1]).toMatchObject({ current: false, problem: expect.stringContaining('Listan har gått ut') })
-  // Det ordinarie hämtjobbet tar samma källor.
-  expect(await refreshCrlSources({ store: supabaseCrlSnapshotStore(), allowedHosts: [host], fetch: async () => { throw Error('ldap only') },
-    ldap: directory({ v3: certs.v3.later }) })).toMatchObject({ refreshed: 1, failed: 0, notDue: 1 })
+  expect(await evidence()).toEqual({ status: 'held', reason: 'crl_missing' })
+  expect((await readIssuerLists(ADMIN)).lists[1]).toMatchObject({ current: false, problem: expect.stringContaining('sänds vidare med den') })
+  // now() är transaktionens start. Larmet prövas därför med listans sparade tid flyttad bakåt.
+  await saved('v3', `this_update=now()-interval '1 hour',next_update=now()-interval '1 second'`)
+  expect(await alarms()).toEqual(['crl_overdue'])
+  await saved('v3', `this_update=now()-interval '27 hours',next_update=now()-interval '25 hours'`)
+  expect(await alarms()).toEqual(['crl_overdue_reminder'])
+  // Det ordinarie hämtjobbet tar samma källor. En källa utan svar slår inte ut listan.
+  const minute = new Date(Math.ceil((Date.now() + 1) / 600_000) * 600_000 - 25 * 3_600_000)
+  await saved('v3', `next_update='${minute.toISOString()}'`)
+  const turn = new Date(minute.getTime() + 25 * 3_600_000)
+  expect(await job({ v3: Error('down') }, turn)).toMatchObject({ refreshed: 0, failed: 1, notDue: 1 })
   expect(await read()).not.toBeNull()
-  expect(await keys()).toEqual([])
+  await saved('v3', `next_update=now()-interval '5 minutes'`)
+  expect(await job({ v3: certs.v3.later })).toMatchObject({ refreshed: 1, failed: 0, notDue: 1 })
+  expect(await read()).not.toBeNull()
+  expect(await alarms()).toEqual([])
+})
+it('still stops on a revocation in a list whose time has passed', async () => {
+  await approved()
+  await fetchIssuerLists(directory({ v2: certs.v2.revoked }))
+  await saved('v2', `this_update=this_update-interval '1 hour',next_update=now()-interval '1 minute'`)
+  expect(await read()).toBeNull()
+  expect(await evidence()).toEqual({ status: 'held', reason: 'certificate_revoked' })
+})
+it('stops when the list has never been fetched or has not started', async () => {
+  await approved()
+  await saved('v3', `this_update=clock_timestamp()+interval '1 hour',next_update=now()+interval '3 hours'`)
+  expect(await read()).toBeNull()
+  await seed(db, `delete from gridex_certificate_trust.issuer_crl_snapshots where decision_id='${roots.v3}'`)
+  expect(await read()).toBeNull()
+  expect(await evidence()).toEqual({ status: 'held', reason: 'crl_missing' })
+})
+it('fetches a long-lived list once a day, also an unchanged one, and a new revocation then stops', async () => {
+  await approved()
+  expect(await job()).toEqual({ refreshed: 0, failed: 0, notDue: 2 })
+  for (const v of versions) await saved(v, `fetched_at=now()-interval '24 hours',next_update=now()+interval '6 days'`)
+  // Samma lista: bara kontrolltiden är ny, och nästa körning väntar ett dygn. Det är inget fel.
+  expect(await job()).toEqual({ refreshed: 0, failed: 0, unchanged: 2 })
+  expect(await job()).toEqual({ refreshed: 0, failed: 0, notDue: 2 })
+  const [v2] = (await readIssuerLists(ADMIN)).lists
+  expect(v2.problem).toBeNull()
+  expect(Date.parse(v2.checkedAt!) - Date.parse(v2.fetchedAt!)).toBeGreaterThan(23 * 3_600_000)
+  await seed(db, `update gridex_certificate_trust.issuer_crl_checks set checked_at=now()-interval '24 hours'`)
+  expect(await job({ v2: certs.v2.revoked })).toMatchObject({ failed: 0 })
+  expect(await read()).toBeNull()
+  expect(await evidence()).toEqual({ status: 'held', reason: 'certificate_revoked' })
+})
+it('keeps a list that still applies when an early fetch fails, and tries again after an hour', async () => {
+  await approved()
+  await saved('v3', `fetched_at=now()-interval '24 hours',next_update=now()+interval '6 days'`)
+  const now = new Date()
+  expect(await job({ v3: Error('down') }, now)).toEqual({ refreshed: 0, failed: 1, notDue: 1 })
+  expect(await read()).not.toBeNull()
+  expect(await ready()).toBe(true)
+  expect(await alarms()).toEqual([])
+  expect((await readIssuerLists(ADMIN)).lists[1]).toMatchObject({ current: true, problem: expect.stringMatching(/svarade inte.*Den sparade listan gäller fortfarande/) })
+  expect(await job({}, new Date(now.getTime() + 59 * 60_000))).toEqual({ refreshed: 0, failed: 0, notDue: 2 })
+  await fetchIssuerLists(directory())
+  expect((await readIssuerLists(ADMIN)).lists[1]).toMatchObject({ current: true, problem: null })
 })
 it('raises an alarm an hour after approval when a list was never fetched', async () => {
   const kinds = async () => (await db.query('select kind from gridex_certificate_trust.crl_alarms_v1()')).rows
@@ -274,12 +340,13 @@ it('gives the list status to a super administrator only and keeps everything els
     expect(await one(`select coalesce(jsonb_agg(p.proname),'[]') v from pg_proc p where p.pronamespace='gridex_certificate_trust'::regnamespace
       and p.proname ~ '^(issuer_|current_issuers|root_pem|registered_re|approve_registered|existing_|require_existing|current_receipt)' and has_function_privilege('${role}',p.oid,'execute')`)).toEqual([])
     expect(await one(`select has_function_privilege('${role}','public.ediel_issuer_crl_status_v1(uuid)','execute') v`)).toBe(role === 'service_role')
-    for (const table of ['issuer_crl_snapshots', 'issuer_crl_failures', 'registered_recipient_approvals'])
+    for (const table of ['issuer_crl_snapshots', 'issuer_crl_failures', 'issuer_crl_checks', 'registered_recipient_approvals'])
       expect(await one(`select has_table_privilege('${role}','gridex_certificate_trust.${table}','select,insert,update,delete,truncate')
         or not (select relrowsecurity and relforcerowsecurity from pg_class where oid='gridex_certificate_trust.${table}'::regclass) v`)).toBe(false)
   }
   guard.mockResolvedValue({ isAdmin: true, isPlatformAdmin: true, userId: ADMIN })
   await approved()
-  for (const table of ['issuer_crl_snapshots', 'registered_recipient_approvals'])
+  await fetchIssuerLists(directory())
+  for (const table of ['issuer_crl_snapshots', 'issuer_crl_checks', 'registered_recipient_approvals'])
     await expect(scoped(() => db.exec(`delete from gridex_certificate_trust.${table}`), 'postgres')).rejects.toThrow(/immutable/)
 })

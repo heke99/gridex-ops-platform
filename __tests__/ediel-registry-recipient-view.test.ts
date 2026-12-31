@@ -29,8 +29,8 @@ const fixtures=[selected(1),selected(2,'existing'),selected(3,'absent'),selected
   {state:'held',reason:'route',receiverEdielId:'70008'},selected(9)]
 const ok=(data:unknown)=>({data,error:null})
 const lists={ready:false,lists:[
-  {version:'v2',sourceId:id(400),approved:true,current:true,fetchedAt:'2026-12-30T19:00:00Z',nextUpdate:'2026-12-31T19:00:00Z',failureCode:null,failedAt:null},
-  {version:'v3',sourceId:id(401),approved:true,current:false,fetchedAt:null,nextUpdate:null,failureCode:'crl_host_not_allowed',failedAt:'2026-12-30T19:00:00Z'}]}
+  {version:'v2',sourceId:id(400),approved:true,current:true,fetchedAt:'2026-12-30T19:00:00Z',checkedAt:'2026-12-30T19:00:00Z',nextUpdate:'2026-12-31T19:00:00Z',failureCode:null,failedAt:null},
+  {version:'v3',sourceId:id(401),approved:true,current:false,fetchedAt:null,checkedAt:null,nextUpdate:null,failureCode:'crl_host_not_allowed',failedAt:'2026-12-30T19:00:00Z'}]}
 const issuerCall=[issuers,{p_actor_user_id:userId}]
 const page=(offset:number)=>({companyId,planId,offset,rootsDigest:root,hasPriorPublication:false,
   startedAtMs:stamp+offset,finishedAtMs:stamp+offset+2,total:fixtures.length,rows:fixtures.slice(offset,offset+8)})

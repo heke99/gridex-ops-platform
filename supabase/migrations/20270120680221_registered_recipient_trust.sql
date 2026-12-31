@@ -1,7 +1,7 @@
 -- Tredje tillitskällan. Den används bara när både bolagets och plattformens
 -- äldre utgåvor saknas. Den kräver samtidigt en gällande godkänd rot, ett
 -- registreringskvitto för exakt väg och certifikat, superadministratörens
--- godkännande av just det underlaget, en spärrlista som gäller nu och att ingen
+-- godkännande av just det underlaget, en hämtad spärrlista och att ingen
 -- spärr eller återkallelse är känd. Kedja och lista verifieras fortfarande i
 -- TypeScript vid varje sändning. Bolagens egna stopp prövas oförändrat.
 BEGIN;
@@ -35,7 +35,7 @@ RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path=pg_catalog SET timezone='U
 DECLARE
  r public.platform_actor_routes%ROWTYPE; hit record; own record;
  receipt gridex_certificate_trust.registry_recipient_registrations%ROWTYPE;
- binding jsonb; route_row jsonb; wire text; roots jsonb; anchors jsonb; lists jsonb; root_end timestamptz; n integer; fresh boolean;
+ binding jsonb; route_row jsonb; wire text; roots jsonb; anchors jsonb; lists jsonb; root_end timestamptz; n integer; started boolean;
 BEGIN
  SELECT * INTO r FROM public.platform_actor_routes x WHERE x.id=p_route_id AND x.message_family='PRODAT';
  IF NOT FOUND THEN RETURN '{"status":"held","reason":"route_changed"}'; END IF;
@@ -80,8 +80,8 @@ BEGIN
  SELECT count(*),jsonb_agg(jsonb_build_array(d.id,d.version,d.root_sha256) ORDER BY d.version),
    jsonb_agg(gridex_certificate_trust.root_pem_v1(d.root_der) ORDER BY d.version),min(d.valid_to),
    jsonb_agg(l.crl_pem ORDER BY d.version),
-   bool_and((l.this_update<=clock_timestamp() AND l.next_update>clock_timestamp()) IS TRUE)
- INTO n,roots,anchors,root_end,lists,fresh FROM gridex_certificate_trust.current_issuers_v1() d
+   bool_and((l.this_update<=clock_timestamp()) IS TRUE)
+ INTO n,roots,anchors,root_end,lists,started FROM gridex_certificate_trust.current_issuers_v1() d
  LEFT JOIN LATERAL gridex_certificate_trust.issuer_list_v1(d.id) l ON true
  WHERE EXISTS(SELECT FROM jsonb_array_elements(receipt.leaves) v WHERE v->>'decisionId'=d.id::text
    AND v->>'version'=d.version AND v->>'rootSha256'=d.root_sha256);
@@ -90,7 +90,9 @@ BEGIN
  IF EXISTS(SELECT FROM public.ediel_certificates c WHERE own.ids ? c.id::text
    AND gridex_certificate_trust.recipient_revocation_known_v1(NULL,c) IS NOT FALSE)
  THEN RETURN '{"status":"held","reason":"certificate_revoked"}'; END IF;
- IF fresh IS NOT TRUE THEN RETURN '{"status":"held","reason":"crl_missing"}'; END IF;
+ -- SV.03: en lista som har gått ut är den föregående listan och används vidare, med larm.
+ -- Samma villkor som crlTransportDecision, som prövar listan igen vid varje sändning.
+ IF started IS NOT TRUE THEN RETURN '{"status":"held","reason":"crl_missing"}'; END IF;
 
  binding:=gridex_certificate_trust.platform_recipient_binding_v1(r.party_id,own.fps,true);
  SELECT v INTO route_row FROM jsonb_array_elements(binding->'routes') v WHERE v->>'registryId'=p_route_id::text;
@@ -111,7 +113,7 @@ BEGIN
     receipt.id,receipt.evidence_sha256,roots)::text,'UTF8')),'hex'));
 END $$;
 
--- Underlaget inför godkännandet. Då ska båda utfärdarnas listor vara hämtade.
+-- Underlaget inför godkännandet. Då ska båda utfärdarnas listor vara hämtade och gälla.
 CREATE FUNCTION gridex_certificate_trust.registered_recipient_evidence_v1(p_route_id uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path=pg_catalog AS $$
 DECLARE s jsonb:=gridex_certificate_trust.registered_recipient_state_v1(p_route_id);
