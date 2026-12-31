@@ -30,9 +30,9 @@ export async function searchAnswerAction(taskId: string, query: string): Promise
   if (!isUuid(taskId) || typeof query !== 'string' || query.trim().length < 2) return { hits: [], message: 'Skriv minst två tecken.' }
   try {
     const client = await createSupabaseServerClient(), view = await readAnswerView(client, taskId), isPlatformAdmin = isPlatformAdminContext(admin)
-    if (!view) return { hits: [], message: 'Du får inte se det här meddelandet.' }
+    if (!view) return { hits: [], message: 'Du får inte se det här meddelandet. Kontrollera att du har valt rätt bolag.' }
     const { hits, more } = await searchAnswerPoints(client, view, { isPlatformAdmin, canReadCustomer: isPlatformAdmin || canOpenCustomerDetail(admin.permissions) }, query.slice(0, 120))
-    if (!hits.length) return { hits, message: isPlatformAdmin ? 'Finns inte i något bolag.' : 'Finns inte hos er.' }
+    if (!hits.length) return { hits, message: isPlatformAdmin ? 'Ingen träff i något bolag. Kontrollera uppgifterna och sök igen.' : 'Ingen träff hos er. Kontrollera uppgifterna och sök igen.' }
     return { hits, message: more ? 'Fler träffar finns. Skriv mer för att hitta rätt.' : `${hits.length === 1 ? 'En träff' : `${hits.length} träffar`}.` }
   } catch { return { hits: [], message: 'Sökningen kunde inte göras. Försök igen.' } }
 }

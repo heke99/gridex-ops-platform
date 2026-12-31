@@ -264,22 +264,19 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
               Först ska testkonfigurationen vara komplett
             </h1>
             <p className="mt-2 max-w-4xl text-sm leading-6 text-slate-700">
-              Värdena i formuläret sparas i aktörskort, communication_routes och
-              ediel_route_profiles. Bolagets Ediel-ID och systemtestmottagare
-              sparas i databasen. Runtime ska läsa från ediel_actor_settings,
-              ediel_counterparties och ediel_system_test_settings — inte från
-              hårdkodade portalvärden.
+              Kontrollera bolagets Ediel-ID, sändvägar och mottagare för
+              systemtest innan du sparar inställningarna.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Badge tone={runtime.isReady ? "emerald" : "red"}>
-              {runtime.isReady ? "runtimekonfiguration komplett" : "runtimekonfiguration ofullständig"}
+              {runtime.isReady ? "testinställningarna är klara" : "fyll i testinställningarna"}
             </Badge>
             <Badge tone={errorCount > 0 ? "red" : "emerald"}>
-              konfigurationsfel {errorCount}
+              fel i inställningarna {errorCount}
             </Badge>
             <Badge tone={warningCount > 0 ? "amber" : "emerald"}>
-              konfigurationsvarningar {warningCount}
+              varningar {warningCount}
             </Badge>
             <Link
               href="/admin/ediel/system-tests"
@@ -312,7 +309,7 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
       {runtime.issues.length > 0 ? (
         <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5">
           <h2 className="text-lg font-semibold text-slate-950">
-            Readiness issues
+            Kontrollera testinställningarna
           </h2>
           <div className="mt-4 space-y-3">
             {runtime.issues.map((issue) => (
@@ -337,19 +334,19 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
         </section>
       ) : (
         <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-sm text-emerald-800">
-          Runtimekonfigurationen saknar konfigurationsfel. Detta är inte ett
-          AGT-godkännande eller ett besked att samtliga startkontroller är uppfyllda.
+          Testinställningarna har inga kända fel. Kontrollera också startvillkoren nedan.
+          Aktörstestet behöver ett separat godkännande.
         </section>
       )}
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-5" aria-label="AGT-miljögrindar">
-        <h2 className="text-lg font-semibold text-slate-950">AGT-miljögrind per testpaket</h2>
-        <p className="mt-2 text-sm">En uppfylld miljögrind är inte certifiering. Profil-, transport- och låskontroller gäller fortfarande vid start.</p>
+      <section className="rounded-2xl border border-slate-200 bg-white p-5" aria-label="Startvillkor för aktörstest">
+        <h2 className="text-lg font-semibold text-slate-950">Startvillkor per testpaket</h2>
+        <p className="mt-2 text-sm">En godkänd kontroll innebär inte certifiering. Vid start kontrolleras även bolagets uppgifter, sändvägen och om ett test redan pågår.</p>
         {Array.from(gates, ([family, gate]) => (
           <div key={family} className="mt-3 text-sm">
-            <strong>{family}: {gate?.ok ? "miljögrind uppfylld" : "start blockerad"}</strong>
+            <strong>{family}: {gate?.ok ? "startvillkoren är uppfyllda" : "Kontrollera uppgifterna nedan före start"}</strong>
             <ul className="mt-1 list-disc pl-5">
-              {(gate?.blockingIssues ?? ["Välj bolag för att utvärdera miljögrinden."]).map((issue) => <li key={issue}>{issue}</li>)}
+              {(gate?.blockingIssues ?? ["Välj bolag för att se startvillkoren."]).map((issue) => <li key={issue}>{issue}</li>)}
               {(gate?.warnings ?? []).map((warning) => <li key={warning}>{warning}</li>)}
             </ul>
           </div>
@@ -359,12 +356,10 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
       <section className="rounded-2xl border border-slate-200 bg-white p-6">
         <div className="mb-5">
           <h2 className="text-lg font-semibold text-slate-950">
-            Leverantörens AGT-info
+            Leverantörens testinställningar
           </h2>
           <p className="mt-1 text-sm text-slate-700">
-            Det är här du lägger in aktiv leverantör/tenant. För framtida
-            SaaS-kunder ändras samma fält till kundens bolagsnamn, Ediel-id och
-            e-post/routing.
+            Ange leverantörens bolagsnamn, Ediel-ID, e-postadress och sändväg.
           </p>
         </div>
 
@@ -545,7 +540,7 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
 
           <div className="xl:col-span-2">
             <button className="rounded-xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800">
-              Spara AGT-runtime
+              Spara testinställningarna
             </button>
           </div>
         </form>
@@ -578,9 +573,9 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
                 Testfall 2026A
               </h2>
               <p className="mt-1 text-sm text-slate-700">
-                Kör ett test åt gången. L1/L7 genererar först
-                draft/prepared-payload som öppnas för kontroll innan du skickar.
-                L2–L5 ska vänta på inbound från Edielportalen.
+                Kör ett test åt gången. För L1 och L7 öppnas först ett utkast
+                som du kontrollerar innan du skickar. För L2–L5 väntar du på
+                meddelanden från Edielportalen.
               </p>
             </div>
             <Badge tone="emerald">testläge separat från produktion</Badge>
@@ -661,9 +656,9 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
                   <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs leading-5 text-emerald-900">
                     <div className="font-semibold">Portal → Aktör</div>
                     <div>
-                      Starta testet i Edielportalen och importera inbound{" "}
-                      {testCase.messageCode}. Skapa sedan CONTRL + APERAK från
-                      inbound-raden.
+                      Starta testet i Edielportalen och hämta meddelandet{" "}
+                      {testCase.messageCode}. Skapa sedan kvittenserna CONTRL och APERAK
+                      från meddelandet.
                     </div>
                   </div>
                 )}
@@ -694,7 +689,7 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
                       <option value="smime">Krypterat test</option>
                     </select>
                     <button disabled={!companyId || !runtime.isReady || !gate?.ok} className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-200">
-                      Skapa run {testCase.testCaseCode}
+                      Skapa testkörning {testCase.testCaseCode}
                     </button>
                   </form>
 
@@ -721,8 +716,8 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
                         className="rounded-xl bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-300"
                       >
                         {hasRun
-                          ? "Generera draft / öppna payload"
-                          : "Skapa run först"}
+                          ? "Skapa utkast och visa innehållet"
+                          : "Skapa testkörningen först"}
                       </button>
                     </form>
                   ) : (
@@ -730,7 +725,7 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
                       href={`/admin/ediel/agt/${testCase.testCaseCode}${companyId ? `?companyId=${encodeURIComponent(companyId)}` : ""}`}
                       className="rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-100"
                     >
-                      Importera/koppla inbound
+                      Hämta eller koppla inkommande meddelande
                     </Link>
                   )}
                 </div>
@@ -745,12 +740,12 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
           Praktisk körordning
         </h2>
         <p className="mt-2 text-sm leading-6 text-emerald-900">
-          Spara AGT-runtime först. Starta L1 i Edielportalen, skapa L1-run här,
-          fyll i balansansvarig/BRP Ediel-id och generera draften. Kontrollera
-          payloaden på meddelandesidan innan du klickar Skicka. L2-L5 är Portal
-          → Aktör: starta testet i portalen, importera inbound PRODAT och skapa
-          CONTRL + APERAK från inbound-raden. Öppna även kvittenspayload innan
-          skick. Kör L7 sist som outbound Z09-draft.
+          Spara testinställningarna först. Starta L1 i Edielportalen och skapa testkörningen här.
+          Fyll i den balansansvariges Ediel-ID och skapa utkastet. Kontrollera
+          innehållet på meddelandesidan innan du klickar på Skicka. För L2–L5
+          startar du testet i portalen, hämtar PRODAT och skapar kvittenserna
+          CONTRL och APERAK från meddelandet. Kontrollera även kvittenserna
+          innan du skickar dem. Kör L7 sist med ett utkast till utgående Z09.
         </p>
       </section>
     </div>

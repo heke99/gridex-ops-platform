@@ -23,8 +23,8 @@ export async function saveAgtReadinessAction(formData: FormData) {
   const actorRole = stringValue(formData, 'actorRole')
   const messageFamily = stringValue(formData, 'messageFamily')
 
-  if (!companyId) throw new Error('Bolag saknas.')
-  if (!actorRole || !['supplier', 'esco'].includes(actorRole)) throw new Error('Välj en giltig aktörsroll explicit.')
+  if (!companyId) throw new Error('Välj bolag.')
+  if (!actorRole || !['supplier', 'esco'].includes(actorRole)) throw new Error('Välj bolagets aktörsroll.')
 
   if (messageFamily !== 'PRODAT' && messageFamily !== 'UTILTS') throw new Error('Välj en giltig meddelandetyp.')
 
@@ -37,7 +37,7 @@ export async function saveAgtReadinessAction(formData: FormData) {
   ].every(Boolean)
   if (allConfirmed && !approvalVersion) throw new Error('Fyll i vilken godkännandeversion som gäller i Edielportalen. Utan den kan bolaget inte markeras som klart.')
   if (approvalVersion && !/^(?=.*\d)[\p{L}\d][\p{L}\d ._/()-]{0,39}$/u.test(approvalVersion)) throw new Error('Godkännandeversionen ska vara den beteckning som står i Edielportalen, till exempel 2026A eller 1.0.')
-  if (!await canPrepareActorTest(companyId)) throw new Error('Det här bolaget kan inte förbereda aktörsprov nu.')
+  if (!await canPrepareActorTest(companyId)) throw new Error('Det här bolaget kan inte förbereda aktörstest nu. Kontrollera bolagets status i bolagslistan.')
   const now = new Date().toISOString()
   const { data: role, error: roleError } = await tenantSelect(companyId, 'tenant_actor_roles', 'id')
     .eq('environment', 'production')
@@ -45,7 +45,7 @@ export async function saveAgtReadinessAction(formData: FormData) {
     .lte('valid_from', now)
     .or(`valid_to.is.null,valid_to.gt.${now}`)
     .limit(1).maybeSingle()
-  if (roleError) throw new Error('Det gick inte att kontrollera bolagets roll.')
+  if (roleError) throw new Error('Det gick inte att kontrollera bolagets roll. Ladda om sidan och försök igen.')
   if (!role) throw new Error('Bolaget saknar den valda rollen. Kontrollera bolagets uppgifter.')
 
   const readinessStatus = allConfirmed ? 'portal_ready' : 'not_ready'
@@ -77,7 +77,7 @@ export async function saveAgtReadinessAction(formData: FormData) {
       onConflict: 'company_id,actor_role,message_family',
     })
 
-  if (error) throw error
+  if (error) throw new Error('Det gick inte att bekräfta att förberedelserna sparades. Ladda om sidan och kontrollera statusen.', { cause: error })
   revalidatePath('/admin/ediel/readiness')
   revalidatePath('/admin/ediel/test-center')
 }

@@ -28,7 +28,11 @@ type InvitationRow = {
 // Databasklienten kan lämna ett vanligt objekt. Spara bara feltexten.
 function provisioningError(error: unknown, fallback: string) {
   const value = typeof error === 'object' && error && 'message' in error ? error.message : error
-  return typeof value === 'string' && value.trim() && value.trim() !== '[object Object]' ? value.trim() : fallback
+  if (typeof value !== 'string' || !value.trim() || value.trim() === '[object Object]') return fallback
+  // I jobbets interna logg behåller vi databasens felkod men aldrig detaljer ur raden.
+  const code = error && typeof error === 'object' && 'code' in error ? error.code : null
+  return !(error instanceof Error) && typeof code === 'string' && /^[A-Z0-9]{5}$/.test(code)
+    ? value.trim() + ' · ' + code : value.trim()
 }
 
 async function complete(input: {

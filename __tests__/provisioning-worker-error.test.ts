@@ -15,6 +15,8 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
 it.each(['auth_invite','ediel_readiness_revalidate'])('skriver begripligt fel för %s', async job_key => {
   for (const [error, expected] of [
     [{ message: 'Tillfälligt avbrott', details: 'private' }, 'Tillfälligt avbrott'],
+    [{ message: 'Tillfälligt avbrott', code: '55P03', details: 'private' }, 'Tillfälligt avbrott · 55P03'],
+    [{ message: 'Tillfälligt avbrott', code: 'private' }, 'Tillfälligt avbrott'],
     [new Error('Försök senare'), 'Försök senare'], ['Försök igen', 'Försök igen'],
     [{ details: 'private' }, null], [{ message: ' ' }, null], [null, null],
   ] as const) {

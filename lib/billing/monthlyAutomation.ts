@@ -219,9 +219,16 @@ export async function runMonthlyBillingAutomationForCompany(input: { companyId: 
               internalDrafts: drafts, prepared: drafts.length, blocked: pending, failed: 0 },
           }
         }
+        // Nekade avtal för en redan utesluten kund räknas via den osparade raden.
+        // Ett avtal utan sådan rad eller utan säker kundkoppling måste fortfarande prövas.
+        const unsavedPrices = new Set(underlayResult.unsavedPriceReviewContractIds)
+        const reviewContracts = underlayResult.priceTimelineReviewContractIds?.filter(id => {
+          const owner = underlayResult.priceTimelineReviewOwners?.[id]
+          return !owner || !failedCustomers.has(owner) || !unsavedPrices.has(id)
+        })
         const preparation = await prepareInvoiceDraftsForReview({
           companyId: input.companyId, billingMonth: periodMonth, environment, provider, actorUserId,
-          priceTimelineReviewContractIds: underlayResult.priceTimelineReviewContractIds,
+          priceTimelineReviewContractIds: reviewContracts,
           ...(failedCustomers.size ? { failedCustomerIds: [...failedCustomers] } : {}),
           ...(provider === 'file_export' && environment === 'test' ? {
             freshPriceableUnderlayIds: underlayResult.results.flatMap(row =>

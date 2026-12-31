@@ -73,7 +73,7 @@ export default function AnswerForm({ view, page, isPlatformAdmin, now }: { view:
   })
 
   return <>
-    {outcome ? <p role={outcome.ok ? 'status' : 'alert'} className={`rounded-2xl border p-4 text-sm font-semibold ${outcome.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-950' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>{outcome.message}</p> : null}
+    {outcome ? <p role={outcome.ok ? 'status' : 'alert'} className={`rounded-2xl border p-4 text-sm font-semibold ${outcome.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-950' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>{outcome.message}{!outcome.ok ? ' Kontakta Gridex om du behöver hjälp med uppgiften.' : null}</p> : null}
 
     <section className={card}>
       <h2 className="text-lg font-semibold">Det här har hänt</h2>
@@ -82,7 +82,7 @@ export default function AnswerForm({ view, page, isPlatformAdmin, now }: { view:
         {view.dueAt === null ? 'Svara så snart det går.' : late ? `Svaret skulle ha skickats senast ${formatAdminDateTime(view.dueAt)}. Det går fortfarande att svara. Gör det så snart du kan.` : `Svara senast ${formatAdminDateTime(view.dueAt)}.`}</p> : null}
       <p className="mt-1 text-sm">Nätägare: {receiver ?? 'okänd'}. Svaret skickas från {view.companyName}.</p>
       {replies.map(reply => <p key={reply.id} role="status" className="mt-2 text-sm font-semibold text-emerald-800">
-        {reply.status === 'sent' ? `Skickat kl. ${formatAdminDateTime(reply.at)}` : reply.status === 'delivery_uncertain' ? `Skickades ${formatAdminDateTime(reply.at)}, men det är osäkert om det kom fram` : `Klart och på väg sedan ${formatAdminDateTime(reply.at)}`}. {reply.outcome === 'negative' ? 'Svaret var nej.' : 'Svaret var ja.'}
+        {reply.status === 'sent' ? `Skickat kl. ${formatAdminDateTime(reply.at)}` : reply.status === 'delivery_uncertain' ? `Osäkert om svaret från ${formatAdminDateTime(reply.at)} kom fram. Kontrollera med nätägaren innan du svarar igen` : `Klart och på väg sedan ${formatAdminDateTime(reply.at)}`}. {reply.outcome === 'negative' ? 'Svaret var nej.' : 'Svaret var ja.'}
       </p>)}
       {elsewhere ? <p className="mt-2 text-sm font-semibold">Nätägaren fick svaret på annat sätt. Anteckning {formatAdminDateTime(elsewhere.at)}: {elsewhere.note}</p> : null}
     </section>
@@ -95,7 +95,7 @@ export default function AnswerForm({ view, page, isPlatformAdmin, now }: { view:
         {line.start ? <div className="flex gap-2"><dt className="font-semibold">Datum</dt><dd>{line.start}</dd></div> : null}
       </dl>
       <div className="mt-3 text-sm">
-        {line.hits.filter(hit => hit.company === null).length === 0 ? <p>{isPlatformAdmin ? `Finns inte hos ${view.companyName}.` : 'Finns inte hos er.'}</p> : null}
+        {line.hits.filter(hit => hit.company === null).length === 0 ? <p>{isPlatformAdmin ? `Finns inte hos ${view.companyName}.` : 'Finns inte hos er.'} Kontrollera numret eller sök på kundens namn.</p> : null}
         {line.hits.map(hit => <p key={hit.key} className={hit.company ? 'text-amber-900' : ''}>{hit.company ? `Finns i ett annat bolag, ${hit.company}: ${hit.label}. Svaret skickas ändå från ${view.companyName} och kopplas inte dit.` : `Finns hos oss: ${hit.label}`}</p>)}
       </div>
       {canChoose ? <fieldset disabled={pending || confirming} className="mt-3 space-y-2">
@@ -111,7 +111,7 @@ export default function AnswerForm({ view, page, isPlatformAdmin, now }: { view:
       </fieldset> : null}
     </section>)}
 
-    {!view.mayAnswer && !answered && !elsewhere ? <section className={card}><p className="text-sm font-semibold">Du får inte svara på det här meddelandet.</p>
+    {!view.mayAnswer && !answered && !elsewhere ? <section className={card}><p className="text-sm font-semibold">Du får inte svara på det här meddelandet. Be någon med rätt att svara ta hand om det.</p>
       <p className="text-sm">{view.answerers.length ? `Får svara: ${view.answerers.join(', ')}.` : 'Ingen i bolaget får svara. Kontakta Gridex.'}</p></section> : null}
 
     {!answered && !elsewhere ? <section className={card}>
@@ -124,7 +124,7 @@ export default function AnswerForm({ view, page, isPlatformAdmin, now }: { view:
       {search ? <div className="mt-2 space-y-2 text-sm"><p role="status">{search.message}</p>
         {search.hits.map(hit => <div key={hit.key} className="rounded-xl border border-slate-200 p-3"><p>{hit.label}{hit.company ? ` · bolag ${hit.company}, kan inte kopplas` : ''}</p>
           {hit.switches.length ? <button type="button" disabled={!canChoose} className={`${secondary} mt-2`} onClick={() => setExtra(all => [...all, ...hit.switches.filter(item => !all.some(own => own.id === item.id))])}>Visa bytet bland svaren</button>
-            : hit.company ? null : <p className="text-xs">Inget öppet byte finns här.</p>}</div>)}</div> : null}
+            : hit.company ? null : <p className="text-xs">Inget öppet byte finns här. Kontrollera att du har valt rätt anläggning.</p>}</div>)}</div> : null}
     </section> : null}
 
     {uncertain ? <section className={card}><h2 className="text-lg font-semibold">Inget entydigt svar</h2>
@@ -144,7 +144,7 @@ export default function AnswerForm({ view, page, isPlatformAdmin, now }: { view:
       </div> : <div className="flex flex-wrap gap-2">
         {canChoose ? <button type="button" disabled={!complete || pending} className={primary} onClick={() => { setOutcome(null); setConfirming(true) }}>Granska svaret</button> : null}
         {view.mayAnswer ? <button type="button" disabled={pending} className={secondary} onClick={() => run(() => checkAgainAction(view.taskId))}>{pending ? 'Kontrollerar' : 'Kontrollera igen'}</button> : null}
-        {receiver ? <p className="w-full text-xs text-slate-700">Skickas via Ediel. Kontrollera igen när du har rättat uppgifter om kunden eller bytet.</p> : <p role="alert" className="w-full text-sm text-amber-900">Det går inte att avgöra säkert vart svaret ska. Därför kan inget skickas härifrån.</p>}
+        {receiver ? <p className="w-full text-xs text-slate-700">Skickas via Ediel. Kontrollera igen när du har rättat uppgifter om kunden eller bytet.</p> : <p role="alert" className="w-full text-sm text-amber-900">Det går inte att avgöra vem som ska få svaret. Kontakta Gridex för att kontrollera nätägarens uppgifter.</p>}
       </div>}
     </section> : null}
 

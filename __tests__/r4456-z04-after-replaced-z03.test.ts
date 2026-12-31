@@ -13,6 +13,10 @@ import { stockholmDay } from './helpers/registeredSupplyBasisFixture'
 import { clientA, gridex, NETWORK, receive, smtpEnvironment, startSupplyReceptionStack, type Company } from './helpers/supplyReceptionStack'
 import { buildCancellationProspectiveZ04 } from '@/scripts/helpers/ediel-cancellation-prospective-source-2ea'
 
+// Provstacken installerar 26.A och skapar E2SE6A. Även PGlite ska se samma
+// mottagningsdag efter årsskiftet, innan 27.A tar över i april.
+vi.hoisted(() => { vi.setSystemTime(new Date('2027-01-05T10:00:00+01:00')) })
+
 const io = vi.hoisted(() => ({ db: null as unknown as PGlite }))
 const delivery = vi.hoisted(() => vi.fn(async () => { throw new Error('external_delivery_forbidden') }))
 vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: delivery }) } }))
@@ -59,7 +63,7 @@ beforeAll(async () => {
       update public.ediel_messages set status = 'queued' where id = p_message_id;
       return jsonb_build_object('status', 'queued', 'messageId', p_message_id); end $f$`)
 }, 300_000)
-afterAll(async () => { vi.unstubAllEnvs(); expect(delivery).not.toHaveBeenCalled(); await io.db?.close() })
+afterAll(async () => { vi.useRealTimers(); vi.unstubAllEnvs(); expect(delivery).not.toHaveBeenCalled(); await io.db?.close() })
 
 type Case = Awaited<ReturnType<typeof replacedAndSent>>
 const z03Wire = (c: Company, point: string, li: string, subtype: Subtype) => {

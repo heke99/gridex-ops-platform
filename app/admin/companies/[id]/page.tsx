@@ -457,7 +457,7 @@ function CompanySetupControlPanel({
   const productionStatus = rowText(companyRow, 'ediel_production_status', 'production_status') ?? 'not_ready'
   const edielPrepared = readiness === 'ready'
   const edielLive = productionLive && productionStatus === 'live' && edielPrepared
-  const edielStatus = edielLive ? 'Markerat som live' : edielPrepared ? 'Förberedd' : readiness === 'blocked' ? 'Åtgärd krävs' : 'Kunde inte kontrolleras'
+  const edielStatus = edielLive ? 'I drift' : edielPrepared ? 'Förberedd' : readiness === 'blocked' ? 'Åtgärd krävs' : 'Kunde inte kontrolleras'
   const edielTone = edielLive ? 'green' : edielPrepared ? 'amber' : 'slate'
   const testsApproved = actorSummary?.actorTestStatus === 'approved'
   const internalBlockers = simpleList(contractReadiness?.internal_blockers).map(blockerCopy)

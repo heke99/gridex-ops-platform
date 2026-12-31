@@ -37,7 +37,7 @@ export type PointSearchResult = { labels: string[]; message: string }
 
 export async function searchMailPoints(companyId: string, messageId: string, _previous: PointSearchResult, form: FormData): Promise<PointSearchResult> {
   const admin = await requireAdminActionAccess()
-  const denied = { labels: [], message: 'Det går inte att söka från det här mejlet.' }
+  const denied = { labels: [], message: 'Det går inte att söka från det här mejlet. Kontrollera att du har valt rätt bolag och får svara på mejlet.' }
   if (typeof companyId !== 'string' || typeof messageId !== 'string' || !UUID.test(companyId) || !UUID.test(messageId)) return denied
   const query = String(form.get('query') ?? '').trim()
   if (query.length < 2 || query.length > 120) return { labels: [], message: 'Skriv minst två och högst 120 tecken.' }
@@ -52,7 +52,7 @@ export async function searchMailPoints(companyId: string, messageId: string, _pr
     }, query)
     const labels = groups.flatMap(({ company, options }) => options.map(option =>
       company.id === companyId ? option.label : company.name + ' · ' + option.label))
-    const none = isPlatformAdmin ? 'Finns inte i något bolag.' : 'Finns inte hos er.'
+    const none = isPlatformAdmin ? 'Ingen träff i något bolag. Kontrollera numret och sök igen.' : 'Ingen träff hos er. Kontrollera numret och sök igen.'
     const more = labels.length > 25 || groups.some(group => group.more)
     return { labels: labels.slice(0, 25), message: !labels.length ? none : more ? 'Fler träffar finns. Skriv mer för att hitta rätt.' : 'Sökningen är klar.' }
   } catch {

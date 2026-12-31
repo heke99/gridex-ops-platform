@@ -10,6 +10,10 @@ import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 import { mailIn, mailWire, startProdatMailStack, type MailWire } from './helpers/prodatMailStack'
 import { clientA, clientB, id, NETWORK, noticeWire, ownPoint, quietly, smtpEnvironment, type Company } from './helpers/supplyReceptionStack'
 
+// Provstacken installerar 26.A och skapar E2SE6A. Även PGlite ska se samma
+// mottagningsdag efter årsskiftet, innan 27.A tar över i april.
+vi.hoisted(() => { vi.setSystemTime(new Date('2027-01-05T10:00:00+01:00')) })
+
 const io = vi.hoisted(() => ({ db: null as unknown as PGlite, sendMail: vi.fn() }))
 vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: io.sendMail }) } }))
 vi.mock('server-only', () => ({}))
@@ -66,7 +70,7 @@ beforeAll(async () => {
     ${company ? `insert into company_memberships(company_id,user_id,membership_role,status,is_active,accepted_at) values('${company}','${user}','${role}','active',true,now())`
       : `insert into admin_users(user_id,role,is_active) values('${user}','super_admin',true)`}`)
 }, 400_000)
-afterAll(() => io.db?.close())
+afterAll(async () => { vi.useRealTimers(); vi.unstubAllEnvs(); await io.db?.close() })
 
 describe('vem som får svara', () => {
   it('ägaren svarar nej på ett Z04 för en okänd anläggning, en gång, och uppgiften stängs själv', async () => {
@@ -179,6 +183,8 @@ describe('bara svar som reglerna tillåter', () => {
   it('samma meddelande en gång till avvisas automatiskt som dubblett', async () => {
     const wire = { code: 'Z04', objects: [{ reason: 'Z22', point: unknownPoint() }], reference: 'DUBBLETT0001' }
     await received(clientA, wire)
+    // Det första originalet måste ha skapats strikt före dubbletten (40/103).
+    vi.setSystemTime(Date.now() + 1_000)
     const { message } = await received(clientA, wire, raw => raw.replace(/(UNB[^']*)DUBBLETT0001/, '$1DUBBLETT0002').replace("UNZ+1+DUBBLETT0001'", "UNZ+1+DUBBLETT0002'"))
     expect((await replies(message)).map(reply => reply.codes)).toEqual([['40/103']])
   }, 120_000)

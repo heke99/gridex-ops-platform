@@ -139,9 +139,9 @@ En plattformsadministratör öppnar **/admin/ediel/readiness**. Gör detta per m
 
 | Avsnitt och fält | Vad du gör | Om något saknas eller avviker |
 | --- | --- | --- |
-| AGT readiness · Bolag, Aktörsroll, Meddelandefamilj | Välj eget bolag, supplier / DDQ för elhandel, och rätt familj. | Bolag och roll krävs. Kontrollera familjen som är förvald. |
-| Approval version, Testresurs namn och Testresurs e-post | Ange version och kontaktuppgifter till den som utför provet. | Frivilliga uppgifter. Utan dem får nästa handläggare leta upp testansvarig. |
-| Testresurs bekräftad, Edielportalen-login bekräftad, Application system valt, EDI system valt | Kontrollera de fyra förberedelserna och välj **Spara readiness**. | En tom ruta ger ofullständiga förberedelser. Även med fyra kryss krävs ett godkänt portalbevis. |
+| Förbered aktörstestet · Bolag, Aktörsroll, Meddelandefamilj | Välj eget bolag, Elhandlare, och rätt familj. | Bolag och roll krävs. Kontrollera familjen som är förvald. |
+| Godkännandeversion, Testansvarigs namn och Testansvarigs e-post | Ange version och kontaktuppgifter till den som utför provet. | Versionen krävs när alla fyra förberedelser är bekräftade. Hämta den i Edielportalen. |
+| Testresurs bekräftad, Inloggning i Edielportalen bekräftad, Affärssystem valt, System för meddelandeutbyte valt | Kontrollera de fyra förberedelserna och välj **Spara förberedelserna**. | En tom ruta ger ofullständiga förberedelser. Även med fyra kryss krävs ett godkänt portalbevis. |
 | System och version i Edielportalen · System och Version | Kontrollera plattformens systemnamn och version för PRODAT respektive UTILTS. Båda krävs. | Fel system gör beviset oanvändbart. En ändring i ett redan registrerat system påverkar även andra bolag. Ändra bara vid ett verkligt systembyte. |
 | Registrera portalens status · Bolag och roll, Meddelandetyp | Välj samma bolag, roll och familj som i portalprovet. | Provet gäller bara den valda kombinationen. |
 | Portalens status, När portalen visade det | Registrera det verkliga resultatet och datum med svensk tid. | Under test och Ej godkänd ger ingen rätt till produktion. Framtida, ogiltig eller tvetydig tid godtas inte. Efter ändring behövs ett nytt bevis. |

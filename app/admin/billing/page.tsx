@@ -445,7 +445,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
         {params.prepared === '1' ? (
           <p role={draftFailures ? 'alert' : 'status'} className="rounded-2xl border border-slate-200 bg-white px-5 py-4 text-sm text-slate-800">
             {draftFailures ? 'Det gick inte att förbereda alla utkast. Kontrollera felen i listan.' :
-              draftBlocked ? 'Vissa underlag behöver granskas.' : 'Fakturaunderlagen har uppdaterats.'}
+              draftBlocked ? 'Vissa underlag behöver granskas. Öppna de stoppade underlagen i listan och kontrollera vad som saknas.' : 'Fakturaunderlagen har uppdaterats.'}
             {params.draft_created !== undefined ? <span className="block">
               Skapade {batchResultCount(params.draft_created)} · Befintliga {batchResultCount(params.draft_existing)} · Stoppade {draftBlocked} · Misslyckade {draftFailures}
             </span> : null}

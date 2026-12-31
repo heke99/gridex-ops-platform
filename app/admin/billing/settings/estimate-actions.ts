@@ -20,13 +20,13 @@ function whole(formData: FormData, name: string, min: number, max: number): numb
 /** Behörighet och bolag prövas på servern. Formuläret visar bara vilket bolag sidan gällde. */
 async function scope(formData: FormData, permission: 'billing.settings.manage' | 'billing_underlay.write') {
   let actor: Awaited<ReturnType<typeof requireAdminActionAccess>>
-  try { actor = await requireAdminActionAccess([permission]) } catch { return { refusal: 'Du saknar behörighet att ändra uppgiften.' } }
+  try { actor = await requireAdminActionAccess([permission]) } catch { return { refusal: 'Du får inte ändra uppgiften. Be en behörig kollega göra ändringen.' } }
   const { companyId } = await resolveAdminSelectedCompanyReadScope(actor, { allowMissing: true })
   if (!companyId || formData.get('expected_company_id') !== companyId) {
     return { refusal: 'Bolagsvalet har ändrats sedan sidan visades. Ladda om sidan och försök igen.' }
   }
-  try { await requireCompanyOperationalForWrites(companyId) } catch (error) {
-    return { refusal: error instanceof Error ? error.message : FAILED }
+  try { await requireCompanyOperationalForWrites(companyId) } catch {
+    return { refusal: 'Det går inte att spara för det här bolaget just nu. Kontrollera bolagets status och försök igen.' }
   }
   return { actorUserId: actor.userId, companyId }
 }
@@ -41,7 +41,7 @@ export async function saveEstimateSettingsAction(_previous: EstimateActionState,
   const maxConsecutiveMonths = whole(formData, 'max_consecutive_months', 1, 2)
   const waitDays = whole(formData, 'wait_days', 1, 60)
   if (expectedRevision === null || privateAnnualKwh === null || privateApartmentAnnualKwh === null || businessAnnualKwh === null || maxConsecutiveMonths === null || waitDays === null) {
-    return { status: 'error', message: 'Ange hela tal. Antal månader kan vara 1–2 och väntetiden 1–60 dagar.' }
+    return { status: 'error', message: 'Ange hela tal. Välj 1–2 månader och 1–60 dagars väntetid. Ange 1–1 000 000 kWh för privatpersoner och 1–100 000 000 kWh för företag.' }
   }
   try {
     const saved = await saveEstimateSettings({ ...allowed, expectedRevision,
@@ -64,8 +64,8 @@ export async function saveAnnualConsumptionAction(_previous: EstimateActionState
   const note = String(formData.get('note') ?? '').trim()
   if (!isUuid(customerId) || !isUuid(meteringPointId)) return { status: 'error', message: FAILED }
   if (source !== 'grid_owner' && source !== 'contract' && source !== 'customer' && source !== 'template') return { status: 'error', message: 'Välj varifrån uppgiften kommer.' }
-  if (annualKwh === null) return { status: 'error', message: 'Ange årsförbrukningen i hela kWh.' }
-  if (note.length > 500) return { status: 'error', message: 'Anteckningen får vara högst 500 tecken.' }
+  if (annualKwh === null) return { status: 'error', message: 'Ange årsförbrukningen i hela kWh, från 1 till 100 000 000.' }
+  if (note.length > 500) return { status: 'error', message: 'Korta ned anteckningen till högst 500 tecken.' }
   try {
     await saveAnnualConsumption({ ...allowed, customerId, meteringPointId, source, annualKwh, note: note || null })
     revalidatePath('/admin/billing/settings')

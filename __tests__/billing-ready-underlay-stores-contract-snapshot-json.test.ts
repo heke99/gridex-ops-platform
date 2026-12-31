@@ -24,6 +24,7 @@ type Row = Record<string, unknown>
 const tables: Record<string, Row[]> = {}
 const rpcCalls: Array<{ fn: string; args: Row }> = []
 const storeErrors: Row[] = []
+let refusedContract: string | null = null
 const effectivePriceTimelines = new Map<string, { data: unknown; error: Row | null }>()
 let projectAutomationStores = false
 let invalidAutomationProjection: 'missing' | 'different' | null = null
@@ -99,6 +100,12 @@ vi.mock('@/lib/supabase/service', () => ({
       const commands = (args.p_commands as Array<{ underlay: Row }>) ?? []
       const ids = commands.map(({ underlay }, i) => underlay.customer_id === uuid(102) ? 'second-point' : `underlay-${i}`)
       if (fn === 'gridex_store_billing_underlay_batch' && projectAutomationStores) {
+        if (refusedContract && commands.some(({ underlay }) => underlay.contract_id === refusedContract)) {
+          return Promise.resolve({ data: null, error: {
+            code: '23514', message: 'billing_underlay_supply_contract_price_basis_required',
+            details: JSON.stringify({ companyId: C, contractId: refusedContract, reason: 'supply_contract_price_basis' }),
+          } })
+        }
         if (commands.some(({ underlay }) => underlay.customer_id === uuid(102) && (underlay.payload as Row).estimate)) {
           return Promise.resolve({ data: null, error: {
             code: '23514', message: 'billing_underlay_estimate_limit_reached',
@@ -188,6 +195,7 @@ const meteringValue = {
 function seedEngine(withValues: boolean) {
   rpcCalls.length = 0
   storeErrors.length = 0
+  refusedContract = null
   projectAutomationStores = false
   invalidAutomationProjection = null
   effectivePriceTimelines.clear()
@@ -834,6 +842,24 @@ describe('signed addendum effective price periods in ordinary underlay generatio
     expect(tables.billing_underlays).toMatchObject([{ customer_id: customer, status: 'validated' }])
     expect(result).toMatchObject({ status: 'completed_with_blockers', blocked: 1, prepared: 1, failed: 0,
       internalDrafts: [{ billingUnderlayId: tables.billing_underlays[0].id }] })
+  })
+
+  it('counts one refused contract only once and keeps the neighbouring file draft', async () => {
+    seedEffectiveTimeline()
+    const customer = uuid(102), point = uuid(103), period = uuid(104), contract = uuid(105)
+    tables.customer_supply_periods.push({ ...tables.customer_supply_periods[0], id: period, customer_id: customer, metering_point_id: point, contract_id: contract })
+    tables.customer_contracts.push({ id: contract, company_id: C, customer_id: customer, metering_point_id: point,
+        status: 'active', starts_at: '2026-09-01', energy_direction: 'consumption', price_plan_id: PP })
+    tables.contract_price_snapshots.push({ id: uuid(106), company_id: C, contract_id: contract, price_plan_version_id: PV,
+        valid_from: '2026-09-01', valid_to: null, pricing_model: 'spot', snapshot_schema_version: 'gridex_contract_pricing_v7_signed_receipt',
+        snapshot_json: snapshotJson, base_price_components_snapshot: [{ key: 'energy' }], price_components_snapshot: [{ key: 'markup' }] })
+    tables.normalized_metering_values.push({ ...meteringValue, id: uuid(108), customer_id: customer, metering_point_id: point, supply_period_id: period })
+    refusedContract = contract
+    const result = await runAutomation(false)
+    expect(result.underlayResult, JSON.stringify(result)).toMatchObject({ failedCustomerIds: [customer], priceTimelineReviewContractIds: expect.arrayContaining([CT, contract]) })
+    expect(result).toMatchObject({ status: 'completed_with_blockers', blocked: 1, prepared: 1, failed: 0 })
+    expect(rpcCalls.filter(call => call.fn === 'gridex_prepare_test_price_series_by_underlays_v1').map(call => call.args.p_underlay_ids))
+      .toEqual([['underlay-0', 'underlay-1']])
   })
 
   it.each([
