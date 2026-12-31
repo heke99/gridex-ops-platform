@@ -240,7 +240,7 @@ export async function recordManualMailDocumentReading(
     // Never clear/retry an uncertain reservation. A paid response may have
     // happened even if this process or the subsequent storage operation fails.
     const result = await readManualMailDocumentsWithAi(input.visuals, config, fetcher)
-    const finish = async () => await finishManualMailModelRun(input.inboundId, 'bilaga', attempt.attempt_id, result) ? result : undefined
+    const finish = async () => await finishManualMailModelRun(input.inboundId, 'bilaga', attempt.attempt_id, result, input.companyId ?? null) ? result : undefined
     for (let retry = 0; retry < 3; retry++) {
       const current = await query().maybeSingle()
       if (current.error || !current.data) return finish()

@@ -22,6 +22,10 @@ create table public.manual_mail_model_runs (
 );
 comment on table public.manual_mail_model_runs is
   'Ett kvitto per modellkörning. Startad utan slut betyder att svaret är okänt. Tom kostnad betyder att den inte är känd.';
+insert into public.platform_table_classification (table_name, kind, rationale, null_company_meaning, classified_by) values
+  ('manual_mail_model_runs', 'mixed', 'Kvitto per modellkörning på ett inkommande brev: utfall, förbrukning och kostnad. Bara tjänsterollen läser, och bara databasen skriver.',
+   'Brevet var inte kopplat till något bolag när modellen kördes.', 'migration:20270120679951')
+  on conflict (table_name) do nothing;
 create index manual_mail_model_runs_message_idx on public.manual_mail_model_runs (inbound_message_id, started_at);
 create index manual_mail_model_runs_company_idx on public.manual_mail_model_runs (company_id, started_at);
 create index manual_mail_model_runs_open_idx on public.manual_mail_model_runs (started_at) where status = 'startad';
@@ -78,8 +82,9 @@ create trigger manual_mail_model_run_receipt after insert or update of extracted
 
 -- Slutregistrering under radlås. Andra uppgifter på brevet kan ändras hur ofta som helst
 -- utan att resultatet går förlorat eller att något annat skrivs över.
+-- Bolaget är det som gällde vid bokningen. Ett annat bolags körning ger samma svar som en okänd.
 -- Svar: 'sparad', 'redan_avslutad' eller 'bara_kvitto' när brevet inte längre är samma underlag.
-create function public.gridex_finish_manual_mail_model_run_v1(p_message_id uuid, p_purpose text, p_attempt_id uuid, p_result jsonb)
+create function public.gridex_finish_manual_mail_model_run_v1(p_message_id uuid, p_purpose text, p_attempt_id uuid, p_result jsonb, p_company_id uuid)
 returns text language plpgsql security definer set search_path to 'pg_catalog' as $$
 declare
   m public.manual_inbound_messages%rowtype; v_path text[]; v_stage jsonb; v_done jsonb; v_same boolean;
@@ -90,7 +95,8 @@ begin
   end if;
   v_path := case p_purpose when 'bilaga' then array['manual_automation', 'documentReading'] else array['ai_read_only'] end;
   select * into m from public.manual_inbound_messages where id = p_message_id for update;
-  if not exists (select 1 from public.manual_mail_model_runs r where r.id = p_attempt_id and r.inbound_message_id = p_message_id and r.purpose = p_purpose) then
+  if not exists (select 1 from public.manual_mail_model_runs r where r.id = p_attempt_id and r.inbound_message_id = p_message_id and r.purpose = p_purpose
+      and r.company_id is not distinct from p_company_id) then
     raise exception using errcode = 'P0002', message = 'manual_mail_model_run_missing';
   end if;
   v_stage := m.extracted_payload#>v_path;
@@ -117,8 +123,8 @@ begin
   update public.manual_inbound_messages set extracted_payload = jsonb_set(m.extracted_payload, v_path, v_done) where id = m.id;
   return 'sparad';
 end $$;
-revoke all on function public.gridex_finish_manual_mail_model_run_v1(uuid, text, uuid, jsonb) from public, anon, authenticated;
-grant execute on function public.gridex_finish_manual_mail_model_run_v1(uuid, text, uuid, jsonb) to service_role;
+revoke all on function public.gridex_finish_manual_mail_model_run_v1(uuid, text, uuid, jsonb, uuid) from public, anon, authenticated;
+grant execute on function public.gridex_finish_manual_mail_model_run_v1(uuid, text, uuid, jsonb, uuid) to service_role;
 
 -- Körningar som redan finns på breven får kvitto. Modellen är inte alltid känd för de äldsta.
 do $$

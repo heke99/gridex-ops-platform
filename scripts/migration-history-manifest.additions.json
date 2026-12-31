@@ -1103,7 +1103,7 @@
     "20270120679299_withdrawal_stops_switch.sql": "a4da35da78bf268d027b2b742a080542315211f7eb56b41c02c065eaa17f0e8d",
     "20270120679800_registry_recipient_receipt.sql": "175597c892a2bc46b14fb7af56d5ae7350fd3b32c479b65181737b9c4244d3ac",
     "20270120679950_manual_mail_original_part.sql": "2ee92121f544098d184d60258780decf62f266695fc3f763fa4626b1a063c996",
-    "20270120679951_manual_mail_model_runs.sql": "0a2a9eb4cc4aaa3fc67699fdace91bff5286ee508697c1f16733642e6c1a57ce",
+    "20270120679951_manual_mail_model_runs.sql": "8a7ecdea649f9bb2087ed5a28a2fdf7233a18783e9bb35250faed3d6c0f65457",
     "20270120679700_started_supply_updates_customer_card.sql": "b2d0e5e811c8ae6f57e779da089349d7234fc8b8d636d9c531a33acbbe12dcde",
     "20270120679701_legal_version_publication_identity.sql": "61efe1f57f9c27639bce636604861f8dd300ed894ace61df08c655065feebb77",
     "20270120679702_website_contract_terms_from_offer.sql": "8a313c803d38a2a2a3155942d3bd2cc23ed14774ac26ba3a12ffd1df41654e06",
@@ -1117,6 +1117,7 @@
     "20270120679900_case_overview.sql": "7e5c19a42746a3788f5b0227025a1b44f4dbb236a9d3cd9c4e9ee815f8418114",
     "20270120679657_metering_months_rebuild.sql": "ece8f507a5819dcaaee54bea1d6d6791f78c417fc5c4a2fa7e2431de611cf88f",
     "20270120679658_metering_request_sending.sql": "46ab7b78c97f799fe3ad19de76f5400bf4169dfb4fe6719166f2edcfcf31e506",
-    "20270120679659_spot_import_alarm.sql": "eec164da632569671d3cf8b27424450487b7c4298357582d0f45a5fdfebc4769"
+    "20270120679659_spot_import_alarm.sql": "eec164da632569671d3cf8b27424450487b7c4298357582d0f45a5fdfebc4769",
+    "20270120679952_manual_mail_event_source.sql": "3b585beaea8ed57a794543138a00661614ca6592981b3fe79a8f92eb65f73f08"
   }
 }

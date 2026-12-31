@@ -49,7 +49,7 @@ describe.each(paths)('%s', (purpose, run, pick) => {
     constantConflicts()
     expect(await run()).toMatchObject({ status: 'completed', usage: { input_tokens: 200, output_tokens: 100 } })
     expect(calls).toBe(1)
-    expect(io.rpc).toEqual([{ name: 'gridex_finish_manual_mail_model_run_v1', args: { p_message_id: 'brev', p_purpose: purpose, p_attempt_id: stage(pick).attempt_id,
+    expect(io.rpc).toEqual([{ name: 'gridex_finish_manual_mail_model_run_v1', args: { p_message_id: 'brev', p_purpose: purpose, p_attempt_id: stage(pick).attempt_id, p_company_id: 'bolag-a',
       p_result: expect.objectContaining({ status: 'completed', model: expect.any(String), usage: { input_tokens: 200, output_tokens: 100 }, estimated_cost_usd: expect.any(Number) }) } }])
   })
   it('ett tillfälligt databasfel prövas igen med samma svar', async () => {

@@ -1,4 +1,5 @@
 // OPS-050, OPS-090 och OPS-093 mot hela schemat: kvitton, slutregistrering, bilagedel och bolagsgräns.
+import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { applyForwardMigration } from './helpers/forwardMigration'
@@ -21,7 +22,7 @@ const withStage = (purpose: string, stage: unknown) => purpose === 'bilaga' ? { 
 const save = (payload: unknown, message = brev) => rows('update public.manual_inbound_messages set extracted_payload = $2 where id = $1', [message, JSON.stringify(payload)])
 const payload = async (message = brev) => (await rows<{ p: Record<string, never> }>('select extracted_payload p from public.manual_inbound_messages where id = $1', [message]))[0].p
 const receipts = () => rows('select id, inbound_message_id, company_id, purpose, model, status, reason, input_tokens::int, output_tokens::int, estimated_cost_usd::float8 as cost, result_saved, finished_at is not null as finished from public.manual_mail_model_runs order by id <> \''+id(90)+'\', started_at, id')
-const finish = async (purpose: string, result: unknown, attempt = forsok, message = brev) => (await asRole<{ r: string }>('service_role', 'select public.gridex_finish_manual_mail_model_run_v1($1, $2, $3, $4) r', [message, purpose, attempt, JSON.stringify(result)]))[0].r
+const finish = async (purpose: string, result: unknown, attempt = forsok, message = brev, company: string | null = A) => (await asRole<{ r: string }>('service_role', 'select public.gridex_finish_manual_mail_model_run_v1($1, $2, $3, $4, $5) r', [message, purpose, attempt, JSON.stringify(result), company]))[0].r
 const done = { status: 'completed', model: 'modell-x', usage: { input_tokens: 200, output_tokens: 100 }, estimated_cost_usd: 0.00007, svar: 'text' }
 
 beforeAll(async () => {
@@ -30,7 +31,7 @@ beforeAll(async () => {
   await seed(`insert into public.companies(id, name) values ('${A}', 'Bolag A'), ('${B}', 'Bolag B');
     insert into public.customers(id, company_id, customer_type, status, customer_number) values ('${kund}', '${A}', 'private', 'active', '1'), ('${annanKund}', '${A}', 'private', 'active', '2')`)
   await db.exec(`insert into public.manual_inbound_messages(id, company_id, from_email, extracted_payload) values ('${okant}', '${A}', 'a@example.invalid', '${JSON.stringify({ ai_read_only: { ...booking('tolkning', id(90)), ...done, model: undefined } })}')`)
-  for (const name of ['20270120679950_manual_mail_original_part', '20270120679951_manual_mail_model_runs']) await applyForwardMigration(db, name)
+  for (const name of ['20270120679950_manual_mail_original_part', '20270120679951_manual_mail_model_runs', '20270120679952_manual_mail_event_source']) await applyForwardMigration(db, name)
 }, 600_000)
 afterAll(async () => { await db?.close() })
 beforeEach(() => seed(`delete from public.manual_mail_model_runs where id <> '${id(90)}'; delete from public.manual_inbound_messages where id <> '${okant}';
@@ -63,7 +64,7 @@ describe('kvitto för varje körning', () => {
   it('ett okopplat brev får kvitto utan bolag och kvittot finns kvar när brevet tas bort', async () => {
     await rows('update public.manual_inbound_messages set company_id = null, customer_id = null, request_id = null, resolution_status = \'unmatched\' where id = $1', [brev])
     await save(withStage('bilaga', booking('bilaga', forsok, null)))
-    expect(await finish('bilaga', done)).toBe('sparad')
+    expect(await finish('bilaga', done, forsok, brev, null)).toBe('sparad')
     await rows('delete from public.manual_inbound_messages where id = $1', [brev])
     expect((await receipts())[1]).toMatchObject({ company_id: null, inbound_message_id: null, status: 'klar' })
   })
@@ -104,12 +105,13 @@ describe('slutregistrering', () => {
     await save(withStage('tolkning', booking('tolkning')))
     await expect(finish('tolkning', done, id(63))).rejects.toThrow('manual_mail_model_run_missing')
     await expect(finish('tolkning', done, forsok, okant)).rejects.toThrow('manual_mail_model_run_missing')
+    for (const company of [B, null]) await expect(finish('tolkning', done, forsok, brev, company)).rejects.toThrow('manual_mail_model_run_missing')
     await expect(finish('tolkning', { status: 'processing' })).rejects.toThrow('manual_mail_model_run_invalid')
   })
   it('bara servern kan läsa kvitton och slutregistrera, och servern kan inte ändra kvitton direkt', async () => {
     for (const role of ['anon', 'authenticated']) {
       await expect(asRole(role, 'select * from public.manual_mail_model_runs')).rejects.toThrow(/permission denied/)
-      await expect(asRole(role, `select public.gridex_finish_manual_mail_model_run_v1('${brev}', 'tolkning', '${forsok}', '{"status":"failed"}')`)).rejects.toThrow(/permission denied/)
+      await expect(asRole(role, `select public.gridex_finish_manual_mail_model_run_v1('${brev}', 'tolkning', '${forsok}', '{"status":"failed"}', '${A}')`)).rejects.toThrow(/permission denied/)
       await expect(asRole(role, `select public.gridex_manual_mail_original_part_v1('${brev}', 1, '${A}')`)).rejects.toThrow(/permission denied/)
     }
     await expect(asRole('service_role', 'delete from public.manual_mail_model_runs')).rejects.toThrow(/permission denied/)
@@ -126,5 +128,27 @@ describe('en bilagedel i taget', () => {
     expect(await part(9)).toEqual([])
     expect(await part(2, B)).toBeNull()
     expect(await part(2, null)).toBeNull()
+  })
+})
+
+describe('bolagsgräns och händelser', () => {
+  it('kontrollen av bolagsgränser har inget att anmärka på tabellen, men gör det när klassningen saknas', async () => {
+    const gate = readFileSync('scripts/sql/tenant-isolation-invariants.sql', 'utf8').replace(/^\\set.*$/gm, '')
+    const breaches = async () => { try { await db.exec(gate); return '' } catch (error) { return (error as Error).message } }
+    // Schemaexporten har inga klassningsrader för övriga tabeller, så de räknas upp. Här prövas bara det som grenen lägger till.
+    const with_ = await breaches()
+    expect(with_).not.toMatch(/manual_mail_model|manual_mail_original|manual_mail_event/)
+    expect(await rows("select kind, null_company_meaning is not null as explained from public.platform_table_classification where table_name = 'manual_mail_model_runs'")).toEqual([{ kind: 'mixed', explained: true }])
+    await db.exec("begin; delete from public.platform_table_classification where table_name = 'manual_mail_model_runs'")
+    expect(await breaches()).toContain('manual_mail_model_runs is not classified')
+    await db.exec('rollback')
+  })
+  it('en händelse från ett underlag som raden inte längre har nekas, och det aktuella går igenom', async () => {
+    const event = (source: string | null) => asRole('service_role', `insert into public.inbound_operation_events(source_transport, source_id, tenant_resolution_status, evidence, idempotency_key)
+      values ('email', $1, 'unmatched', $2, 'email:' || $1) on conflict (idempotency_key) do update set evidence = excluded.evidence`, [brev, JSON.stringify(source ? { source_fingerprint: source } : {})])
+    await expect(event('9'.repeat(64))).rejects.toThrow('manual_mail_source_changed')
+    await event(FINGER)
+    await expect(event('9'.repeat(64))).rejects.toThrow('manual_mail_source_changed')
+    await event(null)
   })
 })
