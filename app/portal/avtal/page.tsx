@@ -1,3 +1,4 @@
+import { noticePeriodText } from '@/lib/customer-contracts/noticePeriod'
 import { portalDisplayBranding } from "@/lib/customer-portal/displayBranding";
 import { withdrawalLastDayForDisplay } from "@/lib/time/withdrawalDeadline";
 import { readPortalWithdrawalReceipt } from "@/lib/customer-legal/portalWithdrawal";
@@ -281,7 +282,7 @@ export default async function PortalContractsPage({
               <div>
                 Uppsägningstid:{" "}
                 <strong>
-                  {contract.notice_months === null ? "—" : `${contract.notice_months} mån`}
+                  {noticePeriodText(contract) ?? "—"}
                 </strong>
               </div>
             </div>

@@ -1,5 +1,5 @@
 -- AVT-015: uppsägningstid i dagar eller i månader. Kolumnen är tom på alla avtal som finns, och deras kontrollsumma är oförändrad.
--- Formulär, avtals-PDF och Mina sidor väljer dagar i en senare ändring. Tills dess kan ingen sätta värdet från en sida.
+-- Dagarna följer med i den prisbild kunden signerar, i ändringen av osignerade avtal och i fakturans avtalsuppgifter, bara när de är satta.
 SET lock_timeout='10s';
 
 ALTER TABLE public.customer_contracts ADD COLUMN notice_days integer;
@@ -32,10 +32,43 @@ BEGIN
    $a$  v_notice_until := public.gridex_add_months_timestamptz(new.termination_notice_date, nullif(v_notice_months, 0));$a$,
    $b$  v_notice_until := case when new.notice_days is not null
     then (((new.termination_notice_date at time zone 'Europe/Stockholm') + make_interval(days => new.notice_days)) at time zone 'Europe/Stockholm')
-    else public.gridex_add_months_timestamptz(new.termination_notice_date, nullif(v_notice_months, 0)) end;$b$)
+    else public.gridex_add_months_timestamptz(new.termination_notice_date, nullif(v_notice_months, 0)) end;$b$),
+  ('public.gridex_edit_unsigned_customer_contract_v1(uuid,uuid,uuid,uuid,uuid,timestamptz,jsonb,boolean)',
+   $a$'binding_months','notice_months','auto_renew_term_months'];
+  allowed$a$,$b$'binding_months','notice_months','notice_days','auto_renew_term_months'];
+  allowed$b$),
+  ('public.gridex_edit_unsigned_customer_contract_v1(uuid,uuid,uuid,uuid,uuid,timestamptz,jsonb,boolean)',
+   $a$'binding_months','notice_months','auto_renew_term_months'];
+begin$a$,$b$'binding_months','notice_months','notice_days','auto_renew_term_months'];
+begin$b$),
+  ('public.gridex_edit_unsigned_customer_contract_v1(uuid,uuid,uuid,uuid,uuid,timestamptz,jsonb,boolean)',
+   $a$if key like '%\_months' escape '\' and$a$,$b$if (key like '%\_months' escape '\' or key='notice_days') and$b$),
+  ('public.gridex_edit_unsigned_customer_contract_v1(uuid,uuid,uuid,uuid,uuid,timestamptz,jsonb,boolean)',
+   $a$     or (n.auto_renew_enabled and coalesce(n.auto_renew_term_months,0)<1) then$a$,
+   $b$     or (n.notice_days is not null and (n.notice_days not between 1 and 365 or coalesce(n.notice_months,0)<>0))
+     or (n.auto_renew_enabled and coalesce(n.auto_renew_term_months,0)<1) then$b$),
+  ('public.gridex_edit_unsigned_customer_contract_v1(uuid,uuid,uuid,uuid,uuid,timestamptz,jsonb,boolean)',
+   $a$('notice_months','noticeMonths'),$a$,$b$('notice_months','noticeMonths'),('notice_days','noticeDays'),$b$),
+  -- Prisbilden rensas från tomma värden, så ett avtal med månader får samma prisbild som förut.
+  ('public.gridex_prepare_signature_before_record_retention_v1(uuid,uuid,uuid,text,text,timestamptz,uuid,text)',
+   $a$'notice_months',v_contract.notice_months,
+      'starts_at'$a$,$b$'notice_months',v_contract.notice_months,'notice_days',v_contract.notice_days,
+      'starts_at'$b$),
+  ('public.gridex_finalize_admin_imported_signed_agreement_v1()',
+   $a$'notice_months', v_contract.notice_months,
+      'starts_at'$a$,$b$'notice_months', v_contract.notice_months,'notice_days', v_contract.notice_days,
+      'starts_at'$b$),
+  ('public.gridex_approve_invoice_export_item_v1(uuid,uuid,uuid,jsonb,text)',
+   $a$WHERE e.key=ANY(v_section.columns)),$a$,
+   $b$WHERE e.key=ANY(v_section.columns)
+        OR (v_section.name='contract' AND e.key='notice_days' AND e.value<>'null'::jsonb)),$b$)
  ) v(target,anchor,replacement) LOOP
   d:=pg_get_functiondef(c.target::regprocedure);
   IF cardinality(string_to_array(d,c.anchor))<>2 THEN RAISE EXCEPTION 'notice_days_prerequisite_changed: %',c.target; END IF;
   EXECUTE replace(d,c.anchor,c.replacement);
  END LOOP;
+ -- Ändringen av ett osignerat avtal sparar raden på två ställen: före och efter den nya avtalsversionen.
+ d:=pg_get_functiondef('public.gridex_edit_unsigned_customer_contract_v1(uuid,uuid,uuid,uuid,uuid,timestamptz,jsonb,boolean)'::regprocedure);
+ IF cardinality(string_to_array(d,'notice_months=n.notice_months,'))<>3 THEN RAISE EXCEPTION 'notice_days_prerequisite_changed: unsigned edit columns'; END IF;
+ EXECUTE replace(d,'notice_months=n.notice_months,','notice_months=n.notice_months,notice_days=n.notice_days,');
 END $$;

@@ -1,3 +1,4 @@
+import { noticePeriodText } from '@/lib/customer-contracts/noticePeriod'
 import { getEarlyStartOffer, hasWithdrawalInformation } from '@/lib/customer-legal/earlyStartRequest'
 import { showsCustomersOwnData } from '@/lib/customers/protectedCustomerMask'
 import { dynamicPriceContractType, isDynamicPriceContract } from '@/lib/customer-legal/obligations'
@@ -201,10 +202,10 @@ export default async function ContractSigningPage({
             {frozenPriceSummary(receipt.pricing_snapshot)}
           </p>
           <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
-            {([['Bindningstid', commitment.bindingMonths, 'Ingen bindningstid'], ['Uppsägningstid', commitment.noticeMonths, 'Ingen uppsägningstid']] as const).map(([label, months, none]) => (
+            {([['Bindningstid', commitment.bindingMonths, null, 'Ingen bindningstid'], ['Uppsägningstid', commitment.noticeMonths, commitment.noticeDays, 'Ingen uppsägningstid']] as const).map(([label, months, days, none]) => (
               <div key={label}>
                 <dt className="text-slate-500">{label}</dt>
-                <dd className="mt-1 font-medium">{months === null ? 'Uppgift saknas. Fråga din elhandlare innan du signerar.' : months === 0 ? none : months === 1 ? '1 månad' : `${months} månader`}</dd>
+                <dd className="mt-1 font-medium">{!days && months === 0 ? none : noticePeriodText({ notice_months: months, notice_days: days }) ?? 'Uppgift saknas. Fråga din elhandlare innan du signerar.'}</dd>
               </div>
             ))}
           </dl>

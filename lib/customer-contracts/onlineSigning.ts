@@ -709,6 +709,7 @@ async function ensureSignedContractDocument(receipt: OnlineSignatureReceipt, bas
     variableFeeOrePerKwh: price.variableFeeOrePerKwh,
     bindingMonths: price.bindingMonths,
     noticeMonths: price.noticeMonths,
+    noticeDays: price.noticeDays,
     legalVersions,
     powerOfAttorneyDeclined: poaDeclined && receipt.legal_versions.some(row => (row.module_key ?? row.type) === 'power_of_attorney'),
     signatureSnapshotSha256: receipt.signature_snapshot_sha256,

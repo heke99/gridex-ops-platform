@@ -123,7 +123,8 @@ export function buildInvoiceApprovalSnapshot(input: {
     customer,
     site: pick(input.site, INVOICE_SNAPSHOT_COLUMNS.site),
     metering_point: pick(input.meteringPoint, INVOICE_SNAPSHOT_COLUMNS.metering_point),
-    contract: pick(input.contract, INVOICE_SNAPSHOT_COLUMNS.contract),
+    // Dagarna finns bara med när de är satta, så redan förberedda fakturor kan fortfarande godkännas.
+    contract: pick(input.contract, input.contract?.notice_days == null ? INVOICE_SNAPSHOT_COLUMNS.contract : [...INVOICE_SNAPSHOT_COLUMNS.contract, 'notice_days']),
     distribution: pick(input.distribution, INVOICE_SNAPSHOT_COLUMNS.distribution),
     payment_terms: input.paymentTerms,
   }

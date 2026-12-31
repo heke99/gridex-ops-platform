@@ -783,6 +783,7 @@ export async function createCustomerContract(input: {
   greenFeeValue?: number | null;
   bindingMonths?: number | null;
   noticeMonths?: number | null;
+  noticeDays?: number | null;
   optionalFeeLines?: Array<Record<string, unknown>> | null;
   startsAt?: string | null;
   expectedStartAt?: string | null;
@@ -936,6 +937,7 @@ export async function createCustomerContract(input: {
       green_fee_value: input.greenFeeValue ?? null,
       binding_months: input.bindingMonths ?? null,
       notice_months: input.noticeMonths ?? null,
+      ...(input.noticeDays === undefined ? {} : { notice_days: input.noticeDays }),
       optional_fee_lines: input.optionalFeeLines ?? [],
       starts_at: input.startsAt ?? null,
       expected_start_at: input.offerStart?.requested_start_date ?? input.expectedStartAt ?? null,
@@ -962,6 +964,7 @@ export async function createCustomerContract(input: {
         endsAt: input.endsAt ?? null,
         bindingMonths: input.bindingMonths ?? null,
         noticeMonths: input.noticeMonths ?? null,
+        noticeDays: input.noticeDays ?? null,
         terminationNoticeDate: input.terminationNoticeDate ?? null,
         terminationReason: input.terminationReason ?? null,
         autoRenewEnabled: input.autoRenewEnabled ?? null,
@@ -1022,6 +1025,7 @@ export async function updateCustomerContract(input: {
   greenFeeValue?: number | null;
   bindingMonths?: number | null;
   noticeMonths?: number | null;
+  noticeDays?: number | null;
   startsAt?: string | null;
   expectedStartAt?: string | null;
   confirmedStartAt?: string | null;
@@ -1172,6 +1176,7 @@ export async function updateCustomerContract(input: {
       green_fee_value: input.greenFeeValue ?? null,
       binding_months: input.bindingMonths ?? null,
       notice_months: input.noticeMonths ?? null,
+      ...(input.noticeDays === undefined ? {} : { notice_days: input.noticeDays }),
       starts_at: input.startsAt ?? null,
       expected_start_at: input.expectedStartAt ?? null,
       confirmed_start_at: input.confirmedStartAt ?? null,
@@ -1182,6 +1187,7 @@ export async function updateCustomerContract(input: {
         endsAt: input.endsAt ?? null,
         bindingMonths: input.bindingMonths ?? null,
         noticeMonths: input.noticeMonths ?? null,
+        noticeDays: input.noticeDays ?? null,
         terminationNoticeDate: input.terminationNoticeDate ?? null,
         terminationReason: input.terminationReason ?? null,
         autoRenewEnabled: input.autoRenewEnabled ?? null,
@@ -1361,7 +1367,7 @@ export async function addCustomerContractEvent(input: {
     const { data: current, error: currentError } = await supabaseService
       .from("customer_contracts")
       .select(
-        "actual_start_date, actual_start_at, ends_at, binding_months, notice_months, status, auto_renew_enabled, auto_renew_term_months, termination_reason",
+        "actual_start_date, actual_start_at, ends_at, binding_months, notice_months, notice_days, status, auto_renew_enabled, auto_renew_term_months, termination_reason",
       )
       .eq("id", input.customerContractId)
       .eq("company_id", input.companyId)
@@ -1374,6 +1380,7 @@ export async function addCustomerContractEvent(input: {
       endsAt: current.ends_at ?? null,
       bindingMonths: current.binding_months ?? null,
       noticeMonths: current.notice_months ?? null,
+      noticeDays: current.notice_days ?? null,
       terminationNoticeDate: eventPayload.happened_at,
       terminationReason: current.termination_reason ?? null,
       autoRenewEnabled: current.auto_renew_enabled ?? null,

@@ -1,4 +1,5 @@
 // components/admin/customers/contracts/ContractForms.tsx
+import { noticePeriodText } from '@/lib/customer-contracts/noticePeriod'
 import { stockholmDayOf } from "@/lib/customers/poaReadiness";
 import Link from "next/link";
 import { InvoiceFeeNotice } from "@/components/admin/contracts/InvoiceFeeNotice";
@@ -432,7 +433,7 @@ function LifecycleSummaryBox({ contract }: { contract: CustomerContractRow }) {
   return (
     <div className="rounded-2xl bg-white px-4 py-3 text-xs text-slate-700 ">
       <div>Bindningstid: {contract.binding_months ?? "—"} mån</div>
-      <div>Uppsägningstid: {contract.notice_months ?? "—"} mån</div>
+      <div>Uppsägningstid: {noticePeriodText(contract) ?? "—"}</div>
       <div>
         Nuvarande avtalsperiod: {formatDateOnly(lifecycle.currentTermStart)} →{" "}
         {formatDateOnly(lifecycle.currentTermEnd)}
@@ -676,6 +677,16 @@ function CoreContractFields({
             className={inputClassName()}
           />
         </Field>
+
+        <Field label="Eller uppsägningstid i dagar (1–365)">
+          <input
+            name="notice_days"
+            inputMode="numeric"
+            defaultValue={contract.notice_days ?? ""}
+            className={inputClassName()}
+          />
+          <span className="mt-1 block text-xs text-slate-600">Fyll i månader eller dagar, inte båda.</span>
+        </Field>
       </div>
     </SectionCard>
   );
@@ -805,6 +816,11 @@ function ManualCoreFields({
 
         <Field label="Uppsägningstid (mån)">
           <input name="notice_months" className={inputClassName()} />
+        </Field>
+
+        <Field label="Eller uppsägningstid i dagar (1–365)">
+          <input name="notice_days" inputMode="numeric" className={inputClassName()} />
+          <span className="mt-1 block text-xs text-slate-600">Fyll i månader eller dagar, inte båda.</span>
         </Field>
       </div>
     </SectionCard>
