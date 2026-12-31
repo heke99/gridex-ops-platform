@@ -8,4 +8,5 @@ export const ARENDEN_CASES = {
       p_filter: { tab: 'atgard' }, p_extra: [], p_limit: 50, p_offset: 0,
     }),
   },
+  gridex_customer_metering_days_v1: { args: () => ({}) },
 }

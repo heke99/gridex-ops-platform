@@ -8,7 +8,8 @@ import { InvalidReadModelResponseError, readResult } from '@/lib/read-models/rea
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
-import { caseNextStep, caseStatus, caseTitle, plainText } from './casePresentation'
+import { readSwitchRefusals } from './refusalReasons'
+import { caseNextStep, caseReason, caseStatus, caseTitle, isRefused, plainText } from './casePresentation'
 import { CASE_SOURCES, type CaseSourceRow, type CaseSourceScope } from './caseSources'
 import { CASE_TABS, isCaseTab, isCaseType, type CaseActor, type CaseFilter, type CaseItem, type CaseList, type CaseTab } from './caseTypes'
 
@@ -102,7 +103,7 @@ function resolvedByText(row: Row, nameOf: (row: Row, userId: string) => string):
   return row.last_editor ? `Systemet. Senast hanterat av ${nameOf(row, row.last_editor)}` : 'Systemet'
 }
 
-function item(row: Row, reader: Reader, owners: Map<string, string>, nameOf: (row: Row, userId: string) => string): CaseItem {
+function item(row: Row, reader: Reader, owners: Map<string, string>, refusals: Map<string, string>, nameOf: (row: Row, userId: string) => string): CaseItem {
   const facts = { ...row, tab: row.tab as CaseTab, type: row.type as CaseItem['type'] }
   // Källans egna texter prövas också: en teknisk kod ersätts av den allmänna texten.
   const general = caseNextStep(facts)
@@ -111,6 +112,7 @@ function item(row: Row, reader: Reader, owners: Map<string, string>, nameOf: (ro
     key: `${row.source}:${row.id}`, tab: facts.tab, type: facts.type, title: caseTitle(facts),
     companyId: row.company_id, companyName: row.bolag, customerId: row.customer_id, customerName: row.customer_name, customerNumber: row.customer_number,
     gridOwnerName: (row.grid_owner_id && owners.get(row.grid_owner_id)) || row.extra?.gridOwnerName || null, status: (row.extra && plainText(row.extra.status)) ?? caseStatus({ ...facts, status: row.extra ? null : row.status }), step: next.step, who: next.who,
+    reason: row.extra ? facts.tab === 'atgard' ? plainText(row.extra.detail as string | null) : null : refusals.get(row.id) ?? caseReason(facts),
     dueAt: facts.tab === 'arkiv' ? null : row.due_at, updatedAt: row.updated_at, resolvedAt: row.resolved_at,
     resolvedBy: facts.tab === 'arkiv' ? resolvedByText(row, nameOf) : null, href: caseHref(row, reader),
     technical: reader.isPlatformAdmin ? [
@@ -176,15 +178,17 @@ export async function readCaseOverview(input: {
   const pages = Math.max(1, Math.ceil(answer.counts[filter.tab] / perPage))
   if (page > pages) { page = pages; answer = await read(page) }
   const names = { definitionVersion: 'case_overview_v1', errorCode: 'CASE_NAMES_UNAVAILABLE' }
-  const [people, ownerNames] = await Promise.all([
+  const [people, ownerNames, refused] = await Promise.all([
     readResult(() => resolverNames(answer.rows, scope.isPlatformAdmin), names), readResult(() => gridOwnerNames(answer.gridOwners, scope.companyId ?? answer.companyId ?? undefined), names),
+    readResult(() => readSwitchRefusals(supabase, answer.rows.filter(row => row.source === 'supplier_switch_requests' && row.tab === 'atgard' && isRefused(row))), names),
   ])
   if (people.kind !== 'ready') missing.push('namn på handläggare')
+  if (refused.kind !== 'ready') missing.push('nätägarens skäl')
   if (ownerNames.kind !== 'ready') missing.push('namn på nätägare')
   const nameOf = people.kind === 'ready' ? people.data : () => 'namnet kunde inte läsas'
   const owners = ownerNames.kind === 'ready' ? ownerNames.data : new Map<string, string>()
   return {
-    items: answer.rows.map(row => item(row, reader, owners, nameOf)), counts: answer.counts, page, pages,
+    items: answer.rows.map(row => item(row, reader, owners, refused.kind === 'ready' ? refused.data : new Map(), nameOf)), counts: answer.counts, page, pages,
     gridOwners: [...owners].map(([id, name]) => ({ id, name })).sort((left, right) => left.name.localeCompare(right.name, 'sv')), missing,
   }
 }

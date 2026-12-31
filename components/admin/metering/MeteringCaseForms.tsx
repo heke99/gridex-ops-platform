@@ -44,4 +44,4 @@ export const DecideForm = ({ caseId, proposalId, decision, ...scope }: Scope & {
   </Form>
 
 export const SendingForm = ({ enabled, ...scope }: Scope & { enabled: boolean }) =>
-  <Form action={setMeteringMailSendingAction} scope={scope} hidden={{ enabled: enabled ? 'off' : 'on' }} button={enabled ? 'Stäng av utskick för bolaget' : 'Slå på utskick för bolaget'} plain />
+  <Form action={setMeteringMailSendingAction} scope={scope} hidden={{ enabled: enabled ? 'off' : 'on' }} button={enabled ? 'Stäng av mejl till nätägaren' : 'Slå på mejl till nätägaren'} plain />

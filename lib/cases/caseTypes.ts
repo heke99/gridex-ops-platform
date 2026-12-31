@@ -47,6 +47,8 @@ export type CaseItem = {
   gridOwnerName: string | null
   status: string
   step: string
+  /** Varför det blev så, i klartext. */
+  reason: string | null
   who: CaseActor
   dueAt: string | null
   updatedAt: string | null

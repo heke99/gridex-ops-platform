@@ -31,6 +31,7 @@ export default function CaseItems({ items, showCustomer, showCompany, empty }: {
               </p>
             ) : (
               <>
+                {item.reason ? <p className="mt-1 text-slate-700">Skäl: {item.reason}</p> : null}
                 <p className="mt-1 text-slate-700">Nästa steg: {item.step}</p>
                 {item.who !== 'Ingen' ? <p className="mt-1 text-slate-600">Görs av: {item.who}</p> : null}
                 {item.dueAt ? <p className="mt-1 text-slate-600">Senast: {formatAdminDate(item.dueAt)}</p> : null}

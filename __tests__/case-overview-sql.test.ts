@@ -39,6 +39,7 @@ const task = (id: number, company: string, customer: string | null, status: stri
 beforeAll(async () => {
   db = await createFullCanonicalDatabase()
   await applyForwardMigration(db, '20270120679900_case_overview')
+  await applyForwardMigration(db, '20270120679901_customer_metering_days')
   // Registren som händelselagringen kräver fylls av migreringar och finns inte i schemafilen.
   await insertMigrationReferenceRows(db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog'])
   await db.exec('set row_security = on')
@@ -79,7 +80,8 @@ describe('flikar, antal och filter', () => {
     // Uppgift 1, nekade mätvärden, ånger och kundfråga. Den arkiverade kundens öppna uppgift är dold som i dag.
     expect(answer.rows.map(row => row.id).sort()).toEqual([uid('70', 1), uid('71', 2), uid('73', 1), uid('73', 2)].sort())
     expect(answer.counts).toEqual({ atgard: 4, pagar: 1, vantar: 2, arkiv: 5 })
-    expect(answer.rows.every(row => row.message === null)).toBe(true)
+    // Orsaken lämnas till appen, som skriver om den till vanliga ord. Utskick och automatiska steg lämnar inget råfel till bolaget.
+    expect(answer.rows.find(row => row.id === uid('71', 2))!.message).toBe('E73 nekad')
   })
   it('filtrerar begäran av mätvärden i varje flik', async () => {
     for (const [tab, id] of [['vantar', 1], ['atgard', 2]] as const) {
@@ -168,6 +170,48 @@ describe('bolagsärenden utan kund', () => {
     expect(await ids(SUPER, { company: null })).toContain(uid('70', 40))
     expect(await ids(OWNER_A, { customer: ANNA })).not.toContain(uid('70', 40))
     expect(await ids(OWNER_B, { company: null })).not.toContain(uid('70', 40))
+  })
+})
+
+describe('nekat byte', () => {
+  it('ligger kvar som åtgärd tills bytet har anmälts igen', async () => {
+    const add = (id: number, status: string, day: string) => db.exec(`begin; set local session_replication_role = replica;
+      insert into public.supplier_switch_requests(id,company_id,customer_id,site_id,metering_point_id,incoming_supplier_name,status,failure_reason,created_at,updated_at)
+      values ('${uid('72', id)}','${B}','${BO}','${SITE}','${uid('bb', 40)}','Prov','${status}','APERAK avvisade Ediel-meddelandet.','${day}','${day}'); commit`)
+    onTestFinished(async () => { await db.exec(`begin; set local session_replication_role = replica; delete from public.supplier_switch_requests where company_id='${B}'; commit`) })
+    await add(20, 'rejected', '2026-12-01')
+    expect((await list(OWNER_B, { company: B, type: 'byte' })).rows).toMatchObject([{ id: uid('72', 20), tab: 'atgard', status: 'rejected', message: 'APERAK avvisade Ediel-meddelandet.' }])
+    await add(21, 'submitted', '2026-12-02')
+    expect((await list(OWNER_B, { company: B, type: 'byte' })).counts).toEqual({ atgard: 0, pagar: 0, vantar: 1, arkiv: 1 })
+  })
+})
+
+describe('mätvärdenas läge', () => {
+  type Days = { month: string; days: number; complete_days: number; kwh: string | null; month_done: boolean }
+  const read = (user: string, company = A, customer = ANNA) => as(user, async () => (await db.query<Days>('select * from public.gridex_customer_metering_days_v1($1,$2)', [company, customer])).rows)
+  it('räknar hela dagar med värden i leveransen, bara för det egna bolaget', async () => {
+    const S = `at time zone 'Europe/Stockholm'`, previous = `date_trunc('month', now() ${S}) - interval '1 month'`
+    onTestFinished(async () => { await db.exec(`begin; set local session_replication_role = replica; delete from public.metering_values; delete from public.customer_supply_periods; delete from public.metering_points; commit`) })
+    // Leverans från den 3:e. Kvartsvärden för de fem första dagarna, men ett kvart saknas den 5:e och hela den 6:e har ett dygnsvärde.
+    await db.exec(`begin; set local session_replication_role = replica;
+      insert into public.metering_points(id,company_id,customer_id,site_id,metering_point_id) values ('${POINT}','${A}','${ANNA}','${SITE}','735999000000000101');
+      insert into public.customer_supply_periods(company_id,customer_id,metering_point_id,start_date) select '${A}','${ANNA}','${POINT}',(${previous} + interval '2 days')::date;
+      insert into public.metering_values(company_id,customer_id,site_id,metering_point_id,value_kwh,read_at,period_start,period_end)
+        select '${A}','${ANNA}','${SITE}','${POINT}',0.25,q,q,q + interval '15 minutes'
+        from generate_series((${previous}) ${S}, (${previous} + interval '5 days') ${S} - interval '15 minutes', interval '15 minutes') q
+        where q <> (${previous} + interval '4 days 12 hours') ${S};
+      insert into public.metering_values(company_id,customer_id,site_id,metering_point_id,value_kwh,read_at,period_start,period_end)
+        select '${A}','${ANNA}','${SITE}','${POINT}',10,q,q,(${previous} + interval '6 days') ${S} from (select (${previous} + interval '5 days') ${S} q) x; commit`)
+    const started = performance.now(), rows = await read(OWNER_A), elapsed = performance.now() - started
+    const { rows: [month] } = await db.query<{ days: number; quarters: number }>(`select extract(day from date_trunc('month', now() ${S}) - interval '1 day')::int as days,
+      (extract(epoch from (${previous} + interval '5 days') ${S} - (${previous} + interval '2 days') ${S}) / 900)::int as quarters`)
+    const last = rows.find(row => row.month_done)!
+    expect(last).toMatchObject({ days: month.days - 2, complete_days: 3 })
+    expect(Number(last.kwh)).toBeCloseTo((month.quarters - 1) * 0.25 + 10)
+    if (process.env.CASE_TIMING) console.log('ms dagar', Math.round(elapsed))
+    expect(await read(SUPER)).toEqual(rows)
+    expect(await read(OWNER_B)).toEqual([])
+    expect(await read(OWNER_B, B)).toEqual([])
   })
 })
 

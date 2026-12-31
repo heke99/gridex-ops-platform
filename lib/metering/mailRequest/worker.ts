@@ -32,7 +32,7 @@ const ACTIONS: Record<string, string> = {
   foresla_mejl: 'Nätägaren har inte svarat i tid. Begär värdena via mejl.',
   adress_saknas: 'Nätägaren har ingen kontrollerad mejladress. Fyll i och kontrollera adressen, så skickas begäran.',
   brevlada_saknas: 'Bolaget har ingen kontrollerad brevlåda att skicka från. Lägg in den, så skickas begäran.',
-  utskick_avstangt: 'Utskick av mejl är avstängt för bolaget. Mejlet är förberett och skickas när en superadmin slår på utskick.',
+  utskick_avstangt: 'Mejl till nätägaren är avstängt för bolaget. Mejlet är förberett och skickas när en superadmin slår på det.',
   utskick_pausat: 'Utskick är pausat för bolaget. Mejlet skickas när pausen är över.',
   testmiljo: 'Begäran hör till testmiljön. Inget mejl skickas till nätägaren.',
   uppgift_saknas: 'Anläggnings-id eller nätägare saknas på anläggningen. Fyll i det först.',

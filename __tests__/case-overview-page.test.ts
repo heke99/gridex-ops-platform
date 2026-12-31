@@ -40,6 +40,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: client() }))
 vi.mock('next/link', () => ({ default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => React.createElement('a', { href, ...rest }, children) }))
 
 import CasesPage from '@/app/admin/arenden/page'
+import CustomerMeteringDays from '@/components/admin/cases/CustomerMeteringDays'
 import CustomerCases from '@/components/admin/cases/CustomerCases'
 import { CASE_SOURCES, type CaseSourceRow } from '@/lib/cases/caseSources'
 import { ROLE_PERMISSION_PROFILES } from '@/lib/admin/accessModel'
@@ -139,7 +140,7 @@ describe('filter, flikar och sidor', () => {
 describe('raden', () => {
   it('säger vad det gäller, läget, nästa steg, vem och länkar till ärendet', async () => {
     const html = await page()
-    for (const text of ['Begäran av mätvärden', 'Anna Prov · A-1', 'Provnät', 'Misslyckad', 'Nästa steg: Se vad som gick fel', 'Görs av: Handläggare', `/admin/operations/grid-owner-requests/${ID}`]) expect(html).toContain(text)
+    for (const text of ['Begäran av mätvärden', 'Anna Prov · A-1', 'Provnät', 'Misslyckad', 'Nästa steg: Begär mätvärdena igen.', 'Görs av: Handläggare', `/admin/operations/grid-owner-requests/${ID}`]) expect(html).toContain(text)
     io.rpc.mockResolvedValue(answer([row({ status: 'sent', tab: 'vantar' })], { vantar: 1 }))
     expect(await page({ flik: 'vantar' })).toContain('Görs av: Nätägaren')
   })
@@ -235,6 +236,66 @@ describe('fel och bolagsärenden', () => {
     const html = await page()
     for (const text of ['Gäller bolaget, ingen kund', `/admin/operations/tasks?taskId=${ID}`]) expect(html).toContain(text)
     expect(html).not.toContain(kind)
+  })
+})
+
+describe('läge, skäl och nästa steg i vanliga ord', () => {
+  const show = async (more: Row) => { io.rpc.mockResolvedValue(answer([row(more)], { atgard: 1 })); return page() }
+  const denied = { source: 'supplier_switch_requests', type: 'byte', kind: 'switch', status: 'rejected', message: 'APERAK avvisade Ediel-meddelandet.' }
+  const reply = (body: string, more: Row = {}) => {
+    io.tables.supplier_switch_requests = [{ id: ID, company_id: A, outbound_z03_message_id: 'ut' }]
+    io.tables.ediel_messages = [{ id: 'ut', company_id: A, related_message_id: 'in', ack_outcome: 'negative', message_family: 'PRODAT', direction: 'outbound', raw_payload: null },
+      { id: 'in', company_id: A, related_message_id: null, ack_outcome: null, message_family: 'APERAK', direction: 'inbound', raw_payload: `UNH+1+APERAK:D:96A:UN:EDIEL1'${body}UNT+9+1'`, ...more }]
+  }
+  it.each(['rejected', 'failed'])('ett nekat byte (%s) säger vem som nekade, varför och vad som ska göras', async status => {
+    reply("ERC+40::260'FTX+AAO++105::260+X'")
+    const html = await show({ ...denied, status })
+    for (const text of ['Nätägaren nekade', 'Skäl: Nätägaren känner inte igen anläggningen.', 'Nästa steg: Rätta uppgiften och anmäl bytet igen.']) expect(html).toContain(text)
+    for (const text of ['Avvisad', 'APERAK', 'ta ställning']) expect(html).not.toContain(text)
+  })
+  it('visar nätägarens egna ord när koden är okänd', async () => {
+    reply("ERC+40::260'FTX+AAO+++Kunden har redan ett byte'")
+    expect(await show(denied)).toContain('Skäl: Nätägaren skriver: Kunden har redan ett byte')
+  })
+  it('hittar inte på ett skäl: två fel, tekniskt svar, eller ett annat bolags svar', async () => {
+    reply("ERC+40::260'FTX+AAO++105::260+X'ERC+42::260'FTX+AAO++209::260+Y'")
+    expect(await show(denied)).not.toContain('Skäl:')
+    reply("ERC+40::260'FTX+AAO+++Z03 saknas i outbox'")
+    expect(await show(denied)).not.toContain('Skäl:')
+    reply("ERC+40::260'FTX+AAO++105::260+X'", { company_id: B })
+    const html = await show(denied)
+    expect(html).not.toContain('Skäl:')
+    expect(html).toContain('Nätägaren nekade')
+  })
+  it('ett byte som stoppades av oss kallas inte nekat av nätägaren', async () => {
+    const html = await show({ ...denied, status: 'failed', message: 'Kunden avslutades innan switchen slutfördes.' })
+    expect(html).toContain('Skäl: Kunden avslutades innan bytet slutfördes.')
+    expect(html).not.toContain('Nätägaren nekade')
+  })
+  it.each([
+    [{ type: 'matvarden', status: 'failed' }, 'Begär mätvärdena igen.'],
+    [{ source: 'customer_operation_tasks', type: 'faktura', kind: 'invoice_lines_mismatch', status: 'open' }, 'Kontrollera raderna och räkna om.'],
+    [{ source: 'customer_info_requests', type: 'anlaggning', kind: 'facility_lookup', status: 'negative_aperak' }, 'Rätta uppgiften och skicka begäran igen.'],
+    [{ source: 'customer_cases', type: 'kundkontakt', kind: 'support', status: 'open', message: 'Ring kunden om flytten' }, 'Ring kunden om flytten'],
+    [{ source: 'customer_operation_tasks', type: 'ovrigt', kind: 'nagot_nytt', status: 'open', message: 'Kontrollera adressen med kunden.' }, 'Kontrollera adressen med kunden.'],
+    [{ source: 'customer_operation_tasks', type: 'ovrigt', kind: 'nagot_nytt', status: 'open', message: 'payload_missing' }, 'Öppna ärendet och ta ställning till nästa steg.'],
+  ])('nästa steg för %o', async (more, step) => { expect(await show(more)).toContain(`Nästa steg: ${step}`) })
+})
+
+describe('mätvärdenas läge på kundkortet', () => {
+  const card = async () => renderToStaticMarkup(await CustomerMeteringDays({ companyId: A, customerId: CUSTOMER }))
+  const days = (more: Row = {}) => ({ metering_point_id: ID, facility: '735999', month: '2026-11', days: 30, complete_days: 28, kwh: '412.5', month_done: true, ...more })
+  it('visar dagar med värden per månad', async () => {
+    io.rpc.mockResolvedValue({ data: [days({ month: '2026-12', days: 12, complete_days: 11, kwh: null, month_done: false }), days()], error: null })
+    const text = (await card()).replace(/<[^>]+>/g, '').replace(/\s/g, ' ')
+    expect(io.rpc).toHaveBeenCalledWith('gridex_customer_metering_days_v1', { p_company_id: A, p_customer_id: CUSTOMER })
+    expect(text).toContain('Mätvärden för november: 28 av 30 dagar · 412,5 kWh')
+    expect(text).toContain('Mätvärden för december: 11 av 12 dagar hittills')
+  })
+  it('säger att läget inte kunde läsas i stället för noll dagar', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    io.rpc.mockResolvedValue({ data: null, error: { message: 'nere' } })
+    expect(await card()).toContain('Mätvärdenas läge kunde inte läsas')
   })
 })
 

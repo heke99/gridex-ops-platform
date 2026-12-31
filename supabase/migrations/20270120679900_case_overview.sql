@@ -30,6 +30,8 @@ CREATE FUNCTION gridex_case_overview.tab_v1(p_source text, p_status text) RETURN
   LANGUAGE sql IMMUTABLE SET search_path TO '' AS $$
   SELECT CASE
     WHEN p_source = 'grid_owner_data_requests' AND p_status = 'received' THEN 'arkiv'
+    -- Ett byte som nätägaren nekade är inte löst förrän det har anmälts igen.
+    WHEN p_source = 'supplier_switch_requests' AND p_status = 'rejected' THEN 'atgard'
     WHEN p_status IN ('completed','done','resolved','closed','cancelled','cancelled_before_start','skipped','archived',
       'rejected','dismissed','answered','replaced') THEN 'arkiv'
     WHEN p_status IN ('sent','waiting_response','sent_to_grid_owner','waiting_grid_owner_response','waiting_for_contrl',
@@ -151,11 +153,11 @@ BEGIN
     UNION ALL
     SELECT 'supplier_switch_requests', r.id, r.company_id, r.customer_id, r.site_id, r.grid_owner_id, r.operation_id, r.request_type,
       'grid_owner', NULL,
-      -- Ett misslyckat byte är avklarat när ett nyare byte för samma mätpunkt finns.
-      CASE WHEN r.status = 'failed' AND EXISTS (SELECT FROM public.supplier_switch_requests n WHERE n.company_id = r.company_id
+      -- Ett misslyckat eller nekat byte är avklarat när ett nyare byte för samma mätpunkt finns.
+      CASE WHEN r.status IN ('failed','rejected') AND EXISTS (SELECT FROM public.supplier_switch_requests n WHERE n.company_id = r.company_id
         AND n.customer_id = r.customer_id AND n.metering_point_id = r.metering_point_id AND n.created_at > r.created_at) THEN 'replaced'
         ELSE r.status END,
-      CASE WHEN r.status IN ('failed','manual_followup_required') THEN 'high' ELSE 'normal' END, 'byte', r.created_at, r.updated_at,
+      CASE WHEN r.status IN ('failed','rejected','manual_followup_required') THEN 'high' ELSE 'normal' END, 'byte', r.created_at, r.updated_at,
       CASE WHEN r.status = 'completed' THEN r.completed_at END, NULL, NULL, coalesce(r.failure_reason, r.rejection_reason_text)
     FROM public.supplier_switch_requests r
     WHERE 'supplier_switch_requests' = ANY(p_sources) AND (p_company_id IS NULL OR r.company_id = p_company_id)
@@ -273,8 +275,9 @@ BEGIN
       'title', p.title, 'status', p.status, 'priority', p.priority, 'grid_owner_id', p.owner_id,
       'created_at', p.created_at, 'updated_at', p.updated_at, 'due_at', p.due_at,
       'resolved_at', CASE WHEN p.tab = 'arkiv' THEN p.resolved_at END, 'resolved_by', CASE WHEN p.tab = 'arkiv' THEN p.resolved_by END,
-      'last_editor', CASE WHEN p.tab = 'arkiv' THEN p.last_editor END, 'recorded', p.recorded, 'extra', p.extra - 'detail',
-      'message', CASE WHEN v_platform THEN p.detail END) ORDER BY p.position)
+      'last_editor', CASE WHEN p.tab = 'arkiv' THEN p.last_editor END, 'recorded', p.recorded, 'extra', p.extra,
+      -- Texterna skrivs om till vanliga ord i appen. Råa fel från automatiska steg och utskick lämnas bara till superadmin.
+      'message', CASE WHEN v_platform OR p.source IN ('supplier_switch_requests','grid_owner_data_requests','customer_operation_tasks','customer_cases') THEN p.detail END) ORDER BY p.position)
       FROM page p LEFT JOIN public.companies company ON company.id = p.company_id), '[]'),
     -- Bara id. Gemensamma nätägare syns inte för bolagets roll, så appen slår upp namnen för just dessa id.
     'gridOwners', coalesce((SELECT jsonb_agg(DISTINCT b.owner_id) FROM base b WHERE b.owner_id IS NOT NULL), '[]'),
