@@ -2,6 +2,7 @@
 import { expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({ rpc: vi.fn(), holds: vi.fn() }))
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: mocks.rpc } }))
 vi.mock('@/lib/billing/selfBillingInvoiceHolds', () => ({ listSelfBillingInvoiceHolds: mocks.holds }))
 import { previewInvoiceFileSelection } from '@/lib/billing/invoiceFileExport'
