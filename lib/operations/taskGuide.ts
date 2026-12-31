@@ -38,6 +38,9 @@ const labels: Readonly<Record<string, string>> = {
   production_vat_limit_over: 'Momsgränsen har överskridits',
   production_compensation_review: 'Stoppad produktionsersättning',
   billing_underlay_correction_review: 'Rättad mätuppgift för fakturaunderlag',
+  annual_consumption_missing: 'Företagets årsförbrukning saknas',
+  metering_reminder_required: 'Påminnelse till nätägaren om mätvärden',
+  metering_estimate_limit_reached: 'Mätvärden saknas för flera månader i rad',
   grid_termination_notice: 'Uppsägning till nätföretaget',
   assigned_supply_quarterly_info: 'Kvartalsinformation vid anvisad leverans',
   contract_end_notice_manual: 'Information inför avtalsslut',
@@ -68,6 +71,7 @@ export function taskTarget(task: Source): TaskTarget | null {
   if (type === 'ediel_actor_test_watch' || type === 'waiting_new_business') return link('/admin/ediel/anslutningsstatus', 'Kontrollera aktörstestet')
   if (type.startsWith('ediel_brp_loss_')) return link('/admin/ediel/brp-bortfall', 'Öppna balansansvar')
   if (type === 'grid_termination_notice' || type === 'assigned_supply_quarterly_info') return link('/admin/operations/lagkrav', 'Öppna lagkrav')
+  if (type === 'annual_consumption_missing') return link('/admin/billing/settings#uppskattad-forbrukning', 'Ange årsförbrukningen')
   if (type === 'first_mail_approval') return link('/admin/operations/switches#forsta-mejlet', 'Visa mejlet')
   if (type.startsWith('last_resort_') || type === 'ediel_supply_reception') return null // Dedicated decision links on this task.
   if (type === 'ediel_contrl_after_resend' && isUuid(data?.outboxId) && isUuid(data?.sendAttemptId))
@@ -79,13 +83,13 @@ export function taskTarget(task: Source): TaskTarget | null {
   const card = '/admin/customers/'+customer
   if (type === 'production_credit_review') return link(card+'?tab=billing-metering', 'Öppna fakturering och mätvärden')
   if (type.startsWith('production_')) return link(card+'?tab=profile', 'Öppna moms och självfakturering')
-  if (type === 'billing_underlay_correction_review' || type === 'invoice_lines_mismatch') return link(card+'?tab=billing-metering', 'Öppna fakturering och mätvärden')
+  if (type === 'billing_underlay_correction_review' || type === 'invoice_lines_mismatch' || type.startsWith('metering_')) return link(card+'?tab=billing-metering', 'Öppna fakturering och mätvärden')
   if (type === 'contract_end_notice_manual') return link(card+'?tab=contracts', 'Öppna kundens avtal')
   return link(card, 'Öppna kundkort')
 }
 
 export function taskResponsibility(type: string) {
-  if (type === 'billing_underlay_correction_review' || type === 'production_credit_review' || type === 'invoice_lines_mismatch') return 'Handläggare som får ändra fakturaunderlag'
+  if (type === 'billing_underlay_correction_review' || type === 'production_credit_review' || type === 'invoice_lines_mismatch' || type === 'annual_consumption_missing') return 'Handläggare som får ändra fakturaunderlag'
   if (type.startsWith('ediel_brp_loss_')) return 'Handläggare som får ändra grunddata. Åtgärder för balansansvar kräver rätt att hantera kommunikation'
   if (type === 'ediel_contrl_after_resend') return 'Handläggare som får sända Ediel-meddelanden'
   if (type === 'ediel_actor_test_watch') return 'Handläggare som får hantera kommunikation'

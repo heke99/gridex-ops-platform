@@ -4,7 +4,7 @@ vi.mock('@/lib/supabase/tenantQuery', () => ({ tenantSelect: (company: string) =
   db.companies.push(company)
   return { in: async (_column: string, ids: string[]) => ({ data: db.error ? null : db.rows.filter(row => ids.includes(row.id)), error: db.error }) }
 } }))
-import { countMeteringStops, countStoppedCustomers } from '@/lib/billing/stoppedCustomers'
+import { countMeteringStops, countStoppedCustomers, selectInternalDrafts } from '@/lib/billing/stoppedCustomers'
 
 const metering = (...decisions: Array<[string, string | null, string]>) => ({
   review: decisions.filter(row => row[2] === 'REVIEW').length, stopped: decisions.filter(row => row[2] === 'STOP').length,
@@ -61,4 +61,28 @@ it('fakturafil: en kund som föll ur körningen eller har klart underlag räknas
 it('fakturafil: ett läsfel ger inget antal', async () => {
   db.error = Error('läsfel')
   await expect(stops([['p1', 'k1', 'STOP']], [review('u1')])).rejects.toThrow('läsfel')
+})
+
+it('låter den andra kunden fortsätta när en osparad uppskattning stoppat den första', async () => {
+  const underlays = { results: [
+    { ...review(null), stoppedCustomerId: 'k1' },
+    { underlayId: 'u1', status: 'ready_for_pricing' },
+    { underlayId: 'u2', status: 'ready_for_pricing' },
+  ] }
+  const checks = metering(['p1', 'k1', 'REVIEW'])
+  expect(await selectInternalDrafts('b', checks, underlays, ['k1'])).toEqual({ blocked: 1, ids: ['u2'] })
+  expect(await countMeteringStops('b', checks, underlays, new Set(['k1']))).toBe(0)
+})
+it('släpper inte utkast när stoppets kund inte kan styrkas', async () => {
+  const ready = { underlayId: 'u2', status: 'ready_for_pricing' }
+  expect(await selectInternalDrafts('b', metering(), { results: [review(null), ready] }, [])).toEqual({ blocked: 1, ids: [] })
+  expect(await selectInternalDrafts('b', metering(), { results: [ready], priceTimelineReviewContractIds: ['a'] }, [])).toEqual({ blocked: 1, ids: [] })
+})
+it('väljer inte sista kunden godtyckligt vid ett byte på en hållen mätpunkt', async () => {
+  const checks = metering(['p1', 'k1', 'AUTO'], ['p1', 'k2', 'AUTO'])
+  const ready = ['u1', 'u2'].map(underlayId => ({ underlayId, status: 'ready_for_pricing' }))
+  const held = review(null, { meteringPointId: 'p1' })
+  expect(await selectInternalDrafts('b', checks, { results: [held, ...ready] }, [])).toEqual({ blocked: 2, ids: [] })
+  expect(await selectInternalDrafts('b', checks, { results: [{ ...held, stoppedCustomerId: 'k1' }, ...ready] }, ['k1']))
+    .toEqual({ blocked: 1, ids: ['u2'] })
 })

@@ -28,7 +28,7 @@ alter table public.ediel_answer_choices enable row level security;
 revoke all on public.ediel_answer_choices from public,anon,authenticated,service_role;
 grant select on public.ediel_answer_choices to service_role;
 insert into public.platform_table_classification(table_name,kind,rationale,null_company_meaning,classified_by) values
- ('public.ediel_answer_choices','tenant','The answer a person chose for a received PRODAT line; company_id is required and equals the company of the message. Written only by the answer functions.',null,'migration:20270120680540');
+ ('ediel_answer_choices','tenant','The answer a person chose for a received PRODAT line; company_id is required and equals the company of the message. Written only by the answer functions.',null,'migration:20270120680540');
 
 -- Aktiva ägare och personer med dagens skrivrätt i just det här bolaget, samt plattformens administratör.
 create function gridex_ediel_answers.may_answer_v1(c uuid,u uuid) returns boolean

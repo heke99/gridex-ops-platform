@@ -98,7 +98,7 @@ export async function readInternalMonthlyDrafts(companyId: string, billingMonth:
   const { data, error } = await tenantSelect(companyId, 'billing_automation_runs', 'id,status,metadata').eq('period_month', billingMonth)
     .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle<{ status: string; metadata: Record<string, unknown> | null }>()
   if (error) throw error
-  if (data?.metadata?.source !== 'monthly_internal_drafts_v1' || data.status !== 'completed') return []
+  if (data?.metadata?.source !== 'monthly_internal_drafts_v1' || !['completed', 'completed_with_blockers'].includes(data.status)) return []
   const drafts = data.metadata.internal_drafts
   check(Array.isArray(drafts))
   const period = await getBillingPeriodLock({ companyId, billingMonth })

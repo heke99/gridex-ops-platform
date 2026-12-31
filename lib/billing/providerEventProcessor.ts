@@ -80,7 +80,8 @@ const EVENT_TYPE_STATE_MAP: Record<string, ProviderInvoiceState> = {
  *   unpaid/overdue.
  * - disputed is only left by an event that closes it: paid, credited, cancelled,
  *   or unpaid (open for payment again). Dunning and part payments can arrive
- *   while the dispute is still open, so they never remove it.
+ *   while the dispute is still open, so they never remove it. A part payment is
+ *   kept on the receipt (part_payments_during_dispute).
  * - credited and cancelled are terminal.
  * - unknown (never set) accepts anything.
  * Transitions outside the table, and events whose provider timestamp is older
@@ -442,7 +443,7 @@ async function processSingleEvent(event: JsonRecord, token: string): Promise<Pro
   // overwritten by an overdue that read the older state.
   let current = item
   const publishEvents = (exportStatus: string) => publishProviderState({ companyId, itemId, eventId, item, state, provider, environment, invoiceGuid, exportStatus })
-  let applied: { update: JsonRecord; nextStatus: string | null; currentStatus: string } | null = null
+  let applied: { update: JsonRecord; nextStatus: string | null; currentStatus: string; partPayment: boolean } | null = null
   for (let attempt = 0; attempt < 5 && !applied; attempt += 1) {
     const currentProviderState = knownState(current.provider_status)
     const statusPayload = object(current.status_payload)
@@ -458,7 +459,9 @@ async function processSingleEvent(event: JsonRecord, token: string): Promise<Pro
       (occurredAt.epochSecond === lastOccurredAt.epochSecond && occurredAt.nanoseconds < lastOccurredAt.nanoseconds)
     )
     const appliedEventIds = Array.isArray(statusPayload.applied_provider_event_ids) ? statusPayload.applied_provider_event_ids as unknown[] : []
-    if (staleByTime || !isAllowedProviderTransition(currentProviderState, state)) {
+    // A part payment never closes a dispute, but the money has arrived and must be visible on the receipt.
+    const partPayment = !staleByTime && currentProviderState === 'disputed' && state === 'partially_paid'
+    if (staleByTime || (!partPayment && !isAllowedProviderTransition(currentProviderState, state))) {
       // The event was applied earlier but stopped before it was published, and a newer one has been
       // applied since. Its domain events are still owed; the keys make a repeat harmless.
       if (appliedEventIds.includes(eventId)) await publishEvents(String(current.status ?? ''))
@@ -466,7 +469,7 @@ async function processSingleEvent(event: JsonRecord, token: string): Promise<Pro
       return { eventId, outcome: 'processed', reason: 'stale_provider_state_ignored' }
     }
     const currentStatus = String(current.status ?? '')
-    const nextStatus = exportItemStatus(state, currentStatus)
+    const nextStatus = partPayment ? null : exportItemStatus(state, currentStatus)
     const nowIso = new Date().toISOString()
     // The provider has confirmed the dispute, or closed it: the unconfirmed request has its answer. Any other
     // event says nothing about whether the request arrived, so the request then stays.
@@ -474,7 +477,18 @@ async function processSingleEvent(event: JsonRecord, token: string): Promise<Pro
     const keptPayload = disputeAnswered
       ? Object.fromEntries(Object.entries(statusPayload).filter(([key]) => key !== 'dispute_request'))
       : statusPayload
-    const update: JsonRecord = {
+    const partPayments = Array.isArray(statusPayload.part_payments_during_dispute) ? statusPayload.part_payments_during_dispute as unknown[] : []
+    const update: JsonRecord = partPayment ? {
+      status_payload: {
+        ...statusPayload,
+        part_payments_during_dispute: [
+          ...partPayments.filter((row) => object(row).event_id !== eventId),
+          { event_id: eventId, occurred_at: occurredAt?.timestamp ?? null, received_at: text(event.received_at) },
+        ],
+      },
+      last_reconciled_at: nowIso,
+      updated_at: nowIso,
+    } : {
       provider_status: state,
       status_payload: {
         ...keptPayload,
@@ -495,7 +509,7 @@ async function processSingleEvent(event: JsonRecord, token: string): Promise<Pro
     }
     if (nextStatus) update.status = nextStatus
     const financeStatus = text(payload.finance_status) ?? text(payload.financeStatus)
-    if (financeStatus) update.purchase_status = normalizeCapwayFinanceStatus(financeStatus)
+    if (financeStatus && !partPayment) update.purchase_status = normalizeCapwayFinanceStatus(financeStatus)
     const providerInvoiceNumber = text(payload.invoice_number) ?? text(payload.invoiceNumber)
     if (providerInvoiceNumber) update.provider_invoice_number = providerInvoiceNumber
     const providerOcr = text(payload.ocr) ?? text(payload.payment_reference) ?? text(payload.paymentReference)
@@ -522,7 +536,7 @@ async function processSingleEvent(event: JsonRecord, token: string): Promise<Pro
     const itemUpdate = await guardedQuery.select('id').maybeSingle()
     if (itemUpdate.error) throw itemUpdate.error
     if (itemUpdate.data) {
-      applied = { update, nextStatus, currentStatus }
+      applied = { update, nextStatus, currentStatus, partPayment }
       break
     }
     const reread = await supabaseService
@@ -538,6 +552,11 @@ async function processSingleEvent(event: JsonRecord, token: string): Promise<Pro
   }
   if (!applied) throw new Error('Providerstatus ändrades samtidigt för många gånger; händelsen försöks igen.')
   const { update, nextStatus, currentStatus } = applied
+  if (applied.partPayment) {
+    const reason = 'part_payment_recorded_during_dispute'
+    await markEvent({ eventId, companyId, token, status: 'processed', reason })
+    return { eventId, outcome: 'processed', reason }
+  }
 
   // Idempotent upsert keyed on (company_id, invoice_export_item_id). If it
   // fails, the event is marked failed and a retry re-applies the same state

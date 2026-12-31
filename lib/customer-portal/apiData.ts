@@ -155,6 +155,7 @@ const CONTRACT_SELECT = [
   'green_fee_value',
   'binding_months',
   'notice_months',
+  'notice_days',
   'terms_version',
   'metadata',
   'created_at',

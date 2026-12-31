@@ -84,6 +84,10 @@ vi.mock('@/lib/supabase/service', () => ({
       if (fn === effectiveTimelineRpc) {
         return Promise.resolve(effectivePriceTimelines.get(String(args.p_contract_id)) ?? { data: { kind: 'legacy' }, error: null })
       }
+      if (fn === 'gridex_read_billing_underlay_source_basis_v1') {
+        return Promise.resolve({ data: [{ id: (args.p_underlay_ids as string[])[0], qualified: true, correctionRequired: false,
+          totalKwh: 612.5, sourceBasisHash: 'a'.repeat(64) }], error: null })
+      }
       const error = fn === 'gridex_store_billing_underlay_batch' ? storeErrors.shift() : undefined
       if (error) return Promise.resolve({ data: null, error })
       if (fn === 'gridex_finish_monthly_billing_run_v1') {
@@ -93,14 +97,20 @@ vi.mock('@/lib/supabase/service', () => ({
         return Promise.resolve({ data: { invoiceId: uuid(74), existing: false }, error: null })
       }
       const commands = (args.p_commands as Array<{ underlay: Row }>) ?? []
-      const ids = commands.map((_, i) => `underlay-${i}`)
+      const ids = commands.map(({ underlay }, i) => underlay.customer_id === uuid(102) ? 'second-point' : `underlay-${i}`)
       if (fn === 'gridex_store_billing_underlay_batch' && projectAutomationStores) {
+        if (commands.some(({ underlay }) => underlay.customer_id === uuid(102) && (underlay.payload as Row).estimate)) {
+          return Promise.resolve({ data: null, error: {
+            code: '23514', message: 'billing_underlay_estimate_limit_reached',
+            details: JSON.stringify({ companyId: C, customerId: uuid(102), meteringPointId: uuid(103), estimateId: uuid(108) }),
+          } })
+        }
         commands.forEach(({ underlay }, index) => {
           const timeline = ((underlay.payload as Row).contract_price_timeline ?? {}) as Row
           let digest = typeof timeline.basisSha256 === 'string' ? timeline.basisSha256 : null
           if (index === 1 && invalidAutomationProjection === 'missing') digest = null
           if (index === 1 && invalidAutomationProjection === 'different') digest = 'e'.repeat(64)
-          tables.billing_underlays.push({ ...underlay, id: ids[index], company_id: C, price_timeline_basis_sha256: digest })
+          tables.billing_underlays.push({ ...underlay, total_kwh: Number(underlay.total_kwh), id: ids[index], company_id: C, price_timeline_basis_sha256: digest })
         })
       }
       return Promise.resolve({ data: ids, error: null })
@@ -138,6 +148,25 @@ const requestHistoricalMetering = vi.hoisted(() => vi.fn(async (): Promise<'draf
 vi.mock('@/lib/billing/consumptionEstimate', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/billing/consumptionEstimate')>(),
   companyEstimatesMissingConsumption: estimatesMissingConsumption, estimateMissingConsumption: async () => null,
+}))
+vi.mock('@/lib/billing/monthlyReview', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/billing/monthlyReview')>(), leaveBillingReview: vi.fn(),
+}))
+vi.mock('@/lib/billing/monthlyDraftSettings', () => ({ readMonthlyDraftMode: async () => ({ provider: null, environment: 'test' }) }))
+vi.mock('@/lib/customer-legal/preliminaryBilling', () => ({ trackPreliminaryBilling: async () => ({}) }))
+vi.mock('@/lib/ediel/retention/financeCopyRetention', () => ({ requireInvoiceSourceCopiesAvailable: async () => undefined }))
+vi.mock('@/lib/pricing/underlayPricingAdapter', () => ({
+  calculateUnderlayPricingWithCore: async ({ billingUnderlayId }: { billingUnderlayId: string }) => ({
+    status: 'success', errors: [], underlayId: billingUnderlayId, energyDirection: 'consumption', settlementType: 'invoice',
+    locked: false, pricingRunId: null, subtotalSekExVat: 4, vatSek: 1, totalSekIncVat: 5,
+    lines: [{ componentLabel: 'El', quantity: 1, calculationUnit: 'kWh', valueAmount: 4, amountSekExVat: 4, vatAmount: 1, amountIncVat: 5 }],
+  }),
+}))
+// Kunden saknar både historik och årsförbrukning, så underlaget väntar och historik begärs.
+const prepareEstimate = vi.hoisted(() => vi.fn(async (): Promise<Row> => ({ kind: 'annual_missing', message: 'estimate_annual_missing: Årsförbrukning saknas.' })))
+vi.mock('@/lib/billing/estimatedConsumption', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/billing/estimatedConsumption')>(),
+  prepareConsumptionEstimate: prepareEstimate,
 }))
 vi.mock('@/lib/billing/historyRequest', () => ({ ensureHistoricalMeteringRequest: requestHistoricalMetering }))
 
@@ -236,6 +265,8 @@ beforeAll(async () => {
     [SNAP, C, CT, PV, JSON.stringify(snapshotJson), '2026-09-01', 'signature_prepare'],
   )
   await db.query('insert into public.price_plan_versions values($1,$2,$3,now(),$4)', [PV, C, 'active', 'a'.repeat(64)])
+  // Ladda månadsflödet innan provens egna klockor startar.
+  await import('@/lib/billing/underlayEngine')
 })
 
 afterAll(async () => { await db?.close() })
@@ -385,21 +416,30 @@ it.each([
 })
 
 it.each([
-  ['2026-08-31', 'blocked'],
-  ['2026-09-01', 'ready'],
-] as const)('uses the last included Swedish day of an intraday ending segment for a fixed end of %s', async (endsAt, expectedReadiness) => {
+  ['2026-08-31', '2026-09-01', '2026-08-31T23:00:00.000Z', 'blocked'],
+  ['2026-09-01', '2026-09-01', '2026-08-31T23:00:00.000Z', 'ready'],
+  ['2026-09-01', '2026-09-02', '2026-09-01T23:00:00.000Z', 'blocked'],
+  ['2026-09-02', '2026-09-02', '2026-09-01T23:00:00.000Z', 'ready'],
+] as const)('uses the last included Swedish day for fixed end %s and supply ending %s', async (endsAt, supplyEnd, end, expectedReadiness) => {
   seedEngine(true)
   const start = '2026-08-31T22:15:00.000Z'
-  const end = '2026-08-31T23:00:00.000Z'
   tables.customer_contracts = tables.customer_contracts.map(contract => ({ ...contract, starts_at: '2026-08-31', ends_at: endsAt }))
   tables.customer_supply_periods = tables.customer_supply_periods.map(period => ({
-    ...period, status: 'ending', end_date: '2026-09-01', market_start_at: start, market_end_at: end,
+    ...period, status: 'ending', end_date: supplyEnd, market_start_at: start, market_end_at: end,
     source_end_message_id: uuid(13),
   }))
   tables.normalized_metering_values = [{ ...meteringValue, period_start: start, period_end: end }]
-  const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
+  const { contractCoversSegment, generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
+  expect(contractCoversSegment(tables.customer_contracts[0], start, end)).toBe(expectedReadiness === 'ready')
   const result = await generateBillingUnderlaysForMonth({ companyId: C, billingMonth: '2026-09' })
   const store = rpcCalls.find(c => c.fn === 'gridex_store_billing_underlay_batch')
+  // The SQL store rejects equal Swedish start and end dates even when the contract covers all 45 minutes.
+  if (supplyEnd === '2026-09-01') {
+    expect(store).toBeUndefined()
+    expect(result.results).toMatchObject([{ underlayId: null, status: 'needs_review', sourceRows: 1,
+      warnings: [expect.stringContaining('kortare än ett dygn')] }])
+    return
+  }
   const commands = store?.args.p_commands as Array<{ underlay: { readiness_status: string } }>
   expect(commands).toHaveLength(1)
   expect(commands[0].underlay.readiness_status).toBe(expectedReadiness)
@@ -763,17 +803,83 @@ describe('signed addendum effective price periods in ordinary underlay generatio
     expect(payload.contract_price_timeline).not.toHaveProperty('basisSha256')
   })
 
-  async function runAutomation() {
+  async function runAutomation(internal = false) {
     projectAutomationStores = true
     const { runMonthlyBillingAutomationForCompany } = await import('@/lib/billing/monthlyAutomation')
     return runMonthlyBillingAutomationForCompany({
       companyId: C, actorUserId: uuid(76), billingMonth: '2026-09',
       companyConfig: {
-        id: C, is_active: true, status: 'active', billing_automation_enabled: true, invoice_export_enabled: true,
-        billing_provider_environment: 'test', invoice_export_target_system: 'file_export',
+        id: C, is_active: true, status: 'active', billing_automation_enabled: true, invoice_export_enabled: !internal,
+        billing_provider_environment: internal ? null : 'test', invoice_export_target_system: internal ? null : 'file_export',
       },
     })
   }
+
+  it('prepares only the other customer’s internal draft after billing_underlay_invalid_segment', async () => {
+    seedEngine(true)
+    const customer = uuid(102), point = uuid(103), period = uuid(104), contract = uuid(105)
+    tables.customer_supply_periods.push({ ...tables.customer_supply_periods[0], id: period, customer_id: customer, metering_point_id: point, contract_id: contract })
+    tables.customer_contracts.push({ ...tables.customer_contracts[0], id: contract, customer_id: customer, metering_point_id: point })
+    tables.contract_price_snapshots.push({ ...tables.contract_price_snapshots[0], id: uuid(106), contract_id: contract })
+    tables.normalized_metering_values.push({ ...meteringValue, id: uuid(108), customer_id: customer, metering_point_id: point, supply_period_id: period })
+    storeErrors.push({ code: '22023', message: 'billing_underlay_invalid_segment' })
+
+    const result = await runAutomation(true)
+    expect(tables.billing_underlays).toMatchObject([{ customer_id: customer, status: 'validated' }])
+    expect(result).toMatchObject({ status: 'completed_with_blockers', blocked: 1, prepared: 1, failed: 0,
+      internalDrafts: [{ billingUnderlayId: tables.billing_underlays[0].id }] })
+  })
+
+  it.each([
+    { internal: true, cap: 'bind' },
+    { internal: false, cap: 'bind' },
+    { internal: false, cap: 'missing' },
+    { internal: false, cap: 'gap' },
+  ])('month cap $cap holds the customer including older rows while the neighbour gets a draft (internal=$internal)', async ({ internal, cap }) => {
+    if (internal) seedEngine(true)
+    else seedEffectiveTimeline()
+    const customer = uuid(102), point = uuid(103), period = uuid(104), contract = uuid(105)
+    for (const [sitePoint, supplyId, contractId, snapshotId] of [
+      [point, period, contract, uuid(106)], [uuid(113), uuid(114), uuid(115), uuid(116)],
+    ]) {
+      tables.customer_supply_periods.push({ ...tables.customer_supply_periods[0], id: supplyId, customer_id: customer, metering_point_id: sitePoint, contract_id: contractId })
+      tables.customer_contracts.push({ id: contractId, company_id: C, customer_id: customer, metering_point_id: sitePoint,
+        status: 'active', starts_at: '2026-09-01', energy_direction: 'consumption', price_plan_id: PP })
+      tables.contract_price_snapshots.push({ id: snapshotId, company_id: C, contract_id: contractId, price_plan_version_id: PV,
+        valid_from: '2026-09-01', valid_to: null, pricing_model: 'spot', snapshot_schema_version: 'gridex_contract_pricing_v7_signed_receipt',
+        snapshot_json: snapshotJson, base_price_components_snapshot: [{ key: 'energy' }], price_components_snapshot: [{ key: 'markup' }] })
+    }
+    tables.normalized_metering_values.push({ ...meteringValue, id: uuid(118), customer_id: customer,
+      metering_point_id: uuid(113), supply_period_id: uuid(114) })
+    tables.billing_underlays.push({ id: uuid(107), company_id: C, customer_id: customer, contract_id: contract, site_id: SITE, metering_point_id: point,
+      underlay_year: 2026, underlay_month: 9, energy_direction: 'consumption', settlement_type: 'invoice', status: 'validated', readiness_status: 'ready' })
+    if (cap === 'gap') tables.normalized_metering_values.push({ ...meteringValue, id: uuid(109), customer_id: customer,
+      metering_point_id: point, supply_period_id: period, period_end: cutover })
+    estimatesMissingConsumption.mockResolvedValueOnce(true)
+    prepareEstimate.mockResolvedValueOnce(cap === 'bind' ? { kind: 'ready', estimate: {
+      id: uuid(108), method: 'annual_consumption_profile', source: 'customer', annualKwh: 5000, settingsRevision: 1, estimatedKwh: 100,
+      intervals: [{ period_start: meteringValue.period_start, period_end: meteringValue.period_end, quantity_kwh: 100 }],
+    } } : { kind: 'wait', message: 'estimate_limit_reached: Stopp' })
+
+    const result = await runAutomation(internal)
+    expect(tables.billing_underlays).toContainEqual(expect.objectContaining({ id: 'second-point', customer_id: customer, status: 'validated' }))
+    expect(rpcCalls.some(call => call.fn === 'gridex_read_estimate_basis_v1')).toBe(cap === 'bind')
+    if (!internal) expect(result.preparation?.underlays).toBe(2)
+    expect(result).toMatchObject({ status: 'completed_with_blockers', blocked: 1, prepared: 1, failed: 0 })
+    if (internal) {
+      expect(result.internalDrafts).toMatchObject([{ billingUnderlayId: 'underlay-0' }])
+      const metadata = rpcCalls.find(call => call.fn === 'gridex_finish_monthly_billing_run_v1')!.args.p_metadata
+      tables.billing_automation_runs = [{ id: uuid(73), company_id: C, period_month: '2026-09', status: result.status, metadata }]
+      const { readInternalMonthlyDrafts } = await import('@/lib/billing/internalMonthlyDrafts')
+      expect(await readInternalMonthlyDrafts(C, '2026-09', [uuid(107), 'underlay-0'])).toEqual(result.internalDrafts)
+    } else {
+      expect(result).toMatchObject({ underlayResult: { failedCustomerIds: [customer] }, preparation: { created: 1, failed: 0 } })
+      expect(result.underlayResult?.results.find(row => row.status === 'needs_review')?.heldPoint)
+        .toMatchObject({ meteringPointId: point, reason: 'not_ready', message: expect.stringContaining('estimate_limit_reached') })
+      expect(rpcCalls.filter(call => call.fn === 'gridex_prepare_test_price_series_by_underlays_v1').map(call => call.args.p_underlay_ids))
+        .toEqual([['underlay-0', 'underlay-1']])
+    }
+  })
 
   it('offers the complete fresh protected cohort to native prepare from the ordinary monthly automation', async () => {
     seedEffectiveTimeline()

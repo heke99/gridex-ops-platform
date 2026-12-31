@@ -4,7 +4,7 @@ Utgångspunkt: `claude/ratta-m-matvarden`. Migreringen 20270120679850 måste var
 
 ## Kedjan
 
-Begärt → Nekat med orsak → Mejlat → Svar → Granska värden → Klart. Ett ärende per mätpunkt och period.
+Begärt → Nekat med orsak → Mejlat → Svar → Automatisk kontroll → Klart eller ärende. Ett ärende per mätpunkt och period.
 
 | Krav | Dom | Så fungerar det |
 |---|---|---|
@@ -18,9 +18,9 @@ Begärt → Nekat med orsak → Mejlat → Svar → Granska värden → Klart. E
 | Stopp | KLART | Prövas när mejlet köas och igen när det skickas: värden finns, ånger, leverans saknas, skyddad kund, begränsad behandling, ändrad nätägare, utskick av |
 | Påminnelser | KLART | Efter 5 och 10 arbetsdagar. Efter 15 blir det ett ärende att ringa nätägaren |
 | Svar och fil | KLART | Excel och CSV blir förslag. PDF visas men läses inte in. Anläggning, period, enhet, upplösning, sommartid, luckor och dubbletter kontrolleras. Ingen AI används |
-| Godkännande | KLART | Behörig person godkänner exakt det som visades. Värdet får källan mejl och länk till originalfilen |
+| Godkännande | KLART | Vid komplett och styrkt svar går värdena vidare automatiskt. En avvikelse ger ett ärende för berörd kund. Originalfilen bevaras |
 | Senare Ediel-värde | KLART | Ersätter mejlvärdet när det täcker samma tid. Skillnaden visas på kundkortet |
-| Faktura | SPÄRRAD | Mejlvärden kan inte faktureras. Befintlig fakturaspärr är oförändrad |
+| Faktura | KLART | Slutliga värden med giltiga kvitton prövas för fakturering. Ett senare Ediel-värde kan ge en rättelserad, se E2 |
 | Kundkort och historik | KLART | Under Fakturering visas värden per månad med källa, kedjan och arkivet. Fliken Ärenden från spår AR visar dem i kundens samlade lista |
 | Gemensam form | KLART | `listMeteringCases` i `lib/metering/mailRequest/cases.ts`. Spår AR:s lista använder den |
 | Roller | KLART | Bolagsägare läser. Handläggare med rätt att ändra mätvärden handlägger. Superadmin når alla bolag. Prövas på servern och i databasen |
@@ -95,11 +95,45 @@ Ett bolag i läget "gör bara ett utkast" får aldrig ett mejl till nätägaren,
 
 Kedjeprovet visade att nätägarens fil aldrig parades ihop med ärendet i den riktiga mottagningen. Nu känns en mätvärdestabell igen på rubrikerna, stora filer med timvärden läses, och ett svar om en annan anläggning visas i ärendet utan att innehållet används.
 
+## Mejlvärden går automatiskt till fakturaunderlaget (E2)
+
+Ägaren har beslutat att ingen person ska granska värdena. Databasen prövar allt på nytt och sparar bara när varje punkt stämmer:
+
+- Avsändaren är bekräftad, är samma adress som fick begäran och är nätägarens kontrollerade adress.
+- Svaret hör till ärendet, originalfilen är oförändrad och är den enda filen att välja på.
+- Rätt anläggning, period, enhet, riktning och upplösning. Hela serien finns, utan dubbletter eller överlapp.
+- Nivån är rimlig mot tidigare värden eller årsförbrukningen. Filen och mejlets text nämner inget preliminärt eller uppskattat.
+- Kunden har en pågående leverans för hela perioden, har inte ångrat sig och har inte flyttat.
+
+Minsta avvikelse ger ett ärende som säger vad som inte stämde. Bara då syns knappen Godkänn. Värden som är märkta som preliminära eller beräknade faktureras aldrig, även om en person godkänner dem.
+
+Godkända värden prövas av samma fakturaspärr som alla andra. Bara kravet på ett Ediel-meddelande är ersatt, av ett kvitto som pekar på mejlet och filen och som inte kan ändras. Ändras värdet, förslaget eller kvittot slutar värdet att gälla. Kravet på övriga källor är oförändrat.
+
+Kommer nätägarens Ediel-värden senare gäller de. Är månaden inte fakturerad görs underlaget om. Är den fakturerad går skillnaden på nästa faktura, som för en uppskattad månad (spår U).
+
+Hela vägen är provad med de riktiga motorerna: mejlmånad, låst pris och fakturautkast, senare Ediel-värde och nästa månads faktura med raden "Rättelse för november 2026: fakturerad 812,4 kWh, verklig 800 kWh". Ediel-värdenas egen kvalificering är ersatt i det provet.
+
+Mätt i PostgreSQL 16 med en hel månad kvartsvärden (2 880 värden): godkännandet tar 10 sekunder, fakturaspärren högst 0,6 sekunder per 100 värden och underlaget 18 sekunder. En genomgång prövar högst 1 000 värden, så en sådan månad är klar efter tre genomgångar.
+
+Det här blir alltid ett ärende:
+
+- Inmatad el. Ersättningen kräver Ediel-värden.
+- Kund som har flyttat. Slutfakturan kräver Ediel-värden.
+- Kund utan tidigare värden och utan känd årsförbrukning, eftersom nivån inte går att pröva.
+- Svar från en annan adress hos nätägaren, och svar med flera filer.
+
+Migreringen `20270120680515_mail_values_to_billing.sql` ändrar funktioner från spår U (`20270120680510`) och måste köras efter den. Numret ligger därför utanför spår E:s nummerserie.
+
+Kontrollsumma (sha256): `b8bfc0c819a77fcd7146ca9098875ef2595e01fb18b453d1f51bef714bf6ba98`
+
 ## Ägarbeslut
 
-1. Ska godkända mejlvärden få faktureras? I dag krävs Ediel-värden.
-2. När ska utskick slås på för varje bolag?
+Inga öppna. Mejl slås på för varje bolag av superadmin.
 
 ## Prov
 
 `__tests__/ratta-e-matvarden-mejl.test.ts` (orsaker, mejltext, filer) och `__tests__/ratta-e-matvarden-mejl-sql.test.ts` (hela kedjan mot hela schemat med den riktiga mejlkön och en låtsad mejltjänst).
+
+Lokalt omprov med PGlite och syntetiska data. November med 2 880 kvartsvärden om 0,25 kWh gav ett underlag om 720 kWh, med spår till alla rader och utan dubbletter efter ytterligare en körning. Det separata rättelseprovet gav en minskning med 12,4 kWh på nästa faktura. `metering-mail-tenant-invariants` återläser tabellklassningen och kör SQL-kontrollen. De fyra RPC-fallen och fullständighetsproven ligger i `r4456-rpc-company-isolation`.
+
+Efter granskningen gäller samma försiktighet med värden märkta i mejltexten som i filen, även vid manuell bekräftelse. Årsuppgifter kontrolleras för samma kund och enligt U:s krav på källa. På ett blandat underlag räcker en rättad Ediel-rad för att skillnaden ska prövas på nästa faktura.

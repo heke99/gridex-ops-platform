@@ -3,9 +3,9 @@ import { stockholmDateForInstant, stockholmMonthBounds } from '@/lib/time/stockh
 import { evaluateMeteringResolutionRequirement, type MeteringResolutionRequirement } from '@/lib/metering/contractMeteringResolution'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { contractCoversSegment, lastIncludedBillingDate } from './underlayContractCoverage'
-import { loadBillingCivilMonthAuthority } from './civilMonthAuthority'
+import { loadBillingMonthFrames } from './civilMonthAuthority'
 import { loadSupplyPeriods } from './underlayEngine'
-import { addDays, edielNormalTimeMonth, instantMicros, ongoingReceivedSupplyStart, segmentBounds, text, object, type JsonRecord } from './underlayIntervals'
+import { addDays, instantMicros, ongoingReceivedSupplyStart, segmentBounds, text, object, type JsonRecord } from './underlayIntervals'
 
 type Contract = Pick<Tables<'customer_contracts'>,
   'id' | 'customer_id' | 'metering_point_id' | 'contract_type' | 'price_snapshot' | 'contract_price_snapshot_id' |
@@ -67,7 +67,6 @@ export async function internalMeteringWindows(companyId: string, month: string, 
     (p.product_direction === null || p.product_direction === 'consumption')).map(p => [p.id, p]))
   if (!consumers.size) return result
   const civil = stockholmMonthBounds(month)
-  const normal = edielNormalTimeMonth(month)
   const lastDay = addDays(civil.endDateExclusive, -1)
   const periods = (await loadSupplyPeriods(companyId, civil.start.slice(0, 10), lastDay))
     .filter(row => consumers.has(String(row.metering_point_id)))
@@ -75,14 +74,12 @@ export async function internalMeteringWindows(companyId: string, month: string, 
   const switches = new Set(received.filter(p => p.source_process === 'supplier_switch_confirmation')
     .map(p => String(p.metering_point_id)))
   if (!switches.size) return result
-  const civilIds = civil.start === normal.start && civil.end === normal.end ? new Set<string>()
-    : await loadBillingCivilMonthAuthority(companyId, month, received.filter(row => switches.has(String(row.metering_point_id))))
+  const frames = await loadBillingMonthFrames(companyId, month, periods.filter(row => switches.has(String(row.metering_point_id))))
   const candidates = new Map<string, Candidate[]>()
   for (const period of periods) {
     const id = String(period.metering_point_id)
     if (!switches.has(id)) continue
-    const { start, end, missingMarketEnd } = segmentBounds(period, civil.start, civil.end,
-      civilIds.has(String(period.id)) ? civil : normal)
+    const { start, end, missingMarketEnd } = segmentBounds(period, civil.start, civil.end, frames.frameOf(period))
     const from = instantMicros(start), to = instantMicros(end)
     if (from === null || to === null || period.company_id !== companyId) {
       result.set(id, null)

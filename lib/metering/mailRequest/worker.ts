@@ -13,7 +13,8 @@ import { buildProposal, type Level } from './fileProposal'
 import { renderMeteringValuesMail, type Resolution, type Span } from './mailText'
 import { readMeteringFile, type MailAttachment } from './readFile'
 import { classifyRejection } from './rejection'
-import { addCaseEvent, SUPPLEMENT_ACTIONS, meteringMailRpc, meteringMailSendingEnabled, readCase, updateCase, type CaseRow } from './store'
+import { billApprovedMailValues } from './billing'
+import { addCaseEvent, SUPPLEMENT_ACTIONS, meteringMailRpc, meteringMailSendingEnabled, optionalMeteringMailRpc, readCase, updateCase, type CaseRow, type ProposalRecord } from './store'
 
 type Row = Record<string, unknown>
 type Candidate = { company_id: string; request_id: string; environment: string | null; answer_id: string | null; answer_family: string | null
@@ -180,7 +181,7 @@ export async function closeCaseMail(row: CaseRow, status: 'completed' | 'cancell
 
 const LIMIT_REASONS = new Set(['document_text_limit', 'document_unit_limit', 'document_unit_text_limit', 'document_cell_limit', 'document_numeric_precision', 'document_numeric_display_ambiguous', 'document_archive_expansion_limit', 'document_worker_timeout'])
 
-/** Svar läses från den befintliga mejlmottagningen. Filen blir ett förslag, aldrig mätvärden. */
+/** Svar läses från den befintliga mejlmottagningen. Filen blir ett förslag. Databasen avgör sedan om det kan godkännas automatiskt. */
 async function readReplies(row: CaseRow): Promise<CaseRow> {
   if (!row.information_request_id) return row
   const columns = 'id,company_id,received_at,attachments,extracted_payload,correlation_evidence'
@@ -221,22 +222,24 @@ async function readReplies(row: CaseRow): Promise<CaseRow> {
   return current
 }
 
-async function facilityIds(row: CaseRow): Promise<{ ids: string[]; gridArea: string | null; production: boolean; annual: number }> {
-  const { data, error } = await tenantSelect(row.company_id, 'metering_points', 'metering_point_id,meter_point_id,ediel_metering_point_id,grid_area_code,product_direction,measurement_type,estimated_annual_consumption_kwh').eq('id', row.metering_point_id).maybeSingle()
+async function facilityIds(row: CaseRow): Promise<{ ids: string[]; gridArea: string | null; production: boolean }> {
+  const { data, error } = await tenantSelect(row.company_id, 'metering_points', 'metering_point_id,meter_point_id,ediel_metering_point_id,grid_area_code,product_direction,measurement_type').eq('id', row.metering_point_id).maybeSingle()
   if (error) throw error
   const point = record(data)
   return { ids: [...new Set([point.ediel_metering_point_id, point.meter_point_id, point.metering_point_id].map(text).filter((id): id is string => Boolean(id)))], gridArea: text(point.grid_area_code),
-    production: (point.product_direction ?? point.measurement_type) === 'production', annual: Number(point.estimated_annual_consumption_kwh ?? 0) }
+    production: (point.product_direction ?? point.measurement_type) === 'production' }
 }
 
 /** Vad anläggningen brukar ligga på, så att en orimlig nivå syns innan någon godkänner. */
-async function usualLevel(row: CaseRow, point: { production: boolean; annual: number }): Promise<Level> {
+async function usualLevel(row: CaseRow, point: { production: boolean }): Promise<Level> {
   const months = await meteringMailRpc<Array<{ meteringPointId: string; source: string; kwh: string; from: string; to: string }>>('gridex_metering_mail_value_sources_v1', { p_company_id: row.company_id, p_customer_id: row.customer_id })
   const start = Date.parse(row.period_start), end = Date.parse(row.period_end)
   const earlier = months.filter(month => month.meteringPointId === row.metering_point_id && month.source !== 'mejl' && (Date.parse(month.to) <= start || Date.parse(month.from) >= end))
   const days = earlier.reduce((sum, month) => sum + (Date.parse(month.to) - Date.parse(month.from)) / 86_400_000, 0)
   if (days >= 7) return { perDay: earlier.reduce((sum, month) => sum + Number(month.kwh), 0) / days, from: 'values' }
-  return point.annual > 0 && !point.production ? { perDay: point.annual / 365, from: 'annual' } : null
+  if (point.production) return null
+  const annual = Number(await optionalMeteringMailRpc<number | string>('gridex_metering_mail_annual_v1', { p_company_id: row.company_id, p_customer_id: row.customer_id, p_metering_point_id: row.metering_point_id }) ?? 0)
+  return annual > 0 ? { perDay: annual / 365, from: 'annual' } : null
 }
 
 /** Antal filer som gav ett förslag. Med mustName krävs att filen själv namnger anläggningen. */
@@ -259,6 +262,19 @@ async function storeProposals(row: CaseRow, message: Row, mustName: boolean): Pr
     if (usable) proposals += 1
   }
   return proposals
+}
+
+const rowsHash = (rows: ProposalRecord['value_rows']) => createHash('sha256').update(JSON.stringify(rows.map(({ start, end, kwh }) => ({ start, end, kwh })))).digest('hex')
+
+/** Alla kontroller görs om i databasen. Stämmer allt sparas värdena utan granskning, annars säger ärendet varför en person måste titta. */
+async function approveAutomatically(row: CaseRow): Promise<CaseRow> {
+  const { data, error } = await tenantSelect(row.company_id, 'metering_mail_proposals', 'id,value_rows').eq('case_id', row.id).eq('status', 'forslag').order('created_at', { ascending: false }).limit(1)
+  if (error) throw error
+  const [proposal] = (data ?? []) as unknown as Array<Pick<ProposalRecord, 'id' | 'value_rows'>>
+  if (!proposal) return row
+  const result = await optionalMeteringMailRpc<{ approved: boolean; reason: string | null }>('gridex_metering_mail_auto_approve_v1', { p_company_id: row.company_id, p_proposal_id: proposal.id, p_rows_hash: rowsHash(proposal.value_rows) })
+  if (result?.approved) return await readCase(row.company_id, row.id) ?? row
+  return result?.reason ? wait(row, 'granska_varden', 'granska', `Värdena gick inte att godkänna automatiskt. ${result.reason} Granska värdena och godkänn eller avvisa dem.`) : row
 }
 
 async function wait(row: CaseRow, action: string, step?: CaseRow['step'], description = ACTIONS[action]): Promise<CaseRow> {
@@ -377,6 +393,8 @@ export async function advanceCase(input: CaseRow, now = new Date()): Promise<Cas
     return updateCase(row, { status: 'lost', step: 'klart', resolved_at: now.toISOString(), resolution_note: 'Begäran har stoppats.', action_code: null, action_text: null })
   }
   row = await readReplies(row)
+  if (row.step === 'granska') row = await approveAutomatically(row)
+  if (row.status === 'lost') return row
   if (block) {
     await stopQueuedMail(row)
     return BLOCKS[block] && row.step !== 'granska' ? updateCase(row, { status: 'behover_atgard', action_code: block, action_text: BLOCKS[block] }) : row
@@ -482,6 +500,8 @@ export async function runMeteringMailSweep(input: { limit?: number; now?: Date }
       try { await closeLeftoverApprovalTasks(company_id) } catch (error) { result.errors.push(`uppgifter för stoppade mejl ${company_id}: ${error instanceof Error ? error.message : 'okänt fel'}`) }
     }
   } catch (error) { result.errors.push(`uppgifter för stoppade mejl: ${error instanceof Error ? error.message : 'okänt fel'}`) }
+  // Även värden som en person har godkänt efter en avvikelse.
+  try { await billApprovedMailValues() } catch (error) { result.errors.push(`värden till fakturaunderlaget: ${error instanceof Error ? error.message : 'okänt fel'}`) }
   try { await meteringMailRpc<number>('gridex_metering_mail_close_rejected_files_v1', {}) } catch (error) { result.errors.push(`avvisade filer: ${error instanceof Error ? error.message : 'okänt fel'}`) }
   if (result.errors.length) console.error('[metering-cases] sweep had failures', { count: result.errors.length, first: result.errors.slice(0, 5) })
   return result

@@ -1,3 +1,4 @@
+import { noticePeriodText } from '@/lib/customer-contracts/noticePeriod'
 import { showsCustomersOwnData } from '@/lib/customers/protectedCustomerMask'
 import type { Metadata } from 'next'
 import { loadIdentityChangeForApproval } from '@/lib/customer-service/identityChange'
@@ -103,7 +104,7 @@ export default async function IdentityChangeApprovalPage({
                 <li key={contract.contract_id} className="rounded-xl border border-amber-200 bg-white p-3">
                   <span className="font-semibold">Avtal {contract.contract_number ?? contract.contract_id}</span>
                   {contract.binding_ends_on ? <span> · bindningstid till {contract.binding_ends_on}</span> : null}
-                  {contract.notice_months ? <span> · uppsägningstid {contract.notice_months} mån</span> : null}
+                  {contract.notice_months || contract.notice_days ? <span> · uppsägningstid {noticePeriodText(contract)}</span> : null}
                   {contract.termination_pending ? <span> · uppsägning pågår</span> : null}
                 </li>
               ))}

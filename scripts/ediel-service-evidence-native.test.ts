@@ -77,6 +77,8 @@ async function seed(mode:'V'|'VH'='V',period?:{start?:string;end?:string|null}){
   // mandate and a reviewed history ground (as in the consumption suite).
   registerUtiltsIssuer(sql,lit,receiver,ids.actor)
   const physical=utiltsErrGatewayFixture({company:ids.company,receiver:sender,issuer:receiver,transactions:[{reference,outcome}]}),fresh=utiltsNativeSourceFixture(physical.raw_payload!.replaceAll('23-DDQ-E66-T','23-DGI-E66-T').replace("NAD+DDQ'","NAD+DGI'").replace("STS+7++E88::260'","STS+7++E23::260'")
+   // Received now: a Swedish sender states +0100. Anything else is refused from 2026-12-31 (SIM-11).
+   .replace('DTM+735:?+0200:406','DTM+735:?+0100:406')
    // Field 203 is unique per issuer over time: each source has its own document number.
    .replaceAll('GRIDEX2607E66MSG001',`D${randomUUID().replaceAll('-','').slice(0,16)}`),randomUUID())
   const mail=await seedOriginalMailboxNative(sql,lit,{companyId:ids.company,environment:'test',

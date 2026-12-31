@@ -4,6 +4,8 @@ export class PricingLockRefusedError extends Error {
 }
 export const ONCE_FEE_ALREADY_CHARGED_MESSAGE =
   "Priset låstes inte. En engångsavgift eller händelseavgift i beräkningen är redan låst på en annan beräkning för samma avtal och får bara tas ut en gång. Räkna om priset, så försvinner avgiften här.";
+export const ESTIMATE_CORRECTION_ALREADY_APPLIED_MESSAGE =
+  "Priset låstes inte. Rättelsen av en uppskattad månad är redan med på en annan faktura, eller har ändrats sedan priset räknades. Räkna om priset, så blir rättelsen rätt här.";
 /** Två avgifter med samma kod går inte att skilja åt i kvittensen (gridex_lock_pricing_run). En avgift på 0 kr räknas inte. En person får rätta avtalets pris. */
 export function duplicateOnceFeeErrors(lines: Array<{ lineType: string; description: string; amountExVat: number; metadata?: Record<string, unknown> | null }>): string[] {
   const seen = new Map<string, string>();

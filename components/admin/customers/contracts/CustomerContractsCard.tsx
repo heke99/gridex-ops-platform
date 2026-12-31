@@ -1,4 +1,5 @@
 //components/admin/customers/contracts/CustomerContractsCard.tsx
+import { noticePeriodText } from '@/lib/customer-contracts/noticePeriod'
 import Link from 'next/link'
 import CatalogReceiptReview from './CatalogReceiptReview'
 import { catalogReceiptCandidates } from '@/lib/customer-contracts/catalogReceiptCandidates'
@@ -304,9 +305,7 @@ export default async function CustomerContractsCard({
  <ContractLifecyclePill
  label="Uppsägningstid"
  value={
- currentContract.notice_months !== null
- ? `${currentContract.notice_months} mån`
- : '—'
+ noticePeriodText(currentContract) ?? '—'
  }
  />
  <ContractLifecyclePill
@@ -439,7 +438,7 @@ export default async function CustomerContractsCard({
 
  <div className="rounded-2xl bg-slate-50 px-4 py-3 ">
  <div>Bindningstid: {contract.binding_months ?? '—'} mån</div>
- <div>Uppsägningstid: {contract.notice_months ?? '—'} mån</div>
+ <div>Uppsägningstid: {noticePeriodText(contract) ?? '—'}</div>
  <div>Start: {formatDateTime(contract.starts_at)}</div>
  <div>Explicit slut: {formatDateTime(contract.ends_at)}</div>
  </div>

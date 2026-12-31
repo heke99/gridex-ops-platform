@@ -5,11 +5,10 @@ import { internalMeteringWindows } from '@/lib/billing/monthlyMeteringWindows'
 import { runMeteringMarketDataAutopilot } from '@/lib/metering/monthlyAutopilot'
 
 const io = vi.hoisted(() => ({
-  periods: vi.fn(), civil: vi.fn(), task: vi.fn(), request: vi.fn(), prepare: vi.fn(), route: vi.fn(), enabled: vi.fn(), openCase: vi.fn(), document: vi.fn(),
+  periods: vi.fn(), civil: vi.fn(), edges: vi.fn(), task: vi.fn(), request: vi.fn(), prepare: vi.fn(), route: vi.fn(), enabled: vi.fn(), openCase: vi.fn(), document: vi.fn(),
   rows: {} as Record<string, Record<string, unknown>[]>,
 }))
 vi.mock('@/lib/billing/underlayEngine', () => ({ loadSupplyPeriods: io.periods }))
-vi.mock('@/lib/billing/civilMonthAuthority', () => ({ loadBillingCivilMonthAuthority: io.civil }))
 vi.mock('@/lib/customers/dataTasks', () => ({ createCustomerDataTask: io.task }))
 vi.mock('@/lib/cis/db', () => ({ createGridOwnerDataRequest: io.request }))
 vi.mock('@/lib/cis/edielAutomation', () => ({ ensureAndPrepareUtiltsFromDataRequest: io.prepare }))
@@ -18,7 +17,14 @@ vi.mock('@/lib/metering/requestSettings', () => ({ automaticMeteringRequestsEnab
 vi.mock('@/lib/metering/mailRequest/store', () => ({ hasOpenMeteringCase: io.openCase }))
 vi.mock('@/lib/ediel/flows/shared', () => ({ resolveOutboundRuntimeEnvironment: async () => 'production' }))
 vi.mock('@/lib/ediel/utilts/e73LocationReview', () => ({ staffE73Document: io.document }))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from(table: string) {
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { async rpc(name: string, args: { p_period_ids: string[] }) {
+  if (name === 'gridex_read_billing_month_edges_v1') return { data: (await io.edges()).filter((edge: { period_id: string }) => args.p_period_ids.includes(edge.period_id)), error: null }
+  if (name !== 'gridex_read_billing_civil_month_authority_v1') throw new Error(name)
+  const civil: Set<string> = await io.civil()
+  const periods: Array<Record<string, unknown>> = await io.periods()
+  return { data: periods.filter(row => civil.has(String(row.id)) && args.p_period_ids.includes(String(row.id)))
+    .map(row => ({ period_id: row.id, market_start_at: row.market_start_at, source_message_id: row.source_message_id })), error: null }
+}, from(table: string) {
   let data = io.rows[table]
   if (!data) throw new Error(table)
   return {
@@ -49,6 +55,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   io.periods.mockResolvedValue([period])
   io.civil.mockResolvedValue(new Set())
+  io.edges.mockResolvedValue([])
   io.enabled.mockResolvedValue(true)
   io.openCase.mockResolvedValue(false)
   io.route.mockResolvedValue({ id: 'route', grid_owner_id: 'network' })
@@ -505,12 +512,25 @@ it.each([
 it('fakturafil: bekräftat byte i juni en timme före marknadens midnatt godtas inte som ett helt marknadsdygn', async () => {
   const cutoff = '2026-06-30T22:00:00.000Z'
   io.periods.mockResolvedValue([
-    { ...ended, customer_id: 'before', actual_start_date: '2026-01-01', end_date: '2026-06-30', market_end_at: cutoff },
-    { ...period, start_date: '2026-07-01', market_start_at: cutoff },
+    { ...ended, customer_id: 'before', actual_start_date: '2026-01-01', end_date: '2026-06-30', source_end_message_id: 'end', market_end_at: cutoff },
+    { ...period, id: 'later', start_date: '2026-07-01', market_start_at: cutoff },
   ])
   expect((await deliveryMeteringPeriods('our', '2026-06', [point])).has('meter')).toBe(false)
   io.civil.mockResolvedValue(new Set(['supply']))
   expect((await deliveryMeteringPeriods('our', '2026-06', [point])).get('meter')).toMatchObject([
     { customerId: 'before', expectedPeriod: { start: '2026-05-31T22:00:00.000Z', end: cutoff } },
+  ])
+})
+
+it('fakturafil: sparad gräns vid månadsskiftet har företräde framför marknadstid', async () => {
+  const end = '2026-06-30T22:00:00.000Z'
+  const start = '2026-05-31T22:00:00.000Z'
+  io.periods.mockResolvedValue([
+    { ...ended, customer_id: 'before', end_date: '2026-06-30', source_end_message_id: 'end', market_end_at: end },
+    { ...period, id: 'later', start_date: '2026-07-01', market_start_at: end },
+  ])
+  io.edges.mockResolvedValue([{ period_id: 'supply', starts_at: start, ends_at: end }])
+  expect((await deliveryMeteringPeriods('our', '2026-06', [point])).get('meter')).toMatchObject([
+    { customerId: 'before', expectedPeriod: { start, end } },
   ])
 })

@@ -74,6 +74,7 @@ export function pricingFacts(snapshot: Record<string, unknown>) {
     variableFeeOrePerKwh: amount(snapshot, ['variable_fee_ore_per_kwh', 'variableFeeOrePerKwh'], ['variable_fee'], ['ore_per_kwh']),
     bindingMonths: number(snapshot.binding_months ?? snapshot.bindingMonths),
     noticeMonths: number(snapshot.notice_months ?? snapshot.noticeMonths),
+    noticeDays: number(snapshot.notice_days ?? snapshot.noticeDays),
   }
 }
 
