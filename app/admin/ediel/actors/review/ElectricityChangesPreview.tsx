@@ -1,6 +1,6 @@
 'use client'
 
-import { useActionState } from 'react'
+import { useActionState, useState } from 'react'
 import Link from 'next/link'
 import { LegacyAutoHolds, PreviousElectricityHolds } from './LegacyAutoHolds'
 import { confirmChangesAction } from './confirmChangesAction'
@@ -15,14 +15,18 @@ function Values({ values }:{ values:string[] }) {
     <li key={index} className="whitespace-pre-wrap [overflow-wrap:anywhere]">{text || 'Tomt'}</li>)}</ul>
 }
 
-function ApplyChanges({previewId,sourceSha256,reference}:Props & {reference:string}) {
+// A lost reply says nothing about whether the server completed the work.
+const saveUnknown = 'Det gick inte att bekräfta att ändringarna sparades. Vänta ett par minuter och ladda om sidan. Där syns om det sparades.'
+
+function ApplyChanges({previewId,sourceSha256,reference,onSubmit}:Props & {reference:string;onSubmit:()=>void}) {
   const [outcome,apply,pending]=useActionState(
-    (_previous:Awaited<ReturnType<typeof confirmChangesAction>> | null, form:FormData)=>confirmChangesAction(form),null)
+    (_previous:Awaited<ReturnType<typeof confirmChangesAction>> | null, form:FormData)=>
+      confirmChangesAction(form).catch(()=>({error:saveUnknown})),null)
   if (outcome && 'receipt' in outcome) return <p role="status" className="break-all">
     Registerändringarna är sparade. Kvitto {outcome.receipt}. Inga meddelanden har skickats.
   </p>
   if (outcome) return <p role="alert">{outcome.error}</p>
-  return <form action={apply} className="space-y-3 rounded-lg border p-4">
+  return <form action={apply} onSubmit={onSubmit} className="space-y-3 rounded-lg border p-4">
     <h3 className="font-bold">Beslut för alla bolag och roller</h3>
     <p className="break-all">Originalfilens SHA-256 {sourceSha256}</p>
     <p>Detta sparar filbeslutet och ändrar registret enligt jämförelsen ovan.
@@ -34,13 +38,13 @@ function ApplyChanges({previewId,sourceSha256,reference}:Props & {reference:stri
     <button type="submit" disabled={pending} className="rounded-lg bg-teal-900 px-4 py-3 font-semibold text-white disabled:opacity-70">
       {pending?'Sparar beslutet, vänta…':'Godkänn filen och genomför registerändringarna'}
     </button>
-    {pending ? <p role="status">Beslutet sparas och registret uppdateras. Det tar oftast upp till en minut.
+    {pending ? <p role="status">Beslutet sparas och registret uppdateras. Det kan ta ett par minuter.
       Vänta och låt sidan vara öppen. Extra klick på knappen gör ingen skada.</p> :
-      <p className="text-sm text-slate-600">Det tar oftast upp till en minut.</p>}
+      <p className="text-sm text-slate-600">Det kan ta ett par minuter.</p>}
   </form>
 }
 
-function Comparison({ state, previewId, sourceSha256 }:Props & { state:PreviewState }) {
+function Comparison({ state, previewId, sourceSha256, onSubmit }:Props & { state:PreviewState; onSubmit:()=>void }) {
   if ('error' in state) return <p role="alert" className="rounded-lg bg-amber-100 p-3">{state.error}</p>
   if (state.requestedId !== previewId || state.result.sourceSha256 !== sourceSha256) {
     return <p role="alert">Resultatet hör inte till den öppna jämförelsen. Kör simuleringen igen.</p>
@@ -72,7 +76,7 @@ function Comparison({ state, previewId, sourceSha256 }:Props & { state:PreviewSt
       <LegacyAutoHolds rows={result.approval.legacy}/>
       <PreviousElectricityHolds rows={result.approval.previous} hasPrevious={result.approval.hasPrevious}/>
       <ApplyChanges key={result.approval.reference} previewId={previewId} sourceSha256={sourceSha256}
-        reference={result.approval.reference}/>
+        reference={result.approval.reference} onSubmit={onSubmit}/>
     </>}
   </>
 }
@@ -80,21 +84,25 @@ function Comparison({ state, previewId, sourceSha256 }:Props & { state:PreviewSt
 export function ElectricityChangesPreview({ previewId, sourceSha256 }:Props) {
   // Keep the previous display in the browser. Only the selected id goes back.
   const [state,submit,pending] = useActionState<PreviewState | null,FormData>(
-    (_previous,form) => previewChangesAction(form), null,
+    (_previous,form) => previewChangesAction(form).catch(() =>
+      ({ error:'Svaret från jämförelsen kom inte fram. Inget har ändrats i registret. Ladda om sidan och försök igen.' })), null,
   )
+  // A new comparison would remove the decision and its receipt from the screen.
+  const [decided,setDecided] = useState(false)
   return <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5">
     <h2 className="text-lg font-bold text-slate-950">Simulera ändringar i aktörsregistret</h2>
     <p>Kontrollera vad som skulle ändras för varje Ediel-id. Själva simuleringen ändrar inget i registret.
       Inga vägar öppnas och inga meddelanden skickas.</p>
     <form action={submit}>
       <input type="hidden" name="previewId" value={previewId}/>
-      <button type="submit" disabled={pending}
+      <button type="submit" disabled={pending || decided}
         className="rounded-lg bg-teal-900 px-4 py-3 font-semibold text-white disabled:opacity-70">
         {pending ? 'Jämför med registret, vänta…' : 'Visa simulerade registerändringar'}
       </button>
     </form>
-    {pending ? <p role="status">Filen jämförs med hela registret. Det tar oftast upp till en minut.
+    {pending ? <p role="status">Filen jämförs med hela registret. Det kan ta ett par minuter.
       Vänta och låt sidan vara öppen. Extra klick på knappen gör ingen skada.</p> :
-      state && <Comparison state={state} previewId={previewId} sourceSha256={sourceSha256}/>}
+      state && <Comparison state={state} previewId={previewId} sourceSha256={sourceSha256}
+        onSubmit={() => setDecided(true)}/>}
   </section>
 }
