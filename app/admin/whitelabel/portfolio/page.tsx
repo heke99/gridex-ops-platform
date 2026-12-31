@@ -115,7 +115,7 @@ export default async function WhiteLabelPortfolioPage({ searchParams }: PageProp
             <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
               <Stat label="Bolag" value={formatNumber(tenants.length)} />
               <Stat label="Aktiva kunder" value={formatNumber(totals.activeCustomers)} hint={`+${formatNumber(totals.newCustomers)} nya, −${formatNumber(totals.churnedCustomers)} lämnade`} />
-              <Stat label="Fullmakter / mätvärdesbegäran" value={`${formatNumber(totals.poaRequested)} / ${formatNumber(totals.meteringRequestsTotal)}`} hint="Begärda i månaden" />
+              <Stat label="Fullmakter / mätvärdesbegäran" value={`${formatNumber(totals.poaRequested)} / ${formatNumber(totals.meteringRequestsTotal)}`} hint="Skapade fullmakter och skickade begäranden i månaden" />
               <Stat label="Prognos 12 mån" value={formatMwh(totals.forecast12mKwh)} hint={`Månad ${formatMwh(totals.forecastMonthKwh)} · 3 mån ${formatMwh(totals.forecast3mKwh)} · 6 mån ${formatMwh(totals.forecast6mKwh)}`} />
             </section>
             <div className="overflow-x-auto rounded-3xl border border-slate-200 bg-white shadow-sm">
@@ -127,7 +127,7 @@ export default async function WhiteLabelPortfolioPage({ searchParams }: PageProp
                     <th className="px-4 py-3 text-right">Nya</th>
                     <th className="px-4 py-3 text-right">Lämnade</th>
                     <th className="px-4 py-3 text-right">Netto</th>
-                    <th className="px-4 py-3 text-right">Fullmakter</th>
+                    <th className="px-4 py-3 text-right">Skapade fullmakter</th>
                     <th className="px-4 py-3 text-right">Giltiga fullmakter</th>
                     <th className="px-4 py-3 text-right">Mätvärdesbegäran</th>
                     <th className="px-4 py-3 text-right">Prognos månad</th>

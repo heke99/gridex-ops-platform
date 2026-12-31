@@ -1,0 +1,87 @@
+# Domar för spår T
+
+66 fall. RÄTTAD 52, VÄNTAR 13, ÄGARBESLUT 1, FINNS EJ 0 (en del av PROD-52 finns inte).
+
+RÄTTAD betyder att koden är ändrad på grenen och att ett prov visar det nya beteendet. Inget är driftsatt.
+Prov: `drift` = `__tests__/ratta-t-drift.test.ts`, `siffror` = `__tests__/ratta-t-siffror.test.ts`, `logik` = `__tests__/ratta-t-logik.test.ts`.
+Migreringar skrivs med sina sista siffror, till exempel 550 = `20270120679550`.
+
+Läge: PRELIMINÄRT. `logik` är grönt. `drift` och `siffror` är inte gröna än, så rader som hänvisar till dem är ännu inte bevisade.
+
+
+## Rättade
+
+| Id | Vad som ändrades | Bevis |
+|---|---|---|
+| PROD-111 | Ett pausat bolag prövas som om det vore aktivt. Pausens egna följder är inte längre hinder. Verkliga hinder stoppar som förut och allt förblir pausat. | 550, drift |
+| PROD-201 | Stängning avslutar även det som pausen stoppat. Det bolaget själv pausat rörs inte. | 550, drift |
+| PROD-34, PROD-06 | Startraden följer bolagets status. Aktiva bolag rättas en gång i migreringen. | 550, drift |
+| PROD-132 | Utgången eller återkallad inbjudan ger en ny. Ett pågående utskick dubbleras inte. Äldre öppna länkar slutar gälla. | `companyInvitationFlow.ts`, siffror |
+| PROD-289 | En utgången inbjudan visas som utgången och nekas med samma besked. | siffror |
+| PROD-98 | Ett befintligt kontos namn skrivs inte över. | siffror |
+| PROD-133, PROD-21 | Ett nytt konto får välja lösenord även när kvittot eller loggen inte kan sparas. | siffror |
+| PROD-49 | Valet att skapa en inbjudan utan mejl är borttaget ur kommandot, eftersom det aldrig gällde. | typkontroll |
+| PROD-262, PROD-05 | Saknat elområde larmar. Kontrollen löser bara sina egna larm. | 551, drift |
+| PROD-01, PROD-31 | Manuella steg och systemkonton larmar inte. | 551, drift |
+| PROD-40 | Interna händelser läggs inte i webhookkön. Händelser som gett upp larmar och har ett eget tal i systemstatus. | 551, drift, `system-health/page.tsx` |
+| PROD-151 | En saknad tabell redovisas som fel. Listan i `lib/ops/health.ts` är V:s och kan läggas till där. | 551, drift |
+| PROD-103 | En uttryckligt avstängd funktion förblir avstängd trots webbplatsens nyckel. | 552, drift |
+| PROD-102 | Produktion förbereds först när bolaget är aktivt. | 552, drift |
+| PROD-114 | Valet energitjänst går att spara. Valen "agent" och "other" nekas fortfarande och bör tas bort i A:s `companies/[id]/page.tsx`. | 552, drift |
+| PROD-115 | Avsändare och svarsadress sparas per miljö. | 552, drift |
+| PROD-55 | Startjobb som gett upp visas i systemstatus och kan köas om med skäl och logg. | 553, drift, logik |
+| PROD-107 | Nytt hinder nekas medan en fil tas bort och går igenom efteråt. Ingen gallring är påslagen. | 554, drift |
+| PROD-163, PROD-164 | Gallrade kundmånader skrivs inte om. Bolagets alla roller styr lagringstiden. | 555, siffror |
+| PROD-270 | In- och utträde räknas från sammanhängande tid. Aktivitetsrapporten följer samma regel. Dess rad heter nu "Nya och återkommande kunder". | 555, siffror, `analytics-activity-metrics` |
+| PROD-314 | Månadsgränsen är svensk tid. | 555, siffror |
+| PROD-315 | En fullmakt räknas i de månader den gällde. | 555, siffror |
+| PROD-316, PROD-325 | Bara skickade mätvärdesbegäranden räknas, efter sin typ, lika i analys och portfölj. | 555, siffror |
+| PROD-310 | Bolagets plattform sparas med från och till. Historiken stannar där den hör hemma. | 556, siffror |
+| PROD-313 | Talet heter "Skapade fullmakter". | `whitelabel/portfolio/page.tsx` |
+| PROD-309 | Plattformsmedlem utan bolag kommer in på plattformens läsvyer. Bolagssidor och åtgärder nekas. V:s `lib/ediel/actorTesting.ts` utelämnar fortfarande läsrollen: lägg till `viewer` i `listWhiteLabelPlatformIdsForUser`. | logik |
+| PROD-235 | Läsfel ger "Otillgängligt", inte noll. | logik |
+| PROD-236 | Kontroller som inte kunde köras är gula och räknas för sig. | `system-health/page.tsx`, bara typkontroll |
+| PROD-238 | En krasch lämnar ett kvitto med status "failed". | `ops-health-route` |
+| GDX-03 | Läsfel visas som läsfel. | logik |
+| PROD-105 | Vyn säger vad som saknas i avsändaren. Databasens nekande översätts. Databasspärren finns kvar. | logik |
+| PROD-246 | Verifieringen nollställs bara när domän eller adress ändras. | logik |
+| PROD-247 | DNS-listan byts när posterna skiljer sig. | logik |
+| PROD-224 | En nyckel som aldrig visades ersätts vid nästa försök. En visad eller äldre nyckel rörs aldrig. | logik |
+| PROD-225 | Portaladressen sparas först när bolaget godkänts. | logik, `tenant-website-go-live-selection` |
+| PROD-320 | Avtal utan signeringsdag och underlag gäller inte. Se "Att tänka på" nedan. | logik |
+| PROD-317 | Nyckeln släpps vid nekande. Samma fel fanns i `requestMeteringAccess.ts` och är rättat. | logik |
+| PROD-35 | Bara vald meddelandetyp märks klar. Båda märks när båda vägarna skapas. | `system-tests/actions.part-1.ts`, bara typkontroll |
+| PROD-42 | Klockan mäts mot en annan dators tid. Utan svar blir det en varning. Plattformens mätning gäller alla bolag. | logik |
+| ONB-06, ONB-07, ONB-08, ONB-09, ONB-10, ONB-11, GDX-01 | Startlistan räknas om på ett ställe, i databasen, med rätt krav. Energitjänsteföretag prövas mot sin egen roll. | 557, siffror |
+
+## Väntar
+
+| Id | Dom | Färdigt förslag |
+|---|---|---|
+| PROD-29 | VÄNTAR A | Databasdelen är klar (553, drift). I `automation.part-3.ts`: lägg till `job?: { id: string; companyId: string }` i `processCustomerOperationJobs` och hämta då jobbet med `gridex_claim_customer_operation_job_v1(p_worker_id, p_company_id, p_job_id)`. Skicka sedan `job` från `customers/[id]/actions.part-2.ts` rad 737 och 793. |
+| PROD-47 | VÄNTAR A | Läsläget finns i `getCompanyProductionReadiness`. I `go-live/[companyId]/page.tsx` rad 105: `{ checkedBy: admin.userId, readOnly: true }`. |
+| PROD-43 | VÄNTAR A | Spara `metadata.test_company = true` i `createCompanyAction` när provet skickar ett dolt fält, och låt bara plattformens administratör sätta det. Skicka sedan fältet från `tenant-bootstrap.spec.mjs`. |
+| PROD-52 | VÄNTAR A och V | Databasen stoppar redan status `deleted_test_only` när historik finns (`gridex_guard_company_disposable_status_v1`), så den delen FINNS EJ. Kvar: låt `safeCount` i `governance.ts` kasta vid läsfel, och kräv testmärkningen från PROD-43 i `deleteTestCompanyAction`. |
+| PROD-200 | VÄNTAR A och V | Lägg `expected_version` i formuläret i `companies/page.tsx`. Skicka det som förväntad version i `actions.ts` i stället för att läsa en färsk, och visa databasens konflikt. |
+| ONB-02 | VÄNTAR A | Lägg till rollval, elhandlare eller energitjänst, i skapandeformuläret. Skicka valt värde i stället för fast `electricity_supplier`. |
+| ONB-03 | VÄNTAR A | Skapa nyckeln när formuläret visas, skicka den som dolt fält och använd den i `tenant-provision:`. |
+| ONB-05 | VÄNTAR A | Läs `error` från båda uppdateringarna i städningen. Säg om bolaget arkiverades eller finns kvar. |
+| ONB-12 | VÄNTAR A | Ersätt `edielPrepared` i `companies/[id]/page.tsx` med svaret från `gridex_company_go_live_readiness`, samma som go-live-sidan. |
+| PROD-165 | VÄNTAR V | Visa inte Återaktivera när rollen är `owner` i `companies/[id]/users/page.tsx`. Databasen nekar den redan. |
+| PROD-269 | VÄNTAR V | Databasen (556) och åtgärden är klara och provade. Lägg till `<input type="hidden" name="expected_white_label_platform_id" value={company.white_label_platform_id ?? ''} />` i `white-labels/page.tsx`. Tills dess sparas som förut. |
+| GDX-14 | VÄNTAR G | Kontrollera på servern i `ediel/readiness/actions.ts` att bolaget är aktivt, att rollen finns i `tenant_actor_roles` och att meddelandetypen är känd. |
+| PROD-15 | VÄNTAR G | Läs aktiv testkonfiguration i `environmentGate.ts` med samma villkor som `canonical_bind_test_run_active_configuration`. Visa hindret före start. |
+
+## Ägarbeslut
+
+| Id | Fråga |
+|---|---|
+| PROD-321 | Avtalet säger inte vilken part eller vilket ombud det gäller. Ska registret få ett sådant fält, och vem ska fylla i det för gamla avtal? I dag stoppas sändningen säkert när två avtal passar. |
+
+## Att tänka på före driftsättning
+
+- PROD-320: ett aktivt nätägaravtal utan signeringsdag och underlag slutar gälla för mätvärdesbegäran. Fyll i uppgifterna innan ändringen går ut.
+- PROD-224: nycklar som skapats före ändringen saknar märkning och antas vara i bruk. En förlorad äldre nyckel byts för hand som i dag.
+- PROD-310: tidigare plattformsbyten hämtas ur loggen. Saknas logg gäller dagens plattform bakåt.
+- PROD-21: den som redan tagit emot inbjudan och öppnar länken igen får inte lösenordssteget på nytt. Glömt lösenord gäller då.
+- Schemafil och databastyper är inte ändrade. De tas ut i det ordinarie flödet.
