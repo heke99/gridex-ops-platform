@@ -19,7 +19,7 @@ Bolagsgränsen: 20270120679505 rättar brister som bolagsprovet hittade. Testkö
 | 20270120679504_ediel_wizard_and_brp_single_switch.sql | 68f9f645c25a648a4120c9a7f61d35e65d6376d7f05d1511092d44969d2fa376 |
 | 20270120679505_ediel_test_and_route_references.sql | 00061ee5851c3ee0e815c594a8fbc87426847d6601b74e884922bf161afe4305 |
 | 20270120679506_ediel_system_test_cleanup_and_settings.sql | 7fb946e5f064f15ab038e248d3cb88a6bfd18509210d27346bf4290c5157b13c |
-| 20270120679507_registry_route_closure_keeps_company_live.sql | 286caa79a694d680e27a9d2106770aa77ff3c1b13e3eaa3a729e6d33c34eebf0 |
+| 20270120679507_registry_route_closure_keeps_company_live.sql | 78e20806451e531467c42df502910756b2268c5bb8ddecbccc719f3e4aaed3e1 |
 
 | Fall | Dom | Vad | Bevis |
 |---|---|---|---|
