@@ -109,3 +109,8 @@ export async function applyForwardMigration(db: PGlite, name: string): Promise<v
     if (target && !temporary.has(target)) await db.exec(statement)
   }
 }
+
+/** Hela databasen som i drift: varje migrering efter schemafångsten, i ordning. Efter nästa fångst finns de redan i schema.sql. */
+export async function applyMigrationsAfterCapture(db: PGlite): Promise<void> {
+  for (const file of readdirSync('supabase/migrations').sort()) if (/^\d{14}_.*\.sql$/.test(file) && !isCaptured(file)) await applyForwardMigration(db, file)
+}
