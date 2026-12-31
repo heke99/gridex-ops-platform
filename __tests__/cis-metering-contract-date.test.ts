@@ -83,7 +83,9 @@ function sharedPoint(hasOwnContract: boolean, existing: Record<string, string> =
     lt() { return this },
     limit() { return this },
     range() { return this },
-    data: table === 'metering_points' ? [meter] : table === 'metering_request_cases' ? [] : hasOwnContract ? [foreign, own] : [foreign],
+    lte() { return this },
+    or() { return this },
+    data: table === 'customer_supply_periods' ? [] : table === 'metering_points' ? [meter] : table === 'metering_request_cases' ? [] : hasOwnContract ? [foreign, own] : [foreign],
   }))
   prepare.mockClear()
   rpc.mockImplementation(async (_, args) => ({

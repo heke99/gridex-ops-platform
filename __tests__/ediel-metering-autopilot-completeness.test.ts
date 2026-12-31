@@ -104,6 +104,7 @@ async function serveLocalQuery(input: RequestInfo | URL, init?: RequestInit): Pr
     if (io.production) expect(query.get('select')?.split(',')).toEqual(expect.arrayContaining(['product_direction', 'measurement_type']))
     return json([{ product_direction: io.production ? 'production' : null, id: point, customer_id: customer, site_id: site, grid_owner_id: gridOwner, status: 'active' }])
   }
+  if (url.pathname === '/rest/v1/customer_supply_periods') return json([])
   if (url.pathname === '/rest/v1/metering_request_cases') {
     expect([query.get('metering_point_id'), query.get('period_start'), query.get('period_end')]).toEqual([`eq.${point}`, `lt.${end}`, `gt.${start}`])
     return json(io.mailCases)

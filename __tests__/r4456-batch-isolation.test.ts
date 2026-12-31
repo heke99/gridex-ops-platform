@@ -54,7 +54,7 @@ function query(table: string) {
   let after = ''
   const chain = {
     order: () => chain, limit: () => chain, range: () => chain, in: () => chain, select: () => chain,
-    lt: () => chain, or: () => chain, neq: () => chain,
+    lt: () => chain, lte: () => chain, or: () => chain, neq: () => chain,
     update: (data: RecordData) => { change = data; return chain },
     gt: (_key: string, value: string) => { after = value; return chain },
     eq: (key: string, value: unknown) => { filter[key] = value; return chain },

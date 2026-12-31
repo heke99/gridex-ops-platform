@@ -9,10 +9,18 @@ const FUNCTIONS = [
   'gridex_received_sources.normal_switch_confirm_mixed_v1(',
   'gridex_received_sources.normal_switch_scope_effect_v1(',
 ]
+const SENDER_ANCHOR = ' basis:=gridex_ediel_inbound_context.require_v1(m.company_id,m.id);'
+const SENDER_CHECK = " IF gridex_received_sources.prodat_sender_transport_v1(m.environment,m.raw_payload,coalesce(m.message_received_at,m.created_at)) NOT IN('own','registered') THEN RETURN jsonb_build_object('applied',false,'reason','sender_transport_mandate_required');END IF;\n"
 
 describe('Z04LK med avvikande inflyttningsdatum (G2-Z04LK-DATUM)', () => {
   it('byter startjämförelsen i alla tre mottagarfunktionerna, och en andra körning vägras', async () => {
-    const { db, bodies } = await patchedBodies(MIGRATION, FUNCTIONS, ['gridex_received_sources'])
+    const { db, bodies } = await patchedBodies(MIGRATION, FUNCTIONS, ['gridex_received_sources'], '',
+      // 20270120679360 lade bara till kontrollen av parten i UNB före första effekten.
+      async (_db, name, body) => {
+        if (name !== FUNCTIONS[2]) return body
+        expect(body.split(SENDER_ANCHOR)).toHaveLength(2)
+        return body.replace(SENDER_ANCHOR, () => SENDER_CHECK + SENDER_ANCHOR)
+      })
     for (const body of Object.values(bodies)) {
       expect(body.match(/o->>'reason'='Z23' AND own->>'reason'='Z23'/g)).toHaveLength(2)
       expect(body.match(/<=15\)\)/g)).toHaveLength(2)

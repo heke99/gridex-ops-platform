@@ -22,15 +22,18 @@ const forwardPath=process.env.EDIEL_Z04C_FORWARD_SQL??`${root}/supabase/migratio
 // postimage is the current deployed body and keeps every case below.
 const compensationOwner='c30e7398338c7b0a39da7220ea62bffa4d8ae0134f1c7d8b272b09e07736e03e'
 const compensationPath=`${root}/supabase/migrations/20261019170000_ediel_z04c_executed_start_compensation_receipt.sql`
-// Five later migrations edit this owner again. Each step is pinned: the
+// Six later migrations edit this owner again. Each step is pinned: the
 // capture must equal the known compensation body plus exactly their own edits.
 const receiptOwner='85c11bd0544d08117cf014de0cd010be1987d0cb0ca377fb37773ba095cab04e'
 const scopeOwner='4216af347e4958fd7c7b3b5101575f21952e3f13953c4bb86892f5694e8de4dd'
 const cancellationOwner='0c4ee55abb7e4bc861568a4bd169d5cb18226a4a2ba9ab71664dce1b69d76b0b'
 const lateLinkOwner='a6b3a641ba8a819c1e6ef6dca1c1dfda58b7c5861d2fcaae49508b8cba0c9ad1'
 const ownInstallationOwner='6dc2b36390c236f29828b1c5c91b0b6f84448236fcd229ac16a899eb10b9fe9a'
+// The transport migration only adds its check of the party in UNB before the first effect.
+const transportOwner='7d2565b73486c209f0eddd3b5d0d5b5049976cc7a35fc35c95815d2b0254ebdc'
 const later=name=>readFileSync(`${root}/supabase/migrations/${name}.sql`,'utf8')
 const receiptSql=later('20261229500000_ediel_production_receipt_obligation'),scopeSql=later('20270120250002_z05lk_effect_scope'),cancellationSql=later('20270120340000_cancel_received_production'),lateLinkSql=later('20270120541600_late_supply_ground'),ownInstallationSql=later('20270120602000_ediel_prodat_receive_every_subtype')
+const transportSql=later('20270120679360_prodat_sender_transport_mandate')
 const originalControl=process.env.EDIEL_Z04C_ORIGINAL_CONTROL==='1'
 const schema=readFileSync(`${root}/supabase/schema.sql`,'utf8')
 const {PGlite}=await import(pathToFileURL(process.env.EDIEL_PGLITE_MODULE??`${root}/node_modules/@electric-sql/pglite/dist/index.js`).href)
@@ -60,13 +63,20 @@ const ownInstallationEdit=(()=>{
  // The scoped branch for a Z04D already used the new reader and stands one step further in.
  return['\n '+from,'\n '+between(ownInstallationSql,`'${from}','`,"');",'z04c_own_installation_new')]
 })()
+// The transport check stands before one exact comment line in this owner.
+const transportEdit=(()=>{
+ const anchor=between(transportSql,"require_v1(m.company_id,m.id);'\n   ELSE '","' END;",'z04c_transport_anchor').replaceAll("''","'")
+ return[anchor,between(transportSql,"EXECUTE replace(body,anchor,'","'||anchor)",'z04c_transport_check').replaceAll("''","'")+anchor]
+})()
 // The production receipt migration's own edits of this owner (target position 3).
 const receiptEdits=[4,5,6,7].map(n=>[between(receiptSql,`(${n},3,$old${n}$`,`$old${n}$`,`z04c_receipt_old_${n}`),between(receiptSql,`$old${n}$,$new${n}$`,`$new${n}$`,`z04c_receipt_new_${n}`)])
 // Remove the later edits from the capture, newest first. Every intermediate
 // body must have the hash that the migrations themselves require or produce.
 function compensationBody(captured){
- assert.equal(hash(captured),ownInstallationOwner,'z04c_unknown_captured_owner')
- let body=once(captured,ownInstallationEdit[1],ownInstallationEdit[0],'z04c_own_installation_edit')
+ assert.equal(hash(captured),transportOwner,'z04c_unknown_captured_owner')
+ let body=once(captured,transportEdit[1],transportEdit[0],'z04c_transport_edit')
+ assert.equal(hash(body),ownInstallationOwner,'z04c_own_installation_body_required')
+ body=once(body,ownInstallationEdit[1],ownInstallationEdit[0],'z04c_own_installation_edit')
  assert.equal(hash(body),lateLinkOwner,'z04c_late_link_body_required')
  body=once(body,lateLinkEdit[1],lateLinkEdit[0],'z04c_late_link_edit')
  assert.equal(hash(body),cancellationOwner,'z04c_cancellation_body_required')
@@ -141,15 +151,18 @@ try{
  create table tenant_actor_identifiers(id uuid primary key,company_id uuid,environment text,actor_id uuid,identifier_type text,identifier_value text,valid_from timestamptz,valid_to timestamptz);
  create table tenant_actor_roles(id uuid primary key,company_id uuid,environment text,actor_id uuid,role_code text,valid_from timestamptz,valid_to timestamptz);
  create table tenant_ediel_profiles(id uuid primary key,company_id uuid,environment text,market text,is_enabled bool,valid_from timestamptz,valid_to timestamptz);
- create table platform_actor_identifiers(id uuid primary key,actor_id uuid,identifier_type text,identifier_value text,is_verified bool,valid_from date,valid_to date);
- create table platform_actor_roles(id uuid primary key,actor_id uuid,actor_role text,is_active bool);
+ create table platform_market_actors(id uuid primary key,name text,status text,org_number text,legal_name text,country_code text default 'SE',not_seen_in_latest_import bool not null default false);
+ create table platform_actor_identifiers(id uuid primary key,actor_id uuid,identifier_type text,identifier_value text,is_verified bool,valid_from date,valid_to date,metadata jsonb not null default '{}');
+ create table platform_actor_roles(id uuid primary key,actor_id uuid,actor_role text,is_active bool,metadata jsonb not null default '{}');
+ -- No national registry file has been approved in this finite database.
+ create schema gridex_registry_import;create table gridex_registry_import.electricity_sources(plan_id uuid,file_time timestamptz);create table gridex_registry_import.publication_plans(id uuid,publication jsonb);
  create schema gridex_requested_changes;create schema gridex_received_sources;create schema gridex_ai_processing;create schema gridex_ai_purpose_sources;create schema gridex_ediel_ack_replay;create schema gridex_regulated_supply;create schema gridex_network_registry_sources;create schema gridex_ediel_transport;
  create function gridex_ediel_ack_replay.lock_current_graph_v2() returns void language plpgsql as $$begin null;end$$;
  create function gridex_regulated_supply.ground_current_v1(uuid,uuid,uuid,timestamptz) returns boolean language plpgsql as $$begin raise exception 'out_of_scope_regulated_ground_port_called';end$$;
  -- Declared current network registry owner output port (finite, synthetic).
  create table gridex_network_registry_sources.synthetic_current(company_id uuid,network_ediel_id text,environment text,status text,basis_company text,basis_environment text,basis_network text);
  create function gridex_network_registry_sources.network_for_company_v1(c uuid,network_id text,env text) returns jsonb language sql stable as $$select coalesce((select jsonb_build_object('status',s.status,'basis',jsonb_build_object('companyId',s.basis_company,'environment',s.basis_environment,'networkEdielId',s.basis_network)) from gridex_network_registry_sources.synthetic_current s where s.company_id=c and s.network_ediel_id=network_id and s.environment=env),jsonb_build_object('status','held'))$$;
- create table public.ediel_messages(id uuid primary key,company_id uuid,environment text,direction text,message_standard text,message_family text,message_code text,raw_payload text,status text,message_sent_at timestamptz,message_received_at timestamptz,immutable_rendered_at timestamptz,immutable_payload_hash text,customer_id uuid,metering_point_id uuid);
+ create table public.ediel_messages(id uuid primary key,company_id uuid,environment text,direction text,message_standard text,message_family text,message_code text,raw_payload text,status text,message_sent_at timestamptz,message_received_at timestamptz,immutable_rendered_at timestamptz,immutable_payload_hash text,customer_id uuid,metering_point_id uuid,created_at timestamptz default now());
  create table public.customer_supply_periods(id uuid primary key,company_id uuid,customer_id uuid,metering_point_id uuid,contract_id uuid,customer_contract_id uuid,start_date date,actual_start_date date,end_date date,market_start_at timestamptz,market_end_at timestamptz,source text,source_process text,source_message_id uuid,source_end_message_id uuid,source_switch_request_id uuid,status text,market_state_version bigint,metadata jsonb,updated_at timestamptz default now());
  create table public.supplier_switch_requests(id uuid primary key,company_id uuid,customer_id uuid,metering_point_id uuid,site_id uuid,customer_site_id uuid,contract_id uuid,customer_contract_id uuid,outbound_z03_message_id uuid,inbound_z04_message_id uuid,rff_li_reference text,status text,lifecycle_blocked bool,confirmed_start_date date,updated_at timestamptz,updated_by uuid,completed_at timestamptz);
  create table public.metering_points(id uuid primary key,company_id uuid,customer_id uuid,site_id uuid,ediel_metering_point_id text,grid_owner_ediel_id text,grid_area_code text,product_direction text);
@@ -169,8 +182,8 @@ try{
  for(const name of ['public.gridex_normalize_platform_role','public.gridex_get_user_permissions_in_company','public.gridex_actor_has_company_permission','gridex_requested_changes.scoped_permission_v1','gridex_requested_changes.actor_v1','gridex_requested_changes.receipt_hmac_sha256_v1','gridex_ai_processing.native_profile_v1','gridex_ai_purpose_sources.legal_scope_v1','gridex_received_sources.permission_transition_immutable_v1'])await db.exec(actual(name))
  // Canonical facets are a finite source port, not a canonical-runtime approval.
  await db.exec(`create function gridex_received_sources.require_prodat_application_objects_v1(c uuid,source_id uuid) returns jsonb language plpgsql as $$declare f jsonb;begin select application_facts_text::jsonb||jsonb_build_object('assessmentId',assessment_id) into f from gridex_received_sources.prodat_application_facets where company_id=c and source_message_id=source_id;if f is null then raise exception 'declared_application_fixture_required';end if;return f;end$$;`)
- await db.exec('CREATE SCHEMA IF NOT EXISTS gridex_utilts_binding');await db.exec(actual('gridex_utilts_binding.wire_tokens_by_split_v1'))
- for(const name of ['gridex_received_sources.wire_tokens_bounded_v1','gridex_received_sources.closure_wire_tokens_v2','gridex_received_sources.supply_wire_v1','gridex_received_sources.normal_switch_wire_v1','gridex_received_sources.received_prodat_spacing_v1','gridex_received_sources.permission_date_v1','gridex_received_sources.permission_time_v1','gridex_received_sources.prodat_application_object_accepted_v1','gridex_received_sources.require_supply_scope_admission_v1','gridex_received_sources.supply_wire_for_scope_v1','gridex_received_sources.supply_wire_for_period_receipt_v1','gridex_received_sources.sent_source_is_current_v1','gridex_received_sources.other_supply_scope_effect_v1'])await db.exec(actual(name))
+ await db.exec('CREATE SCHEMA IF NOT EXISTS gridex_utilts_binding;CREATE SCHEMA IF NOT EXISTS gridex_ack_authority');await db.exec(actual('gridex_utilts_binding.wire_tokens_by_split_v1'))
+ for(const name of ['gridex_received_sources.wire_tokens_bounded_v1','gridex_received_sources.closure_wire_tokens_v2','gridex_received_sources.supply_wire_v1','gridex_received_sources.normal_switch_wire_v1','gridex_received_sources.received_prodat_spacing_v1','gridex_received_sources.permission_date_v1','gridex_received_sources.permission_time_v1','gridex_received_sources.prodat_application_object_accepted_v1','gridex_received_sources.require_supply_scope_admission_v1','gridex_received_sources.supply_wire_for_scope_v1','gridex_received_sources.supply_wire_for_period_receipt_v1','gridex_received_sources.sent_source_is_current_v1','gridex_utilts_binding.wire_tokens_v1','gridex_received_sources.z02_readable_wire_v1','gridex_ack_authority.wire_v1','gridex_received_sources.prodat_sender_transport_v1','gridex_received_sources.other_supply_scope_effect_v1'])await db.exec(actual(name))
  // The capture ends after four later migrations. Go back to the compensation
  // body, then run them forward: the receipt and late ground edits here and the
  // two others as the complete, unchanged migration files. The result must be the captured body.
@@ -191,12 +204,14 @@ try{
   const cancelled=(await owner()).prosrc
   assert.equal(hash(cancelled),cancellationOwner,'z04c_cancellation_body_required')
   const lateLinked=once(cancelled,lateLinkEdit[0],lateLinkEdit[1],'z04c_late_link_forward_edit')
-  await db.exec(captured.d.replace(captured.prosrc,()=>once(lateLinked,ownInstallationEdit[0],ownInstallationEdit[1],'z04c_own_installation_forward_edit')))
+  const ownInstallation=once(lateLinked,ownInstallationEdit[0],ownInstallationEdit[1],'z04c_own_installation_forward_edit')
+  assert.equal(hash(ownInstallation),ownInstallationOwner,'z04c_own_installation_body_required')
+  await db.exec(captured.d.replace(captured.prosrc,()=>once(ownInstallation,transportEdit[0],transportEdit[1],'z04c_transport_forward_edit')))
   assert.deepEqual(await owner(),captured,'z04c_forward_postimage_must_equal_capture')
  }
  const installed=hash((await db.query("select prosrc from pg_proc where oid='gridex_received_sources.other_supply_scope_effect_v1(uuid,uuid,uuid,jsonb,uuid[],uuid)'::regprocedure")).rows[0].prosrc)
  console.log(`CAPTURED prosrc sha256=${installed}`)
- assert.ok(installed===capturedOwner||installed===fixedOwner||installed===compensationOwner||installed===ownInstallationOwner,'z04c_unknown_captured_owner')
+ assert.ok(installed===capturedOwner||installed===fixedOwner||installed===compensationOwner||installed===transportOwner,'z04c_unknown_captured_owner')
  const metadata=async()=>(await db.query("select to_jsonb(p)-'prosrc' m from pg_proc p where p.oid='gridex_received_sources.other_supply_scope_effect_v1(uuid,uuid,uuid,jsonb,uuid[],uuid)'::regprocedure")).rows[0].m
  const beforeMetadata=await metadata()
  if(installed===capturedOwner){if(!originalControl)await db.exec(readFileSync(forwardPath,'utf8'))}
@@ -217,7 +232,7 @@ try{
   await db.exec(current.d.replace(current.prosrc,predecessor))
  }
  const effective=hash((await db.query("select prosrc from pg_proc where oid='gridex_received_sources.other_supply_scope_effect_v1(uuid,uuid,uuid,jsonb,uuid[],uuid)'::regprocedure")).rows[0].prosrc)
- assert.equal(effective,originalControl?capturedOwner:ownInstallationOwner);assert.deepEqual(await metadata(),beforeMetadata)
+ assert.equal(effective,originalControl?capturedOwner:transportOwner);assert.deepEqual(await metadata(),beforeMetadata)
  console.log(`SOURCE effectiveBodySha256=${effective}; migrationApplication=${originalControl?'skipped_for_original_red_control':'applied_to_captured_predecessor'}`)
  await db.exec(`insert into companies values('${COMPANY}','active',true,'SYNTHETIC LEGAL COMPANY','5590000000');insert into auth.users(id,email_confirmed_at) values('${ACTOR}',now()),('${FOREIGN_ACTOR}',now());insert into user_profiles values('${ACTOR}','active'),('${FOREIGN_ACTOR}','active');
  insert into company_memberships(company_id,user_id,status,is_active,accepted_at) values('${COMPANY}','${ACTOR}','active',true,now());

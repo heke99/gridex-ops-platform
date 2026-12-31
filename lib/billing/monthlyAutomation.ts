@@ -8,7 +8,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { generateBillingUnderlaysForMonth } from '@/lib/billing/underlayEngine'
 import { reviewBrpDays } from './brpDayReview'
-import { countStoppedCustomers } from './stoppedCustomers'
+import { countMeteringStops, countStoppedCustomers } from './stoppedCustomers'
 import { getBillingPeriodLock } from '@/lib/billing/invoiceReadiness'
 import { prepareInvoiceDraftsForReview } from '@/lib/billing/invoiceReviewPrepare'
 import { AutomationAlreadyRunningError, releaseAutomationLock } from '@/lib/automation/locks'
@@ -226,7 +226,7 @@ export async function runMonthlyBillingAutomationForCompany(input: { companyId: 
               row.status === 'ready_for_pricing' && row.underlayId ? [row.underlayId] : []),
           } : {}),
         }, { id: automationRunId, lockToken })
-        const meteringBlockers = metering.review + metering.stopped + metering.requested
+        const meteringBlockers = await countMeteringStops(input.companyId, metering, underlayResult, failedCustomers)
         // Reviews of locked estimates are already included in the unsaved
         // results. The separate reconciliation count is a breakdown only.
         // OPS-1811B-10: review cases that never became a stored underlay are invisible
