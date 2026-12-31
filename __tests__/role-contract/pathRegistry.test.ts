@@ -151,7 +151,7 @@ describe('admin path registry', () => {
  * registry (and here) before it can pass.
  */
 const LAYOUT_GUARDS: Readonly<Record<string, readonly string[]>> = {
-  'app/admin/layout.tsx': ['requireAdminAccess()'],
+  'app/admin/layout.tsx': ['requireAdminAccess({allowWhiteLabelMember:true})'],
   // Mirrored by the requirement list of every /admin/customers/[id]/** entry.
   'app/admin/customers/[id]/layout.tsx': ['requireAdminPageAccess(CUSTOMER_DETAIL_LAYOUT_READ)'],
 }
