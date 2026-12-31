@@ -1,0 +1,88 @@
+{
+ "fall": "TYST-E66",
+ "kord": "2026-12-31T19:34:03.924Z",
+ "resultat": "AVVIKELSE",
+ "kontroller": [],
+ "bevis": {
+  "meddelande": {
+   "id": "1bdf1710-1942-4d71-8314-aca50ae6d629",
+   "anv": "31790dbb-6225-41f1-92c6-356675d531d3",
+   "mott": "2026-12-31T19:15:01.76445+00:00",
+   "bolag": "8a0a5ddb-8e2b-4969-839c-769875d9f9d4"
+  },
+  "fore": {
+   "klocka": "open",
+   "uppgifter": []
+  },
+  "svep21": {
+   "warning": 3,
+   "critical": 0,
+   "expired": 1,
+   "updated": 11,
+   "readFailures": [],
+   "unboundTimers": null
+  },
+  "efter21": {
+   "klocka": "warning",
+   "uppgifter": []
+  },
+  "svep26": {
+   "warning": 0,
+   "critical": 3,
+   "expired": 0,
+   "updated": 3,
+   "readFailures": [],
+   "unboundTimers": null
+  },
+  "efter26": {
+   "klocka": "critical",
+   "uppgifter": [
+    {
+     "typ": "ediel_response_risk",
+     "prio": "high",
+     "text": "Svaret på APERAK APERAK ska vara sänt senast 2026-12-31 20:44:00 svensk tid. Kontrollera meddelandet och utkorgen. Bolaget har ingen driftkontakt som är aktiv användare, så uppgiften saknar ansvarig.",
+     "frist": "2026-12-31T19:44:00+00:00",
+     "titel": "Svarstiden hotas: CONTRL är inte sänd (test)",
+     "status": "open"
+    },
+    {
+     "typ": "ediel_response_risk",
+     "prio": "high",
+     "text": "Svaret på UTILTS E66 ska vara sänt senast 2026-12-31 20:45:00 svensk tid. Kontrollera meddelandet och utkorgen. Bolaget har ingen driftkontakt som är aktiv användare, så uppgiften saknar ansvarig.",
+     "frist": "2026-12-31T19:45:00+00:00",
+     "titel": "Svarstiden hotas: APERAK är inte sänd (test)",
+     "status": "open"
+    }
+   ]
+  },
+  "svep31": {
+   "warning": 0,
+   "critical": 0,
+   "expired": 3,
+   "updated": 3,
+   "readFailures": [],
+   "unboundTimers": null
+  },
+  "efter31": {
+   "klocka": "expired",
+   "uppgifter": [
+    {
+     "typ": "ediel_response_risk",
+     "prio": "high",
+     "text": "Svaret på APERAK APERAK ska vara sänt senast 2026-12-31 20:44:00 svensk tid. Kontrollera meddelandet och utkorgen. Bolaget har ingen driftkontakt som är aktiv användare, så uppgiften saknar ansvarig.",
+     "frist": "2026-12-31T19:44:00+00:00",
+     "titel": "Svarstiden har passerat: CONTRL är inte sänd (test)",
+     "status": "open"
+    },
+    {
+     "typ": "ediel_response_risk",
+     "prio": "high",
+     "text": "Svaret på UTILTS E66 ska vara sänt senast 2026-12-31 20:45:00 svensk tid. Kontrollera meddelandet och utkorgen. Bolaget har ingen driftkontakt som är aktiv användare, så uppgiften saknar ansvarig.",
+     "frist": "2026-12-31T19:45:00+00:00",
+     "titel": "Svarstiden har passerat: APERAK är inte sänd (test)",
+     "status": "open"
+    }
+   ]
+  }
+ }
+}

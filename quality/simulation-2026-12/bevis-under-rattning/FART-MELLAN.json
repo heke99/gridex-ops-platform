@@ -1,6 +1,6 @@
 {
  "fall": "FART-MELLAN",
- "kord": "2026-12-31T11:47:49.081Z",
+ "kord": "2026-12-31T19:32:19.710Z",
  "resultat": "ALLA KONTROLLER STÄMMER",
  "kontroller": [
   {
@@ -17,10 +17,10 @@
   }
  ],
  "bevis": {
-  "sekunder": 60.624,
+  "sekunder": 29.312,
   "tider": [
    [
-    60.5,
+    29.3,
     672,
     2
    ]
@@ -36,19 +36,11 @@
    "forsta": "2026-10-31T23:00:00+00:00",
    "aktuella": 672
   },
-  "uppgifter": [
-   {
-    "title": "Ediel: meddelandet har inte sänts",
-    "status": "open",
-    "priority": "urgent",
-    "task_type": "ediel_outbox_unsent",
-    "description": "Sändningen misslyckades och försöks inte igen av sig själv. Läs felet på raden i utkorgen, rätta orsaken och köa meddelandet på nytt."
-   }
-  ],
+  "uppgifter": [],
   "spar": [
    {
     "k": "audit",
-    "n": 1454
+    "n": 1459
    },
    {
     "k": "kvitto",
