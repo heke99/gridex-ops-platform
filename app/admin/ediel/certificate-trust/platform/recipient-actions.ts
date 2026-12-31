@@ -8,6 +8,7 @@ const unavailable = { ...flags, status: 'unavailable' } as const
 const review = { ...flags, status: 'review_required' } as const
 const key = z.string().length(64).regex(/^[0-9a-f]{64}$/)
 const id = z.string().length(5).regex(/^[0-9]{5}$/)
+const step = z.strictObject({ id, key })
 const empty = z.strictObject({
   status: z.literal('empty'),
   companyName: z.string().trim().min(1),
@@ -62,9 +63,10 @@ export async function prepareRecipientStepsAction() {
 export async function runRecipientStepAction(input: unknown) {
   try {
     const original = await session()
-    const selector = key.parse(input)
+    const selected = step.parse(input)
     const { runRecipientStep } = await import('@/lib/ediel/security/publishedRecipientSteps')
-    const result = outcome.parse(await runRecipientStep(selector))
+    const result = outcome.parse(await runRecipientStep(selected))
+    if (result.id !== selected.id) throw Error()
     await confirm(original)
     return result
   } catch {

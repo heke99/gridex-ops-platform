@@ -41,20 +41,20 @@ it('only prepares the current selection on the first action', async () => {
 
 it.each(['checked', 'held', 'receipt_unknown', 'recorded_unconfirmed'])('returns one sanitized %s and never retries', async status => {
   run.mockResolvedValue({ ...checked, status })
-  expect(await step(first.key)).toStrictEqual({ ...checked, status })
-  expect(run.mock.calls).toEqual([[first.key]])
+  expect(await step(first)).toStrictEqual({ ...checked, status })
+  expect(run.mock.calls).toEqual([[first]])
 })
 
 it.each([{ isAdmin: false }, { isPlatformAdmin: false, roles: ['super_admin'] },
   { userId: '' }, { companyId: null }, { companyId: 'all' }])('requires a valid selected company and a platform session %j', async patch => {
   guard.mockResolvedValue({ ...who, ...patch })
   expect(await prepare()).toStrictEqual(denied)
-  expect(await step(first.key)).toStrictEqual(stop)
+  expect(await step(first)).toStrictEqual(stop)
   expect(plan).not.toHaveBeenCalled()
   expect(run).not.toHaveBeenCalled()
 })
 
-it.each([null, first, { ...first, companyId: who.companyId }, [first.key], 'a'.repeat(65), first.key.toUpperCase(), ''])(
+it.each([null, first.key, { id: first.id }, { ...first, id: '7010' }, { ...first, companyId: who.companyId }, [first.key], { ...first, key: 'a'.repeat(65) }, { ...first, key: first.key.toUpperCase() }, ''])(
   'refuses a caller supplied route or malformed selector %j', async value => {
     expect(await step(value)).toStrictEqual(stop)
     expect(run).not.toHaveBeenCalled()
@@ -68,10 +68,10 @@ it.each([{ items: [] }, { items: [first, { ...second, key: first.key }] },
     expect(await prepare()).toStrictEqual(denied)
   })
 
-it.each([{ approved: true }, { sendAuthorized: true }, { status: 'success' }, { id: 'other' },
+it.each([{ approved: true }, { sendAuthorized: true }, { status: 'success' }, { id: 'other' }, { id: second.id },
   { proof: first.key }])('never presents a changed receipt as checked %j', async patch => {
     run.mockResolvedValue({ ...checked, ...patch })
-    expect(await step(first.key)).toStrictEqual(stop)
+    expect(await step(first)).toStrictEqual(stop)
     expect(run).toHaveBeenCalledOnce()
   })
 
@@ -80,13 +80,13 @@ it.each([{ companyId: who.userId }, { userId: who.companyId }, { isPlatformAdmin
     guard.mockResolvedValueOnce(who).mockResolvedValueOnce({ ...who, ...patch })
     expect(await prepare()).toStrictEqual(denied)
     guard.mockResolvedValueOnce(who).mockResolvedValueOnce({ ...who, ...patch })
-    expect(await step(first.key)).toStrictEqual(stop)
+    expect(await step(first)).toStrictEqual(stop)
     expect(run).toHaveBeenCalledOnce()
   })
 
 it('does not expose internal errors or retry an uncertain write', async () => {
   run.mockRejectedValue(Error('internal'))
-  expect(await step(first.key)).toStrictEqual(stop)
+  expect(await step(first)).toStrictEqual(stop)
   expect(run).toHaveBeenCalledOnce()
 })
 

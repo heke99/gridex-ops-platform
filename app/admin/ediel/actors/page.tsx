@@ -13,6 +13,8 @@ import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { supabaseService } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
+// Verifieringen av importerade nätägare prövar hela registret och tar upp till en minut.
+export const maxDuration = 300
 
 type PageProps = {
   searchParams?: Promise<{ role?: string; status?: string; q?: string; market?: string }>

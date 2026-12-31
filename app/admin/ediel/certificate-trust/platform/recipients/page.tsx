@@ -8,6 +8,8 @@ import { supabaseService } from '@/lib/supabase/service'
 
 export const dynamic='force-dynamic'
 export const runtime='nodejs'
+// Rapporten läser hela publikationen sida för sida. Med fullt register tar det omkring en halv minut.
+export const maxDuration = 300
 
 const platform='/admin/ediel/certificate-trust/platform'
 const uuid=z.uuid()

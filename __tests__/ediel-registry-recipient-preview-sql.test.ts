@@ -103,6 +103,7 @@ beforeAll(async()=>{
     ${definition(sql('79270_registry_recipient_registration'),'gridex_certificate_trust.require_registration_inventory_v1')}
     ${sql('79247_registry_published_route')}
     ${sql('79274_registry_recipient_preview')}
+    ${sql('79801_registry_recipient_row')}
     insert into public.companies values ('${company}','active',true,false,'active',null,null,null);
     insert into public.platform_actor_routes values ('${route}','${actor}','70101','70101',null,'${mailbox}','SCH',null);
     insert into public.actor_electricity_scope_classification_v values ('${actor}','70101',true,true,false,false);
@@ -303,4 +304,44 @@ it('only compares with a stop belonging to the immediately preceding installatio
   expect(await first()).toEqual({...ok,prior:true,changed:true})
   await db.exec("update gridex_registry_import.previous_electricity_stops set previous_sha256=repeat('b',64)")
   expect(await first()).toEqual({...ok,prior:true})
+})
+
+async function single(receiver:unknown=70101,org=company,user=admin,role='service_role') {
+  await db.exec('savepoint simulated;set local role '+role)
+  try {
+    const {rows}=await db.query<{r:Record<string,unknown>|null}>('select public.ediel_registry_recipient_row_v1($1,$2,$3) r',
+      [user,org,String(receiver)])
+    await db.exec('reset role;release savepoint simulated')
+    return rows[0].r
+  } catch(error) {
+    await db.exec('rollback to savepoint simulated;release savepoint simulated')
+    throw error
+  }
+}
+const pageOf=async(offset=0,org=company)=>(await simulate(procedure,{...raw,p_company_id:org,p_plan_id:offset?plan:null,p_offset:offset}))
+  .data as Record<string,unknown>&{rows:unknown[]}
+it('reads one recipient with the same answer as the full list and no writes',async()=>{
+  const before=await signature(), full=await pageOf()
+  const own=await single()
+  expect(own?.rows).toEqual([full.rows[0]])
+  for(const key of ['companyId','planId','rootsDigest','hasPriorPublication','total']) expect(own?.[key]).toEqual(full[key])
+  // Last page, one row.
+  expect((await single(70117))?.rows).toEqual((await pageOf(16)).rows)
+  expect(await signature()).toEqual(before)
+})
+it('repeats superadmin, company and publication checks for one recipient',async()=>{
+  for(const role of ['anon','authenticated']) await expect(single(70101,company,admin,role)).rejects.toMatchObject({code:'42501'})
+  await expect(single(70101,company,id(777))).rejects.toMatchObject({code:'42501'})
+  for(const receiver of ['70199','7010','7010x','']) expect(await single(receiver)).toBeNull()
+  expect(await single(70101,id(777))).toBeNull()
+  await db.exec(`update public.simulated_company_owner set owner_id='${id(888)}' where company_id='${otherCompany}'`)
+  expect((await single(70101,otherCompany))?.rows).toEqual([{state:'held',reason:'route',receiverEdielId:'70101'}])
+  await db.exec('update public.companies set is_paused=true')
+  expect(await single()).toBeNull()
+})
+it('includes every other published recipient with the same actor, also blocked ones',async()=>{
+  await db.exec(`insert into public.platform_actor_routes(id,actor_id,party_id,interchange_party_id)
+    values ('${id(60)}','${actor}','70112','70112'),('${id(61)}','${actor}','70999','70999'),('${id(62)}','${id(63)}','70103','70103')`)
+  const full=[...(await pageOf()).rows,...(await pageOf(8)).rows]
+  expect((await single())?.rows).toEqual([full[0],full[11]])
 })
