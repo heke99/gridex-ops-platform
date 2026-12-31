@@ -62,6 +62,8 @@ type UnderlayResult = {
   warnings: string[];
   /** Databasen nekade mätpunkten; det tidigare underlaget är oförändrat. Följer med i kvittot. */
   heldPoint?: HeldUnderlayPoint;
+  /** Osparad rad i månadskörningen. Kundbyten gör att mätpunkten inte alltid räcker som nyckel. */
+  stoppedCustomerId?: string;
   historyNeed?: {
     state: "awaiting_qualification";
     customerId: string;
@@ -836,6 +838,12 @@ async function generateBillingUnderlaysOnce(
 
   const snapshotReviews: UnderlayGenerationRow[] = [];
   const failedCustomers = new Set<string>();
+  // Ett stopp gäller också kundens andra prisdelar och äldre underlag som fortfarande är validerade.
+  const stopEstimateCustomer = (customerId: string | null) => {
+    if (!input.automationRun || !customerId) return {};
+    failedCustomers.add(customerId);
+    return { stoppedCustomerId: customerId };
+  };
   const failedPeriods = new Set<string>();
   const reviewFailure = async (row: JsonRecord, error: unknown) => {
     const customerId = text(row.customer_id);
@@ -1074,6 +1082,7 @@ async function generateBillingUnderlaysOnce(
           : null;
         if (prepared?.kind === "wait" && !prepared.unknown) {
           results.push({
+            ...stopEstimateCustomer(customerId),
             heldPoint: { meteringPointId, energyDirection: "consumption", reason: "not_ready", underlayId: null, message: prepared.message },
             underlayId: null,
             status: "needs_review",
@@ -1356,6 +1365,7 @@ async function generateBillingUnderlaysOnce(
         }
         if (energyDirection === "consumption" && prepared?.kind === "wait" && !prepared.unknown) {
           results.push({
+            ...stopEstimateCustomer(customerId),
             heldPoint: { meteringPointId, energyDirection: "consumption", reason: "not_ready", underlayId: null, message: prepared.message },
             underlayId: null,
             status: "needs_review",
@@ -1756,7 +1766,12 @@ async function generateBillingUnderlaysOnce(
         const refusedEstimate = await holdRefusedEstimate(error, input.companyId, input.createdBy ?? null, eligibleStores);
         if (refusedEstimate) {
           const { entry, warning } = refusedEstimate;
-          results.push({ ...entry.result, underlayId: null, status: "needs_review", warnings: [...entry.result.warnings, warning] });
+          const meteringPointId = text(entry.underlay.metering_point_id);
+          const customerId = text(entry.underlay.customer_id);
+          if (!meteringPointId || !customerId) throw error;
+          results.push({ ...entry.result, ...stopEstimateCustomer(customerId),
+            heldPoint: { meteringPointId, energyDirection: "consumption", reason: "not_ready", underlayId: null, message: warning },
+            underlayId: null, status: "needs_review", warnings: [...entry.result.warnings, warning] });
           eligibleStores = eligibleStores.filter(candidate => candidate !== entry);
           continue;
         }

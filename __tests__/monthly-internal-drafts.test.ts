@@ -6,20 +6,21 @@ import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 import { db, id, setupSelfBillingDocuments } from './helpers/selfBillingDocuments'
 import { addPlace, addUnderlay, COMPONENTS, MONTH, outside } from './helpers/groupedInvoiceMonth'
 
-const port = vi.hoisted(() => ({ client: null as unknown, ids: [] as string[], failed: false }))
+const port = vi.hoisted(() => ({ client: null as unknown, ids: [] as string[], failedCustomerId: null as string | null }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: new Proxy({}, { get: (_t, key) => (port.client as Record<string | symbol, unknown>)[key] }), renewMonthlyBillingLease: async () => true }))
 vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))
 // Månadens underlag och produktionens beräkning har egna prov.
 vi.mock('@/lib/metering/monthlyAutopilot', () => ({ runMeteringMarketDataAutopilot: async () => ({ review: 0, stopped: 0, requested: 0, decisions: [] }) }))
-vi.mock('@/lib/billing/underlayEngine', () => ({ generateBillingUnderlaysForMonth: async () => ({ results: port.ids.map(underlayId => ({ underlayId, status: 'ready_for_pricing' })), failedCustomerIds: port.failed ? [id(21)] : [], priceTimelineReviewContractIds: [] }) }))
+vi.mock('@/lib/billing/underlayEngine', () => ({ generateBillingUnderlaysForMonth: async () => ({ results: port.ids.map(underlayId => ({ underlayId, status: 'ready_for_pricing' })), failedCustomerIds: port.failedCustomerId ? [port.failedCustomerId] : [], priceTimelineReviewContractIds: [] }) }))
 vi.mock('@/lib/production/compensationMonth', async original => ({ ...await original<object>(), prepareProductionMonth: async () => ({ receipts: [], blocked: 0 }) }))
 vi.mock('@/lib/billing/brpDayReview', () => ({ reviewBrpDays: async () => ({ receipts: [], blocked: 0, missingReviewTasks: [] }) }))
 
 vi.setConfig({ testTimeout: 120_000 })
 setupSelfBillingDocuments(['20270120655501_consumer_contract_without_invoice_fee', '20270120655801_no_invoice_fee_for_any_customer',
   '20270120657001_production_invoice_offset', '20270120658001_production_offset_settlement', '20270120658101_production_offset_after_partner_credit',
-  '20270120661031_once_fee_on_replacement_invoice', '20270120667001_locked_invoice_fee_stops_issue', '20270120668001_once_fee_locked_on_one_run', '20270120670001_one_charge_per_event', '20270120674001_invoice_group_prices_locked_together', '20270120676301_void_any_unsent_invoice_draft'], ['billing_underlay.export', 'billing_underlay.write'])
+  '20270120661031_once_fee_on_replacement_invoice', '20270120667001_locked_invoice_fee_stops_issue', '20270120668001_once_fee_locked_on_one_run', '20270120670001_one_charge_per_event', '20270120674001_invoice_group_prices_locked_together', '20270120676301_void_any_unsent_invoice_draft',
+  '20270120679400_correction_task_on_finalized_underlay', '20270120680510_estimated_consumption_billing'], ['billing_underlay.export', 'billing_underlay.write'])
 
 function nested(): PGlite {
   let queue: Promise<unknown> = Promise.resolve()
@@ -39,7 +40,7 @@ beforeEach(async () => {
     create or replace function auth.role() returns text language sql stable as $f$ select 'service_role'::text $f$`)
   await db.exec('alter role service_role bypassrls; grant usage on schema public, extensions, auth to service_role')
   await outside("update companies set status='active',is_active=true,operating_environment='test',invoice_export_target_system=null,billing_provider_environment=null,invoice_export_enabled=false,billing_automation_enabled=false where id=$1", [id(1)])
-  port.failed = false
+  port.failedCustomerId = null
   port.ids = []
   const database = nested()
   port.client = pgliteServiceClient(() => database)
@@ -99,7 +100,10 @@ it('bevarar läsbart underlag, uträkning och moms utan partner, prislås, debit
   await outside('update billing_underlays set missing_values_count=1 where id=$1', [billingUnderlayId])
   await expect(readInternalMonthlyDrafts(companyId, MONTH, [billingUnderlayId])).rejects.toThrow()
   await outside('update billing_underlays set missing_values_count=0 where id=$1', [billingUnderlayId])
-  port.failed = true
+  port.failedCustomerId = id(500)
+  expect(await month()).toMatchObject({ status: 'completed_with_blockers', blocked: 1, prepared: 1, internalDrafts: [draft] })
+  expect(await readInternalMonthlyDrafts(companyId, MONTH, [billingUnderlayId])).toEqual([draft])
+  port.failedCustomerId = id(21)
   expect((await month()).internalDrafts).toEqual([])
   expect(await readInternalMonthlyDrafts(companyId, MONTH, [billingUnderlayId])).toEqual([])
   expect(await sideEffects()).toEqual(before)
