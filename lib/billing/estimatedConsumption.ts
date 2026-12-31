@@ -23,7 +23,8 @@ export type StoredEstimate = ConsumptionEstimate & { id: string; source: Estimat
 export type EstimateOutcome =
   | { kind: 'ready'; estimate: StoredEstimate }
   /** `review`: ett fel i kundens uppgifter som behöver ett ärende. */
-  | { kind: 'wait'; message: string; review?: true }
+  /** `unknown`: kunden saknar både historik och uppgift om årsförbrukning, så nätägaren behöver kontaktas redan under väntan. */
+  | { kind: 'wait'; message: string; review?: true; unknown?: boolean }
   | { kind: 'annual_missing'; message: string }
 
 type Basis = {
@@ -146,11 +147,12 @@ async function prepare(input: PrepareInput): Promise<EstimateOutcome> {
       companyId: input.companyId, meteringPointId: input.meteringPointId, error: error instanceof Error ? error.message : String(error),
     }))
   }
+  const unknown = !estimate || (estimate.method === 'annual_consumption_profile' && annual?.source === 'template')
   if (basis.state === 'waiting_deadline') {
-    return { kind: 'wait', message: `estimate_waiting_deadline: Mätvärden saknas. Fakturan väntar på nätägaren till och med ${basis.waitUntil ?? 'fristens slut'} innan förbrukningen uppskattas.` }
+    return { kind: 'wait', unknown, message: `estimate_waiting_deadline: Mätvärden saknas. Fakturan väntar på nätägaren till och med ${basis.waitUntil ?? 'fristens slut'} innan förbrukningen uppskattas.` }
   }
   if (basis.state === 'waiting_reminder') {
-    return { kind: 'wait', message: 'estimate_waiting_reminder: Mätvärden saknas. Påminn nätägaren innan förbrukningen uppskattas.' }
+    return { kind: 'wait', unknown, message: 'estimate_waiting_reminder: Mätvärden saknas. Påminn nätägaren innan förbrukningen uppskattas.' }
   }
   if (basis.state === 'limit_reached') {
     return { kind: 'wait', message: 'estimate_limit_reached: Förbrukningen har redan uppskattats i så många månader som bolaget tillåter utan riktiga mätvärden. Kontakta nätägaren.' }

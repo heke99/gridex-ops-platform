@@ -70,5 +70,5 @@ Migreringen skapar inga tabeller i `public`. De sju tabellerna ligger i det stä
 
 | Migrering | sha256 |
 |---|---|
-| 20270120680000_estimated_consumption_billing.sql | f65a0f5cda388f6874f767344b5e0dd73ab6674cbde6e0a6e1ba3bd9c87ea087 |
+| 20270120680000_estimated_consumption_billing.sql | 4d910d25d6461598bd6461aec30ed612a47e4451a0a6c4d066e88c6cb7de0fad |
 | 20270120680001_contract_notice_days.sql | d757c9c98421982ab922ce662b53e315fb530464e1b9451afed10007cbac5fd9 |

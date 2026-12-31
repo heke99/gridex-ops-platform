@@ -1072,8 +1072,9 @@ async function generateBillingUnderlaysOnce(
         prepared = estimable
           ? await estimateSegment({ customerId, contractId, contract, snapshotJson, period, entry, windows: estimationWindows })
           : null;
-        if (prepared?.kind === "wait") {
+        if (prepared?.kind === "wait" && !prepared.unknown) {
           results.push({
+            heldPoint: { meteringPointId, energyDirection: "consumption", reason: "not_ready", underlayId: null, message: prepared.message },
             underlayId: null,
             status: "needs_review",
             sourceTable: "normalized_metering_values",
@@ -1353,8 +1354,9 @@ async function generateBillingUnderlaysOnce(
         ) {
           prepared = await estimateSegment({ customerId, contractId, contract, snapshotJson, period, entry, windows: estimationWindows });
         }
-        if (energyDirection === "consumption" && prepared?.kind === "wait") {
+        if (energyDirection === "consumption" && prepared?.kind === "wait" && !prepared.unknown) {
           results.push({
+            heldPoint: { meteringPointId, energyDirection: "consumption", reason: "not_ready", underlayId: null, message: prepared.message },
             underlayId: null,
             status: "needs_review",
             sourceTable: "normalized_metering_values",
@@ -1363,7 +1365,7 @@ async function generateBillingUnderlaysOnce(
           });
           continue;
         }
-        if (energyDirection === "consumption" && prepared?.kind === "annual_missing") warnings.push(prepared.message);
+        if (energyDirection === "consumption" && (prepared?.kind === "wait" || prepared?.kind === "annual_missing")) warnings.push(prepared.message);
         const gapEstimate = energyDirection === "consumption" && prepared?.kind === "ready" ? prepared.estimate : null;
         if (gapEstimate) {
           // G2-PRELFAKT-8M: uppskattningen är preliminär förbrukning; bevaka 8-månadersgränsen.

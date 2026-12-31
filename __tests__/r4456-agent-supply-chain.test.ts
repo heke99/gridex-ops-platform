@@ -73,8 +73,7 @@ it('återupptar samma E66 efter ett avbrott vid första timmen och fakturerar ex
     results: [{ status: 'needs_review', warnings: expect.arrayContaining([expect.stringMatching(/^missing_meter_values:/)]) }],
   })
   expect((await stack.db().query('select supply_period_id from billing_underlays where company_id=$1 and customer_id=$2', [a.c.id, a.customer])).rows)
-    // Dygnet är bara delvis inläst, så inget underlag sparas förrän timmarna finns eller förbrukningen får uppskattas.
-    .toEqual([])
+    .toEqual([{ supply_period_id: period }])
   expect((await stack.db().query('select id from customer_invoices where company_id=$1 and customer_id=$2', [a.c.id, a.customer])).rows).toEqual([])
   await stack.db().exec(readFileSync('supabase/migrations/20270120577001_z05lk_confirmed_window.sql','utf8'))
   expect(await replay()).toBe(24)
