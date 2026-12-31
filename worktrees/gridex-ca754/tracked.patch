@@ -1,0 +1,48 @@
+diff --git a/lib/ediel/security/issuerCandidates.ts b/lib/ediel/security/issuerCandidates.ts
+index 46b8cedbd003cc3deb4b67c6b0ed35a86d3fd9d4..09c9b410234c5d40f50412086878f211ef010f6b 100644
+--- a/lib/ediel/security/issuerCandidates.ts
++++ b/lib/ediel/security/issuerCandidates.ts
+@@ -3,7 +3,7 @@ import { createHash, X509Certificate } from 'node:crypto'
+ import { Client } from 'ldapts'
+ import forge from 'node-forge'
+ import { CRL_DEFAULT_MAX_BYTES, CRL_DEFAULT_TIMEOUT_MS, CRL_LDAP_ATTRIBUTE, crlIsCurrent, ldapCdpDn } from './crl/crlFetch'
+-import { parseCrl, verifyCrlSignature } from './crl/derCrl'
++import { crlDerToPem, parseCrl, verifyCrlSignature } from './crl/derCrl'
+ 
+ // Svenska kraftnät, Generella tekniska regler 24.A rev 7, bilaga A.3.4.
+ // Anonymous LDAP is a source of candidates only. A matching self-signature
+@@ -94,7 +94,8 @@ function inspectRoot(profile: Issuer, der: Buffer) {
+   return { root, certificatePem, fingerprint }
+ }
+ 
+-export async function readEdielIssuerCandidate(version: EdielIssuerVersion): Promise<EdielIssuerCandidate> {
++/** Server verification only. The CRL is deliberately outside the candidate returned for review. */
++export async function readEdielIssuerEvidence(version: EdielIssuerVersion) {
+   try {
+     const profile = issuers.find(item => item.version === version)
+     if (!profile) throw Error(unavailable)
+@@ -109,18 +110,23 @@ export async function readEdielIssuerCandidate(version: EdielIssuerVersion): Pro
+     const from = new Date(root.validFrom), to = new Date(root.validTo)
+     if (!(from <= crl.thisUpdate && crl.nextUpdate <= to) ||
+         !crlIsCurrent({ thisUpdate: crl.thisUpdate, nextUpdate: crl.nextUpdate }, now)) throw Error(unavailable)
+-    return {
++    const candidate: EdielIssuerCandidate = {
+       version: profile.version, subject: root.subject, issuer: root.issuer,
+       validFrom: from.toISOString(), validTo: to.toISOString(), sha256: fingerprint,
+       rootDerBase64: der.toString('base64'), certificatePem, source: `${directory}/${dn}?cACertificate;binary?`,
+       crlUrl, crlSha256: sha256(list), crlThisUpdate: crl.thisUpdate.toISOString(), crlNextUpdate: crl.nextUpdate.toISOString(),
+     }
++    return { candidate, crlPem: crlDerToPem(list) }
+   } catch {
+     // No directory payload, exception or certificate content in logs/UI.
+     throw Error(unavailable)
+   }
+ }
+ 
++export async function readEdielIssuerCandidate(version: EdielIssuerVersion): Promise<EdielIssuerCandidate> {
++  return (await readEdielIssuerEvidence(version)).candidate
++}
++
+ export async function readEdielIssuerCandidates(): Promise<EdielIssuerRead[]> {
+   return Promise.all(issuers.map(async ({ version }): Promise<EdielIssuerRead> => {
+     try {
