@@ -799,17 +799,18 @@ async function generateBillingUnderlaysOnce(
   for (const period of periods) {
     const meter = text(period.metering_point_id);
     if (!meter) continue;
-    periodsByMeter.set(meter, [
-      ...(periodsByMeter.get(meter) ?? []),
-      period,
-    ]);
+    const own = periodsByMeter.get(meter);
+    if (own) own.push(period);
+    else periodsByMeter.set(meter, [period]);
   }
 
   const valuesByMeter = new Map<string, JsonRecord[]>();
   for (const row of values) {
     const meter = text(row.metering_point_id);
     if (!meter) throw new Error("Normaliserat mätvärde saknar mätpunkts-ID.");
-    valuesByMeter.set(meter, [...(valuesByMeter.get(meter) ?? []), row]);
+    const own = valuesByMeter.get(meter);
+    if (own) own.push(row);
+    else valuesByMeter.set(meter, [row]);
   }
 
   const results: UnderlayResult[] = [];
