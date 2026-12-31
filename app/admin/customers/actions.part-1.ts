@@ -1,3 +1,4 @@
+import { parseMixedInterval, type MixedInterval } from '@/lib/customer-contracts/mixedInterval'
 import { intakeGridOwnerEdielId } from "@/lib/grid-owners/platformGridOwnerResolver"
 import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import { strictIsoDate } from "@/lib/time/stockholm"
@@ -123,6 +124,7 @@ export type CreateCustomerGraphParams = {
   requireContractSigningChoice?: boolean;
   overrideReason: string | null;
   contractTypeOverride: ContractType | null;
+  mixedIntervalResolution?: MixedInterval | null;
   fixedPriceOrePerKwh: number | null;
   spotMarkupOrePerKwh: number | null;
   variableFeeOrePerKwh: number | null;
@@ -999,6 +1001,7 @@ export function buildCreateCustomerParams(
     requireContractSigningChoice: true,
     overrideReason: getNullableString(formData, "overrideReason"),
     contractTypeOverride: contractTypeOverride ? parseContractType(contractTypeOverride) : null,
+    mixedIntervalResolution: parseMixedInterval(getString(formData, "mixedIntervalResolution")),
     fixedPriceOrePerKwh: parseNumber(
       getString(formData, "fixedPriceOrePerKwh"),
     ),
