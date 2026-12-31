@@ -15,6 +15,7 @@ const text = (form: FormData, key: string) => String(form.get(key) ?? '').trim()
 const problem = (message: string) => new CustomerActionError('metering_case', message)
 const MESSAGES: Record<string, string> = {
   metering_mail_forbidden: 'Du kan läsa ärendet men inte ändra det.',
+  metering_mail_internal_drafts: 'Bolaget gör bara interna utkast till fakturor. Inget mejl skickas till nätägaren.',
   metering_mail_case_changed: 'Ärendet ändrades samtidigt. Läs in sidan igen.',
   metering_mail_note_required: 'Skriv kort varför, minst tre tecken.',
   metering_mail_proposal_not_approvable: 'Värdena kan inte godkännas. De har ändrats eller har ett fel som måste rättas i filen.',
@@ -87,6 +88,6 @@ export async function setMeteringMailSendingAction(_previous: CustomerActionStat
     const enabled = text(form, 'enabled')
     if (!['on', 'off'].includes(enabled)) throw problem('Välj på eller av.')
     await meteringMailRpc('gridex_metering_mail_set_sending_v1', { p_company_id: scope.companyId, p_actor_user_id: scope.actorUserId, p_enabled: enabled === 'on' })
-    return enabled === 'on' ? 'Utskick är på. Väntande mejl skickas vid nästa körning.' : 'Utskick är av. Inga fler mejl om mätvärden skickas.'
+    return enabled === 'on' ? 'Mejl till nätägaren är på. Väntande mejl skickas vid nästa körning.' : 'Mejl till nätägaren är av. Inga fler mejl om mätvärden skickas.'
   })
 }

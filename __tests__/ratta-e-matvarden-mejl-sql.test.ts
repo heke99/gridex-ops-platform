@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { addBusinessDays } from '@/lib/ediel/rules/calendar/sfs1930_173'
+import { addCalendarDays, stockholmDateForInstant } from '@/lib/time/stockholm'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
 import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteServiceClient'
@@ -81,10 +83,18 @@ const edielValue = (n: number, start: string, end: string, kwh: number) => db.ex
     values ('${A}', '${customer}', '${site}', '${point}', 'consumption', 'consumption', ${kwh}, 'kWh', '${end}', '${start}', '${end}', 'ediel', '${id(n)}', true);
   alter table public.metering_values enable trigger all;`)
 
+/** Flyttar alla mejl bakåt så att begäran gick för exakt så många arbetsdagar sedan, även över helger. */
+const age = async (businessDays: number) => {
+  const today = stockholmDateForInstant(new Date()); let sent = today
+  while (addBusinessDays(sent, businessDays) > today) sent = addCalendarDays(sent, -1)
+  await seed(`update public.manual_email_outbox set sent_at = sent_at - (select date_trunc('day', min(sent_at)) - '${sent}T00:00:00Z'::timestamptz from public.manual_email_outbox)`)
+}
+
 beforeAll(async () => {
   process.env.GRIDEX_MANUAL_OPS_ENVIRONMENT = 'production'
   db = await createFullCanonicalDatabase()
   await prepareServiceRole(db)
+  await db.exec(`select set_config('request.jwt.claims', '{"role":"service_role"}', false), set_config('request.jwt.claim.role', 'service_role', false)`)
   await insertMigrationReferenceRows(db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog'])
   await insertMigrationReferenceRows(db, ['gridex_ediel_retention.record_class_catalog'], file => file.startsWith('20261001012305_'))
   state.client = pgliteServiceClient(() => db)
@@ -93,7 +103,10 @@ beforeAll(async () => {
     insert into public.companies(id, name, legal_name, org_number, status, is_active) values ('${A}', 'Bolag A', 'Bolag A AB', '556000-0000', 'active', true), ('${B}', 'Bolag B', 'Bolag B AB', null, 'active', true);
     insert into public.customers(id, company_id, status, first_name, last_name, email) values ('${customer}', '${A}', 'active', 'Kund', 'Exempel', 'kund@example.test'), ('${foreign}', '${B}', 'active', 'Annan', 'Person', null);
     insert into public.grid_owners(id, name, owner_code, verified_for_customer_flow, verification_status, technical_owner_only) values ('${owner}', 'Exempelnät', 'EXN', true, 'verified', false);
-    insert into public.customer_sites(id, company_id, customer_id, grid_owner_id) values ('${site}', '${A}', '${customer}', '${owner}');
+    insert into public.platform_market_actors(id, name, status, match_status, verified_at) values ('${id(29)}', 'Exempelnät', 'active', 'verified', now());
+    insert into public.platform_actor_roles(actor_id, actor_role) values ('${id(29)}', 'grid_owner');
+    update public.grid_owners set platform_market_actor_id = '${id(29)}', is_active = true where id = '${owner}';
+    insert into public.customer_sites(id, company_id, customer_id, grid_owner_id, facility_id) values ('${site}', '${A}', '${customer}', '${owner}', '${FACILITY}');
     insert into public.metering_points(id, company_id, customer_id, site_id, customer_site_id, grid_owner_id, metering_point_id, meter_point_id, grid_area_code) values ('${point}', '${A}', '${customer}', '${site}', '${site}', '${owner}', '${FACILITY}', '${FACILITY}', 'NÄT');
     insert into public.customer_contracts(id, company_id, customer_id, status) values ('${contract}', '${A}', '${customer}', 'active');
     insert into public.customer_supply_periods(id, company_id, customer_id, metering_point_id, contract_id, customer_contract_id, start_date, status) values ('${supply}', '${A}', '${customer}', '${point}', '${contract}', '${contract}', '2026-01-01', 'active');
@@ -118,7 +131,7 @@ beforeEach(async () => {
     delete from public.metering_mail_value_differences; delete from public.metering_mail_proposals; delete from public.metering_request_case_events; delete from public.metering_request_cases; delete from public.metering_mail_settings;
     delete from public.manual_email_outbox; delete from public.manual_inbound_messages; delete from public.grid_owner_information_requests; delete from public.customer_data_tasks; delete from public.normalized_metering_values; delete from public.metering_values;
     delete from public.ediel_unresolved_items; delete from public.ediel_messages; delete from public.grid_owner_data_requests; delete from public.grid_owner_contact_channels; delete from public.customer_cases;
-    update public.customer_contracts set withdrawal_requested_at = null; update public.customer_sites set protected_identity = false; update public.customer_supply_periods set end_date = null, status = 'active';
+    update public.companies set billing_settings = '{}'; update public.customer_contracts set withdrawal_requested_at = null; update public.customer_sites set protected_identity = false; update public.customer_supply_periods set end_date = null, status = 'active';
     insert into public.grid_owner_contact_channels(grid_owner_id, channel_type, email, is_enabled, is_verified, verified_at) values ('${owner}', 'facility_information_request', 'matvarden@example.test', true, true, now());
     insert into public.grid_owner_data_requests(id, company_id, customer_id, site_id, metering_point_id, grid_owner_id, request_scope, status, sent_at, request_payload, requested_period_start, requested_period_end)
       values ('${request}', '${A}', '${customer}', '${site}', '${point}', '${owner}', 'meter_values', 'sent', now(), '{"requested_period_start":"2026-10-31T23:00:00.000Z","requested_period_end":"2026-11-30T23:00:00.000Z","requested_resolution":"month"}', '2026-10-31', '2026-11-30');
@@ -228,19 +241,19 @@ describe('mejlet', () => {
   })
   it('påminner två gånger med mellanrum och lämnar sedan över till en person', async () => {
     await turnOn(); await refuse(TECHNICAL); await sweep(); await send()
-    const day = async (days: number) => { await seed(`update public.manual_email_outbox set sent_at = sent_at - interval '${days} days'`); await sweep(); await send(); await sweep() }
+    const day = async (businessDays: number) => { await age(businessDays); await sweep(); await send(); await sweep() }
     await day(4); expect(state.sent).toHaveLength(1)
-    await day(7); expect(state.sent).toHaveLength(2)
-    await sweep(); await send(); expect(state.sent).toHaveLength(2)
-    await day(8); expect(state.sent).toHaveLength(3)
+    await day(5); expect(state.sent).toHaveLength(2)
+    await day(9); expect(state.sent).toHaveLength(2)
+    await day(10); expect(state.sent).toHaveLength(3)
     expect(state.sent[2].text).toContain('sista påminnelse')
-    await day(12); await day(10); expect(state.sent).toHaveLength(3)
+    await day(15); await day(20); expect(state.sent).toHaveLength(3)
     expect(await theCase()).toMatchObject({ status: 'behover_atgard', action_code: 'inget_mejlsvar' })
   })
 })
 
 describe('uteblivet svar och eget val', () => {
-  const silent = () => seed(`update public.ediel_messages set message_sent_at = now() - interval '12 days'`)
+  const silent = () => seed(`update public.ediel_messages set message_sent_at = now() - interval '20 days'`)
   it('föreslår mejl efter fristen men skickar inte självt', async () => {
     await turnOn(); await sweep(); expect(await theCase()).toBeUndefined()
     await silent(); await sweep(); await send()
@@ -353,6 +366,34 @@ it('alla nya tabeller är klassade, låsta för webbroller och har bolaget i var
     and (c.relname like 'metering\\_mail\\_%' or c.relname like 'metering\\_request\\_case%' or i.relname = 'grid_owner_information_requests_metering_case_uidx') and pg_get_indexdef(x.indexrelid) not like '%company_id%'`)).toEqual([])
 })
 
+describe('bolag som bara gör interna utkast', () => {
+  const drafts = (mode: 'internal' | null, company = A) => seed(`update public.companies set billing_automation_enabled = ${mode !== null},
+    billing_settings = ${mode ? `'${JSON.stringify({ monthly_drafts: { company_id: company, mode, environment: 'production' } })}'` : `'{}'`} where id = '${company}'`)
+  const nothing = async () => expect([state.sent, await rows('select 1 from public.manual_email_outbox'), await rows('select 1 from public.grid_owner_information_requests')]).toEqual([[], [], []])
+  it('ger varken ärende, kö eller mejl trots att bolagets mejl är på', async () => {
+    await turnOn(); await drafts('internal'); await refuse(TECHNICAL); await sweep(); await send(); await sweep()
+    expect(await theCase()).toBeUndefined(); await nothing()
+    await expect(requestMeteringValuesByMail({ companyId: A, actorUserId: handler, dataRequestId: request })).rejects.toThrow('metering_mail_internal_drafts')
+    expect(await theCase()).toBeUndefined(); await nothing()
+    await drafts(null); await sweep(); await send()
+    expect(state.sent, 'när läget är avstängt går mejlet som vanligt').toHaveLength(1)
+  })
+  it('stoppar ett mejl som redan låg i kön och alla påminnelser', async () => {
+    await turnOn(); await refuse(TECHNICAL); await sweep()
+    expect(await rows(`select status from public.manual_email_outbox`)).toEqual([{ status: 'queued' }])
+    await drafts('internal'); await send(); expect(state.sent).toEqual([])
+    await sweep(); await send()
+    expect(await theCase()).toMatchObject({ status: 'behover_atgard', action_code: 'interna_utkast' }); expect(state.sent).toEqual([])
+    await drafts(null); await sweep(); await send(); expect(state.sent).toHaveLength(1)
+    await drafts('internal'); await age(5); await sweep(); await send(); expect(state.sent).toHaveLength(1)
+  })
+  it('ett annat bolags läge och ett bolag med fakturapartner påverkas inte', async () => {
+    await turnOn(); await drafts('internal', B)
+    await seed(`update public.companies set billing_settings = '{"monthly_drafts":{"provider":"file_export","environment":"production"}}' where id = '${A}'`)
+    await refuse(TECHNICAL); await sweep(); await send(); expect(state.sent).toHaveLength(1)
+  })
+})
+
 describe('hela kedjan genom de riktiga rutterna', () => {
   const call = (path: string, method: 'GET' | 'POST') => new NextRequest(`https://ops.example${path}`, { method, headers: { authorization: 'Bearer hemlig-i-prov' } })
   const cron = async () => {
@@ -364,21 +405,39 @@ describe('hela kedjan genom de riktiga rutterna', () => {
     process.env.MANUAL_EMAIL_OUTBOX_CRON_SECRET = 'hemlig-i-prov'
     expect((await outboxRoute(call('/api/internal/manual-email/outbox/process', 'POST'))).status).toBe(200)
   }
+  const answer = async (file: Buffer) => {
+    const from = 'matvarden@example.test'
+    return ingestManualInboundEmail({ mailbox: 'svar@example.test', mailboxCompanyId: A, fromEmail: from, toEmail: 'svar@example.test', subject: `Re: ${state.sent[0].subject}`, bodyText: 'Hej! Värdena finns i filen.', providerMessageId: `<${createHash('sha256').update(file).digest('hex').slice(0, 12)}@example.test>`,
+      attachments: [{ mimePart: 2, filename: 'svar.csv', contentType: 'text/csv', sizeBytes: file.length, sourceRole: 'attachment', sha256: createHash('sha256').update(file).digest('hex'), contentBase64: file.toString('base64') }],
+      senderVerification: { version: 1, status: 'verified', method: 'dkim', from_email: from, signing_domain: 'example.test', raw_sha256: 'a'.repeat(64), signed_headers: ['from', 'subject', 'content-type', 'content-transfer-encoding', 'mime-version'] } as never })
+  }
+  it('en stor fil med timvärden från nätägaren blir ett förslag genom den riktiga mejlmottagningen', async () => {
+    await seed(`update public.grid_owner_data_requests set request_payload = request_payload || '{"requested_resolution":"hour"}'`)
+    await turnOn(); await refuse(TECHNICAL); await cron(); await outbox(); await cron(); expect(state.sent).toHaveLength(1)
+    const stamp = (at: number) => new Date(at + 3_600_000).toISOString().slice(0, 16).replace('T', ' ')
+    const first = Date.parse(START), hours = Array.from({ length: 720 }, (_, hour) => `@;${stamp(first + hour * 3_600_000)};${stamp(first + (hour + 1) * 3_600_000)};1,5\r\n`).join('')
+    await answer(csv(hours)); await cron()
+    expect(await theCase(), JSON.stringify(await rows('select processing_state, correlation_evidence from public.manual_inbound_messages')).slice(0, 1500)).toMatchObject({ step: 'granska', action_code: 'granska_varden' })
+    expect((await proposal()).value_rows).toHaveLength(720)
+  })
+  it('en fil om en annan anläggning ger inget förslag', async () => {
+    await turnOn(); await refuse(TECHNICAL); await cron(); await outbox(); await cron()
+    await answer(csv(MONTH, '735999888888888881')); await cron()
+    expect((await theCase()).action_code).toBe('svar_hos_plattform')
+    expect(await rows(`select 1 from public.metering_mail_proposals where status = 'forslag'`)).toEqual([])
+  })
   it('nekad → ärende → mejl förberett → avstängt → på → påminnelse → svar → granskat → sparat → arkiverat', async () => {
     await refuse(TECHNICAL); await cron(); await outbox()
     expect(await theCase()).toMatchObject({ status: 'behover_atgard', step: 'nekat', action_code: 'utskick_avstangt' })
     expect((await theCase()).information_request_id).toBeTruthy(); expect(state.sent).toEqual([])
     await turnOn(); await cron(); await outbox(); await cron()
     expect([(await theCase()).status, state.sent.length]).toEqual(['vantar_pa_svar', 1])
-    await seed(`update public.manual_email_outbox set sent_at = sent_at - interval '8 days'; update public.grid_owner_information_requests set sent_at = sent_at - interval '8 days'`)
+    await age(5)
     await cron(); await outbox(); await cron(); await outbox()
     expect(state.sent).toHaveLength(2); expect(state.sent[1].subject).toMatch(/påminnelse/i)
 
-    const file = csv(MONTH), from = 'matvarden@example.test', subject = `Re: ${state.sent[0].subject}`
-    const received = await ingestManualInboundEmail({ mailbox: 'svar@example.test', mailboxCompanyId: A, fromEmail: from, toEmail: 'svar@example.test', subject, bodyText: 'Hej! Värdena finns i filen.', providerMessageId: '<svar-1@example.test>',
-      attachments: [{ mimePart: 2, filename: 'svar.csv', contentType: 'text/csv', sizeBytes: file.length, sourceRole: 'attachment', sha256: createHash('sha256').update(file).digest('hex'), contentBase64: file.toString('base64') }],
-      senderVerification: { version: 1, status: 'verified', method: 'dkim', from_email: from, signing_domain: 'example.test', raw_sha256: 'a'.repeat(64), signed_headers: ['from', 'subject', 'content-type', 'content-transfer-encoding', 'mime-version'] } as never })
-    expect(received).toMatchObject({ resolutionStatus: 'matched', requestId: (await theCase()).information_request_id })
+    const received = await answer(csv(MONTH))
+    expect(received, JSON.stringify(await rows('select processing_state, correlation_evidence from public.manual_inbound_messages'))).toMatchObject({ resolutionStatus: 'matched', requestId: (await theCase()).information_request_id })
     await cron(); expect(await rows('select 1 from public.metering_values')).toEqual([])
     expect(await theCase()).toMatchObject({ step: 'granska', action_code: 'granska_varden' })
     expect(await approve(handler)).toMatchObject({ saved: 1, complete: true })

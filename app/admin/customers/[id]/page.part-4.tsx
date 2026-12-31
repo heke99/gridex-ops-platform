@@ -83,8 +83,8 @@ import type { CustomerPageProps, CustomerWorkspaceTab, PowerOfAttorneyScopeRow }
 import { CUSTOMER_WORKSPACE_TABS, CustomerLookupProblem, SectionAnchor, canShowCustomerWorkspaceTab, customerTabHref, customerTypeLabel, formatCustomerName, getBestContactEmail, getBestContactPhone, getCustomer, identityPrimaryLabel, identityPrimaryValue, identitySecondaryLabel, identitySecondaryValue, normalizeCustomerType, normalizeWorkspaceTab, statusTone } from './page.part-1'
 import { AuditSection, CustomerBlockersBanner, CustomerWebsiteTraceabilityCard, LifecycleDecisionSection, NotesSection, PowerOfAttorneyScopesSection } from './page.part-2'
 import { CustomerCommunicationSection } from './page.part-3'
-import { MeteringCaseList, MeteringCases } from '@/components/admin/metering/MeteringCases'
-import { listMeteringCases, readCustomerMetering } from '@/lib/metering/mailRequest/cases'
+import { MeteringCases } from '@/components/admin/metering/MeteringCases'
+import { readCustomerMetering } from '@/lib/metering/mailRequest/cases'
 import { canHandleMeteringCases } from '@/lib/metering/mailRequest/store'
 
 export async function CustomerAdminDetailPage({
@@ -736,9 +736,6 @@ export async function CustomerAdminDetailPage({
   const meteringCases = activeTab === "billing-metering" && canReadMetering && customerCompanyId
     ? { metering: await readCustomerMetering({ companyId: customerCompanyId, customerId: id }), canHandle: await canHandleMeteringCases(access.userId, customerCompanyId) }
     : null;
-  const meteringHistory = activeTab === "communication" && canReadMetering && customerCompanyId
-    ? await listMeteringCases({ companyId: customerCompanyId }, { kundId: id })
-    : [];
   const meterImportOutcomes = activeTab === "billing-metering" && canReadBilling && customerCompanyId
     ? await readCustomerMeterImportOutcomes({
         companyId: customerCompanyId,

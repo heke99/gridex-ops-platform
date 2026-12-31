@@ -21,8 +21,8 @@ Begärt → Nekat med orsak → Mejlat → Svar → Granska värden → Klart. E
 | Godkännande | KLART | Behörig person godkänner exakt det som visades. Värdet får källan mejl och länk till originalfilen |
 | Senare Ediel-värde | KLART | Ersätter mejlvärdet när det täcker samma tid. Skillnaden visas på kundkortet |
 | Faktura | SPÄRRAD | Mejlvärden kan inte faktureras. Befintlig fakturaspärr är oförändrad |
-| Kundkort och historik | KLART | Under Fakturering visas värden per månad med källa, kedjan och arkivet. Under Kommunikation visas ärendena |
-| Gemensam form | KLART | `listMeteringCases` i `lib/metering/mailRequest/cases.ts`. `MeteringCaseList` visar listan |
+| Kundkort och historik | KLART | Under Fakturering visas värden per månad med källa, kedjan och arkivet. Fliken Ärenden från spår AR visar dem i kundens samlade lista |
+| Gemensam form | KLART | `listMeteringCases` i `lib/metering/mailRequest/cases.ts`. Spår AR:s lista använder den |
 | Roller | KLART | Bolagsägare läser. Handläggare med rätt att ändra mätvärden handlägger. Superadmin når alla bolag. Prövas på servern och i databasen |
 | Arkiv | KLART | Lösta ärenden får tid, raderas inte och kan öppnas igen |
 | Utskick av från början | KLART | Superadmin slår på det per bolag på kundkortet |
@@ -52,8 +52,7 @@ D arbetar i `monthlyAutopilot.ts` och dess prov samtidigt. Ändringarna gick iho
 
 ## Inte inkopplat
 
-- Samlingssidan Ärenden byggs av ett annat spår. Den ska använda `listMeteringCases`.
-- Superadmin har ingen egen lista över alla bolags ärenden förrän den sidan finns.
+- Kundens samlade ärendelista och sidan Ärenden finns i spår AR (e97b90fbd), inte i den här grenen.
 - Ett löst ärende av typen "rätta först" skickar ingen ny begäran direkt. Månadsflödet begär perioden igen vid nästa körning.
 - En ensam avvisad serie i nätägarens fil ger ärende först när M:s migrering 679326 finns.
 - Knappen Begär via mejl finns på kundkortet, inte på sidan för en enskild begäran.
@@ -65,7 +64,22 @@ D arbetar i `monthlyAutopilot.ts` och dess prov samtidigt. Ändringarna gick iho
 - En begäran som hör till testmiljön mejlas aldrig till den riktiga nätägaren.
 - Säger filen inte om en tid är början eller slut på ett värde stoppas den. Systemet gissar inte.
 
-Kontrollsumma (sha256) för `20270120679850_metering_mail_cases.sql`: `d8b542f66b0a4dd457e562de6c01fd31b02ecf4baa9b4dc8c9a73934689fe075`
+Kontrollsumma (sha256) för `20270120679850_metering_mail_cases.sql`: `61d2af0aec8ace0ff18ccc1b812a632aeb3697e26e28390d03db58131e3937ff`
+
+## Två olika brytare
+
+- "Automatisk begäran om mätvärden" (spår D, bolagets sida): om systemet själv får begära värden via Ediel.
+- "Mejl till nätägaren om mätvärden" (spår E, kundkortet): om mejl får skickas när nätägaren har nekat eller inte svarat.
+
+Båda är av från början och slås på av superadmin. De styr inte varandra.
+
+## Bolag som bara gör interna utkast
+
+Ett bolag i läget "gör bara ett utkast" får aldrig ett mejl till nätägaren, även om bolagets mejl är på. Spärren sitter i databasen: nekade begäranden ger inget ärende, ett mejl kan inte köas och ett redan köat mejl stoppas när det ska skickas. Stängs läget av följs begäranden från de senaste 120 dagarna upp som vanligt.
+
+## Rättat i mejlmottagningen
+
+Kedjeprovet visade att nätägarens fil aldrig parades ihop med ärendet i den riktiga mottagningen. Nu känns en mätvärdestabell igen på rubrikerna, stora filer med timvärden läses, och ett svar om en annan anläggning visas i ärendet utan att innehållet används.
 
 ## Ägarbeslut
 
