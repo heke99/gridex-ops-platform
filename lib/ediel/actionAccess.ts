@@ -60,13 +60,6 @@ export function requireEdielSendActionAccess() {
   })
 }
 
-/** Sändning för ett bestämt bolag. Skrivbehörighet räcker inte. */
-export function requireEdielCompanySendActionAccess(companyId: string) {
-  return requireCompanyOperationalActionAccess(companyId, {
-    anyOf: [EDIEL_PERMISSION_KEYS.send, EDIEL_PERMISSION_KEYS.legacySend],
-  })
-}
-
 /** Manual attestation is intentionally separate from machine verification. */
 export function requireEdielTestAttestActionAccess() {
   return requireAdminActionAccess({ allOf: [EDIEL_PERMISSION_KEYS.testingAttest] })
