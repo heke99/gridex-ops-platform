@@ -188,19 +188,21 @@ async function releaseMailboxAttribution(input: { inboundEmailMessageId: string;
     .eq('inbound_email_message_id', inboundEmailMessageId).eq('direction', 'inbound').limit(1)
   if (stored.error) throw stored.error
   if (stored.data?.length) return null
+  // Raden skrivs före släppet, som i auditClearedTenantAttribution: utan rad ligger bolaget kvar och jobbet körs igen.
+  const reason = 'interchange_file_answered_by_address_owner'
+  // Raden har inget bolag, precis som mejlet efter släppet, och kan bara läsas av plattformens administratörer.
+  const { error } = await (unattributedDb().from('audit_logs').insert({
+    actor_user_id: actorUserId, entity_type: 'inbound_email_message', entity_id: inboundEmailMessageId,
+    action: 'inbound_email_tenant_attribution_cleared', old_values: { company_id: companyId }, new_values: { company_id: null },
+    metadata: { ...(actorUserId ? {} : { system_actor: 'inbound_mail_processor' }), reason, storedCompanyId: companyId },
+  }) as PromiseLike<{ error: unknown }>)
+  if (error) throw new Error('inbound_email_tenant_attribution_audit_failed', { cause: error })
   const updatedAt = new Date().toISOString()
   const released = await db.from('inbound_email_messages').update({ company_id: null, updated_at: updatedAt } as never)
     .eq('company_id', companyId).eq('id', inboundEmailMessageId).eq('updated_at', version).select('id,updated_at').maybeSingle()
   if (released.error) throw released.error
   const saved = released.data as { id?: unknown; updated_at?: unknown } | null
   if (saved?.id !== inboundEmailMessageId || typeof saved.updated_at !== 'string') throw new Error('inbound_packaging_source_changed')
-  const reason = 'interchange_file_answered_by_address_owner'
-  const { error } = await supabaseService.from('audit_logs').insert({
-    company_id: null, actor_user_id: actorUserId, entity_type: 'inbound_email_message', entity_id: inboundEmailMessageId,
-    action: 'inbound_email_tenant_attribution_cleared', old_values: { company_id: companyId }, new_values: { company_id: null },
-    metadata: { ...(actorUserId ? {} : { system_actor: 'inbound_mail_processor' }), reason, storedCompanyId: companyId },
-  })
-  if (error) throw new Error('inbound_email_tenant_attribution_audit_failed', { cause: error })
   return saved.updated_at
 }
 
