@@ -9,7 +9,7 @@ import { expect, it, vi } from 'vitest'
 const io = vi.hoisted(() => ({ context: null as unknown }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/auth/logoutAction', () => ({ logoutAction: async () => undefined, portalLogoutAction: async () => undefined }))
-vi.mock('@/lib/customer-portal/db', () => ({ getCustomerPortalContext: async () => io.context }))
+vi.mock('@/lib/customer-portal/db', () => ({ listPortalCompanyChoices: async () => [], getCustomerPortalContext: async () => io.context }))
 
 import PortalLayout from '@/app/portal/layout'
 import { usePortalSupportHref } from '@/app/portal/supportContact'

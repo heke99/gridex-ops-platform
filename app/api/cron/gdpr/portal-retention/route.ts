@@ -22,8 +22,9 @@ export const maxDuration = 300
 
 const listCompanyIds = () => listRetentionCronCompanyIds('portal_retention_invalid_company_selection')
 
-const serviceRpc: Rpc = async <T,>(fn: string, args: Record<string, unknown>) => {
-  const { data, error } = await supabaseService.rpc(fn as never, args as never)
+const serviceRpc: Rpc = async <T,>(fn: string, args: Record<string, unknown>, range?: { from: number; to: number; orderBy: string }) => {
+  const call = supabaseService.rpc(fn as never, args as never)
+  const { data, error } = await (range ? call.order(range.orderBy as never).range(range.from, range.to) : call)
   return { data: (data ?? null) as T | null, error: error ? { message: error.message, code: error.code } : null }
 }
 

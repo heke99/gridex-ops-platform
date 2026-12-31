@@ -10,6 +10,7 @@ import {
 } from '@/lib/customer-portal/externalApi'
 import { applyCustomerSiteAddressCandidate } from '@/lib/customer-sites/addressIntake'
 import { enqueueCustomerDataRequestAutomation } from '@/lib/customer-operations/automation'
+import { createCustomerDataTask } from '@/lib/customers/dataTasks'
 import { missingIntegrationApiScopes } from '@/lib/integrations/apiAuth'
 import {
   CustomerContactChangeError,
@@ -57,6 +58,7 @@ async function updateCanonicalCustomerProfile(input: {
   customerId: string
   apiClientId: string
   portalIdentityId: string | null
+  idempotencyKey: string
   profile: NonNullable<CustomerProfileUpdateRequest['profile']>
 }) {
   const existing = await supabaseService
@@ -118,6 +120,9 @@ async function updateCanonicalCustomerProfile(input: {
       expectedUpdatedAt: String(before.updated_at),
       customerPatch: update,
       contactPatch,
+      // Nyckeln sparas i samma transaktion som ändringen. Ett omförsök efter ett förlorat
+      // kvitto skriver därför inte över en senare ändring.
+      idempotencyKey: `profile-update:${input.apiClientId}:${input.customerId}:${input.idempotencyKey}`,
     })
   } catch (error) {
     if (error instanceof ContactChangeTransactionError) {
@@ -292,6 +297,7 @@ async function profiledPOST(request: NextRequest) {
               customerId: context.identity.customer_id,
               apiClientId: context.client.id,
               portalIdentityId: context.identity.id,
+              idempotencyKey: receiptScope.idempotencyKey,
               profile: payload.profile,
             })
           : false
@@ -325,8 +331,9 @@ async function profiledPOST(request: NextRequest) {
           }
           if (applied.status === 'updated' || applied.status === 'unchanged') {
             // Awaited (F13): a fire-and-forget promise can be dropped when the serverless
-            // function is frozen after the response. A failure is logged and never undoes
-            // the already saved profile change.
+            // function is frozen after the response. A failure never undoes the saved change,
+            // but it must leave a staff task: the receipt below ends every later retry. If the
+            // task cannot be saved either, no receipt is stored and the same key may retry.
             try {
               await enqueueCustomerDataRequestAutomation({
                 companyId: context.client.company_id,
@@ -335,6 +342,16 @@ async function profiledPOST(request: NextRequest) {
               })
             } catch (error) {
               console.error('[customer-portal] profile automation enqueue failed', error)
+              await createCustomerDataTask({
+                companyId: context.client.company_id,
+                customerId: context.identity.customer_id,
+                customerSiteId: siteId,
+                taskType: 'grid_owner_review_required',
+                priority: 'high',
+                matchDescription: true,
+                requirePersisted: true,
+                description: 'Kunden har ändrat anläggningens adress, men den automatiska uppföljningen startade inte. Kontrollera nätägaren och begär nya uppgifter vid behov.',
+              })
             }
           }
         }

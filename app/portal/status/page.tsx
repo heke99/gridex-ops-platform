@@ -98,6 +98,9 @@ export default async function PortalStatusPage({
                   Status {portalInfoRequestStatusLabel(request.status)} · Uppdaterad{" "}
                   {formatDate(request.updated_at)}
                 </div>
+                {request.status === "received" && request.target_party_type === "customer" ? (
+                  <p className="mt-2">Vi har tagit emot ditt svar och går igenom det. Du behöver inte svara igen.</p>
+                ) : null}
                 {isPortalResponseRequest(request) ? context.requestResponseCustomerIds?.includes(request.customer_id) && (
                   <div className="mt-2 space-y-2">
                     <p>{requestedPortalFields(request.requested_data_categories).map(key => targetedRequestFields[key].label).join(", ")}</p>

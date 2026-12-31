@@ -29,6 +29,8 @@
 export type Rpc = <T = unknown>(
   fn: string,
   args: Record<string, unknown>,
+  /** Radfönster för funktioner som svarar med rader. PostgREST lämnar annars högst 1 000. */
+  range?: { from: number; to: number; orderBy: string },
 ) => Promise<{ data: T | null; error: { message: string; code?: string } | null }>
 
 export const PORTAL_ACCESS_GRACE_DAYS = 90
@@ -69,7 +71,7 @@ export type CompanyPortalRetentionOutcome = {
   companyId: string
   ok: boolean
   purge?: { mode: string; summary: unknown }
-  notices?: { due: number; recorded: number; failed: number }
+  notices?: { due: number; recorded: number; failed: number; undelivered?: number; resent?: number }
   closure?: { mode: string; accountsClosed: number; identitiesDisabled: number; stages: Record<string, number> }
   errorCode?: string
 }
@@ -80,7 +82,25 @@ function errorCodeOf(error: unknown, fallback: string): string {
   return (match?.[0] ?? fallback).slice(0, 80)
 }
 
-// Stängningsdatum som visas i aviseringen: tidigast 14 dagar efter utskick.
+type FailedNotice = { customer_id: string; communication_log_id: string; grace_anchor_at: string; retry_due: boolean }
+
+const STATUS_PAGE_SIZE = 1000
+
+/** Alla kunder i bolaget. Ett svar kortare än en sida är slutet. */
+async function readClosureStages(rpc: Rpc, companyId: string): Promise<ClosureStage[]> {
+  const rows: ClosureStage[] = []
+  for (;;) {
+    const { data, error } = await rpc<ClosureStage[]>('gridex_portal_access_closure_status_v1', { p_company_id: companyId },
+      { from: rows.length, to: rows.length + STATUS_PAGE_SIZE - 1, orderBy: 'customer_id' })
+    if (error) throw new Error(error.message)
+    if (!Array.isArray(data)) return rows
+    rows.push(...data)
+    if (data.length < STATUS_PAGE_SIZE) return rows
+  }
+}
+
+// Datum som visas i aviseringen. Mejlet säger "tidigast": tiden räknas från bekräftat utskick,
+// som kan komma efter att mejlet lagts i kön.
 export function accessClosureDate(now: Date): string {
   return new Date(now.getTime() + PORTAL_ACCESS_NOTICE_DAYS * 86_400_000).toISOString().slice(0, 10)
 }
@@ -107,9 +127,7 @@ export async function runPortalRetentionForCompanies(input: {
       })
       if (purge.error) throw new Error(purge.error.message)
 
-      const status = await input.rpc<ClosureStage[]>('gridex_portal_access_closure_status_v1', { p_company_id: companyId })
-      if (status.error) throw new Error(status.error.message)
-      const rows = Array.isArray(status.data) ? status.data : []
+      const rows = await readClosureStages(input.rpc, companyId)
       const stages: Record<string, number> = {}
       for (const row of rows) stages[row.stage] = (stages[row.stage] ?? 0) + 1
       const due = rows.filter(row => row.stage === 'notice_due')
@@ -160,6 +178,45 @@ export async function runPortalRetentionForCompanies(input: {
         }
       }
 
+      // En avisering som aldrig kom fram stänger inte portalen. Handläggaren får en uppgift,
+      // och ett nytt mejl skickas när adressen ändrats eller efter sju dagar (högst tre försök).
+      let undelivered = 0
+      let resent = 0
+      if (rows.some(row => row.stage === 'notice_pending_delivery')) {
+        const failedNotices = await input.rpc<FailedNotice[]>('gridex_failed_portal_access_closure_notices_v1', { p_company_id: companyId })
+        if (failedNotices.error) throw new Error(failedNotices.error.message)
+        const list = Array.isArray(failedNotices.data) ? failedNotices.data : []
+        undelivered = list.length
+        for (const notice of input.dryRun ? [] : list) {
+          try {
+            if (notice.retry_due) {
+              const sent = await input.sendNotice({
+                companyId, customerId: notice.customer_id, accessClosureDate: accessClosureDate(now()),
+                idempotencyKey: `portal-access-closure-notice:${notice.customer_id}:${notice.grace_anchor_at}:after:${notice.communication_log_id}`,
+              })
+              if (sent.ok) {
+                const replaced = await input.rpc('gridex_replace_failed_portal_access_closure_notice_v1', {
+                  p_company_id: companyId, p_actor_user_id: input.actorUserId, p_customer_id: notice.customer_id,
+                  p_failed_communication_log_id: notice.communication_log_id, p_communication_log_id: sent.communicationLogId,
+                })
+                if (replaced.error) throw new Error(replaced.error.message)
+                resent += 1
+                continue
+              }
+            }
+            const { createCustomerDataTask } = await import('@/lib/customers/dataTasks')
+            await createCustomerDataTask({
+              companyId, customerId: notice.customer_id, actorUserId: input.actorUserId,
+              taskType: 'contact_customer', priority: 'high', matchDescription: true, requirePersisted: true,
+              description: `Mejlet om att kundportalen stängs kom inte fram. Kontrollera kundens e-postadress. Portalen är öppen tills ett nytt mejl har skickats. Karens från ${notice.grace_anchor_at}.`,
+            })
+          } catch {
+            failed += 1
+            log('notice_retry_failed', { companyId })
+          }
+        }
+      }
+
       const closure = await input.rpc<{ mode?: string; accounts_closed?: number; identities_disabled?: number }>(
         'gridex_close_ceased_portal_access_v1',
         { p_company_id: companyId, p_actor_user_id: input.actorUserId, p_dry_run: input.dryRun },
@@ -170,7 +227,7 @@ export async function runPortalRetentionForCompanies(input: {
         companyId,
         ok: failed === 0,
         purge: { mode: purge.data?.mode ?? (input.dryRun ? 'dry_run' : 'execute'), summary: purge.data?.summary ?? null },
-        notices: { due: due.length, recorded, failed },
+        notices: { due: due.length, recorded, failed, ...(undelivered ? { undelivered, resent } : {}) },
         closure: {
           mode: closure.data?.mode ?? (input.dryRun ? 'dry_run' : 'execute'),
           accountsClosed: closure.data?.accounts_closed ?? 0,

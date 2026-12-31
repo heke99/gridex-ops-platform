@@ -2,8 +2,9 @@ import { portalDisplayBranding } from "@/lib/customer-portal/displayBranding";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { portalLogoutAction } from "@/lib/auth/logoutAction";
-import { getCustomerPortalContext } from "@/lib/customer-portal/db";
+import { getCustomerPortalContext, listPortalCompanyChoices } from "@/lib/customer-portal/db";
 import { portalHasProduction } from "@/lib/customer-portal/production";
+import { choosePortalCompanyAction } from "./actions";
 import { PortalSupportContact } from "./supportContact";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +15,10 @@ export default async function PortalLayout({
   children: ReactNode;
 }) {
   const context = await getCustomerPortalContext();
-  const showProduction = await portalHasProduction(context);
+  const [showProduction, companies] = await Promise.all([
+    portalHasProduction(context),
+    listPortalCompanyChoices(context),
+  ]);
   const { portalName, supportHref } = portalDisplayBranding(context);
 
   return (
@@ -97,6 +101,20 @@ export default async function PortalLayout({
                 </Link>
               ) : null}
             </nav>
+
+            {companies.length > 1 ? (
+              <form action={choosePortalCompanyAction} className="flex items-end gap-2">
+                <label className="grid gap-1 text-xs font-medium text-slate-600">
+                  Elhandlare
+                  <select key={context.companyId} name="company_id" defaultValue={context.companyId ?? ""} className="rounded-xl border border-slate-300 bg-white p-2 text-sm text-slate-900">
+                    {companies.map((company) => <option key={company.id} value={company.id}>{company.name}</option>)}
+                  </select>
+                </label>
+                <button className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                  Byt
+                </button>
+              </form>
+            ) : null}
 
             <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
               {context.userEmail ?? "Inloggad kund"}

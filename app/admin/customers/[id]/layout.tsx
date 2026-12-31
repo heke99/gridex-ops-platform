@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import CustomerActionsMenu from '@/components/admin/customers/CustomerActionsMenu'
+import ClosedPortalAccessNotice from '@/components/admin/customers/ClosedPortalAccessNotice'
 import type { ReactNode } from 'react'
 import { requireAdminPageAccess } from '@/lib/admin/guards'
 import { CUSTOMER_DETAIL_LAYOUT_READ } from '@/lib/admin/accessModel'
@@ -41,11 +42,12 @@ export default async function CustomerWorkspaceLayout({
   // The page handles accounts without a company and Ediel control customers.
   if (lookup.kind !== 'ok') return <>{children}</>
   const { companyId } = await loadCustomerTenantContext(customerId, access)
+  const card = <><ClosedPortalAccessNotice companyId={companyId} customerId={customerId} />{children}</>
   if (
     !canPresentAdminLink(access, SEND_CONTRACT_SIGNATURE_REQUIREMENT)
     || !await canPresentAdminAction(SEND_CONTRACT_SIGNATURE_REQUIREMENT)
     || !await canSendSignatureForCompany(companyId)
-  ) return <>{children}</>
+  ) return card
 
   const { data: signableContracts, error } = await supabaseService
     .from('customer_contracts')
@@ -79,7 +81,7 @@ export default async function CustomerWorkspaceLayout({
           </div>
         </div>
       ) : null}
-      {children}
+      {card}
     </>
   )
 }
