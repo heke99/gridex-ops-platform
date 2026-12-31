@@ -120,3 +120,16 @@ it('ett nekat värde bedöms om, får sitt eget svar och går vidare ensamt', as
   expect(result).toEqual(['godkänd 0', 'stoppad 1', 'godkänd 2', 'stoppad 3'])
   expect(order).toEqual(['0', '2', '1', '3'])
 })
+
+it('startar inga nya värden när tiden är slut men sparar de påbörjade tillsammans', async () => {
+  let now = 0
+  const sent: number[] = []
+  const saved = await evaluateGatesTogether([0, 1, 2, 3, 4], async (nr, commit: (command: number) => Promise<unknown>) => {
+    now += 10
+    return commit(nr)
+  }, async decisions => {
+    sent.push(decisions.length)
+    for (const { command, done } of decisions) done(command)
+  }, () => now >= 30)
+  expect([saved, sent]).toEqual([[0, 1, 2], [3]])
+})

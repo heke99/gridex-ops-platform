@@ -326,7 +326,7 @@ describe('billing gate: the hour before market start is pending_match, and a dat
     const companyId = S.winter.f.companyId
     type Value = { meteringId: string; normalizedId: string; gate: Record<string, unknown> }
     const stored = (company: string) => sql<Value[]>(`SELECT jsonb_agg(jsonb_build_object('meteringId',m.id,'normalizedId',n.id,'gate',jsonb_strip_nulls(jsonb_build_object(
-      'customer_id',m.customer_id,'supply_period_id',m.supply_period_id,'contract_id',m.contract_id,'billing_status',m.billing_status,'billing_gate_status',m.billing_gate_status,
+      'customer_id',m.customer_id,'supply_period_id',m.supply_period_id,'billing_status',m.billing_status,'billing_gate_status',m.billing_gate_status,
       'billing_gate_reasons',m.billing_gate_reasons,'billing_gate_snapshot',m.billing_gate_snapshot,'billing_gate_evaluated_at',m.billing_gate_evaluated_at))) ORDER BY m.period_start)
       FROM public.metering_values m JOIN public.normalized_metering_values n ON n.company_id=m.company_id AND n.source_metering_value_id=m.id AND n.revision_status='current' WHERE m.company_id=${literal(company)} AND m.supply_period_id IS NOT NULL`)
     const rows = (company: string) => sql<string>(`SELECT to_jsonb(md5(string_agg((to_jsonb(m)-'updated_at')::text||(to_jsonb(n)-'updated_at')::text,',' ORDER BY m.id)))

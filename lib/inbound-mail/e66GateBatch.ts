@@ -8,7 +8,8 @@ import type { MeterValueBillingGateCommand } from '@/lib/billing/meterValueBilli
  * whose decision was refused can decide again, exactly as when it is alone.
  * After its answer a value goes on alone until it is finished or decides again,
  * because what follows may look for something the value before it has saved.
- * All values are finished before the first failure, in value order, is thrown.
+ * No new value is started when `timeIsUp`, and the ones already started are saved.
+ * The results are then fewer than the values. All started values are finished the first failure, in value order, is thrown.
  */
 export type GateDecision<Command> = { index: number; command: Command; done: (receipt?: unknown) => void; refused: (reason: unknown) => void }
 
@@ -16,8 +17,10 @@ export async function evaluateGatesTogether<Row, Command, Result>(
   rows: readonly Row[],
   evaluate: (row: Row, commit: (command: Command) => Promise<unknown>, index: number) => Promise<Result>,
   send: (decisions: GateDecision<Command>[]) => Promise<void>,
+  timeIsUp: () => boolean = () => false,
 ): Promise<Result[]> {
-  let evaluating = rows.length
+  // The values that have been started and the start itself, which must not hand anything over halfway.
+  let evaluating = 1
   let waiting: GateDecision<Command>[] = []
   let turn: Promise<void> = Promise.resolve()
   const endTurn: Array<(() => void) | undefined> = []
@@ -39,7 +42,7 @@ export async function evaluateGatesTogether<Row, Command, Result>(
       reason => decisions.forEach(decision => decision.refused(reason)),
     )
   }
-  const settled = await Promise.allSettled(rows.map(async (row, index) => {
+  const start = async (row: Row, index: number) => {
     try {
       return await evaluate(row, command => new Promise<unknown>((resolve, reject) => {
         let answered = false
@@ -58,7 +61,16 @@ export async function evaluateGatesTogether<Row, Command, Result>(
       endTurn[index]?.()
       handOver()
     }
-  }))
+  }
+  const started: Promise<Result>[] = []
+  for (const [index, row] of rows.entries()) {
+    if (index > 0 && timeIsUp()) break
+    evaluating += 1
+    started.push(start(row, index))
+  }
+  evaluating -= 1
+  handOver()
+  const settled = await Promise.allSettled(started)
   return settled.map(outcome => {
     if (outcome.status === 'rejected') throw outcome.reason
     return outcome.value

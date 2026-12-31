@@ -65,7 +65,8 @@ export async function readyE66PointDelivery(
         if (first > 0) await checkpoint()
         return false
       }
-      await evaluateGatesTogether(values.slice(first, first + E66_POINT_GROUP), (row, commit: (command: MeterValueBillingGateCommand) => Promise<unknown>) => {
+      const group = values.slice(first, first + E66_POINT_GROUP)
+      const saved = await evaluateGatesTogether(group, (row, commit: (command: MeterValueBillingGateCommand) => Promise<unknown>) => {
         const meterId = row.source_metering_value_id
         if (!meterId) throw new Error('e66_point_delivery_meter_required')
         return updateMeterValueBillingReadiness({
@@ -84,7 +85,11 @@ export async function readyE66PointDelivery(
             return await commit(command) as void
           },
         })
-      }, decisions => saveE66PointGates(companyId, decisions))
+      }, decisions => saveE66PointGates(companyId, decisions), () => Date.now() >= until)
+      if (saved.length < group.length) {
+        await checkpoint()
+        return false
+      }
     }
     await checkpoint()
     if (Date.now() >= until) return false
