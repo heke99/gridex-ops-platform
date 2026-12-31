@@ -7,6 +7,10 @@ import { fetchListsAction, type ListFetchState } from './list-actions'
 const date = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm', dateStyle: 'short', timeStyle: 'short' })
 const at = (value: string) => date.format(new Date(value))
 
+function Operations({ text }: { text: string }) {
+  return <details className="text-sm"><summary>Uppgifter till driften</summary><p>{text}</p></details>
+}
+
 export default function IssuerLists({ view }: { view: IssuerListView | null }) {
   const [state, run, waiting] = useActionState<ListFetchState>(fetchListsAction, { results: null, error: null })
   return <section className="space-y-3 rounded-lg border p-4" aria-labelledby="issuer-lists">
@@ -21,6 +25,7 @@ export default function IssuerLists({ view }: { view: IssuerListView | null }) {
             {list.fetchedAt && list.nextUpdate &&
               <p className="text-sm text-slate-700">Hämtad {at(list.fetchedAt)}, senast kontrollerad {at(list.checkedAt ?? list.fetchedAt)}, giltig till {at(list.nextUpdate)}</p>}
             {list.problem && <p className="text-sm">{list.problem}{list.failedAt && ` Senaste försöket: ${at(list.failedAt)}.`}</p>}
+            {list.operations && <Operations text={list.operations}/>}
           </li>)}
         </ul>
         <p className="font-medium">{view.ready ? 'Båda listorna är hämtade och gäller.' : 'Vägar kan inte öppnas för sändning ännu.'}</p>
@@ -35,7 +40,8 @@ export default function IssuerLists({ view }: { view: IssuerListView | null }) {
     </div>
     <div role="status">
       {state.error && <p>{state.error}</p>}
-      {state.results?.map(result => <p key={result.version}>EDIEL CA {result.version}: {result.message}</p>)}
+      {state.results?.map(result => <div key={result.version}><p>EDIEL CA {result.version}: {result.message}</p>
+        {result.operations && <Operations text={result.operations}/>}</div>)}
     </div>
   </section>
 }

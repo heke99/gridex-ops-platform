@@ -14,21 +14,25 @@ const status = z.strictObject({
   })).length(2),
 })
 type Status = z.infer<typeof status>
-export type IssuerListView = { ready: boolean; lists: { version: 'v2' | 'v3'; issuer: string; current: boolean; fetchedAt: string | null; checkedAt: string | null; nextUpdate: string | null; problem: string | null; failedAt: string | null }[] }
-export type IssuerListFetch = { version: 'v2' | 'v3'; ok: boolean; message: string }
+export type IssuerListView = { ready: boolean; lists: { version: 'v2' | 'v3'; issuer: string; current: boolean; fetchedAt: string | null; checkedAt: string | null; nextUpdate: string | null; problem: string | null; operations: string | null; failedAt: string | null }[] }
+export type IssuerListFetch = { version: 'v2' | 'v3'; ok: boolean; message: string; operations?: string }
 
 const issuer = { v2: 'EDIEL CA v2 (Steria)', v3: 'EDIEL CA v3 (Expisoft)' } as const
-const reasons: Record<string, string> = {
-  crl_host_not_allowed: 'Värden saknas i listan över tillåtna värdar. Driften behöver lägga till sodir01.expisoft.se i inställningen EDIEL_CRL_ALLOWED_HOSTS.',
-  crl_fetch_failed: 'Katalogen hos Expisoft svarade inte, eller lämnade ingen spärrlista. Prova igen. Kvarstår felet behöver driften kontrollera anslutningen till sodir01.expisoft.se port 389.',
-  crl_ca_not_bound: 'Den godkända utfärdaren stämmer inte med adressen till spärrlistan. Kontrollera utfärdarbeslutet.',
-  crl_too_large: 'Spärrlistan är större än vad systemet tar emot. Driften behöver kontrollera den.',
-  crl_parse_failed: 'Spärrlistan gick inte att läsa. Prova igen senare.',
-  crl_signature_invalid: 'Spärrlistans underskrift kommer inte från den godkända utfärdaren. Listan används inte. Kontakta driften.',
-  crl_not_current: 'Katalogen lämnade en spärrlista som har gått ut eller inte har börjat gälla. Prova igen senare.',
-  crl_store_failed: 'Spärrlistan hämtades men kunde inte sparas. Prova igen. Kvarstår felet behöver driften titta på det.',
+/** A plain sentence for the superadmin. operations: what whoever runs the system needs to know. */
+type Reason = { text: string; operations?: string }
+const reasons: Record<string, Reason> = {
+  crl_host_not_allowed: { text: 'Systemet får inte hämta från utfärdarens katalog ännu. Driften behöver öppna för den.',
+    operations: 'Lägg till sodir01.expisoft.se i inställningen EDIEL_CRL_ALLOWED_HOSTS.' },
+  crl_fetch_failed: { text: 'Utfärdarens katalog svarade inte, eller lämnade ingen spärrlista. Prova igen. Kontakta driften om felet är kvar.',
+    operations: 'Kontrollera anslutningen till sodir01.expisoft.se port 389 (LDAP).' },
+  crl_ca_not_bound: { text: 'Den godkända utfärdaren stämmer inte med adressen till spärrlistan. Kontrollera utfärdarbeslutet.' },
+  crl_too_large: { text: 'Spärrlistan är större än vad systemet tar emot. Kontakta driften.', operations: 'Gränsen är 4 miljoner byte.' },
+  crl_parse_failed: { text: 'Spärrlistan gick inte att läsa. Prova igen senare.' },
+  crl_signature_invalid: { text: 'Spärrlistans underskrift kommer inte från den godkända utfärdaren. Listan används inte. Kontakta driften.' },
+  crl_not_current: { text: 'Katalogen lämnade en spärrlista som har gått ut eller inte har börjat gälla. Prova igen senare.' },
+  crl_store_failed: { text: 'Spärrlistan hämtades men kunde inte sparas. Prova igen. Kontakta driften om felet är kvar.' },
 }
-export const issuerListReason = (code: string) => reasons[code] ?? 'Spärrlistan kunde inte hämtas. Driften behöver titta på det.'
+export const issuerListReason = (code: string): Reason => reasons[code] ?? { text: 'Spärrlistan kunde inte hämtas. Kontakta driften.' }
 
 async function administrator(): Promise<string> {
   const who = await requirePlatformAdminActionAccess()
@@ -47,9 +51,9 @@ export async function readIssuerLists(actorUserId: string): Promise<IssuerListVi
   const { ready, lists } = await read(z.uuid().parse(actorUserId))
   return { ready, lists: lists.map(list => ({
     version: list.version, issuer: issuer[list.version], current: list.current, fetchedAt: list.fetchedAt, checkedAt: list.checkedAt, nextUpdate: list.nextUpdate,
-    failedAt: list.failedAt,
+    failedAt: list.failedAt, operations: list.approved && list.failureCode ? issuerListReason(list.failureCode).operations ?? null : null,
     problem: !list.approved ? 'Utfärdaren är inte godkänd, eller så är godkännandet återkallat.'
-      : [list.failureCode && issuerListReason(list.failureCode),
+      : [list.failureCode && issuerListReason(list.failureCode).text,
         list.nextUpdate && !list.current ? 'Listan har gått ut. Krypterade meddelanden sänds vidare med den, men en ny lista behövs.'
           : list.failureCode && list.current ? 'Den sparade listan gäller fortfarande och används.' : null].filter(Boolean).join(' ')
       || (list.current ? null
@@ -69,7 +73,8 @@ export async function fetchIssuerLists(port: CrlLdapPort = ldaptsCrlPort): Promi
     if (!source) return { version, ok: false, message: 'Utfärdaren är inte godkänd, eller så är godkännandet återkallat.' }
     const failed = async (code: Parameters<typeof store.recordFailure>[1]) => {
       await store.recordFailure(source.sourceId, code, new Date().toISOString()).catch(() => undefined)
-      return { version, ok: false, message: issuerListReason(code) }
+      const { text, operations } = issuerListReason(code)
+      return { version, ok: false, message: text, ...(operations ? { operations } : {}) }
     }
     // Issuer addresses are always LDAP. The https port is never used here.
     const result = await fetchVerifiedCrl({ url: source.url, allowedHosts: configuredCrlAllowedHosts(), caPems: source.caPems,

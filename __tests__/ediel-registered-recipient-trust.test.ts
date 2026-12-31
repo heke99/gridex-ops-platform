@@ -50,9 +50,10 @@ function chain(v: Version) {
       return run('crl', '-in', 'list', '-outform', 'DER')
     }
     const clean = list(0, 7200), later = list(1, 25 * 3600)
+    const index = readFileSync(join(cwd, 'index'), 'utf8')
     run('ca', '-config', 'ca.cnf', '-revoke', 'leaf.pem')
     const pem = (file: string) => new X509Certificate(readFileSync(join(cwd, file)))
-    return { root: pem('issuer.pem'), leaf: pem('leaf.pem'), clean, later, revoked: list(2, 7200), make: list, remove: () => rmSync(cwd, { recursive: true, force: true }) }
+    return { root: pem('issuer.pem'), leaf: pem('leaf.pem'), clean, later, revoked: list(2, 7200), make: (from: number, to: number) => { write('index', index); return list(from, to) }, remove: () => rmSync(cwd, { recursive: true, force: true }) }
   } catch (error) { rmSync(cwd, { recursive: true, force: true }); throw error }
 }
 let db: PGlite, certs: Record<Version, ReturnType<typeof chain>>
@@ -369,7 +370,9 @@ it('says exactly why a list is missing and keeps approval closed until both are 
   vi.stubEnv('EDIEL_CRL_ALLOWED_HOSTS', 'annan.example.invalid')
   const refused = await fetchIssuerLists(directory())
   expect(refused.map(r => r.ok)).toEqual([false, false])
-  expect((await readIssuerLists(ADMIN)).lists[0].problem).toMatch(/^Värden saknas i listan över tillåtna värdar/)
+  expect((await readIssuerLists(ADMIN)).lists[0].problem).toMatch(/^Systemet får inte hämta från utfärdarens katalog ännu/)
+  expect((await readIssuerLists(ADMIN)).lists[0].problem).not.toMatch(/EDIEL_|port|sodir/)
+  expect((await readIssuerLists(ADMIN)).lists[0].operations).toContain('EDIEL_CRL_ALLOWED_HOSTS')
   vi.stubEnv('EDIEL_CRL_ALLOWED_HOSTS', host)
   // Ett svar från fel utfärdare och ett uteblivet svar visas direkt, trots felet nyss.
   expect((await fetchIssuerLists(directory({ v2: certs.v3.clean, v3: Error('down') }))).map(r => r.message)).toEqual([

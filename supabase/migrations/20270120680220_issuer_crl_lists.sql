@@ -166,6 +166,21 @@ BEGIN
 END $$;
 
 -- Oförändrade kopior av de gällande funktionerna med den nya källan tillagd.
+-- Ersätt bara den version som ändringen utgår från. En annan version stoppar migreringen.
+DO $$
+BEGIN
+ IF (SELECT md5(prosrc) FROM pg_catalog.pg_proc WHERE oid='gridex_certificate_trust.crl_sources_v1()'::pg_catalog.regprocedure)
+   NOT IN ('4a5a6bb101e8f719eb6481335c475714','35f0b3d190187c20dd03cd2ca3e6acb1') THEN RAISE EXCEPTION 'crl_sources_v1_predecessor_required'; END IF;
+ IF (SELECT md5(prosrc) FROM pg_catalog.pg_proc WHERE oid='gridex_certificate_trust.crl_snapshot_record_v1(uuid,text,text,timestamptz,timestamptz,timestamptz)'::pg_catalog.regprocedure)
+   NOT IN ('baae9ad52dd774410853d5538ce37def','a97720dda9e316ed9be584b753688c88') THEN RAISE EXCEPTION 'crl_snapshot_record_v1_predecessor_required'; END IF;
+ IF (SELECT md5(prosrc) FROM pg_catalog.pg_proc WHERE oid='gridex_certificate_trust.crl_fetch_failure_record_v1(uuid,text,timestamptz)'::pg_catalog.regprocedure)
+   NOT IN ('07919867014529b7f3d44ad8323f9476','c91115114a1d5c25918e28458ea66601') THEN RAISE EXCEPTION 'crl_fetch_failure_record_v1_predecessor_required'; END IF;
+ IF (SELECT md5(prosrc) FROM pg_catalog.pg_proc WHERE oid='gridex_certificate_trust.recipient_revocation_listed_v1(uuid,public.ediel_certificates)'::pg_catalog.regprocedure)
+   NOT IN ('8c1bb0b1c394afdc52a315326742b04f','8351a48bde5765ea2be7720ed3ff4504') THEN RAISE EXCEPTION 'recipient_revocation_listed_v1_predecessor_required'; END IF;
+ IF (SELECT md5(prosrc) FROM pg_catalog.pg_proc WHERE oid='gridex_certificate_trust.crl_alarms_v1()'::pg_catalog.regprocedure)
+   NOT IN ('c39f0e559eb558c7daad2c745169d435','929376998abe998fb2ba7c3b6bbdb50f') THEN RAISE EXCEPTION 'crl_alarms_v1_predecessor_required'; END IF;
+END $$;
+
 CREATE OR REPLACE FUNCTION gridex_certificate_trust.crl_sources_v1()
  RETURNS jsonb
  LANGUAGE sql

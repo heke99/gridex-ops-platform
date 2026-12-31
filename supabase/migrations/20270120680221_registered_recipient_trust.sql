@@ -206,6 +206,15 @@ END $$;
 -- Kopior av de gällande funktionerna. Läsningen har den tredje källan. Bindningen
 -- godtar att ett annat certifikat har tillkommit, eftersom bara de godkända används.
 -- Certifikatlarmen varnar innan det sista godkända certifikatet går ut.
+-- Ersätt bara den version som ändringen utgår från. En annan version stoppar migreringen.
+DO $$
+BEGIN
+ IF (SELECT md5(prosrc) FROM pg_catalog.pg_proc WHERE oid='gridex_certificate_trust.read_v1(uuid,text,text)'::pg_catalog.regprocedure)
+   NOT IN ('974b9f0a5567d6bb3088b36b5f3be629','1a8e07e82e0b39390b3ac71de8e36938') THEN RAISE EXCEPTION 'read_v1_predecessor_required'; END IF;
+ IF (SELECT md5(prosrc) FROM pg_catalog.pg_proc WHERE oid='gridex_certificate_trust.certificate_alarms_v1()'::pg_catalog.regprocedure)
+   NOT IN ('98473f0e777df5ff94c09b721a053f15','ddaa1e3109802bc576c9553ea0fcd54d') THEN RAISE EXCEPTION 'certificate_alarms_v1_predecessor_required'; END IF;
+END $$;
+
 CREATE FUNCTION gridex_certificate_trust.registered_binding_v1(p_receiver text, p_fingerprints jsonb, p_read boolean)
  RETURNS jsonb
  LANGUAGE plpgsql
