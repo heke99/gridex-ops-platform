@@ -26,7 +26,7 @@ type Row = {
   source: string; id: string; company_id: string | null; bolag: string | null; customer_id: string | null; customer_name: string | null; customer_number: string | null; customer_status?: string | null; ref?: string | null
   type: string; tab: string; kind: string | null; party: string | null; title: string | null; status: string | null; grid_owner_id: string | null
   updated_at: string | null; due_at: string | null; resolved_at: string | null; resolved_by: string | null; last_editor: string | null
-  recorded: boolean; message: string | null; extra: (CaseSourceRow & { sourceKey: string }) | null
+  recorded: boolean; message: string | null; extra: (CaseSourceRow & { detail?: string | null }) | null
 }
 type Answer = { rows: Row[]; counts: Record<CaseTab, number>; gridOwners: string[]; companyId: string | null }
 type Rpc = (name: 'gridex_case_overview_v1', args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>
@@ -117,7 +117,7 @@ function item(row: Row, reader: Reader, owners: Map<string, string>, refusals: M
     companyId: row.company_id, companyName: row.bolag, customerId: row.customer_id, customerName: row.customer_name, customerNumber: row.customer_number,
     customerArchived: facts.tab !== 'arkiv' && row.customer_status === 'archived',
     gridOwnerName: (row.grid_owner_id && owners.get(row.grid_owner_id)) || row.extra?.gridOwnerName || null, status: (row.extra && plainText(row.extra.status)) ?? caseStatus({ ...facts, status: row.extra ? null : row.status }), step: next.step, who: next.who,
-    reason: row.extra ? facts.tab === 'atgard' ? plainText(row.extra.detail as string | null) : null : refusals.get(row.id) ?? caseReason(facts),
+    reason: row.extra ? facts.tab === 'atgard' ? plainText(row.extra.detail) : null : refusals.get(row.id) ?? caseReason(facts),
     dueAt: facts.tab === 'arkiv' ? null : row.due_at, updatedAt: row.updated_at, resolvedAt: row.resolved_at,
     resolvedBy: facts.tab === 'arkiv' ? resolvedByText(row, nameOf) : null, href: caseHref(row, reader),
     technical: reader.isPlatformAdmin ? [
@@ -159,7 +159,7 @@ export async function readCaseOverview(input: {
   // Det lösta läses bara i arkivet. På de andra flikarna räknas det för sig, utan rader.
   const own = filter.tab === 'arkiv' ? 'arkiv' : 'oppna', other = own === 'arkiv' ? 'oppna' : 'arkiv'
   // Av den andra delens rader från källorna skickas bara vilka rader i arbetskön de ersätter.
-  const extrasFor = (part: string) => extra.rows.flatMap(row => (row.tab === 'arkiv') === (part === 'arkiv') ? [row]
+  const extrasFor = (part: string) => extra.rows.flatMap((row): Array<Record<string, unknown>> => (row.tab === 'arkiv') === (part === 'arkiv') ? [row]
     : row.replaces?.length ? [{ source: row.source, id: row.id, companyId: row.companyId, customerId: row.customerId, tab: row.tab, replaces: row.replaces }] : [])
   const ask = async (page: number, sources: string[], extras: unknown[], limit: number, part = own) => {
     const { data, error } = await rpc('gridex_case_overview_v1', {
@@ -198,7 +198,7 @@ export async function readCaseOverview(input: {
   const ownerIds = [...new Set([...answer.gridOwners, ...(counted?.kind === 'ready' ? counted.data.gridOwners : [])])]
   const [people, ownerNames, refused] = await Promise.all([
     readResult(() => resolverNames(answer.rows, scope.isPlatformAdmin), names), readResult(() => gridOwnerNames(ownerIds, scope.companyId ?? answer.companyId ?? undefined), names),
-    readResult(() => readSwitchRefusals(supabase, answer.rows.filter(row => row.source === 'supplier_switch_requests' && row.tab === 'atgard' && isRefused(row))), names),
+    readResult(() => readSwitchRefusals(supabase, answer.rows.flatMap(row => row.source === 'supplier_switch_requests' && row.tab === 'atgard' && row.company_id && isRefused(row) ? [{ id: row.id, company_id: row.company_id }] : [])), names),
   ])
   if (people.kind !== 'ready') missing.push('namn på handläggare')
   if (refused.kind !== 'ready') missing.push('nätägarens skäl')

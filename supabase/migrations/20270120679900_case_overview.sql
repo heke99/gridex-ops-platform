@@ -52,12 +52,13 @@ $$;
 CREATE FUNCTION gridex_case_overview.type_v1(p_kind text) RETURNS text
   LANGUAGE sql IMMUTABLE SET search_path TO '' AS $$
   SELECT CASE
+    WHEN p_kind LIKE 'route\_%' THEN 'ovrigt'
     WHEN p_kind ~ '(withdraw|rescission|confirmed_switch_customer_ended|supplier_switch_cancellation)' THEN 'anger'
     WHEN p_kind ~ '(invoice|billing|underlay|credit|compensation|vat_)' THEN 'faktura'
     WHEN p_kind ~ '(meter_value|metering_value|metering_access|utilts|e66|e73|meter_reading)' THEN 'matvarden'
     WHEN p_kind ~ '(switch|supply_end|supply_reception|termination|move_|onboarding_aborted|binding_period)' THEN 'byte'
     WHEN p_kind ~ '(facility|metering_point|grid_owner|grid_area|site_data|masterdata|customer_data|grid_contract|ai_list|current_supplier)' THEN 'anlaggning'
-    WHEN p_kind ~ '(support|portal|contact)' THEN 'kundkontakt'
+    WHEN p_kind ~ '(support|portal|contact_customer|customer_contact)' THEN 'kundkontakt'
     ELSE 'ovrigt' END
 $$;
 

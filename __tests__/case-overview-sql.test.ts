@@ -1,11 +1,14 @@
 // Sidan Ärenden: databasens lista över pågående och lösta ärenden, prövad mot hela schemat och de riktiga radreglerna.
 import type { PGlite } from '@electric-sql/pglite'
-import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { blockerType } from '@/lib/cases/blockerCases'
 import { isOperationActionRequired, OPERATION_ACTION_STATUSES, OPERATION_TERMINAL_STATUSES } from '@/lib/operations/actionableStatus'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
 import { applyForwardMigration } from './helpers/forwardMigration'
 
+vi.mock('server-only', () => ({}))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
 const uid = (group: string, number: number) => `${group.padEnd(8, '0')}-0000-4000-8000-${String(number).padStart(12, '0')}`
 const A = uid('aa', 1), B = uid('bb', 1)
 const OWNER_A = uid('aa', 10), OWNER_B = uid('bb', 10), SUPER = uid('cc', 10)
@@ -369,6 +372,13 @@ describe('registrerade ärendekällor', () => {
   it('släpper aldrig in ett annat bolags rad eller kund', async () => {
     const foreign = [extra({ companyId: B, customerId: BO }), extra({ id: 'm-2', customerId: BO })]
     expect((await list(OWNER_A, { tab: 'vantar', type: 'matvarden', extra: foreign })).rows.map(row => row.id)).toEqual([uid('71', 1)])
+  })
+})
+
+describe('typen', () => {
+  it.each([['route_missing_contact', 'ovrigt'], ['contact_customer', 'kundkontakt'], ['contact_grid_owner', 'anlaggning'], ['invoice_lines_mismatch', 'faktura'], ['missing_facility_id', 'anlaggning']])('%s är %s, lika i databasen och i appen', async (kind, type) => {
+    expect((await db.query<{ type: string }>('select gridex_case_overview.type_v1($1) as type', [kind])).rows[0].type).toBe(type)
+    expect(blockerType(kind)).toBe(type)
   })
 })
 

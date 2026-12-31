@@ -65,7 +65,7 @@ beforeAll(async () => {
   await insertMigrationReferenceRows(db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog'])
   const S = `at time zone 'Europe/Stockholm'`, month = `date_trunc('month', now() ${S}) - interval '1 month'`
   await db.exec(`set row_security = on; set session_replication_role = replica; alter role service_role with bypassrls; grant usage on schema auth, public, extensions to authenticated, service_role;
-    insert into public.companies(id,name,status,is_active) values ('${A}','Norrsken El AB','active',true),('${B}','Sydkraften El AB','active',true);
+    insert into public.companies(id,name,status,is_active) values ('${A}','Nordprov El AB','active',true),('${B}','Sydprov El AB','active',true);
     insert into auth.users(id,email,email_confirmed_at) values ('${OWNER}','a@prov.invalid',now()),('${OTHER}','b@prov.invalid',now()),('${SUPER}','s@prov.invalid',now());
     insert into auth.sessions(id,user_id) select id, id from auth.users;
     insert into public.user_profiles(id,user_status,email,full_name) values ('${OWNER}','active','a@prov.invalid','Hanna Lind'),('${OTHER}','active','b@prov.invalid','Olle Berg'),('${SUPER}','active','s@prov.invalid','Stina Drift');
@@ -74,7 +74,7 @@ beforeAll(async () => {
       ('${A}','${OWNER}','owner','company_owner','active',true),('${B}','${OTHER}','owner','company_owner','active',true);
     insert into public.permissions(id,key,name) values ('${uid('ff', 1)}','metering.read','Mätvärden') on conflict do nothing;
     insert into public.user_permissions(company_id,user_id,permission_id,permission_key,effect,status,is_active) select '${A}','${OWNER}', p.id, p.key, 'allow', 'active', true from public.permissions p where p.key='metering.read';
-    insert into public.grid_owners(id,name,owner_code) values ('${GRID}','Fjällnät','PROV');
+    insert into public.grid_owners(id,name,owner_code) values ('${GRID}','Provnät','PROV');
     insert into public.customers(id,company_id,customer_number,first_name,last_name,status) values ('${ANNA}','${A}','K-101','Anna','Provsson','active'),('${TEN}','${A}','K-1010','Tio','Testman','active'),
       ('${KARIN}','${A}','K-102','Karin','Exempel','active'),('${SECRET}','${A}','K-103','Hemlig','Person','active'),('${GONE}','${A}','K-104','Gunnar','Flyttad','archived'),('${BO}','${B}','S-1','Bo','Annansson','active');
     insert into public.customer_protected_identities(company_id,customer_id,registered_by) values ('${A}','${SECRET}','${SUPER}');
@@ -89,7 +89,10 @@ beforeAll(async () => {
       ('${uid('b0', 3)}','${B}','${BO}','missing_power_of_attorney','critical','open','Fullmakt saknas för Bo',null,null,null,'2026-12-10','2026-12-10'),
       ('${uid('b0', 4)}','${A}','${KARIN}','missing_power_of_attorney','blocking','resolved','Fullmakt saknas',null,'2026-12-11T09:00:00Z','${OWNER}','2026-12-09','2026-12-11');
     insert into public.supplier_switch_requests(id,company_id,customer_id,site_id,metering_point_id,grid_owner_id,incoming_supplier_name,status,failure_reason,outbound_z03_message_id,created_at,updated_at) values
-      ('${uid('72', 1)}','${A}','${ANNA}','${SITE}','${POINT}','${GRID}','Norrsken','rejected','APERAK avvisade Ediel-meddelandet.','${uid('e0', 1)}','2026-12-12','2026-12-13');
+      ('${uid('72', 1)}','${A}','${ANNA}','${SITE}','${POINT}','${GRID}','Nordprov','rejected','APERAK avvisade Ediel-meddelandet.','${uid('e0', 1)}','2026-12-12','2026-12-13');
+    insert into public.ediel_messages(id,company_id,customer_id,direction,message_family,message_code,ack_outcome,related_message_id,raw_payload) values
+      ('${uid('e0', 1)}','${A}','${ANNA}','outbound','PRODAT','Z03','negative','${uid('e0', 2)}',null),
+      ('${uid('e0', 2)}','${A}','${ANNA}','inbound','APERAK','APERAK',null,null,'UNH+1+APERAK:D:96A:UN:EDIEL1''ERC+40::260''FTX+AAO++105::260+X''UNT+9+1''');
     insert into public.grid_owner_data_requests(id,company_id,customer_id,site_id,grid_owner_id,request_scope,status,failure_reason,received_at,created_at,updated_at) values
       ('${uid('71', 1)}','${A}','${ANNA}','${SITE}','${GRID}','meter_values','sent',null,null,'2026-12-14','2026-12-14'),
       ('${uid('71', 2)}','${A}','${KARIN}',null,'${GRID}','meter_values','failed','Inbound ACK saknar källkoppling',null,'2026-12-14','2026-12-15'),
@@ -116,8 +119,9 @@ describe('bolagsägaren', () => {
     signIn(OWNER, 'company_admin', A)
     const html = await page()
     keep('arenden-bolagsagare', html)
-    for (const text of ['Anläggnings-id saknas', 'Ta reda på anläggnings-id och lägg in det.', 'Nätägaren nekade', 'Rätta uppgiften och anmäl bytet igen.', 'Begär mätvärdena igen.',
-      'Kontrollera raderna och räkna om.', 'Kunden ångrar avtalet', 'Slutfaktura behöver granskas', 'Gunnar Flyttad · K-104 · arkiverad kund', 'Gäller bolaget, ingen kund', 'Fjällnät']) expect(html).toContain(text)
+    for (const text of ['Anläggnings-id saknas', 'Ta reda på anläggnings-id och lägg in det.', 'Nätägaren nekade', 'Skäl: Nätägaren känner inte igen anläggningen.', 'Rätta uppgiften och anmäl bytet igen.',
+      'Meddelanden till nätägaren kan inte skickas', 'Begär mätvärdena igen.',
+      'Kontrollera raderna och räkna om.', 'Kunden ångrar avtalet', 'Slutfaktura behöver granskas', 'Gunnar Flyttad · K-104 · arkiverad kund', 'Gäller bolaget, ingen kund', 'Provnät']) expect(html).toContain(text)
     expect(html).not.toContain('kunde inte läsas')
     expect(html).not.toMatch(CODES)
   })
@@ -125,7 +129,7 @@ describe('bolagsägaren', () => {
     signIn(OWNER, 'company_admin', A)
     for (const flik of ['atgard', 'pagar', 'vantar', 'arkiv']) {
       const html = await page({ flik, bolag: B })
-      for (const text of ['Bo ', 'Fullmakt saknas för Bo', 'Hemlig', 'K-103', 'Inkommande meddelande:', 'Sydkraften']) expect([flik, html.includes(text)]).toEqual([flik, false])
+      for (const text of ['Bo ', 'Fullmakt saknas för Bo', 'Hemlig', 'K-103', 'Inkommande meddelande:', 'Sydprov']) expect([flik, html.includes(text)]).toEqual([flik, false])
     }
     signIn(OTHER, 'company_admin', B)
     const html = await page()
@@ -154,7 +158,7 @@ describe('superadmin', () => {
     signIn(SUPER, 'super_admin', null)
     const html = await page()
     keep('arenden-superadmin', html)
-    for (const text of ['Norrsken El AB', 'Sydkraften El AB', 'Fullmakt saknas för Bo', 'Inkommande meddelande', 'Inget bolag kopplat', 'Teknisk information', 'APERAK avvisade Ediel-meddelandet.']) expect(html).toContain(text)
+    for (const text of ['Nordprov El AB', 'Sydprov El AB', 'Fullmakt saknas för Bo', 'Inkommande meddelande', 'Inget bolag kopplat', 'Teknisk information', 'APERAK avvisade Ediel-meddelandet.']) expect(html).toContain(text)
     expect(html).not.toContain('kunde inte läsas')
   })
 })

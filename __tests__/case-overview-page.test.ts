@@ -326,6 +326,7 @@ describe('läge, skäl och nästa steg i vanliga ord', () => {
     expect(html).not.toContain('Nätägaren nekade')
   })
   it.each([
+    [{ source: 'customer_operation_tasks', type: 'ovrigt', kind: 'route_missing_contact', status: 'open' }, 'Kontrollera hur meddelanden ska skickas till nätägaren.'],
     [{ type: 'matvarden', status: 'failed' }, 'Begär mätvärdena igen.'],
     [{ source: 'customer_operation_tasks', type: 'faktura', kind: 'invoice_lines_mismatch', status: 'open' }, 'Kontrollera raderna och räkna om.'],
     [{ source: 'customer_info_requests', type: 'anlaggning', kind: 'facility_lookup', status: 'negative_aperak' }, 'Rätta uppgiften och skicka begäran igen.'],

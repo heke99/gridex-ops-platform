@@ -73,6 +73,7 @@ export function caseTitle(row: CaseRowFacts): string {
   if (row.source === 'outbound_requests') return `${TYPE_TITLES[row.type]}: ${row.status === 'rejected' ? 'utskicket nekades' : 'utskicket kom inte iväg'}`
   if (row.source === 'ediel_inbound_cases') return row.type === 'ovrigt' ? 'Inkommande meddelande' : `Inkommande meddelande: ${INBOUND_TITLES[row.type]}`
   const kind = row.kind ?? ''
+  if (kind.startsWith('route_')) return 'Meddelanden till nätägaren kan inte skickas'
   return plainText(row.title)
     ?? (Object.hasOwn(KIND_TITLES, kind) ? KIND_TITLES[kind] : null)
     ?? plainText(operationTypeLabel(kind, ''))
@@ -168,6 +169,7 @@ function actionStep(row: CaseRowFacts): string {
   // Handläggaren har själv skrivit nästa åtgärd på kundärendet.
   if (row.source === 'customer_cases' && plainText(row.message)) return plainText(row.message)!
   if (row.source === 'ediel_inbound_cases') return status === 'pending_review' ? 'Granska meddelandet och godkänn eller avfärda det.' : 'Se vad som gick fel och behandla meddelandet igen.'
+  if (row.kind?.startsWith('route_')) return 'Kontrollera hur meddelanden ska skickas till nätägaren.'
   const kind = own(KIND_STEPS, row.kind)
   if (row.source === 'customer_operation_tasks' && kind) return kind
   if (row.source === 'supplier_switch_requests' && own(SWITCH_STEPS, status)) return own(SWITCH_STEPS, status)!

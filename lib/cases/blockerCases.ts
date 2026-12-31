@@ -12,12 +12,13 @@ type Blocker = { id: string; company_id: string; customer_id: string; blocker_ty
 
 /** Samma indelning som databasens gridex_case_overview.type_v1. */
 export function blockerType(kind: string): CaseType {
+  if (kind.startsWith('route_')) return 'ovrigt'
   if (/withdraw|rescission/.test(kind)) return 'anger'
   if (/invoice|billing|underlay|credit|compensation|vat_/.test(kind)) return 'faktura'
   if (/meter_value|metering_value|metering_access|meter_reading/.test(kind)) return 'matvarden'
   if (/switch|supply_end|termination|move_|binding_period/.test(kind)) return 'byte'
   if (/facility|metering_point|meter_point|grid_owner|grid_area|price_area|site_data|masterdata|customer_data|grid_contract|current_supplier/.test(kind)) return 'anlaggning'
-  return /support|portal|contact/.test(kind) ? 'kundkontakt' : 'ovrigt'
+  return /support|portal|contact_customer|customer_contact/.test(kind) ? 'kundkontakt' : 'ovrigt'
 }
 const DONE = new Set(['resolved', 'dismissed', 'cancelled'])
 
