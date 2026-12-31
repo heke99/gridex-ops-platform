@@ -4,7 +4,7 @@
 // TERM02.05 (historical spring day 2026-03-29: 23 hours, 92 quarters), OPS-1811C-03 (hourly evidence keeps all 4 quarter sources).
 // Owned offline native stack; real supply activation, UTILTS E66 ingest, spot import through the product importer
 // with a synthetic provider (no egress), generateBillingUnderlaysForMonth and calculatePricingPreviewForUnderlay.
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { activatedSupply, receiveHourlyE66, ingest, must } from '@/scripts/helpers/invoice-chain-native-fixture'
 import { nativeSql as sql, literal } from '@/scripts/helpers/billing-normal-switch-native-fixture'
 import { syntheticSpotProvider } from '@/scripts/helpers/native-spot-provider'
@@ -12,6 +12,14 @@ import { importSpotPricesForMonth } from '@/lib/pricing/spot/spotPriceImporter'
 import { lockSpotSettlementMonth } from '@/lib/pricing/spot/settlementLocker'
 import { generateBillingUnderlaysForMonth } from '@/lib/billing/underlayEngine'
 import { calculatePricingPreviewForUnderlay } from '@/lib/pricing/engine'
+
+// The spring day 2026-03-29 is the only 23-hour day that has passed, and it comes before the first PRODAT guide the
+// product knows (2026-04-01). Only that start is judged with a clock 20 days before it. The rule itself is the product's.
+vi.mock('@/lib/operations/supplierSwitchScheduler', async original => {
+  const actual = await original<typeof import('@/lib/operations/supplierSwitchScheduler')>()
+  return { ...actual, evaluateSupplierSwitchSendWindow: (input: Parameters<typeof actual.evaluateSupplierSwitchSendWindow>[0]) =>
+    actual.evaluateSupplierSwitchSendWindow(input.requestedStartDate === '2026-03-29' ? { ...input, now: new Date('2026-03-09T12:00:00Z') } : input) }
+})
 
 
 async function settledSpotMonth(month: string, actorUserId: string | null) {

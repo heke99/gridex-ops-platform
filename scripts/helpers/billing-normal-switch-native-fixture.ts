@@ -68,7 +68,8 @@ export function futureNativeSupplyDate(days=14){
 /** Ett historiskt byte anmäldes i tid, inte i dag. Underlag med passerad startdag köar därför sin
  * anmälan med klockan i god tid före starten. Produktens regel om startdagen gäller som vanligt. */
 export async function atNativeNotificationTime<T>(startDate:string,queue:()=>Promise<T>):Promise<T>{
- if(startDate>=futureNativeSupplyDate())return queue()
+ // Före 2026-04-01 finns ingen PRODAT-anvisning att skriva efter. En sådan anmälan skrivs med dagens klocka.
+ if(startDate>=futureNativeSupplyDate()||startDate<'2026-04-21')return queue()
  vi.useFakeTimers({toFake:['Date'],now:new Date(Date.parse(`${startDate}T12:00:00Z`)-20*86400000)})
  try{return await queue()}finally{vi.useRealTimers()}
 }
