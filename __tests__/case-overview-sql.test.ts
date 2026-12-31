@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { FINAL_INVOICE_WARN_DAYS } from '@/lib/admin/supplyEndTaskReview'
 import { blockerType } from '@/lib/cases/blockerCases'
 import { isOperationActionRequired, OPERATION_ACTION_STATUSES, OPERATION_TERMINAL_STATUSES } from '@/lib/operations/actionableStatus'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
@@ -450,6 +451,32 @@ describe('arkivet', () => {
     await set('open', null)
     await set('resolved', null)
     expect(await receipt()).toBeNull()
+  })
+  it('kvittot för en skyddad kunds ärende syns inte för den som inte får se ärendet', async () => {
+    const [secret, open] = [uid('70', 41), uid('70', 42)]
+    const receipts = () => as(OWNER_A, async () => (await db.query<{ source_id: string }>(
+      'select source_id from gridex_case_overview.resolutions where source_id=any($1) order by 1', [[secret, open]])).rows.map(row => row.source_id))
+    await raw(task(41, A, HIDDEN, 'open') + task(42, A, ANNA, 'open'))
+    await as(null, () => db.query(`update public.customer_operation_tasks set status='done' where id=any($1)`, [[secret, open]]))
+    expect(await receipts()).toEqual([secret, open])
+    await raw(`insert into public.customer_protected_identities(company_id,customer_id,evidence_reference,evidence_date,registered_by)
+      values ('${A}','${HIDDEN}','U-1','2026-12-01','${SUPER}')`)
+    try {
+      expect(await receipts()).toEqual([open])
+      expect((await list(OWNER_A, { tab: 'arkiv' })).rows.map(row => row.id)).not.toContain(secret)
+    } finally { await raw(`delete from public.customer_protected_identities where customer_id='${HIDDEN}'; delete from public.customer_operation_tasks where id in ('${secret}','${open}')`) }
+  })
+  it('slutfakturan lyfts fram så många dagar före sista dagen som appen anger', async () => {
+    await raw(task(43, A, ANNA, 'open') + task(44, A, ANNA, 'open') + `update public.customer_operation_tasks set task_type='final_invoice_pending',priority='high',
+      due_at=now()+case id when '${uid('70', 43)}' then interval '6 days' else interval '8 days' end where id in ('${uid('70', 43)}','${uid('70', 44)}')`)
+    const priorities = async (days: number) => {
+      const rows = (await list(OWNER_A, { finalInvoiceWarnDays: days })).rows as Array<Row & { priority: string }>
+      return [43, 44].map(id => rows.find(row => row.id === uid('70', id))?.priority)
+    }
+    try {
+      expect(await priorities(FINAL_INVOICE_WARN_DAYS)).toEqual(['critical', 'high'])
+      expect(await priorities(9)).toEqual(['critical', 'critical'])
+    } finally { await raw(`delete from public.customer_operation_tasks where id in ('${uid('70', 43)}','${uid('70', 44)}')`) }
   })
   it('kvittot kan inte skrivas eller läsas över bolagsgränsen', async () => {
     await expect(as(OWNER_A, () => db.query('delete from gridex_case_overview.resolutions'))).rejects.toMatchObject({ code: '42501' })

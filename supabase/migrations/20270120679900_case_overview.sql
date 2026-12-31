@@ -24,6 +24,27 @@ GRANT SELECT ON gridex_case_overview.resolutions TO authenticated, service_role;
 CREATE POLICY case_resolutions_company_read ON gridex_case_overview.resolutions FOR SELECT TO authenticated
   USING ((SELECT public.gridex_is_current_session_allowed()) AND ((SELECT public.gridex_user_is_platform_admin())
     OR company_id IN (SELECT public.gridex_user_company_ids())));
+-- Kvittot syns bara för den som får läsa själva ärendet. En skyddad kunds ärende syns därför inte heller här (R19).
+CREATE POLICY protected_customer_select_guard ON gridex_case_overview.resolutions AS RESTRICTIVE FOR SELECT TO authenticated
+  USING (CASE source
+    WHEN 'customer_operation_tasks' THEN EXISTS (SELECT FROM public.customer_operation_tasks x WHERE x.id = source_id AND x.company_id = resolutions.company_id)
+    WHEN 'customer_info_requests' THEN EXISTS (SELECT FROM public.customer_info_requests x WHERE x.id = source_id AND x.company_id = resolutions.company_id)
+    WHEN 'customer_cases' THEN EXISTS (SELECT FROM public.customer_cases x WHERE x.id = source_id AND x.company_id = resolutions.company_id)
+    WHEN 'grid_owner_data_requests' THEN EXISTS (SELECT FROM public.grid_owner_data_requests x WHERE x.id = source_id AND x.company_id = resolutions.company_id)
+    WHEN 'grid_owner_information_requests' THEN EXISTS (SELECT FROM public.grid_owner_information_requests x WHERE x.id = source_id AND x.company_id = resolutions.company_id)
+    WHEN 'supplier_switch_requests' THEN EXISTS (SELECT FROM public.supplier_switch_requests x WHERE x.id = source_id AND x.company_id = resolutions.company_id)
+    WHEN 'customer_blockers' THEN EXISTS (SELECT FROM public.customer_blockers x WHERE x.id = source_id AND x.company_id = resolutions.company_id)
+    ELSE false END);
+CREATE POLICY protected_customer_update_guard ON gridex_case_overview.resolutions AS RESTRICTIVE FOR UPDATE TO authenticated
+  USING (CASE source
+    WHEN 'customer_operation_tasks' THEN EXISTS (SELECT FROM public.customer_operation_tasks x WHERE x.id = source_id AND x.company_id = resolutions.company_id)
+    WHEN 'customer_info_requests' THEN EXISTS (SELECT FROM public.customer_info_requests x WHERE x.id = source_id AND x.company_id = resolutions.company_id)
+    WHEN 'customer_cases' THEN EXISTS (SELECT FROM public.customer_cases x WHERE x.id = source_id AND x.company_id = resolutions.company_id)
+    WHEN 'grid_owner_data_requests' THEN EXISTS (SELECT FROM public.grid_owner_data_requests x WHERE x.id = source_id AND x.company_id = resolutions.company_id)
+    WHEN 'grid_owner_information_requests' THEN EXISTS (SELECT FROM public.grid_owner_information_requests x WHERE x.id = source_id AND x.company_id = resolutions.company_id)
+    WHEN 'supplier_switch_requests' THEN EXISTS (SELECT FROM public.supplier_switch_requests x WHERE x.id = source_id AND x.company_id = resolutions.company_id)
+    WHEN 'customer_blockers' THEN EXISTS (SELECT FROM public.customer_blockers x WHERE x.id = source_id AND x.company_id = resolutions.company_id)
+    ELSE false END) WITH CHECK (true);
 
 -- Lägen som alltid är avslutade, oavsett tabell. "rejected" och "failed" står inte här: ett nej eller ett fel är inte löst.
 CREATE FUNCTION gridex_case_overview.final_v1() RETURNS text[]
@@ -98,7 +119,7 @@ BEGIN
 END
 $migration$;
 
--- p_filter: tab, type, search, gridOwnerId, from, to (svenska datum), protectedIds (kunder som bara får hittas på helt kundnummer),
+-- p_filter: tab, type, search, gridOwnerId, from, to (svenska datum), protectedIds (kunder som bara får hittas på helt kundnummer), finalInvoiceWarnDays,
 -- part: "oppna" läser bara det som inte är löst, "arkiv" bara det som är löst. Utan part läses båda.
 -- p_extra: rader från registrerade ärendekällor i appen (lib/cases/caseSources.ts). "replaces" är en lista med "<tabell>:<id>" som byts ut.
 CREATE FUNCTION public.gridex_case_overview_v1(
@@ -115,6 +136,8 @@ DECLARE
   v_to date := nullif(p_filter->>'to', '')::date;
   v_protected uuid[] := ARRAY(SELECT x::uuid FROM jsonb_array_elements_text(coalesce(p_filter->'protectedIds', '[]')) x);
   v_part text := nullif(p_filter->>'part', '');
+  -- Hur många dagar före sista dagen slutfakturan ska lyftas fram. Bestäms i lib/admin/supplyEndTaskReview.ts.
+  v_warn_days integer := (p_filter->>'finalInvoiceWarnDays')::integer;
   v_final text[] := gridex_case_overview.final_v1();
   -- Lägen som kan vara lösta först när uppföljaren eller svaret räknas in.
   v_maybe text[] := ARRAY['failed','rejected','negative_aperak','received','timeout','grid_owner_rejected_request','negative_aperak_received','z02_rejected'];
@@ -138,7 +161,7 @@ BEGIN
       -- Svaret har kommit: uppgiften väntar inte längre på någon.
       CASE WHEN t.task_type = 'ediel_ack_overdue' AND EXISTS (SELECT FROM public.gridex_ediel_ack_deadline_task_context_v1 a
         WHERE a.id = t.id AND a.company_id = t.company_id AND a.answered) THEN 'answered' ELSE t.status END AS status,
-      CASE WHEN t.task_type = 'final_invoice_pending' AND t.due_at < now() + interval '7 days' THEN 'critical' ELSE t.priority END AS priority,
+      CASE WHEN t.task_type = 'final_invoice_pending' AND t.due_at < now() + make_interval(days => v_warn_days) THEN 'critical' ELSE t.priority END AS priority,
       gridex_case_overview.type_v1(t.task_type) AS type, t.created_at, t.updated_at, t.resolved_at, NULL::uuid AS resolved_by, t.due_at,
       t.description AS detail
     FROM public.customer_operation_tasks t
