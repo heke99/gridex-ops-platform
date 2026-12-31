@@ -464,9 +464,12 @@ const reviewedNotNullFixtureSteps: Record<string, { current: string, previous: s
     ],
   },
   'scripts/fixtures/ediel-service-evidence-native.ts': {
-    current: '0613be4952a76dfa5aaf118c0aab7107e21fdf1c9464f256153f317ae8f25b6d',
+    current: '5dc8cf2fe18cc7b52cf46c8de27a4e33c497f515a751a4d1dd359e161fc1f076',
     previous: '47d92032e92af019f34e022de328b19db1cee7147b0e392c527d0769b66a40f4',
     steps: [
+      // SIM-11: en svensk avsändare anger +0100.
+      ['   // En svensk avsändare anger +0100 (SIM-11, aktiv från 2026-12-31).\n'
+        + '   .replace("DTM+735:?+0200:406\'","DTM+735:?+0100:406\'")\n', ''],
       // NY.25: fält 302 är kl. 00.00 i svensk normaltid, så fixturens dataperiod börjar och slutar då.
       ["data_start:'2026-05-31T23:00:00Z',data_end:mode==='VH'?'2026-12-30T23:00:00Z':null", "data_start:'2026-06-01T00:00:00Z',data_end:mode==='VH'?'2026-12-31T00:00:00Z':null"],
       ["grid_owner_id,environment_type,target_system,is_active,target_email) VALUES(${nativeEscoLiteral(ids.route)},${nativeEscoLiteral(ids.company)},'Synthetic ESCO permission route','metering_access',${nativeEscoLiteral(ids.grid)},'bilateral_test','ediel',true,",
@@ -576,7 +579,46 @@ function reviewedCorrectionFixture(file: string, bytes: Buffer) {
   if (sha256(previous) !== '09081f6a9e72ce6df0cb06da7139ba8b3fc1a12ed464e591962aee0b57d789fe') throw Error('fixture_reviewed_correction_digest_mismatch')
   return previous
 }
+// Startdagen räknas från dagens datum, och bolaget är registrerat före ett historiskt bytes anmälan.
+// Bara den exakt granskade ändringen återspelas till den tidigare pinnade fixturen.
+function reviewedStartDayFixture(file: string, bytes: Buffer) {
+  if (file !== 'scripts/helpers/ediel-normal-switch-native-fixture.ts'
+    || sha256(bytes) !== '0d016f1a60361cb88c6af922e3fde8d0b44ce58a4e51dfef211cef4cf2fa9cc5') return bytes
+  const steps: [string, string][] = [
+    ['/** Ett historiskt byte anmäldes i tid, inte i dag. Underlag med passerad startdag köar därför sin\n' +
+      ' * anmälan med klockan i god tid före starten. Produktens regel om startdagen gäller som vanligt. */\n' +
+      'export async function atNativeNotificationTime<T>(startDate:string,queue:()=>Promise<T>):Promise<T>{\n' +
+      ' if(startDate>=futureNativeSupplyDate())return queue()\n' +
+      ' vi.useFakeTimers({toFake:[\'Date\'],now:new Date(Date.parse(`${startDate}T12:00:00Z`)-20*86400000)})\n' +
+      ' try{return await queue()}finally{vi.useRealTimers()}\n' +
+      '}\n',
+     ''],
+    ['import {expect,vi} from \'vitest\'',
+     'import {expect} from \'vitest\''],
+    ['requestedStartDate=input.requestedStartDate??futureNativeSupplyDate()\n',
+     'requestedStartDate=input.requestedStartDate??\'2026-10-01\'\n'],
+    [' // Bolaget är registrerat före ett historiskt bytes anmälan (atNativeNotificationTime).\n' +
+      ' const registeredSince=`LEAST(clock_timestamp()-interval \'1 day\',${literal(requestedStartDate)}::timestamptz-interval \'30 days\')`\n',
+     ''],
+    ['\'EdielId\',value,${registeredSince} FROM',
+     '\'EdielId\',value,clock_timestamp()-interval \'1 day\' FROM'],
+    ['\'electricity\',true,${registeredSince});',
+     '\'electricity\',true,clock_timestamp()-interval \'1 day\');'],
+    ['\'electricity_supplier\',${registeredSince});',
+     '\'electricity_supplier\',clock_timestamp()-interval \'1 day\');'],
+    ['await atNativeNotificationTime(requestedStartDate,()=>prepareAndQueueEdielZ03({actorUserId,switchRequestId:createdSwitchId,communicationRouteId:routeId,environment:\'test\'}))',
+     'await prepareAndQueueEdielZ03({actorUserId,switchRequestId:createdSwitchId,communicationRouteId:routeId,environment:\'test\'})'],
+  ]
+  let source = bytes.toString('utf8')
+  for (const [current, previous] of steps) {
+    if (source.split(current).length !== 2) throw Error('fixture_reviewed_start_day_inverse_not_exact')
+    source = source.replace(current, () => previous)
+  }
+  if (sha256(source) !== 'c7de34b5cf91bff53fb39cca3619823d491e43f7e88f73083f25a914d95c4c12') throw Error('fixture_reviewed_start_day_digest_mismatch')
+  return Buffer.from(source)
+}
 function reviewedProducerFixture(file: string, bytes: Buffer) {
+  bytes = reviewedStartDayFixture(file, bytes)
   bytes = reviewedCorrectionFixture(file, bytes)
   bytes = reviewedMethodFixture(file, bytes)
   bytes = reviewedBoundedPoaFixture(file, bytes)
@@ -1413,7 +1455,7 @@ it.each([
 
 it('historical ESCO finite port restores only the reviewed fixture transformations', () => {
   const source = readFileSync('scripts/fixtures/ediel-service-evidence-native.ts')
-  expect(['0613be4952a76dfa5aaf118c0aab7107e21fdf1c9464f256153f317ae8f25b6d', 'daf2e0c4b036c30abc0b7075d444a5bb4e313460f572f30decb83e5182230df0',
+  expect(['5dc8cf2fe18cc7b52cf46c8de27a4e33c497f515a751a4d1dd359e161fc1f076', '0613be4952a76dfa5aaf118c0aab7107e21fdf1c9464f256153f317ae8f25b6d', 'daf2e0c4b036c30abc0b7075d444a5bb4e313460f572f30decb83e5182230df0',
     '47d92032e92af019f34e022de328b19db1cee7147b0e392c527d0769b66a40f4',
     'a7b505bdde36865baf098e4a2df86d5030e6341cc50602ad210967e80c92d261',
     '09b779f3e803d1e541f167d4bdb7b700e29a884c7356700dba3d1e565a4a6931',
@@ -1494,7 +1536,12 @@ it('refuses an unreviewed owner scope inside the normal switch helper', () => {
 
 it('replays the exact correction fixture only in the modeled historical port', () => {
   const file = 'scripts/helpers/ediel-normal-switch-native-fixture.ts'
-  const current = readFileSync(file)
+  const raw = readFileSync(file)
+  expect(sha256(raw)).toBe('0d016f1a60361cb88c6af922e3fde8d0b44ce58a4e51dfef211cef4cf2fa9cc5')
+  const current = reviewedStartDayFixture(file, raw)
+  expect(reviewedStartDayFixture(file, current)).toBe(current)
+  expect(reviewedStartDayFixture('other.ts', raw)).toBe(raw)
+  expect(reviewedProducerFixture(file, raw)).toEqual(reviewedProducerFixture(file, current))
   const prior = reviewedCorrectionFixture(file, current)
   expect(sha256(current)).toBe('c7de34b5cf91bff53fb39cca3619823d491e43f7e88f73083f25a914d95c4c12')
   expect(sha256(prior)).toBe('09081f6a9e72ce6df0cb06da7139ba8b3fc1a12ed464e591962aee0b57d789fe')
@@ -1508,7 +1555,7 @@ it('replays the exact correction fixture only in the modeled historical port', (
 
 it('restores the exact prior producer only for the reviewed requested-method change', () => {
   const file = 'scripts/helpers/ediel-normal-switch-native-fixture.ts'
-  const current = reviewedCorrectionFixture(file, readFileSync(file))
+  const current = reviewedCorrectionFixture(file, reviewedStartDayFixture(file, readFileSync(file)))
   const prior = reviewedMethodFixture(file, current)
   expect(sha256(current)).toBe('09081f6a9e72ce6df0cb06da7139ba8b3fc1a12ed464e591962aee0b57d789fe')
   const method = readFileSync('scripts/helpers/nativeRequestedMethod.ts')
@@ -1537,7 +1584,7 @@ it.each([
 
 it('restores only the exact predecessor of the bounded mandate fixture', () => {
   const file = 'scripts/helpers/ediel-normal-switch-native-fixture.ts'
-  const current = reviewedMethodFixture(file, reviewedCorrectionFixture(file, readFileSync(file)))
+  const current = reviewedMethodFixture(file, reviewedCorrectionFixture(file, reviewedStartDayFixture(file, readFileSync(file))))
   const prior = reviewedBoundedPoaFixture(file, current)
   expect(sha256(prior)).toBe('2aad3051d218bf78933bb969997715640343b8ae314a3fffe68fdc48060cac19')
   expect(sha256(current)).toBe('86ef2ffc09440a97a4d4100a683ebfaba0ebc7102f69c7c47fa87efd9481082a')

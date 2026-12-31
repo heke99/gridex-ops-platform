@@ -22,7 +22,7 @@
 `20270120679901` ändrar fem läsregler så att bolaget prövas en gång per fråga i stället för en gång per rad. Migreringen avbryts om en regel inte har den väntade texten. `case-overview-read-policies-sql.test.ts` visar att ägare, skyddsansvarig, annat bolag, superadmin och utloggad ser exakt samma rader före och efter, i alla lägen för bolag, medlemskap och inloggning.
 
 ## Kontrollsummor
-- `20270120679900_case_overview.sql`: 2db8c19bd9d8b0fc6fc838b5693094f422f7969c558bb20908da784b95da50de
+- `20270120679900_case_overview.sql`: 0ae25b3050503e28ae0a2e53170831219891ad53757881bc5b8187e7b20c00b5
 - `20270120679901_case_read_policies_once_per_query.sql`: 4b9c57c46dc43d20cee00be962955d190d64a1839b4644eede43c739037c082c
 - `20270120679902_customer_metering_days.sql`: ef757239b721464d3b0d23e74637616ac80c26c48b38396d9305605dc59d7bae
 
@@ -34,3 +34,11 @@
 - Energidelning, granskningar av regler och andra egna arbetssidor ingår inte i listan.
 - Mejlärenden läses fortfarande i sin helhet av servern, för att ett löst mejlärende ska kunna dölja begäran det gäller. Till databasen skickas bara det fliken behöver.
 - `page.part-1.tsx`, `page.part-4.tsx` och `navigation.ts` var låsta av V. De är ändrade här eftersom uppdraget kräver det och grenen bygger på V.
+
+## Tillägg: skyddade kunder och slutfakturans varning
+
+- Fel: en medarbetare utan rätt till skyddade kunder kunde läsa kvittoraden för en sådan kunds ärende (id, tid och vem som löste det, inget namn). Nu följer kvittot samma läsregel som ärendet.
+- Räknare, nätägare, sökning, filter och arkiv ger samma svar som om kunden inte fanns. Provat i `case-overview-sql`.
+- Svepningen i `ediel-r443-protected-catalogue` provar varje läsbar tabell. Ingen annan kvittotabell var öppen.
+- Varningen 7 dagar före sista dagen för slutfakturan läses från `lib/admin/supplyEndTaskReview.ts`. Spärrens gräns är oförändrad.
+- Hinder läses bara av servern. Hindrets kund sparas därför på kvittot och prövas med samma regel som tabellens egen spärr. Den följer med när kunder slås ihop. Tabellen är fortfarande stängd för inloggade.

@@ -7,7 +7,7 @@ import { receiptSwitchStart } from "@/lib/customer-contracts/receiptSwitchStart"
 import { confirmOrder, orderTerms, type OrderTerms } from "./productionReceiptTerms";
 import { getEarlyStartOffer, hasWithdrawalInformation, recordEarlyStartRequest } from "@/lib/customer-legal/earlyStartRequest";
 import { getNewBusinessWait } from "./waitingNewBusiness";
-import { ensureDynamicPriceConsentForSigning } from "@/lib/customer-legal/dynamicPriceConsent";
+import { consentContractType, ensureDynamicPriceConsentForSigning } from "@/lib/customer-legal/dynamicPriceConsent";
 import { dynamicPriceContractType } from "@/lib/customer-legal/obligations";
 import { contractStartDateForEmail } from "@/lib/email/contractStartDate";
 import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery';
@@ -73,6 +73,8 @@ export type OnlineSignatureReceipt = {
   price_area: string | null;
   pricing_snapshot: Record<string, unknown>;
   pricing_snapshot_sha256: string;
+  /** Avtalstypen som samtycket till timpris prövas mot. */
+  consent_contract_type?: string | null;
   legal_versions: Array<Record<string, unknown>>;
   legal_bundle_version_id: string;
   contract_publication_version_id: string;
@@ -316,6 +318,9 @@ export async function loadOnlineSignatureReceipt(
   const receipt = parseReceipt(data);
   await requireContractRecordsAvailable({ companyId: receipt.company_id, contractId: receipt.contract_id });
   await requireReceiptPayment(receipt, asObject(data));
+  if (receipt.contract_type === 'mixed' && !receipt.signed_at) {
+    receipt.consent_contract_type = await consentContractType({ companyId: receipt.company_id, customerId: receipt.customer_id, contractId: receipt.contract_id });
+  }
   return receipt;
 }
 
@@ -919,7 +924,7 @@ export async function finalizeOnlineContractSignature(input: {
   if (pending && !pending.signed_at) {
     await ensureDynamicPriceConsentForSigning({
       companyId: pending.company_id, customerId: pending.customer_id, contractId: pending.contract_id,
-      contractType: dynamicPriceContractType(pending.contract_type, pending.pricing_snapshot), accepted: input.dynamicPriceConsentAccepted === true,
+      contractType: pending.consent_contract_type ?? dynamicPriceContractType(pending.contract_type, pending.pricing_snapshot), accepted: input.dynamicPriceConsentAccepted === true,
       riskInformationVersion: input.dynamicPriceRiskVersion ?? null,
       basis: { signatureRequestId: pending.request_id, pricingSnapshotSha256: pending.pricing_snapshot_sha256 },
       today: new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm" }).format(new Date()),

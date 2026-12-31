@@ -381,7 +381,7 @@ async function assertOwnFieldReception(f:Fixture,source:EdielMessageRow) {
     clock:received!==null&&received===parseSourceReceiptInstant(mailRead.data?.received_at)&&received===parseSourceReceiptInstant(source.message_received_at)})
     .toEqual({first:true,readReplay:true,exactSource:true,exactHash:true,noAuthority:true,mail:true,parse:true,clock:true})
 }
-function projectOwnReadingObservation(f:Pick<Fixture,'companyId'|'variant'>,source:EdielMessageRow,messageRead:PromiseSettledResult<EdielMessageRow|null>,immutableHash:unknown,applicationValue:unknown,arm:'declared_true'|'omitted_unknown') {
+function projectOwnReadingObservation(f:Pick<Fixture,'companyId'|'variant'>,source:EdielMessageRow,messageRead:PromiseSettledResult<EdielMessageRow|null>,immutableHash:unknown,applicationValue:unknown,arm:'declared_true'|'omitted_none') {
   const message=messageRead.status==='fulfilled'?messageRead.value:null
   const sourceScope=source.company_id===f.companyId&&source.environment==='test'&&source.direction==='inbound'
     &&source.message_standard==='edifact'&&source.message_family==='PRODAT'&&source.message_code==='Z04'
@@ -400,7 +400,7 @@ function projectOwnReadingObservation(f:Pick<Fixture,'companyId'|'variant'>,sour
   return {case:arm,variant:f.variant,read:messageRead.status==='rejected'?'read_unavailable':!message?'not_found':!scopeMatches?'scope_unqualified':!hashMatches?'hash_unqualified':!assessmentMatches?'assessment_unqualified':'available',
     scopeMatches,hashMatches,assessmentMatches,application,fields}
 }
-async function readStoredOwnReadingFields(f:Fixture,source:EdielMessageRow,messageRead:PromiseSettledResult<EdielMessageRow|null>,arm:'declared_true'|'omitted_unknown') {
+async function readStoredOwnReadingFields(f:Fixture,source:EdielMessageRow,messageRead:PromiseSettledResult<EdielMessageRow|null>,arm:'declared_true'|'omitted_none') {
   const message=messageRead.status==='fulfilled'?messageRead.value:null
   const immutableHash=message?sql<string>(`SELECT to_jsonb(immutable_payload_hash) FROM public.ediel_messages WHERE id=${literal(source.id)} AND company_id=${literal(f.companyId)} AND environment='test';`):null
   const observation=projectOwnReadingObservation(f,source,messageRead,immutableHash,readDiagnosticApplication(f,source,message),arm)
@@ -432,11 +432,13 @@ async function readStoredOwnReadingFields(f:Fixture,source:EdielMessageRow,messa
 function assertOwnReadingOracle(observation:Awaited<ReturnType<typeof readStoredOwnReadingFields>>) {
   const {case:arm,fields,application}=observation
   const unknownCounts=fields.counts.find(row=>row.code==='PRODAT_DEPENDENT_CONDITION_UNDETERMINED')!.fields
-  expect(unknownCounts).toEqual(ownReadingFields.map(field=>({field,count:arm==='declared_true'?0:1})))
+  // P26.A p. 66 (SIM-09): 259 says that readings follow in UTILTS. Without it none follow, which is also a known answer.
+  expect(['declared_true','omitted_none']).toContain(arm)
+  expect(unknownCounts).toEqual(ownReadingFields.map(field=>({field,count:0})))
   expect(fields.counts.filter(row=>row.code!=='PRODAT_DEPENDENT_CONDITION_UNDETERMINED').every(row=>row.fields.every(field=>field.count===0))).toBe(true)
-  expect(application).toMatchObject({read:'available',assessmentCount:1,facetCount:1,headerDecision:arm==='declared_true'?'accepted':'held',
-    objectCount:1,accepted:arm==='declared_true'?1:0,held:arm==='declared_true'?0:1,rejected:0,registerObjectCount:1,
-    registerAccepted:arm==='declared_true'?1:0,registerUnavailable:arm==='declared_true'?0:1,registerRejected:0})
+  expect(application).toMatchObject({read:'available',assessmentCount:1,facetCount:1,headerDecision:'accepted',
+    objectCount:1,accepted:1,held:0,rejected:0,registerObjectCount:1,
+    registerAccepted:1,registerUnavailable:0,registerRejected:0})
 }
 
 function configureOwnContrlReturn(f:Fixture, positiveAperak=false) {
@@ -1264,11 +1266,11 @@ async function assertMissingField(f:Fixture,field:string,policy:NonNullable<Awai
 }
 
 describe.each(['L','LK'] as const)('ordinary supplier Z03%s native proposals',variant=>{
-  it('holds a genuine Z04 with unknown UTILTS declaration when own field 259 is omitted',async()=>{
+  it('accepts a genuine Z04 without own field 259 as no readings in UTILTS and confirms the switch once',async()=>{
     // Separate public fixture/source cohort for each national subtype; no private
     // seeded request or original/assessment token supplies incoming authority.
     const f=await originate(await stage(variant,days(today(),14),false,true))
-    const configuration=configureOwnContrlReturn(f)
+    const configuration=configureOwnContrlReturn(f,true)
     await send(f); noActivation(f)
     const accepted=await readAcceptedEdielTransportProjection({companyId:f.companyId,environment:'test',actorUserId:f.actorUserId,messageId:f.original.id})
     expect(!!accepted&&accepted.status==='accepted_projection'&&accepted.companyId===f.companyId&&accepted.environment==='test'
@@ -1292,42 +1294,31 @@ describe.each(['L','LK'] as const)('ordinary supplier Z03%s native proposals',va
     assertOwnReadingWire(f,raw,false)
     const source=await receive(f,raw)
     await assertOwnFieldReception(f,source)
-    const before=business(f),history=originalHistory(f),providerCalls=smtp.mock.calls.length
+    const history=originalHistory(f),providerCalls=smtp.mock.calls.length
     await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:source.id})
     const providerAfterZ04=smtp.mock.calls.length
     const reads=await Promise.allSettled([getEdielMessageById(source.id,{companyId:f.companyId})] as const)
-    const fieldObservation=await readStoredOwnReadingFields(f,source,reads[0],'omitted_unknown')
+    const fieldObservation=await readStoredOwnReadingFields(f,source,reads[0],'omitted_none')
     expect(providerAfterZ04).toBe(providerCalls)
     // Technical syntax construction is separate from REG/APP hold and effects.
     await assertOwnTechnicalContrl(f,source,configuration)
     assertOwnReadingOracle(fieldObservation)
     expect(smtp.mock.calls.length).toBe(providerCalls)
-    expect(JSON.stringify(business(f))===JSON.stringify(before)).toBe(true)
     expect(JSON.stringify(originalHistory(f))===JSON.stringify(history)).toBe(true)
+    // The same effect as with 259 present: one confirmed supply period, not active before its start date.
     expect(sql(`SELECT jsonb_build_object(
+      'switch',(SELECT jsonb_build_object('status',status,'original',outbound_z03_message_id,'source',inbound_z04_message_id) FROM public.supplier_switch_requests WHERE id=${literal(f.switchId)}),
       'normalConfirmations',(SELECT count(*) FROM gridex_received_sources.normal_switch_confirmations WHERE company_id=${literal(f.companyId)} AND source_message_id=${literal(source.id)}),
-      'partitions',(SELECT count(*) FROM gridex_received_sources.supply_object_partitions WHERE company_id=${literal(f.companyId)} AND source_message_id=${literal(source.id)}),
-      'effectReceipts',(SELECT count(*) FROM gridex_received_sources.supply_object_effect_receipts WHERE company_id=${literal(f.companyId)} AND source_message_id=${literal(source.id)}),
-      'transitions',(SELECT count(*) FROM gridex_received_sources.supply_source_transitions WHERE company_id=${literal(f.companyId)} AND source_message_id=${literal(source.id)}),
-      'confirmedOrActivePeriods',(SELECT count(*) FROM public.customer_supply_periods WHERE company_id=${literal(f.companyId)} AND status IN('confirmed_by_grid_owner','active')));`))
-      .toEqual({normalConfirmations:0,partitions:0,effectReceipts:0,transitions:0,confirmedOrActivePeriods:0})
+      'confirmed',(SELECT count(*) FROM public.customer_supply_periods WHERE company_id=${literal(f.companyId)} AND metering_point_id=${literal(f.pointId)} AND source_message_id=${literal(source.id)} AND status='confirmed_by_grid_owner'),
+      'active',(SELECT count(*) FROM public.customer_supply_periods WHERE company_id=${literal(f.companyId)} AND status='active'));`))
+      .toEqual({switch:{status:'accepted',original:f.original.id,source:source.id},normalConfirmations:1,confirmed:1,active:0})
     const returned=replies(f,source.id)
-    expect(returned.map(message=>message.message_family)).toEqual(['CONTRL'])
-    const stored=reads[0].status==='fulfilled'?reads[0].value:null
-    const runtime=diagnosticRecord(stored?.validation_report?.canonicalRuntime)
-    const responsePlan=runtime.responsePlan
-    expect(Array.isArray(responsePlan)).toBe(true)
-    expect(Array.isArray(responsePlan)&&responsePlan.every(value=>{
-      const reply=diagnosticRecord(value)
-      if(reply.family!=='APERAK')return true
-      // A global positive proposal coexists with held own APP. Only returned
-      // physical replies above prove that no positive APERAK was constructed.
-      return !Array.isArray(reply.applicationErrors)||reply.applicationErrors.every(value=>{
-        const error=diagnosticRecord(value)
-        return !(['41','42'].includes(String(error.ercCode))&&ownReadingFields.includes(error.fieldCode as typeof ownReadingFields[number]))
-      })
-    })).toBe(true)
-    noActivation(f)
+    expect(returned.map(message=>message.message_family).sort()).toEqual(['APERAK','CONTRL'])
+    expect(returned.find(message=>message.message_family==='APERAK')!.raw_payload).toContain('ERC+100')
+    // A second run of the same message adds nothing.
+    await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:source.id})
+    expect(replies(f,source.id).map(message=>message.id).sort()).toEqual(returned.map(message=>message.id).sort())
+    expect(sql(`SELECT to_jsonb(count(*)) FROM public.customer_supply_periods WHERE company_id=${literal(f.companyId)}`)).toBe(1)
   })
 
   it('queues the signed own original and keeps physical ACKs distinct from the causal business confirmation',async()=>{

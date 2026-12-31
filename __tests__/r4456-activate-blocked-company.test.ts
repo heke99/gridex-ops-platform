@@ -1,7 +1,7 @@
 // r4456: 20.1, NY.68, NY.41, TR.11
 // Allt körs med syntetiska roller i PGlite. Nätet ersätts av en lokal
 // PostgREST-brygga och mottagarens certifikatsvar av ett lokalt provsvar.
-import { applyForwardMigration } from './helpers/forwardMigration'
+import { applyForwardMigration, applyMigrationsAfterCapture } from './helpers/forwardMigration'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { renderToReadableStream } from 'react-dom/server'
 import { createNativeRestStack } from './helpers/nativeRestStack'
@@ -69,6 +69,8 @@ beforeAll(async () => {
   await applyForwardMigration(db, '20270120655701_attestation_lock_order')
   await applyForwardMigration(db, '20270120679084_verified_grid_owner_routes')
   await applyForwardMigration(db, '20270120679085_optional_attested_system')
+  // Sidorna läser även första mejlet, första anmälan och vem som är utsedd att godkänna dem.
+  await applyMigrationsAfterCapture(db)
   // Sessionsbryggan ska använda den befintliga databasen med spärrat bolag.
   vi.spyOn(schema, 'createFullCanonicalDatabase').mockResolvedValueOnce(db)
   await stack.start()

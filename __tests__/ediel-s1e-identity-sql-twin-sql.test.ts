@@ -11,6 +11,7 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
+import { applyMigrationsAfterCapture } from './helpers/forwardMigration'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { normalizeSwedishIdentityNumber } from '@/lib/validation/customerFields'
 import { resolveSwedishProdatCustomerIdentity } from '@/lib/ediel/prodat/customerIdentity'
@@ -172,6 +173,8 @@ describe('20261208560000 Swedish identity normalisation and website POA provisio
 
   beforeAll(async () => {
     db = await createFullCanonicalDatabase()
+    // The guard against reviving an ended fullmakt (20270120679284) is newer than the capture.
+    await applyMigrationsAfterCapture(db)
     // Production registers every correction-process producer table; the ALWAYS capture trigger requires it.
     await db.exec(`insert into gridex_correction_process.epochs(table_name)
       select distinct c.relname from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_proc p on p.oid = t.tgfoid

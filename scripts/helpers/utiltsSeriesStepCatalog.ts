@@ -72,3 +72,23 @@ export function committedSeriesAnswers(revision: string, signature: string, pred
 export function committedValueMeteringBody(revision: string, scoped: string, predecessor: string, installed: Installed) {
   return patched(revision, scoped, predecessor, installed).body
 }
+
+// These migrations change owners in place after the series answers. The checksum-bound files declare every exact replacement.
+const laterMigrations = ['20270120679320_e66_review_saved_with_decision.sql', '20270120679322_e66_changed_quality_is_a_correction.sql',
+  '20270120679323_e66_correction_after_customer_change.sql']
+
+/** The expected body after the migrations above. Every other function is returned unchanged. */
+export function committedLaterE66Body(revision: string, signature: string, baseBody: string) {
+  const manifest = JSON.parse(execFileSync('git', ['show', `${revision}:scripts/migration-history-manifest.additions.json`], { encoding: 'utf8' })) as { files: Record<string, string> }
+  return laterMigrations.reduce((body, file) => {
+    const source = execFileSync('git', ['show', `${revision}:supabase/migrations/${file}`], { encoding: 'utf8' })
+    expect(createHash('sha256').update(source).digest('hex'), file).toBe(manifest.files[file])
+    const blocks = source.split(`'${signature}'`).slice(1)
+    return blocks.reduce((text, block) => {
+      const [, before, after] = block.match(/^[^$]*(?:[\s\S]*?constant text:=)?\$a\$([\s\S]*?)\$a\$[\s\S]*?\$b\$([\s\S]*?)\$b\$/) ?? []
+      if (!before || !after) throw Error(`native_e66_later_source_chain_conflict:${file}:${signature}`)
+      expect(text.split(before), `${file}:${signature}:anchor`).toHaveLength(2)
+      return text.replace(before, () => after)
+    }, body)
+  }, baseBody)
+}

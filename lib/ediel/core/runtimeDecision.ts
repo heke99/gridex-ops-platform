@@ -2,11 +2,11 @@ import {decideZ04DReferences} from '@/lib/ediel/prodat/receivedZ04DReferenceLook
 import type {EdielRulebookIssue} from '@/lib/ediel/rulebook/rulebook'
 import { receivedAreaAnswerIssues } from '@/lib/ediel/lastResort/receivedArea'
 import { receivedOwnFactIssues } from '@/lib/ediel/prodat/receivedOwnFacts'
-import { receivedSenderTransportIssues, SENDER_TRANSPORT_UNDECIDED, type SenderTransportIssue } from '@/lib/ediel/prodat/receivedSenderTransport'
+import { receivedSenderTransportIssues, SENDER_TRANSPORT_MANDATE_MISSING, SENDER_TRANSPORT_UNDECIDED, type SenderTransportIssue } from '@/lib/ediel/prodat/receivedSenderTransport'
 type AreaIssues = Awaited<ReturnType<typeof receivedAreaAnswerIssues>>
 import { E66_SG11_TIMESTAMP_REVIEW } from '@/lib/ediel/utilts/e66ObservationTimestampDiagnostic'
 import {fetchReceivedZ02EndUserAddressContext,type ReceivedZ02EndUserAddressContext} from '@/lib/ediel/prodat/receivedZ02EndUserAddressContext'
-import {prodatSequenceRejection,prodatUnidentifiedRejection} from '@/lib/ediel/prodat/prodatAckMessageFunction'
+import {prodatSequenceRejection,prodatUnidentifiedRejection,prodatWholeMessageRejection} from '@/lib/ediel/prodat/prodatAckMessageFunction'
 import {resolveReceivedZ05RejectedIdentityRuntime} from '@/lib/ediel/prodat/receivedZ05RejectedIdentityRuntime'
 import {hasReceivedZ05RejectedIdentityRejection} from '@/lib/ediel/prodat/receivedZ05RejectedIdentityRejection'
 import {loadReceivedZ04HAddressContext,type ReceivedZ04HAddressContext} from '@/lib/ediel/core/receivedZ04HAddressAvailability'
@@ -34,8 +34,9 @@ import { classifyEdielFailure,EdielExecutionFailure } from '@/lib/ediel/core/fai
 import type {ProdatIgnoredField} from '@/lib/ediel/rulebook/fieldMatrix'
 import type {ProdatRegisterValidationEvidence} from '@/lib/ediel/prodat/prodatRegisterValidationEvidence'
 import type {ProdatAperakText} from '@/lib/ediel/prodat/prodatAperakText'
-import {projectProdatDiagnostics,isQualifiedProdatApplicationError} from '@/lib/ediel/prodat/prodatDiagnosticProjection'
+import {projectProdatDiagnostics,isQualifiedProdatApplicationError,rejectsWholeProdat} from '@/lib/ediel/prodat/prodatDiagnosticProjection'
 import {prodatFieldDiagnostic} from '@/lib/ediel/prodat/prodatFieldDiagnostic'
+import {observeAssignedProdatHeaderNegativeField} from '@/lib/inbound-mail/prodatAssignedHeaderRejectionIntake'
 import {prodatHeaderFieldRejection} from '@/lib/ediel/prodat/prodatHeaderDateRejection'
 import {evaluateProdatTransactionReason} from '@/lib/ediel/prodat/prodatTransactionReason'
 import {tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
@@ -272,7 +273,9 @@ function applyProdatPolicyDecision(params: {
       reason: 'PRODAT innehåller ett blockerande canonical policy-/fältfel.',
       applicationErrors,
     })
-    return { applicationDecision: 'rejected', functionalDecision: prodatProcessingDisposition.kind === 'internal_review' ? 'manual_review' : 'accepted', prodatProcessingDisposition, prodatSourceFunctionValidation, prodatApplicationValidation, prodatRegisterValidation, prodatIgnoredFields }
+    // A message that is rejected as a whole has no function to assess. The effects in the database require 'accepted'.
+    const whole = applicationErrors.some(error => rejectsWholeProdat(error.prodatFieldDiagnostic))
+    return { applicationDecision: 'rejected', functionalDecision: whole ? 'not_applicable' : prodatProcessingDisposition.kind === 'internal_review' ? 'manual_review' : 'accepted', prodatProcessingDisposition, prodatSourceFunctionValidation, prodatApplicationValidation, prodatRegisterValidation, prodatIgnoredFields }
   }
 
   if (projected.disposition.kind === 'internal_review'||receivedReportingHeld.length) return {applicationDecision:projected.hasNationalError?'rejected':'manual_review',functionalDecision:projected.hasNationalError?'manual_review':'not_applicable',prodatProcessingDisposition,prodatSourceFunctionValidation,prodatApplicationValidation,prodatRegisterValidation,prodatIgnoredFields}
@@ -927,7 +930,7 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
   // ID-03: an agent in UNB needs a registered relation to the legal sender, whatever the message is about.
   if(receivedProdat&&syntaxOk)senderIssues=await receivedSenderTransportIssues(message)
   // A known sender whose agent is not approved yet gets no answer and no effect until a person has decided (REV4-P-14).
-  const undecidedSender=senderIssues?.find(own=>own.code===SENDER_TRANSPORT_UNDECIDED)
+  let undecidedSender=senderIssues?.find(own=>own.code===SENDER_TRANSPORT_UNDECIDED)
   if(undecidedSender)senderIssues=undefined
   // An unknown agent answers every object already. Otherwise only facts that lock one answer (SIM-12).
   if(receivedProdat&&syntaxOk&&!undecidedSender&&!senderIssues?.length)senderIssues=await receivedOwnFactIssues(message)
@@ -965,6 +968,11 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
     ownSourceReadingContext,ownSourceReadingActorUserId,ownZ10SourceReadingContext,ownZ10SourceReadingActorUserId,
     receivedZ04HAddressContext:null as ReceivedZ04HAddressContext|null,receivedZ04HAddressActorUserId:receivedReportingActorUserId}
   let base=resolveCanonicalRuntimeDecisionCore(message,facts,options)
+  // Without a policy the unknown sender cannot be answered with 40/110. An answer about its installations would tell a stranger about them (REV4-P-14).
+  const unknownSender=senderIssues?.find(own=>own.code===SENDER_TRANSPORT_MANDATE_MISSING)
+  if(unknownSender&&!undecidedSender&&(!base.policy||isStoredWithSubtypeProblem(message))&&observeAssignedProdatHeaderNegativeField(message.raw_payload)!=='311'
+    &&!base.responsePlan.some(plan=>plan.family==='APERAK'&&plan.applicationErrors?.length&&plan.applicationErrors.every(error=>error.prodatOccurrence?.scope==='header')))
+    undecidedSender={...unknownSender,code:SENDER_TRANSPORT_UNDECIDED}
   if(undecidedSender&&base.syntaxDecision==='accepted')
     base=buildResult({canonical:base.canonical,policy:null,utiltsBusinessOutcome:null,syntaxDecision:'accepted',applicationDecision:'manual_review',
       functionalDecision:'not_applicable',responsePlan:base.responsePlan.filter(plan=>plan.family==='CONTRL'),issues:[issue({layer:'application',severity:'error',code:undecidedSender.code,
@@ -975,10 +983,13 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
     base=buildResult({canonical:base.canonical,policy:null,utiltsBusinessOutcome:null,syntaxDecision:'accepted',applicationDecision:'manual_review',
       functionalDecision:'not_applicable',responsePlan:base.responsePlan.filter(plan=>plan.family==='CONTRL'),issues:base.issues,sourceRules:base.sourceRules,
       decisionTrace:[...base.decisionTrace,'Anläggningarna har inte en gemensam giltig undertyp (223); ingen policy eller affärsverkan.'],syntax:base.validationReport.syntax})
+  const negativeErrors=base.responsePlan.find(plan=>plan.family==='APERAK'&&plan.outcome==='negative')?.applicationErrors
+  // An unknown sender or a repeated message is already rejected as a whole. No installation is assessed or named after that.
+  const wholeRejected=prodatWholeMessageRejection({sourceWire:receivedProdat&&message.raw_payload?tokenizeEdifact(message.raw_payload):null,errors:negativeErrors})
   // Requalify the present executor's READ authority for each actual received
   // Z02 assessment. A prior opaque token is not a cached permission grant.
   if(message.direction==='inbound'&&base.canonical.family==='PRODAT'&&base.canonical.messageCode==='Z02'
-   &&base.syntaxDecision==='accepted'&&base.policy&&['L','LK'].includes(base.policy.subtype??'')
+   &&base.syntaxDecision==='accepted'&&base.policy&&['L','LK'].includes(base.policy.subtype??'')&&!wholeRejected
    // R5.22: a wrong LIN number (314) already rejects the whole message. The address (229) of the Z01 then decides
    // nothing, and its read, which needs one correct line, must not take the rule evidence that the answer needs.
    &&!prodatSequenceRejection({sourceWire:message.raw_payload?tokenizeEdifact(message.raw_payload):null,messageCode:'Z02',
@@ -1060,7 +1071,7 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
       }
     }
   }
-  const rejectedIdentity = await resolveReceivedZ05RejectedIdentityRuntime(message,base,receivedReportingActorUserId)
+  const rejectedIdentity = wholeRejected ? null : await resolveReceivedZ05RejectedIdentityRuntime(message,base,receivedReportingActorUserId)
   if(rejectedIdentity){
     const {decision,facet}=rejectedIdentity
     // Den skyddade avvisningen byggs utan bas-beslutet; logg-mätningen följer den.

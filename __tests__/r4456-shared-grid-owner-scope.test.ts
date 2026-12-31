@@ -52,7 +52,10 @@ const publishedRecipients = [
   'public.ediel_registry_recipient_lookup_v1',
   'public.ediel_registry_recipient_preview_v1',
 ]
+// Reads only the owner that one of the company's own points names, to compare its Ediel id with the sender.
+const ownPoint = ['gridex_e66_intake.sender_basis_v1']
 const scoped = [
+  'gridex_ediel_readiness.own_references_v1',
   'gridex_certificate_trust.platform_recipient_routes_v1',
   'gridex_ediel_readiness.legacy_grid_owner_utilts_source_v1',
   'gridex_ediel_readiness.verified_grid_owner_switch_targets_v1',
@@ -305,11 +308,16 @@ it('keeps the reviewed batch and its commit private and inside the shared regist
 
 it('lists every company-scoped grid owner reader and requires an explicit shared branch', async () => {
   const rows = await catalog()
-  expect(rows.map((r) => r.name).filter((n) => !platform.includes(n))).toEqual([...scoped, ...delegated, ...published, ...publishedRecipients].sort())
+  expect(rows.map((r) => r.name).filter((n) => !platform.includes(n))).toEqual([...scoped, ...ownPoint, ...delegated, ...published, ...publishedRecipients].sort())
   expect(rows.map((r) => r.name).filter((n) => register.includes(n))).toEqual([...register].sort())
   const verified = rows.find(row => row.name === 'gridex_service_permission.verified_route_v1')?.body.replace(/\s+/g, '')
   expect(verified).toContain('(g.company_id=p_company_idORg.company_idISNULL)')
   expect(verified).toContain('g.company_idISNOTNULLORNOTEXISTS(SELECTFROMpublic.grid_ownerslocal_ownerWHERElocal_owner.company_id=p_company_id')
+  for (const name of ownPoint) {
+    const body = rows.find(row => row.name === name)!.body
+    expect(body.match(/\bpublic\.grid_owners\b/g), name).toHaveLength(1)
+    expect(body, name).toContain('FROM public.metering_points p LEFT JOIN public.grid_owners g ON g.id=p.grid_owner_id WHERE (p.company_id,p.id)=(p_company,p_point)')
+  }
   for (const name of delegated) {
     const body = rows.find(row => row.name === name)?.body
     expect(body, name).toMatch(/lock table public\.grid_owners\b/i)

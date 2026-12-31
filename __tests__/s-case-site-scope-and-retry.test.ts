@@ -10,7 +10,7 @@ import { applyCustomerCaseOperationalStops, customerCaseStopMessage } from '@/li
 import { createCustomerCase } from '@/lib/customer-cases/db'
 import type { CustomerCaseRow } from '@/lib/customer-cases/types'
 
-const C = 'bolag', K = 'kund', A = 'anl-1', B = 'anl-2', M1 = 'mp-1', M2 = 'mp-2'
+const C = 'bolag', K = 'kund', [A, B, FOREIGN, M1, M2, M3, FOREIGN_POINT, CONTRACT] = Array.from({ length: 8 }, (_, n) => `00000000-0000-4000-8000-00000000000${n + 1}`)
 const REGISTERS = { customer_info_requests: 'draft', metering_permissions: 'draft', outbound_requests: 'queued', partner_exports: 'queued', billing_underlays: 'pending' }
 const row = (extra: Partial<CustomerCaseRow>) => ({ id: 'arende', company_id: C, customer_id: K, title: 'Avbruten', case_type: 'onboarding_aborted',
   customer_contract_id: null, site_id: A, metering_point_id: M1, created_at: '2026-12-31T10:00:00Z', ...extra }) as CustomerCaseRow
@@ -18,10 +18,14 @@ const stoppedIds = (table: string) => io.db.tables[table].filter(item => item.st
 
 beforeEach(() => {
   io.rpc.mockReset().mockResolvedValue({ data: {}, error: null })
-  const rows = (status: string) => [['m1', A, M1], ['m2', A, M2], ['utan', A, null], ['annan', B, 'mp-3'], ['annan-utan', B, null]]
+  const rows = (status: string) => [['m1', A, M1], ['m2', A, M2], ['utan', A, null], ['annan', B, M3], ['annan-utan', B, null]]
     .map(([id, site, point]) => ({ id, company_id: C, customer_id: K, site_id: site, customer_site_id: site, metering_point_id: point, status }))
   io.db = createFakeDb({ ...Object.fromEntries(Object.entries(REGISTERS).map(([table, status]) => [table, rows(status)])),
-    supplier_switch_requests: rows('queued').map(item => ({ ...item, request_type: 'switch' })), customer_lifecycle_decisions: [], customer_case_events: [] })
+    supplier_switch_requests: rows('queued').map(item => ({ ...item, request_type: 'switch' })), customer_lifecycle_decisions: [], customer_case_events: [],
+    customers: [{ id: K, company_id: C, merged_into_customer_id: null }, { id: 'granne', company_id: C, merged_into_customer_id: null }],
+    customer_sites: [[A, K], [B, K], [FOREIGN, 'granne']].map(([id, customer_id]) => ({ id, customer_id, company_id: C })),
+    metering_points: [[M1, K, A], [M2, K, A], [M3, K, B], [FOREIGN_POINT, 'granne', FOREIGN]].map(([id, customer_id, site_id]) => ({ id, customer_id, site_id, company_id: C })),
+    customer_contracts: [{ id: CONTRACT, company_id: C, customer_id: K, site_id: B, metering_point_id: M3 }] })
 })
 
 describe('PROD-152: valt mål', () => {
@@ -42,12 +46,19 @@ describe('PROD-152: valt mål', () => {
     for (const table of Object.keys(REGISTERS)) expect(stoppedIds(table), table).toHaveLength(5)
     expect(io.db.tables.customer_lifecycle_decisions).toMatchObject([{ scope_type: 'customer', scope_id: null }])
   })
-  it.each([['anläggning', 'site', A, ['m1', 'm2', 'utan']], ['mätpunkt', 'metering_point', M1, ['m1', 'utan']]])('ånger med vald %s stoppar bara den', async (_, scopeType, scopeId, ids) => {
+  it.each<[string, string, string, string[]]>([['anläggning', 'site', A, ['m1', 'm2', 'utan']], ['mätpunkt', 'metering_point', M1, ['m1', 'utan']],
+    ['annan anläggning än ärendets', 'site', B, ['annan', 'annan-utan']], ['annan mätpunkt än ärendets', 'metering_point', M3, ['annan', 'annan-utan']]])('ånger med vald %s stoppar bara den', async (_, scopeType, scopeId, ids) => {
     await applyCustomerCaseOperationalStops(row({ case_type: 'withdrawal', metadata: { scopeType, scopeId } }), 'u')
     for (const table of Object.keys(REGISTERS)) expect(stoppedIds(table), table).toEqual(ids)
     expect(io.db.tables.customer_lifecycle_decisions).toMatchObject([{ scope_type: scopeType, scope_id: scopeId }])
   })
-  it.each([[{}], [{ scopeType: 'site' }], [{ scopeType: 'site', scopeId: B }], [{ scopeType: 'customer' }]])('ånger utan uttryckligt val stoppar hela kunden: %j', async (metadata) => {
+  it('ånger med valt avtal gäller bara avtalet', async () => {
+    await applyCustomerCaseOperationalStops(row({ case_type: 'withdrawal', metadata: { scopeType: 'contract', scopeId: CONTRACT } }), 'u')
+    expect(io.db.tables.customer_lifecycle_decisions).toMatchObject([{ scope_type: 'contract', scope_id: CONTRACT }])
+    expect(stoppedIds('metering_permissions')).toEqual(['annan'])
+  })
+  it.each([[{}], [{ scopeType: 'customer' }], [{ scopeType: 'site' }], [{ scopeType: 'metering_point', scopeId: null }], [{ scopeType: 'site', scopeId: 'anl-1' }],
+    [{ scopeType: 'site', scopeId: FOREIGN }], [{ scopeType: 'metering_point', scopeId: FOREIGN_POINT }], [{ scopeType: 'site', scopeId: M1 }], [{ scopeType: 'contract', scopeId: FOREIGN }]])('ånger utan ett giltigt val som hör till kunden stoppar hela kunden: %j', async (metadata) => {
     await applyCustomerCaseOperationalStops(row({ case_type: 'withdrawal', metadata }), 'u')
     for (const table of Object.keys(REGISTERS)) expect(stoppedIds(table), table).toHaveLength(5)
     expect(io.db.tables.customer_lifecycle_decisions).toMatchObject([{ scope_type: 'customer', scope_id: null }])

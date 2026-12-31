@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { captureBefore } from './helpers/forwardMigration'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
 
@@ -62,7 +63,7 @@ const recalls = (f: Fixture) => ask(`select priority,status,title,description fr
   where company_id=$1 and task_type='confirmed_switch_customer_ended' and metadata->>'switchRequestId'=$2`, [company, f.request])
 
 beforeAll(async () => {
-  db = await createFullCanonicalDatabase()
+  db = await createFullCanonicalDatabase(captureBefore('20270120679283_portal_withdrawal_hold'))
   await insertMigrationReferenceRows(db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog'])
   for (const id of [company, other]) await seed(`insert into companies(id,name,status,is_active) values($1,'Prov','active',true)`, [id])
   await seed(`insert into customers(id,company_id,email) values($1,$2,'prov@example.invalid')`, [customer, company])

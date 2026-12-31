@@ -119,7 +119,7 @@ jobs:
                       raise SystemExit('native_git_blob_mismatch: ' + path)
                   require(pathlib.Path(path), inputs[path])
               frozen_native = {
-                  'scripts/ediel-at-z14vh-z15v-esco-native.test.ts': '30e728cd95d7893e191f10f94afaea26d945ec856a94062b4b72a5c03cdc98da',
+                  'scripts/ediel-at-z14vh-z15v-esco-native.test.ts': '5f7bb0713a9384c7102a6f5d6058c86bf3c51f40d54ba9638c2d67eab432a058',
                   'scripts/ediel-at-z14vh-z15v-esco-native.config.ts': '1e3d2ebbb58169a4633d0fc5789a12e6a687275b112343af82796b1966efc45a',
               }
               for path, digest in frozen_native.items():

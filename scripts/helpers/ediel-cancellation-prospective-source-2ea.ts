@@ -8,6 +8,8 @@ import { prodatCharacteristicValues } from '@/lib/ediel/prodat/prodatCharacteris
 
 /** Synthetic wire context only, not a DB row, READ or business capability. */
 export type CancellationProspectiveContext = {
+  /** Z31 per månad (förval) eller Z32 per dygn. */
+  settlementMethod?: 'Z31' | 'Z32'
   external: string; receiver: string; sender: string; brpEdielId: string
   customerIdentity: { id: string }; gridAreaCode: string; caseReference: string
   requestedStartDate: string
@@ -25,7 +27,7 @@ export function buildCancellationProspectiveZ04(f: CancellationProspectiveContex
   // Explicit synthetic active installation/profiled monthly settlement, before mail or
   // source birth. The source fixture's register111 is not a qualified READ.
   const wire = ownerSource({ readingDeclarations: true, environment: 'test',
-    sourceCodes: { installationStatus: 'Z12', settlementMethod: 'Z31' },
+    sourceCodes: { installationStatus: 'Z12', settlementMethod: f.settlementMethod ?? 'Z31' },
   }).raw_payload!.replaceAll(OWNER.external, f.external)
     .replaceAll('12345:160:SVK', `${f.receiver}:160:SVK`).replaceAll('54321:160:SVK', `${f.sender}:160:SVK`)
     .replaceAll('11111:160:SVK', `${f.brpEdielId}:160:SVK`).replaceAll('CUSTOMER-1::89', `${f.customerIdentity.id}:SE2:260`)
@@ -44,7 +46,7 @@ export function buildCancellationProspectiveZ04(f: CancellationProspectiveContex
     || references.length !== 1 || !f.caseReference || caseReference?.length !== 2
     || caseReference[1] !== f.caseReference || !ownReference
     || (firstParty && ownReference.index >= firstParty.index)
-    || [['223', 'Z22'], ['306', 'Z12'], ['254', 'Z31']].some(([field, expected]) => {
+    || [['223', 'Z22'], ['306', 'Z12'], ['254', f.settlementMethod ?? 'Z31']].some(([field, expected]) => {
       const values = prodatCharacteristicValues(field, own.segments, tokens.una)
       return values.length !== 1 || values[0] !== expected
     })

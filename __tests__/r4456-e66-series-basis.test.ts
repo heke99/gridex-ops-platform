@@ -32,20 +32,20 @@ describe('SIM-01 och SIM-03: avsändaren och leveransen', () => {
 
 describe('registrets svar för varje serie', () => {
   const period = { start: '2026-12-09T23:00:00.000Z', end: '2026-12-10T23:00:00.000Z' }, twoDays = { ...period, end: '2026-12-11T23:00:00.000Z' }
-  const ask = async (row: Partial<{ foreignSender: boolean; outsideSupply: boolean }>, options: { period?: typeof period; service?: boolean; resolution?: [string, string] } = {}) => {
+  const ask = async (row: Partial<{ sender: 'foreign' | 'unclear' | null; supply: 'outside' | 'unclear' | null }>, options: { period?: typeof period; service?: boolean; resolution?: [string, string]; readings?: boolean; unclear?: boolean } = {}) => {
     const match = { transactionReference: 'T1', meteringPointId: 'm1', customerId: 'c1', siteId: 's1' } as Parameters<typeof addE66SeriesBasis>[0]['matches'][number]
     const [resolution, resolutionFormat] = options.resolution ?? ['15', '806']
-    const read = vi.fn(async () => [{ transactionId: 'T1', foreignSender: false, outsideSupply: false, ...row }])
+    const read = vi.fn(async () => [{ transactionId: 'T1', sender: null, supply: null, ...row }])
     await addE66SeriesBasis({ companyId: 'co', actorUserId: 'a', environment: 'test', service: options.service ?? false, matches: [match], read,
-      facts: { transactions: [{ transactionId: 'T1', resolution, resolutionFormat }] } as never, periods: new Map([['T1', options.period ?? period]]) })
+      facts: { transactions: [{ transactionId: 'T1', resolution, resolutionFormat, quantities: [{ qualifier: '136' }, ...(options.readings ? [{ qualifier: '220' }] : [])] }] } as never, periods: new Map([['T1', options.period ?? period]]) })
     expect(read).toHaveBeenCalledWith([{ transactionId: 'T1', meteringPointId: 'm1', ...(options.period ?? period) }])
-    return match.basisIssue
+    return options.unclear ? match.basisUnclear : match.basisIssue
   }
   const settled = (settlementMethod: string) => structure.mockResolvedValue({ status: 'selected', fields: { settlementMethod } })
 
   it('fel nätägare går före fel period', async () => {
-    expect(await ask({ foreignSender: true, outsideSupply: true })).toBe('sender_not_grid_owner')
-    expect(await ask({ outsideSupply: true })).toBe('outside_supply')
+    expect(await ask({ sender: 'foreign', supply: 'outside' })).toBe('sender_not_grid_owner')
+    expect(await ask({ supply: 'outside' })).toBe('outside_supply')
     expect(await ask({})).toBeUndefined()
   })
   it('två dygn i kvartar eller timmar avvisas bara för en dygnsavräknad anläggning', async () => {
@@ -60,6 +60,26 @@ describe('registrets svar för varje serie', () => {
     expect(await ask({}, { period: twoDays })).toBeUndefined()
     structure.mockResolvedValue({ status: 'unavailable', reason: 'x' })
     expect(await ask({}, { period: twoDays })).toBeUndefined()
+  })
+  it('en serie med mätarställningar får omfatta flera dygn', async () => {
+    settled('Z32')
+    expect(await ask({}, { period: twoDays, readings: true })).toBeUndefined()
+    expect(await ask({}, { period: twoDays, readings: true, unclear: true })).toBeUndefined()
+  })
+  it('oklart underlag är aldrig ett nej, och ett styrkt fel går före', async () => {
+    expect(await ask({ sender: 'unclear' })).toBeUndefined()
+    expect(await ask({ sender: 'unclear' }, { unclear: true })).toBe('e66_sender_unclear')
+    expect(await ask({ supply: 'unclear' }, { unclear: true })).toBe('e66_supply_unclear')
+    expect(await ask({ sender: 'unclear', supply: 'outside' })).toBe('outside_supply')
+    expect(await ask({ sender: 'unclear', supply: 'outside' }, { unclear: true })).toBeUndefined()
+    // Dygnsvärden för mer än ett dygn utan mätarställningar: källorna säger olika (Svk25).
+    settled('Z32')
+    const days = { period: twoDays, resolution: ['1', '804'] as [string, string] }
+    expect(await ask({}, days)).toBeUndefined()
+    expect(await ask({}, { ...days, unclear: true })).toBe('e66_day_length_unclear')
+    expect(await ask({}, { ...days, unclear: true, readings: true })).toBeUndefined()
+    settled('Z31')
+    expect(await ask({}, { ...days, unclear: true })).toBeUndefined()
   })
   it('utan granskat underlag räcker det bekräftade bytet, om inget mottaget säger något annat', async () => {
     structure.mockResolvedValue({ status: 'unavailable', reason: 'dated_structure_owned_period_missing' })

@@ -72,10 +72,17 @@ const route = (key: string, n: number) => `
   insert into ediel_route_profiles(id,company_id,communication_route_id,environment,is_active,is_enabled,sender_ediel_id,receiver_ediel_id,application_reference,mailbox,smtp_host,smtp_port)
     values ('${id(n + 50)}','${key}','${id(n)}','production',true,true,'${ADDRESS}','${SENDER}','23-DDQ-PRODAT','${MAIL}','smtp.example.invalid',465);`
 
+/** Inloggade läser bara de kolumner som står i sessionColumns. Migreringarna är nyare än schemafångsten. */
+export async function applySessionColumns(db: PGlite): Promise<void> {
+  await applyForwardMigration(db, '20270120679279_ediel_message_session_metadata')
+  await applyForwardMigration(db, '20270120679280_ediel_unresolved_notice_columns')
+}
+
 export async function prepareSharedAddress(db: PGlite, before = '20270104'): Promise<void> {
   // Som i drift: regelutgåvan finns när migreringarna körs. Schemaexporten saknar dess rader.
   await db.exec(ruleEditionBlock(readFileSync('supabase/migrations/20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient.sql', 'utf8')))
   await applyPendingMigrations(db, before)
+  await applySessionColumns(db)
   // Även äldre kuvert prövas för avbrutna svar efter mottagningen.
   await applyForwardMigration(db, '20270120602000_ediel_prodat_receive_every_subtype')
   await insertMigrationReferenceRows(db, ['public.ediel_rule_packs', 'public.ediel_rule_pack_sources', 'gridex_ediel_readiness.source_editions', 'gridex_ediel_transport.technical_expectation_editions', 'gridex_ediel_ack_guide.editions', 'gridex_ediel_ack_guide.edition_extensions', 'gridex_ediel_ack_guide.err_reason_source_editions'])

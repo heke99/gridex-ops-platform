@@ -1,4 +1,4 @@
-import { addE66SeriesBasis, type ReadE66SeriesBasis } from '@/lib/ediel/utilts/e66SeriesBasis'
+import { addE66SeriesBasis, type E66BasisUnclear, type ReadE66SeriesBasis } from '@/lib/ediel/utilts/e66SeriesBasis'
 import { needsSeparatePeakReview, separatePeakReviewPair } from '@/lib/ediel/utilts/consumptionSinks'
 import { createAckTimersForMessage } from '@/lib/ediel/sla/createAckTimers'
 import { isSingleSeriesRejection, preparePointDeliveryMembers, withPointRejections } from '@/lib/inbound-mail/preparePointDelivery'
@@ -247,6 +247,7 @@ async function processInboundUtiltsMessageOnce(params: {
   contrlOnly?: boolean
   checkContrlTime?: () => void
   readDurableE66SeriesBasis?: ReadE66SeriesBasis
+  holdDurableE66BasisReview?: (cause: E66BasisUnclear) => Promise<void>
   noteDurableE66RequestDeviation?: (reason: NonNullable<InboundUtiltsCanonicalLinks['requestDeviation']>) => Promise<void>
   tryDurableE66TechnicalRejection?: (message: EdielMessageRow, reuse?: DurableE66Contrl['reuse']) => Promise<string | null>
   persistDurableE66RegistrationRejection?: (command: ReturnType<typeof prepareUtiltsPersistenceRpcArguments>) => Promise<unknown>
@@ -532,6 +533,14 @@ async function processInboundUtiltsMessageOnce(params: {
   if (messageCode === 'E66' && params.holdDurableE66ServiceDecision && ackPlan.contrlOutcome !== 'negative' &&
       runtime.validation.issues.some(issue => issue.code === 'UTILTS_PERIODIC_REASON_SOURCE_UNAVAILABLE')) {
     await params.holdDurableE66ServiceDecision()
+    return { message, matchedDataRequest: null, ackIds: [], internalReviewRequired: true }
+  }
+  // A series that would be accepted needs a clear sender and supply. A proven error is still answered.
+  const unclear = messageCode === 'E66' && !structuralDecisionRequired && ackPlan.contrlOutcome !== 'negative'
+    ? transactionMatches.find(({ transactionReference, basisUnclear }) => basisUnclear &&
+        transactionDispositions.some(row => row.transactionId === transactionReference && row.disposition === 'accepted'))?.basisUnclear : undefined
+  if (unclear && params.holdDurableE66BasisReview) {
+    await params.holdDurableE66BasisReview(unclear)
     return { message, matchedDataRequest: null, ackIds: [], internalReviewRequired: true }
   }
   const requestReview = canonicalLinks.requestReview
@@ -1207,14 +1216,6 @@ async function processInboundUtiltsMessageOnce(params: {
   let historicalOnly = isE66 && transactionPersistenceResults.length > 0 &&
     transactionPersistenceResults.every(result => result.disposition === 'accepted' &&
       result.persistenceStatus === 'persisted' && storedUtiltsConsumptionVersionState(result, message.id) === 'late_older_history')
-  const acknowledgeOutbound = () => markDataRequestOutboundAcknowledged({
-    actorUserId,
-    dataRequestId: dataRequest.id,
-    externalReference: message.external_reference ?? null,
-    edielMessageId: message.id,
-    normalizedPayload,
-  })
-  let outboundRequestId = isE66 ? null : (await acknowledgeOutbound())?.id ?? null
 
   const peakReview = needsSeparatePeakReview({
     actorUserId, message, boundOutcomes: transactionPersistenceResults,
@@ -1249,6 +1250,14 @@ async function processInboundUtiltsMessageOnce(params: {
     message,
     normalizedPayload,
   })
+  // The request is answered only when its values are stored. A failed attempt leaves it open.
+  let outboundRequestId = isE66 ? null : (await markDataRequestOutboundAcknowledged({
+    actorUserId,
+    dataRequestId: dataRequest.id,
+    externalReference: message.external_reference ?? null,
+    edielMessageId: message.id,
+    normalizedPayload,
+  }))?.id ?? null
 
   if (!historicalOnly) {
     const response = {

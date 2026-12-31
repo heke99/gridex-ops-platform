@@ -6,7 +6,7 @@ import { InvoiceFeeNotice } from "@/components/admin/contracts/InvoiceFeeNotice"
 import { INVOICE_FEE_NOTICE } from "@/lib/customer-contracts/invoiceFeeRule";
 import { MixedIntervalField } from "@/components/admin/customers/contracts/MixedIntervalField";
 import { DynamicPriceConsentField } from "@/components/admin/customers/DynamicPriceConsentField";
-import { dynamicPriceContractType } from "@/lib/customer-legal/obligations";
+import { dynamicPriceContractType, mixedPriceInterval } from "@/lib/customer-legal/obligations";
 import { SupplierTerminationKindFields } from "@/components/admin/customers/contracts/SupplierTerminationKindFields";
 import type { OutboundRequestRow } from "@/lib/cis/types";
 import type {
@@ -630,7 +630,7 @@ function CoreContractFields({
             <option value="mixed">Mix</option>
           </select>
         </Field>
-        <MixedIntervalField contractType={contract.contract_type} value={typeof contract.price_snapshot?.interval_resolution === "string" ? contract.price_snapshot.interval_resolution : null} />
+        <MixedIntervalField contractType={contract.contract_type} value={mixedPriceInterval(contract.price_snapshot)} />
 
         <Field label="Startdatum">
           <input

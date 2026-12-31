@@ -5,7 +5,7 @@
 import {registerNativeRequestedMethod} from './nativeRequestedMethod'
 import {createHash,createHmac,randomUUID} from 'node:crypto'
 import {expect,type Mock} from 'vitest'
-import {nativeSql as sql,literal,normalSwitchNetworkRegistry,type NormalSwitchStageNativeFixture} from './ediel-normal-switch-native-fixture'
+import {atNativeNotificationTime,nativeSql as sql,literal,normalSwitchNetworkRegistry,type NormalSwitchStageNativeFixture} from './ediel-normal-switch-native-fixture'
 import type {NationalEndSibling,PreparedNationalEndTarget} from './ediel-national-end-native-fixture'
 import {ownerSource} from '../../__tests__/helpers/sourceOwnerFixtures'
 import {supabaseService} from '@/lib/supabase/service'
@@ -316,7 +316,7 @@ export async function prepareIndependentNationalEndTarget(base: NationalEndSibli
   event:{state:'none',reference:`fixture-invoicee:${switchId}`},source:{kind:'caller_selection',companyId,reference:`fixture-invoicee:${switchId}`}}]}}}
  sql(`INSERT INTO public.supplier_switch_requests(id,company_id,customer_id,site_id,customer_site_id,metering_point_id,grid_owner_id,contract_id,customer_contract_id,power_of_attorney_id,authorization_document_id,request_type,status,requested_start_date,prodat_variant,prodat_reason,lifecycle_blocked,validation_snapshot,incoming_supplier_name) VALUES(${literal(switchId)},${literal(companyId)},${literal(customerId)},${literal(siteId)},${literal(siteId)},${literal(pointId)},${literal(gridId)},${literal(contractId)},${literal(contractId)},${literal(poa.id)},${literal(authorizationDocumentId)},'switch','queued',${literal(requestedStartDate)},${literal('L')},${literal('Z22')},false,${literal(JSON.stringify(invoiceeSnapshot))}::jsonb,(SELECT name FROM public.companies WHERE id=${literal(companyId)}));`)
  const stage={companyId,actorUserId,customerId,siteId,pointId,contractId,switchId,external,sender,receiver,gridId,routeId,routeProfileId,marketActorId:base.marketActorId,customerIdentity:{id:customerIdentity,qualifier:'SE2' as const,agency:'260' as const},requestedStartDate,brpEdielId,gridAreaCode:base.gridAreaCode,documentSha256,authorizationDocumentId:authorizationDocumentId!,powerOfAttorneyId:poa.id}
- const queued=await prepareAndQueueEdielZ03({actorUserId,switchRequestId:switchId,communicationRouteId:routeId,environment:'test'})
+ const queued=await atNativeNotificationTime(requestedStartDate,()=>prepareAndQueueEdielZ03({actorUserId,switchRequestId:switchId,communicationRouteId:routeId,environment:'test'}))
  expect(sql(`SELECT to_jsonb(count(*)) FROM gridex_received_sources.switch_originals WHERE message_id=${literal(queued.id)}`)).toBe(1)
  provider.mockReset();provider.mockResolvedValue({accepted:['recipient@example.invalid'],rejected:[],messageId:'synthetic-independent-L-start-original',response:'250 synthetic accepted'})
  await sendEdielMessageViaSmtp(queued,{actorUserId,smtpMimeMode:'nodemailer-attachment'})

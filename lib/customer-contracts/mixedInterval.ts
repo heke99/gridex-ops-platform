@@ -7,3 +7,5 @@ export const MIXED_INTERVALS = [
 ] as const
 export type MixedInterval = (typeof MIXED_INTERVALS)[number]['value']
 export const MIXED_INTERVAL_REQUIRED_MESSAGE = 'Välj hur den rörliga delen i mixavtalet räknas: per månad, timme eller kvart.'
+
+export const parseMixedInterval = (value: unknown): MixedInterval | null => MIXED_INTERVALS.find((interval) => interval.value === value)?.value ?? null

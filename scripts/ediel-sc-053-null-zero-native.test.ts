@@ -47,6 +47,8 @@ type Disposition = [string, string]
 async function nullZeroSource(f: Fixture, reference: string, extra: string[] = [], options: { powerTransaction?: string; dispositions?: Disposition[] } = {}) {
   registerUtiltsIssuer(sql, lit, f.receiver, f.ids.actor)
   const physical = utiltsErrGatewayFixture({ company: f.ids.company, receiver: f.sender, issuer: f.receiver, transactions: [{ reference, outcome: 'accepted' }] })
+  // En svensk avsändare anger +0100 (SIM-11).
+  physical.raw_payload = physical.raw_payload!.replace("?+0200:406", "?+0100:406")
   const lines = physical.raw_payload!.replaceAll('23-DDQ-E66-T', '23-DGI-E66-T').replace("NAD+DDQ'", "NAD+DGI'")
     .replace("STS+7++E88::260'", "STS+7++E23::260'").replaceAll('GRIDEX2607E66MSG001', `D${randomUUID().replaceAll('-', '').slice(0, 16)}`)
     .replace('202607010000202607010015:719', '202607010000202607010030:719')
@@ -126,8 +128,8 @@ it('SC-053 missing NULL/46 and verified 0/21 are stored apart, read as missing b
   expect(sent.p_transactions[0].quantities.map(q => [q.qualifier, q.value, q.quality])).toEqual([['136', null, '46'], ['136', '0', '21']])
   // Expected: separate value and quality representations, no zero-filling.
   expect(stored(f, incoming.source.id)).toEqual([
-    { quantity: null, quality: '46', qualifier: '136', reading_at: '2026-06-30T22:00:00+00:00', unit: 'KWH' },
-    { quantity: '0', quality: '21', qualifier: '136', reading_at: '2026-06-30T22:15:00+00:00', unit: 'KWH' },
+    { quantity: null, quality: '46', qualifier: '136', reading_at: '2026-06-30T23:00:00+00:00', unit: 'KWH' },
+    { quantity: '0', quality: '21', qualifier: '136', reading_at: '2026-06-30T23:15:00+00:00', unit: 'KWH' },
   ])
   expect(sql(`SELECT count(*) FROM public.meter_reading_values WHERE company_id=${lit(f.ids.company)} AND series_id=${lit(result.seriesId)} AND quantity IS NOT DISTINCT FROM 0`)).toBe(1)
   expect(disposition(f, incoming.source.id)).toMatchObject({ disposition: 'accepted', persistence_status: 'persisted', persisted_series_id: result.seriesId, response_message_id: null })

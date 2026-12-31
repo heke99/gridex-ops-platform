@@ -59,7 +59,8 @@ const edifactOffset = (minutes: number) => `${minutes < 0 ? '-' : '+'}${pad2(Mat
 /** One synthetic UTILTS E66 with one hourly value (DTM+354:1:805) per hour of the local civil day (23/24/25), issued by the fixture's grid owner. */
 function hourlyDayWire(f: Ground, year: number, month: number, day: number, custom?: (hour: number) => string, lateDelivery = false) {
   const quantity = custom ?? hourQuantity
-  const offset = offsetAtLocalNoon(year, month, day)
+  // En svensk avsändare anger +0100 hela året (SIM-11). Tidpunkterna är desamma, bara skrivsättet räknas om.
+  const offset = 60, localOffset = offsetAtLocalNoon(year, month, day)
   const base = energyHandoffMessage('2026-10-01', f.companyId)
   const lines = base.raw_payload!.split('\n')
   const at = lines.findIndex(entry => entry.startsWith('SEQ+'))
@@ -70,8 +71,8 @@ function hourlyDayWire(f: Ground, year: number, month: number, day: number, cust
   const startStamp = stampAt(civilStart), endStamp = stampAt(civilEnd)
   const txRef = `H${createHash('sha256').update(`${f.companyId}:${f.external}:${year}-${month}-${day}${custom ? `:${Array.from({ length: 25 }, (_, hour) => custom(hour)).join(',')}` : ''}`).digest('hex').slice(0, 15).toUpperCase()}`
   const sourceId = randomUUID()
-  const nextDay = endStamp.slice(0, 8)
-  const plannedMs = Date.UTC(Number(nextDay.slice(0, 4)), Number(nextDay.slice(4, 6)) - 1, Number(nextDay.slice(6, 8)), 6, 0) - offset * 60000
+  const nextDay = new Date(civilEnd + localOffset * 60000).toISOString().slice(0, 10).replaceAll('-', '')
+  const plannedMs = Date.UTC(Number(nextDay.slice(0, 4)), Number(nextDay.slice(4, 6)) - 1, Number(nextDay.slice(6, 8)), 6, 0) - localOffset * 60000
   // A late delivery (historical period sent today) carries today's document time instead of the planned next morning.
   const documentLocal = new Date((lateDelivery ? Date.now() - 120000 : Math.min(plannedMs, Date.now() - 120000)) + offset * 60000)
   const documentStamp = `${documentLocal.getUTCFullYear()}${pad2(documentLocal.getUTCMonth() + 1)}${pad2(documentLocal.getUTCDate())}${pad2(documentLocal.getUTCHours())}${pad2(documentLocal.getUTCMinutes())}`
@@ -91,7 +92,7 @@ function hourlyDayWire(f: Ground, year: number, month: number, day: number, cust
   const observations: string[] = []
   for (let hour = 0; hour < hours; hour++) observations.push(`SEQ++${hour + 1}'`, `QTY+136:${quantity(hour)}'`, `DTM+597:${stampAt(civilStart + hour * 3600_000)}:203'`, "STS+7++21::260'")
   const fixture = utiltsNativeSourceFixture(utiltsRecountUnt(utiltsTestEnvironmentWire([...head, ...observations, "UNT+0+1'", lines[lines.length - 1]].join('\n'))), sourceId)
-  const receivedMs = Date.UTC(Number(nextDay.slice(0, 4)), Number(nextDay.slice(4, 6)) - 1, Number(nextDay.slice(6, 8)), 6, 30) - offset * 60000
+  const receivedMs = Date.UTC(Number(nextDay.slice(0, 4)), Number(nextDay.slice(4, 6)) - 1, Number(nextDay.slice(6, 8)), 6, 30) - localOffset * 60000
   return { sourceId, raw: fixture.raw, parsed: fixture.parsed, receivedAt: new Date(lateDelivery ? Date.now() - 60000 : Math.min(receivedMs, Date.now() - 60000)).toISOString() }
 }
 

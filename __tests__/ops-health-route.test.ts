@@ -1,8 +1,28 @@
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const rpc = vi.hoisted(() => vi.fn())
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc } }))
+type QueueRead = { count: number | null; error: { code: string; message: string } | null }
+const { rpc, queues, queueFilters } = vi.hoisted(() => ({
+  rpc: vi.fn(),
+  queues: {} as Record<string, QueueRead>,
+  queueFilters: {} as Record<string, unknown[][]>,
+}))
+// Två köer räknas direkt i tabellerna, utanför databasens samlade kontroll.
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
+  rpc,
+  from: (table: string) => {
+    if (!queues[table]) throw new Error(`Oväntad tabell: ${table}`)
+    const filters: unknown[][] = queueFilters[table] = []
+    const query = {
+      select: (columns: string, options: unknown) => { filters.push(['select', columns, options]); return query },
+      eq: (column: string, value: unknown) => { filters.push(['eq', column, value]); return query },
+      is: (column: string, value: unknown) => { filters.push(['is', column, value]); return query },
+      lt: (column: string, value: unknown) => { filters.push(['lt', column, value]); return query },
+      then: <T>(resolve: (result: QueueRead) => T) => Promise.resolve(queues[table]).then(resolve),
+    }
+    return query
+  },
+} }))
 
 import { GET, POST } from '@/app/api/internal/system/health/route'
 
@@ -54,6 +74,11 @@ function healthyRows(version: 'v3' | 'v4' | 'v5') {
   }))
 }
 
+const healthyQueueRows = [
+  { check_key: 'queue:inbound_manual_review_overdue', status: 'ok', issue_count: 0 },
+  { check_key: 'queue:webhook_delivery_uncertain', status: 'ok', issue_count: 0 },
+]
+
 function request(method = 'GET') {
   return new NextRequest('https://ops.example.test/api/internal/system/health', {
     method,
@@ -75,6 +100,8 @@ beforeEach(() => {
   vi.stubEnv('OPS_HEALTH_CRON_SECRET', 'synthetic-health-credential')
   vi.stubEnv('CRON_SECRET', undefined)
   rpc.mockReset()
+  queues.inbound_processing_jobs = { count: 0, error: null }
+  queues.webhook_deliveries = { count: 0, error: null }
 })
 afterEach(() => vi.unstubAllEnvs())
 
@@ -97,9 +124,36 @@ describe('OPS health HTTP contract', () => {
     expect(response.status).toBe(200)
     expect(await response.json()).toMatchObject({
       ok: true, status: 'ok', schema_ready: true, check_version: 'v5', fallback: false,
-      blocking_count: 0, warning_count: 0, checks: rows,
+      blocking_count: 0, warning_count: 0, checks: [...rows, ...healthyQueueRows],
     })
     expect(rpc).toHaveBeenCalledExactlyOnceWith('gridex_ops_health_checks_v5')
+  })
+
+  it.each([
+    ['webhook_deliveries', 'queue:webhook_delivery_uncertain'],
+    ['inbound_processing_jobs', 'queue:inbound_manual_review_overdue'],
+  ])('räknar kön %s och visar aldrig ett läsfel som friskt', async (table, key) => {
+    rpc.mockResolvedValue({ data: healthyRows('v5'), error: null })
+    queues[table] = { count: 3, error: null }
+    const waiting = await GET(request())
+    expect(waiting.status).toBe(200)
+    const waitingResult = await waiting.json()
+    expect(waitingResult).toMatchObject({ ok: true, status: 'warning', blocking_count: 0, warning_count: 1 })
+    expect(waitingResult.checks).toContainEqual({ check_key: key, status: 'warning', issue_count: 3 })
+    expect(queueFilters[table]).toEqual(table === 'webhook_deliveries'
+      ? [['select', 'id', { count: 'exact', head: true }], ['eq', 'status', 'delivery_uncertain']]
+      : [['select', 'id', { count: 'exact', head: true }], ['eq', 'status', 'manual_review'],
+          ['is', 'review_resolved_at', null], ['lt', 'review_sla_due_at', expect.any(String)]])
+
+    for (const failed of [{ count: null, error: null }, { count: null, error: { code: '42P01', message: 'private-read-detail' } }]) {
+      queues[table] = failed
+      const response = await GET(request())
+      expect(response.status).toBe(503)
+      const result = await response.json()
+      expect(result).toMatchObject({ ok: false, status: 'blocking', blocking_count: 1 })
+      expect(result.checks).toContainEqual(expect.objectContaining({ check_key: key, status: 'blocking' }))
+      expect(JSON.stringify(result)).not.toContain('private-read-detail')
+    }
   })
 
   it.each([['warning', 200, true], ['blocking', 503, false]] as const)(
@@ -157,7 +211,7 @@ describe('OPS health HTTP contract', () => {
     const response = await GET(request())
     expect(response.status).toBe(503)
     expect(await response.json()).toMatchObject({
-      ok: false, status: 'warning', schema_ready: true, check_version: 'v4', fallback: true, checks: data,
+      ok: false, status: 'warning', schema_ready: true, check_version: 'v4', fallback: true, checks: [...data, ...healthyQueueRows],
     })
     expect(rpc.mock.calls).toEqual([['gridex_ops_health_checks_v5'], ['gridex_ops_health_checks_v4']])
   })

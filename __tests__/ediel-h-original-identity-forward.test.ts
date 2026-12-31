@@ -32,7 +32,8 @@ async function metadata(){return Promise.all(signatures.map(async signature=>(aw
 async function bodies(){return Promise.all(signatures.map(async signature=>(await db.query<{body:string}>("SELECT prosrc body FROM pg_proc WHERE oid=to_regprocedure($1)",[signature])).rows[0].body))}
 function raw(code:string,agency='9',li='OWN-END',reason=code==='Z04'?'Z25':'Z25',pointId=external){
  const segments=['UNH+SYNTHETIC+PRODAT:D:97A:UN:E2SE6A','BGM+'+code+'+SYNTHETIC','NAD+FR+60000:160:SVK','NAD+DO+40000:160:SVK','LIN+1++'+pointId+':::'+agency,'DTM+'+(code==='Z04'?'92:209910141330:203':'93:209910161330:203'),'CCI++Z13','CAV+'+reason,'RFF+LI:'+li,'RFF+Z05:NET','NAD+UD+199001011234:SE2:260']
- return "UNA:+.? '"+segments.join("'")+"'UNT+12+SYNTHETIC'"
+ // The legal sender also stands in UNB, so no agent has to be registered (20270120679360).
+ return "UNA:+.? 'UNB+UNOC:3+60000:ZZ+40000:ZZ+261013:1200+SYNTHETIC++23-DDQ-PRODAT'"+segments.join("'")+"'UNT+12+SYNTHETIC'UNZ+1+SYNTHETIC'"
 }
 async function call(name:string,sourceId=incoming,c=company,a=actor){
  await db.exec('SAVEPOINT source_call;SET LOCAL ROLE service_role')
@@ -120,7 +121,7 @@ it('forward preserves complete function metadata including OID, ownership, ACL a
 
 async function nationalSeed(li='FOREIGN-LI',requestCompany=company,requestEnvironment='test',open=true){
  const seeded=await seed('9',li,'Z22')
- const scope={messageIndex:0,messageReference:'SYNTHETIC',objectId:external,identityAgency:'9',registers:[{lineIndex:0,segmentIndex:4,lineNumber:'1',registerIndex:null,registerPosition:1}]}
+ const scope={messageIndex:0,messageReference:'SYNTHETIC',objectId:external,identityAgency:'9',registers:[{lineIndex:0,segmentIndex:5,lineNumber:'1',registerIndex:null,registerPosition:1}]}
  await insert('public.h_application_port',{source_id:incoming,company_id:company,payload_hash:hash(seeded.sourceRaw),basis:{assessmentId:id(30),headerDecision:'accepted',objects:[{...scope,applicationDecision:'accepted',reasonCodes:[]}]}})
  await insert('public.sc012_legal_port',{source_id:incoming,company_id:company,payload_hash:hash(seeded.sourceRaw),basis:{actorRole:'electricity_supplier',family:'PRODAT',code:'Z05',legalEdielId:'40000'}})
  await insert('public.sc012_rule_port',{source_id:incoming,company_id:company,payload_hash:hash(seeded.sourceRaw),basis:{declared:'finite captured source rule witness'}})

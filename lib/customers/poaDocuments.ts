@@ -7,6 +7,7 @@ import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
 import { renderFullmaktPdf } from '@/lib/email/fullmaktPdf'
 import { poaMailEvidence, poaMailEvidenceFingerprint } from '@/lib/email/poaMailEvidence'
 import { inspectPdfStructure } from '@/lib/documents/pdfStructure'
+import { RESTRICTED_CUSTOMER_LABEL } from '@/lib/customers/protectedCustomerMask'
 import { ensurePoaVerificationReference } from './poaEvidenceCompletion'
 
 type Row = Record<string, unknown>
@@ -122,15 +123,6 @@ async function downloadVerifiedArchive(path: string, scope: PoaDocumentScope, sh
   return pdf
 }
 
-/** Read only the original. Never regenerate, reserve or accept a customer-level fallback. */
-export async function readConfirmationPoaPdf(scope: PoaDocumentScope, path: string, hash: string): Promise<Buffer> {
-  const expected = `companies/${scope.companyId}/customers/${scope.customerId}/powers-of-attorney/${scope.powerOfAttorneyId}/fullmakt-${hash}.pdf`
-  if (path !== expected || !/^[a-f0-9]{64}$/.test(hash) || !Object.values(scope).every(x => /^[A-Za-z0-9_-]+$/.test(x))) {
-    throw new Error('confirmation_poa_archive_invalid')
-  }
-  return downloadVerifiedArchive(path, scope, hash)
-}
-
 // A lost pointer is not a first capture. Rebuilding from current company or
 // site data would replace the record of what was originally archived.
 function assertArchivePointer(path: string | null, archive: Row) {
@@ -239,12 +231,17 @@ export function poaPdfNeedsArchive(poa: Row): boolean {
   return Boolean(clean(archive.sha256)) && archive.original_upload !== true && archive.evidence_sha256 !== evidenceFingerprint(poa)
 }
 
+/** En skyddad kunds rad kommer maskerad, även filens sökväg, och kan inte jämföras med avtrycket. Då räknas bara om en fil är sparad. */
+function maskedPoaNeedsArchive(poa: Row): boolean {
+  return JSON.stringify(poa).includes(RESTRICTED_CUSTOMER_LABEL) ? !clean(poa.document_path) : poaPdfNeedsArchive(poa)
+}
+
 /** Vilka fullmakter på sidan som saknar en aktuell PDF. Klienten är den inloggades, så bolagsgränsen gäller. */
 export async function poaIdsNeedingPdf(client: Pick<SupabaseClient, 'from'>, ids: string[]): Promise<Set<string>> {
   if (!ids.length) return new Set()
   const result = await client.from('powers_of_attorney').select('id,reference,document_path,metadata,evidence_payload,fullmakt_snapshot,signed_scope_snapshot,scope_summary,scope,accepted_at,signed_at,signer_name,signer_identity_number,method').in('id', ids)
   if (result.error) throw result.error
-  return new Set(((result.data ?? []) as Row[]).filter(poaPdfNeedsArchive).map((row) => String(row.id)))
+  return new Set(((result.data ?? []) as Row[]).filter(maskedPoaNeedsArchive).map((row) => String(row.id)))
 }
 
 /** Läser bara den sparade filen. Skapar, kompletterar och skriver ingenting. */

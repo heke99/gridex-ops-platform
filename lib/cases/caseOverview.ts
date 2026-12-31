@@ -1,4 +1,5 @@
 import 'server-only'
+import { FINAL_INVOICE_WARN_DAYS } from '@/lib/admin/supplyEndTaskReview'
 import { workQueueCustomerHref } from '@/app/admin/work-queue/customerHref'
 import { canOpenCustomerDetail, getAdminPageRequirement, hasPermissionRequirement } from '@/lib/admin/accessModel'
 import { canOpenAdminHref } from '@/lib/admin/hrefAccess'
@@ -164,7 +165,8 @@ export async function readCaseOverview(input: {
   const ask = async (page: number, sources: string[], extras: unknown[], limit: number, part = own) => {
     const { data, error } = await rpc('gridex_case_overview_v1', {
       p_company_id: scope.companyId, p_customer_id: scope.customerId, p_sources: sources,
-      p_filter: { part, tab: filter.tab, type: filter.type, search, gridOwnerId: filter.gridOwnerId, from: filter.from, to: filter.to, protectedIds: [...hidden] },
+      p_filter: { part, tab: filter.tab, type: filter.type, search, gridOwnerId: filter.gridOwnerId, from: filter.from, to: filter.to, protectedIds: [...hidden],
+        finalInvoiceWarnDays: FINAL_INVOICE_WARN_DAYS },
       p_extra: extras, p_limit: limit, p_offset: (page - 1) * perPage,
     })
     if (error) throw error

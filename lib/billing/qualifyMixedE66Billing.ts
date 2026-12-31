@@ -74,6 +74,7 @@ export async function qualifyMixedE66BillingBatch(input: z.output<typeof mixedE6
         }
         const result = await supabaseService.rpc('gridex_set_metering_billing_gate', command)
         if (result.error) throw result.error
+        return result.data
       },
     })
     if (state === 'billable') eligible += 1

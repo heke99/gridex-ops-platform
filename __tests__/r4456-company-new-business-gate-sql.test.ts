@@ -9,6 +9,7 @@ import {
   APPROVER, CLIENT_A, CLIENT_B, GRIDEX, GRIDEX_ACTOR, OUTSIDER, PLATFORM_ADMIN, REGISTRAR, approve, approveFully, begin, createNewBusinessDatabase, decide, decideMessage,
   message, refusal, register, rollback, saveSystem, seed, setGate, SHARED_ADDRESS, uid,
 } from './helpers/newBusinessGateDatabase'
+import { applyMigrationsAfterCapture } from './helpers/forwardMigration'
 
 let db: PGlite
 const ALL = [GRIDEX, CLIENT_A, CLIENT_B]
@@ -18,7 +19,11 @@ const rows = async <T>(sql: string) => (await db.query<T>(sql)).rows
 const retestUntil = (lapsedAt: string) => beraknaFristMedTak(new Date(lapsedAt), regel.perioder[0].params, regel.helgflytt!).iso
 const dayBefore = async () => (await rows<{ at: string }>(`select (clock_timestamp() - interval '1 day')::text at`))[0].at
 
-beforeAll(async () => { db = await createNewBusinessDatabase() }, 300_000)
+// Som i drift: hela schemat och varje migrering som kommer efter schemafilen. Ägarens spärr för första Z03 är en av dem.
+beforeAll(async () => {
+  db = await createNewBusinessDatabase()
+  await applyMigrationsAfterCapture(db)
+}, 600_000)
 afterAll(async () => { await db.close() })
 beforeEach(() => begin(db))
 afterEach(() => rollback(db))

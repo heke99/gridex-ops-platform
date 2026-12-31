@@ -15,15 +15,40 @@ CREATE TABLE gridex_case_overview.resolutions (
   resolved_by uuid,
   -- Den som senast stod på ärendet när det löstes av systemet eller utan namngiven person.
   last_editor uuid,
+  -- Bara för hinder, som läsaren inte kan läsa själv. Följer hindrets kund när kunder slås ihop.
+  customer_id uuid REFERENCES public.customers(id) ON DELETE CASCADE,
   PRIMARY KEY (source, source_id)
 );
 CREATE INDEX case_resolutions_company_idx ON gridex_case_overview.resolutions (company_id);
+CREATE INDEX case_resolutions_customer_idx ON gridex_case_overview.resolutions (customer_id);
 ALTER TABLE gridex_case_overview.resolutions ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON gridex_case_overview.resolutions FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON gridex_case_overview.resolutions TO authenticated, service_role;
 CREATE POLICY case_resolutions_company_read ON gridex_case_overview.resolutions FOR SELECT TO authenticated
   USING ((SELECT public.gridex_is_current_session_allowed()) AND ((SELECT public.gridex_user_is_platform_admin())
     OR company_id IN (SELECT public.gridex_user_company_ids())));
+-- Kvittot syns bara för den som får läsa själva ärendet. En skyddad kunds ärende syns därför inte heller här (R19).
+-- Hindertabellen läses bara av servern. Hindrets kvitto prövas därför på kunden, med samma regel som tabellens egen spärr.
+CREATE POLICY protected_customer_select_guard ON gridex_case_overview.resolutions AS RESTRICTIVE FOR SELECT TO authenticated
+  USING (CASE source
+    WHEN 'customer_operation_tasks' THEN EXISTS (SELECT FROM public.customer_operation_tasks x WHERE x.id = source_id AND x.company_id = resolutions.company_id)
+    WHEN 'customer_info_requests' THEN EXISTS (SELECT FROM public.customer_info_requests x WHERE x.id = source_id AND x.company_id = resolutions.company_id)
+    WHEN 'customer_cases' THEN EXISTS (SELECT FROM public.customer_cases x WHERE x.id = source_id AND x.company_id = resolutions.company_id)
+    WHEN 'grid_owner_data_requests' THEN EXISTS (SELECT FROM public.grid_owner_data_requests x WHERE x.id = source_id AND x.company_id = resolutions.company_id)
+    WHEN 'grid_owner_information_requests' THEN EXISTS (SELECT FROM public.grid_owner_information_requests x WHERE x.id = source_id AND x.company_id = resolutions.company_id)
+    WHEN 'supplier_switch_requests' THEN EXISTS (SELECT FROM public.supplier_switch_requests x WHERE x.id = source_id AND x.company_id = resolutions.company_id)
+    WHEN 'customer_blockers' THEN customer_id IS NOT NULL AND customer_id NOT IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1(false))
+    ELSE false END);
+CREATE POLICY protected_customer_update_guard ON gridex_case_overview.resolutions AS RESTRICTIVE FOR UPDATE TO authenticated
+  USING (CASE source
+    WHEN 'customer_operation_tasks' THEN EXISTS (SELECT FROM public.customer_operation_tasks x WHERE x.id = source_id AND x.company_id = resolutions.company_id)
+    WHEN 'customer_info_requests' THEN EXISTS (SELECT FROM public.customer_info_requests x WHERE x.id = source_id AND x.company_id = resolutions.company_id)
+    WHEN 'customer_cases' THEN EXISTS (SELECT FROM public.customer_cases x WHERE x.id = source_id AND x.company_id = resolutions.company_id)
+    WHEN 'grid_owner_data_requests' THEN EXISTS (SELECT FROM public.grid_owner_data_requests x WHERE x.id = source_id AND x.company_id = resolutions.company_id)
+    WHEN 'grid_owner_information_requests' THEN EXISTS (SELECT FROM public.grid_owner_information_requests x WHERE x.id = source_id AND x.company_id = resolutions.company_id)
+    WHEN 'supplier_switch_requests' THEN EXISTS (SELECT FROM public.supplier_switch_requests x WHERE x.id = source_id AND x.company_id = resolutions.company_id)
+    WHEN 'customer_blockers' THEN customer_id IS NOT NULL AND customer_id NOT IN (SELECT gridex_protected_customers.hidden_links_from_caller_v1(false))
+    ELSE false END) WITH CHECK (true);
 
 -- Lägen som alltid är avslutade, oavsett tabell. "rejected" och "failed" står inte här: ett nej eller ett fel är inte löst.
 CREATE FUNCTION gridex_case_overview.final_v1() RETURNS text[]
@@ -77,15 +102,28 @@ BEGIN
     -- Ett namn som stod kvar från förra gången ärendet löstes räknas inte.
     v_actor := coalesce(v_actor, CASE WHEN v_new->>'resolved_by' IS DISTINCT FROM v_old->>'resolved_by' THEN nullif(v_new->>'resolved_by', '')::uuid END,
       CASE WHEN v_editor IS DISTINCT FROM nullif(v_old->>'updated_by', '')::uuid THEN v_editor END);
-    INSERT INTO gridex_case_overview.resolutions(source, source_id, company_id, resolved_at, resolved_by, last_editor)
-    VALUES (TG_TABLE_NAME, (v_new->>'id')::uuid, (v_new->>'company_id')::uuid, now(), v_actor, v_editor)
+    INSERT INTO gridex_case_overview.resolutions(source, source_id, company_id, resolved_at, resolved_by, last_editor, customer_id)
+    VALUES (TG_TABLE_NAME, (v_new->>'id')::uuid, (v_new->>'company_id')::uuid, now(), v_actor, v_editor,
+      CASE WHEN TG_TABLE_NAME = 'customer_blockers' THEN (v_new->>'customer_id')::uuid END)
     ON CONFLICT (source, source_id) DO UPDATE SET company_id = excluded.company_id, resolved_at = excluded.resolved_at,
-      resolved_by = excluded.resolved_by, last_editor = excluded.last_editor;
+      resolved_by = excluded.resolved_by, last_editor = excluded.last_editor, customer_id = excluded.customer_id;
   END IF;
   RETURN NULL;
 END
 $$;
 REVOKE ALL ON FUNCTION gridex_case_overview.record_resolution_v1() FROM PUBLIC;
+
+CREATE FUNCTION gridex_case_overview.follow_blocker_customer_v1() RETURNS trigger
+  LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $$
+BEGIN
+  UPDATE gridex_case_overview.resolutions r SET customer_id = NEW.customer_id
+    WHERE r.source = 'customer_blockers' AND r.source_id = NEW.id AND r.company_id = NEW.company_id;
+  RETURN NULL;
+END
+$$;
+REVOKE ALL ON FUNCTION gridex_case_overview.follow_blocker_customer_v1() FROM PUBLIC;
+CREATE TRIGGER case_overview_blocker_customer AFTER UPDATE OF customer_id ON public.customer_blockers FOR EACH ROW
+  WHEN (old.customer_id IS DISTINCT FROM new.customer_id) EXECUTE FUNCTION gridex_case_overview.follow_blocker_customer_v1();
 
 DO $migration$
 DECLARE v_table text;
@@ -98,7 +136,7 @@ BEGIN
 END
 $migration$;
 
--- p_filter: tab, type, search, gridOwnerId, from, to (svenska datum), protectedIds (kunder som bara får hittas på helt kundnummer),
+-- p_filter: tab, type, search, gridOwnerId, from, to (svenska datum), protectedIds (kunder som bara får hittas på helt kundnummer), finalInvoiceWarnDays,
 -- part: "oppna" läser bara det som inte är löst, "arkiv" bara det som är löst. Utan part läses båda.
 -- p_extra: rader från registrerade ärendekällor i appen (lib/cases/caseSources.ts). "replaces" är en lista med "<tabell>:<id>" som byts ut.
 CREATE FUNCTION public.gridex_case_overview_v1(
@@ -115,6 +153,8 @@ DECLARE
   v_to date := nullif(p_filter->>'to', '')::date;
   v_protected uuid[] := ARRAY(SELECT x::uuid FROM jsonb_array_elements_text(coalesce(p_filter->'protectedIds', '[]')) x);
   v_part text := nullif(p_filter->>'part', '');
+  -- Hur många dagar före sista dagen slutfakturan ska lyftas fram. Bestäms i lib/admin/supplyEndTaskReview.ts.
+  v_warn_days integer := (p_filter->>'finalInvoiceWarnDays')::integer;
   v_final text[] := gridex_case_overview.final_v1();
   -- Lägen som kan vara lösta först när uppföljaren eller svaret räknas in.
   v_maybe text[] := ARRAY['failed','rejected','negative_aperak','received','timeout','grid_owner_rejected_request','negative_aperak_received','z02_rejected'];
@@ -138,7 +178,7 @@ BEGIN
       -- Svaret har kommit: uppgiften väntar inte längre på någon.
       CASE WHEN t.task_type = 'ediel_ack_overdue' AND EXISTS (SELECT FROM public.gridex_ediel_ack_deadline_task_context_v1 a
         WHERE a.id = t.id AND a.company_id = t.company_id AND a.answered) THEN 'answered' ELSE t.status END AS status,
-      CASE WHEN t.task_type = 'final_invoice_pending' AND t.due_at < now() + interval '7 days' THEN 'critical' ELSE t.priority END AS priority,
+      CASE WHEN t.task_type = 'final_invoice_pending' AND t.due_at < now() + make_interval(days => v_warn_days) THEN 'critical' ELSE t.priority END AS priority,
       gridex_case_overview.type_v1(t.task_type) AS type, t.created_at, t.updated_at, t.resolved_at, NULL::uuid AS resolved_by, t.due_at,
       t.description AS detail
     FROM public.customer_operation_tasks t
