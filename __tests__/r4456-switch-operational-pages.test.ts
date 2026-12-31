@@ -66,7 +66,7 @@ vi.mock('@/components/admin/operations/SwitchT24Panel', () => ({ default: () => 
 vi.mock('@/components/admin/operations/Z03InvoiceePanel', () => ({ default: () => null, readZ03InvoiceeForSwitch: async () => null }))
 vi.mock('@/lib/ediel/operations/switchT24Watch', () => ({ readSwitchT24Timeline: async () => null }))
 vi.mock('@/lib/ediel/operations/moveInWatch', () => ({ readMoveInWatch: async () => null }))
-vi.mock('@/app/admin/cis/actions', () => ({ bulkQueueReadySupplierSwitchesAction: vi.fn(), queueSupplierSwitchOutboundAction: vi.fn() }))
+vi.mock('@/app/admin/cis/actions', () => ({ updateOutboundRequestStatusAction: vi.fn(), bulkQueueReadySupplierSwitchesAction: vi.fn(), queueSupplierSwitchOutboundAction: vi.fn() }))
 vi.mock('@/app/admin/operations/actions', () => ({ validateSupplierSwitchBeforeProcessingAction: vi.fn() }))
 vi.mock('@/app/admin/ediel/actions', () => ({ prepareSwitchZ03Action: vi.fn() }))
 
