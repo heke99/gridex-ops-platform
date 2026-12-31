@@ -16,10 +16,10 @@ const id=(n:number)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0')
 const userId=id(1),companyId=id(2),planId=id(3)
 const login={userId,companyId,isAdmin:true,isPlatformAdmin:true,roles:[]}
 const company={id:companyId,legal_name:'Bolag <script> AB',name:'Reservnamn',lifecycle_status:'active'}
-const auth='ediel_list_ca_root_decisions_v1',read='ediel_registry_recipient_preview_v1'
+const auth='ediel_list_ca_root_decisions_v1',read='ediel_registry_recipient_preview_v1',issuers='ediel_issuer_crl_status_v1'
 const root='c'.repeat(64),stamp=Date.parse('2026-12-30T20:01:02.345Z')
 const selected=(n:number,inventory='candidate')=>({state:'selected',inventory,
-  leaves:['candidate','refresh'].includes(inventory)?2:0,
+  leaves:['candidate','refresh','unchecked'].includes(inventory)?2:0,
   route:{companyId,planId,routeId:id(100+n),ownerId:id(200+n),actorId:id(300+n),
     market:'EL',role:'Netowner',source:'verified',environment:'production',family:'PRODAT',
     receiverEdielId:String(70000+n),wire:'e'.repeat(64),address:'protected@example.invalid',subaddress:null,
@@ -105,10 +105,10 @@ it('renders two redacted pages with their own Swedish reading times for the sele
   expect(from.mock.calls).toEqual([['companies']])
   expect(eq).toHaveBeenCalledWith('id',companyId)
   expect(not).toHaveBeenCalledWith('lifecycle_status','in','(suspended,closing,closed)')
-  for(const label of ['Bolag &lt;script&gt; AB','Resultat för 9 rader','Möjliga kopplingar','Befintliga registreringar',
+  for(const label of ['Bolag &lt;script&gt; AB','Resultat för 9 rader','Möjliga kopplingar','Redan kontrollerade',
     'Övriga att granska','första publiceringen','Tidigare adress okänd','mellan sidorna',
     'Sida 1 av 2','Sida 2 av 2','21:01:02','2026-12-30T20:01:02.353Z',
-    'Ediel-id okänt','annan väg','Granska befintlig registrering separat','uppslagsadress','ingen rätt att skicka']) expect(html).toContain(label)
+    'Ediel-id okänt','annan väg','Certifikatet är redan kontrollerat och har ett kvitto','uppslagsadress','ingen rätt att skicka']) expect(html).toContain(label)
   expect(html.match(/70001/g)).toHaveLength(1)
   expect(html.match(/70009/g)).toHaveLength(1)
   expect(html.match(/<button/g)).toHaveLength(1)
