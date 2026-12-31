@@ -105,7 +105,9 @@ beforeAll(async () => {
       in: (k:string,v:string[]) => {filters.set(k,v);return q},
       gt: (k:string,v:string) => {filters.set(k,v);return q},
       lt: (k:string,v:string) => {filters.set(k,v);return q},
+      lte: () => q, or: () => q,
       range: async () => {
+        if (table === 'customer_supply_periods') return {data:[]}
         expect(table).toBe('metering_points')
         expect(filters.get('company_id')).toBe(A)
         return {data:[{id:POINT_A,customer_id:CUSTOMER_A,site_id:id(76),grid_owner_id:id(79),status:'active'}]}

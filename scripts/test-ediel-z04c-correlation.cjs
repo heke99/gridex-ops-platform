@@ -25,8 +25,9 @@ test('AT-Z04C-SUPPLIER captured owner correlation SQL regression', () => {
   // The deployed owner body: the 20261018100000 fix and the executed-start
   // compensation 20261019170000, then edited by the production receipt
   // (20261229500000), the Z05LK scope (20270120250002), the cancellation of a
-  // received production (20270120340000) and the late ground (20270120541600). The regression proves each step.
-  assert.equal(result.effectiveBodySha256, '6dc2b36390c236f29828b1c5c91b0b6f84448236fcd229ac16a899eb10b9fe9a')
+  // received production (20270120340000), the late ground (20270120541600)
+  // and the check of the party in UNB (20270120679360). The regression proves each step.
+  assert.equal(result.effectiveBodySha256, '7d2565b73486c209f0eddd3b5d0d5b5049976cc7a35fc35c95815d2b0254ebdc')
   assert.equal(result.originalControl, false)
   for (const required of [
     'exact C cancels only the right confirmed future period and its switch; decoy untouched',

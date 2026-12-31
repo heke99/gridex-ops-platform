@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest'
+import { deliveryMeteringPeriods } from '@/lib/billing/deliveryMeteringPeriods'
 import { internalMeteringWindows } from '@/lib/billing/monthlyMeteringWindows'
 import { runMeteringMarketDataAutopilot } from '@/lib/metering/monthlyAutopilot'
 
@@ -286,4 +287,99 @@ it('samma punkt begärs i det vanliga månadsjobbet när brytaren är på', asyn
   await runMeteringMarketDataAutopilot({ ...later, internalDrafts: false })
   expect(io.route).toHaveBeenCalledOnce()
   expect(io.request).toHaveBeenCalledOnce()
+})
+
+// Bolag med fakturafil: samma leveransperiod som fakturaunderlaget.
+const exported = { ...options, internalDrafts: false, now: new Date('2026-12-15T10:00:00Z') }
+const hoursBetween = (from: string, to: string) => {
+  const start = Date.parse(from)
+  return Array.from({ length: (Date.parse(to) - start) / 3600000 }, (_, i) => ({ ...owner, id: String(i).padStart(3, '0'),
+    revision_status: 'current', quantity_kwh: '1', status: 'valid',
+    period_start: new Date(start + i * 3600000).toISOString(), period_end: new Date(start + (i + 1) * 3600000).toISOString() }))
+}
+const MONTH = ['2026-10-31T23:00:00.000Z', '2026-11-30T23:00:00.000Z'] as const
+const START = '2026-11-14T00:00:00+01:00', END = '2026-11-20T00:00:00+01:00'
+const ended = { ...period, status: 'ended', start_date: '2026-01-01', market_start_at: '2026-01-01T00:00:00+01:00', end_date: '2026-11-19', market_end_at: END }
+const deliveries = [
+  ['start mitt i månaden', { ...period, market_start_at: START }, START, MONTH[1]],
+  ['slut mitt i månaden', ended, MONTH[0], END],
+  ['start och slut i månaden', { ...ended, start_date: '2026-11-14', market_start_at: START }, START, END],
+  ['hel månad', { ...period, market_start_at: '2026-01-01T00:00:00+01:00' }, ...MONTH],
+] as const
+
+it.each(deliveries)('fakturafil: %s är klar med periodens alla timmar', async (_name, supply, from, to) => {
+  io.periods.mockResolvedValue([supply])
+  io.rows.customer_contracts = [{ ...contract, starts_at: supply.market_start_at.slice(0, 10) }]
+  io.rows.normalized_metering_values_readable_v1 = hoursBetween(from, to)
+  expect(await runMeteringMarketDataAutopilot(exported)).toMatchObject({ checked: 1, complete: 1, review: 0, requested: 0, stopped: 0 })
+  expect(io.task).not.toHaveBeenCalled()
+  expect(io.request).not.toHaveBeenCalled()
+})
+
+it.each(deliveries.flatMap(row => (['första', 'mellersta', 'sista'] as const).map(hour => [...row, hour] as const)))(
+  'fakturafil: %s spärras när en timme saknas (%5$s)', async (_name, supply, from, to, hour) => {
+    io.enabled.mockResolvedValue(false)
+    io.periods.mockResolvedValue([supply])
+    io.rows.customer_contracts = [{ ...contract, starts_at: supply.market_start_at.slice(0, 10) }]
+    const all = hoursBetween(from, to)
+    all.splice(hour === 'första' ? 0 : hour === 'sista' ? all.length - 1 : Math.floor(all.length / 2), 1)
+    io.rows.normalized_metering_values_readable_v1 = all
+    expect(await runMeteringMarketDataAutopilot(exported)).toMatchObject({ checked: 1, complete: 0, review: 1 })
+    expect(io.task).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ companyId: 'our', customerId: 'buyer',
+      taskType: 'contact_grid_owner', description: expect.stringContaining('Begär mätvärden för 2026-11') }))
+  })
+
+it.each([
+  ['start utan klockslag', [{ ...period, market_start_at: '2026-11-14' }]],
+  ['start saknas', [{ ...period, market_start_at: null, start_date: '2026-11-14' }]],
+  ['okänd källa', [{ ...period, source: 'manual', market_start_at: START, start_date: '2026-11-14' }]],
+  ['slut utan klockslag', [{ ...ended, market_end_at: '2026-11-20' }]],
+  ['slut saknas', [{ ...ended, market_end_at: null }]],
+  ['pågående avslut utan källa', [{ ...ended, status: 'ending' }]],
+  ['överlappande leveranser', [ended, { ...period, id: 'second', market_start_at: START }]],
+  ['kundbyte där det första slutet är okänt', [{ ...ended, customer_id: 'other', market_end_at: null }, { ...period, id: 'second', market_start_at: END }]],
+  ['annan kund', [{ ...ended, customer_id: 'other' }]],
+  ['annat bolag', [{ ...ended, company_id: 'other' }]],
+])('fakturafil: %s ger kontroll av hela månaden', async (_name, periods) => {
+  io.enabled.mockResolvedValue(false)
+  io.periods.mockResolvedValue(periods)
+  io.rows.customer_contracts = [{ ...contract, starts_at: '2026-01-01' }]
+  expect((await deliveryMeteringPeriods('our', '2026-11', [point])).size).toBe(0)
+  io.rows.normalized_metering_values_readable_v1 = hoursBetween(START, END)
+  expect((await runMeteringMarketDataAutopilot(exported)).review).toBe(1)
+  io.rows.normalized_metering_values_readable_v1 = hoursBetween(...MONTH)
+  expect((await runMeteringMarketDataAutopilot(exported)).complete).toBe(1)
+})
+
+it('fakturafil: sommarmånaden räknas i normaltid som underlaget', async () => {
+  io.periods.mockResolvedValue([{ ...period, market_start_at: '2026-01-01T00:00:00+01:00' }])
+  expect((await deliveryMeteringPeriods('our', '2026-07', [point])).get('meter')?.map(row => row.expectedPeriod)).toEqual([{ start: '2026-06-30T23:00:00.000Z', end: '2026-07-31T23:00:00.000Z' }])
+  io.civil.mockResolvedValue(new Set(['supply']))
+  expect((await deliveryMeteringPeriods('our', '2026-07', [point])).get('meter')?.map(row => row.expectedPeriod)).toEqual([{ start: '2026-06-30T22:00:00.000Z', end: '2026-07-31T22:00:00.000Z' }])
+})
+
+it.each([['terminated', 'monthly', 1], ['terminated', 'quarter_hour', 0], ['active', 'quarter_hour', 0]] as const)(
+  'fakturafil: ett %s avtal med %s avgör upplösningen för timvärden', async (status, interval_resolution, complete) => {
+    io.enabled.mockResolvedValue(false)
+    io.periods.mockResolvedValue([ended])
+    io.rows.customer_contracts = [{ ...contract, status, starts_at: '2026-11-14' }]
+    io.rows.contract_price_snapshots = [{ ...snapshot, snapshot_json: { interval_resolution } }]
+    io.rows.normalized_metering_values_readable_v1 = hoursBetween(MONTH[0], END)
+    expect(await runMeteringMarketDataAutopilot(exported)).toMatchObject({ complete, review: 1 - complete })
+  })
+
+it.each(['inget', 'första', 'andra', 'fel kund'] as const)('fakturafil: kundbyte i månaden prövar varje kunds period, fel: %s', async fault => {
+  io.enabled.mockResolvedValue(false)
+  io.periods.mockResolvedValue([{ ...ended, id: 'first', customer_id: 'before', contract_id: 'earlier' }, { ...period, market_start_at: END }])
+  io.rows.customer_contracts = [{ ...contract, starts_at: '2026-11-20' }, { ...contract, id: 'earlier', customer_id: 'before', status: 'terminated', contract_price_snapshot_id: 'older' }]
+  io.rows.contract_price_snapshots = [snapshot, { ...snapshot, id: 'older', customer_id: 'before', contract_id: 'earlier' }]
+  const first = hoursBetween(MONTH[0], END).map(row => ({ ...row, id: 'a' + row.id, customer_id: 'before' }))
+  const second = hoursBetween(END, MONTH[1]).map(row => ({ ...row, id: 'b' + row.id }))
+  if (fault === 'första') first.pop()
+  if (fault === 'andra') second.shift()
+  if (fault === 'fel kund') first[first.length - 1].customer_id = 'buyer'
+  io.rows.normalized_metering_values_readable_v1 = [...first, ...second]
+  expect((await deliveryMeteringPeriods('our', '2026-11', [point])).get('meter')).toHaveLength(2)
+  const result = await runMeteringMarketDataAutopilot(exported)
+  expect(result).toMatchObject({ checked: 1, complete: fault === 'inget' ? 1 : 0, review: fault === 'första' || fault === 'andra' ? 1 : 0, stopped: fault === 'fel kund' ? 1 : 0 })
 })

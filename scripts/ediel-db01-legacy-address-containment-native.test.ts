@@ -42,6 +42,22 @@ const chain = nationalRescissionNativeChain({provider: provider.send, sourceSess
 const rpc = supabaseService.rpc.bind(supabaseService) as unknown as
   (name: string, args: Record<string, unknown>) => PromiseLike<{data: unknown; error: unknown}>
 type Json = Record<string, unknown>
+// Den här databasen är BASE56 med en fast lista ändringar. Kontrollen av signerat avtal (20270120679288) finns inte
+// där. Den kontrollen svarar 'ready' när avtalet redan har en källa från utgivaren. Här krävs därför samma källa,
+// och att funktionen verkligen saknas. Allt annat går till databasen.
+const currentRpc = (name: string, args: Record<string, unknown>) => {
+  if (name !== 'ediel_ensure_signed_contract_sources_v1') return rpc(name, args)
+  const [absent, issued] = sql<[boolean, boolean]>(`SELECT jsonb_build_array(
+    NOT EXISTS(SELECT FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+      WHERE n.nspname='public' AND p.proname='ediel_ensure_signed_contract_sources_v1'),
+    EXISTS(SELECT FROM gridex_contract_source_intake.artifacts a WHERE a.company_id=${literal(args.p_company_id)}
+      AND a.contract_id=${literal(args.p_contract_id)} AND a.environment=${literal(args.p_environment)}
+      AND a.kind='contract_requested_method' AND a.issuer_key_id IS NOT NULL))`)
+  expect({absent, issued}).toEqual({absent: true, issued: true})
+  return Promise.resolve({error: null, data: {status: 'ready', companyId: args.p_company_id, contractId: args.p_contract_id,
+    customerId: args.p_customer_id, siteId: args.p_site_id, meteringPointId: args.p_point_id, environment: args.p_environment,
+    actorUserId: args.p_actor_user_id, at: args.p_at}})
+}
 type Authorized = Awaited<ReturnType<typeof chain.authorized>>
 type Handoff = {version: 1; companyId: string; actorUserId: string; partyId: string; addressId: string;
   certificateId: string; historicalId: string; hOriginalId: string; profileId: string;
@@ -598,7 +614,7 @@ if (phase === 'historical') {
         calls.push([args.p_company_id, args.p_actor_user_id])
         return rpc(name, {...args, p_draft: {...args.p_draft as Json, partyAddressId: h.addressId}})
       }
-      return rpc(name, args)
+      return currentRpc(name, args)
     }) as typeof supabaseService.rpc)
     const f = await lkOperation(), {original} = f
     expect(calls).toEqual([[f.companyId, f.actorUserId]])
@@ -658,7 +674,7 @@ if (phase === 'historical') {
         calls++
         return rpc(name, {...args, p_draft: {...args.p_draft as Json, partyAddressId: h.addressId}})
       }
-      return rpc(name, args)
+      return currentRpc(name, args)
     }) as typeof supabaseService.rpc)
     // The unchanged declared source fixture can block at a real earlier owner;
     // later NULL/output assertions remain strict and then are NOT_REACHED.
