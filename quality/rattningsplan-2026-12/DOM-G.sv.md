@@ -2,11 +2,11 @@
 
 66 fall. RÄTTAD: 57, FINNS EJ: 1, VÄNTAR V: 6, ÄGARBESLUT: 2.
 
-Inga verkliga aktörsintyg eller godkännanden är ändrade och ingen startspärr är borttagen. Superadmin räcker ensam som beslutsfattare. Migreringarna 20270120679500 till 20270120679506 är inte körda mot någon fjärrdatabas. Schemafil och databastyper är inte uppdaterade; det görs i det ordinarie exportflödet.
+Inga verkliga aktörsintyg eller godkännanden är ändrade och ingen startspärr är borttagen. Superadmin räcker ensam som beslutsfattare. Migreringarna 20270120679500 till 20270120679507 är inte körda mot någon fjärrdatabas. Schemafil och databastyper är inte uppdaterade; det görs i det ordinarie exportflödet.
 
 Före och efter: de nio provfiler som hör till certifikat, bevispaket, behörighet, testcentret och kopplingar gav 22 fel mot grenens startpunkt och inga fel efter rättningen. Siffror för databasproven står i tabellen. AGT-03, PROD-41, PROD-44, PROD-99, PROD-170 och PROD-221 har prov efter rättningen men ingen egen körning mot den gamla koden är sparad.
 
-Kvar för samordnaren: registrera de sju migreringarnas kontrollsummor i migration-history-manifest.json och kör den ordinarie schemaexporten.
+Kvar för samordnaren: registrera de åtta migreringarnas kontrollsummor i migration-history-manifest.json och kör den ordinarie schemaexporten.
 
 Bolagsgränsen: 20270120679505 rättar brister som bolagsprovet hittade. Testkörning, testinställning och ruttguide tog emot certifikat, motpart, transportprofil och brevlåda från ett annat bolag. Ruttguiden och balansansvarig prövade inte handläggarens rätt i databasen. Kontrolljobbet svarade olika för ett okänt och ett främmande jobb.
 
@@ -19,6 +19,7 @@ Bolagsgränsen: 20270120679505 rättar brister som bolagsprovet hittade. Testkö
 | 20270120679504_ediel_wizard_and_brp_single_switch.sql | 68f9f645c25a648a4120c9a7f61d35e65d6376d7f05d1511092d44969d2fa376 |
 | 20270120679505_ediel_test_and_route_references.sql | 00061ee5851c3ee0e815c594a8fbc87426847d6601b74e884922bf161afe4305 |
 | 20270120679506_ediel_system_test_cleanup_and_settings.sql | 7fb946e5f064f15ab038e248d3cb88a6bfd18509210d27346bf4290c5157b13c |
+| 20270120679507_registry_route_closure_keeps_company_live.sql | 286caa79a694d680e27a9d2106770aa77ff3c1b13e3eaa3a729e6d33c34eebf0 |
 
 | Fall | Dom | Vad | Bevis |
 |---|---|---|---|

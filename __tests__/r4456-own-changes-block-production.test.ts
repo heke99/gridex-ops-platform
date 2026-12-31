@@ -6,6 +6,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { ACTOR_SETTING, MAILBOX, PACK, PRODAT_ROUTE, TEST_ROUTE, UTILTS_ROUTE, createProductionActivationDatabase } from './helpers/productionActivationDatabase'
 import { CLIENT_A, GRIDEX, uid } from './helpers/newBusinessGateDatabase'
+import { applyForwardMigration } from './helpers/forwardMigration'
 
 let db: PGlite
 const quiet = (sql: string) => db.exec(`set local session_replication_role=replica; ${sql}; set local session_replication_role=origin`)
@@ -25,6 +26,7 @@ const certificate = (source: string, own: boolean) => `insert into ediel_certifi
 
 beforeAll(async () => {
   db = await createProductionActivationDatabase()
+  await applyForwardMigration(db, '20270120679507_registry_route_closure_keeps_company_live')
   await db.exec(`set session_replication_role=replica;
     insert into platform_actor_routes(id,actor_id,message_family,environment,party_id,interchange_party_id,communication_address,is_verified,auto_send_allowed,status) values ('${REGISTRY}','${REGISTRY_ACTOR}','PRODAT','production','61234','61234','nat@nat.test',true,true,'active');
     insert into communication_routes(id,company_id,route_name,target_system,environment_type,target_email,endpoint) values ('${COMMUNICATION}','${GRIDEX}','Nytt nät','ediel','production','nat@nat.test','nat@nat.test');
@@ -155,6 +157,68 @@ describe('mottagarens adress', () => {
     await db.exec(`update communication_routes set target_email='ny@nat.test',endpoint='ny@nat.test' where id='${COMMUNICATION}'`)
     await db.exec(`update ediel_route_profiles set smtp_to='ny@nat.test',receiver_email='ny@nat.test' where id='${NEW_ROUTE}'`)
     expect(await state()).toEqual(LIVE)
+  })
+})
+
+describe('en nätägare vars registerrad har spärrats eller ersatts', () => {
+  const HELD = `update platform_actor_routes set is_verified=false,status='needs_review',auto_send_allowed=false where id='${REGISTRY}'`
+  const change = (set: string) => `update ediel_route_profiles set ${set} where id='${NEW_ROUTE}'`
+  beforeEach(async () => { await db.exec(registryRoute()); await db.exec(HELD); expect(await state()).toEqual(LIVE) })
+
+  it.each(['is_enabled=false', 'is_active=false', 'is_enabled=false,is_active=false'])('vägen stängs med %s och bolaget är kvar i drift', async (set) => {
+    await db.exec(change(set))
+    expect(await state()).toEqual(LIVE); expect(await changed()).toEqual([])
+    // En senare systemuppdatering ändrar inte det.
+    await db.exec(NEW_PACK); expect(await state()).toEqual(LIVE)
+  })
+
+  it.each([
+    ['avsändare', `sender_ediel_id='54322'`], ['avsändarens subadress', `sender_subaddress='NY'`], ['brevlåda', `mailbox_id='${uid(41)}'`], ['transport', `transport_profile_id='${uid(311)}'`],
+    ['eget certifikat', `certificate_id='${uid(312)}'`], ['mottagare', `receiver_ediel_id='77777'`], ['adress', `receiver_email='annan@okand.test'`],
+  ])('%s som ändras i samma skrivning spärrar', async (_, set) => {
+    await quiet(`alter table ediel_route_profiles drop constraint if exists ediel_route_profiles_transport_profile_id_fkey`)
+    await quiet(change(`is_enabled=false,${set}`)); await capture()
+    expect(await state()).toEqual(BLOCKED); expect(await changed()).toEqual(['routes'])
+    expect(await state(CLIENT_A)).toMatchObject({ state: 'live', locked: false })
+  })
+
+  it('vägen öppnas igen utan att registret har verifierat den', async () => {
+    await db.exec(change('is_enabled=false')); expect(await state()).toEqual(LIVE)
+    await db.exec(change('is_enabled=true')); expect(await state()).toEqual(BLOCKED)
+  })
+
+  it('vägen öppnas igen när registret har verifierat den', async () => {
+    await db.exec(change('is_enabled=false'))
+    await quiet(`update platform_actor_routes set is_verified=true,status='active' where id='${REGISTRY}'`)
+    await db.exec(change('is_enabled=true')); expect(await state()).toEqual(LIVE)
+  })
+
+  it('en egen väg utan koppling till registret som stängs spärrar som förut', async () => {
+    await db.exec(`update ediel_route_profiles set is_enabled=false where id='${PRODAT_ROUTE}'`)
+    expect(await state()).toEqual(BLOCKED); expect(await changed()).toEqual(['routes'])
+  })
+})
+
+describe('mottagarens certifikat förnyas', () => {
+  const OLD = uid(313)
+  const old = certificate('manual', false).replace(CERTIFICATE, OLD)
+  beforeEach(async () => {
+    await quiet(`${old}; ${registryRoute()}; update ediel_route_profiles set receiver_certificate_id='${OLD}' where id in ('${NEW_ROUTE}','${PRODAT_ROUTE}'); ${certificate('expisoft_ldap', false)}`)
+    await capture(); await approved()
+  })
+  const link = (route: string, id: string) => db.exec(`update ediel_route_profiles set receiver_certificate_id='${id}' where id='${route}'`)
+
+  it('ett hämtat certifikat ersätter ett handregistrerat på en registerväg', async () => {
+    await link(NEW_ROUTE, CERTIFICATE)
+    expect((await state()).state).toBe('live'); expect(await changed()).toEqual([])
+  })
+  it.each([
+    ['ett annat handregistrerat certifikat läggs in på registervägen', async () => { await quiet(old.replace(OLD, uid(314))); await link(NEW_ROUTE, uid(314)) }],
+    ['en egen väg byter certifikat', () => link(PRODAT_ROUTE, CERTIFICATE)],
+    ['bolagets eget certifikat byts på registervägen', () => db.exec(`update ediel_route_profiles set receiver_certificate_id='${CERTIFICATE}',certificate_id='${CERTIFICATE}' where id='${NEW_ROUTE}'`)],
+  ])('%s spärrar', async (_, act) => {
+    await act()
+    expect((await state()).state).toBe('blocked'); expect(await changed()).toContain('routes')
   })
 })
 
