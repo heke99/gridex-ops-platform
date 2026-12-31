@@ -124,10 +124,14 @@ export async function runInboundEdielMailEngine(
     }),
   );
 
+  // Ett jobb räknar ett försök redan när det reserveras. Schemakörningen reserverar därför få åt gången,
+  // så att en avbruten körning inte lämnar många jobb reserverade utan att ha påbörjats.
+  const processLimit = input.processLimit ?? envInt("EDIEL_INBOUND_PROCESS_LIMIT", 50);
+  const processBatch = scheduled && input.processLimit === undefined ? Math.min(processLimit, 10) : processLimit;
   const processQueue = () => processQueuedInboundProcessingJobs({
     workerId,
     environment,
-    limit: input.processLimit ?? envInt("EDIEL_INBOUND_PROCESS_LIMIT", 50),
+    limit: processBatch,
     actorUserId: input.actorUserId ?? null,
     ...(durableRuntime ? { completeE66Classification: durableRuntime.completeE66Classification } : {}),
     allowTestEnvironmentBusinessEffects: input.allowTestEnvironmentBusinessEffects === true,
@@ -135,7 +139,7 @@ export async function runInboundEdielMailEngine(
   const queueResult = await processQueue();
   // Hämtningen kan ge fler mejl än en omgång klarar. En full omgång följs av en till så länge tiden räcker.
   let jobs = queueResult.processed + queueResult.failed;
-  while (scheduled && input.processLimit === undefined && jobs >= 50 && Date.now() < engineStarted + 130_000) {
+  while (scheduled && input.processLimit === undefined && jobs >= processBatch && Date.now() < engineStarted + 130_000) {
     const more = await processQueue();
     jobs = more.processed + more.failed;
     queueResult.processed += more.processed;
