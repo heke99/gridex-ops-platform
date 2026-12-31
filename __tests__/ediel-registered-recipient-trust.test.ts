@@ -297,7 +297,7 @@ it('keeps sending with the previous list after its time, with an alarm at once, 
   // En ny väg godkänns bara med listor som gäller.
   expect(await ready()).toBe(false)
   expect(await evidence()).toEqual({ status: 'held', reason: 'crl_missing' })
-  expect((await readIssuerLists(ADMIN)).lists[1]).toMatchObject({ current: false, problem: expect.stringContaining('sänds vidare med den') })
+  expect((await readIssuerLists(ADMIN)).lists[1]).toMatchObject({ current: false, problem: expect.stringContaining('Systemet använder den fortfarande när det skickar krypterade meddelanden.') })
   // now() är transaktionens start. Larmet prövas därför med listans sparade tid flyttad bakåt.
   await saved('v3', `this_update=now()-interval '1 hour',next_update=now()-interval '1 second'`)
   expect(await alarms()).toEqual(['crl_overdue'])
