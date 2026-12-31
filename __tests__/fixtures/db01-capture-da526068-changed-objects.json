@@ -1,0 +1,37 @@
+{
+ "changed": [
+  [
+   "public",
+   "FUNCTION",
+   "ediel_commit_registry_changes_v1(uuid, uuid, jsonb, jsonb, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_confirm_registry_changes_v1(uuid, uuid, jsonb, jsonb, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_preview_registry_changes_v1(uuid, uuid, jsonb, jsonb)"
+  ]
+ ],
+ "modified": [
+  [
+   "public",
+   "FUNCTION",
+   "ediel_commit_registry_changes_v1(uuid, uuid, jsonb, jsonb, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_confirm_registry_changes_v1(uuid, uuid, jsonb, jsonb, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_preview_registry_changes_v1(uuid, uuid, jsonb, jsonb)"
+  ]
+ ],
+ "removed": []
+}

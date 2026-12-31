@@ -1041,6 +1041,7 @@
     "20270120679274_registry_recipient_preview.sql": "89e6c26aa096ef9d9a8299dd3601de992cc2654a291019f57ff3572a7067315f",
     "20270120679275_registry_recipient_projection_scope.sql": "254f275fe07c4d2fdacfb32eddebe114e0ec964408b06f6dab8e64f150f014ba",
     "20270120679276_registry_review_owner_history.sql": "f4fc2e90130c044f0f07430c15c3eff232d2c158cd4c55141f6ba52c84c77fc8",
+    "20270120679277_registry_change_timeout.sql": "788b2c58b5234985e25669bccd29afaacba25a376510d12eb657de6684443c43",
     "20270120679278_manual_mail_controlled_open.sql": "af657b0db2c93c9c101f669aa5fd2a138033ecd554664433f4e75f09c44ec445",
     "20270120679279_ediel_message_session_metadata.sql": "ecb6c4633a06fa70fecf80aa5c12e5a8ba743261b251409b7d64899e0aae90c2",
     "20270120679280_ediel_unresolved_notice_columns.sql": "7202c85cc241394572d90d4c611273ae8989ea3ef5bb3c58466e196e95b9f750",
