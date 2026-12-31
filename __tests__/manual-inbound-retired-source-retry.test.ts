@@ -198,7 +198,8 @@ it('acknowledges a retired unseen retry through the actual poller and continues 
   expect(io.tables.manual_inbound_messages).toHaveLength(1)
   expect(io.tables.manual_inbound_messages[0].provider_message_id).toBe('<new-2@example.invalid>')
   expect(io.tables.inbound_operation_events).toHaveLength(1)
-  expect(io.flags).toEqual([{ uid: 7, flags: ['\\Seen'] }, { uid: 8, flags: ['\\Seen'] }])
+  // Nya brev går före omtag i samma varv.
+  expect(io.flags).toEqual([{ uid: 8, flags: ['\\Seen'] }, { uid: 7, flags: ['\\Seen'] }])
   expect(io.correlation).toHaveBeenCalledTimes(2)
 })
 

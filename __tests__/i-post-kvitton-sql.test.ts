@@ -10,7 +10,7 @@ const FINGER = '2'.repeat(64), RAW = '1'.repeat(64)
 let db: PGlite
 const rows = async <T = Record<string, unknown>>(sql: string, params: unknown[] = []) => (await db.query<T>(sql, params)).rows
 const seed = (sql: string) => db.exec(`set session_replication_role = replica; ${sql}; set session_replication_role = origin;`)
-const asRole = async <T>(role: string, sql: string, params: unknown[] = []) => db.transaction(async tx => { await tx.exec(`set local role ${role}`); return (await tx.query<T>(sql, params)).rows })
+const asRole = async <T>(role: string, sql: string, params: unknown[] = []) => db.transaction(async tx => { await tx.exec(`set local row_security = on; set local role ${role}`); return (await tx.query<T>(sql, params)).rows })
 const context = (company: string | null = A) => ({ company_id: company, customer_id: company && kund, request_id: company && fraga })
 const booking = (purpose: string, attempt = forsok, company: string | null = A) => ({ version: 1, attempt_id: attempt, status: 'processing', mode: purpose === 'bilaga' ? 'transcription_only' : 'read_only', review_required: true,
   started_at: '2026-12-31T10:00:00.000Z', model: 'modell-x', context: context(company),
@@ -124,7 +124,7 @@ describe('en bilagedel i taget', () => {
     expect(await part(2)).toEqual([{ mimePart: 2, filename: 'b' }])
     expect(await part(3)).toHaveLength(2)
     expect(await part(9)).toEqual([])
-    expect(await part(2, B)).toBeUndefined()
-    expect(await part(2, null)).toBeUndefined()
+    expect(await part(2, B)).toBeNull()
+    expect(await part(2, null)).toBeNull()
   })
 })

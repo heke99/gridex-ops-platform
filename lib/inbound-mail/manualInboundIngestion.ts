@@ -6,7 +6,8 @@ import {
   type ManualFacilityParseResult,
 } from '@/lib/customer-operations/manualFacilityResponseParser'
 import { assertPlatformSchemaReady } from '@/lib/platform/schemaReadiness'
-import { createManualInboundLookups, resolveManualInboundCorrelation } from '@/lib/inbound-mail/manualInboundCorrelation'
+import { createManualInboundLookups } from '@/lib/inbound-mail/manualInboundLookups'
+import { resolveManualInboundCorrelation } from '@/lib/inbound-mail/manualInboundCorrelation'
 import { autoReplyReason } from '@/lib/inbound-mail/autoReply'
 import { assessManualReply, authoredManualReply, authoredManualReplyRequiresReview, stripQuotedManualReplyHtml } from '@/lib/inbound-mail/manualReplyAssessment'
 import { recordManualCounterpartyReply } from '@/lib/inbound-mail/manualCounterpartyReply'
@@ -16,6 +17,7 @@ import { createHash } from 'node:crypto'
 import { interpretManualMail } from '@/lib/inbound-mail/manualMailInterpretation'
 import { applyManualCommercialReply, continueManualCommercialReply, markManualReplyContinuationFailed, reviewManualReply } from '@/lib/inbound-mail/manualReplyApplication'
 import { normalizeManualFacilityFacts } from '@/lib/inbound-mail/manualFacilityFacts'
+import { unattributedDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { extractManualCustomerIdentityHints, manualCustomerIdentityMatches } from '@/lib/inbound-mail/manualCustomerIdentity'
 import { prepareManualMailDocuments, type ManualDocumentUnit } from '@/lib/inbound-mail/manualMailDocumentParser'
@@ -262,9 +264,10 @@ async function persistRawInbound(input: {
       if (!mayStrengthen) return { inboundId: String(existing.id), existing, receivedAt, duplicate: true }
       const strengthened = { processing_state: 'received', attachments: input.email.attachments ?? [],
         extracted_payload: { ...record(stored), source_fingerprint: fingerprint, source_fingerprint_version: 2 } }
-      const changed = await supabaseService.from('manual_inbound_messages').update(strengthened)
-        .eq('id', String(existing.id)).eq('extracted_payload', JSON.stringify(record(stored)))
-        .is('company_id', null).in('resolution_status', ['unmatched', 'ambiguous']).select('id').maybeSingle()
+      // Only a letter without a company can be changed here.
+      const query = unattributedDb().from('manual_inbound_messages').update(strengthened) as ReturnType<ReturnType<typeof supabaseService.from>['update']>
+      const changed = await query.eq('id', String(existing.id)).eq('extracted_payload', JSON.stringify(record(stored)))
+        .in('resolution_status', ['unmatched', 'ambiguous']).select('id').maybeSingle()
       if (changed.error) throw changed.error
       // Another worker changed it meanwhile. The mailbox retries this letter.
       if (!changed.data) throw new Error('manual_mail_source_changed')

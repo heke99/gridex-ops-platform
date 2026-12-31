@@ -247,12 +247,18 @@ it('rejects a workbook ZIP checksum mismatch even when declared lengths match', 
 
 it('shares the expanded ZIP budget across all workbook attachments', async () => {
   const { bytes } = spreadsheet([{ name: 'Svar', rows: [['Avtalsslut', '2027-03-31']] }])
-  const archive = XLSX.CFB.read(bytes, { type: 'buffer' })
-  XLSX.CFB.utils.cfb_add(archive, 'padding.dat', Buffer.alloc(9 * 1024 * 1024, 65))
-  const padded = XLSX.CFB.write(archive, { type: 'buffer', fileType: 'zip', compression: true }) as Buffer
-  const result = await prepareManualMailDocuments([attachment(padded, 'A.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 1),
-    attachment(padded, 'B.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 2)])
+  const padded = (fill: number) => {
+    const archive = XLSX.CFB.read(bytes, { type: 'buffer' })
+    XLSX.CFB.utils.cfb_add(archive, 'padding.dat', Buffer.alloc(9 * 1024 * 1024, fill))
+    return XLSX.CFB.write(archive, { type: 'buffer', fileType: 'zip', compression: true }) as Buffer
+  }
+  const read = (first: Buffer, second: Buffer) => prepareManualMailDocuments([attachment(first, 'A.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 1),
+    attachment(second, 'B.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 2)])
+  const result = await read(padded(65), padded(66))
   expect(result.status).toBe('needs_review'); expect(result.reasons).toContain('document_archive_expansion_limit')
+  // Samma fil packas upp en gång och tar därför bara plats en gång.
+  const same = await read(padded(65), padded(65))
+  expect(same.status).toBe('completed'); expect(new Set(same.units.map(unit => unit.attachmentId)).size).toBe(2)
 })
 
 it('rejects too many sheets and excess cells or text instead of truncating them', async () => {
