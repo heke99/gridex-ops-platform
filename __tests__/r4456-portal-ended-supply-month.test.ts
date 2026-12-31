@@ -11,13 +11,14 @@ import { stockholmMonthBounds } from '@/lib/time/stockholm'
 let db: PGlite
 const [company, other] = [randomUUID(), randomUUID()]
 type Month = { month_key: string; total_kwh: number; is_complete: boolean; expected_seconds: number }
+let meter = 0
 async function supply(end: string, own: string, change = '') {
   const [customer, site, point, period] = Array.from({ length: 4 }, () => randomUUID())
   await db.exec(`set session_replication_role=replica;
     insert into customers(id,company_id) values('${customer}','${own}');
     insert into customer_sites(id,company_id,customer_id) values('${site}','${own}','${customer}');
     insert into metering_points(id,company_id,customer_id,site_id,customer_site_id,metering_point_id,measurement_type)
-      values('${point}','${own}','${customer}','${site}','${site}','735999000000000001','consumption');
+      values('${point}','${own}','${customer}','${site}','${site}','${735999000000000000 + ++meter * 1000}','consumption');
     insert into customer_supply_periods(id,company_id,customer_id,metering_point_id,status,start_date,actual_start_date,market_start_at,
         end_date,actual_end_date,market_end_at,source,source_process,source_message_id,source_end_message_id)
       values('${period}','${own}','${customer}','${point}','ended','2027-05-01','2027-05-01','2027-04-30 23:00Z',
@@ -42,7 +43,9 @@ beforeAll(async () => {
   for (const file of ['20270120679903_billing_month_same_clock_after_end', '20270120679904_portal_month_same_clock_after_end']) {
     await db.exec(readFileSync(`supabase/migrations/${file}.sql`, 'utf8'))
   }
-  await db.exec(`alter role service_role with bypassrls; set session_replication_role=replica;
+  await db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid=t.tgrelid
+    where t.tgname='e035_process_after_write' on conflict do nothing;
+    alter role service_role with bypassrls; set session_replication_role=replica;
     insert into companies(id,name) values('${company}','Prov 1'),('${other}','Prov 2'); set session_replication_role=origin`)
 }, 120000)
 afterAll(async () => { await db?.close() })

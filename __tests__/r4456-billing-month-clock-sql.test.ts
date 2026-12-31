@@ -55,15 +55,14 @@ async function segment(id: string, month: string) {
 /** Databasens kontroll av historikbehovet, som ska godta just körningens gränser. */
 async function accepts(id: string, month: string, [start, end]: string[]) {
   const need = { state: 'awaiting_qualification', customerId: customer, meteringPointId: point, supplyPeriodId: id, start, end }
-  await db.exec('savepoint need; set local role service_role; reset role')
+  await db.exec('savepoint need; set local role service_role')
   try {
-    await db.query("select set_config('role','service_role',true)")
-    await db.exec('reset role')
-    await db.query('select gridex_underlay_generation.require_history_needs_v1($1,$2,$3)',
+    await db.query('select public.prov_need($1,$2,$3)',
       [A, { billingMonth: month }, JSON.stringify([{ status: 'needs_review', underlayId: null, historyNeed: need }])])
+    await db.exec('reset role')
     return true
   } catch (error) {
-    expect(String(error)).toMatch(/billing_underlay_history_need_period_changed|billing_civil_month_authority_service_required/)
+    expect(String(error)).toContain('billing_underlay_history_need_period_changed')
     await db.exec('rollback to savepoint need')
     return false
   }
@@ -73,7 +72,13 @@ beforeAll(async () => {
   db = await createFullCanonicalDatabase()
   io.db = db
   await db.exec(readFileSync(migration, 'utf8'))
-  await db.exec('alter role service_role with bypassrls')
+  await db.exec(`alter role service_role with bypassrls;
+    insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid=t.tgrelid
+    where t.tgname='e035_process_after_write' on conflict do nothing;
+    -- Kontrollen körs som i drift: ägarens rättigheter, anropad av systemet.
+    create function public.prov_need(c uuid,s jsonb,r jsonb) returns void language sql security definer
+      as 'select gridex_underlay_generation.require_history_needs_v1(c,s,r)';
+    grant execute on function public.prov_need(uuid,jsonb,jsonb) to service_role`)
 }, 120000)
 afterAll(async () => { await db?.close() })
 beforeEach(async () => { await db.exec('begin; set local session_replication_role=replica') })
