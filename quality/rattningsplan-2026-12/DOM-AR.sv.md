@@ -24,7 +24,7 @@
 ## Kontrollsummor
 - `20270120679900_case_overview.sql`: 2db8c19bd9d8b0fc6fc838b5693094f422f7969c558bb20908da784b95da50de
 - `20270120679901_case_read_policies_once_per_query.sql`: 4b9c57c46dc43d20cee00be962955d190d64a1839b4644eede43c739037c082c
-- `20270120679902_customer_metering_days.sql`: ea30189333deb579ffe00b26c830f5590f983beb2771baa43ac75cd461a5193b
+- `20270120679902_customer_metering_days.sql`: ef757239b721464d3b0d23e74637616ac80c26c48b38396d9305605dc59d7bae
 
 ## VÄNTAR A
 `__tests__/helpers/rpcCompanyCases.ts` är låst av A. Lägg till `import { ARENDEN_CASES } from './rpcCompanyCasesArenden'` och `...ARENDEN_CASES,` först i CASES. Utan raden saknar bolagsprovet av alla databasfunktioner rätt värden för de nya funktionerna.

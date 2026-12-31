@@ -365,10 +365,10 @@ describe('mätvärdenas läge', () => {
       expect(await month(MAY, 'start_date,end_date,actual_end_date,status', `'2026-01-01','2026-04-30','2026-04-10','ending'`)).toEqual([['2026-04', 10, 10, 240]])
     })
     it('market_end_at vid midnatt är första dagen utan leverans, och går före slutdatumen', async () => {
-      expect(await month(MAY, 'start_date,actual_end_date,market_end_at,status', `'2026-01-01','2026-04-20','2026-04-16 00:00 Europe/Stockholm','ended'`)).toEqual([['2026-04', 15, 15, 360]])
+      expect(await month(MAY, 'start_date,actual_end_date,market_end_at,status', `'2026-01-01','2026-04-20','2026-04-16 00:00+01','ended'`)).toEqual([['2026-04', 15, 15, 360]])
     })
     it('market_start_at styr första dagen', async () => {
-      expect(await month(MAY, 'start_date,actual_start_date,market_start_at,end_date,status', `'2026-04-01','2026-04-05','2026-04-10 00:00 Europe/Stockholm','2026-04-15','confirmed_by_grid_owner'`)).toEqual([['2026-04', 6, 6, 144]])
+      expect(await month(MAY, 'start_date,actual_start_date,market_start_at,end_date,status', `'2026-04-01','2026-04-05','2026-04-10 00:00+01','2026-04-15','confirmed_by_grid_owner'`)).toEqual([['2026-04', 6, 6, 6 * 24 - 1]])
     })
     it('ett slut i dag eller senare räknas högst till i går', async () => {
       for (const end of ['2026-05-20', '2026-06-30']) {
@@ -385,9 +385,28 @@ describe('mätvärdenas läge', () => {
     ])('%s', async (_name, now, dates, expected) => {
       expect(await month(now, 'start_date,end_date,status', `${dates},'ended'`)).toEqual([expected])
     })
-    it.each([['market_end_at i mars', '2026-04-10T10:00:00Z', '2026-03-30 00:00 Europe/Stockholm', ['2026-03', 29, 29, 29 * 24 - 1]],
-      ['market_end_at i oktober', '2026-11-10T10:00:00Z', '2026-10-26 00:00 Europe/Stockholm', ['2026-10', 25, 25, 25 * 24 + 1]]])('%s', async (_name, now, end, expected) => {
+    it.each([['market_end_at i mars', '2026-04-10T10:00:00Z', '2026-03-30 00:00+01', ['2026-03', 29, 29, 29 * 24 - 1]],
+      ['market_end_at i oktober', '2026-11-10T10:00:00Z', '2026-10-26 00:00+01', ['2026-10', 25, 25, 25 * 24 + 1]]])('%s', async (_name, now, end, expected) => {
       expect(await month(now, 'start_date,market_end_at,status', `'2026-01-01','${end}','ended'`)).toEqual([expected])
+    })
+    it('marknadstid vid midnatt normaltid på sommaren: start den 1 juli ger hela juli', async () => {
+      // 00:00+01 är klockan 01 svensk sommartid. Timmen före hör till förra leverantören.
+      const july = await month('2026-08-10T10:00:00Z', 'start_date,market_start_at,end_date,status', `'2026-07-01','2026-07-01 00:00+01','2026-07-31','active'`)
+      expect(july).toEqual([['2026-07', 31, 31, 31 * 24 - 1]])
+      // Samma svar när det bara finns värden från leveransens första ögonblick.
+      await raw(`delete from public.metering_values where period_start < '2026-07-01 00:00+01'`)
+      expect((await read(OWNER_A)).map(row => [row.month, row.days, row.complete_days])).toEqual([['2026-07', 31, 31]])
+      await raw(`delete from public.metering_values where period_start = '2026-07-01 00:00+01'`)
+      expect((await read(OWNER_A)).map(row => [row.month, row.days, row.complete_days])).toEqual([['2026-07', 31, 30]])
+    })
+    it.each([
+      ['2026-08-10T10:00:00Z', `'2026-07-01','2026-06-30 22:00Z','2026-07-31','active'`, ['2026-07', 31, 31, 31 * 24]],
+      ['2026-07-10T10:00:00Z', `'2026-06-11','2026-06-10 22:00Z','2026-06-30','active'`, ['2026-06', 20, 20, 20 * 24]],
+    ])('start vid svensk midnatt på sommaren (22:00 UTC) ger dagen efter som första dag', async (now, values, expected) => {
+      expect(await month(now, 'start_date,market_start_at,end_date,status', values)).toEqual([expected])
+    })
+    it('slut den 1 juli vid midnatt normaltid ger hela juni och ingen rad för juli', async () => {
+      expect(await month('2026-07-10T10:00:00Z', 'start_date,market_end_at,status', `'2026-01-01','2026-07-01 00:00+01','ended'`)).toEqual([['2026-06', 30, 30, 720]])
     })
     it.each(['cancelled', 'pending', 'draft'])('en period med läget %s är ingen leverans', async status => {
       expect(await month(MAY, 'start_date,status', `'2026-04-01','${status}'`)).toEqual([])

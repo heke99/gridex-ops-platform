@@ -9,12 +9,18 @@ CREATE FUNCTION public.gridex_customer_metering_days_v1(p_company_id uuid, p_cus
   ), days AS (
     -- Bara dagar då vi levererade, till och med i går. Sista leveransdagen räknas med:
     -- slutdatum är inklusiva, bara market_end_at är första ögonblicket efter leveransen.
-    SELECT DISTINCT s.metering_point_id AS point_id, d::date AS day
+    -- Marknadstiderna sparas vid midnatt svensk normaltid (UTC+1) hela året. Slutets datum läses därför med Etc/GMT-1, inte med sommartid.
+    -- Startens datum läses i svensk tid. Det ger rätt dag både för midnatt normaltid och för svensk midnatt på sommaren (22:00 UTC).
+    -- from_at och to_at är den del av den svenska dagen som hör till leveransen.
+    SELECT s.metering_point_id AS point_id, d::date AS day,
+      min(greatest(d::timestamp AT TIME ZONE 'Europe/Stockholm', s.market_start_at)) AS from_at,
+      max(least((d::date + 1)::timestamp AT TIME ZONE 'Europe/Stockholm', s.market_end_at)) AS to_at
     FROM public.customer_supply_periods s CROSS JOIN bounds b
     CROSS JOIN LATERAL generate_series(
       greatest(coalesce((s.market_start_at AT TIME ZONE 'Europe/Stockholm')::date, s.actual_start_date, s.start_date), b.first_day)::timestamp,
-      least(coalesce(((s.market_end_at - interval '1 microsecond') AT TIME ZONE 'Europe/Stockholm')::date, s.actual_end_date, s.end_date), b.today - 1)::timestamp, interval '1 day') d
+      least(coalesce(((s.market_end_at - interval '1 microsecond') AT TIME ZONE 'Etc/GMT-1')::date, s.actual_end_date, s.end_date), b.today - 1)::timestamp, interval '1 day') d
     WHERE s.company_id = p_company_id AND s.customer_id = p_customer_id AND s.status IN ('active', 'ending', 'ended', 'confirmed_by_grid_owner')
+    GROUP BY 1, 2
   ), points AS (
     SELECT p.id, coalesce(p.site_facility_id, p.metering_point_id) AS facility,
       CASE WHEN p.measurement_type = 'production' THEN 'production' ELSE 'consumption' END AS reading_type
@@ -34,10 +40,11 @@ CREATE FUNCTION public.gridex_customer_metering_days_v1(p_company_id uuid, p_cus
   ), energy AS (
     SELECT r.point_id, date_trunc('month', r.period_start AT TIME ZONE 'Europe/Stockholm')::date AS first, sum(r.value_kwh) AS kwh
     FROM readings r JOIN days x ON x.point_id = r.point_id AND x.day = (r.period_start AT TIME ZONE 'Europe/Stockholm')::date
+      AND r.period_end > x.from_at AND r.period_start < x.to_at
     GROUP BY 1, 2
   ), months AS (
     SELECT x.point_id, date_trunc('month', x.day::timestamp)::date AS first, count(*)::integer AS days,
-      count(*) FILTER (WHERE tstzrange(x.day::timestamp AT TIME ZONE 'Europe/Stockholm', (x.day + 1)::timestamp AT TIME ZONE 'Europe/Stockholm', '[)') <@ c.spans)::integer AS complete_days
+      count(*) FILTER (WHERE tstzrange(x.from_at, x.to_at, '[)') <@ c.spans)::integer AS complete_days
     FROM days x LEFT JOIN covered c ON c.point_id = x.point_id
     GROUP BY 1, 2
   )
