@@ -832,6 +832,7 @@ export async function createEdielTgtDraftAction(formData: FormData) {
     testSuite,
     roleCode,
     testCaseCode,
+    run,
   );
 
   const dateBuild=run && step?.family==='PRODAT' ? await resolveTgtDateEventBuildContext({run,stepNo,code:step.code,runtime:systemTestContext,
@@ -926,7 +927,7 @@ export async function saveEdielTgtRegisterFactsAction(formData:FormData) {
   const sourceNote=formString(formData.get('sourceNote'));
   if (!raw || raw.length>32768 || !sourceNote) throw new Error('PRODAT_REGISTER_SOURCE_EVIDENCE_INVALID');
   const facts:unknown=JSON.parse(raw);
-  const imported=await getEdielTgtDynamicTestDataForCase(run.test_suite,run.role_code,run.test_case_code);
+  const imported=await getEdielTgtDynamicTestDataForCase(run.test_suite,run.role_code,run.test_case_code,run);
   const dateEventRoute=facts && typeof facts==='object' && 'dateEventObjects' in facts
     ? await resolveTgtDateEventRoute(run,step.code,await requireEdielSystemTestRuntimeContext({companyId:run.company_id,testSuite:dateEventRuntimeSuite(run),actorRole:run.role_code,messageFamily:'PRODAT'})):undefined;
   const notes=buildTgtRegisterFactNotes({run,stepNo,code:step.code,actorId:context.userId,sourceNote,facts,dateEventRoute,

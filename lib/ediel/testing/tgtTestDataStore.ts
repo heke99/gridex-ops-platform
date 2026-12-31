@@ -3,7 +3,8 @@
 import { inflateRawSync } from 'node:zlib'
 import { decodeEdielTestDataText } from '@/lib/ediel/testing/tgtTestDataFileImport'
 import { supabaseService } from '@/lib/supabase/service'
-import type { EdielTestRoleCode, EdielTestSuite } from '@/lib/ediel/types'
+import { tenantDb } from '@/lib/supabase/tenantDb'
+import type { EdielMessageRow, EdielTestRoleCode, EdielTestRunRow, EdielTestSuite } from '@/lib/ediel/types'
 import type {
   EdielTgtCaseTestData,
   EdielTgtExcelBlock,
@@ -1032,14 +1033,62 @@ function mapRow(row: EdielTgtDynamicTestDataRow): EdielTgtDynamicTestDataSummary
     rawText: row.raw_text,
     parsedPayload: row.parsed_payload,
     updatedAt: row.updated_at,
-    updatedBy: row.updated_by,
+    updatedBy: row.updated_by ?? null,
   }
 }
 
-export async function listEdielTgtDynamicTestData(): Promise<EdielTgtDynamicTestDataSummary[]> {
+type RunCase = Pick<EdielTestRunRow, 'test_suite' | 'role_code' | 'test_case_code'>
+type Run = RunCase & Pick<EdielTestRunRow, 'id' | 'company_id'>
+type RunData = RunCase & { source: EdielTgtDynamicTestDataRow | null }
+type ScopedQuery<T> = {
+  eq(key: string, value: string): ScopedQuery<T>
+  maybeSingle(): PromiseLike<{ data: T | null; error: unknown }>
+}
+
+async function readRunData(companyId: string, id: string): Promise<RunData | null> {
+  const query = tenantDb(companyId).from('ediel_test_run_data')
+    .select('test_suite,role_code,test_case_code,source') as ScopedQuery<RunData>
+  const { data, error } = await query.eq('run_id', id).maybeSingle()
+  if (error) throw error
+  return data
+}
+
+function assertCase(data: RunCase, scope: RunCase) {
+  if (scope.test_suite !== data.test_suite || scope.role_code !== data.role_code || scope.test_case_code !== data.test_case_code) {
+    throw new Error('Testfallet stämmer inte med körningen.')
+  }
+}
+
+// En saknad rad betyder äldre körning. En rad med tom källa betyder inbyggda data,
+// även om någon har importerat testdata efter att körningen startade.
+async function pinnedRows(run?: Run | null): Promise<EdielTgtDynamicTestDataSummary[] | null> {
+  if (!run) return null
+  const data = await readRunData(run.company_id, run.id)
+  if (!data) return null
+  assertCase(data, run)
+  return data.source ? [mapRow(data.source)] : []
+}
+
+export async function readTgtDataForLinkedMessage(message: Pick<EdielMessageRow, 'id' | 'company_id' | 'environment'>) {
+  if (!message.company_id || message.environment !== 'test') return null
+  const links = tenantDb(message.company_id).from('ediel_test_run_messages')
+    .select('test_run_id') as ScopedQuery<{ test_run_id: string }>
+  const { data, error } = await links.eq('ediel_message_id', message.id).maybeSingle()
+  if (error) throw error
+  if (!data) return null
+  const run = await readRunData(message.company_id, data.test_run_id)
+  if (!run) return null
+  return { ...run, source: run.source ? mapRow(run.source) : null }
+}
+
+export async function listEdielTgtDynamicTestData(run?: Run | null): Promise<EdielTgtDynamicTestDataSummary[]> {
+  const pinned = await pinnedRows(run)
+  if (pinned) return pinned
   const { data, error } = await supabaseService
     .from('ediel_tgt_test_data')
     .select('*')
+    .eq('is_active', true)
+    .is('company_id', null)
     .order('test_suite', { ascending: true })
     .order('role_code', { ascending: true })
     .order('test_case_code', { ascending: true })
@@ -1070,11 +1119,17 @@ export async function getEdielTgtDynamicTestDataById(id: string): Promise<EdielT
 export async function getEdielTgtDynamicTestDataForCase(
   suite: EdielTestSuite,
   roleCode: EdielTestRoleCode,
-  testCaseCode: string
+  testCaseCode: string,
+  run?: Run | null
 ): Promise<EdielTgtCaseTestData | null> {
+  if (run) assertCase(run, { test_suite: suite, role_code: roleCode, test_case_code: testCaseCode })
+  const pinned = await pinnedRows(run)
+  if (pinned) return pinned[0]?.parsedPayload ?? null
   const { data, error } = await supabaseService
     .from('ediel_tgt_test_data')
     .select('parsed_payload')
+    .eq('is_active', true)
+    .is('company_id', null)
     .eq('test_suite', suite)
     .eq('role_code', roleCode)
     .eq('test_case_code', testCaseCode)

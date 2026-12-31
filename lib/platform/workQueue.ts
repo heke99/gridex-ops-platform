@@ -23,7 +23,7 @@ export type PlatformWorkQueueItem = {
   metric?: number
 }
 
-const PAUSED_COMPANY_STATUSES = new Set(['paused', 'suspended', 'archived', 'pending_deletion', 'deleted_test_only'])
+const PAUSED_COMPANY_STATUSES = new Set(['paused', 'suspended', 'closed', 'archived', 'pending_deletion', 'deleted_test_only'])
 
 function statusWeight(status: PlatformWorkQueueItem['status']): number {
   if (status === 'critical') return 4
@@ -48,19 +48,21 @@ function actorTestingItems(summary: ActorTestingSummary): PlatformWorkQueueItem[
   const companyName = company.name ?? 'Bolag utan namn'
   const updatedAt = latestDate([summary.latestRunAt, company.updated_at, company.created_at])
 
+  const closed = company.status?.toLowerCase() === 'closed'
   if (PAUSED_COMPANY_STATUSES.has(String(company.status ?? '').toLowerCase())) {
     items.push({
       id: `tenant-status-${company.id}`,
       type: 'tenant_status',
       companyId: company.id,
       companyName,
-      title: 'Bolaget är pausat eller blockerat',
-      description: `Nuvarande status: ${company.status ?? 'okänd'}. Skarp drift ska inte startas förrän status är kontrollerad.`,
+      title: closed ? 'Bolaget är stängt' : 'Bolaget är pausat eller blockerat',
+      description: closed ? 'Ett stängt bolag får inte starta nya tester eller gå i drift.' : `Nuvarande status: ${company.status ?? 'okänd'}. Skarp drift ska inte startas förrän status är kontrollerad.`,
       status: 'critical',
-      nextAction: 'Öppna bolaget och kontrollera status innan fler tester körs.',
+      nextAction: closed ? 'Öppna bolaget för att se historiken.' : 'Öppna bolaget och kontrollera status innan fler tester körs.',
       href: `/admin/companies/${company.id}`,
       updatedAt,
     })
+    if (closed) return items
   }
 
   if (summary.missingSetup.length > 0) {
