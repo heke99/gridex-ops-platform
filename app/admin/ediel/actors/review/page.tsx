@@ -193,12 +193,12 @@ function fileDecisionPanel(item:ArchivedReview,drift:boolean,saved:Awaited<Retur
 }
 
 export default async function ReviewPage({searchParams}:{searchParams:Promise<{preview?:string;error?:string}>}) {
-  const {roles,userId}=await requirePlatformAdminAccess()
+  const {roles,userId,companyId}=await requirePlatformAdminAccess()
   if (!roles.some(isPlatformSuperAdminRole)) redirect('/admin/ediel/actors')
   const {preview,error}=await searchParams
   const review = preview ? await readReview(userId,preview).catch(()=>null) : null
   const saved=review ? await readFileDecision(userId,review.item).catch(()=>undefined) : undefined
-  const committed=review ? await readCommittedChanges(review.item.sourceSha256).catch(()=>undefined) : undefined
+  const committed=review ? await readCommittedChanges(review.item.sourceSha256,companyId??null).catch(()=>undefined) : undefined
   return <main className="mx-auto max-w-5xl space-y-5 p-4 text-slate-800">
     <Link href="/admin/ediel/actors" className="underline">Till aktörsregistret</Link>
     <h1 className="text-2xl font-bold">Granska en ny aktörsfil</h1>

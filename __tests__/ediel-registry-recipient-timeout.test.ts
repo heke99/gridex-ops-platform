@@ -17,6 +17,7 @@ let before: Fn[]
 beforeAll(async () => {
   db = await createFullCanonicalDatabase()
   before = await functions()
+  if (!(await functions(['ediel_registry_recipient_receipt_v1'])).length) await applyForwardMigration(db,'20270120679800_registry_recipient_receipt')
   if (!(await functions([single])).length) await applyForwardMigration(db,'20270120679801_registry_recipient_row')
   await applyForwardMigration(db,'20270120679802_recipient_call_timeout')
 },300000)

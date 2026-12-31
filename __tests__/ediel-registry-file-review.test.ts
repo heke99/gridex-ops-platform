@@ -39,7 +39,7 @@ const plan=buildRegistryFileReview(parseActorRegistryXml(body.toString()),snapsh
 const archive={...receipt,reviewPlan:plan}
 beforeEach(()=>{
   vi.resetAllMocks()
-  access.mockResolvedValue({userId:user,roles:['super_admin']})
+  access.mockResolvedValue({userId:user,companyId:'00000000-0000-4000-8000-000000000077',roles:['super_admin']})
 })
 
 it('compares in both directions, keeps gas separate, holds missing owners and keeps mandates visible',()=>{
@@ -229,6 +229,15 @@ it('shows time, person and receipt after a reload and offers no new comparison',
   expect(html).not.toContain(simulate)
   expect(html).not.toContain('Registret har ändrats')
   expect(asked).toContainEqual(['user_profiles','eq','id',audit.actor_user_id])
+})
+it('shows the receipt without a selected company and does not read any profile',async()=>{
+  access.mockResolvedValue({userId:user,companyId:null,roles:['super_admin']})
+  const asked=savedRows({audit_logs:{data:audit,error:null}})
+  const html=await reload(true)
+  expect(html).toContain('Kvitto '+audit.id)
+  expect(html).toContain('välj ett bolag för att se namnet')
+  expect(html).not.toContain(simulate)
+  expect(asked.some(([name])=>name==='user_profiles')).toBe(false)
 })
 it('keeps the receipt when the name is unavailable',async()=>{
   savedRows({audit_logs:{data:audit,error:null},user_profiles:{data:null,error:{message:'private'}}})

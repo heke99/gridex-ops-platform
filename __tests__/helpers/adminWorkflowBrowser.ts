@@ -40,17 +40,21 @@ export async function offlineAdmin(
 
 // Compile the real React form in memory. Server actions cross a Playwright binding,
 // never HTTP. Internal links are ordinary browser navigations so Back is genuine.
-export async function clientScript(panel: 'proposal' | 'approval' | 'registry') {
+export async function clientScript(panel: 'proposal' | 'approval' | 'registry' | 'recipients') {
   const root = resolve('components/admin')
   const entry = resolve(root, 'offline-admin-entry.tsx')
   const sources: Record<string, string> = {
     [entry]: `import {createRoot} from 'react-dom/client'
-      import ${{ proposal: "Panel from './production/ProductionProposal'", approval: "{ProductionApprovalPanel as Panel} from './go-live/ProductionApprovalPanel'", registry: "{ElectricityChangesPreview as Panel} from '../../app/admin/ediel/actors/review/ElectricityChangesPreview'" }[panel]}
+      import ${{ proposal: "Panel from './production/ProductionProposal'", approval: "{ProductionApprovalPanel as Panel} from './go-live/ProductionApprovalPanel'", registry: "{ElectricityChangesPreview as Panel} from '../../app/admin/ediel/actors/review/ElectricityChangesPreview'", recipients: "Panel from '../../app/admin/ediel/certificate-trust/platform/RecipientCheckPanel'" }[panel]}
       createRoot(document.querySelector('main')).render(<Panel {...window.props}/>)`,
     'next/link': "import { createElement } from 'react'; export default function Link({prefetch,...props}){return createElement('a',props)}",
     './proposalActions': 'export const reviewProductionProposal=(target,previous,form)=>window.proposal(target,previous,[...form])',
     './previewChangesAction': 'export const previewChangesAction=form=>window.compare([...form])',
     './confirmChangesAction': 'export const confirmChangesAction=form=>window.confirmChanges([...form])',
+    './recipient-actions': `
+      export const prepareRecipientStepsAction=()=>window.prepareList()
+      export const runRecipientStepAction=item=>window.runStep(item)
+      export const readRecipientReceiptAction=id=>window.readReceipt(id)`,
     '@/app/admin/platform/go-live/approval-actions': `
       export const approveCompanyProductionAction=async form=>{location.assign(await window.approve([...form]))}
       export const completeCompanyProductionApprovalAction=()=>{throw Error('unexpected_completion')}
