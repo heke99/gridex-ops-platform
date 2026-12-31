@@ -16,7 +16,7 @@ function client() { return { from: (table: string) => io.db.client.from(table), 
   rpc: async (name: string, args: Row) => {
     if (name === 'gridex_manual_supplier_start_floor_v1') return { data: null, error: null }
     if (name !== 'gridex_create_supplier_switch_v1') throw Error('okänt anrop ' + name)
-    const saved = { id: NEW, ...(args.p_request as Row) }
+    const saved = { id: NEW, ...(args.p_request as Row), company_id: args.p_company_id }
     io.saved.push(saved); io.db.tables.supplier_switch_requests.push(saved)
     return { data: { request: saved }, error: null }
   } } }
