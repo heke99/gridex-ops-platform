@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { getEmailProvider } from '@/lib/email/providers'
+import { EmailProviderRefusedError } from './providers/refusal'
 import { EmailProviderBeforeRequestError } from '@/lib/email/providers/resendProvider'
 import { guardFacilityAddress, manualFacilityIssue, manualFacilityRequest, SITE_ADDRESS_REVIEW } from '@/lib/customer-operations/manualFacilityAddress'
 import type { EmailAttachment } from '@/lib/email/providers/types'
@@ -1120,20 +1121,32 @@ async function processManualBatch(input: { companyId?: string | null; limit?: nu
         request: { id: requestId, owner: gridOwnerId, customer: clean(request?.customer_id),
           site: clean(request?.customer_site_id), type: clean(request?.request_type), target: clean(target) },
       })
-      if (!permission.allowed) {
+      const hold = async (reason: string) => {
         const held = await tenantUpdate(companyId, 'manual_email_outbox', {
           status: 'blocked_tenant_state', delivery_status: 'blocked_tenant_state',
-          blocked_reason: permission.reason_code, blocked_at: new Date().toISOString(),
+          blocked_reason: reason, blocked_at: new Date().toISOString(),
           locked_at: null, locked_by: null, updated_at: new Date().toISOString(),
         }).eq('id', id).eq('status', 'sending').eq('locked_by', workerId).select('id').maybeSingle()
         result.skipped += 1
-        result.errors.push(held.error || !held.data ? 'manual_mail_hold_unconfirmed' : permission.reason_code)
+        result.errors.push(held.error || !held.data ? 'manual_mail_hold_unconfirmed' : reason)
+      }
+      if (!permission.allowed) {
+        await hold(permission.reason_code)
         continue
       }
       let receiptId: string | null = null
       try {
         receiptId = clean((await provider.sendEmail(envelope))?.providerMessageId)
       } catch (error) {
+        if (error instanceof EmailProviderRefusedError) {
+          try {
+            await hold(error.reason)
+          } catch {
+            result.skipped += 1
+            result.errors.push('manual_mail_hold_unconfirmed')
+          }
+          continue
+        }
         if (error instanceof EmailProviderBeforeRequestError) throw error
       }
       transportMayHaveSucceeded = true

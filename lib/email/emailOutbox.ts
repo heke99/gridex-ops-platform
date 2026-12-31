@@ -7,6 +7,7 @@ import {
   markCommunicationFailed,
   markCommunicationSent,
 } from "./communicationLogs";
+import { EmailProviderRefusedError } from "./providers/refusal";
 import { EmailProviderBeforeRequestError, getEmailProvider } from "./providers";
 import type { EmailAttachment } from "./providers/types";
 import { emitCommunicationSentDomainEvents } from "./emailDomainEvents";
@@ -920,6 +921,17 @@ export async function sendTenantEmailOutboxRow(row: TenantEmailOutboxRow) {
       throw new Error('Leverantören gav inget giltigt mottagningskvitto.');
     }
   } catch (error) {
+    // De särskilda flödena för ånger, larm och inloggning har egna leveransregler.
+    if (error instanceof EmailProviderRefusedError && !withdrawalProvider &&
+        row.email_type !== OPS_ALARM_EMAIL_TYPE && !isSensitiveAuthEmailType(row.email_type)) {
+      try {
+        await markOutboxBlockedByTenantState(row, error.reason, null);
+      } catch {
+        // Ett uteblivet skrivkvitto får inte leda till ett nytt automatiskt utskick.
+        throw new AmbiguousEmailDelivery("Det gick inte att bekräfta att mejlet stoppades.");
+      }
+      throw new Error("blocked_tenant_state:" + error.reason);
+    }
     if (customerResend) {
       await markOutboxDeliveryUncertain(row, null, safeError(error));
       throw new CustomerResendStopped('Omskickets leverans behöver stämmas av.');

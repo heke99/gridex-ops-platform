@@ -1,3 +1,4 @@
+import { EmailProviderRefusedError } from '@/lib/email/providers/refusal'
 import { createHash, randomBytes } from 'node:crypto'
 import { makeSigningUrl, queueProof, serverPolicy } from '@/lib/customer-contracts/signingOrigin'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
@@ -1024,4 +1025,19 @@ it.each([
     await io.db.query('delete from tenant_email_outbox where communication_log_id in ($1,$2)', ids)
     await io.db.query('delete from communication_logs where id in ($1,$2)', ids)
   }
+})
+
+it.each(['cron', 'signature'])('leverantörens nej stoppar mejlet med skäl och köar inte om det (%s)', async mode => {
+  io.send.mockRejectedValue(new EmailProviderRefusedError('domain is not verified', 'mail_sender_not_approved'))
+  if (mode === 'cron') await tick(); else expect(await sendContractSignatureEmailNow(scope)).toEqual({ status: 'blocked_tenant_state' })
+  await tick()
+  expect(io.send).toHaveBeenCalledTimes(1)
+  const { rows } = await io.db.query('select status,blocked_reason,attempts,lock_token,delivery_uncertain_at from tenant_email_outbox where id=$1', [mail])
+  expect(rows).toEqual([{ status: 'blocked_tenant_state', blocked_reason: 'mail_sender_not_approved', attempts: 0, lock_token: null, delivery_uncertain_at: null }])
+})
+it('ett avbrott hos leverantören är fortfarande en oklar leverans', async () => {
+  io.send.mockRejectedValue(new Error('timeout'))
+  await tick(); await tick()
+  expect(io.send).toHaveBeenCalledTimes(1)
+  expect((await io.db.query('select status from tenant_email_outbox where id=$1', [mail])).rows).toEqual([{ status: 'delivery_uncertain' }])
 })
