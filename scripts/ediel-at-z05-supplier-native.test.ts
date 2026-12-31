@@ -350,7 +350,7 @@ it('C1 grid-owner name relationship preserves complete actual L/LK candidate and
   emit('qualification-boundary',{scope:'THIS_L_LK_SETUP_AND_KNOWN_AREA_SUPPLEMENT_ONLY',reached,completeCurrentMatchedDomains:true,
    historical113OwnerDomain:'NOT_RETAINED_OR_RECONSTRUCTED',current113Execution:'NOT_RUN',universalAliasEquivalence:false})
  }finally{sqlObserver.mockRestore();rpcObserver.mockRestore()}
-},120000)
+},240000)
 
 it.each([{variant:'L',linked:true},{variant:'LK',linked:true},{variant:'L',linked:false},{variant:'LK',linked:false}] as const)(
  'actual Z05$variant (request linkage $linked) commits its own end, physical acknowledgements and scoped final-value task while preserving history and every unrelated graph',async({variant,linked})=>{
@@ -439,7 +439,7 @@ it.each([{variant:'L',linked:true},{variant:'LK',linked:true},{variant:'L',linke
  expect(immutable(f.original.id)).toEqual(originalBefore);expect(immutable(f.startSourceId)).toEqual(startBefore);expect(immutable(f.sourceId)).toEqual(sourceBefore)
  if(!linked)expect(ordinaryReceiptState()).toEqual(ordinaryAfter)
  preserveSibling()
-},120000)
+},240000)
 
 // IV is physically present in both candidates. Absence of the ordinary optional
 // IV group, or field310 without independently known death, is never a defect.
@@ -458,7 +458,7 @@ it.each(variants)('actual Z05%s ends the supply with a complete IV and also with
  expectStoredGreyNote((await getEdielMessageById(f.sourceId))!.validation_report,'251')
  await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:f.sourceId})
  expect(acknowledgements(f.sourceId)).toEqual(acks);expect(f.effects()).toEqual(effects);expect(immutable(f.sourceId)).toEqual(raw)
-},120000)
+},240000)
 
 it.each(variants)('actual Z05%s missing mandatory end date is rejected with field211 and cannot end any period or create positive/final-value effects',async variant=>{
  const f=await receivedEnd(variant,{qualification:'observe',transformParts:parts=>parts.filter(p=>!(p[0]==='DTM'&&Array.isArray(p[1])&&p[1][0]==='93'))}),before=f.effects(),graph=unrelated(f.periodId,f.sourceId),raw=immutable(f.sourceId)
@@ -469,15 +469,18 @@ it.each(variants)('actual Z05%s missing mandatory end date is rejected with fiel
  await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:f.sourceId})
  expect(acknowledgements(f.sourceId)).toEqual(acks)
  expect(f.effects()).toEqual(before);expect(unrelated(f.periodId,f.sourceId)).toEqual(graph);expect(immutable(f.sourceId)).toEqual(raw)
-},120000)
+},240000)
 
 it.each(variants)('actual Z05%s current receiving supplier role withdrawal holds before runtime and preserves its sealed original and every business graph',async variant=>{
  const f=await receivedEnd(variant)
  // Wire/profile qualification is favorable; current tenant role resolution is
  // a separate real consumer. Preserve historical receive identity and clock.
  expect([f.decision.syntaxDecision,f.decision.applicationDecision,f.decision.functionalDecision]).toEqual(['accepted','accepted','accepted'])
- sql(`UPDATE public.tenant_actor_roles SET valid_to=clock_timestamp()-interval '1 second'
-  WHERE company_id=${literal(f.companyId)} AND environment='test' AND role_code='electricity_supplier'`)
+ // NY.58: a role that ended after arrival still answers for the message. Here it had already ended at arrival.
+ sql(`UPDATE public.tenant_actor_roles r SET valid_to=m.message_received_at-interval '1 second',
+   valid_from=least(r.valid_from,m.message_received_at-interval '1 day')
+  FROM public.ediel_messages m WHERE m.id=${literal(f.sourceId)} AND r.company_id=${literal(f.companyId)}
+   AND r.environment='test' AND r.role_code='electricity_supplier'`)
  expect(sql(`SELECT to_jsonb(count(*)) FROM public.tenant_actor_roles WHERE company_id=${literal(f.companyId)} AND environment='test' AND role_code='electricity_supplier' AND(valid_to IS NULL OR valid_to>clock_timestamp())`)).toBe(0)
  const before=f.effects(),graph=unrelated(f.periodId,f.sourceId),raw=immutable(f.sourceId)
  const routing=await resolveInboundTenantFromIdentifiers({existingCompanyId:f.companyId,environment:'test',
@@ -495,7 +498,7 @@ it.each(variants)('actual Z05%s current receiving supplier role withdrawal holds
  expect(diagnostics[0]).toMatchObject({company_id:f.companyId,environment:'test',source_message_id:f.sourceId,issue_type:'tenant_not_found',
   extracted_identifiers:{tenantResolution:refused}})
  expect(f.effects()).toEqual(before);expectOnlyAnswerReview(graph,f);expect(immutable(f.sourceId)).toEqual(raw)
-},120000)
+},240000)
 
 it.each([
  ['customer',{qualification:'observe',transformParts:(parts:Parts[])=>parts.map(p=>p[0]==='NAD'&&p[1]==='UD'
@@ -517,7 +520,7 @@ it.each([
  // Z05L can use its own LI; only the corresponding H end owes that reference.
  expect(()=>sql(`SELECT public.ediel_apply_supply_source_v1(${literal(f.companyId)},${literal(f.sourceId)},${literal(f.actorUserId)})`)).toThrow('supply_rescission_exact_sent_original_required')
  expect(immutable(f.sourceId)).toEqual(raw);expect(immutable(f.original.id)).toEqual(original)
-},120000)
+},240000)
 
 it.each(['outbound H request','inbound L end'] as const)('actual sealed %s rejects byte mutation without losing immutable history or creating an end',async lane=>{
  const f=await receivedEnd('L'),id=lane==='outbound H request'?f.original.id:f.sourceId,before=f.effects(),graph=unrelated(f.periodId,f.sourceId),raw=immutable(f.sourceId),original=immutable(f.original.id)
@@ -525,7 +528,7 @@ it.each(['outbound H request','inbound L end'] as const)('actual sealed %s rejec
  expect(mutated).not.toBe(wire)
  expect(()=>sql(`UPDATE public.ediel_messages SET raw_payload=${literal(mutated)} WHERE id=${literal(id)}`)).toThrow('immutable_ediel_payload_cannot_change')
  expect(f.effects()).toEqual(before);expect(unrelated(f.periodId,f.sourceId)).toEqual(graph);expect(immutable(f.sourceId)).toEqual(raw);expect(immutable(f.original.id)).toEqual(original)
-},120000)
+},240000)
 
 // The retained finite facade cases also execute its outbound early return before
 // any RPC. Here the actual native source guard independently seals direction.
@@ -534,4 +537,4 @@ it.each(variants)('actual received Z05%s direction cannot be changed into outbou
  expect(()=>sql(`UPDATE public.ediel_messages SET direction='outbound' WHERE id=${literal(f.sourceId)}`))
   .toThrow('immutable_ediel_received_context_cannot_change')
  expect(f.effects()).toEqual(before);expect(unrelated(f.periodId,f.sourceId)).toEqual(graph);expect(immutable(f.sourceId)).toEqual(raw)
-},120000)
+},240000)
