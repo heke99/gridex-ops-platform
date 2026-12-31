@@ -234,6 +234,7 @@ jobs:
           exact_next_successor_dependencies = {'package.json': {'mode': '100644', 'git_blob_oid': '3da7c3061b210b3527f08e6131b33e9b193cd9a8', 'sha256': 'ea65ea69cdda80f0b1abe3adac32f4d641d68428ab461f12e03e76dca979b322'}, 'package-lock.json': {'mode': '100644', 'git_blob_oid': '5951605f9112d3b7155ad6fab24e746d39ffb2bc', 'sha256': 'b6893e94ab81f3b8697a8d23d26aa469814b63c73d7df5e6791fb5e1569c3234'}}
           exact_forge_successor_dependencies = {'package.json': {'mode': '100644', 'git_blob_oid': '3da7c3061b210b3527f08e6131b33e9b193cd9a8', 'sha256': 'ea65ea69cdda80f0b1abe3adac32f4d641d68428ab461f12e03e76dca979b322'}, 'package-lock.json': {'mode': '100644', 'git_blob_oid': 'fca1136c925a116923eeb723337746e8ebf4ccb9', 'sha256': '662eafe2ff93a1aeb35357f31a06526218a5018fd36a46beabe356c47205dae5'}}
           exact_forge_170_successor_dependencies = {'package.json': {'mode': '100644', 'git_blob_oid': '3da7c3061b210b3527f08e6131b33e9b193cd9a8', 'sha256': 'ea65ea69cdda80f0b1abe3adac32f4d641d68428ab461f12e03e76dca979b322'}, 'package-lock.json': {'mode': '100644', 'git_blob_oid': '0b2d6563eca918d8d13ad4a4ba1c3f06749af2b9', 'sha256': '7ed7b83c2d6f93842936a8dc9c5a9294f4981c8b8746c1039cf3af152c894985'}}
+          exact_ws_8234_successor_dependencies = {'package.json': {'mode': '100644', 'git_blob_oid': '3da7c3061b210b3527f08e6131b33e9b193cd9a8', 'sha256': 'ea65ea69cdda80f0b1abe3adac32f4d641d68428ab461f12e03e76dca979b322'}, 'package-lock.json': {'mode': '100644', 'git_blob_oid': 'fb24faf6dfee65619be910bf7521725a9b2509a0', 'sha256': 'c50ff0b173df9b753201f72ac6ff41d656ed4ace92eca22e45b21eaf728ec222'}}
           exact_playwright_successor_dependencies = {'package.json': {'mode': '100644', 'git_blob_oid': '0596caaa1266b9aff8b1248eabfdadcf3df17f35', 'sha256': '107c57005aef7d16ddda5b1c8af979ee60780a396ba6c2742f05166985f6c88b'}, 'package-lock.json': {'mode': '100644', 'git_blob_oid': '32e703cf93dca6904773b7c8aed4bb7b657926de', 'sha256': 'a8f30afe485b73844129489b6a7b52574b5d79eec20c9327dac02604571d48db'}}
           def qualify_mailauth_undici(root):
               # Only the reviewed scoped override and official undici tuple may compose
@@ -300,13 +301,19 @@ jobs:
               if metadata!='f306eed529599b1eaf2f8a85db9de2b23e1a3fe36c2b66434b7c9434fb627a99':raise RuntimeError('forge_successor_browser_metadata_unqualified')
               return {'locked_versions':{'node-forge':'1.5.0'},'browsers_metadata_sha256':metadata,'predecessor':'EXACT_NEXT_16_4_6_WITH_WS_8_23_1_NODE_FORGE_1_4_4_PLAYWRIGHT_1_62_1_MAIL_AND_SECURITY_FIXES'}
           def qualify_forge_170_successor(root):
-              # Only the node-forge lock tuple changes from 70fb01f1585072795ddcfb97eb51a0f796990afc.
+              return qualify_lock_patch(root,False)
+          def qualify_ws_8234_successor(root):
+              return qualify_lock_patch(root,True)
+          def qualify_lock_patch(root,ws_patch):
+              # One tuple per step: node-forge 1.7.0, then ws 8.23.4.
               for name in ('package.json','package-lock.json'):
                   path=root/name
                   if path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o111:raise RuntimeError('forge_170_successor_file_mode_unqualified:'+name)
+              prior_oid='0b2d6563eca918d8d13ad4a4ba1c3f06749af2b9' if ws_patch else 'fca1136c925a116923eeb723337746e8ebf4ccb9'
+              prior_sha='7ed7b83c2d6f93842936a8dc9c5a9294f4981c8b8746c1039cf3af152c894985' if ws_patch else '662eafe2ff93a1aeb35357f31a06526218a5018fd36a46beabe356c47205dae5'
               frozen=[]
-              for oid,expected in zip(('3da7c3061b210b3527f08e6131b33e9b193cd9a8','fca1136c925a116923eeb723337746e8ebf4ccb9'),
-                                      ('ea65ea69cdda80f0b1abe3adac32f4d641d68428ab461f12e03e76dca979b322','662eafe2ff93a1aeb35357f31a06526218a5018fd36a46beabe356c47205dae5')):
+              for oid,expected in zip(('3da7c3061b210b3527f08e6131b33e9b193cd9a8',prior_oid),
+                                      ('ea65ea69cdda80f0b1abe3adac32f4d641d68428ab461f12e03e76dca979b322',prior_sha)):
                   data=subprocess.check_output(['git','cat-file','blob',oid],cwd=root)
                   if hashlib.sha256(data).hexdigest()!=expected:raise RuntimeError('forge_170_successor_predecessor_unqualified')
                   frozen.append(data)
@@ -314,14 +321,17 @@ jobs:
               lock_bytes=(root/'package-lock.json').read_bytes()
               locked=json.loads(lock_bytes);prior=json.loads(frozen[1])
               exact=json.loads('{"version":"1.7.0","resolved":"https://registry.npmjs.org/node-forge/-/node-forge-1.7.0.tgz","integrity":"sha512-eE8X2Vwr9PRJiSjqY5fNwHJDOd5YWiCYv9x72Ur0NnK5NtqfMdgoKePqTZLgz59fOwdEzM/a/S9IK83AXN08XQ==","license":"(BSD-3-Clause OR GPL-2.0)","engines":{"node":">= 6.13.0"}}')
-              if locked['packages'].get('node_modules/node-forge')!=exact:raise RuntimeError('forge_170_successor_lock_tuple_unqualified')
-              locked['packages']['node_modules/node-forge']=prior['packages']['node_modules/node-forge']
+              key='node_modules/ws' if ws_patch else 'node_modules/node-forge'
+              if ws_patch:exact=json.loads('{"version":"8.23.4","resolved":"https://registry.npmjs.org/ws/-/ws-8.23.4.tgz","integrity":"sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==","license":"MIT","engines":{"node":">=10.0.0"},"peerDependencies":{"bufferutil":"^4.0.1","utf-8-validate":">=5.0.2"},"peerDependenciesMeta":{"bufferutil":{"optional":true},"utf-8-validate":{"optional":true}}}')
+              if locked['packages'].get(key)!=exact:raise RuntimeError('forge_170_successor_lock_tuple_unqualified')
+              locked['packages'][key]=prior['packages'][key]
               if locked!=prior:raise RuntimeError('forge_170_successor_other_dependency_changed')
-              if hashlib.sha256(lock_bytes).hexdigest()!='7ed7b83c2d6f93842936a8dc9c5a9294f4981c8b8746c1039cf3af152c894985':raise RuntimeError('forge_170_successor_lock_bytes_unqualified')
-              for name,version in (('next','16.4.6'),('@next/env','16.4.6'),('ws','8.23.1'),('node-forge','1.7.0'),('@playwright/test','1.62.1'),('playwright','1.62.1'),('playwright-core','1.62.1'),('joi','18.3.1'),('undici','8.12.2')):
+              if hashlib.sha256(lock_bytes).hexdigest()!=('c50ff0b173df9b753201f72ac6ff41d656ed4ace92eca22e45b21eaf728ec222' if ws_patch else '7ed7b83c2d6f93842936a8dc9c5a9294f4981c8b8746c1039cf3af152c894985'):raise RuntimeError('forge_170_successor_lock_bytes_unqualified')
+              for name,version in (('next','16.4.6'),('@next/env','16.4.6'),('ws','8.23.4' if ws_patch else '8.23.1'),('node-forge','1.7.0'),('@playwright/test','1.62.1'),('playwright','1.62.1'),('playwright-core','1.62.1'),('joi','18.3.1'),('undici','8.12.2')):
                   if json.loads((root/'node_modules'/name/'package.json').read_text())['version']!=version:raise RuntimeError('forge_170_successor_installed_version_mismatch:'+name)
               metadata=hashlib.sha256((root/'node_modules/playwright-core/browsers.json').read_bytes()).hexdigest()
               if metadata!='f306eed529599b1eaf2f8a85db9de2b23e1a3fe36c2b66434b7c9434fb627a99':raise RuntimeError('forge_170_successor_browser_metadata_unqualified')
+              if ws_patch:return {'locked_versions':{'ws':'8.23.4'},'browsers_metadata_sha256':metadata,'predecessor':'EXACT_NODE_FORGE_1_7_0_WITH_NEXT_16_4_6_WS_8_23_1_PLAYWRIGHT_1_62_1_MAIL_AND_SECURITY_FIXES'}
               return {'locked_versions':{'node-forge':'1.7.0'},'browsers_metadata_sha256':metadata,'predecessor':'EXACT_NODE_FORGE_1_5_0_WITH_NEXT_16_4_6_WS_8_23_1_PLAYWRIGHT_1_62_1_MAIL_AND_SECURITY_FIXES'}
           def qualify_next_successor(root):
               # Separate exact successor of the frozen ws/node-forge pair: only the declared next pin
@@ -403,6 +413,8 @@ jobs:
           if exact_forge_successor:forge_successor_receipt=qualify_forge_successor(root)
           exact_forge_170_successor = {p:current['blobs'].get(p) for p in dependency_paths} == exact_forge_170_successor_dependencies
           if exact_forge_170_successor:forge_170_successor_receipt=qualify_forge_170_successor(root)
+          exact_ws_8234_successor = {p:current['blobs'].get(p) for p in dependency_paths} == exact_ws_8234_successor_dependencies
+          if exact_ws_8234_successor:ws_8234_successor_receipt=qualify_ws_8234_successor(root)
           exact_ws_forge_successor = {p:current['blobs'].get(p) for p in dependency_paths} == exact_ws_forge_successor_dependencies
           if exact_ws_forge_successor:ws_forge_successor_receipt=qualify_ws_forge_successor(root)
           exact_playwright_successor = {p:current['blobs'].get(p) for p in dependency_paths} == exact_playwright_successor_dependencies
@@ -414,8 +426,8 @@ jobs:
           if exact_undici:
               qualify_mailauth_undici(root)
               if json.loads((root/'node_modules/undici/package.json').read_text())['version']!='8.12.2':raise RuntimeError('mailauth_undici_installed_version_mismatch')
-          exact_mail = {p:current['blobs'].get(p) for p in dependency_paths} in (exact_mail_dependencies, exact_next_security_dependencies, exact_zod_security_dependencies, exact_undici_security_dependencies, exact_forge_joi_security_dependencies, exact_playwright_successor_dependencies, exact_ws_forge_successor_dependencies, exact_next_successor_dependencies, exact_forge_successor_dependencies, exact_forge_170_successor_dependencies)
-          exact_zod = {p:current['blobs'].get(p) for p in dependency_paths} in (exact_zod_security_dependencies, exact_undici_security_dependencies, exact_forge_joi_security_dependencies, exact_playwright_successor_dependencies, exact_ws_forge_successor_dependencies, exact_next_successor_dependencies, exact_forge_successor_dependencies, exact_forge_170_successor_dependencies)
+          exact_mail = {p:current['blobs'].get(p) for p in dependency_paths} in (exact_mail_dependencies, exact_next_security_dependencies, exact_zod_security_dependencies, exact_undici_security_dependencies, exact_forge_joi_security_dependencies, exact_playwright_successor_dependencies, exact_ws_forge_successor_dependencies, exact_next_successor_dependencies, exact_forge_successor_dependencies, exact_forge_170_successor_dependencies, exact_ws_8234_successor_dependencies)
+          exact_zod = {p:current['blobs'].get(p) for p in dependency_paths} in (exact_zod_security_dependencies, exact_undici_security_dependencies, exact_forge_joi_security_dependencies, exact_playwright_successor_dependencies, exact_ws_forge_successor_dependencies, exact_next_successor_dependencies, exact_forge_successor_dependencies, exact_forge_170_successor_dependencies, exact_ws_8234_successor_dependencies)
           for path in ['package.json','package-lock.json','.nvmrc','.npmrc']:
               if current['blobs'].get(path) != baseline['blobs'].get(path) and not (exact_mail and path in dependency_paths):
                   raise RuntimeError('BASE/current dependency inputs differ: '+path)
@@ -465,6 +477,9 @@ jobs:
           if exact_forge_170_successor:
               dependency_compatibility['qualified_forge_170_successor']=forge_170_successor_receipt
               dependency_compatibility['compatibility']='EXACT_NODE_FORGE_1_7_0_WITH_NEXT_16_4_6_WS_8_23_1_PLAYWRIGHT_1_62_1_MAIL_AND_SECURITY_FIXES'
+          if exact_ws_8234_successor:
+              dependency_compatibility['qualified_ws_8234_successor']=ws_8234_successor_receipt
+              dependency_compatibility['compatibility']='EXACT_NODE_FORGE_1_7_0_WITH_NEXT_16_4_6_WS_8_23_4_PLAYWRIGHT_1_62_1_MAIL_AND_SECURITY_FIXES'
           for path,expected in expected_sql_hashes.items():
               if current['blobs'][path]['sha256'] != expected:
                   raise RuntimeError('exact SQL source identity changed: '+path)
@@ -1367,33 +1382,9 @@ jobs:
               # Captures 52190356851 and 52193116194 keep 1223 identities. Only the body of gridex_ediel_readiness.attestation_state_v1 changes (20270120679085, form v2). Capture 52201621635 through 20270120679143 retains the same 1223 guard objects byte for byte.
               # Capture 52358759823 through 20270120679162 keeps all 1223 DB01 guard identities unchanged.
               'bca50bcbf478230ac3d52738d680ca4c5ffdf1ab34519e7e9d9455b81b24f652' if sha(schema_source) in ('4582242cb72fd0f1edb7c71fc236ba315b2a5c62b840f57a31f46348bdfdba22','4bc4d653201774b6cd684f9a2f51d6cc04de232b194b6b8b56094c64f6795ae0','4961cff26a28008132981c78bf756b3a5b3f2d701ad54363c3194ad4bf38c40a','e884dd747ee22ee4d1fefa6b38ddfaa035350a9438bb4edff56c026d92661824','bc0f926db97bb62a140ace7080d0d4ab517957406f35d4b8c2a5df3591426716','8c8dd147022a954d01f7a859fb26c367917c2d4e29b40f662b76d1f130ab9734','a4c7c15e2e0bf3014a0e45ff73af11529c5a8418152db9ea72bddfa117c87912','e43a5f62630e37d7212d71ade8717a9db0216a690a0b7a9930c0a946a4d25e88') else
-              # 2e273fc7 has 549 function names and 1223 identities. Nothing leaves the scope. New in the scope with their ACLs: read_outbound_originals_v1, decided_rejection_facet_v1,
-              # point_delivery_stored_v1, point_request_v1, received_before_use_v1, current_application_of_v1, original_parties_v1, check_business_original_v1, attestable_identity_v1, attestation_state_v1,
-              # has_production_role_v1, platform_proof_v1, portal_evidence_status_v1, sharing_grant_set_v1, sharing_value_scope_v1, answering_mailbox_v1, contrl_route_without_reference_v1, confirmed_missing_at_v1,
-              # current_receipts_v1, repeats_file_v1, application_normalized_hash_v1, application_value_hash_v1, kept_reading_v1, kept_version_v1, reader_version_v1, series_of_v1, series_tokens_v1, source_hash_v1,
-              # stored_contract_tokens_v1, use_kept_reading_v1, read_v1, gridex_ediel_smode_case_points_v1, gridex_ediel_smode_effective_v1, gridex_ediel_smode_minute_v1, gridex_ediel_smode_now_v1.
-              # Changed: ack_authority.prodat_original_edition_v1, ack_authority.read_outbound_originals_v1, e66_intake.is_historical_completion_v1, e66_intake.request_upgrade_state_v1,
-              # ediel_ack_guide.validate_before_registered_responses_v1, ediel_ack_replay.current_service_grant_set_v2, ediel_duplicate_responses.read_business_original_v1, ediel_duplicate_responses.require_business_binding_v1,
-              # ediel_outbound_owner.require_utilts_err_source_v1, ediel_readiness.approved_actor_tests_v1, ediel_readiness.new_business_status_v1, ediel_readiness.production_evidence_v1, ediel_source_rules.require_v1,
-              # ediel_technical_ack.retained_source_v1, ediel_technical_ack.select_configured_reply_route_v2, ediel_transport.accepted_source_projection_current_v1, unattributed_intake.selection_v1,
-              # utilts_binding.prepare_readings_v1, utilts_binding.prepared_reading_v1, utilts_binding.readings_key_v1, utilts_binding.require_positive_storage_authority_v1, utilts_binding.stored_contract_tokens_v1,
-              # utilts_binding.stored_contract_v1, utilts_binding.supported_point_v1, utilts_binding.validate_contract_base_v1, utilts_binding.validate_contract_v1, utilts_binding.validate_decimal_source_v2,
-              # utilts_issuer.read_before_registry_v1, utilts_issuer.require_first_effect_v1. Nothing is opened: a grant among them is the one which the function had in the preceding capture.
+              # Historical guard notes for 2e273fc7, 46c086d9 and 256f9fae are in ediel-db01-native-source-basis.test.ts.
               '189b4206c09a5392aba8707f26f8cf271861a2f254de4d7699e96a8095990100' if collection15_schema else
-              # 46c086d9 has 517 function names, 518 definitions and 1151 identities. Nothing leaves the scope. New in the scope with their ACLs: imported_pdf_record_v1, read_before_registry_v1.
-              # Changed: gridex_bilateral_prodat.scope_v1, gridex_contract_source_intake.scope_v1, gridex_ediel_ack_replay.create_scope_v2, gridex_regulated_supply.scope_v1, gridex_utilts_issuer.read_v1.
-              # Both are closed to signed-in and anonymous callers and to the service role. The retention owner may call imported_pdf_record_v1, and has USAGE on gridex_contract_archive for that. read_before_registry_v1 is the preceding read_v1, word for word.
               '3a6f43b1ff9dc01bdceea89144c6ddae392a84a00108fef7021ea256ad9b9d8d' if collection14_schema else
-              # 256f9fae has 515 function names, 516 definitions and 1145 identities. Nothing leaves the scope. New in the scope with their ACLs: unsent_start_h_v1, start_h_replacement_v1, prepared_reading_v1,
-              # wire_tokens_by_split_v1, answer_groups_v1, object_names_v1, objects_by_v1, prodat_reason_allowed_v1, classify_subtypes_v1, subtype_evidence_v1, prodat_installations_v1, prodat_answer_obstacle_v1,
-              # prodat_open_installations_v1, record_prodat_answer_review_v1, supply_reception_period_v1, supply_reception_objects_v1, first_subtype_group_v1, envelope_segments_v1, supply_wire_from_segments_v1,
-              # supply_wires_for_scopes_v1, prepare_readings_v1, readings_key_v1, remember_reading_v1, prepare_message_v1. Changed: wire_v1, outbound_capability_v1, request_upgrade_state_v1,
-              # bound_prodat_response_before_domain_effects_v1, prodat_outcomes_v1, prodat_outcomes_v2, prodat_wire_responses_v1, require_prodat_scope_v1, validate_before_registered_responses_v1,
-              # validate_prodat_planned_v1, create_scope_v2, positive_service_scope_projection_v2, read_scope_v2, require_readonly_prodat_ledger_v2, capture_source, assert_ack_v1, classify_utilts_missing_bgm_v1, create_v1,
-              # derive_before_received_err_response_v1, envelope, require_contrl_v1, retained_source_v1, committed_supply_effects_v1, committed_supply_receptions_v1, normal_switch_wire_v1,
-              # open_object_selection_snapshot, prodat_structural_response_v1, supply_period_source_basis_v1, supply_wire_v1, validate_prodat_application_v1, validate_prodat_responses_v1, wire_tokens_bounded_v1, z02_readable_wire_v1,
-              # wire_tokens_v1, ediel_require_prodat_bilateral_positive_source_v1, resolve_canonical_ediel_rule_pack. Every new function is closed to signed-in and anonymous callers and to the service role. The retention owner may read a prepared
-              # reading and split segments, and has USAGE on gridex_utilts_binding for that.
               'fd9657f652b369aebcdea866356c1d08f97311f394f6b34e4158d055c847d14d' if collection13_schema else
               # 3ebb69f0 guard history preserved in __tests__/ediel-db01-native-source-basis.test.ts.
               '70c4d9207bd333871f1d1cbd4ac102298ed77b54c514b92aa1f9dbd2238654c9' if collection12_schema else

@@ -2968,7 +2968,19 @@ it.each((['ediel-db01-current-native.yml', 'ediel-sc071-native.yml'] as const).f
     checkDependencySuccessor(workflow, change, 'forge170')
   })
 
-function checkDependencySuccessor(workflow: string, change: string, successor: 'next' | 'forge' | 'forge170') {
+it.each((['ediel-db01-current-native.yml', 'ediel-sc071-native.yml'] as const).flatMap(workflow =>
+  (['valid', 'ws-version', 'ws-integrity', 'ws-url', 'ws-extra', 'ws-peer', 'ws-previous-installed', 'wrong-forge-tuple', 'forge-integrity', 'forge-url', 'forge-extra-field', 'forge-root-range',
+    'wrong-tuple', 'swc-version', 'other-lock-change', 'extra-dependency', 'manifest-whitespace',
+    'lock-whitespace', 'changed-base', 'wrong-installed-version', 'env-installed-version', 'ws-installed-version',
+    'forge-installed-version', 'joi-installed-version', 'undici-installed-version', 'zod-change',
+    'core-installed-version', 'playwright-installed-version', 'wrong-browser-metadata',
+    'changed-predecessor', 'changed-predecessor-manifest', 'test-installed-version', 'mail-installed-version',
+    'zod-installed-version', 'lock-mode', 'manifest-link'] as const).map(change => [workflow, change] as const)))(
+  'executes ws 8.23.4 successor dependency admission %s and rejects unqualified %s', (workflow, change) => {
+    checkDependencySuccessor(workflow, change, 'ws8234')
+  })
+
+function checkDependencySuccessor(workflow: string, change: string, successor: 'next' | 'forge' | 'forge170' | 'ws8234') {
   const python = String.raw`import ast,copy,hashlib,json,pathlib,re,subprocess,sys,tempfile,textwrap,types
 repo=pathlib.Path.cwd();packet=repo;workflow=sys.argv[1];shape=sys.argv[2]
 path='.github/workflows/'+workflow
@@ -2982,13 +2994,22 @@ for n in tree.body:
   if not isdb and isinstance(n,ast.Expr) and 'dependency-inputs.json' in ast.unparse(n):break
   nodes.append(n)
 successor=sys.argv[3]
-# Keep both previous admissions on their actual committed bytes and installed versions.
-revision={'next':'63504e8b0523cd57d63d052c00c62ec8bedd1b7c','forge':'70fb01f1585072795ddcfb97eb51a0f796990afc','forge170':None}[successor]
+# Keep all previous admissions on their actual committed bytes and installed versions.
+revision={'next':'63504e8b0523cd57d63d052c00c62ec8bedd1b7c','forge':'70fb01f1585072795ddcfb97eb51a0f796990afc','forge170':'5e33692e08c6f74292aac66cbd32e7387baf0dfb','ws8234':None}[successor]
 frozen={p:(subprocess.check_output(['git','show',revision+':'+p],cwd=repo) if revision else (packet/p).read_bytes()) for p in ('package.json','package-lock.json')}
 if successor=='forge170':
  assert hashlib.sha256(frozen['package.json']).hexdigest()=='ea65ea69cdda80f0b1abe3adac32f4d641d68428ab461f12e03e76dca979b322'
  assert hashlib.sha256(frozen['package-lock.json']).hexdigest()=='7ed7b83c2d6f93842936a8dc9c5a9294f4981c8b8746c1039cf3af152c894985'
+if successor=='ws8234':
+ assert hashlib.sha256(frozen['package.json']).hexdigest()=='ea65ea69cdda80f0b1abe3adac32f4d641d68428ab461f12e03e76dca979b322'
+ assert hashlib.sha256(frozen['package-lock.json']).hexdigest()=='c50ff0b173df9b753201f72ac6ff41d656ed4ace92eca22e45b21eaf728ec222'
 a=json.loads(frozen['package.json']);b=json.loads(frozen['package-lock.json'])
+ws=b['packages']['node_modules/ws']
+if shape=='ws-version':ws['version']='8.23.3'
+if shape=='ws-integrity':ws['integrity']='sha512-wrong'
+if shape=='ws-url':ws['resolved']='https://example.invalid/ws-8.23.4.tgz'
+if shape=='ws-extra':ws['unexpected']=True
+if shape=='ws-peer':ws['peerDependencies']['bufferutil']='*'
 node=b['packages']['node_modules/node-forge']
 if shape=='wrong-forge-tuple':node['version']='1.5.0' if successor=='forge170' else '1.4.4'
 if shape=='forge-integrity':node['integrity']='sha512-wrong'
@@ -3032,15 +3053,16 @@ with tempfile.TemporaryDirectory(prefix='next-successor-admission-fixture-') as 
   manifest=root/'package.json'
   manifest.rename(root/'manifest.json')
   manifest.symlink_to(root/'manifest.json')
- intended,obsolete={'next':('1.4.4','1.4.2'),'forge':('1.5.0','1.4.4'),'forge170':('1.7.0','1.5.0')}[successor]
+ intended,obsolete={'next':('1.4.4','1.4.2'),'forge':('1.5.0','1.4.4'),'forge170':('1.7.0','1.5.0'),'ws8234':('1.7.0','1.5.0')}[successor]
  installed_forge=obsolete if shape=='forge-installed-version' else intended
  for name,version in {'source-map-js':'1.2.2','mailauth':'7.3.1','pdf-lib':'1.17.1','xlsx':'0.20.3','zod':'4.6.7','undici':('8.12.1' if shape=='undici-installed-version' else '8.12.2'),'next':('16.4.2' if shape=='wrong-installed-version' else '16.4.6'),'@next/env':('16.4.2' if shape=='env-installed-version' else '16.4.6'),'ws':('8.21.0' if shape=='ws-installed-version' else '8.23.1'),'node-forge':installed_forge,'joi':('18.3.2' if shape=='joi-installed-version' else '18.3.1'),'@playwright/test':'1.62.1','playwright':('1.60.0' if shape=='playwright-installed-version' else '1.62.1'),'playwright-core':('1.60.0' if shape=='core-installed-version' else '1.62.1')}.items():
+  if name=='ws' and successor=='ws8234' and shape!='ws-installed-version':version='8.23.1' if shape=='ws-previous-installed' else '8.23.4'
   if (shape,name) in [('test-installed-version','@playwright/test'),('mail-installed-version','mailauth'),('zod-installed-version','zod')]:version='0.0.0'
   p=root/'node_modules'/name/'package.json';p.parent.mkdir(parents=True,exist_ok=True);p.write_text(json.dumps({'version':version}))
  metadata=root/'node_modules/playwright-core/browsers.json'
  metadata.write_bytes((packet/'node_modules/playwright-core/browsers.json').read_bytes()+(b' ' if shape=='wrong-browser-metadata' else b''))
  def check_output(args,**kw):
-  predecessor={'next':'d68a65447ea9c5ddf32e64914168be1fce2ca7e5','forge':'5951605f9112d3b7155ad6fab24e746d39ffb2bc','forge170':'fca1136c925a116923eeb723337746e8ebf4ccb9'}[successor]
+  predecessor={'next':'d68a65447ea9c5ddf32e64914168be1fce2ca7e5','forge':'5951605f9112d3b7155ad6fab24e746d39ffb2bc','forge170':'fca1136c925a116923eeb723337746e8ebf4ccb9','ws8234':'0b2d6563eca918d8d13ad4a4ba1c3f06749af2b9'}[successor]
   if shape=='changed-predecessor' and args==['git','cat-file','blob',predecessor]:return b'{}'
   if shape=='changed-predecessor-manifest' and args==['git','cat-file','blob','3da7c3061b210b3527f08e6131b33e9b193cd9a8']:return b'{}'
   if args[:3]==['git','cat-file','blob']:return subprocess.check_output(args,cwd=repo)
@@ -3068,7 +3090,20 @@ with tempfile.TemporaryDirectory(prefix='next-successor-admission-fixture-') as 
    assert receipt['actual_installed_versions']['mailauth']=='7.3.1' and receipt['actual_installed_versions']['zod']=='4.6.7'
   else:
    assert receipt['actual_mail_dependency_versions']['mailauth']['installed']=='7.3.1' and receipt['actual_zod_dependency']['installed']=='4.6.7'
- normalizer={'next':'qualify_next_successor','forge':'qualify_forge_successor','forge170':'qualify_forge_170_successor'}[successor]
+ if successor=='ws8234' and shape=='valid':
+  receipt=env['dependency_compatibility' if isdb else 'receipt']
+  assert receipt['compatibility']=='EXACT_NODE_FORGE_1_7_0_WITH_NEXT_16_4_6_WS_8_23_4_PLAYWRIGHT_1_62_1_MAIL_AND_SECURITY_FIXES'
+  assert receipt['base_packages_modified'] is False
+  assert 'qualified_forge_170_successor' not in receipt
+  proof=receipt['qualified_ws_8234_successor']
+  assert proof['locked_versions']=={'ws':'8.23.4'}
+  assert proof['predecessor']=='EXACT_NODE_FORGE_1_7_0_WITH_NEXT_16_4_6_WS_8_23_1_PLAYWRIGHT_1_62_1_MAIL_AND_SECURITY_FIXES'
+  assert proof['browsers_metadata_sha256']=='f306eed529599b1eaf2f8a85db9de2b23e1a3fe36c2b66434b7c9434fb627a99'
+  if isdb:
+   assert receipt['actual_installed_versions']['mailauth']=='7.3.1' and receipt['actual_installed_versions']['zod']=='4.6.7'
+  else:
+   assert receipt['actual_mail_dependency_versions']['mailauth']['installed']=='7.3.1' and receipt['actual_zod_dependency']['installed']=='4.6.7'
+ normalizer={'next':'qualify_next_successor','forge':'qualify_forge_successor','forge170':'qualify_forge_170_successor','ws8234':'qualify_ws_8234_successor'}[successor]
  if normalizer in env:
   try:env[normalizer](root);result['normalizerAccepted']=True
   except (RuntimeError,AssertionError,KeyError) as e:result.update(normalizerAccepted=False,normalizerError=str(e))
@@ -3078,7 +3113,7 @@ with tempfile.TemporaryDirectory(prefix='next-successor-admission-fixture-') as 
     cwd: root, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024,
   })) as {accepted: boolean; normalizerAccepted?: boolean}
   expect(observed.accepted).toBe(change === 'valid')
-  if (successor === 'forge170') {
+  if (successor === 'forge170' || successor === 'ws8234') {
     // The full admission owns BASE and installed Mail/Zod checks separately from the lock normalizer.
     const outsideNormalizer = ['changed-base', 'mail-installed-version', 'zod-installed-version'].includes(change)
     if (!outsideNormalizer) expect(observed.normalizerAccepted).toBe(change === 'valid')
@@ -3091,19 +3126,21 @@ it('fetches only the frozen dependency predecessor before SC071 qualification on
   const python = String.raw`import hashlib,json,pathlib,re,shlex,subprocess,sys,tempfile
 repo=pathlib.Path.cwd();workflow=(repo/'.github/workflows/ediel-sc071-native.yml').read_text()
 fetches=re.findall(r'^          (git fetch --no-tags --depth=1 origin [0-9a-f]{40})$',workflow,re.M)
-assert len(fetches)==7,'sc071_qualified_dependency_fetch_required'
+assert len(fetches)==8,'sc071_qualified_dependency_fetch_required'
 assert workflow.index(fetches[0])<workflow.index('def qualify_mailauth_undici(') and workflow.index(fetches[1])<workflow.index('def qualify_forge_joi('),'sc071_dependency_fetch_after_qualification'
 assert workflow.index(fetches[2])<workflow.index('def qualify_playwright_successor('),'sc071_successor_fetch_after_qualification'
 assert fetches[3].endswith('baa20cb1292bce83bc8b13d1ce607ffaa162f29a') and workflow.index(fetches[3])<workflow.index('def qualify_ws_forge_successor('),'sc071_ws_forge_successor_fetch_after_qualification'
 assert fetches[4].endswith('577bba5073578a27747299371e01255c9533d6e8') and workflow.index(fetches[4])<workflow.index('def qualify_next_successor('),'sc071_next_successor_fetch_after_qualification'
 assert fetches[5].endswith('63504e8b0523cd57d63d052c00c62ec8bedd1b7c') and workflow.index(fetches[5])<workflow.index('def qualify_forge_successor('),'sc071_forge_successor_fetch_after_qualification'
 assert fetches[6].endswith('70fb01f1585072795ddcfb97eb51a0f796990afc') and workflow.index(fetches[6])<workflow.index('def qualify_forge_170_successor('),'sc071_forge_170_successor_fetch_after_qualification'
+assert fetches[7].endswith('5e33692e08c6f74292aac66cbd32e7387baf0dfb') and workflow.index(fetches[7])<workflow.index('def qualify_ws_8234_successor('),'sc071_ws_8234_successor_fetch_after_qualification'
 expected={'f7bb37021b03a953e86e09bd57551f95d3bd1d77':'360f2511a66f0d60fb697228b36cb7fead17e7872e9a5532894691ff7271f5fa','625ec084c3761d1faa348a43210024222320681c':'e025dae372c71bf915c0d707c28e70648be2900f219936751ad4dba96100a933','7f0baef1da8ff1aa410a40d0835346749281a506':'52af42e9b40c440622dd09ad15126968278ad121f9fa66451c2fac68783f0f38','a6e86ff9b2dff932b18afcd0963c3d3fae12de58':'d0501a03422daaa93721fc7813751eb5eee12a85ae85a6ff6902d48546d2edc4',
  '573c4d9650dac26a8ad62cf7f5dd3a2d7e83870f':'5e4efe56665e72e90c5ff5a300b9bf5e0dfa7f18871df7bae5983833f18a445c','566689dbc2a2dd33b553e10f6b3f567a3fcaf078':'92c0e55a7775b8e87e5a6eb02bbf908a9d6ddf7061cfad4b477d7f9f768e5a10',
  '32e703cf93dca6904773b7c8aed4bb7b657926de':'a8f30afe485b73844129489b6a7b52574b5d79eec20c9327dac02604571d48db',
  '0596caaa1266b9aff8b1248eabfdadcf3df17f35':'107c57005aef7d16ddda5b1c8af979ee60780a396ba6c2742f05166985f6c88b','d68a65447ea9c5ddf32e64914168be1fce2ca7e5':'c7b66d0fe45ca734064e6aba52fae4aff08b6ccdca7f72fd444cba49893c7d81'}
 expected['5951605f9112d3b7155ad6fab24e746d39ffb2bc']='b6893e94ab81f3b8697a8d23d26aa469814b63c73d7df5e6791fb5e1569c3234'
 expected['fca1136c925a116923eeb723337746e8ebf4ccb9']='662eafe2ff93a1aeb35357f31a06526218a5018fd36a46beabe356c47205dae5'
+expected['0b2d6563eca918d8d13ad4a4ba1c3f06749af2b9']='7ed7b83c2d6f93842936a8dc9c5a9294f4981c8b8746c1039cf3af152c894985'
 with tempfile.TemporaryDirectory(prefix='sc071-shallow-dependencies-') as d:
  root=pathlib.Path(d)
  def git(*args,check=True):return subprocess.run(['git',*args],cwd=root,check=check,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
@@ -3125,7 +3162,7 @@ with tempfile.TemporaryDirectory(prefix='sc071-shallow-dependencies-') as d:
   const observed = JSON.parse(execFileSync('python3', ['-c', python], {
     cwd: root, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, timeout: 60_000,
   })) as {missingBefore: number; qualifiedAfter: number}
-  expect(observed).toEqual({missingBefore: 11, qualifiedAfter: 11})
+  expect(observed).toEqual({missingBefore: 12, qualifiedAfter: 12})
 }, 65_000)
 
 // Execute the separate writer-input guards without altering the historical
@@ -3211,3 +3248,30 @@ print(json.dumps({'admitted':admitted,'writerInputs':len(paths)}))`
 // changes, 20261202190000, outside every DB01 closure) share one profile. 549c77d5 (PR #1283): 20261202030001_ediel_syntax_negative_birth_utilts_unknown.sql:9 adds classify_utilts_missing_bgm_v1 (called by is_bound_v1, patched at :95-101) and
 // 20261201100400_fix_ediel_envelope_header_length_precedence.sql:10 replaces envelope(text). The new function is absent from BASE, so the same-replay baseline rows stay 96e5dbbc;
 // the qualified reader forwards install all three exact ROOT definitions before the writer.
+
+// Historical guard notes for DB01 2e273fc7, 46c086d9 and 256f9fae
+// 2e273fc7 has 549 function names and 1223 identities. Nothing leaves the scope. New in the scope with their ACLs: read_outbound_originals_v1, decided_rejection_facet_v1,
+// point_delivery_stored_v1, point_request_v1, received_before_use_v1, current_application_of_v1, original_parties_v1, check_business_original_v1, attestable_identity_v1, attestation_state_v1,
+// has_production_role_v1, platform_proof_v1, portal_evidence_status_v1, sharing_grant_set_v1, sharing_value_scope_v1, answering_mailbox_v1, contrl_route_without_reference_v1, confirmed_missing_at_v1,
+// current_receipts_v1, repeats_file_v1, application_normalized_hash_v1, application_value_hash_v1, kept_reading_v1, kept_version_v1, reader_version_v1, series_of_v1, series_tokens_v1, source_hash_v1,
+// stored_contract_tokens_v1, use_kept_reading_v1, read_v1, gridex_ediel_smode_case_points_v1, gridex_ediel_smode_effective_v1, gridex_ediel_smode_minute_v1, gridex_ediel_smode_now_v1.
+// Changed: ack_authority.prodat_original_edition_v1, ack_authority.read_outbound_originals_v1, e66_intake.is_historical_completion_v1, e66_intake.request_upgrade_state_v1,
+// ediel_ack_guide.validate_before_registered_responses_v1, ediel_ack_replay.current_service_grant_set_v2, ediel_duplicate_responses.read_business_original_v1, ediel_duplicate_responses.require_business_binding_v1,
+// ediel_outbound_owner.require_utilts_err_source_v1, ediel_readiness.approved_actor_tests_v1, ediel_readiness.new_business_status_v1, ediel_readiness.production_evidence_v1, ediel_source_rules.require_v1,
+// ediel_technical_ack.retained_source_v1, ediel_technical_ack.select_configured_reply_route_v2, ediel_transport.accepted_source_projection_current_v1, unattributed_intake.selection_v1,
+// utilts_binding.prepare_readings_v1, utilts_binding.prepared_reading_v1, utilts_binding.readings_key_v1, utilts_binding.require_positive_storage_authority_v1, utilts_binding.stored_contract_tokens_v1,
+// utilts_binding.stored_contract_v1, utilts_binding.supported_point_v1, utilts_binding.validate_contract_base_v1, utilts_binding.validate_contract_v1, utilts_binding.validate_decimal_source_v2,
+// utilts_issuer.read_before_registry_v1, utilts_issuer.require_first_effect_v1. Nothing is opened: a grant among them is the one which the function had in the preceding capture.
+// 46c086d9 has 517 function names, 518 definitions and 1151 identities. Nothing leaves the scope. New in the scope with their ACLs: imported_pdf_record_v1, read_before_registry_v1.
+// Changed: gridex_bilateral_prodat.scope_v1, gridex_contract_source_intake.scope_v1, gridex_ediel_ack_replay.create_scope_v2, gridex_regulated_supply.scope_v1, gridex_utilts_issuer.read_v1.
+// Both are closed to signed-in and anonymous callers and to the service role. The retention owner may call imported_pdf_record_v1, and has USAGE on gridex_contract_archive for that. read_before_registry_v1 is the preceding read_v1, word for word.
+// 256f9fae has 515 function names, 516 definitions and 1145 identities. Nothing leaves the scope. New in the scope with their ACLs: unsent_start_h_v1, start_h_replacement_v1, prepared_reading_v1,
+// wire_tokens_by_split_v1, answer_groups_v1, object_names_v1, objects_by_v1, prodat_reason_allowed_v1, classify_subtypes_v1, subtype_evidence_v1, prodat_installations_v1, prodat_answer_obstacle_v1,
+// prodat_open_installations_v1, record_prodat_answer_review_v1, supply_reception_period_v1, supply_reception_objects_v1, first_subtype_group_v1, envelope_segments_v1, supply_wire_from_segments_v1,
+// supply_wires_for_scopes_v1, prepare_readings_v1, readings_key_v1, remember_reading_v1, prepare_message_v1. Changed: wire_v1, outbound_capability_v1, request_upgrade_state_v1,
+// bound_prodat_response_before_domain_effects_v1, prodat_outcomes_v1, prodat_outcomes_v2, prodat_wire_responses_v1, require_prodat_scope_v1, validate_before_registered_responses_v1,
+// validate_prodat_planned_v1, create_scope_v2, positive_service_scope_projection_v2, read_scope_v2, require_readonly_prodat_ledger_v2, capture_source, assert_ack_v1, classify_utilts_missing_bgm_v1, create_v1,
+// derive_before_received_err_response_v1, envelope, require_contrl_v1, retained_source_v1, committed_supply_effects_v1, committed_supply_receptions_v1, normal_switch_wire_v1,
+// open_object_selection_snapshot, prodat_structural_response_v1, supply_period_source_basis_v1, supply_wire_v1, validate_prodat_application_v1, validate_prodat_responses_v1, wire_tokens_bounded_v1, z02_readable_wire_v1,
+// wire_tokens_v1, ediel_require_prodat_bilateral_positive_source_v1, resolve_canonical_ediel_rule_pack. Every new function is closed to signed-in and anonymous callers and to the service role. The retention owner may read a prepared
+// reading and split segments, and has USAGE on gridex_utilts_binding for that.
