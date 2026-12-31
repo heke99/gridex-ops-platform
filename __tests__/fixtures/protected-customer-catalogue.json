@@ -49,7 +49,9 @@
   { "reason": "Fasta etiketter, status, tid och kundnummer. Inga namn eller fritext.",
    "names": ["gridex_customer_import_batches_v1(uuid)", "gridex_list_audit_business_v1(uuid,text,text,integer)", "gridex_list_webhook_delivery_business_v1(uuid,text,integer)"] },
   { "reason": "Byter status genom gridex_transition_supplier_switch_v1, som prövar kunden, eller svarar bara att utskicket är köat.",
-   "names": ["gridex_retry_supplier_switch_outbound_v1(uuid,uuid,uuid,uuid,text,timestamp with time zone,text,timestamp with time zone)", "gridex_update_manual_supplier_switch_status_v1(uuid,uuid,text,timestamp with time zone,text,text,text)"] }
+   "names": ["gridex_retry_supplier_switch_outbound_v1(uuid,uuid,uuid,uuid,text,timestamp with time zone,text,timestamp with time zone)", "gridex_update_manual_supplier_switch_status_v1(uuid,uuid,text,timestamp with time zone,text,text,text)"] },
+  { "reason": "Granskning av det första mejlet. Bara bolagets utsedda ägare får läsa. Svaret innehåller mejlets bindnings-id och kontrollsummor, aldrig adress, text, bilaga eller kunduppgift. Prövas i first-mail-gate.",
+   "names": ["gridex_review_first_mail_v1(uuid,text,uuid)"] }
  ],
  "unanswered": [
   {"reason": "En vanlig medarbetare saknar personligt ägaruppdrag. first-z03-owner-consent provar samtliga tre anrop med rätt uppdrag, utan uppdrag och med skyddad kund. Ingen av skrivfunktionerna lämnar kunduppgifter.",
@@ -71,6 +73,8 @@
   { "reason": "Läser med den inloggades rättigheter, och tabellen är stängd för egna sessioner.",
    "names": ["claim_ediel_outbox_items(text,uuid,integer,text,interval)", "gridex_company_retained_history_v1(uuid)", "gridex_ediel_outbox_claim.claim_v1(text,uuid,integer,text,interval)"] },
   { "reason": "Räknar eller formar värden som skickas in, eller läser regler. Ingen kundtabell. Kundsegmenten läses med den inloggades rättigheter.",
-   "names": ["gridex_company_legal_profile_defaults(jsonb)", "gridex_customer_segments_page_v1(uuid,text,text,integer,integer)", "gridex_json_text(jsonb,text[])", "gridex_make_idempotency_key(text[])", "gridex_make_source_hash(jsonb)", "gridex_normalize_country_code(text,text)", "gridex_normalize_postal_code(text)", "gridex_normalize_postal_code(text,text)", "gridex_require_outbound_reply_basis_v1(ediel_messages)", "gridex_required_legal_modules(text,text,text,boolean,boolean)", "gridex_required_legal_modules(text,text,text,boolean,boolean,boolean)", "make_idempotency_key(jsonb)", "make_idempotency_key(text[])"] }
+   "names": ["gridex_company_legal_profile_defaults(jsonb)", "gridex_customer_segments_page_v1(uuid,text,text,integer,integer)", "gridex_json_text(jsonb,text[])", "gridex_make_idempotency_key(text[])", "gridex_make_source_hash(jsonb)", "gridex_normalize_country_code(text,text)", "gridex_normalize_postal_code(text)", "gridex_normalize_postal_code(text,text)", "gridex_require_outbound_reply_basis_v1(ediel_messages)", "gridex_required_legal_modules(text,text,text,boolean,boolean)", "gridex_required_legal_modules(text,text,text,boolean,boolean,boolean)", "make_idempotency_key(jsonb)", "make_idempotency_key(text[])"] },
+  { "reason": "En vanlig medarbetare saknar personligt ägaruppdrag och nekas. first-mail-gate provar båda anropen med rätt ägare, utan uppdrag och efter ändrat mejl. Inget av dem lämnar kunduppgifter.",
+   "names": ["gridex_review_first_mail_v1(uuid,text,uuid)", "gridex_confirm_first_mail_v1(uuid,text,uuid,uuid,text,boolean)"] }
  ]
 }
