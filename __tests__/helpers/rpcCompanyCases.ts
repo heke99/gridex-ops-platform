@@ -321,6 +321,7 @@ const websiteOffer = (graph: SeedGraph) => (['A', 'B'] as const).map(side => {
 }).join(';')
 
 export const CASES: Record<string, Case | Case[]> = {
+  gridex_finalize_supplier_switch_v1: { args: pick => ({ p_request_id: pick('supplier_switch_requests') }) },
   gridex_create_website_customer_contract: {
     args: (pick, graph) => ({ p_contract_payload: { public_contract_offer_id: pick('public_contract_offers'), offer_reference: 'PROV-A', customer_id: pick('customers'), site_id: pick('customer_sites'),
       customer_site_id: pick('customer_sites'), metering_point_id: pick('metering_points'), contract_offer_id: pick('contract_offers'), status: 'draft', contract_number: 'PROV-' + graph.id('customers', 'A').slice(0, 4) } }),
