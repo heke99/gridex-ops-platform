@@ -1,5 +1,5 @@
 import { protectedCustomerIds } from '@/lib/customers/protectedIdentity'
-import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { spanText, type Span } from './mailText'
 import { meteringMailRpc, meteringMailSendingEnabled, type CaseRow, type CaseStatus, type CaseStep, type ProposalRecord } from './store'
@@ -30,31 +30,39 @@ export type CaseFilter = { kundId?: string; status?: SharedCase['status']; arkiv
 const missingTable = (error: { code?: string } | null) => ['42P01', 'PGRST205', 'PGRST202'].includes(error?.code ?? '')
 const text = (value: unknown) => typeof value === 'string' && value.trim() ? value.trim() : null
 
-async function namesOf(table: string, columns: string, ids: string[]): Promise<Map<string, Record<string, unknown>>> {
-  const found = new Map<string, Record<string, unknown>>()
-  for (let from = 0; from < ids.length; from += 100) {
-    const { data, error } = await supabaseService.from(table as never).select(columns).in('id' as never, ids.slice(from, from + 100) as never)
-    if (error) throw error
-    for (const row of (data ?? []) as unknown as Array<Record<string, unknown>>) found.set(String(row.id), row)
+type Named = Record<string, unknown>
+const byId = (rows: Named[]) => new Map(rows.map(row => [String(row.id), row]))
+
+/** Namnen läses bolag för bolag, så att en kund aldrig kan få namn från ett annat bolag. */
+async function companyNames(companyId: string, rows: CaseRow[]) {
+  const ids = (values: Array<string | null>) => [...new Set(values.filter((value): value is string => Boolean(value)))]
+  const read = async (all: string[], query: (part: string[]) => PromiseLike<{ data: unknown; error: unknown }>) => {
+    const found: Named[] = []
+    for (let from = 0; from < all.length; from += 100) {
+      const { data, error } = await query(all.slice(from, from + 100))
+      if (error) throw error
+      found.push(...(data ?? []) as Named[])
+    }
+    return byId(found)
   }
-  return found
+  // Bolag och nätägare är gemensamma register utan bolagskolumn.
+  const shared = tenantDb(companyId).unscoped()
+  const [customers, sites, companies, owners, hidden] = await Promise.all([
+    read(ids(rows.map(row => row.customer_id)), part => tenantSelect(companyId, 'customers', 'id,company_id,first_name,last_name,full_name,company_name').in('id', part)),
+    read(ids(rows.map(row => row.customer_site_id)), part => tenantSelect(companyId, 'customer_sites', 'id,protected_identity').in('id', part)),
+    read([companyId], part => shared.from('companies').select('id,name').in('id', part)),
+    read(ids(rows.map(row => row.grid_owner_id)), part => shared.from('grid_owners').select('id,name').in('id', part)),
+    protectedCustomerIds(companyId),
+  ])
+  return { customers, sites, companies, owners, hidden: new Set(hidden) }
 }
 
 async function share(rows: CaseRow[]): Promise<SharedCase[]> {
-  if (!rows.length) return []
-  const unique = (values: Array<string | null>) => [...new Set(values.filter((value): value is string => Boolean(value)))]
-  const companyIds = unique(rows.map(row => row.company_id))
-  const [customers, sites, companies, owners, ...hidden] = await Promise.all([
-    namesOf('customers', 'id,company_id,first_name,last_name,full_name,company_name', unique(rows.map(row => row.customer_id))),
-    namesOf('customer_sites', 'id,company_id,protected_identity', unique(rows.map(row => row.customer_site_id))),
-    namesOf('companies', 'id,name', companyIds),
-    namesOf('grid_owners', 'id,name', unique(rows.map(row => row.grid_owner_id))),
-    ...companyIds.map(id => protectedCustomerIds(id)),
-  ])
-  const shielded = new Set(hidden.flatMap(set => [...set]))
+  const names = new Map(await Promise.all([...new Set(rows.map(row => row.company_id))].map(async id => [id, await companyNames(id, rows.filter(row => row.company_id === id))] as const)))
   return rows.map(row => {
+    const { customers, sites, companies, owners, hidden } = names.get(row.company_id)!
     const customer = customers.get(row.customer_id)
-    const secret = shielded.has(row.customer_id) || sites.get(row.customer_site_id ?? '')?.protected_identity === true
+    const secret = hidden.has(row.customer_id) || sites.get(row.customer_site_id ?? '')?.protected_identity === true
     const name = customer?.company_id === row.company_id
       ? text(customer.company_name) ?? text(customer.full_name) ?? [text(customer.first_name), text(customer.last_name)].filter(Boolean).join(' ') : ''
     return {
@@ -73,16 +81,33 @@ async function share(rows: CaseRow[]): Promise<SharedCase[]> {
  */
 export async function listMeteringCases(scope: { companyId: string | null }, filter: CaseFilter = {}): Promise<SharedCase[]> {
   const from = Math.max(0, filter.hoppaOver ?? 0), size = Math.min(Math.max(filter.antal ?? 100, 1), 500)
-  let query = scope.companyId ? tenantSelect(scope.companyId, 'metering_request_cases', '*') : supabaseService.from('metering_request_cases' as never).select('*') as unknown as ReturnType<typeof tenantSelect>
-  if (filter.kundId) query = query.eq('customer_id', filter.kundId)
   const status = (Object.keys(STATUS_TEXT) as CaseStatus[]).find(key => STATUS_TEXT[key] === filter.status)
-  if (status) query = query.eq('status', status)
-  if (filter.arkiv === true) query = query.eq('status', 'lost')
-  if (filter.arkiv === false) query = query.neq('status', 'lost')
-  const { data, error } = await query.order('updated_at', { ascending: false }).order('id', { ascending: true }).range(from, from + size - 1)
-  if (missingTable(error)) return []
-  if (error) throw error
-  return share((data ?? []) as unknown as CaseRow[])
+  const read = async (companyId: string, first: number, last: number): Promise<CaseRow[]> => {
+    let query = tenantSelect(companyId, 'metering_request_cases', '*')
+    if (filter.kundId) query = query.eq('customer_id', filter.kundId)
+    if (status) query = query.eq('status', status)
+    if (filter.arkiv === true) query = query.eq('status', 'lost')
+    if (filter.arkiv === false) query = query.neq('status', 'lost')
+    const { data, error } = await query.order('updated_at', { ascending: false }).order('id', { ascending: true }).range(first, last)
+    if (missingTable(error)) return []
+    if (error) throw error
+    return (data ?? []) as unknown as CaseRow[]
+  }
+  if (scope.companyId) return share(await read(scope.companyId, from, from + size - 1))
+  let companies: string[]
+  try { companies = (await meteringMailRpc<Array<{ company_id: string }>>('gridex_metering_mail_case_companies_v1', {})).map(row => row.company_id) } catch (error) {
+    if (missingTable(error as { code?: string })) return []
+    throw error
+  }
+  const all: CaseRow[] = []
+  // Högst 1000 rader per svar från databasen. Varje bolag läses därför i delar.
+  for (const companyId of companies) for (let at = 0; at < from + size; at += 500) {
+    const part = await read(companyId, at, Math.min(at + 499, from + size - 1))
+    all.push(...part)
+    if (part.length < 500) break
+  }
+  const time = (row: CaseRow) => new Date(row.updated_at).getTime()
+  return share(all.sort((a, b) => time(b) - time(a) || a.id.localeCompare(b.id)).slice(from, from + size))
 }
 
 export type CaseView = SharedCase & {

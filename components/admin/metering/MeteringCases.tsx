@@ -49,7 +49,7 @@ export function MeteringCaseChain({ item, companyId, customerId, canHandle }: { 
       ))}
       {item.forslag.map(proposal => (
         <section key={proposal.id} className="mt-3 rounded-xl border border-slate-200 p-4 text-sm">
-          <p className="flex flex-wrap items-center gap-2"><strong>{PROPOSAL[proposal.status]}</strong><a className="underline" href={`/api/admin/metering-proposals/${proposal.id}/file`}>Hämta originalfilen {proposal.fil}</a></p>
+          <p className="flex flex-wrap items-center gap-2"><strong>{PROPOSAL[proposal.status]}</strong><a className="underline" href={`/api/admin/metering-proposals/${proposal.id}/file?bolag=${companyId}`}>Hämta originalfilen {proposal.fil}</a></p>
           {proposal.antal ? <p className="mt-1">{proposal.antal} värden, totalt {kwh(proposal.summaKwh)}.</p> : null}
           {proposal.anmarkningar.length ? <ul className="mt-2 list-disc pl-5">{proposal.anmarkningar.map(issue => <li key={issue.text} className={issue.severity === 'stopp' ? 'text-red-700' : ''}>{issue.text}</li>)}</ul> : null}
           {proposal.rader.length ? <details className="mt-2"><summary className="cursor-pointer">Visa värden{proposal.antal > proposal.rader.length ? ` (de första ${proposal.rader.length})` : ''}</summary>

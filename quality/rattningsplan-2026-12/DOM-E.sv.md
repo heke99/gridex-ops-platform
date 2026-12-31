@@ -34,6 +34,19 @@ Begärt → Nekat med orsak → Mejlat → Svar → Granska värden → Klart. E
 - Ett mejlvärde med samma nyckel som ett Ediel-värde hade stoppat det senare Ediel-värdet. Mejlvärden har därför egen nyckel.
 - Stora filer från rätt avsändare fastnade i plattformens granskning. De läses nu om filen själv namnger vår anläggning.
 
+## VÄNTAR på andra spår
+
+Sex filer är låsta av andra spår och är inte ändrade i grenen. Färdiga rättningar ligger i `DOM-E-vantar.patch` bredvid den här filen. Lägg in dem med `git apply`. Utan dem är kedjan inte inkopplad, och de prov som läser filer eller skickar mejl faller.
+
+| Väntar | Fil | Varför |
+|---|---|---|
+| V | `app/admin/customers/[id]/page.part-4.tsx` | Visar kedjan, värdena och ärendena på kundkortet |
+| S | `app/api/internal/customer-operations/cron/route.ts` | Startar genomgången av ärenden |
+| A | `lib/customers/protectedCustomerTables.ts` | Skyddade kunder täcks även i den nya tabellen |
+| A | `lib/metering/monthlyAutopilot.ts` | Begär inte samma period igen medan ett ärende är öppet |
+| W | `lib/email/manualEmailOutbox.ts` | Ett mejl om mätvärden ändrar inte anläggningens status |
+| I | `lib/inbound-mail/manualMailDocumentParserWorker.cjs` | Läser tabeller i Excel och CSV med de skydd som redan finns |
+
 ## Gränser
 
 - Databasen tillåter en aktiv roll per person och bolag. En bolagsägare som också ska handlägga behöver därför rätten att ändra mätvärden personligen tilldelad.

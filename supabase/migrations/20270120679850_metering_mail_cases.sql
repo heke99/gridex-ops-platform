@@ -450,6 +450,19 @@ create trigger metering_mail_replaced_by_ediel after insert on public.metering_v
   when (new.source_ediel_message_id is not null and new.is_current and new.status is distinct from 'quarantined')
   execute function public.gridex_metering_mail_replaced_by_ediel_v1();
 
+-- Bara nycklar över bolagsgränsen. Själva ärendena läses sedan bolag för bolag.
+create function public.gridex_metering_mail_open_cases_v1(p_limit integer)
+returns jsonb language sql stable security definer set search_path to 'pg_catalog' as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'company_id', c.company_id) order by c.checked_at nulls first, c.id), '[]'::jsonb)
+  from (select id, company_id, checked_at from public.metering_request_cases where status <> 'lost'
+    order by checked_at nulls first, id limit least(greatest(p_limit, 1), 1000)) c
+$$;
+create function public.gridex_metering_mail_case_companies_v1()
+returns jsonb language sql stable security definer set search_path to 'pg_catalog' as $$
+  select coalesce(jsonb_agg(jsonb_build_object('company_id', c.company_id)), '[]'::jsonb)
+  from (select distinct company_id from public.metering_request_cases) c
+$$;
+
 do $grants$
 declare f regprocedure;
 begin

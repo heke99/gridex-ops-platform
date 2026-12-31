@@ -40,7 +40,7 @@ beforeEach(() => { state.can = false; state.shield = 'none'; state.rpc.length = 
 describe('vyn', () => {
   it('visar hela kedjan, värden med källa och originalfilen för den som bara läser, utan knappar', () => {
     const html = render(false)
-    for (const word of ['Begärt', 'Nekat', 'Mejlat', 'Svar', 'Granska värden', 'Klart', 'Nätägaren nekade', 'Ediel', 'Mejl', 'svar.csv', 'Lösta ärenden (1)', 'skillnad']) expect(html).toContain(word)
+    for (const word of ['Begärt', 'Nekat', 'Mejlat', 'Svar', 'Granska värden', 'Klart', 'Nätägaren nekade', 'Ediel', 'Mejl', 'svar.csv', '/file?bolag=bolag', 'Lösta ärenden (1)', 'skillnad']) expect(html).toContain(word)
     expect(html).not.toContain('<button'); expect(html).not.toContain('<form'); expect(html).not.toContain('<script>')
   })
   it('visar knapparna för handläggaren men inte brytaren för utskick', () => {

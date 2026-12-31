@@ -6,7 +6,6 @@ import { resolveManualOperationsMailbox } from '@/lib/email/manualOperationsMail
 import { addBusinessDays } from '@/lib/ediel/rules/calendar/sfs1930_173'
 import { param } from '@/lib/ediel/rules/registry'
 import { assertOutboundAllowed, OutboundFrozenError } from '@/lib/platform/outboundFreeze'
-import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantInsert, tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
 import { addCalendarDays, stockholmDateForInstant, stockholmLocalToUtc } from '@/lib/time/stockholm'
@@ -352,9 +351,7 @@ export async function runMeteringMailSweep(input: { limit?: number; now?: Date }
     } catch (error) { result.errors.push(`begäran ${candidate.request_id}: ${error instanceof Error ? error.message : 'okänt fel'}`) }
   }
   // Äldst kontrollerade först, så att alla bolag och ärenden får sin tur.
-  const open = await supabaseService.from('metering_request_cases' as never).select('id,company_id').neq('status' as never, 'lost' as never).order('checked_at' as never, { ascending: true, nullsFirst: true }).limit(limit * 4)
-  if (open.error) throw open.error
-  for (const { id, company_id } of (open.data ?? []) as unknown as Array<{ id: string; company_id: string }>) {
+  for (const { id, company_id } of await meteringMailRpc<Array<{ id: string; company_id: string }>>('gridex_metering_mail_open_cases_v1', { p_limit: limit * 4 })) {
     try {
       const row = await readCase(company_id, id)
       if (row) { await advanceCase(row, now); result.advanced += 1 }
