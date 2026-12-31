@@ -112465,6 +112465,10 @@ export type Database = {
         }
         Returns: Json
       }
+      ediel_ca_recipient_review_v1: {
+        Args: { p_actor_user_id: string; p_receiver: string }
+        Returns: Json
+      }
       ediel_capture_customer_record_retention_origin_v1: {
         Args: { p_new: Json; p_old: Json; p_table: string }
         Returns: boolean
@@ -112523,6 +112527,16 @@ export type Database = {
         }
         Returns: Json
       }
+      ediel_commit_registry_changes_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_binding: string
+          p_preview_id: string
+          p_recomputed_plan: Json
+          p_records: Json
+        }
+        Returns: Json
+      }
       ediel_compare_and_set_prodat_object_case_v1: {
         Args: {
           p_actor_user_id: string
@@ -112552,6 +112566,16 @@ export type Database = {
           p_actor_user_id: string
           p_company_id: string
           p_policy_id: string
+        }
+        Returns: Json
+      }
+      ediel_confirm_registry_changes_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_binding: string
+          p_preview_id: string
+          p_recomputed_plan: Json
+          p_records: Json
         }
         Returns: Json
       }
@@ -113066,6 +113090,10 @@ export type Database = {
         }
         Returns: Json
       }
+      ediel_list_ca_root_decisions_v1: {
+        Args: { p_actor_user_id: string; p_environment: string }
+        Returns: Json
+      }
       ediel_list_company_brp_v1: {
         Args: { p_actor_user_id: string; p_company_id: string }
         Returns: Json
@@ -113369,6 +113397,15 @@ export type Database = {
       }
       ediel_preserve_inbound_graph_payload_v1: {
         Args: { current_row: Json; directive: Json; payload: Json }
+        Returns: Json
+      }
+      ediel_preview_registry_changes_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_preview_id: string
+          p_recomputed_plan: Json
+          p_records: Json
+        }
         Returns: Json
       }
       ediel_probe_source_rule_pack_capture_v1: {
@@ -114314,6 +114351,19 @@ export type Database = {
         }
         Returns: Json
       }
+      ediel_record_ca_root_decision_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_candidates: Json
+          p_environment: string
+          p_independent: boolean
+          p_source_reference: string
+          p_verified_at: string
+          p_verified_sha256: string
+          p_version: string
+        }
+        Returns: Json
+      }
       ediel_record_capability_release_receipt_v1: {
         Args: {
           p_capability_fingerprint: string
@@ -114547,6 +114597,30 @@ export type Database = {
       }
       ediel_registry_file_decision_v1: {
         Args: { p_actor_user_id: string; p_preview_id: string }
+        Returns: Json
+      }
+      ediel_registry_recipient_candidates_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_expected: Json
+          p_family: string
+          p_receiver: string
+          p_route_id: string
+          p_snapshot: Json
+        }
+        Returns: Json
+      }
+      ediel_registry_recipient_comparison_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_expected: Json
+          p_family: string
+          p_receiver: string
+          p_route_id: string
+          p_snapshot: Json
+        }
         Returns: Json
       }
       ediel_registry_review_snapshot_v1: {
@@ -115212,6 +115286,17 @@ export type Database = {
           p_reason: string
         }
         Returns: undefined
+      }
+      ediel_revoke_ca_root_decision_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_decision_id: string
+          p_environment: string
+          p_reason: string
+          p_root_sha256: string
+          p_version: string
+        }
+        Returns: Json
       }
       ediel_revoke_company_brp_v1: {
         Args: {

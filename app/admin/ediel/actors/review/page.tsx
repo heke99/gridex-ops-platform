@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { ElectricityChangesPreview } from './ElectricityChangesPreview'
 import { redirect } from 'next/navigation'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
@@ -10,6 +11,11 @@ export const dynamic = 'force-dynamic'
 type Row = ArchivedReview['reviewPlan']['rows'][number]
 const titles = { absent:'Saknas i eldelen', unclear:'Oklara uppgifter', changed:'Ändrade', new:'Nya', same:'Oförändrade' }
 const label:Record<string,string> = {
+  grid_owner:'Nätägare',electricity_supplier:'Elleverantör',balance_responsible:'Balansansvarig',
+  role_missing:'Rollen saknas i eldelen',market_changed:'Marknaden har ändrats',
+  legal_identity_changed:'Kontrollera juridiskt namn och organisationsnummer',
+  owner_identity_changed:'Kontrollera nätägarens organisationsnummer',inactive_owner:'Nätägaren är avstängd',
+  duplicate_owner:'Flera nätägare har samma id',unverified:'Underlaget är inte bekräftat',
   test_actor:'Testaktör',invalid_id:'Ogiltigt id',missing_actor:'Saknas i filen',gas_only:'Bara gas',
   unknown_market:'Oklar marknad',ambiguous_actor:'Flera aktörer',unknown_identity:'Oklar identitet',
   grid_owner_role_missing:'Elnätsrollen saknas',missing_route:'Adress saknas',ambiguous_route:'Flera adresser',
@@ -75,6 +81,30 @@ function Comparison({id,name,before,after,notes}:{
   </details>
 }
 
+function Reassessment({plan}:{plan:NonNullable<ArchivedReview['reviewPlan']['publication']>}) {
+  const groups = [
+    {name:'Roller',items:plan.entries.map(e=>({id:e.edielId,kind:explain(e.role),reasons:e.reasons}))},
+    ...(['PRODAT','UTILTS'] as const).map(family=>({
+      name:family,items:plan.routes.filter(r=>r.family===family)
+        .map(r=>({id:r.edielId,kind:family,reasons:r.reason?[r.reason]:[]})),
+    })),
+  ]
+  return <section className={section}>
+    <h2 className={heading}>Omprövning av roller och vägar</h2>
+    <p>Förslaget gäller el i produktion. En träff i filen behöver fortfarande kontrolleras mot bland annat uppdrag och certifikat. Inga vägar öppnas av filbeslutet.</p>
+    {groups.map(({name,items})=>{
+      const held=items.filter(r=>r.reasons.length)
+      const candidates=items.filter(r=>!r.reasons.length)
+      return <details key={name} className="rounded-lg border p-3">
+        <summary className="cursor-pointer font-semibold">{name} · {held.length} föreslås spärrade · {candidates.length} för fortsatt kontroll</summary>
+        <ul className="mt-2 text-sm">{[...held,...candidates].map(r=>
+          <li key={r.id+'-'+r.kind} className="border-t py-2">{r.id} · {r.kind} · {r.reasons.length ?
+            <strong className="text-amber-900">{r.reasons.map(explain).join(' · ')}</strong> : 'Fortsatt kontroll'}</li>)}</ul>
+      </details>
+    })}
+  </section>
+}
+
 function Result({review}:{review:Awaited<ReturnType<typeof readReview>>}) {
   const {item,drift,age}=review
   const plan=item.reviewPlan
@@ -96,6 +126,7 @@ function Result({review}:{review:Awaited<ReturnType<typeof readReview>>}) {
         <p>Testposter i urvalet {scope.test}. De får inte användas i produktion. Antalen visar inga godkända sändningsvägar.</p>
       </div>}
     </section>
+    {plan.publication && <Reassessment plan={plan.publication}/>}
     <section className={section}>
       <h2 className={heading}>Jämförelse per Ediel-id</h2>
       <p>Öppna en rad för att jämföra uppgifterna. Saknade aktörer behöver granskas. Inga uppgifter raderas.</p>
@@ -119,17 +150,19 @@ function Result({review}:{review:Awaited<ReturnType<typeof readReview>>}) {
   </>
 }
 
-async function fileDecisionPanel(userId:string,item:ArchivedReview,drift:boolean) {
-  const saved=await readFileDecision(userId,item).catch(()=>undefined)
+function fileDecisionPanel(item:ArchivedReview,drift:boolean,saved:Awaited<ReturnType<typeof readFileDecision>>|undefined) {
   if (saved===undefined) return <p role="alert">Filbeslutet kan inte bekräftas. Läs in sidan igen.</p>
   if (saved) return <section className={section}>
     <h2 className={heading}>Filen godkändes som underlag {date(saved.approvedAt)}</h2>
-    <p>Registret har inte ändrats genom detta beslut. Sändlåsen ligger kvar.</p>
+    <p>Det här kvittot gäller bara filen. Genomförda registerändringar har ett separat kvitto.</p>
     <p className="break-all text-sm">Kvitto {saved.decisionId}</p>
   </section>
   if (drift) return null
   if (!item.reviewPlan.roleScope) return <p role="alert">Den här kopian saknar rollurval. Ladda upp filen igen före beslut.</p>
-  return <form action={approveActorFile} className={section}>
+  if (!item.reviewPlan.publication) return <p role="alert">Kopian saknar underlag för omprövning. Kontrollera att det är den fullständiga filen och jämför den igen före beslut.</p>
+  return <details className={section}>
+    <summary className="cursor-pointer">Avancerat – godkänn bara filen utan att ändra registret</summary>
+    <form action={approveActorFile} className="mt-3 space-y-3">
     <h2 className={heading}>Ett beslut för alla bolag och roller</h2>
     <p>Du godkänner den granskade filen som gemensam källa för elmarknaden.
       Beslutet ändrar inga registeruppgifter och öppnar inga vägar. Det godkänner inga bolag eller certifikat.</p>
@@ -144,7 +177,8 @@ async function fileDecisionPanel(userId:string,item:ArchivedReview,drift:boolean
     {(['previewId','sourceSha256','snapshotSha256','planSha256'] as const).map(key=>
       <input key={key} type="hidden" name={key} value={item[key]}/>)}
     <button className="rounded-lg bg-teal-900 px-4 py-3 font-semibold text-white">Godkänn hela filen som underlag</button>
-  </form>
+    </form>
+  </details>
 }
 
 export default async function ReviewPage({searchParams}:{searchParams:Promise<{preview?:string;error?:string}>}) {
@@ -152,6 +186,7 @@ export default async function ReviewPage({searchParams}:{searchParams:Promise<{p
   if (!roles.some(isPlatformSuperAdminRole)) redirect('/admin/ediel/actors')
   const {preview,error}=await searchParams
   const review = preview ? await readReview(userId,preview).catch(()=>null) : null
+  const saved=review ? await readFileDecision(userId,review.item).catch(()=>undefined) : undefined
   return <main className="mx-auto max-w-5xl space-y-5 p-4 text-slate-800">
     <Link href="/admin/ediel/actors" className="underline">Till aktörsregistret</Link>
     <h1 className="text-2xl font-bold">Granska en ny aktörsfil</h1>
@@ -168,6 +203,11 @@ export default async function ReviewPage({searchParams}:{searchParams:Promise<{p
         'Det gick inte att bekräfta granskningen. Kontrollera originalfilens datum och format och försök igen.'}
     </p>}
     {review && <Result review={review}/> }
-    {review && await fileDecisionPanel(userId,review.item,review.drift)}
+    {review && Date.parse(review.item.generatedAt)>=Date.parse('2026-12-27T15:52:55Z') &&
+      (!review.drift || !review.item.reviewPlan.publication) &&
+      saved!==undefined &&
+      <ElectricityChangesPreview key={review.item.previewId} previewId={review.item.previewId}
+        sourceSha256={review.item.sourceSha256}/>}
+    {review && fileDecisionPanel(review.item,review.drift,saved)}
   </main>
 }

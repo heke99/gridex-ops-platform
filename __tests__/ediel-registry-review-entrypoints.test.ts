@@ -11,10 +11,13 @@ import { importSupplementaryActorFile } from '@/app/admin/ediel/actors/reviewEnt
 const isolated = vi.hoisted(() => ({
   roles: ['super_admin'],
   read: vi.fn(),
+  rpc: vi.fn(),
   archive: vi.fn(),
   supplement: vi.fn(),
   previousImport: vi.fn(),
 }))
+vi.mock('server-only', () => ({}))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: isolated.rpc } }))
 vi.mock('@/lib/admin/guards', () => ({
   requirePlatformAdminAccess: async () => ({ userId: 'synthetic-admin', roles: isolated.roles }),
   requirePlatformAdminActionAccess: async () => ({ userId: 'synthetic-admin', roles: isolated.roles }),
@@ -60,11 +63,13 @@ describe('XML entry points', () => {
     isolated.roles = [role]
     await expect(ReviewPage({ searchParams: Promise.resolve({ preview: 'private' }) })).rejects.toThrow('redirect /admin/ediel/actors')
     expect(isolated.read).not.toHaveBeenCalled()
+    expect(isolated.rpc).not.toHaveBeenCalled()
   })
   it('lets a superadmin open the upload form without creating a copy or starting an import', async () => {
     const html = renderToStaticMarkup(await ReviewPage({ searchParams: Promise.resolve({}) }))
     expect(html).toContain('Spara och jämför')
     expect(isolated.read).not.toHaveBeenCalled()
+    expect(isolated.rpc).not.toHaveBeenCalled()
     expect(isolated.archive).not.toHaveBeenCalled()
     expect(isolated.supplement).not.toHaveBeenCalled()
   })

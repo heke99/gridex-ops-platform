@@ -239,24 +239,48 @@ describe('bolagsprövningen i tjänstens egna funktioner', () => {
       values ('${messageOf('B')}','${COMPANY.B}','test',encode(sha256(convert_to('PROV','UTF8')),'hex'),now(),'ready','{}')`
   const syntax = { p_company_id: COMPANY.A, p_actor_user_id: MEMBER.A, p_phase: 'prepare' }
 
+  const recipientChecks = ['ediel_registry_recipient_comparison_v1','ediel_registry_recipient_candidates_v1']
+  const issuerReview = [
+    ...recipientChecks,
+    'ediel_record_ca_root_decision_v1', 'ediel_list_ca_root_decisions_v1',
+    'ediel_revoke_ca_root_decision_v1', 'ediel_ca_recipient_review_v1',
+  ]
   const registryReview = [
+    'ediel_preview_registry_changes_v1','ediel_confirm_registry_changes_v1','ediel_commit_registry_changes_v1',
     'ediel_registry_review_snapshot_v1', 'ediel_archive_registry_preview_v1',
     'ediel_read_registry_preview_v1', 'ediel_registry_review_source_v1',
     'ediel_registry_file_decision_v1', 'ediel_approve_registry_preview_v1',
   ]
-  it.each(registryReview)('%s nekar båda bolagens handläggare även via tjänsten', async name => {
+  it.each([...registryReview, ...issuerReview])('%s nekar båda bolagens handläggare även via tjänsten', async name => {
     const signatures = surface.filter(item => item.name === name)
     expect(signatures).toHaveLength(1)
     const signature = signatures[0]
-    const denied = '42501 ediel_registry_preview_super_admin_required'
+    const denied = issuerReview.includes(name)
+      ? '42501 ca_root_super_admin_required'
+      : '42501 ediel_registry_preview_super_admin_required'
     const byId = signature.names.includes('p_preview_id')
     await db.exec('begin')
     try {
       for (const actor of [MEMBER.A, MEMBER.B]) {
-        for (const id of byId ? [COMPANY.A, COMPANY.B, UNKNOWN_ID] : [null]) {
+        const byDecision = signature.names.includes('p_decision_id')
+        for (const id of byId || byDecision || recipientChecks.includes(name) ? [COMPANY.A, COMPANY.B, UNKNOWN_ID] : [null]) {
           const hashes = { p_source_sha256: '0'.repeat(64), p_snapshot_sha256: '1'.repeat(64) }
           const args: Row = { p_actor_user_id: actor }
           if (byId) args.p_preview_id = id
+          if (signature.names.includes('p_records')) Object.assign(args, { p_recomputed_plan: {}, p_records: [] })
+          if (signature.names.includes('p_binding')) args.p_binding = 'a'.repeat(64)
+          if (recipientChecks.includes(name)) Object.assign(args, {
+            p_company_id:id, p_route_id:UNKNOWN_ID, p_receiver:'70101', p_family:'PRODAT', p_snapshot:null, p_expected:null,
+          })
+          if (signature.names.includes('p_environment')) args.p_environment = 'test'
+          if (name === 'ediel_ca_recipient_review_v1') args.p_receiver = '70101'
+          if (name === 'ediel_record_ca_root_decision_v1') Object.assign(args, {
+            p_version: 'v3', p_verified_sha256: '1'.repeat(64), p_source_reference: 'Prov',
+            p_verified_at: '2026-12-27T00:00:00Z', p_independent: true, p_candidates: [],
+          })
+          if (byDecision) Object.assign(args, {
+            p_decision_id: id, p_version: 'v3', p_root_sha256: '1'.repeat(64), p_reason: 'Prov',
+          })
           if (name === 'ediel_archive_registry_preview_v1') Object.assign(args, hashes, { p_source_base64: 'QQ==', p_review_plan: {} })
           if (name === 'ediel_approve_registry_preview_v1') Object.assign(args, hashes, { p_plan_sha256: '2'.repeat(64), p_recomputed_plan: {} })
           for (const role of ['authenticated', 'service_role'] as const) {
@@ -275,7 +299,7 @@ describe('bolagsprövningen i tjänstens egna funktioner', () => {
     const names = [
       'gridex_ediel_platform_recipient_trust_propose_v1', 'gridex_ediel_platform_recipient_trust_overview_v1',
       'gridex_ediel_platform_recipient_trust_review_v1', 'gridex_ediel_platform_recipient_trust_decide_v1',
-      ...registryReview,
+      ...registryReview, ...issuerReview,
       'ediel_apply_actor_registry_v1', 'ediel_verify_registry_el_actor_v1', 'ediel_verify_registry_grid_owner_v1',
       'gridex_confirm_safe_blank_route_subaddresses', 'gridex_recalculate_actor_readiness',
       'gridex_actor_readiness_backfill', 'gridex_apply_actor_auto_send_readiness',

@@ -417,6 +417,10 @@ describe('repository', () => {
       'lib/ediel/security/crlSourceProposals.ts|platform_actor_certificates|1',
       'lib/ediel/security/crlSourceProposals.ts|ediel_certificate_directory_cache|1',
       'lib/ediel/transport/productionRecipient.ts|ediel_messages|1',
+      'lib/ediel/security/issuerInventoryProof.ts|actor_electricity_scope_classification_v|1',
+      'lib/ediel/security/issuerInventoryProof.ts|platform_actor_identifiers|1',
+      'lib/ediel/security/issuerInventoryProof.ts|platform_actor_certificates|1',
+      'lib/ediel/security/issuerP12Evidence.ts|ediel_certificates|1',
     ])
     expect(Object.keys(baseline.reasons).sort()).toEqual([...check.KNOWN_REASONS].sort())
     expect(new Set(baseline.exceptions.map((entry) => `${entry.file}|${entry.table}`)).size).toBe(baseline.exceptions.length)

@@ -1,0 +1,111 @@
+import { createHash } from 'node:crypto'
+import { expect, it, vi } from 'vitest'
+import { previewElectricityChanges } from '@/lib/actor-registry/previewElectricityChanges'
+import { buildRegistryFileReview } from '@/lib/actor-registry/registryFileReview'
+import { parseActorRegistryXml } from '@/lib/actor-registry/parseActorRegistryXml'
+
+const rpc=vi.hoisted(()=>vi.fn())
+vi.mock('server-only',()=>({}))
+vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc}}))
+const admin='00000000-0000-4000-8000-000000000001'
+const id='00000000-0000-4000-8000-000000000002'
+const xml=Buffer.from(`<CompanyListMessage><Header GeneratedAt="2026-12-27T15:52:55Z"/>
+ <Market Code="EL" CountryCode="SE"><Company><Name>Provnät</Name><Key Type="EdielId">70101</Key>
+ <Role>Netowner</Role><EdielAddressing><EDIFACTDetails Type="PRODAT">
+ <CommunicationAddress Type="SMTP">prov@example.invalid</CommunicationAddress><PartyId>70101</PartyId>
+ <InterchangePartyId>70101</InterchangePartyId></EDIFACTDetails></EdielAddressing></Company></Market></CompanyListMessage>`)
+const snapshot={snapshotHash:'b'.repeat(64),actors:[],unidentified:[],gridOwners:[]}
+const sourceSha256=createHash('sha256').update(xml).digest('hex')
+const archive={previewId:id,generatedAt:'2026-12-27T15:52:55Z',receivedAt:'2026-12-27T16:00:00Z',
+  sourceSha256,snapshotSha256:snapshot.snapshotHash,planSha256:'c'.repeat(64),
+  reviewPlan:buildRegistryFileReview(parseActorRegistryXml(xml.toString('utf8')),snapshot)}
+const record={actor:['Provnät',null,null,'SE','active',null,'xml_import',false,false,'created','EL',['grid_owner']],
+  identifiers:[],roles:[],aliases:[],routes:[],markets:[['EL',sourceSha256]]}
+const change={id:'70101',change:'new',before:null,after:record}
+const receipt={previewId:id,published:false,decisionId:null,bindingSha256:'d'.repeat(64),
+  recordsSha256:'f'.repeat(64),effects:[change]}
+function arrange(reply:unknown,failed=false) {
+  rpc.mockReset().mockImplementation(async (name:string,args:Record<string,unknown>)=>{
+    expect(args.p_actor_user_id).toBe(admin)
+    switch (name) {
+      case 'ediel_read_registry_preview_v1': return {data:archive}
+      case 'ediel_registry_review_source_v1': return {data:{sourceSha256,sourceBase64:xml.toString('base64')}}
+      case 'ediel_registry_review_snapshot_v1': return {data:snapshot}
+      case 'ediel_preview_registry_changes_v1':
+        expect(args.p_preview_id).toBe(id)
+        expect(args.p_recomputed_plan).toEqual(archive.reviewPlan)
+        expect(args.p_records).toMatchObject([{edielId:'70101',market:'EL',certificates:[]}])
+        return failed?{error:{message:'private detail'}}:{data:reply}
+      default: throw Error('unexpected RPC '+name)
+    }
+  })
+}
+it('projects only visible fields for an archived file, without publishing or approving it', async()=>{
+  arrange(receipt)
+  const result=await previewElectricityChanges(admin,id)
+  expect(result.effects[0].fields).toContainEqual({label:'Namn',before:[],after:['Provnät']})
+  expect(JSON.stringify(result)).not.toMatch(/raw|CompanyListMessage|sourceFragment|sourceBase64|recordsSha256|p_actor_user_id/)
+  expect(rpc.mock.calls.filter(([name])=>name==='ediel_preview_registry_changes_v1')).toHaveLength(1)
+})
+it('only shows changed fields for an existing actor',async()=>{
+  arrange({...receipt,effects:[{...change,change:'changed',before:{...record,actor:['Gammalt namn',...record.actor.slice(1)]}}]})
+  expect((await previewElectricityChanges(admin,id)).effects[0].fields).toEqual([
+    {label:'Namn',before:['Gammalt namn'],after:['Provnät']},
+  ])
+})
+it.each([{published:true},{decisionId:id},{previewId:admin},{effects:[]},{effects:[change,change]},
+  {effects:[{...change,id:'70202'}]},{effects:[{...change,after:{...record,raw:'private'}}]},
+  {effects:[{...change,change:'changed'}]},{effects:[{...change,change:'changed',before:record}]}])(
+  'rejects unexpected effects or a mismatched receipt %#',async patch=>{
+    arrange({...receipt,...patch})
+    await expect(previewElectricityChanges(admin,id)).rejects.toThrow('registry_effects_unconfirmed')
+  })
+it('does not forward database errors from the simulator',async()=>{
+  arrange(null,true)
+  await expect(previewElectricityChanges(admin,id)).rejects.toThrow(/^registry_effects_unconfirmed$/)
+})
+it('displays the SQL route fields with exact endpoint and explicit empty, null and boolean values',async()=>{
+  const route={
+    market:'EL',environment:'production',family:'PRODAT',reference:null,address:'inbox@example.invalid',subaddress:'',
+    wire:'a'.repeat(64),status:'needs_review',source:'xml_import',validFrom:null,validTo:null,verified:true,
+    autoSend:false,requiresPoa:false,conflict:null,requiresMandate:null,subaddressStatus:null,type:'SMTP',
+    partyId:'70101',partyQualifier:null,partyResponsible:null,interchangeId:'70101',interchangeQualifier:null,
+    charset:null,syntax:null,blankReview:true,sourceSha256,
+  }
+  arrange({...receipt,effects:[{...change,after:{...record,routes:[route]}}]})
+  const result=await previewElectricityChanges(admin,id)
+  const detail=result.effects[0].fields.find(f=>f.label==='Meddelandevägar')?.after[0]
+  for (const text of ['Adress inbox@example.invalid','Underadress Tomt fält','Verifierad Ja',
+    'Automatisk sändning Nej','Referens Ej angivet']) expect(detail).toContain(text)
+  arrange({...receipt,effects:[{...change,after:{...record,routes:[{...route,metadata:{hidden:'private'}}]}}]})
+  await expect(previewElectricityChanges(admin,id)).rejects.toThrow('registry_effects_unconfirmed')
+})
+
+const held={before:[],after:[],reason:'certificate',families:[],newOwner:false}
+const owner={name:'Provnät',code:'70101',edielId:'70101',country:'SE',orgNumber:null,organizationNumber:null,
+  source:'xml_import',active:true,lifecycle:'active',address:'prov@example.invalid',prodatSubaddress:'',
+  utiltsSubaddress:null,actor:'70101',routes:['a'.repeat(64)],actorStatus:'verified',review:false,
+  reviewReason:null,status:'verified',reasons:[],scope:'EL',excluded:false,customer:true,switch:true,prodat:true,utilts:false}
+const ownerReceipt=(owners:unknown)=>({...receipt,effects:[{version:2,actors:[change],
+  ownerResults:{baseline:'e'.repeat(64),owners}}]})
+it('shows a stopped network owner without disclosing the internal baseline',async()=>{
+  arrange(ownerReceipt({'70101':held}))
+  const result=await previewElectricityChanges(admin,id)
+  expect(result.effects[0].fields.at(-1)?.after).toEqual(['Det saknas ett användbart certifikat för PRODAT.'])
+  expect(JSON.stringify(result)).not.toContain('e'.repeat(64))
+})
+it('shows only verified owner fields and distinguishes review from send rights',async()=>{
+  arrange(ownerReceipt({'70101':{before:[],after:[owner],reason:null,families:['PRODAT'],newOwner:true}}))
+  const result=await previewElectricityChanges(admin,id)
+  const detail=JSON.stringify(result.effects[0].fields)
+  expect(detail).toContain('Kommunikationsadress prov@example.invalid')
+  expect(detail).toContain('Underadress PRODAT Tomt fält')
+  expect(detail).toContain('Sändrätten kontrolleras separat.')
+})
+it.each([{}, {'70102':held}, {'70101':{...held,reason:'unknown'}}, {'70101':{...held,privateData:'hidden'}},
+  {'70101':{...held,families:['PRODAT']}},{'70101':{...held,reason:null,families:['UTILTS'],newOwner:true,after:[owner]}},
+  {'70101':{...held,reason:null,families:['PRODAT'],newOwner:true,after:[{...owner,actor:'70202'}]}}])(
+  'rejects incomplete or unbound owner results %#',async owners=>{
+    arrange(ownerReceipt(owners))
+    await expect(previewElectricityChanges(admin,id)).rejects.toThrow('registry_effects_unconfirmed')
+  })

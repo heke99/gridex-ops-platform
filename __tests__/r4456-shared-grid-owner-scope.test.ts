@@ -21,6 +21,7 @@ const register = [
 const platform = [
   // Reads shared and company-specific owners to detect collisions before a global import.
   'gridex_registry_import.review_snapshot_core_v1',
+  'gridex_registry_import.owner_state_v1',
   ...register,
   'public.gridex_audit_critical_row_change',
   'public.gridex_ops_health_checks',
@@ -34,6 +35,12 @@ const platform = [
 const delegated = [
   'public.ediel_release_utilts_route_v1',
   'public.gridex_materialize_company_operational_routes',
+]
+// These private routines hold the register lock and delegate the owner
+// lookup to a specific company's current, published electricity route.
+const published = [
+  'gridex_registry_import.require_published_dispatch_v1',
+  'gridex_certificate_trust.registry_ca_evidence_v1',
 ]
 const scoped = [
   'gridex_certificate_trust.platform_recipient_routes_v1',
@@ -107,10 +114,52 @@ beforeAll(async () => {
   await applyForwardMigration(db, '20270120679088_verified_grid_owner_switch')
   await applyForwardMigration(db, '20270120679089_verify_imported_grid_owners')
   await applyForwardMigration(db, '20270120679090_verified_intake_grid_owners')
+  await applyForwardMigration(db, '20270120679242_registry_publication')
+  await applyForwardMigration(db, '20270120679243_ca_root_decisions')
+  await applyForwardMigration(db, '20270120679244_ca_root_decision_rpc')
+  await applyForwardMigration(db, '20270120679245_ca_recipient_review')
+  await applyForwardMigration(db, '20270120679246_registry_approved_source')
+  await applyForwardMigration(db, '20270120679247_registry_published_route')
+  await applyForwardMigration(db, '20270120679249_registry_write_preview')
+  await applyForwardMigration(db, '20270120679254_registry_owner_state')
+  await applyForwardMigration(db, '20270120679259_registry_dispatch')
+  await applyForwardMigration(db, '20270120679260_registry_ca_guard')
+  await applyForwardMigration(db, '20270120679262_registry_ca_evidence')
 }, 300000)
 afterAll(async () => {
   await db?.close()
 })
+it('never returns private or test rows in a shared owner comparison', async () => {
+  const name = 'gridex_registry_import.owner_state_v1'
+  const readers = (await catalog()).filter(row => row.name === name)
+  expect(readers).toHaveLength(1)
+  expect(readers[0].body).toMatch(/g\.company_id IS NULL AND g\.environment='production'/i)
+  const grants = await db.query(`select rolname, has_function_privilege(oid, $1::regprocedure, 'execute') as allowed
+    from pg_roles where rolname in ('anon','authenticated','service_role') order by rolname`, [name + '(jsonb)'])
+  expect(grants.rows).toEqual(['anon', 'authenticated', 'service_role'].map(rolname => ({ rolname, allowed: false })))
+  await db.exec('begin')
+  try {
+    await quietly(
+      db,
+      `insert into public.grid_owners(id,company_id,environment,name,owner_code,ediel_id) values
+        ('${id(781)}',null,'test','hidden-test-owner','TEST70101','70101'),
+        ('${id(782)}','${other}','production','hidden-private-owner','PRIV70102','70102'),
+        ('${id(783)}',null,'production','shared-owner','EL70103','70103')`,
+    )
+    const request = ['70101', '70102', '70103'].map(edielId => ({ market: 'EL', roles: ['grid_owner'], edielId }))
+    const result = await db.query<{ evidence: { owners: unknown; existing: unknown; rowHashes: Record<string, string> } }>(
+      'select gridex_registry_import.owner_state_v1($1) as evidence',
+      [JSON.stringify(request)],
+    )
+    const { owners, existing, rowHashes } = result.rows[0].evidence
+    expect(owners).toEqual({ '70103': [expect.objectContaining({ name: 'shared-owner', edielId: '70103' })] })
+    expect(existing).toEqual({ [id(783)]: '70103' })
+    expect(Object.keys(rowHashes)).toEqual(['70103'])
+    expect(JSON.stringify(result.rows)).not.toContain('hidden-test-owner')
+    expect(JSON.stringify(result.rows)).not.toContain('hidden-private-owner')
+  } finally { await db.exec('rollback') }
+})
+
 it('limits the collision check to an internal read for a current superadmin', async () => {
   const name = 'gridex_registry_import.review_snapshot_core_v1'
   const readers = (await catalog()).filter(row => row.name === name)
@@ -124,9 +173,44 @@ it('limits the collision check to an internal read for a current superadmin', as
   expect(grants.rows).toEqual(['anon', 'authenticated', 'service_role'].map(rolname => ({ rolname, allowed: false })))
 })
 
+it('binds both private registry checks to the same company, owner, route and publication', async () => {
+  const readers = (await catalog()).filter(row => published.includes(row.name))
+  expect(readers.map(row => row.name)).toEqual([...published].sort())
+  for (const { name, body } of readers) {
+    expect(body, name).toMatch(/lock table public\.grid_owners\b/i)
+    expect(body, name).not.toMatch(/\b(?:from|join)\s+(?:public\.)?grid_owners\b/i)
+    const sql = body.replace(/\s+/g, '')
+    if (name === 'gridex_registry_import.require_published_dispatch_v1') {
+      expect(sql).toContain('FROMpublic.ediel_messagesWHEREcompany_id=p_companyANDid=p_messageFORSHARE')
+      expect(sql).toContain('p.company_id=r.company_idANDp.communication_route_id=r.id')
+      expect(sql).toContain('WHEREr.company_id=p_companyANDr.id=m.communication_route_idANDp.id=m.route_profile_id')
+      expect(sql).toContain('WHEREx.company_id=p_companyANDx.route_profile_id=p.idANDx.active')
+      expect(sql).toContain('gridex_registry_import.published_route_hold_v1(p_company,registry,owner_id,plan)')
+    } else {
+      expect(sql).toContain("company:=(p_scope->>'companyId')::uuid")
+      expect(sql).toContain('gridex_registry_import.published_route_hold_v1(company,path_id,owner_id_arg,plan)')
+      expect(sql).toContain('gridex_certificate_trust.platform_recipient_routes_v1(receiver,company)')
+      expect(sql).toContain('WHEREx.route_id=path_idANDx.owner_id=owner_id_argANDx.family=family_arg')
+      expect(sql).toContain("WHEREc.company_idISNULLANDc.scope='platform_shared'ANDc.environment='production'")
+      expect(sql).toContain('gridex_certificate_trust.recipient_revocation_known_v1(company,c)ISFALSE')
+    }
+    const signature = name + (name === 'gridex_registry_import.require_published_dispatch_v1' ? '(uuid,uuid)' : '(jsonb)')
+    const { rows } = await db.query(`select r.rolname as role, p.prosecdef as definer,
+      has_function_privilege(r.oid,p.oid,'execute') as allowed
+      from pg_roles r cross join pg_proc p where p.oid=$1::regprocedure
+      and r.rolname in ('anon','authenticated','service_role') order by r.rolname`, [signature])
+    expect(rows, name).toEqual(['anon', 'authenticated', 'service_role'].map(role => ({ role, definer: false, allowed: false })))
+  }
+  const route = await db.query<{ body: string }>(`select prosrc as body from pg_proc
+    where oid='gridex_registry_import.published_route_hold_v1(uuid,uuid,uuid,uuid)'::regprocedure`)
+  const binding = route.rows[0].body.replace(/\s+/g, '')
+  expect(binding).toContain("gridex_certificate_trust.platform_recipient_routes_v1(q->>'legalEdielId',p_company_id)")
+  expect(binding).toContain('WHEREx.route_id=p_route_idANDx.owner_id=p_owner_id')
+})
+
 it('lists every company-scoped grid owner reader and requires an explicit shared branch', async () => {
   const rows = await catalog()
-  expect(rows.map((r) => r.name).filter((n) => !platform.includes(n))).toEqual([...scoped, ...delegated].sort())
+  expect(rows.map((r) => r.name).filter((n) => !platform.includes(n))).toEqual([...scoped, ...delegated, ...published].sort())
   expect(rows.map((r) => r.name).filter((n) => register.includes(n))).toEqual([...register].sort())
   const verified = rows.find(row => row.name === 'gridex_service_permission.verified_route_v1')?.body.replace(/\s+/g, '')
   expect(verified).toContain('(g.company_id=p_company_idORg.company_idISNULL)')

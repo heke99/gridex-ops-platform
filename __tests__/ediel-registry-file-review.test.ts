@@ -200,7 +200,9 @@ it('offers a single source decision for all companies and roles and never offers
   expect(html).not.toContain(original.sourceBase64!.slice(0,40))
   const approved=await renderReview(decision)
   expect(approved).toContain('Filen godkändes')
-  expect(approved).toContain('Registret har inte ändrats')
+  expect(approved).toContain('Det här kvittot gäller bara filen. Genomförda registerändringar har ett separat kvitto.')
+  expect(approved).not.toContain('Registret har inte ändrats')
+  expect(approved).toContain(decision.decisionId)
   expect(approved).not.toContain('Godkänn hela filen')
   expect(rpc.mock.calls.at(-1)).toEqual(['ediel_registry_file_decision_v1',{p_actor_user_id:user,p_preview_id:previewId}])
 })
@@ -239,7 +241,7 @@ it('keeps the comparison visible but withholds approval if the decision cannot b
   const html=await renderReview({...decision,planSha256:'7'.repeat(64)})
   expect(html).toContain('Jämförelse per Ediel-id')
   expect(html).toContain('Filbeslutet kan inte bekräftas')
-  expect(html).not.toMatch(/Godkänn hela filen|Filen godkändes/)
+  expect(html).not.toMatch(/Godkänn hela filen|Filen godkändes|Visa simulerade registerändringar/)
   rpc.mockResolvedValueOnce({data:original}).mockResolvedValueOnce({data:snapshot})
     .mockResolvedValueOnce({data:{...decision,published:true}})
   await expect(approveActorFile(approvalForm())).rejects.toThrow('error=decision')
@@ -289,4 +291,41 @@ it('shows a case-only change when the saved route address differs from the norma
   expect(result.rows[0].before[0]['Väg PRODAT']).toContain('Inbox@example.invalid')
   expect(result.rows[0].after[0]['Väg PRODAT']).toContain('inbox@example.invalid')
   expect(result.rows[0].changed).toContain('Väg PRODAT')
+})
+
+it('reviews the exact roles and both route families before one file decision',async()=>{
+  expect(plan.publication?.entries).toEqual(expect.arrayContaining([
+    expect.objectContaining({edielId:'70102',role:'grid_owner',status:'held',reasons:['gas_only']}),
+    expect.objectContaining({edielId:'70103',role:'grid_owner',status:'held',reasons:['missing_actor']}),
+  ]))
+  expect(plan.publication?.routes).toHaveLength(8)
+  expect(plan.publication?.routes.find(r=>r.edielId==='70104'&&r.family==='PRODAT'))
+    .toMatchObject({status:'held',reason:'mandate_required',routeSha256:null})
+  const html=await renderReview(null)
+  expect(html).toContain('Omprövning av roller och vägar')
+  expect(html).toContain('Saknas i filen')
+  expect(html).toContain('Bara gas')
+  expect(html).not.toContain('Hemligt bolag')
+  expect(html).not.toContain('80209')
+  expect(html).not.toContain('routeSha256')
+  expect(html.match(/Godkänn hela filen/g)).toHaveLength(1)
+})
+it('previews older files and test-only sources without allowing a publication decision',async()=>{
+  const past=structuredClone(archive)
+  delete past.reviewPlan.publication
+  const testBody=Buffer.from(source(company('91109')))
+  const testPlan=buildRegistryFileReview(parseActorRegistryXml(testBody.toString()),snapshot)
+  expect(testPlan.publication).toBeUndefined()
+  for (const data of [past,{...archive,reviewPlan:testPlan}]) {
+    rpc.mockResolvedValueOnce({data}).mockResolvedValueOnce({data:snapshot}).mockResolvedValueOnce({data:null})
+    const html=renderToStaticMarkup(await ReviewPage({searchParams:Promise.resolve({preview:previewId})}))
+    expect(html).toContain('Jämförelse per Ediel-id')
+    expect(html).toContain('saknar underlag för omprövning')
+    expect(html).not.toContain('Godkänn hela filen')
+  }
+  rpc.mockResolvedValueOnce({data:{sourceBase64:testBody.toString('base64'),sourceSha256:sha(testBody)}}).mockResolvedValueOnce({data:snapshot})
+  const form=approvalForm()
+  form.set('sourceSha256',sha(testBody))
+  await expect(approveActorFile(form)).rejects.toThrow('error=decision')
+  expect(rpc.mock.calls.map(([name])=>name)).not.toContain('ediel_approve_registry_preview_v1')
 })

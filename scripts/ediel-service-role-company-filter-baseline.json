@@ -989,6 +989,34 @@
       "kommenterade": 1,
       "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
       "note": "Filoriginal kan sakna bolag. Uppslaget gäller endast svarets original och ett annat bolag nekas direkt."
+    },
+    {
+      "file": "lib/ediel/security/issuerInventoryProof.ts",
+      "table": "actor_electricity_scope_classification_v",
+      "kommenterade": 1,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID",
+      "note": "Elmarknad och nätägarroll kommer från den gemensamma aktörsvyn utan bolagskolumn."
+    },
+    {
+      "file": "lib/ediel/security/issuerInventoryProof.ts",
+      "table": "platform_actor_identifiers",
+      "kommenterade": 1,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID",
+      "note": "Kopplingen mellan aktör och Ediel-id är gemensam och saknar bolagskolumn."
+    },
+    {
+      "file": "lib/ediel/security/issuerInventoryProof.ts",
+      "table": "platform_actor_certificates",
+      "kommenterade": 1,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID",
+      "note": "Publika mottagarcertifikat ligger i aktörskatalogen utan bolagskolumn."
+    },
+    {
+      "file": "lib/ediel/security/issuerP12Evidence.ts",
+      "table": "ediel_certificates",
+      "kommenterade": 1,
+      "reason": "COMPANY_ID_NULL_UTTRYCKLIGT",
+      "note": "Endast plattformens delade produktionscertifikat med company_id IS NULL för det egna Ediel-id:t."
     }
   ]
 }
