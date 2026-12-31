@@ -32,7 +32,11 @@ const page = z.strictObject({
   offset:z.number().int().nonnegative(), total:z.number().int().min(1).max(4096),
   rows:z.array(item).min(1).max(8),
 })
+// 79801 returns the requested recipient first, then every other recipient in
+// the publication with the same actor. Usually there is only one row.
+const single = page.omit({offset:true})
 type Item = z.infer<typeof item>
+type Header = Pick<z.infer<typeof page>,'planId'|'rootsDigest'|'total'|'hasPriorPublication'>
 const held = {
   source:'Kontrollera elnätsrollen och PRODAT i den publicerade filen.',
   route:'Ingen entydig, verifierad PRODAT-väg för det här bolaget.',
@@ -55,13 +59,45 @@ async function admin(selectedCompany:string) {
   return id.parse(who.userId)
 }
 
-// Both consumers classify the entire publication, including held duplicates.
+function checkRow(row:Item,company:string,{planId,hasPriorPublication}:Header) {
+  if (row.state==='selected' && (row.route.companyId!==company || row.route.planId!==planId ||
+      (!hasPriorPublication && row.route.previousAddress!==null) ||
+      (row.route.registration==='present')!==(row.inventory==='existing') ||
+      (row.leaves>0)!==['candidate','refresh'].includes(row.inventory))) throw Error()
+}
+
+// Classify all rows together before filtering inventory. Otherwise a
+// held duplicate could silently remove the ambiguity of a second row.
+function classify(company:string,planId:string,entries:readonly Item[]) {
+  const batch:PublishedBatch = {companyId:company,planId,
+    routes:entries.flatMap(row=>row.state==='selected'?[row.route]:[])}
+  const all = reportPublishedLookups(batch,[],Date.now())
+  const checks = new Map(all.rows.map(r=>[r.receiverEdielId,r]))
+  const candidates = new Set<string>()
+  const rows = entries.map(row=>{
+    if (row.state==='held') {
+      return {receiverEdielId:row.receiverEdielId,reason:row.reason,message:held[row.reason],addressChanged:null,leaves:0}
+    }
+    const {receiverEdielId,previousAddress} = row.route
+    const check = checks.get(receiverEdielId)
+    if (!check || check.status!=='held' || !check.reason) throw Error()
+    const addressChanged = previousAddress===null ? null : check.addressChanged
+    if (check.reason!=='pending') {
+      return {receiverEdielId,addressChanged,reason:check.reason,message:check.message,leaves:0}
+    }
+    if (row.inventory==='candidate' || row.inventory==='refresh') candidates.add(receiverEdielId)
+    return {receiverEdielId,addressChanged,reason:row.inventory,message:held[row.inventory],leaves:row.leaves}
+  })
+  return {batch,candidates,rows}
+}
+
+// Both list consumers classify the entire publication, including held duplicates.
 // 79274 independently checks the live superadmin and company on each page.
 async function inventory(companyId:string, expectedActor?:string) {
     const company = id.parse(companyId)
     const actor = await admin(company)
     if (expectedActor!==undefined && actor!==expectedActor) throw Error()
-    let header:Pick<z.infer<typeof page>,'planId'|'rootsDigest'|'total'|'hasPriorPublication'> | undefined
+    let header:Header | undefined
     const entries:Item[] = []
     const pages:{firstRow:number;lastRow:number;startedAtMs:number;finishedAtMs:number}[] = []
     const identities = new Set<string>()
@@ -86,35 +122,12 @@ async function inventory(companyId:string, expectedActor?:string) {
           if (identities.has(eid)) throw Error()
           identities.add(eid)
         }
-        if (row.state==='selected' && (row.route.companyId!==company || row.route.planId!==planId ||
-            (!hasPriorPublication && row.route.previousAddress!==null) ||
-            (row.route.registration==='present')!==(row.inventory==='existing') ||
-            (row.leaves>0)!==['candidate','refresh'].includes(row.inventory))) throw Error()
+        checkRow(row,company,header)
         entries.push(row)
       }
     } while (entries.length<header.total)
     if (await admin(company)!==actor) throw Error()
-    const batch:PublishedBatch = {companyId:company,planId:header.planId,
-      routes:entries.flatMap(row=>row.state==='selected'?[row.route]:[])}
-    // Classify all routes together before filtering inventory. Otherwise a
-    // held duplicate could silently remove the ambiguity of a second row.
-    const all = reportPublishedLookups(batch,[],Date.now())
-    const checks = new Map(all.rows.map(r=>[r.receiverEdielId,r]))
-    const candidates = new Set<string>()
-    const rows = entries.map(row=>{
-      if (row.state==='held') {
-        return {receiverEdielId:row.receiverEdielId,reason:row.reason,message:held[row.reason],addressChanged:null,leaves:0}
-      }
-      const {receiverEdielId,previousAddress} = row.route
-      const check = checks.get(receiverEdielId)
-      if (!check || check.status!=='held' || !check.reason) throw Error()
-      const addressChanged = previousAddress===null ? null : check.addressChanged
-      if (check.reason!=='pending') {
-        return {receiverEdielId,addressChanged,reason:check.reason,message:check.message,leaves:0}
-      }
-      if (row.inventory==='candidate' || row.inventory==='refresh') candidates.add(receiverEdielId)
-      return {receiverEdielId,addressChanged,reason:row.inventory,message:held[row.inventory],leaves:row.leaves}
-    })
+    const {batch,candidates,rows} = classify(company,header.planId,entries)
     // Only counts leave the server. No first-party or shared address
     // establishes identity. Even an active CA decision is not a PKIX result.
     const groups = planPublishedLookups(batch).map(g=>g.filter(r=>candidates.has(r.receiverEdielId))).filter(g=>g.length)
@@ -148,6 +161,32 @@ export async function load(actorUserId:string,companyId:string):Promise<Selectio
   const selected=await readPublishedSelection(actorUserId,companyId)
   if (!selected) throw Error('registry_recipient_batch_unavailable')
   return selected
+}
+
+/** One recipient, freshly checked. The same private selection as load(), for a
+ * step that already names its recipient. 79801 repeats the superadmin, company,
+ * publication and route checks and includes every recipient that could make this
+ * one ambiguous. The registration in SQL remains the final check. */
+export async function loadPublishedRecipient(actorUserId:string,companyId:string,receiverEdielId:string):Promise<Selection> {
+  try {
+    const actor = id.parse(actorUserId), company = id.parse(companyId), wanted = receiver.parse(receiverEdielId)
+    if (await admin(company)!==actor) throw Error()
+    const {data,error}: {data:unknown;error:unknown} = await supabaseService.rpc('ediel_registry_recipient_row_v1',
+      {p_actor_user_id:actor,p_company_id:company,p_receiver:wanted})
+    if (error) throw Error()
+    const scope = single.parse(data)
+    const {rows,rootsDigest,planId} = scope
+    const ids = rows.map(row=>row.state==='held'?row.receiverEdielId:row.route.receiverEdielId)
+    if (scope.companyId!==company || rootsDigest===null || scope.startedAtMs>scope.finishedAtMs ||
+        rows.length>scope.total || ids[0]!==wanted || new Set(ids).size!==ids.length) throw Error()
+    for (const row of rows) checkRow(row,company,scope)
+    if (await admin(company)!==actor) throw Error()
+    const {batch,candidates} = classify(company,planId,rows)
+    if (!candidates.has(wanted)) throw Error()
+    return {batch:{...batch,routes:batch.routes.filter(row=>row.receiverEdielId===wanted)},rootsDigest}
+  } catch {
+    throw Error('registry_recipient_batch_unavailable')
+  }
 }
 
 // The UI only receives counts and redacted labels, never addresses or proofs.

@@ -6,12 +6,13 @@ import {activeCompaniesQuery} from '@/lib/tenant/activeCompanies'
 import {planPublishedLookups,type ReviewedRoute} from './publishedRecipientBatch'
 import {reviewPublishedRecipientBatch} from './publishedRecipientBatchReview'
 import {executePublishedRecipients} from './publishedRecipientExecution'
-import {load,readPublishedSelection} from './publishedRecipientPreview'
+import {loadPublishedRecipient,readPublishedSelection} from './publishedRecipientPreview'
 
 const flags={approved:false,sendAuthorized:false} as const
 const stop={...flags,status:'review_required'} as const
 const id=z.uuid().lowercase()
 const digest=z.string().length(64).regex(/^[0-9a-f]{64}$/)
+const step=z.strictObject({id:z.string().length(5).regex(/^[0-9]{5}$/),key:digest})
 const slot=()=>Math.floor(Date.now()/600_000)
 
 async function session() {
@@ -44,9 +45,9 @@ function selector(ctx:Session,name:string,roots:string,r:ReviewedRoute,t:number)
     r.address,r.subaddress])).digest('hex')
 }
 
-async function inventory(ctx:Session,source:Awaited<ReturnType<typeof load>>) {
-  // 79274 must finish every page, including duplicate detection on held rows,
-  // before we choose a single candidate or missing-address refresh.
+async function inventory(ctx:Session,source:Awaited<ReturnType<typeof loadPublishedRecipient>>) {
+  // The preparation reads every page. A step reads its own recipient and every
+  // recipient that could make it ambiguous. Both include held rows.
   const {batch,rootsDigest}=source
   id.parse(batch.planId)
   digest.parse(rootsDigest)
@@ -75,11 +76,13 @@ export async function prepareRecipientSteps() {
   }
 }
 
-/** Internal only. At most one immutable selection per invocation. A lost
+/** Internal only. The id only names which recipient to read again. The key binds
+ * it to the same administrator, company, publication, CA set and route as the
+ * preparation, all recomputed from the fresh server read. At most one immutable selection per invocation. A lost
  * response never allows a different row or an automatic retry. */
 export async function runRecipientStep(input:unknown) {
   try {
-    const key=digest.parse(input)
+    const {id:receiver,key}=step.parse(input)
     const start=Date.now()
     const ctx=await session()
     const budget=(limit:number)=>{
@@ -91,7 +94,7 @@ export async function runRecipientStep(input:unknown) {
     const result=await executePublishedRecipients(ctx.company,{
       async load(actor,company) {
         if(chosen||actor!==ctx.actor||company!==ctx.company) throw Error()
-        const source=await inventory(ctx,await load(ctx.actor,ctx.company))
+        const source=await inventory(ctx,await loadPublishedRecipient(ctx.actor,ctx.company,receiver))
         const {batch,rootsDigest}=source
         companyName=source.companyName
         const t=slot()
@@ -114,7 +117,7 @@ export async function runRecipientStep(input:unknown) {
     if(!chosen||result.status==='unavailable'||result.rows.length!==1||
        result.approved!==false||result.sendAuthorized!==false) return stop
     const row=result.rows[0]
-    if(row.receiverEdielId!==chosen.receiverEdielId) return stop
+    if(row.receiverEdielId!==chosen.receiverEdielId||row.receiverEdielId!==receiver) return stop
     return {...flags,status:row.status,id:row.receiverEdielId} as const
   } catch {
     return stop

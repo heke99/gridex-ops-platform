@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { isPlatformSuperAdminRole } from '@/lib/rbac/roleKeys'
 import { readFileDecision, readReview, type ArchivedReview } from '@/lib/actor-registry/registryReviewArchive'
+import { readCommittedChanges, type CommittedChanges } from '@/lib/actor-registry/committedRegistryChanges'
 import { approveActorFile, previewActorFile } from './actions'
 
 export const dynamic = 'force-dynamic'
@@ -107,7 +108,7 @@ function Reassessment({plan}:{plan:NonNullable<ArchivedReview['reviewPlan']['pub
   </section>
 }
 
-function Result({review}:{review:Awaited<ReturnType<typeof readReview>>}) {
+function Result({review,committed}:{review:Awaited<ReturnType<typeof readReview>>;committed:boolean}) {
   const {item,drift,age}=review
   const plan=item.reviewPlan
   const scope=plan.roleScope
@@ -118,7 +119,7 @@ function Result({review}:{review:Awaited<ReturnType<typeof readReview>>}) {
       <p>Sparad {date(item.receivedAt)}</p>
       <p className="break-all font-mono text-xs">SHA-256 {item.sourceSha256}</p>
       {age.warn && <p role="alert">Filen är minst en vecka gammal. Kontrollera om det finns en nyare fil i Edielportalen.</p>}
-      {drift && <p role="alert">Registret har ändrats. Ladda upp filen igen för att jämföra med dagens uppgifter.</p>}
+      {drift && !committed && <p role="alert">Registret har ändrats. Ladda upp filen igen för att jämföra med dagens uppgifter.</p>}
       <p>{plan.electricity} elposter · {plan.gas} gasposter utanför elurvalet · {plan.unknownMarket} med oklar marknad</p>
       {scope && <div className="space-y-1">
         <h3 className="font-bold">Rollurval före kontroll av uppgifterna</h3>
@@ -150,6 +151,14 @@ function Result({review}:{review:Awaited<ReturnType<typeof readReview>>}) {
       <ul>{plan.flags.map((f,n)=><li className="border-t py-2 text-sm" key={n}>{f.id || 'Id saknas'} · {f.name} · {explain(f.reason)}</li>)}</ul>
     </section>
   </>
+}
+
+function committedPanel(saved:CommittedChanges) {
+  return <section role="status" className={section}>
+    <h2 className={heading}>Registerändringarna är genomförda</h2>
+    <p>Sparades {date(saved.savedAt)} av {saved.savedBy}. Inga meddelanden har skickats.</p>
+    <p className="break-all text-sm">Kvitto {saved.receipt}</p>
+  </section>
 }
 
 function fileDecisionPanel(item:ArchivedReview,drift:boolean,saved:Awaited<ReturnType<typeof readFileDecision>>|undefined) {
@@ -189,6 +198,7 @@ export default async function ReviewPage({searchParams}:{searchParams:Promise<{p
   const {preview,error}=await searchParams
   const review = preview ? await readReview(userId,preview).catch(()=>null) : null
   const saved=review ? await readFileDecision(userId,review.item).catch(()=>undefined) : undefined
+  const committed=review ? await readCommittedChanges(review.item.sourceSha256).catch(()=>undefined) : undefined
   return <main className="mx-auto max-w-5xl space-y-5 p-4 text-slate-800">
     <Link href="/admin/ediel/actors" className="underline">Till aktörsregistret</Link>
     <h1 className="text-2xl font-bold">Granska en ny aktörsfil</h1>
@@ -201,13 +211,17 @@ export default async function ReviewPage({searchParams}:{searchParams:Promise<{p
     </form>
     {(error || (preview && !review)) && <p role="alert" className="rounded-lg bg-amber-100 p-4">
       {error==='decision'?'Det gick inte att bekräfta beslutet. Öppna den sparade jämförelsen igen. Om registret eller filen har ändrats behöver du jämföra på nytt.':
-        error==='file'?'Välj en XML-fil på högst 16 MiB.':preview?'Granskningen kan inte visas. Kontrollera behörigheten och länken.':
+        error==='file'?'Välj en XML-fil på högst 16 MiB.':preview?'Granskningen kan inte visas. Om du nyss sparade ändringar kan de fortfarande bearbetas. Vänta ett par minuter och ladda om sidan. Kontrollera annars behörigheten och länken.':
         'Det gick inte att bekräfta granskningen. Kontrollera originalfilens datum och format och försök igen.'}
     </p>}
-    {review && <Result review={review}/> }
+    {committed && committedPanel(committed)}
+    {review && committed===undefined && <p role="alert" className="rounded-lg bg-amber-100 p-4">
+      Det går inte att se om ändringarna redan är sparade. Ladda om sidan innan du går vidare.
+    </p>}
+    {review && <Result review={review} committed={Boolean(committed)}/>}
     {review && Date.parse(review.item.generatedAt)>=Date.parse('2026-12-27T15:52:55Z') &&
       (!review.drift || !review.item.reviewPlan.publication) &&
-      saved!==undefined &&
+      saved!==undefined && committed===null &&
       <ElectricityChangesPreview key={review.item.previewId} previewId={review.item.previewId}
         sourceSha256={review.item.sourceSha256}/>}
     {review && fileDecisionPanel(review.item,review.drift,saved)}
