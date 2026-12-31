@@ -298,7 +298,42 @@ const meteringMail = `delete from public.metering_values; delete from public.met
   update public.metering_mail_proposals p set case_id=c.id,status='forslag',rows_hash='PROV',issues='[]',value_rows='[{"start":"2026-10-31T23:00:00Z","end":"2026-11-30T23:00:00Z","kwh":"100"}]' from public.metering_request_cases c where c.company_id=p.company_id`
 const meteringCase = (more: Case = {}): Case => ({ prepare: () => meteringMail, ...more, args: (pick, graph) => ({ p_case_id: pick('metering_request_cases'), ...more.args?.(pick, graph) }) })
 
+/** Gallringens klasser och prisets avrundning ur migreringarna. Schemafångsten har varken rader eller schemat private. */
+const fromMigration = (file: string, statement: RegExp) => readFileSync(`supabase/migrations/${file}.sql`, 'utf8').match(statement)![0]
+const retentionClasses = () => fromMigration('20261001012305_ediel_customer_record_class_retention', /^INSERT INTO gridex_ediel_retention\.record_class_catalog[\s\S]*?;/m).replace(/;$/, ' on conflict do nothing')
+const priceSnapshot = () => fromMigration('20260819070622_pr164_review_remediation_v2', /^create or replace function private\.gridex_normalize_fixed_area_snapshot_v1[\s\S]*?^\$\$(?=;$)/m)
+
+/** Ett publicerat och låst webberbjudande i båda bolagen. */
+const websiteOffer = (graph: SeedGraph) => (['A', 'B'] as const).map(side => {
+  const id = (table: string) => graph.id(table, side)
+  return `update public.public_contract_offers set publication_status='published',website_enabled=true,is_public=true,is_archived=false,energy_direction='consumption',customer_type='private',
+      binding_months=null,notice_months=null,invoice_fee_sek=null,contract_publication_version_id='${id('contract_publication_versions')}' where id='${id('public_contract_offers')}';
+    update public.contract_publication_versions set status='published',locked_at=now(),offer_reference='PROV-${side}',legacy_public_contract_offer_id='${id('public_contract_offers')}',energy_direction='consumption',
+      contract_product_version_id='${id('contract_product_versions')}',price_plan_version_id='${id('price_plan_versions')}',price_plan_id='${id('price_plans')}',legal_bundle_version_id='${id('legal_bundle_versions')}'
+      where id='${id('contract_publication_versions')}';
+    update public.contract_product_versions set status='approved',locked_at=now(),contract_type='fixed',energy_direction='consumption' where id='${id('contract_product_versions')}';
+    update public.price_plan_versions set status='published',locked_at=now(),snapshot_json='{"prov":1}' where id='${id('price_plan_versions')}';
+    update public.contract_offers set lifecycle_status='published',is_active=true,valid_from=null,valid_to=null,max_customers=null,vat_rate=0.25,contract_product_version_id='${id('contract_product_versions')}' where id='${id('contract_offers')}';
+    update public.tenant_contract_assignments set status='active',website_publication_allowed=true,contract_product_version_id='${id('contract_product_versions')}' where id='${id('tenant_contract_assignments')}';
+    update public.tenant_contract_channels set assignment_id='${id('tenant_contract_assignments')}',channel='website',status='active',valid_from=null,valid_to=null where id='${id('tenant_contract_channels')}';
+    update public.customers set customer_type='private',merged_into_customer_id=null,archived_at=null where id='${id('customers')}';
+    update public.metering_points set site_id='${id('customer_sites')}',customer_site_id='${id('customer_sites')}',customer_id='${id('customers')}' where id='${id('metering_points')}'`
+}).join(';')
+
 export const CASES: Record<string, Case | Case[]> = {
+  gridex_create_website_customer_contract: {
+    args: (pick, graph) => ({ p_contract_payload: { public_contract_offer_id: pick('public_contract_offers'), offer_reference: 'PROV-A', customer_id: pick('customers'), site_id: pick('customer_sites'),
+      customer_site_id: pick('customer_sites'), metering_point_id: pick('metering_points'), contract_offer_id: pick('contract_offers'), status: 'draft', contract_number: 'PROV-' + graph.id('customers', 'A').slice(0, 4) } }),
+    prepare: graph => `${retentionClasses()}; ${priceSnapshot()}; ${websiteOffer(graph)}`,
+  },
+  gridex_create_legal_template_version: { args: () => ({ p_module_key: 'prov_modul' }), prepare: () => "insert into public.legal_templates(module_key,name,status) values ('prov_modul','Prov','active')" },
+  gridex_create_tenant_legal_override: { actor: 'platform', args: () => ({ p_module_key: 'prov_modul', p_legal_mode: 'addendum' }),
+    prepare: () => "insert into public.legal_templates(module_key,name,status) values ('prov_modul','Prov','active')" },
+  gridex_review_company_legal_profile_v2: { actor: 'platform', args: () => ({ p_seen_sha256: null }), prepare: retentionClasses },
+  gridex_retry_contract_confirmation_v1: { args: pick => ({ p_request_id: pick('customer_contract_signature_requests') }),
+    prepare: () => `update public.customer_contract_signature_requests r set customer_contract_id=c.id,customer_id=c.customer_id from public.customer_contracts c where c.company_id=r.company_id;
+      update public.customer_contract_confirmation_deliveries d set state='failed',queued_at=null,attempts=8,customer_contract_id=r.customer_contract_id,signature_request_id=r.id
+      from public.customer_contract_signature_requests r where r.company_id=d.company_id` },
   ...ARENDEN_CASES,
   // Brev och modellkörningar. Raderna görs lika i båda bolagen, så att B:s brev hade gett ett svar om gränsen brast.
   gridex_manual_mail_original_part_v1: { args: pick => ({ p_message_id: pick('manual_inbound_messages'), p_mime_part: 1 }),

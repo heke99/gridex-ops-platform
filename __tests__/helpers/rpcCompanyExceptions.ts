@@ -75,6 +75,7 @@ const each = (reason: string, ...names: string[]) => Object.fromEntries(names.ma
 
 /** Tar inget bolag och väljer själv rader i flera bolag. Får bara fungera för tjänsten. */
 export const CROSS_COMPANY: Record<string, string> = {
+  gridex_list_due_contract_end_notices_v1: 'Det dagliga jobbet hämtar avtal som snart löper ut i alla bolag. Varje avtal och kund läses ihop på bolag, och raden bär sitt eget bolag till utskicket. Tar varken bolag eller id. Bara service_role har körrätt.',
   gridex_ediel_platform_recipient_trust_propose_v1: 'Förslag om gemensamt offentligt mottagarcertifikat. Kräver superadmin och saknar bolagsargument.',
   gridex_ediel_platform_recipient_trust_overview_v1: 'Översikten för superadmin visar endast gemensamma utgåvor.',
   gridex_ediel_platform_recipient_trust_review_v1: 'En superadmin läser ett gemensamt förslag. Id avser aldrig bolagets eget register.',
@@ -175,6 +176,10 @@ export const WEAK_CONTROL: Record<string, string> = {
 
 /** Tar inget id utöver bolag och handläggare. Prövas med bolag B angivet när funktionen tar en handläggare. Ett skäl som börjar med ! betyder att det egna anropet inte behöver lyckas. */
 export const WITHOUT_ID: Record<string, string> = {
+  gridex_create_legal_template_version: 'Plattformens gemensamma mall. Tar modul och text men varken bolag eller id från en kund. Bara service_role har körrätt.',
+  gridex_create_tenant_legal_override: 'Skriver bara det angivna bolagets egen text. Modulen är en nyckel i plattformens gemensamma mallista, inte en rad i ett bolag. Bara plattformens administratör får köra den, även i databasen. Bara service_role har körrätt.',
+  gridex_review_company_legal_profile_v2: 'Tar bara bolag, granskare och kontrollsumman av det som granskaren såg. Läser och skriver bara det angivna bolagets profil. Bara plattformens administratör får köra den, även i databasen. Bara service_role har körrätt.',
+  gridex_customer_legal_allowed_keys_v1: 'Ren uppslagning av tillåtna fältnamn för en sorts händelse. Läser ingen tabell. Bara service_role har körrätt.',
   gridex_first_send_owner_view_v1: '!Kräver superadmin i egen session och tar bara emot bolaget. first-mail-approval-sql visar att andra nekas och att bara bolagets egna ägare listas.',
   gridex_first_mail_overview_v1: 'Bara tjänsten får anropa och tar bara emot bolaget. first-mail-approval-sql visar att ett annat bolag inte ger något av ägarens beslut.',
   gridex_metering_mail_superadmin_v1: 'Tar bara person och bolag och svarar ja eller nej. En handläggare i bolag A får nej för bolag B.',

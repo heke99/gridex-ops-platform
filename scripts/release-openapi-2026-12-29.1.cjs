@@ -94,6 +94,10 @@ function documentOrder(spec) {
     properties: {
       early_start_request: strict({ requested: { type: 'boolean', const: true }, version: { type: 'integer', minimum: 1 } }),
       order_confirmation: confirmation,
+      dynamic_price_consent: {
+        ...strict({ accepted: { type: 'boolean', const: true }, risk_information_version: { type: 'string', const: 'dynpris-risk-2026-12' } }),
+        description: 'Required when the chosen offer has an hourly or quarter-hour price, or is a mixed contract whose variable part follows the hour or quarter-hour. Send it only after the customer has read the risk information and actively checked a separate, unchecked box. A missing or outdated consent returns HTTP 422 dynamic_price_consent_required.',
+      },
     },
   }
 }

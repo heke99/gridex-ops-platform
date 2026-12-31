@@ -22,9 +22,7 @@ const PLATFORM_ONLY = [
  * Filer som ett annat spår äger. Färdiga rättningar är lämnade till ägaren. Talet är antalet texter
  * som återstår och får bara minska. Ta bort raden när filen är klar.
  */
-const REMAINING: Record<string, { owner: string; count: number }> = {
-  'components/admin/customers/document-card/DocumentHistoryList.tsx': { owner: 'S', count: 3 },
-}
+const REMAINING: Record<string, { owner: string; count: number }> = {}
 
 /** Namnet på det som texten hamnar i, även genom villkor som `klar ? 'Klar' : 'Väntar'`. */
 function destination(node: ts.Node, file: ts.SourceFile): string | null {
