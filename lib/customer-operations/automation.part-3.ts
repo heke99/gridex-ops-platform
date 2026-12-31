@@ -1,5 +1,6 @@
 // Extracted from automation.ts; keep public imports on the facade module.
 
+import { resolveSwitchRuntimeEnvironment } from '@/lib/ediel/flows/switchEnvironment'
 import { isQueuedNormalSwitch, prepareQueuedSwitch } from '@/lib/operations/prepareQueuedSwitch'
 import { evaluateSwitchRequestReadiness } from '@/lib/operations/switchRequestReadiness'
 import { expiredNormalStart } from '@/lib/operations/retrySwitchStart'
@@ -37,6 +38,10 @@ function contractOriginalUrl(contractId: string) {
   return `/admin/ediel/contract-originals?contractId=${encodeURIComponent(contractId)}`
 }
 
+function companyBrpUrl(companyId: string) {
+  return `/admin/ediel/signed-brp-declarations?companyId=${encodeURIComponent(companyId)}#balansansvariga`
+}
+
 function switchCorrectionUrl(customerId: string, requestId: string | null, codes: string[]) {
   if (codes.some(code => code === 'switch_contract_missing' || code.startsWith('contract_'))) {
     return `/admin/customers/${customerId}?tab=contracts#contracts`
@@ -51,6 +56,13 @@ function switchCorrectionUrl(customerId: string, requestId: string | null, codes
     return `/admin/customers/${customerId}?tab=sites`
   }
   return `/admin/customers/${customerId}?tab=supplier-switch`
+}
+
+function pausedSignedSwitch(): JobOutcome {
+  return { status: 'skipped', result: {
+    reason_code: 'z03_automation_paused',
+    blocker_reason: 'Automatiskt leverantörsbyte är inte tillåtet för det här avtalet. Kontrollera bolagets inställningar och starta vid behov bytet manuellt.',
+  } }
 }
 
 export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
@@ -68,17 +80,19 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
   const contractId = clean(jobPayload.contract_id)
   let existing = await findOpenSupplierSwitchRequestForSite(supabaseService, { companyId: job.company_id, customerId: job.customer_id, siteId })
 
-  async function review(code: string, message: string, requestId: string | null, originalContractId?: string): Promise<JobOutcome> {
+  async function review(code: string, message: string, requestId: string | null, originalContractId?: string, sourceReasonCode?: string): Promise<JobOutcome> {
     const result = {
       supplier_switch_request_id: requestId, reason_code: code, blocker_reason: message, blockers: [{ code, message }],
       ...(originalContractId ? { contract_id: originalContractId } : {}),
+      ...(sourceReasonCode ? { source_reason_code: sourceReasonCode } : {}),
     }
     await emitCustomerOperationEvent({
       companyId: job.company_id, customerId: job.customer_id, actorUserId,
       eventType: 'supplier_switch.blocked', title: 'Leverantörsbytet behöver kontrolleras', message,
       customerSiteId: siteId, meteringPointId: job.metering_point_id, customerOperationJobId: job.id, operationId,
       status: 'needs_review', severity: 'warning', actionRequired: true,
-      actionUrl: originalContractId ? contractOriginalUrl(originalContractId)
+      actionUrl: code === 'prodat_new_agreement_brp_held' ? companyBrpUrl(job.company_id)
+        : originalContractId ? contractOriginalUrl(originalContractId)
         : requestId ? `/admin/operations/switches/${requestId}` : `/admin/customers/${job.customer_id}?tab=supplier-switch`,
       payload: result, idempotencyKey: `supplier-switch-review:${job.id}:${code}`,
     })
@@ -102,10 +116,25 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
   const queued = existing && isQueuedNormalSwitch(existing)
     ? await evaluateSwitchRequestReadiness(supabaseService, { request: existing, site, meteringPoints, powersOfAttorney: powers })
     : null
-  const readiness = queued?.readiness ?? await resolveSwitchReadinessDate(supabaseService, {
-    readiness: evaluateSiteSwitchReadiness({ site, meteringPoints, powersOfAttorney: powers }),
-    companyId: job.company_id, customerId: job.customer_id, siteId, contractId, normalSwitch: !site.move_in_date,
-  })
+  let readiness = queued?.readiness ?? evaluateSiteSwitchReadiness({ site, meteringPoints, powersOfAttorney: powers })
+  if (!queued) {
+    try {
+      readiness = await resolveSwitchReadinessDate(supabaseService, {
+        readiness, companyId: job.company_id, customerId: job.customer_id, siteId, contractId, normalSwitch: !site.move_in_date,
+      })
+    } catch (error) {
+      // A manual switch can finish while the original signed-contract job is waiting.
+      // An active contract must never serve as a signed start for another Z03.
+      if (!(error instanceof InvalidSwitchStart) || error.field !== 'contract' || existing ||
+          job.job_type !== 'start_supplier_switch' || jobPayload.trigger !== 'contract_signed' || !contractId ||
+          job.idempotency_key !== 'contract-signed:' + contractId || !readiness.candidateMeteringPointId) throw error
+      const { completedSignedSwitch } = await import('./signedSwitchCompletion')
+      const proof = await completedSignedSwitch(job, actorUserId, contractId, siteId, readiness.candidateMeteringPointId)
+      if (proof) return { status: 'completed', result: proof }
+      return review('supplier_switch_reconcile_changed',
+        'Avtalet kan inte användas för ett nytt byte. Kontrollera avtalet, nätägarens svar och den pågående leveransen.', null)
+    }
+  }
   await syncOperationTasksFromReadiness(supabaseService, readiness, job.company_id)
   let candidate = meteringPoints.find((point) => point.id === readiness.candidateMeteringPointId) ?? null
   candidate = await normalizeVerifiedMeteringPointIdentity({ companyId: job.company_id, point: candidate })
@@ -196,6 +225,16 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
     } }
   }
 
+  // Cron may pick up the original job after a disabled or interrupted immediate run.
+  // Never infer permission from the fact that the job was queued.
+  if (jobPayload.trigger === 'contract_signed' && contractId &&
+      await resolveSwitchRuntimeEnvironment({ companyId: job.company_id }) === 'production') {
+    const { data, error } = await supabaseService.rpc('gridex_z03_automation_contract_v1', {
+      p_company_id: job.company_id, p_contract_id: contractId,
+    })
+    if (error) throw error
+    if (data !== true) return pausedSignedSwitch()
+  }
   const requestedStartDate = clean(jobPayload.requested_start_date) ?? site.move_in_date ?? null
   const requestType: SupplierSwitchRequestType = site.move_in_date ? 'move_in' : 'switch'
   if (existing && !queued && expiredNormalStart(existing)) {
@@ -251,7 +290,7 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
     ? await prepareQueuedSwitch(request, actorUserId, dispatch)
     : { kind: 'prepared' as const, value: await dispatch() }
   if (preparation.kind === 'review') {
-    return review(preparation.code, preparation.message, request.id, preparation.originalContractId)
+    return review(preparation.code, preparation.message, request.id, preparation.originalContractId, preparation.sourceReasonCode)
   }
   if (preparation.kind === 'busy') {
     if (job.attempts >= job.max_attempts) return review(preparation.code, preparation.message, request.id)
@@ -433,6 +472,37 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
     },
   })
 
+  if (job.locked_by?.startsWith('signed-switch-') && job.attempts === 1 && contractId
+      && jobPayload.trigger === 'contract_signed' && job.idempotency_key === 'contract-signed:' + contractId
+      && (request.contract_id ?? request.customer_contract_id) === contractId
+      && (!request.customer_contract_id || request.customer_contract_id === contractId)) {
+    // Never re-send a held, attempted or uncertain row. A concurrent cron
+    // worker must win the same single-row claim, not a second transport.
+    try {
+      const { readSupplierSwitchDispatchReceipt } = await import('@/lib/operations/businessActions/supplierSwitchDispatchReceipt')
+      const receipt = await readSupplierSwitchDispatchReceipt({
+        companyId: job.company_id, customerId: job.customer_id, siteId, meteringPointId: candidate.id,
+        switchRequestId: request.id, actorUserId,
+      })
+      if (receipt?.state === 'queued' && receipt.outboxId && job.lock_token) {
+        const [{ claimEdielOutboxItem }, { sendOutboxItem }] = await Promise.all([
+          import('@/lib/ediel/outbox/claimOutboxItems'), import('@/lib/ediel/outbox/sendOutboxItem'),
+        ])
+        const params = { actorUserId, outboxItemId: receipt.outboxId, workerId: 'signed-z03-' + job.id }
+        const item = await claimEdielOutboxItem({ ...params,
+          signedJob: { companyId: job.company_id, id: job.id, lockToken: job.lock_token },
+        })
+        if (item?.company_id === job.company_id && item.id === receipt.outboxId && item.ediel_message_id === receipt.messageId
+            && item.status === 'sending' && item.locked_by === params.workerId && item.current_send_attempt_id) {
+          await sendOutboxItem({ ...params, alreadyClaimed: true, sendAttemptId: item.current_send_attempt_id })
+        }
+      }
+    } catch {
+      // The durable outbox, never a new switch, owns transport recovery.
+      console.error('[customer-operation] signed_switch_transport_followup_required')
+    }
+  }
+
   return { status: 'completed', result: { supplier_switch_request_id: request.id, duplicate: Boolean(started.duplicate) } }
 }
 
@@ -517,7 +587,13 @@ export async function processJob(job: JobRow): Promise<JobOutcome> {
     case 'request_customer_data': return processCustomerDataRequest(job)
     case 'apply_inbound_grid_owner_response': return processInboundResponse(job)
     case 'start_supplier_switch':
-    case 'recheck_switch_readiness': return processSupplierSwitch(job)
+    case 'recheck_switch_readiness':
+      try {
+        return await processSupplierSwitch(job)
+      } catch (error) {
+        if (error instanceof Error && error.message === 'z03_automation_paused') return pausedSignedSwitch()
+        throw error
+      }
   }
 }
 
@@ -585,10 +661,25 @@ async function terminalizeExhaustedJobs(limit: number): Promise<number> {
 }
 
 export async function processCustomerOperationJobs(input: { workerId: string; limit?: number; claimUntil?: number } = { workerId: 'customer-operation-worker' }) {
+  return runOperationJobs(input)
+}
+
+// The signature path may only run its one already leased job. It must not
+// terminalize or claim unrelated work, even if the worker has spare capacity.
+export async function processClaimedSignedSwitch(job: JobRow) {
+  if (job.job_type !== 'start_supplier_switch' || job.status !== 'running' || !job.lock_token ||
+      !job.locked_by?.startsWith('signed-switch-') || job.payload?.trigger !== 'contract_signed' ||
+      !job.payload.contract_id || job.idempotency_key !== 'contract-signed:' + job.payload.contract_id) {
+    throw new Error('signed_switch_claim_required')
+  }
+  return runOperationJobs({ workerId: job.locked_by, limit: 1 }, job)
+}
+
+async function runOperationJobs(input: { workerId: string; limit?: number; claimUntil?: number }, signedJob?: JobRow) {
   const limit = Math.min(Math.max(input.limit ?? 20, 1), 100)
   // Only new work has a deadline. Once a claim starts, finish the job and persist its result even if the lock arrives late.
   const mayClaim = () => input.claimUntil === undefined || Date.now() < input.claimUntil
-  const exhaustedTerminalized = mayClaim() ? await terminalizeExhaustedJobs(limit) : 0
+  const exhaustedTerminalized = !signedJob && mayClaim() ? await terminalizeExhaustedJobs(limit) : 0
   const concurrency = Math.max(1, Math.min(Math.floor(Number(process.env.CUSTOMER_OPERATION_JOB_CONCURRENCY ?? 3)) || 1, limit))
 
   // A job is claimed (attempt charged, lock taken) only when a worker slot is
@@ -601,6 +692,11 @@ export async function processCustomerOperationJobs(input: { workerId: string; li
   async function claimOne(): Promise<JobRow | null> {
     if (drained || remaining <= 0 || !mayClaim()) return null
     remaining -= 1
+    if (signedJob) {
+      drained = true
+      jobs.push(signedJob)
+      return signedJob
+    }
     const { data, error } = await supabaseService.rpc('gridex_claim_customer_operation_jobs', {
       p_worker_id: input.workerId,
       p_limit: 1,
@@ -698,18 +794,23 @@ export async function processCustomerOperationJobs(input: { workerId: string; li
         const heldContract = job.job_type === 'start_supplier_switch' && outcome.status === 'needs_review'
           && ['customer_masterdata_source_held', 'prodat_new_agreement_requested_method_held'].includes(String(outcome.result?.reason_code))
           ? clean(outcome.result?.contract_id) : null
+        const heldBrp = job.job_type === 'start_supplier_switch' && outcome.status === 'needs_review'
+          && outcome.result?.reason_code === 'prodat_new_agreement_brp_held'
         await emitCustomerOperationEvent({
           companyId: job.company_id,
           customerId: job.customer_id,
           eventType: `operation.${outcome.status}`,
           title: operationTitle(job.job_type),
-          message: (heldContract && clean(outcome.result?.blocker_reason)) || operationOutcomeMessage(outcome.status, outcome.result),
+          message: ((heldContract || heldBrp || outcome.result?.reason_code === 'z03_automation_paused') && clean(outcome.result?.blocker_reason)) || operationOutcomeMessage(outcome.status, outcome.result),
           customerSiteId: job.customer_site_id,
           meteringPointId: job.metering_point_id,
           customerOperationJobId: job.id,
           operationId: job.operation_id ?? job.id,
           status: operationEventStatus(outcome.status),
-          actionUrl: heldContract ? contractOriginalUrl(heldContract) : `/admin/customers/${job.customer_id}`,
+          // The switch event already requests action. Keep this status entry informational.
+          ...(heldBrp ? { actionRequired: false } : {}),
+          actionUrl: heldBrp ? companyBrpUrl(job.company_id)
+            : heldContract ? contractOriginalUrl(heldContract) : `/admin/customers/${job.customer_id}`,
           payload: { job_type: job.job_type, result: outcome.result ?? {} },
           idempotencyKey: `operation-status:${job.id}:${outcome.status}`,
         })

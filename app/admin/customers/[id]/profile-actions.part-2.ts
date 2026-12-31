@@ -222,6 +222,20 @@ export async function archiveCustomerImpl(
   const result = (data ?? {}) as ArchiveCustomerRpcResult;
   const switchIds = result.failed_switch_request_ids ?? [];
 
+  // The RPC owns the audit trail. Usage needs no customer identifiers or reason.
+  if (result.already_archived === false) {
+    await logUsageEvent({
+      companyId,
+      actorUserId,
+      entityType: "customer",
+      eventKey: "customer.archived",
+      actionLabel: "Kund arkiverad",
+      source: "customer_card",
+      billable: false,
+      billingUnit: "audit_only",
+    });
+  }
+
   if (!result.already_archived && switchIds.length > 0) {
     await logUsageEvent({
       companyId,
@@ -294,7 +308,7 @@ export async function deleteCustomerForRecreateImpl(
 
   // Test-data rule, protected-history rule and the whole delete run in one
   // transaction. Storage is only cleaned after the database delete committed.
-  const { error: deleteError } = await supabaseService.rpc("gridex_delete_test_customer_v1", {
+  const { data: receipt, error: deleteError } = await supabaseService.rpc("gridex_delete_test_customer_v1", {
     p_company_id: companyId,
     p_customer_id: customerId,
     p_actor_user_id: actorUserId,
@@ -311,6 +325,19 @@ export async function deleteCustomerForRecreateImpl(
       throw new CustomerActionError("protected_history", PROTECTED_DELETE_MESSAGE);
     }
     throw deleteError;
+  }
+
+  if (receipt && typeof receipt === "object" && !Array.isArray(receipt) && receipt.deleted === true) {
+    await logUsageEvent({
+      companyId,
+      actorUserId,
+      entityType: "customer",
+      eventKey: "customer.deleted_test",
+      actionLabel: "Testkund raderad",
+      source: "customer_card",
+      billable: false,
+      billingUnit: "audit_only",
+    });
   }
 
   await deleteStorageObjectsForCustomer(customerId);

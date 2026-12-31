@@ -286,6 +286,8 @@ export type SwitchReadinessResult = {
   siteName: string;
   candidateMeteringPointId: string | null;
   latestPowerOfAttorneyId: string | null;
+  /** Avtalen som den valda fullmakten är bunden till. */
+  powerOfAttorneyContractIds?: string[];
   isReady: boolean;
   issues: SwitchReadinessIssue[];
 };

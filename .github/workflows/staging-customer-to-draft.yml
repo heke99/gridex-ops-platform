@@ -1,0 +1,57 @@
+name: Isolated customer to internal draft
+on:
+  workflow_dispatch:
+    inputs:
+      approved_sha:
+        required: true
+        type: string
+        description: Reviewed and deployed main SHA, independently checked on staging
+      fixture:
+        required: true
+        type: string
+        description: Random 32-character lowercase hex marker of a dedicated empty disposable test tenant
+permissions:
+  contents: read
+concurrency:
+  group: gridex-staging-c1-proof
+  cancel-in-progress: false
+jobs:
+  internal-draft:
+    if: github.repository_id == '1190539955' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && inputs.approved_sha == github.sha
+    environment: staging-e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: node node_modules/vitest/vitest.mjs run --maxWorkers=1 __tests__/staging-customer-to-draft-contract.test.ts
+      - name: Run once without partner, delivery or approval
+        env:
+          A4_APPROVED_SHA: ${{ inputs.approved_sha }}
+          A4_FIXTURE: ${{ inputs.fixture }}
+          GRIDEX_E2E_STAGING_PROJECT_REF: ${{ vars.GRIDEX_E2E_STAGING_PROJECT_REF }}
+          GRIDEX_E2E_TARGET: staging
+          GRIDEX_E2E_CONFIRM_STAGING: 'YES'
+          GRIDEX_E2E_ALLOW_MUTATION: 'YES'
+          GRIDEX_E2E_ALLOW_OUTBOUND: 'NO'
+          GRIDEX_C1_TARGET: staging
+          GRIDEX_E2E_SUPABASE_URL: ${{ secrets.GRIDEX_E2E_SUPABASE_URL }}
+          GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY }}
+          GRIDEX_E2E_ACTOR_USER_ID: ${{ secrets.GRIDEX_E2E_ACTOR_USER_ID }}
+        run: |
+          set -eu
+          node node_modules/vitest/vitest.mjs run --config scripts/staging-customer-to-draft.config.ts --maxWorkers=1 >/dev/null 2>&1
+          test -s "$RUNNER_TEMP/a4-receipt.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: isolated-draft-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/a4-receipt.json
+          retention-days: 7
+          if-no-files-found: error

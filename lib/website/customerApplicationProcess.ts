@@ -1,4 +1,5 @@
 // Internal module extracted from customerApplications.ts to keep handwritten production files bounded.
+import { confirmWebsiteOrder, websiteOrderAnswer, websiteOrderTerms } from "@/lib/customer-contracts/productionReceiptTerms";
 import type { IntegrationApiClient } from "@/lib/integrations/apiAuth";
 import { supabaseService } from "@/lib/supabase/service";
 import { completePoaCaptureEvidence } from "@/lib/customers/poaEvidenceCompletion";
@@ -27,8 +28,32 @@ import { onboardCanonicalWebsiteCustomerGraph } from "./customerApplicationOnboa
 import { applicationBusinessConflictError, createApplicationRow, duplicateApplicationError, expectsSiteOrMetering, failureResponse, hasCompleteSiteAndMetering, idempotencyPayloadMismatchError, idempotentFailure, isFailedIdempotentApplication, isRetryableFailedSiteProvisioningApplication, loadConflictingBusinessApplication, loadEquivalentCommittedApplication, loadIdempotentApplication, markApplicationFailed, releaseRetryableFailedIdempotency, reserveWebsiteApplicationIdempotency, resumeCommittedIdempotentApplication, storedApplicationPayloadHash, successResponse } from "./customerApplicationPersistence";
 import { repairMissingPoaOnIdempotentApplication } from "./customerApplicationRepair";
 import { ApplicationSchema, WebsiteQuoteSettlementSchema, applicationBusinessKeyHash, applicationPayloadHash, normalizeStructuredPoa, structuredPoaIsExternallySendable, validateApplicationDates, validateCanonicalApplicationReferencePlacement, validateCustomerIdentityNumbers, validateIdempotencyKey, validateNestedPayloadFields, validateRequestedStartMode, validateStructuredPoaForExternalSendability } from "./customerApplicationSchemas";
-import { WEBSITE_APPLICATION_SIGNED_CONTRACT_STATUS, WebsiteApplicationError, calculatedEarliestStartDate, clean, controlledBusinessBlockingReason, controlledBusinessErrorCode, controlledBusinessNextStep, controlledBusinessStatus, errorMessage, isControlledBusinessError, isUuid, missingSchema, normalizedEmail, operationalErrorMessage, reviewAuditEvent, schemaRepairStatus, stage, technicalBlockingReason, timelineEvent, updateCustomerIntakeStatus, validationError } from "./customerApplicationShared";
+import { WEBSITE_APPLICATION_SIGNED_CONTRACT_STATUS, WebsiteApplicationError, clean, controlledBusinessBlockingReason, controlledBusinessErrorCode, controlledBusinessNextStep, controlledBusinessStatus, errorMessage, isControlledBusinessError, isUuid, missingSchema, normalizedEmail, operationalErrorMessage, reviewAuditEvent, schemaRepairStatus, stage, technicalBlockingReason, timelineEvent, updateCustomerIntakeStatus, validationError } from "./customerApplicationShared";
 import type { CustomerRow, RequestAuditMetadata } from "./customerApplicationShared";
+
+function identityReviewReceipt(id: string) {
+  return successResponse({
+    application_id: id,
+    status: "manual_review",
+    next_step: "Vi behöver kontrollera uppgifterna innan ansökan kan gå vidare.",
+    can_start_switch: false,
+    can_send_agreement_confirmation: false,
+    can_activate_customer: false,
+  });
+}
+
+// A match is deliberately stored without a customer or a contract. Never
+// enter provisioning repair, POA repair or account linking on this replay.
+function replayIdentityReview(
+  row: NonNullable<Awaited<ReturnType<typeof loadIdempotentApplication>>>,
+  samePayload: boolean,
+) {
+  return samePayload && row.status === "manual_review" &&
+    row.error_code === "ambiguous_customer_match" && row.error_stage === "customer_lookup" &&
+    !row.customer_id && !row.contract_id && !row.customer_site_id && !row.metering_point_id
+    ? identityReviewReceipt(row.id)
+    : null;
+}
 
 function canonicalQuoteSettlement(
   quote: WebsiteQuoteRecord,
@@ -122,6 +147,11 @@ export async function processWebsiteCustomerApplication(input: {
   }
 
   let body = parsed.data;
+  if (body.consents?.order_confirmation !== undefined && !websiteOrderAnswer.safeParse(body.consents.order_confirmation).success) {
+    return failureResponse(new WebsiteApplicationError({ status: 422, stage: "validation", code: "order_confirmation_invalid",
+      field: "consents.order_confirmation", message: "Kontrollera beställningens bekräftelse och prisvillkor." }));
+  }
+  let orderConfirmation: ReturnType<typeof confirmWebsiteOrder> = null;
   if (!body.price_option_reference) {
     return failureResponse(
       new WebsiteApplicationError({
@@ -342,6 +372,8 @@ export async function processWebsiteCustomerApplication(input: {
           idempotencyPayloadMismatchError(existingIdempotent, payloadHash),
         );
       }
+      const review = replayIdentityReview(existingIdempotent, existingPayloadHash === payloadHash);
+      if (review) return review;
       if (isFailedIdempotentApplication(existingIdempotent, body)) {
         applicationRowId = existingIdempotent.id;
         const resumed = await stage("application_workflow", () =>
@@ -537,6 +569,8 @@ export async function processWebsiteCustomerApplication(input: {
           idempotencyPayloadMismatchError(reservation.application, payloadHash),
         );
       }
+      const review = replayIdentityReview(reservation.application, winnerPayloadHash === payloadHash);
+      if (review) return review;
       if (reservation.application.status === "processing") {
         return failureResponse(
           new WebsiteApplicationError({
@@ -681,6 +715,18 @@ export async function processWebsiteCustomerApplication(input: {
           publicOffer: selectedPublicOffer,
         }),
       );
+      if (body.customer.customer_type === "private" && selectedPublicOffer.energy_direction !== "production") {
+        const offerTerms = await stage("legal_acceptance", () =>
+          websiteOrderTerms(input.client.company_id, selectedPublicOffer.id));
+        orderConfirmation = confirmWebsiteOrder(offerTerms, body.consents?.order_confirmation);
+        if (!orderConfirmation) {
+          throw new WebsiteApplicationError({
+            message: "Godkänn att beställningen innebär betalningsskyldighet och kontrollera att villkoren är aktuella.",
+            status: 422, code: "order_confirmation_invalid", field: "consents.order_confirmation", stage: "legal_acceptance",
+            hint: "Visa order_terms från aktuellt legal-bundle. Betalning för inmatad el vid negativt spotpris är ett separat frivilligt val.",
+          });
+        }
+      }
       // The resolved public offer is the price-plan source of truth:
       // offer_reference -> price_plan_id UUID -> price_plan_version_id UUID.
       // Merge the resolved UUIDs into the application body BEFORE readiness is
@@ -1253,7 +1299,7 @@ export async function processWebsiteCustomerApplication(input: {
           offerReference: selectedOfferReference,
           acceptedAt: agreementAcceptedAt,
           legalVersions: legalAcceptanceVersions,
-          consents: body.consents,
+          consents: orderConfirmation ? { ...body.consents, order_confirmation: orderConfirmation } : body.consents,
           rawPayload: input.rawBody,
           requestAudit: input.requestAudit,
         }),
@@ -1685,6 +1731,11 @@ export async function processWebsiteCustomerApplication(input: {
             workflowError,
           );
         });
+    }
+
+    if (appError.code === "ambiguous_customer_match" && failedApplication?.id) {
+      // The database already created the identity case. No facility issue.
+      return identityReviewReceipt(failedApplication.id);
     }
 
     if (controlledBusinessError && failedApplication?.id) {

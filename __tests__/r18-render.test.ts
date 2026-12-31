@@ -6,7 +6,9 @@ vi.mock('@/lib/tenant/scope',()=>({getOperationalCompanyScope:async()=>({company
 vi.mock('@/lib/tenant/liveAccess',()=>({getTenantLiveAccessForAdmin:async()=>({canUseLiveEdiel:true})}))
 vi.mock('@/lib/ediel/inbound/businessAckReadModel',()=>({readBusinessAckStatusForDisplay:async()=>({messages:[],heldOriginalIds:[]}),businessAckStatusPresentation:()=>({state:'accepted',contrl:'positive',aperak:'positive',utiltsErr:'none'})}))
 vi.mock('@/lib/ediel/config',()=>({resolveInboundAcceptedVersionsRuntime:async()=>null}))
-const io=vi.hoisted(()=>({events:vi.fn(),report:vi.fn()}))
+const io=vi.hoisted(()=>({events:vi.fn(),report:vi.fn(),rpc:vi.fn()}))
+// Keep the actual mail-check renderer. Its database read must not leave the unit test.
+vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:io.rpc}}))
 vi.mock('@/lib/ediel/db',()=>({isAckEnqueueBlockedEvent:()=>false,getEdielMessageById:async()=>({id:'msg',company_id:'tenant',direction:'inbound',message_family:'UTILTS',message_code:'S02',environment:'test',created_at:'2026-11-02T13:00:00Z',ack_due_at:'2026-11-03T13:00:00Z',validation_report:io.report() ?? {}}),listEdielMessageEvents:io.events}))
 vi.mock('@/lib/ediel/prodatPortalReadiness',()=>({evaluateProdatPortalReadiness:()=>({checked:false})}))
 vi.mock('@/lib/ediel/inboundCases',()=>({}))
@@ -20,14 +22,24 @@ vi.mock('@/components/admin/ediel/EdielInboundCasesPanel',()=>({default:()=>null
 vi.mock('@/components/admin/ediel/EdielSendButton',()=>({EdielSendButton:()=>null}))
 
 const warning = {id:'e',ediel_message_id:'msg',company_id:'tenant',event_type:'validated',event_status:'warning',message:'Kontrollera strukturunderlag',payload:{s02ConflictingSupplyIndices:[3,1,1],s02UnavailableSupplyIndices:[0],s02UnmatchedAgreementIndices:[2]}}
-async function render(event:unknown){
+async function render(event:unknown, unavailable=false){
+ io.rpc.mockReset().mockResolvedValue(unavailable ? { data:null,error:{code:'08006'} }
+   : { data:{mailChecks:{spf:'pass',dkim:'fail',dmarc:'pass',smime:'verified'}},error:null })
  io.events.mockResolvedValueOnce(event ? [event] : [])
  const html=renderToStaticMarkup(await Page({params:Promise.resolve({id:'msg'})}))
+ expect(io.rpc).toHaveBeenCalledExactlyOnceWith('gridex_read_utilts_issuer_identity_authority_v1',{
+  p_company_id:'tenant',p_message_id:'msg',
+ })
+ expect(html).toContain(unavailable ? 'Mejlkontrollerna kunde inte läsas.'
+   : 'SPF godkänd · DKIM underkänd · DMARC godkänd · S/MIME verifierad')
  expect(html.split('Avvikelser och dubbletter')[1]).toContain('Alla händelser')
  const issues=html.split('Avvikelser och dubbletter')[1]?.split('Alla händelser')[0]
  expect(issues).toBeTruthy()
  return issues
 }
+it('behåller S02-varningen även när mejlkontrollerna inte kan läsas',async()=>{
+ expect(await render(warning,true)).toContain('Kontrollera även avtalsträff för transaktion 3.')
+})
 it('visar i avvikelselistan även efter positiv ACK och samtidig strukturavvikelse',async()=>{
  const issues=await render(warning)
  expect(issues).toContain('Kontrollera strukturunderlag')

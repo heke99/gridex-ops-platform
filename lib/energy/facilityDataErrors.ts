@@ -1,6 +1,7 @@
 import { supabaseService } from '@/lib/supabase/service'
 
 export type FacilityBusinessErrorCode =
+  | 'ambiguous_customer_match'
   | 'facility_data_invalid'
   | 'customer_information_mismatch'
   | 'grid_owner_rejected_request'
@@ -57,6 +58,18 @@ export function normalizeMeteringPointId(value: unknown): string | null {
 
 export function mapFacilityBusinessError(code: FacilityBusinessErrorCode, details: Partial<FacilityBusinessError> = {}): FacilityBusinessError {
   const catalog: Record<FacilityBusinessErrorCode, FacilityBusinessError> = {
+    ambiguous_customer_match: {
+      code,
+      status: 'manual_review',
+      issueType: 'customer_information_mismatch',
+      title: 'Kontrollera kundens identitet',
+      message: 'Vi behöver kontrollera uppgifterna innan ansökan kan gå vidare.',
+      recommendedAction: 'Kontrollera kundens identitet innan ansökan behandlas vidare.',
+      retryAllowed: false,
+      requiresCustomerContact: false,
+      requiresGridOwnerContact: false,
+      requiresSuperadminReview: false,
+    },
     facility_data_invalid: {
       code,
       status: 'facility_data_invalid',

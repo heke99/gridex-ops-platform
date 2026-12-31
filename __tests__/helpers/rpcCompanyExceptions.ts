@@ -166,8 +166,12 @@ export const WEAK_CONTROL: Record<string, string> = {
 
 /** Tar inget id utöver bolag och handläggare. Prövas med bolag B angivet när funktionen tar en handläggare. Ett skäl som börjar med ! betyder att det egna anropet inte behöver lyckas. */
 export const WITHOUT_ID: Record<string, string> = {
+  gridex_finalize_customer_contract_signature_v1: '!Tar bara kundens hemliga signeringskod, aldrig bolag eller rad-id. Koden pekar ut en enda begäran, och funktionen kräver att begäran, avtal och kund hör till samma bolag. Provets värde är ingen giltig kod.',
   gridex_grid_owner_name_key: 'Enda argumentet är namntext. Exakt funktionskropp, båda bolagens värden och avsaknad av skrivningar prövas separat.',
   gridex_resolve_ediel_route_for_process: 'Endast tjänsten anger bolags-id. Motpartens Ediel-id är ett adressfält, inte en radnyckel. Båda bolagens vägval och nekad direktåtkomst provas i ediel-production-actor-role-coexistence.',
+  gridex_z03_automation_enabled_v1: 'Tjänsten läser ett booleskt val med enbart bolags-id. Separata bolagsval och återkallade uppdrag prövas i first-z03-owner-consent.',
+  gridex_poa_validity_end_v1: 'Ren kalenderberäkning för två datum utan bolag eller rad-id. Sommar- och vintertid samt öppet slut prövas separat.',
+  gridex_expire_overdue_powers_of_attorney_v1: 'Tar bara en antalsgräns. Endast tjänsten får köra. Kontroll av utgång, rätt bolag i journalen och oförändrad motpart görs för båda bolagen.',
   ediel_verified_grid_owner_routes_v1: 'Tar bara bolag, ansvarig användare, plattformens kontrollsumma och antal. En vanlig bolagsanvändare får inte läsa andra bolags vägar.',
   gridex_release_decided_e66_v1: 'Tar bara bolag och handläggare. Varje fil som släpps prövas mot handläggarens rätt i filens eget bolag.',
   ...each('Läser eller räknar bara för det angivna bolaget.',

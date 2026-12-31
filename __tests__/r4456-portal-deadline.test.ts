@@ -60,3 +60,18 @@ it('flyttar även midsommarafton till nästa vardag', async () => {
     contract.withdrawal_deadline_at = previous
   }
 })
+
+it('ger alltid samma besked på samma kvitto, även när avtalets frist ändras efteråt', async () => {
+  const previous = contract.withdrawal_deadline_at
+  const first = await submit('2027-03-29T10:00:00Z')
+  const saved = event.mock.calls.at(-1)![0].details
+  try {
+    contract.withdrawal_deadline_at = '2027-03-20T22:59:59.999Z'
+    open.mockReturnValueOnce([{ occurred_on: first.receivedOn, details: saved }])
+    expect(await submit('2027-04-02T10:00:00Z')).toEqual(first)
+    const late = await submit('2027-04-02T10:00:00Z')
+    contract.withdrawal_deadline_at = '2027-05-20T21:59:59.999Z'
+    open.mockReturnValueOnce([{ occurred_on: late.receivedOn, details: event.mock.calls.at(-1)![0].details }])
+    expect(await submit('2027-04-03T10:00:00Z')).toEqual(late)
+  } finally { contract.withdrawal_deadline_at = previous }
+})

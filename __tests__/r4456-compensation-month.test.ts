@@ -1,4 +1,5 @@
 // r4456: NY.61, NY.64, NY.65, NY.67, PB.06, PB.09, PF.07, PF.08, PF.09, PF.10, PF.11, PF.12, PF.14, NY.66, PF.13
+import { normalizeContractPricing } from '@/lib/pricing/contractPricingVersioning'
 import { expect, it, vi } from 'vitest'
 import { calculateStatement, prepareProductionMonth, type StatementBasis } from '@/lib/production/compensationMonth'
 
@@ -220,4 +221,85 @@ it.each(['read', 'save'])('avbryter före nästa period om anslutningen bryts vi
     .rejects.toBe(offline)
   expect(io.rpc.mock.calls.map(([, p]) => p.p_supply_period_id)).toEqual(
     step === 'save' ? [undefined, 'first', 'first'] : [undefined, 'first'])
+})
+
+it('räknar på låst kvartspris även när bolagets pris sedan är fast', () => {
+  const b = basis()
+  b.contractId = 'signed'
+  b.contractSnapshotId = 'frozen'
+  const model = {
+    kind: 'quarter_hour',
+    name: 'Kvart',
+    adjustmentOrePerKwh: '-2.5',
+    monthlyFeeSekExVat: '0',
+    negativePrice: 'floor_zero',
+  }
+  const offer = normalizeContractPricing({
+    name: 'Produktion',
+    contractType: 'variable_quarterly',
+    customerType: 'private',
+    priceAreas: 'SE3',
+    productionEnabled: true,
+    productionVatRate: '0',
+    companyId: b.companyId,
+    productionTerms: { companyId: b.companyId, model },
+  })
+  b.contractProduction = JSON.parse(JSON.stringify(offer.snapshot.production))
+  b.spotPrices = b.intervals.map((row) => ({ id: row.id, start: row.start, source: 'source', orePerKwh: '20' }))
+  expect(calculateStatement(b)).toMatchObject({ amountSekIncVat: 0.18, invoiceable: true })
+  b.spotPrices = b.spotPrices.map((row) => ({ ...row, orePerKwh: '-3' }))
+  expect(calculateStatement(b).amountSekIncVat).toBe(0)
+})
+
+it('stämmer av ören och kronor utan avrundningsfel för ett låst fast pris', () => {
+  const b = basis()
+  b.contractId = 'c'
+  b.contractSnapshotId = 's'
+  b.contractProduction = normalizeContractPricing({
+    name: 'Produktion',
+    contractType: 'variable_monthly',
+    customerType: 'private',
+    priceAreas: 'SE3',
+    productionEnabled: true,
+    productionVatRate: '0',
+    productionCompensationOrePerKwh: '72,4',
+  }).snapshot.production
+  expect(calculateStatement(b)).toMatchObject({ invoiceable: true, amountSekIncVat: 0.73 })
+})
+
+it.each(['taxable', 'exempt'] as const)('bevarar ersättning och månadsavgift vid byte av standardpris (%s)', (status) => {
+  const b = basis()
+  b.contractId = 'c'
+  b.contractSnapshotId = 's'
+  b.lastDay = '2026-11-02'
+  const at = (i: number) => new Date(Date.parse('2026-10-31T23:00:00Z') + 900000 * i).toISOString()
+  b.intervals = [...b.intervals, ...b.intervals].map((row, i) => ({
+    ...row,
+    id: String(i),
+    start: at(i),
+    end: at(i + 1),
+  }))
+  b.confirmedFeeVatPercent = '25'
+  b.contractProduction = {
+    enabled: true,
+    price_model: { ...b.models[0].model, monthlyFeeSekExVat: '10', monthlyFeePartialMonth: 'full' },
+  }
+  b.vatStatuses[0].status = status
+  const unchanged = calculateStatement(b)
+  b.models.push({ ...b.models[0], id: 'next', sequence: 2, validFrom: b.lastDay })
+  const result = calculateStatement(b)
+  expect(result.invoiceable).toBe(true)
+  expect(result.fees).toEqual([
+    expect.objectContaining({ firstDay: b.firstDay, lastDay: b.lastDay, amountSekExVat: 10 }),
+  ])
+  expect(result.lines.map((row) => row.modelId)).toEqual(['m', 'next'])
+  expect(result.amountSekExVat).toBe(unchanged.amountSekExVat)
+  expect(result.amountSekIncVat).toBe(unchanged.amountSekIncVat)
+  expect(result.groups).toEqual(unchanged.groups)
+  expect(result.lines.map((row) => row.amountSekExVat)).toEqual([0.51, 0.5])
+  expect(result.lines.map((row) => row.vatSek)).toEqual(status === 'taxable' ? [0.13, 0.12] : [0, 0])
+  // A new VAT decision remains a separate period even on a locked contract.
+  b.vatStatuses.push({ ...b.vatStatuses[0], status: status === 'taxable' ? 'exempt' : 'taxable',
+    validFrom: b.lastDay, sequence: 2, id: 'new-vat' })
+  expect(calculateStatement(b).lines.map((row) => row.amountSekExVat)).toEqual([0.51, 0.51])
 })

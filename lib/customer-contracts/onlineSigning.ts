@@ -1,3 +1,9 @@
+import { requireReceiptPayment } from './receiptPayment';
+import { queueProof, serverPolicy } from './signingOrigin';
+import { calculateEarliestSwitchStartDate } from '@/lib/operations/switchStartDate';
+import { requireSignatureContact } from './signatureContact';
+import { receiptSwitchStart } from "@/lib/customer-contracts/receiptSwitchStart";
+import { confirmOrder, orderTerms, type OrderTerms } from "./productionReceiptTerms";
 import { getEarlyStartOffer, hasWithdrawalInformation, recordEarlyStartRequest } from "@/lib/customer-legal/earlyStartRequest";
 import { getNewBusinessWait } from "./waitingNewBusiness";
 import { ensureDynamicPriceConsentForSigning } from "@/lib/customer-legal/dynamicPriceConsent";
@@ -10,7 +16,7 @@ import { requireContractRecordsAvailable } from '@/lib/ediel/retention/customerR
 import { attemptContractConfirmationDelivery, listDueContractConfirmations, recordContractConfirmationFailure } from "./confirmationDelivery";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { getBaseAppUrl } from "@/lib/auth/urls";
-import { buildAgreementPdfAttachment } from "@/lib/customer-contracts/agreementPdf";
+import { buildAgreementPdfAttachment, confirmationFilename } from "@/lib/customer-contracts/agreementPdf";
 import { archiveSignedCustomerContractPdf, downloadAndVerifyCustomerContractDocument, CUSTOMER_CONTRACT_DOCUMENT_BUCKET, type CustomerContractDocumentRow } from "@/lib/customer-contracts/documents";
 import { sendCompanyEmail } from "@/lib/email/sendCompanyEmail";
 import { getEffectiveSender } from "@/lib/email/companyEmailSettings";
@@ -40,6 +46,8 @@ export type OnlineSignatureChannel =
   | "customer_portal";
 
 export type OnlineSignatureReceipt = {
+  switchStart?: NonNullable<ReturnType<typeof receiptSwitchStart>>;
+  order_terms?: OrderTerms;
   request_id: string;
   company_id: string;
   customer_id: string;
@@ -167,7 +175,7 @@ function signingUrl(token: string): string {
 export function onlineSignatureFailureCode(error: unknown): string {
   const message = error instanceof Error ? error.message : asObject(error).message;
   if (message === 'starts_at is required when status is signed, active, or terminated') return 'delivery_start_date_required';
-  const known = ['signature_link_expired', 'signature_link_revoked', 'signature_exact_locked_chain_invalid', PRODUCTION_OFFERS_CLOSED, INVOICE_FEE_REFUSAL_CODE];
+  const known = ['signature_switch_date_unconfirmed', 'signature_link_expired', 'signature_link_revoked', 'signature_exact_locked_chain_invalid', PRODUCTION_OFFERS_CLOSED, INVOICE_FEE_REFUSAL_CODE];
   return typeof message === 'string' && known.includes(message) ? message : 'signature_finalization_failed';
 }
 
@@ -188,9 +196,9 @@ async function ensureSignatureRequestTemplate(companyId: string) {
     name: "Online-signering av elavtal",
     subject: "Signera ditt avtal hos {{company_name}}",
     body_html:
-      "<p>Hej {{customer_name}},</p><p>Ditt avtal {{contract_name}} är redo att signeras hos {{company_name}}.</p><p>Avtalsnummer: {{contract_number}}.</p><p><a href=\"{{portal_url}}\">Öppna avtalet och signera online</a></p><p>På sidan ser du den frysta pris- och villkorsversionen. För att signera behöver du bara trycka på knappen <strong>Signera avtal</strong>.</p><p>Har du frågor når du oss på {{support_email}}.</p>",
+      "<p>Hej {{customer_name}},</p><p>Ditt avtal {{contract_name}} är redo att signeras hos {{company_name}}.</p><p>Avtalsnummer: {{contract_number}}.</p><p><a href=\"{{portal_url}}\">Öppna avtalet och signera online</a></p><p>På sidan ser du den frysta pris- och villkorsversionen. Läs villkoren, gör dina val och bekräfta beställningen på sidan.</p><p>Har du frågor når du oss på {{support_email}}.</p>",
     body_text:
-      "Hej {{customer_name}}, ditt avtal {{contract_name}} hos {{company_name}} är redo att signeras. Avtalsnummer: {{contract_number}}. Öppna {{portal_url}} och tryck Signera avtal. Frågor: {{support_email}}.",
+      "Hej {{customer_name}}, ditt avtal {{contract_name}} hos {{company_name}} är redo att signeras. Avtalsnummer: {{contract_number}}. Öppna {{portal_url}} och läs villkoren innan du bekräftar beställningen. Frågor: {{support_email}}.",
     language: "sv",
     is_active: true,
     updated_at: new Date().toISOString(),
@@ -237,7 +245,10 @@ function parseReceipt(data: unknown): OnlineSignatureReceipt {
   const legalVersions = Array.isArray(row.legal_versions)
     ? row.legal_versions.map((value) => asObject(value))
     : [];
+  const switchStart = receiptSwitchStart(row);
   return {
+    ...(switchStart ? { switchStart } : {}),
+    ...(row.order_terms != null ? { order_terms: orderTerms.parse(row.order_terms) } : {}),
     request_id: requiredString(row.request_id, "signature_receipt_request_id_missing"),
     company_id: requiredString(row.company_id, "signature_receipt_company_id_missing"),
     customer_id: requiredString(row.customer_id, "signature_receipt_customer_id_missing"),
@@ -292,6 +303,7 @@ export async function loadOnlineSignatureReceipt(
   if (error) throw error;
   const receipt = parseReceipt(data);
   await requireContractRecordsAvailable({ companyId: receipt.company_id, contractId: receipt.contract_id });
+  await requireReceiptPayment(receipt, asObject(data));
   return receipt;
 }
 
@@ -306,6 +318,7 @@ export async function sendOnlineContractSignatureRequest(input: {
   command?: { id: string; expectedRequestId: string | null };
 }) {
   await requireContractRecordsAvailable({ companyId: input.companyId, contractId: input.contractId });
+  const contact = await requireSignatureContact(input);
   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (
     name: 'gridex_queue_customer_contract_signature_command_v1',
     args: Record<string, unknown>,
@@ -315,7 +328,7 @@ export async function sendOnlineContractSignatureRequest(input: {
     p_customer_id: input.customerId,
     p_contract_id: input.contractId,
     p_actor_user_id: input.actorUserId,
-    p_recipient_email: input.recipientEmail.trim().toLowerCase(),
+    p_recipient_email: contact,
     p_channel: input.channel ?? 'internal',
     p_expires_in_hours: Math.min(Math.max(input.expiresInHours ?? 72, 1), 336),
     p_command_id: input.command?.id ?? null,
@@ -361,6 +374,19 @@ export async function sendOnlineContractSignatureRequest(input: {
       portal_url: url,
       support_email: company.supportEmail ?? company.replyTo ?? args.p_recipient_email,
     }, { eventKey: SIGNATURE_EVENT_KEY });
+    const version = template.updated_at || template.created_at;
+    if (template.company_id !== input.companyId || template.is_active !== true || !version?.trim()) {
+      throw new Error('signature_origin_unconfirmed');
+    }
+    const snapshot = { template_id: template.id, template_key: template.template_key, template_name: template.name,
+      subject: template.subject, body_html: template.body_html, body_text: template.body_text,
+      language: template.language, updated_at: template.updated_at };
+    // These are the exact bytes stored by the existing queue command.
+    const message = { subject: rendered.subject, html: rendered.html, text: rendered.text?.trim() || '' };
+    if (message.subject !== message.subject.trim() || message.html !== message.html.trim()) {
+      throw new Error('signature_origin_unconfirmed');
+    }
+    const originProof = queueProof(input, serverPolicy(input.companyId, snapshot, version), message, url);
     const branding = {
       sender_mode: sender.mode,
       sender_email: sender.senderEmail,
@@ -380,16 +406,14 @@ export async function sendOnlineContractSignatureRequest(input: {
       text: rendered.text?.trim() || null,
       template_id: template.id,
       template_updated_at: template.updated_at ?? null,
-      template_version: String(template.updated_at ?? template.created_at ?? ''),
+      template_version: version,
       contract_name: contract.contract_name,
       contract_number: contract.contract_number,
       customer_number: customer.customer_number,
       branding_snapshot: branding,
       sender_snapshot: { from: sender.from, sender_email: sender.senderEmail, reply_to: sender.replyTo ?? null,
         mode: sender.mode, domain_verified_at: sender.domainVerifiedAt ?? null },
-      template_snapshot: { template_id: template.id, template_key: template.template_key, template_name: template.name,
-        subject: template.subject, body_html: template.body_html, body_text: template.body_text,
-        language: template.language, updated_at: template.updated_at },
+      template_snapshot: { ...snapshot, signing_origin: originProof },
     });
   }
 
@@ -485,6 +509,14 @@ export async function archiveOnlineSignaturePoa(receipt: OnlinePoaReceipt, persi
 const POA_RETRY_BASE_MS = 10 * 60_000;
 const POA_RETRY_MAX_MS = 24 * 60 * 60_000;
 
+async function wakeSignedSwitch(receipt: OnlinePoaReceipt) {
+  try {
+    await (await import('@/lib/customer-operations/signedSwitchDispatch')).dispatchSignedSwitch(receipt);
+  } catch {
+    // The existing durable contract-signed job owns retry. Never undo acceptance.
+  }
+}
+
 export async function recoverPendingOnlineSignaturePoas(limit = 20) {
   // Platform cron intentionally discovers pending originals across tenants; every
   // subsequent read/write is bound to that original's company and customer.
@@ -500,11 +532,13 @@ export async function recoverPendingOnlineSignaturePoas(limit = 20) {
     const poa = value as Record<string, unknown>;
     const evidence = asObject(poa.evidence_payload);
     try {
-      const attachment = await archiveOnlineSignaturePoa({ company_id: String(poa.company_id), customer_id: String(poa.customer_id),
+      const receipt = { company_id: String(poa.company_id), customer_id: String(poa.customer_id),
         contract_id: String(poa.customer_contract_id), request_id: requiredString(evidence.signature_request_id, 'poa_request_missing'),
         signed_at: requiredString(poa.accepted_at, 'poa_original_time_missing'),
-        signature_snapshot_sha256: requiredString(evidence.signature_snapshot_sha256, 'poa_original_hash_missing') });
+        signature_snapshot_sha256: requiredString(evidence.signature_snapshot_sha256, 'poa_original_hash_missing') };
+      const attachment = await archiveOnlineSignaturePoa(receipt);
       if (!attachment) throw new Error('poa_original_snapshot_missing');
+      await wakeSignedSwitch(receipt);
       results.push({ powerOfAttorneyId: String(poa.id), state: 'archived' });
     } catch {
       // Preserve the immutable consent and original IP. The exact operation
@@ -568,6 +602,12 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
     companyEmailContext(receipt.company_id, receipt.contract_id),
     signedContractState(receipt),
   ]);
+  const signed = asObject(contractState.signature_snapshot);
+  if (signed.schema === 'gridex_website_contract_signature_v2' ||
+      (signed.schema === 'gridex_online_contract_signature_v2' && (
+        signed.company_id !== receipt.company_id || signed.customer_id !== receipt.customer_id ||
+        signed.contract_id !== receipt.contract_id || signed.signature_request_id !== receipt.request_id
+      ))) throw new Error('signed_contract_receipt_binding_changed');
   const poaAttachment = await archiveOnlineSignaturePoa(receipt, contractState.signature_snapshot);
   const price = pricingFacts(receipt.pricing_snapshot);
   const legalVersions = legalVersionsForPdf(receipt);
@@ -584,7 +624,7 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
   const withdrawalDeadline = contractState.withdrawal_deadline_at ?? receipt.withdrawal_deadline_at;
   const cancellationDeadline = withdrawalLastDayForDisplay(withdrawalDeadline);
   const attachment = contractState.document_sha256 ? {
-    filename: `avtalsbekraftelse-${contractNumber}.pdf`,
+    filename: confirmationFilename(contractNumber),
     content: "",
     contentType: "application/pdf",
   } : buildAgreementPdfAttachment({
@@ -691,6 +731,8 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
     }
   }
 
+  if (poaAttachment) await wakeSignedSwitch(receipt);
+
   const variables = {
     customer_name: customerName,
     customer_email: customerEmail,
@@ -792,11 +834,24 @@ export async function finalizeOnlineContractSignature(input: {
   powerOfAttorneyTermsVersion?: string | null;
   dynamicPriceConsentAccepted?: boolean;
   dynamicPriceRiskVersion?: string | null;
+  switchStartBasis?: string;
   earlyStartVersion?: number | null;
+  orderConfirmation?: unknown;
+  requestedMeteringMethod?: 'Z03' | 'Z04' | null;
 }) {
   // G2-DYNPRIS-SAMTYCKE: avtal med dynamiskt pris signeras bara efter särskilt
   // samtycke; samtycket sparas före signaturen.
   const pending = await loadOnlineSignatureReceipt(input.token);
+  if (!pending?.signed_at && pending?.switchStart?.basis !== input.switchStartBasis) {
+    throw new Error("signature_switch_date_unconfirmed");
+  }
+  if (pending.switchStart && calculateEarliestSwitchStartDate({
+    requestType: 'switch', requestedStartDate: pending.switchStart.day,
+  }).effectiveStartDate !== pending.switchStart.day) {
+    throw new Error("signature_switch_date_unconfirmed");
+  }
+  const confirmed = pending?.order_terms ? confirmOrder(pending.order_terms, input.orderConfirmation) : null;
+  if (pending?.order_terms && !confirmed) throw new Error("order_confirmation_invalid");
   if (pending && !pending.signed_at) {
     await ensureDynamicPriceConsentForSigning({
       companyId: pending.company_id, customerId: pending.customer_id, contractId: pending.contract_id,
@@ -806,9 +861,7 @@ export async function finalizeOnlineContractSignature(input: {
     });
   }
   const earlyStart = await requestedEarlyStart(pending, input.earlyStartVersion).catch(() => null);
-  const { data, error } = await supabaseService.rpc(
-    "gridex_finalize_customer_contract_signature_v2",
-    {
+  const args = {
       p_token_hash: hashOnlineSignatureToken(input.token),
       p_signed_ip_hash: evidenceIpHash(input.ipAddress),
       p_signed_user_agent: input.userAgent?.slice(0, 1000) ?? null,
@@ -816,8 +869,20 @@ export async function finalizeOnlineContractSignature(input: {
       p_poa_accepted: input.powerOfAttorneyAccepted === true,
       p_poa_scopes: input.powerOfAttorneyAccepted === true ? ONLINE_POA_SCOPES : [],
       p_poa_terms_version: input.powerOfAttorneyTermsVersion ?? null,
-    },
-  );
+  };
+  const method = input.requestedMeteringMethod;
+  // An internal offer always takes v4. The server contributes the exact reviewed
+  // source only after the submitted display digest matched this receipt.
+  const order = pending.switchStart ? {
+    ...confirmed, switch_review: { review: pending.switchStart.review, early_version: earlyStart?.version ?? null },
+  } : confirmed;
+  const { data, error } = order
+    ? await supabaseService.rpc("gridex_finalize_customer_contract_signature_v4", {
+        ...args, p_requested_method: method ?? null, p_order_confirmation: order,
+      })
+    : method === 'Z03' || method === 'Z04'
+    ? await supabaseService.rpc("gridex_finalize_customer_contract_signature_v3", { ...args, p_requested_method: method })
+    : await supabaseService.rpc("gridex_finalize_customer_contract_signature_v2", args);
   if (error) throw error;
   // NY.68: the approval is saved, but the agreement waits for the company's actor test.
   const result = asObject(data);

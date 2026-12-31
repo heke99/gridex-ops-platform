@@ -27,7 +27,7 @@ export function customerWithdrawalNextAction(row: Pick<CustomerCaseRow, 'withdra
     case 'before_prodat_sent':
       return 'Vi har stoppat leverantörsbytet innan det anmäldes till nätägaren. Du behöver inte göra något mer.'
     case 'after_prodat_before_start':
-      return 'Vi har begärt att nätägaren annullerar leverantörsbytet. Vi meddelar dig när annulleringen är bekräftad.'
+      return 'Leverantörsbytet är redan anmält till nätägaren. Vi begär nu att det återtas och meddelar dig när återtaget är bekräftat.'
     case 'cannot_stop_switch':
       return 'Leverantörsbytet kunde inte annulleras. Din begäran om annullering är avslutad.'
     default:

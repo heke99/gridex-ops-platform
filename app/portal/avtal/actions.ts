@@ -21,7 +21,7 @@ export async function submitPortalWithdrawalAction(formData: FormData): Promise<
     const receipt = await submitPortalWithdrawal({
       companyId: context.companyId, customerIds: context.withdrawalCustomerIds ?? context.requestResponseCustomerIds ?? [], contractId, actorUserId: user.id,
     })
-    target = `/portal/avtal?anger=${receipt.withinDeadline ? 'mottagen' : 'sen'}&kvitto=${encodeURIComponent(receipt.reference)}`
+    target = `/portal/avtal?anger=${receipt.withinDeadline === false ? 'sen' : 'mottagen'}&kvitto=${encodeURIComponent(receipt.reference)}`
   } catch (error) {
     target = error instanceof Error && error.message === 'portal_withdrawal_already_registered'
       ? '/portal/avtal?anger=finns'

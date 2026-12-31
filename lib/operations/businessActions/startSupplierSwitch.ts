@@ -156,6 +156,9 @@ async function startWithPreflight(input: StartInput, preflight: BusinessActionPr
     const { resolveSwitchRuntimeEnvironment } = await import('@/lib/ediel/flows/switchEnvironment')
     const { assertSwitchBasisAvailable } = await import('@/lib/ediel/production/switchBasisPreflight')
     const environment = await resolveSwitchRuntimeEnvironment({ companyId: readinessCompanyId })
+    if (environment === 'production') {
+      await (await import('@/lib/ediel/production/firstZ03Consent')).requireZ03Automation(readinessCompanyId, contractId)
+    }
     await assertSwitchBasisAvailable({
       companyId: readinessCompanyId, customerId: input.customerId, contractId, actorUserId: input.actorUserId,
       siteId: readinessSiteId, meteringPointId: row.metering_point_id, requestedStartDate: row.requested_start_date, environment,
@@ -189,6 +192,7 @@ async function startWithPreflight(input: StartInput, preflight: BusinessActionPr
   }
 
   const message = await prepareAndQueueEdielZ03({
+    ...(!worker ? { manualZ03: true as const } : {}),
     actorUserId: input.actorUserId,
     switchRequestId: input.switchRequestId,
   })

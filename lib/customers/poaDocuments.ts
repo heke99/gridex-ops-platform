@@ -121,6 +121,15 @@ async function downloadVerifiedArchive(path: string, scope: PoaDocumentScope, sh
   return pdf
 }
 
+/** Read only the original. Never regenerate, reserve or accept a customer-level fallback. */
+export async function readConfirmationPoaPdf(scope: PoaDocumentScope, path: string, hash: string): Promise<Buffer> {
+  const expected = `companies/${scope.companyId}/customers/${scope.customerId}/powers-of-attorney/${scope.powerOfAttorneyId}/fullmakt-${hash}.pdf`
+  if (path !== expected || !/^[a-f0-9]{64}$/.test(hash) || !Object.values(scope).every(x => /^[A-Za-z0-9_-]+$/.test(x))) {
+    throw new Error('confirmation_poa_archive_invalid')
+  }
+  return downloadVerifiedArchive(path, scope, hash)
+}
+
 // A lost pointer is not a first capture. Rebuilding from current company or
 // site data would replace the record of what was originally archived.
 function assertArchivePointer(path: string | null, archive: Row) {

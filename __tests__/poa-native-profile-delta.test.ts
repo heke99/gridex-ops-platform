@@ -109,3 +109,56 @@ it('adds and removes the six missing public functions with RESTRICT while retain
  expect(h.statements[1].match(/DROP FUNCTION public\.[^;]+ RESTRICT;/g)).toHaveLength(6)
  expect(h.statements[1]).not.toContain('CASCADE')
 })
+
+const firstZ03 = {
+ name:'first_z03_before_contract', enabled:'O' as const, function:'gridex_first_z03.before_contract_v1()',
+ ddl:'CREATE TRIGGER first_z03_before_contract BEFORE INSERT OR UPDATE ON customer_contracts FOR EACH ROW EXECUTE FUNCTION gridex_first_z03.before_contract_v1()',
+}
+it('keeps the original profile exact and includes the extra current guard only when validated',()=>{
+ const b=baseline()
+ expect(()=>helper.planPoaProfileDelta(b,true)).toThrow('poa_profile_protected_trigger_changed')
+ b.triggers.push(firstZ03)
+ expect(()=>plan(b)).toThrow('poa_profile_unrecognized_baseline_trigger')
+ const delta=helper.planPoaProfileDelta(b,true)
+ expect(delta.functions).toEqual([])
+ expect(delta.triggers.map(t=>t.name).sort()).toEqual([...missing].sort())
+ b.triggers.push({...firstZ03,name:'unexpected'})
+ expect(()=>helper.planPoaProfileDelta(b,true)).toThrow('poa_profile_unrecognized_baseline_trigger')
+ expect(h.sql).not.toHaveBeenCalled()
+})
+it.each([{enabled:'A' as const},{ddl:firstZ03.ddl.replace('INSERT OR UPDATE','INSERT')},{function:'public.other()'}])(
+ 'refuses a different first-Z03 guard before any overlay %j',change=>{
+  const b=baseline()
+  b.triggers.push({...firstZ03,...change})
+  expect(()=>helper.planPoaProfileDelta(b,true)).toThrow(/poa_profile_(protected_trigger_changed|trigger_binding_changed)/)
+  expect(h.sql).not.toHaveBeenCalled()
+ })
+it('checks the private first-Z03 trigger before, during and after the current overlay without modifying it',()=>{
+ const ordinary=h.sql.getMockImplementation()!
+ let trusted=true
+ h.sql.mockImplementation((q:string)=>{
+  if(q.includes('first_z03_before_contract')&&q.startsWith('SELECT to_jsonb(count(*)=1 AND bool_and(')){
+   expect(q).toContain('ad7e62e99a77cb0453e1901f21586b4b')
+   expect(q).toContain(firstZ03.ddl)
+   return trusted
+  }
+  const value=ordinary(q)
+  if(q.startsWith("SELECT jsonb_build_object('functions'"))value.triggers.push(firstZ03)
+  if(q.startsWith("SELECT jsonb_agg(jsonb_build_object('name'"))return [...value,
+   {name:firstZ03.name,enabled:firstZ03.enabled,bodyMD5:'ad7e62e99a77cb0453e1901f21586b4b'}].sort((a,b)=>a.name.localeCompare(b.name))
+  if(q.startsWith('SELECT to_jsonb(count(*))'))return value+1
+  return value
+ })
+ trusted=false
+ expect(()=>helper.installPoaContractTriggerProfile(true)).toThrow('poa_profile_first_z03_guard_changed')
+ expect(h.statements).toEqual([])
+ trusted=true
+ const overlay=helper.installPoaContractTriggerProfile(true)
+ overlay.assertInstalled()
+ trusted=false
+ expect(()=>overlay.assertInstalled()).toThrow('poa_profile_first_z03_guard_changed')
+ trusted=true
+ overlay.restore()
+ expect(h.statements).toHaveLength(2)
+ expect(h.statements.join('\n')).not.toMatch(/gridex_first_z03|first_z03_before_contract/)
+})

@@ -134,6 +134,7 @@ it('prepares a selected-company switch and records the exact actor and company',
   expect(io.guard).toHaveBeenCalledExactlyOnceWith(['switching.write'])
   expect(io.membership).toHaveBeenCalledExactlyOnceWith('operator', 'guard-A')
   expect(io.prepareSwitch).toHaveBeenCalledExactlyOnceWith({
+    manualZ03: true,
     actorUserId: 'operator', switchRequestId: 'switch-A', communicationRouteId: null,
   })
   expect(io.switchEvent).not.toHaveBeenCalled()

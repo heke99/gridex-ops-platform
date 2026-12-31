@@ -1,7 +1,7 @@
 "use server";
 
 import { unstable_rethrow } from 'next/navigation'
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import { revalidatePath, revalidateTag } from "next/cache";
 import { redirect } from "next/navigation";
@@ -11,7 +11,9 @@ import { assertUserCanOperateCompany } from "@/lib/tenant/scope";
 import { getCompanyById, requireCompanyOperationalForWrites } from "@/lib/tenant/governance";
 import { getContractOfferById } from "@/lib/customer-contracts/db";
 import { isCompanyWritableInTenantWorkspace } from "@/lib/tenant/lifecycle";
-import { normalizeContractPricing } from "@/lib/pricing/contractPricingVersioning";
+import { normalizeContractPricing, productionPriceText } from "@/lib/pricing/contractPricingVersioning";
+import { readProductionSettings } from "@/lib/production/companySettings";
+import { productionPriceModelSchema } from "@/lib/production/priceModel";
 import { commonFixedPriceOrePerKwh } from "@/lib/pricing/fixedAreaPricing";
 import { buildCanonicalContractPricingCommand } from "@/lib/pricing/canonicalInvoiceFee";
 import { commercialComponentAsPriceComponent, isUnconditionalComponent } from "@/lib/pricing/commercialModel";
@@ -120,6 +122,90 @@ function revalidateContractSurfaces(companyId: string): void {
   }
 }
 
+export type ProductionPricePreview =
+  | { version: string; text: string }
+  | { error: string };
+
+class ProductionPriceError extends Error {}
+
+async function currentProductionPrice(companyId: string, userId: string) {
+  const settings = await readProductionSettings(companyId, userId);
+  if (settings.open !== true) {
+    throw new ProductionPriceError("Bolaget måste vara öppet för produktionsavtal.");
+  }
+  const terms = settings.terms.production_contract;
+  // The settings RPC returns the latest saved row, including future versions.
+  // Its immutable id accompanies the model even for a second save on the same day.
+  if (!terms || !("id" in terms) || typeof terms.id !== "string" || !terms.id.trim()) {
+    throw new ProductionPriceError("En sparad prisversion för produktion krävs.");
+  }
+  if (!settings.today || !terms.valid_from || terms.valid_from > settings.today) {
+    throw new ProductionPriceError("Bolagets senast sparade prisversion måste vara giltig i dag.");
+  }
+  const parsed = productionPriceModelSchema.safeParse(terms.price_model);
+  if (!parsed.success) {
+    throw new ProductionPriceError("Bolagets prismodell är ogiltig. Kontrollera produktionsvillkoren.");
+  }
+  const model = parsed.data;
+  const version = createHash("sha256")
+    .update(JSON.stringify([companyId, terms.id, terms.valid_from, model]))
+    .digest("hex");
+  return { companyId, model, versionId: terms.id, validFrom: terms.valid_from, version };
+}
+
+export async function previewProductionPriceAction(
+  requestedCompanyId: string,
+  editing: boolean,
+): Promise<ProductionPricePreview> {
+  try {
+    const actor = await requireContractPermissionAction(
+      editing ? "contracts.edit_draft" : "contracts.create",
+    );
+    await requireContractPermissionAction("pricing.write");
+    if (typeof requestedCompanyId !== "string" || !requestedCompanyId.trim()) {
+      throw new ProductionPriceError("Ett bolag krävs.");
+    }
+    const companyId = await assertUserCanOperateCompany(actor.userId, requestedCompanyId);
+    if (companyId !== requestedCompanyId) throw new ProductionPriceError("Ogiltigt bolag.");
+    await requireCompanyOperationalForWrites(companyId);
+    const price = await currentProductionPrice(companyId, actor.userId);
+    return {
+      version: price.version,
+      text: `${price.model.name} gäller från ${price.validFrom}. Villkoren är ${productionPriceText(price.model)}.`,
+    };
+  } catch (error) {
+    unstable_rethrow(error);
+    return { error: error instanceof ProductionPriceError
+      ? error.message
+      : "Kunde inte hämta bolagets prismodell. Kontrollera din behörighet och försök igen." };
+  }
+}
+
+async function selectedProductionTerms(
+  formData: FormData,
+  input: ReturnType<typeof parseAdminContractForm>,
+  companyId: string,
+  userId: string,
+) {
+  const source = formData.has("production_price_source") ? getString(formData, "production_price_source") : "manual";
+  const version = getString(formData, "production_price_version");
+  if (["production_price_source", "production_price_version", "production_compensation_ore_per_kwh"]
+    .some((key) => formData.getAll(key).length > 1)) {
+    throw new ProductionPriceError("Ogiltigt prisval. Välj en ersättning för produktion.");
+  }
+  // Old forms and manually entered prices never inherit the company's default.
+  if (source === "manual" && !version) return undefined;
+  if (source !== "company" || !input.productionEnabled || input.companyId !== companyId ||
+      !version || input.productionCompensationOrePerKwh) {
+    throw new ProductionPriceError("Ogiltigt prisval. Välj fast pris eller hämta bolagets prismodell.");
+  }
+  const price = await currentProductionPrice(companyId, userId);
+  if (version !== price.version) {
+    throw new ProductionPriceError("Prisversionen är ogiltig eller har ändrats. Hämta och kontrollera villkoren på nytt.");
+  }
+  return { companyId: price.companyId, model: price.model, versionId: price.versionId };
+}
+
 export type SaveContractOfferState = {
   status: "idle" | "error";
   message: string | null;
@@ -204,7 +290,10 @@ async function saveContractOfferActionImpl(
     }
   }
 
+  const productionTerms = await selectedProductionTerms(formData, input, companyId, actor.userId);
   const normalizedPricing = normalizeContractPricing({
+    companyId,
+    productionTerms,
     name: input.name,
     contractType: input.contractType,
     customerType: input.customerType,
@@ -269,7 +358,7 @@ async function saveContractOfferActionImpl(
       portfolio_management_fee: input.visibility.portfolio_management_fee,
       campaign_discount: input.visibility.discount,
       optional_fees: input.visibility.optional_fees,
-      production_compensation: input.visibility.production_compensation,
+      production_compensation: productionTerms ? true : input.visibility.production_compensation,
     },
   });
 
@@ -408,6 +497,14 @@ async function saveContractOfferActionImpl(
       p_actor_user_id: actor.userId,
     },
   );
+  if (productionTerms && commandError?.code === "23514") {
+    if (commandError.message === "production_price_version_changed") {
+      throw new ProductionPriceError("Prisversionen är ogiltig eller har ändrats. Hämta och kontrollera villkoren på nytt.");
+    }
+    if (commandError.message === "production_offers_closed") {
+      throw new ProductionPriceError("Bolaget måste vara öppet för produktionsavtal.");
+    }
+  }
   if (commandError) throw commandError;
   if (!commandData || typeof commandData !== "object")
     throw new Error("Avtalskommandot returnerade inget resultat.");

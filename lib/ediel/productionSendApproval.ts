@@ -11,6 +11,8 @@ export async function getProductionSendApprovalBlocker(params: {
   environment?: string | null
   senderEdielId?: string | null
   messageFamily?: string | null
+  messageCode?: string | null
+  messageId?: string | null
 }): Promise<string | null> {
   if (params.environment !== 'production') return null
   if (!params.companyId) return 'missing_company_scope_for_production_send'
@@ -26,6 +28,13 @@ export async function getProductionSendApprovalBlocker(params: {
   if (!data) return 'canonical_production_state_missing'
   if (data.state !== 'live') return `canonical_production_not_live:${data.state ?? 'unknown'}`
   if (!data.first_live_send_approved_at) return 'first_live_send_approval_required'
+  if (params.messageFamily === 'PRODAT' && params.messageCode === 'Z03') {
+    const { firstZ03Allowed, z03AutomationPaused } = await import('./production/firstZ03Consent')
+    if (!await firstZ03Allowed(params.companyId, { messageId: params.messageId ?? '' })) {
+      if (await z03AutomationPaused(params.companyId, params.messageId ?? '')) return 'z03_automation_paused'
+      return 'first_z03_owner_consent_required'
+    }
+  }
   return null
 }
 

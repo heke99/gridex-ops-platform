@@ -42,6 +42,7 @@ export async function prepareInitialSwitchEdielFromCustomerAction(
   const companyId = await assertCompanyAccessForGuard(switchRequest.company_id, guard);
 
   const automation = await ensureInitialSwitchEdielAutomation({
+    manualZ03: true,
     actorUserId: actor.id,
     switchRequestId: switchRequest.id,
     queuedCompanyId: companyId,
@@ -98,6 +99,7 @@ export async function continueSwitchEdielAutomationFromCustomerAction(
 
   if (step === "Z03") {
     const automation = await ensureInitialSwitchEdielAutomation({
+    manualZ03: true,
       actorUserId: actor.id,
       switchRequestId: switchRequest.id,
       communicationRouteId: formValue(formData, "communication_route_id"),

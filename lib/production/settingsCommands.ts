@@ -24,13 +24,18 @@ export async function saveProductionTerms({ companyId, actorUserId }: SettingsAc
   const price = priceModelFromForm(form)
   if (price.missing.length > 0) return refused('production_price_model_incomplete', JSON.stringify(price.missing))
   const current = (await readProductionSettings(companyId, actorUserId)).terms[kind]
+  const priceModel = price.model ?? current?.price_model ?? null
+  // Keep old agreements readable, but never copy their unsupported tariff to a new receipt version.
+  if (kind === 'receipt_terms' && priceModel?.negativePrice === 'pay_negative') {
+    return 'Välj ett nytt villkor för negativt pris. Äldre avtal behåller sina villkor.'
+  }
   const mandate = kind === 'receipt_terms' || !mandateFromForm ? current?.mandate ?? null : text(form, 'agent') !== 'yes' ? null
     : Object.fromEntries(MANDATE_STEPS.map(([step]) => [step, text(form, `mandate_${step}`) === 'included'
       ? { included: true } : { included: false, responsible: text(form, `responsible_${step}`) }]))
   return write('ediel_save_production_terms_v1', { p_company_id: companyId, p_actor_user_id: actorUserId, p_kind: kind,
     p_terms: {
       noticeScope: text(form, 'notice_scope') || null, notifiedOn: text(form, 'notified_on') || null,
-      termsText: text(form, 'terms_text') || null, priceModel: price.model ?? current?.price_model ?? null,
+      termsText: text(form, 'terms_text') || null, priceModel,
       originGuaranteesIncluded: text(form, 'origin_guarantees') === 'yes', originGuaranteesTerms: text(form, 'origin_guarantees_terms') || null,
       // F4: databasen tar alltid texten från villkoren för självfakturering när de finns.
       selfBillingTerms: text(form, 'self_billing_terms') || (current?.self_billing_terms ?? null), mandate, validFrom: text(form, 'valid_from') || null,

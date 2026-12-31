@@ -77,6 +77,45 @@ async function communicationLogOutboxState(companyId: string, logId: string) {
   return (data?.[0] as { id: string; status: string; provider_message_id: string | null; sent_at: string | null } | undefined) ?? null
 }
 
+// A blocked legal notice is an existing intent, not a failed rendering. Its
+// active revision must survive a retry of the *other* notice for this signature.
+// Keep the uncertain-delivery lookup first. Sorting "blocked" into it would
+// hide an older unresolved attempt. The queue RPC also checks under row locks.
+async function blockedContractMail(input: SendCompanyEmailInput, log: CommunicationLog) {
+  const purpose = log.event_key ?? log.template_key
+  if (purpose !== 'contract.confirmation_sent' && purpose !== 'contract.cooling_off_sent') return null
+  const revision = log.metadata?.company_email_revision
+  const current = typeof revision === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(revision)
+  const stop = (error: string) => ({ ok: false as const, log, senderMode: log.sender_mode ?? 'unknown', error })
+  if (log.company_id !== input.companyId) return stop('mail_delivery_unverified')
+  try {
+    const query = tenantSelect(input.companyId, 'tenant_email_outbox',
+      'id,communication_log_id,customer_id,email_type,status,blocked_reason,attempts,delivery_review_id,delivery_uncertain_at,provider_message_id,sent_at')
+      .eq('communication_log_id', log.id)
+    // Legacy logs may lack a revision. A held sibling is then ambiguous.
+    // With a valid revision an obsolete sibling cannot veto a later recovery.
+    const { data, error } = await (current ? query.eq('id', revision) : query).eq('status', 'blocked_tenant_state').limit(1)
+    if (error || !Array.isArray(data)) return stop('mail_delivery_unverified')
+    if (!data.length) return null
+    const candidate = data[0]
+    if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return stop('mail_delivery_unverified')
+    const row = candidate as Record<string, unknown>
+    if (!current || row.id !== revision || row.communication_log_id !== log.id || row.status !== 'blocked_tenant_state' ||
+        row.customer_id !== log.customer_id || row.email_type !== log.event_key ||
+        log.customer_id !== input.customerId || log.event_key !== input.eventKey || log.template_key !== input.templateKey ||
+        log.recipient_email !== input.to || log.metadata?.signature_request_id !== input.metadata?.signature_request_id ||
+        log.contract_id !== input.metadata?.contract_id) return stop('email_delivery_blocked')
+    if (row.provider_message_id !== null || row.sent_at !== null || row.delivery_uncertain_at !== null ||
+        row.delivery_review_id !== null || row.attempts !== 0) {
+      return stop('email_delivery_uncertain_requires_reconciliation')
+    }
+    return stop(row.blocked_reason === 'first_mail_owner_consent_required'
+      ? 'first_mail_owner_consent_required' : 'email_delivery_blocked')
+  } catch {
+    return stop('mail_delivery_unverified')
+  }
+}
+
 export async function isEventRuleEnabled(companyId: string, eventKey: string | null | undefined, templateKey: string) {
   if (!eventKey || eventKey === 'test_email') return true
 
@@ -137,6 +176,10 @@ export async function sendCompanyEmail(input: SendCompanyEmailInput) {
     }
   }
 
+  if (existingLog && (!outbox || existingLog.metadata?.company_email_revision !== outbox.id)) {
+    const blocked = await blockedContractMail(input, existingLog)
+    if (blocked) return blocked
+  }
   if (existingLog && outbox) {
     return { ok: true, duplicate: true, log: existingLog, senderMode: existingLog.sender_mode ?? 'unknown' }
   }
@@ -187,7 +230,7 @@ export async function sendCompanyEmail(input: SendCompanyEmailInput) {
       idempotencyKey,
       metadata: { ...(input.metadata ?? {}), blocked_reason: 'missing_or_blocked_sender' },
     })
-    return { ok: false, log, senderMode: 'missing_sender', error: message }
+    return await blockedContractMail(input, log) ?? { ok: false, log, senderMode: 'missing_sender', error: message }
   }
 
   const allowed = await isEventRuleEnabled(input.companyId, input.eventKey, input.templateKey)
@@ -214,7 +257,7 @@ export async function sendCompanyEmail(input: SendCompanyEmailInput) {
       idempotencyKey,
       metadata: { ...(input.metadata ?? {}), blocked_reason: 'email_event_rule_disabled' },
     })
-    return { ok: false, skipped: true, log, senderMode: sender.mode }
+    return await blockedContractMail(input, log) ?? { ok: false, skipped: true, log, senderMode: sender.mode }
   }
 
   const template = await getCompanyEmailTemplate(input.companyId, input.templateKey)
@@ -242,7 +285,7 @@ export async function sendCompanyEmail(input: SendCompanyEmailInput) {
       idempotencyKey,
       metadata: { ...(input.metadata ?? {}), blocked_reason: 'missing_or_inactive_template' },
     })
-    return { ok: false, log, senderMode: sender.mode, error: message }
+    return await blockedContractMail(input, log) ?? { ok: false, log, senderMode: sender.mode, error: message }
   }
 
   let rendered: ReturnType<typeof renderEmailTemplate>
@@ -276,7 +319,7 @@ export async function sendCompanyEmail(input: SendCompanyEmailInput) {
         variable_keys: Object.keys(input.variables ?? {}).sort(),
       },
     })
-    return { ok: false, log, senderMode: sender.mode, error: message }
+    return await blockedContractMail(input, log) ?? { ok: false, log, senderMode: sender.mode, error: message }
   }
 
   const templateSnapshot = {
@@ -354,6 +397,10 @@ export async function sendCompanyEmail(input: SendCompanyEmailInput) {
       if (current?.status === 'delivery_uncertain') {
         return { ok: false, log, senderMode: log.sender_mode ?? 'unknown', error: 'email_delivery_uncertain_requires_reconciliation' }
       }
+      if (!current || log.metadata?.company_email_revision !== current.id) {
+        const blocked = await blockedContractMail(input, log)
+        if (blocked) return blocked
+      }
       if (['sent', 'delivered'].includes(log.status) || (current && log.status === 'queued')) {
         return { ok: true, duplicate: true, log, senderMode: log.sender_mode ?? 'unknown' }
       }
@@ -364,6 +411,6 @@ export async function sendCompanyEmail(input: SendCompanyEmailInput) {
     console.warn('[email] enqueueTenantEmail failed', error)
     const message = cleanError(error)
     const failedLog = await writeLog({ ...logInput, status: 'failed', errorMessage: message })
-    return { ok: false, log: failedLog, senderMode: sender.mode, error: message }
+    return await blockedContractMail(input, failedLog) ?? { ok: false, log: failedLog, senderMode: sender.mode, error: message }
   }
 }

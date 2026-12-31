@@ -2,8 +2,11 @@
 import type { CustomerOperationTaskRow } from './types'
 import { isUuid } from '@/lib/validation/uuid'
 
+export const PORTAL_WITHDRAWAL_TASK = 'portal_contract_withdrawal_review'
+
 // Task handling uses masterdata.write unless a dedicated decision owns the outcome.
 const labels: Readonly<Record<string, string>> = {
+  [PORTAL_WITHDRAWAL_TASK]: 'Ånger via Mina sidor',
   waiting_new_business: 'Väntar på godkänt aktörstest',
   ediel_actor_test_watch: 'Aktörstest inte godkänt',
   ediel_response_risk: 'Hotad svarstid i Ediel',
@@ -52,7 +55,8 @@ type Source = Pick<CustomerOperationTaskRow, 'task_type' | 'metadata' | 'custome
 export type TaskTarget = { href: string; label: string }
 export function taskTarget(task: Source): TaskTarget | null {
   const { task_type: type, metadata: data, customer_id: customer } = task
-  if (!operationTaskLabel(type)) return null
+  // Portal links require a matched case, never metadata alone.
+  if (!operationTaskLabel(type) || type === PORTAL_WITHDRAWAL_TASK) return null
   const link = (href: string, label: string) => ({ href, label })
   if (type === 'customer_data_review' || type === 'inbound_ediel_mail_review') {
     const id = data?.supplier_switch_request_id ?? data?.switchId

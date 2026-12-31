@@ -805,11 +805,12 @@ async function syncLiveLookupForRoutes(input: {
           lookupAddress: { email: lookup.lookupEmail,
             companyOwned: ['grid_owner_communication_email', 'grid_owner_email'].includes(route.source) },
         }).catch(error => {
-          run.observe(route, cert.fingerprintSha256, 'invalid')
+          run.block(route, cert.fingerprintSha256)
           throw error
         })
         // A positive directory result is not a successful actor registration.
-        run.observe(route, cert.fingerprintSha256, result === 'skipped' ? 'invalid' : status, true)
+        if (result === 'skipped') run.block(route, cert.fingerprintSha256, true)
+        else run.observe(route, cert.fingerprintSha256, status, true)
         if (result === 'inserted') counters.inserted += 1
         if (result === 'updated') counters.updated += 1
       }

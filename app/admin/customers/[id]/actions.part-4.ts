@@ -528,6 +528,8 @@ export async function registerCustomerLifecycleDecisionAction(
       agreementChannel,
       agreementCreatedAt,
       isDistanceAgreement,
+      withdrawalInformationSentAt: stringField(contractContext, "withdrawal_information_sent_at"),
+      contractDeadlineAt: stringField(contractContext, "withdrawal_deadline_at"),
       withdrawalRequestedAt: receivedAt,
     });
     const { data, error } = await supabaseService.rpc(
@@ -554,7 +556,7 @@ export async function registerCustomerLifecycleDecisionAction(
       throw new ContractWithdrawalReviewError("Omfattningen har ändrats. Förhandsvisa avtalsstoppet igen och bekräfta de aktuella uppgifterna.");
     }
     if (error?.code === "23514" && error.message === "contract_withdrawal_followup_required") {
-      throw new ContractWithdrawalReviewError("Avtalet har en ansluten leverantörsprocess. Granska ärendet innan du registrerar ett avtalsstopp.");
+      throw new ContractWithdrawalReviewError("Leveransen har redan börjat, eller så är avtalet redan avslutat. Då finns inget byte att stoppa. Kontakta kunden och avsluta leveransen från avtalet.");
     }
     if (error) throw error;
     const receipt = data as { caseId?: unknown; heldUnderlays?: unknown; existing?: unknown } | null;
@@ -663,6 +665,8 @@ export async function registerCustomerLifecycleDecisionAction(
     agreementChannel,
     isDistanceAgreement: contractIsDistanceAgreement(contractContext, agreementChannel),
     agreementCreatedAt,
+    withdrawalInformationSentAt: stringField(contractContext, "withdrawal_information_sent_at"),
+    contractDeadlineAt: stringField(contractContext, "withdrawal_deadline_at"),
     withdrawalRequestedAt: decisionType === "withdrawal" ? receivedAt : null,
     deliveryStartAt,
     prodatSentAt,

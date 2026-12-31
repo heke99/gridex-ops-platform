@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { supabaseService } from '@/lib/supabase/service'
 import { createNativeRestStack } from './helpers/nativeRestStack'
+import { applyForwardMigration } from './helpers/forwardMigration'
 import { applyProtectedCustomerRegister } from './helpers/protectedCustomerRegister'
 
 const stack = createNativeRestStack()
@@ -57,6 +58,7 @@ beforeAll(async () => {
     await applyProtectedCustomerRegister(db)
     // The new ones can be run again.
     for (const version of REPEATED) await db.exec(file(version))
+    await applyForwardMigration(db, '20270120679278_manual_mail_controlled_open.sql')
     // Journal triggers that also run in replica mode need seed rows outside the schema export.
     for (const table of ['customer_sites', 'metering_points', 'customer_contracts', ...GUARDED.map(([name]) => name)]) await db.exec(`alter table public.${table} disable trigger user`)
     await db.exec(`alter role service_role with bypassrls; set session_replication_role = replica`)
@@ -119,15 +121,22 @@ afterAll(async () => { await stack.stop() })
 
 describe('egen session och en skyddad kund (granskningens punkt 1)', { timeout: 30_000 }, () => {
   it.each(GUARDED)('%s: vanlig personal ser bara grannens rad, den behöriga och tjänstekontot ser båda, ett annat bolag inget', async (table, label) => {
-    const read = async (client: { from: (table: string) => unknown }) => {
-      const { data, error } = await (client.from(table) as ReturnType<typeof supabaseService.from>).select(label).in(label, ['customer.skyddad', 'customer.granne']).order(label)
+    const sessionSource = table === 'manual_inbound_messages' ? 'gridex_manual_mail_review_v1' : table
+    const read = async (client: { from: (table: string) => unknown }, source = sessionSource) => {
+      const { data, error } = await (client.from(source) as ReturnType<typeof supabaseService.from>).select(label).in(label, ['customer.skyddad', 'customer.granne']).order(label)
       expect(error).toBeNull()
       return (data as unknown as Record<string, string>[]).map(row => row[label])
     }
     expect(await read(await as(ordinary))).toEqual(['customer.granne'])
     expect(await read(await as(handler))).toEqual(['customer.granne', 'customer.skyddad'])
     expect(await read(await as(foreign, beta))).toEqual([])
-    expect(await read(supabaseService)).toEqual(['customer.granne', 'customer.skyddad'])
+    expect(await read(supabaseService, table)).toEqual(['customer.granne', 'customer.skyddad'])
+  })
+
+  it('även den behöriga handläggaren måste gå via granskningsvyn för ämnesraden', async () => {
+    const { data, error } = await (await as(handler)).from('manual_inbound_messages').select('subject')
+    expect(data).toBeNull()
+    expect(error?.code).toBe('42501')
   })
 
   it('en rad som bara pekar på kundens anläggning är också stängd', async () => {

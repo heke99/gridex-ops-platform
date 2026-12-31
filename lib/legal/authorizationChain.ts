@@ -1,3 +1,4 @@
+import { ApiInputError } from '@/lib/api/strictRequest'
 import { supabaseService } from '@/lib/supabase/service'
 import {
   ensureAuthorizationScopeFromPowerOfAttorney,
@@ -115,6 +116,7 @@ export type EnsureAuthorizationScopesInput = {
   signedScopes?: string[]
   validFrom?: string | null
   validTo?: string | null
+  preserveExistingBounds?: boolean
   evidenceNote?: string | null
 }
 
@@ -135,6 +137,7 @@ export async function ensureAuthorizationScopes(
     signedScopes: input.signedScopes,
     validFrom: input.validFrom ?? null,
     validTo: input.validTo ?? null,
+    preserveExistingBounds: input.preserveExistingBounds,
     evidenceNote: input.evidenceNote ?? null,
   })
 }
@@ -186,9 +189,15 @@ export async function ensureAuthorizationDocumentFromPowerOfAttorney(
       powerOfAttorneyId: input.powerOfAttorneyId,
       coverage: input.coverage,
       signedScopes: input.signedScopes,
+      preserveExistingBounds: input.source === 'authorization_scope_coverage_heal' || input.source === 'customer_portal_api',
       validFrom: input.validFrom ?? null,
       validTo: input.validTo ?? null,
     })
+
+    if (input.source === 'customer_portal_api' && !authorizationScopeId) {
+      throw new ApiInputError('Fullmakten kan inte återanvändas. Kontrollera referens och signering.',
+        'POWER_OF_ATTORNEY_REFERENCE_CONFLICT', 409, 'power_of_attorney')
+    }
 
     const poa = await supabaseService
       .from('powers_of_attorney')
@@ -416,7 +425,7 @@ export async function verifyAuthorizationScopeCoverage(input: {
       customerId: input.customerId,
       powerOfAttorneyId: input.powerOfAttorneyId,
     })
-    if (!signed) {
+    if (!signed?.scopeDays) {
       return {
         covered: false,
         missing: first.missing,
@@ -431,6 +440,7 @@ export async function verifyAuthorizationScopeCoverage(input: {
       actorUserId: input.actorUserId ?? null,
       siteId: input.siteId ?? null,
       source: 'authorization_scope_coverage_heal',
+      ...signed.scopeDays,
       coverage: signed.coverage,
       signedScopes: signed.signedScopes,
       metadata: { signedScopes: signed.signedScopes, customer_site_id: input.siteId ?? null },

@@ -74,10 +74,17 @@ it.each([['masterdata.write', true, false], ['switching.write', false, true]] as
   expect(html.includes('Förbered utskick')).toBe(canQueue)
 })
 it('retains technical preparation for platform administrators', async () => {
-  io.platform = true
-  const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ id: 'synthetic-request' }) }))
-  expect(html).toContain('Förbered Z03')
-  expect(html).toContain('RAW-REQUEST-TYPE')
+  io.platform = true; io.requestType = 'move_in'; io.status = 'queued'; io.confirmation = false; io.confirmedDate = null
+  const page = async () => renderToStaticMarkup(await Page({ params: Promise.resolve({ id: 'synthetic-request' }) }))
+  const html = await page()
+  expect(html).toContain('Anmäl inflyttning')
+  io.requestType = 'switch'
+  expect(await page()).toContain('Anmäl leverantörsbyte')
+  for (const code of ['Förbered Z03', 'Förbered Z05', 'Förbered Z09', 'Skicka ändrade uppgifter']) expect(html).not.toContain(code)
+  io.status = 'accepted'; io.confirmation = true; io.confirmedDate = '2026-12-03'
+  const confirmed = await page()
+  expect(confirmed).toContain('Skicka ändrade uppgifter')
+  expect(confirmed).not.toContain('Anmäl leverantörsbyte</button>')
 })
 it('denies another company even through the direct URL', async () => {
   io.companyId = 'another-company'

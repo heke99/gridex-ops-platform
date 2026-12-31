@@ -146,8 +146,8 @@ export function WithdrawalDecisionForm({
                   )}
                 </div>
                 {preview.impact.requiresFollowUp
-                  ? <p>Granska den anslutna leverantörsprocessen innan du registrerar avtalsstoppet.</p>
-                  : <p>Ett ångerärende och en bekräftelseavsikt sparas när beslutet registreras.</p>}
+                  ? <p>Leveransen har redan börjat, eller så är avtalet redan avslutat. Då finns inget byte att stoppa. Kontakta kunden och avsluta leveransen från avtalet.</p>
+                  : <p>När du registrerar ångern stoppas avtalets byte direkt. Är bytet redan skickat får du ett brådskande ärende om att återta det. Kunden får en bekräftelse.</p>}
               </section>
             ) : null}
           </div>

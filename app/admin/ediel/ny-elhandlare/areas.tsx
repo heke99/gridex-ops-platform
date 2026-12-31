@@ -38,7 +38,7 @@ export async function Areas({ company, env }: { company: string; env: Environmen
       </label>
       <button className="rounded border px-3 py-2">Spara nätområden</button>
     </form>
-    <p>Registrera balansansvarig för båda riktningarna i varje område. En annan handläggare ska godkänna varje uppgift.</p>
+    <p>Registrera bolagets balansansvarig för hela Sverige en gång. Giltiga undantag går före för sitt område och sin riktning. Systemet kontrollerar förbrukning och produktion i varje område.</p>
     <ul className="space-y-2">
       {result.areas.map(area => <li key={area.code ?? ''} className="rounded border p-3">
         <strong>{area.code ?? 'Nätområdeskod saknas'}</strong>
@@ -50,7 +50,7 @@ export async function Areas({ company, env }: { company: string; env: Environmen
         {area.expected && area.code && (!area.consumption || !area.production) && (
           <Link className="underline" href={'/admin/ediel/signed-brp-declarations?' + new URLSearchParams({
             companyId: company, environment: env, gridAreaCode: area.code,
-          }) + '#balansansvariga'}>Registrera balansansvarig för {area.code}</Link>
+          }) + '#balansansvariga'}>Kontrollera balansansvarig och undantag för {area.code}</Link>
         )}
       </li>)}
     </ul>
