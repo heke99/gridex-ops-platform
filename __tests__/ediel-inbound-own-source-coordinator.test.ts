@@ -11,6 +11,8 @@ const io=vi.hoisted(()=>({committed:[] as Record<string,unknown>[],message:{} as
  retained:null as Record<string,unknown>|null,append:null as Record<string,unknown>|null,
  actualDecision:null as import('@/lib/ediel/core/runtimeDecision').CanonicalRuntimeDecision|null,
  deliveredDecision:null as import('@/lib/ediel/core/runtimeDecision').CanonicalRuntimeDecision|null,ownSourceReadings:null as ProdatOwnSourceReadingSdk|null}))
+// Bolagets egna fakta (SIM-12) hör inte till det här provet. De prövas i ediel-prodat-sender-runtime.test.ts och ediel-prodat-received-own-facts.test.ts.
+vi.mock('@/lib/ediel/prodat/receivedOwnFacts',()=>({receivedOwnFactIssues:async()=>[]}))
 // The task for lines without an answer has its own tests against the whole database (r4456-prodat-blandat).
 vi.mock('@/lib/ediel/flows/prodatAnswerReview',()=>({recordAnswerReview:async()=>undefined}))
 vi.mock('@/lib/supabase/service',async()=>({supabaseService:(await import('./helpers/prodatOwnSourceReadingAdapter')).prodatOwnSourceReadingAdapter(()=>io.ownSourceReadings,{rpc:(name:string,args:Record<string,unknown>)=>sourceRpc(name,args),from:(table:string)=>tablePort(table)})}))

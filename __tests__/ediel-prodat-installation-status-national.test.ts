@@ -15,6 +15,8 @@ const database = vi.hoisted(() => ({
   from: vi.fn<(table:string)=>unknown>(() => { throw new Error('unexpected database read in finite installation-status validation') }),
   rpc: vi.fn<(name:string,args:Record<string,unknown>)=>unknown>(() => { throw new Error('unexpected database RPC in finite installation-status validation') }),
 }))
+// Bolagets egna fakta (SIM-12) hör inte till det här provet. De prövas i ediel-prodat-sender-runtime.test.ts och ediel-prodat-received-own-facts.test.ts.
+vi.mock('@/lib/ediel/prodat/receivedOwnFacts',()=>({receivedOwnFactIssues:async()=>[]}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: database }))
 import { resolveCanonicalRuntimeDecision,resolveCanonicalRuntimeDecisionWithRegistry } from '@/lib/ediel/core/runtimeDecision'
 beforeEach(()=>{

@@ -124,10 +124,14 @@ export async function runInboundEdielMailEngine(
     }),
   );
 
+  // Ett jobb räknar ett försök redan när det reserveras. Schemakörningen reserverar därför få åt gången,
+  // så att en avbruten körning inte lämnar många jobb reserverade utan att ha påbörjats.
+  const processLimit = input.processLimit ?? envInt("EDIEL_INBOUND_PROCESS_LIMIT", 50);
+  const processBatch = scheduled && input.processLimit === undefined ? Math.min(processLimit, 10) : processLimit;
   const processQueue = () => processQueuedInboundProcessingJobs({
     workerId,
     environment,
-    limit: input.processLimit ?? envInt("EDIEL_INBOUND_PROCESS_LIMIT", 50),
+    limit: processBatch,
     actorUserId: input.actorUserId ?? null,
     ...(durableRuntime ? { completeE66Classification: durableRuntime.completeE66Classification } : {}),
     allowTestEnvironmentBusinessEffects: input.allowTestEnvironmentBusinessEffects === true,
@@ -135,7 +139,7 @@ export async function runInboundEdielMailEngine(
   const queueResult = await processQueue();
   // Hämtningen kan ge fler mejl än en omgång klarar. En full omgång följs av en till så länge tiden räcker.
   let jobs = queueResult.processed + queueResult.failed;
-  while (scheduled && input.processLimit === undefined && jobs >= 50 && Date.now() < engineStarted + 130_000) {
+  while (scheduled && input.processLimit === undefined && jobs >= processBatch && Date.now() < engineStarted + 130_000) {
     const more = await processQueue();
     jobs = more.processed + more.failed;
     queueResult.processed += more.processed;
@@ -196,6 +200,9 @@ export async function runInboundEdielMailEngine(
   let deferredE66Requests = 0;
   let e66RequestRetryStatus: InboundEngineRunResult["debug"]["e66RequestRetryStatus"];
   let polledE66RequestScope: import("@/lib/inbound-mail/e66RequestRetry").PolledE66RequestScope | undefined;
+  // The database takes at most 100 mailboxes per call. An empty list is still one call.
+  const mailboxGroups = Array.from({ length: Math.max(1, Math.ceil(configuredMailboxes.length / 100)) },
+    (_, group) => configuredMailboxes.slice(group * 100, (group + 1) * 100).map((mailbox) => mailbox.id));
   if (requestRetryScope) {
     polledE66RequestScope = {
       environment: requestRetryScope.environment,
@@ -203,11 +210,15 @@ export async function runInboundEdielMailEngine(
     };
     try {
       const { runScheduledE66RequestRetry } = await import("@/lib/inbound-mail/runScheduledE66RequestRetry");
-      e66RequestRetryStatus = await runScheduledE66RequestRetry({
-        ...polledE66RequestScope,
-        actorUserId: requestRetryScope.actorUserId,
-        companyId: input.companyId ?? null,
-      });
+      for (const mailboxIds of mailboxGroups) {
+        const status = await runScheduledE66RequestRetry({
+          environment: requestRetryScope.environment,
+          mailboxIds,
+          actorUserId: requestRetryScope.actorUserId,
+          companyId: input.companyId ?? null,
+        });
+        if (e66RequestRetryStatus === undefined || status !== "idle") e66RequestRetryStatus = status;
+      }
     } catch {
       e66RequestRetryStatus = "error";
       autoProcessErrors.push("e66-request-retry: Kunde inte återuppta väntande begäran.");
@@ -222,18 +233,22 @@ export async function runInboundEdielMailEngine(
       environment: durableScope.environment,
       actorUserId: durableScope.actorUserId,
       companyId: input.companyId ?? null,
-      mailboxIds: configuredMailboxes.map((mailbox) => mailbox.id),
     };
+    const e66Scopes = mailboxGroups.map((mailboxIds) => ({ ...e66Scope, mailboxIds }));
     // A missing case must not hold up the replies of the other files.
-    await reportE66Stop(e66Scope).catch((error: unknown) => {
+    for (const scope of e66Scopes) await reportE66Stop(scope).catch((error: unknown) => {
       autoProcessErrors.push(`e66-stop: ${error instanceof Error ? error.message : "failed"}`);
     });
-    const work = await durableRuntime.prepareDurableE66Work({
-      ...durableScope,
-      companyId: input.companyId ?? null,
-      mailboxIds: configuredMailboxes.map((mailbox) => mailbox.id),
-      sourceIds: edielMessageIds,
-    });
+    const prepareWork = async () => {
+      const work: Awaited<ReturnType<typeof durableRuntime.prepareDurableE66Work>> = { scopes: [], ownedSources: new Set() };
+      for (const scope of e66Scopes) {
+        const part = await durableRuntime.prepareDurableE66Work({ ...scope, sourceIds: edielMessageIds });
+        work.scopes.push(...part.scopes);
+        for (const id of part.ownedSources) work.ownedSources.add(id);
+      }
+      return work;
+    };
+    const work = await prepareWork();
     legacyEdielMessageIds = edielMessageIds.filter((id) => !work.ownedSources.has(id));
     // CONTRL has the shortest time limit and depends only on the syntax. Every
     // received file gets it before any file is decided or stored.
@@ -244,7 +259,7 @@ export async function runInboundEdielMailEngine(
     const e66ReplyUntil = e66WorkUntil + 45_000;
     const queueReplies = async (contrlOnly: boolean) => {
       try {
-        autoProcessErrors.push(...await queueDraftedE66Replies(e66Scope, contrlOnly, e66ReplyUntil));
+        for (const scope of e66Scopes) autoProcessErrors.push(...await queueDraftedE66Replies(scope, contrlOnly, e66ReplyUntil));
       } catch (error) {
         autoProcessErrors.push(`e66-replies: ${describeAutoProcessError(error)}`);
       }
@@ -252,7 +267,7 @@ export async function runInboundEdielMailEngine(
     const { draftE66Contrls } = await import("@/lib/inbound-mail/draftE66Contrls");
     const draftContrls = async () => {
       try {
-        autoProcessErrors.push(...await draftE66Contrls(e66Scope, e66ReplyUntil));
+        for (const scope of e66Scopes) autoProcessErrors.push(...await draftE66Contrls(scope, e66ReplyUntil));
       } catch (error) {
         autoProcessErrors.push(`e66-contrl: ${describeAutoProcessError(error)}`);
       }
@@ -264,9 +279,7 @@ export async function runInboundEdielMailEngine(
     // also for a file that has no other work left.
     runRounds = async () => autoProcessErrors.push(...(await runE66Rounds({
       first: work.scopes,
-      next: async () => stopped || !scheduled ? [] : (await durableRuntime.prepareDurableE66Work({
-        ...durableScope, companyId: input.companyId ?? null, mailboxIds: e66Scope.mailboxIds, sourceIds: edielMessageIds,
-      })).scopes,
+      next: async () => stopped || !scheduled ? [] : (await prepareWork()).scopes,
       run: async (scope) => {
         let worked = false;
         const errors = await durableRuntime.runDurableE66Scope(scope, state => {
@@ -280,7 +293,7 @@ export async function runInboundEdielMailEngine(
         if (!stopped) {
           try {
             const { draftWaitingE66Replies } = await import("@/lib/inbound-mail/draftWaitingE66Replies");
-            autoProcessErrors.push(...await draftWaitingE66Replies(e66Scope, e66ReplyUntil));
+            for (const scope of e66Scopes) autoProcessErrors.push(...await draftWaitingE66Replies(scope, e66ReplyUntil));
           } catch (error) {
             autoProcessErrors.push(`e66-waiting: ${describeAutoProcessError(error)}`);
           }

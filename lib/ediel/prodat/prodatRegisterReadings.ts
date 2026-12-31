@@ -47,6 +47,13 @@ export function prodatRegisterReadingState(field: string, segments: readonly Edi
     || !value.trim() || value.length > 35 || parts.length > 5 || parts.some((part, index) => index !== 3 && part !== '') }
 }
 
+/** P26.A §2.6 s. 66, fält 259: "endast om räkneverkskod anges i PRODAT så kommer mätarställningar skickas i UTILTS".
+ * Saknar hela objektet fältet kommer alltså inga, och 214, 218 och 259 är inte obligatoriska (EL-27). Gäller bara
+ * elmarknaden. Finns koden på något av objektets register, även felskriven, är detta ingen sådan uppgift. */
+export function declaresNoReadings(registers: readonly { segments: readonly EdifactTokenizedSegment[] }[], una: EdifactServiceStringAdvice): boolean {
+  return registers.length > 0 && registers.every(row => !pairs('259', row.segments, una).length)
+}
+
 /** Wire UNB wins over caller facts. A canonical policy may supply context for
  * a renderer/body fragment without UNB. GAS is recognized only to preserve the
  * existing separate overlay; this adds no GAS capability or certification. */

@@ -1,10 +1,12 @@
 import {decideZ04DReferences} from '@/lib/ediel/prodat/receivedZ04DReferenceLookup'
 import type {EdielRulebookIssue} from '@/lib/ediel/rulebook/rulebook'
 import { receivedAreaAnswerIssues } from '@/lib/ediel/lastResort/receivedArea'
+import { receivedOwnFactIssues } from '@/lib/ediel/prodat/receivedOwnFacts'
+import { receivedSenderTransportIssues, SENDER_TRANSPORT_MANDATE_MISSING, SENDER_TRANSPORT_UNDECIDED, type SenderTransportIssue } from '@/lib/ediel/prodat/receivedSenderTransport'
 type AreaIssues = Awaited<ReturnType<typeof receivedAreaAnswerIssues>>
 import { E66_SG11_TIMESTAMP_REVIEW } from '@/lib/ediel/utilts/e66ObservationTimestampDiagnostic'
 import {fetchReceivedZ02EndUserAddressContext,type ReceivedZ02EndUserAddressContext} from '@/lib/ediel/prodat/receivedZ02EndUserAddressContext'
-import {prodatSequenceRejection,prodatUnidentifiedRejection} from '@/lib/ediel/prodat/prodatAckMessageFunction'
+import {prodatSequenceRejection,prodatUnidentifiedRejection,prodatWholeMessageRejection} from '@/lib/ediel/prodat/prodatAckMessageFunction'
 import {resolveReceivedZ05RejectedIdentityRuntime} from '@/lib/ediel/prodat/receivedZ05RejectedIdentityRuntime'
 import {hasReceivedZ05RejectedIdentityRejection} from '@/lib/ediel/prodat/receivedZ05RejectedIdentityRejection'
 import {loadReceivedZ04HAddressContext,type ReceivedZ04HAddressContext} from '@/lib/ediel/core/receivedZ04HAddressAvailability'
@@ -32,8 +34,9 @@ import { classifyEdielFailure,EdielExecutionFailure } from '@/lib/ediel/core/fai
 import type {ProdatIgnoredField} from '@/lib/ediel/rulebook/fieldMatrix'
 import type {ProdatRegisterValidationEvidence} from '@/lib/ediel/prodat/prodatRegisterValidationEvidence'
 import type {ProdatAperakText} from '@/lib/ediel/prodat/prodatAperakText'
-import {projectProdatDiagnostics,isQualifiedProdatApplicationError} from '@/lib/ediel/prodat/prodatDiagnosticProjection'
+import {projectProdatDiagnostics,isQualifiedProdatApplicationError,rejectsWholeProdat} from '@/lib/ediel/prodat/prodatDiagnosticProjection'
 import {prodatFieldDiagnostic} from '@/lib/ediel/prodat/prodatFieldDiagnostic'
+import {observeAssignedProdatHeaderNegativeField} from '@/lib/inbound-mail/prodatAssignedHeaderRejectionIntake'
 import {prodatHeaderFieldRejection} from '@/lib/ediel/prodat/prodatHeaderDateRejection'
 import {evaluateProdatTransactionReason} from '@/lib/ediel/prodat/prodatTransactionReason'
 import {tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
@@ -201,6 +204,7 @@ function prodatLoggRegelMatning(utfall: readonly RegelUtfall[]): ProdatRegelMatn
 
 function applyProdatPolicyDecision(params: {
   areaIssues?: AreaIssues
+  senderIssues?: readonly SenderTransportIssue[]
   sourceMessage:EdielMessageRow
   receivedZ04DReferenceIssues?: readonly EdielRulebookIssue[]
   receivedZ02EndUserAddressContext?:ReceivedZ02EndUserAddressContext
@@ -221,6 +225,7 @@ function applyProdatPolicyDecision(params: {
   const prodatIgnoredFields: ProdatIgnoredField[] = [], ignored = new Set<string>()
   const fieldIssues = validateCanonicalPolicyFields({
     areaIssues: params.areaIssues,
+    senderIssues: params.senderIssues,
     sourceMessage:params.sourceMessage,
     receivedZ04DReferenceIssues:params.receivedZ04DReferenceIssues,
     receivedZ02EndUserAddressContext:params.receivedZ02EndUserAddressContext,
@@ -268,7 +273,9 @@ function applyProdatPolicyDecision(params: {
       reason: 'PRODAT innehåller ett blockerande canonical policy-/fältfel.',
       applicationErrors,
     })
-    return { applicationDecision: 'rejected', functionalDecision: prodatProcessingDisposition.kind === 'internal_review' ? 'manual_review' : 'accepted', prodatProcessingDisposition, prodatSourceFunctionValidation, prodatApplicationValidation, prodatRegisterValidation, prodatIgnoredFields }
+    // A message that is rejected as a whole has no function to assess. The effects in the database require 'accepted'.
+    const whole = applicationErrors.some(error => rejectsWholeProdat(error.prodatFieldDiagnostic))
+    return { applicationDecision: 'rejected', functionalDecision: whole ? 'not_applicable' : prodatProcessingDisposition.kind === 'internal_review' ? 'manual_review' : 'accepted', prodatProcessingDisposition, prodatSourceFunctionValidation, prodatApplicationValidation, prodatRegisterValidation, prodatIgnoredFields }
   }
 
   if (projected.disposition.kind === 'internal_review'||receivedReportingHeld.length) return {applicationDecision:projected.hasNationalError?'rejected':'manual_review',functionalDecision:projected.hasNationalError?'manual_review':'not_applicable',prodatProcessingDisposition,prodatSourceFunctionValidation,prodatApplicationValidation,prodatRegisterValidation,prodatIgnoredFields}
@@ -495,7 +502,7 @@ export function resolveCanonicalRuntimeDecision(message:EdielMessageRow,facts:Ca
 /** Registry admission freezes the whole guide before consuming its actual
  * issuer owner. Explicit observed time and opaque source capabilities survive
  * that selection without caller-provided success facts. */
-function resolveCanonicalRuntimeDecisionCore(message:EdielMessageRow,facts:CanonicalRuntimeSourceFacts,options?:{areaIssues?:AreaIssues;inboundServiceModes?:typeof INBOUND_SERVICE_CHECK_MODES;receivedZ04DReferenceIssues?: readonly EdielRulebookIssue[];receivedZ02EndUserAddressContext?:ReceivedZ02EndUserAddressContext;deferUtiltsRuntime?:boolean;receivedReportingContext?:ReceivedZ14ReportingContext;receivedReportingActorUserId?:string;ownSourceReadingContext?:ProdatOwnSourceReadingContext|null;ownSourceReadingActorUserId?:string;ownZ10SourceReadingContext?:ProdatZ10OwnSourceReadingContext|null;ownZ10SourceReadingActorUserId?:string;receivedZ04HAddressContext?:ReceivedZ04HAddressContext|null;receivedZ04HAddressActorUserId?:string}):CanonicalRuntimeDecision {
+function resolveCanonicalRuntimeDecisionCore(message:EdielMessageRow,facts:CanonicalRuntimeSourceFacts,options?:{areaIssues?:AreaIssues;senderIssues?:readonly SenderTransportIssue[];inboundServiceModes?:typeof INBOUND_SERVICE_CHECK_MODES;receivedZ04DReferenceIssues?: readonly EdielRulebookIssue[];receivedZ02EndUserAddressContext?:ReceivedZ02EndUserAddressContext;deferUtiltsRuntime?:boolean;receivedReportingContext?:ReceivedZ14ReportingContext;receivedReportingActorUserId?:string;ownSourceReadingContext?:ProdatOwnSourceReadingContext|null;ownSourceReadingActorUserId?:string;ownZ10SourceReadingContext?:ProdatZ10OwnSourceReadingContext|null;ownZ10SourceReadingActorUserId?:string;receivedZ04HAddressContext?:ReceivedZ04HAddressContext|null;receivedZ04HAddressActorUserId?:string}):CanonicalRuntimeDecision {
   const validated = message.message_standard === 'edifact'
     ? validateEdifactSyntax({ ...message, status: 'received', syntax_check_status: 'not_checked', validation_report: {}, failure_reason: null })
     : { ok: true, issues: [], declaredUntCount: null, actualMessageSegmentCount: null }
@@ -690,7 +697,7 @@ function resolveCanonicalRuntimeDecisionCore(message:EdielMessageRow,facts:Canon
     utiltsHeaderValidation = utilts.utiltsHeaderValidation
     utiltsTransactionValidation = utilts.utiltsTransactionValidation
   } else if (canonical.family === 'PRODAT' && policy) {
-    const prodat = applyProdatPolicyDecision({ areaIssues:options?.areaIssues, regelMatning: prodatRegelMatningRef, sourceMessage:message,receivedZ04DReferenceIssues:options?.receivedZ04DReferenceIssues,receivedZ02EndUserAddressContext:options?.receivedZ02EndUserAddressContext,rawPayload:message.raw_payload,receivedReportingContext:receivedZ14ReportingContextForMessage(options?.receivedReportingContext,message,options?.receivedReportingActorUserId)??heldReceivedZ14ReportingContextForMessage(options?.receivedReportingContext,message,options?.receivedReportingActorUserId),sourceFunctionContext:facts.deathStatusContext,policy, canonical, responsePlan, issues, sourceRules, decisionTrace })
+    const prodat = applyProdatPolicyDecision({ areaIssues:options?.areaIssues, senderIssues:options?.senderIssues, regelMatning: prodatRegelMatningRef, sourceMessage:message,receivedZ04DReferenceIssues:options?.receivedZ04DReferenceIssues,receivedZ02EndUserAddressContext:options?.receivedZ02EndUserAddressContext,rawPayload:message.raw_payload,receivedReportingContext:receivedZ14ReportingContextForMessage(options?.receivedReportingContext,message,options?.receivedReportingActorUserId)??heldReceivedZ14ReportingContextForMessage(options?.receivedReportingContext,message,options?.receivedReportingActorUserId),sourceFunctionContext:facts.deathStatusContext,policy, canonical, responsePlan, issues, sourceRules, decisionTrace })
     prodatSourceFunctionValidation=prodat.prodatSourceFunctionValidation
     prodatApplicationValidation=prodat.prodatApplicationValidation
     prodatRegisterValidation = prodat.prodatRegisterValidation
@@ -910,6 +917,7 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
   let receivedZ04DReferenceIssues: readonly EdielRulebookIssue[]|undefined
   let receivedReportingContext:ReceivedZ14ReportingContext|undefined
   let areaIssues: AreaIssues | undefined
+  let senderIssues: readonly SenderTransportIssue[] | undefined
   let receivedReportingActorUserId:string|undefined
   let ownSourceReadingContext:ProdatOwnSourceReadingContext|null|undefined
   let ownSourceReadingActorUserId:string|undefined
@@ -917,8 +925,16 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
   let ownZ10SourceReadingActorUserId:string|undefined
   // Caller facts stay lazy until syntax qualifies. Only this invocation's
   // fresh READ and captured actor can enter the private reporting-context port.
-  if(!(message.direction==='inbound'&&message.message_standard==='edifact'&&message.message_family==='PRODAT'&&message.message_code==='Z02')
-    &&validateEdifactSyntax({...message,status:'received',syntax_check_status:'not_checked',validation_report:{},failure_reason:null}).ok){
+  const receivedProdat=message.direction==='inbound'&&message.message_standard==='edifact'&&message.message_family==='PRODAT'
+  const syntaxOk=validateEdifactSyntax({...message,status:'received',syntax_check_status:'not_checked',validation_report:{},failure_reason:null}).ok
+  // ID-03: an agent in UNB needs a registered relation to the legal sender, whatever the message is about.
+  if(receivedProdat&&syntaxOk)senderIssues=await receivedSenderTransportIssues(message)
+  // A known sender whose agent is not approved yet gets no answer and no effect until a person has decided (REV4-P-14).
+  let undecidedSender=senderIssues?.find(own=>own.code===SENDER_TRANSPORT_UNDECIDED)
+  if(undecidedSender)senderIssues=undefined
+  // An unknown agent answers every object already. Otherwise only facts that lock one answer (SIM-12).
+  if(receivedProdat&&syntaxOk&&!undecidedSender&&!senderIssues?.length)senderIssues=await receivedOwnFactIssues(message)
+  if(!(receivedProdat&&message.message_code==='Z02')&&syntaxOk&&!undecidedSender){
     // Resolve PM.13 only for the original inbound D notice. A failed read
     // must stop the assessment before an application response can be chosen.
     // A repeated assessment keeps the saved decision and never looks again.
@@ -948,19 +964,32 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
       }
     }
   }
-  const options={areaIssues,receivedZ04DReferenceIssues,inboundServiceModes:await inboundServiceModesForSource(message),receivedZ02EndUserAddressContext:undefined as ReceivedZ02EndUserAddressContext|undefined,deferUtiltsRuntime:message.direction==='inbound',receivedReportingContext,receivedReportingActorUserId,
+  const options={areaIssues,senderIssues,receivedZ04DReferenceIssues,inboundServiceModes:await inboundServiceModesForSource(message),receivedZ02EndUserAddressContext:undefined as ReceivedZ02EndUserAddressContext|undefined,deferUtiltsRuntime:message.direction==='inbound',receivedReportingContext,receivedReportingActorUserId,
     ownSourceReadingContext,ownSourceReadingActorUserId,ownZ10SourceReadingContext,ownZ10SourceReadingActorUserId,
     receivedZ04HAddressContext:null as ReceivedZ04HAddressContext|null,receivedZ04HAddressActorUserId:receivedReportingActorUserId}
   let base=resolveCanonicalRuntimeDecisionCore(message,facts,options)
+  // Without a policy the unknown sender cannot be answered with 40/110. An answer about its installations would tell a stranger about them (REV4-P-14).
+  const unknownSender=senderIssues?.find(own=>own.code===SENDER_TRANSPORT_MANDATE_MISSING)
+  if(unknownSender&&!undecidedSender&&(!base.policy||isStoredWithSubtypeProblem(message))&&observeAssignedProdatHeaderNegativeField(message.raw_payload)!=='311'
+    &&!base.responsePlan.some(plan=>plan.family==='APERAK'&&plan.applicationErrors?.length&&plan.applicationErrors.every(error=>error.prodatOccurrence?.scope==='header')))
+    undecidedSender={...unknownSender,code:SENDER_TRANSPORT_UNDECIDED}
+  if(undecidedSender&&base.syntaxDecision==='accepted')
+    base=buildResult({canonical:base.canonical,policy:null,utiltsBusinessOutcome:null,syntaxDecision:'accepted',applicationDecision:'manual_review',
+      functionalDecision:'not_applicable',responsePlan:base.responsePlan.filter(plan=>plan.family==='CONTRL'),issues:[issue({layer:'application',severity:'error',code:undecidedSender.code,
+       title:undecidedSender.title,description:undecidedSender.description,source:'receivedSenderTransportIssues'})],sourceRules:base.sourceRules,
+      decisionTrace:[...base.decisionTrace,'Ombudet är inte godkänt för den juridiska avsändaren; inget svar och ingen affärsverkan före granskning.'],syntax:base.validationReport.syntax})
   // The policy above follows the first readable subtype. Without one subtype for the message there is no policy.
   if(base.policy&&base.syntaxDecision==='accepted'&&isStoredWithSubtypeProblem(message))
     base=buildResult({canonical:base.canonical,policy:null,utiltsBusinessOutcome:null,syntaxDecision:'accepted',applicationDecision:'manual_review',
       functionalDecision:'not_applicable',responsePlan:base.responsePlan.filter(plan=>plan.family==='CONTRL'),issues:base.issues,sourceRules:base.sourceRules,
       decisionTrace:[...base.decisionTrace,'Anläggningarna har inte en gemensam giltig undertyp (223); ingen policy eller affärsverkan.'],syntax:base.validationReport.syntax})
+  const negativeErrors=base.responsePlan.find(plan=>plan.family==='APERAK'&&plan.outcome==='negative')?.applicationErrors
+  // An unknown sender or a repeated message is already rejected as a whole. No installation is assessed or named after that.
+  const wholeRejected=prodatWholeMessageRejection({sourceWire:receivedProdat&&message.raw_payload?tokenizeEdifact(message.raw_payload):null,errors:negativeErrors})
   // Requalify the present executor's READ authority for each actual received
   // Z02 assessment. A prior opaque token is not a cached permission grant.
   if(message.direction==='inbound'&&base.canonical.family==='PRODAT'&&base.canonical.messageCode==='Z02'
-   &&base.syntaxDecision==='accepted'&&base.policy&&['L','LK'].includes(base.policy.subtype??'')
+   &&base.syntaxDecision==='accepted'&&base.policy&&['L','LK'].includes(base.policy.subtype??'')&&!wholeRejected
    // R5.22: a wrong LIN number (314) already rejects the whole message. The address (229) of the Z01 then decides
    // nothing, and its read, which needs one correct line, must not take the rule evidence that the answer needs.
    &&!prodatSequenceRejection({sourceWire:message.raw_payload?tokenizeEdifact(message.raw_payload):null,messageCode:'Z02',
@@ -1042,7 +1071,7 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
       }
     }
   }
-  const rejectedIdentity = await resolveReceivedZ05RejectedIdentityRuntime(message,base,receivedReportingActorUserId)
+  const rejectedIdentity = wholeRejected ? null : await resolveReceivedZ05RejectedIdentityRuntime(message,base,receivedReportingActorUserId)
   if(rejectedIdentity){
     const {decision,facet}=rejectedIdentity
     // Den skyddade avvisningen byggs utan bas-beslutet; logg-mätningen följer den.

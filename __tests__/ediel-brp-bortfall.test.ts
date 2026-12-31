@@ -93,6 +93,7 @@ beforeAll(async () => {
   // Den gamla funktionen som ersätts (namn efter 20260930211156).
   await db().exec(`CREATE FUNCTION gridex_brp_changes.context_before_supply_physical_scope_v1(c uuid,event uuid,actor uuid,notice boolean DEFAULT true) RETURNS jsonb LANGUAGE sql AS $$SELECT null::jsonb$$`)
   await db().exec(migration(MIGRATION))
+  await db().exec(migration('20270120679363_brp_loss_restored_receipt_journaled_late.sql').replace(/^(BEGIN|COMMIT);$/gm, ''))
   await db().exec('SET check_function_bodies=on')
 }, 30_000)
 beforeEach(async () => { await db().exec('BEGIN') })
@@ -244,6 +245,26 @@ describe('registrering och bevakning', () => {
     await expect(record('2027-01-19T10:00:00+01:00')).rejects.toThrow('brp_loss_restoration_receipt_required')
     await db().exec('ROLLBACK TO SAVEPOINT s')
     expect((await record('2027-01-19T10:05:00+01:00'))[0].r).toBe('updated')
+  })
+
+  it('PROD-113: kvittens mottagen i tid men sparad efter fristen rättar ett försenat bortfall en gång', async () => {
+    const { lossId } = await registerBrpLoss(registration())
+    const { messageId } = await restoringZ09b(30, '2027-01-25T20:00:00+01:00')
+    expect(await watchBrpLossDeadlines({ checkedAt: '2027-01-26T09:00:00+01:00' })).toEqual({ restored: 0, overdue: 1, failed: 0 })
+    await ack(40, messageId, 'CONTRL', 'positive', '2027-01-25T21:00:00+01:00')
+    expect(await watchBrpLossDeadlines({ checkedAt: '2027-01-26T10:00:00+01:00' })).toEqual({ restored: 1, overdue: 0, failed: 0 })
+    expect((await rows('SELECT status,restored_effective_from::text eff FROM public.ediel_brp_loss_notices WHERE id=$1', [lossId]))[0]).toEqual({ status: 'restored', eff: '2027-01-26' })
+    expect(await rows(`SELECT DISTINCT status FROM public.customer_operation_tasks`)).toEqual([{ status: 'done' }])
+    expect((await rows(`SELECT previous_status FROM public.audit_logs WHERE entity_id=$1 AND new_status='restored'`, [lossId]))[0].previous_status).toBe('overdue')
+    expect(await watchBrpLossDeadlines({ checkedAt: '2027-01-26T11:00:00+01:00' })).toEqual({ restored: 0, overdue: 0, failed: 0 })
+  })
+  it('PROD-113: en kvittens mottagen efter fristen ändrar inte ett försenat bortfall', async () => {
+    const { lossId } = await registerBrpLoss(registration())
+    const { messageId } = await restoringZ09b(30, '2027-01-25T20:00:00+01:00')
+    expect(await watchBrpLossDeadlines({ checkedAt: '2027-01-26T09:00:00+01:00' })).toEqual({ restored: 0, overdue: 1, failed: 0 })
+    await ack(40, messageId, 'CONTRL', 'positive', '2027-01-26T09:30:00+01:00')
+    expect(await watchBrpLossDeadlines({ checkedAt: '2027-01-26T10:00:00+01:00' })).toEqual({ restored: 0, overdue: 0, failed: 0 })
+    expect((await rows('SELECT status FROM public.ediel_brp_loss_notices WHERE id=$1', [lossId]))[0].status).toBe('overdue')
   })
 
   it('väntar inom fristen och larmar efter fristen utan återställning', async () => {

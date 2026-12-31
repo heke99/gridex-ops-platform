@@ -36,6 +36,7 @@ import { applicationReview } from '@/lib/ediel/lastResort/applicationReview';
 import {readSupplyReceptionNotice,type SupplyAnswer,type SupplyReceptionState} from '@/lib/ediel/lastResort/supplyReception';
 import {tenantSelect} from '@/lib/supabase/tenantQuery';
 import {recordHeldAreaReplies,recordHeldSupplyReplies} from '@/lib/ediel/flows/heldSupplyReplyReview';
+import { reviewMissingSenderTransport, SENDER_TRANSPORT_UNDECIDED } from '@/lib/ediel/prodat/receivedSenderTransport';
 import { holdMissingPartyCountry } from '@/lib/ediel/flows/heldPartyCountry';
 import {projectSupplyEndFollowup} from '@/lib/ediel/flows/supplyEndFollowup';
 import {applyPermissionMarketSource,type PermissionMarketTransitionResult} from '@/lib/ediel/permissions/permissionMarketTransition';
@@ -48,7 +49,7 @@ import {readReceivedProdatFinalResponsePlan} from '@/lib/ediel/core/receivedProd
 // lib/ediel/flows/inboundProcessing.ts
 import {hasReceivedProdatHeaderRejection,isStoredWithSubtypeProblem} from '@/lib/ediel/prodat/receivedProdatHeaderRejection';
 import {isQualifiedProdatApplicationError} from "@/lib/ediel/prodat/prodatDiagnosticProjection";
-import {prodatSequenceRejection} from '@/lib/ediel/prodat/prodatAckMessageFunction';
+import {prodatSequenceRejection,prodatWholeMessageRejection} from '@/lib/ediel/prodat/prodatAckMessageFunction';
 import {prodatHeaderFieldRejection} from "@/lib/ediel/prodat/prodatHeaderDateRejection";
 import {tokenizeEdifact,segmentComposite} from "@/lib/ediel/core/edifactTokenizer";
 import {prodatCharacteristicValues} from "@/lib/ediel/prodat/prodatCharacteristicFields";
@@ -1253,6 +1254,8 @@ async function processInboundMessage(params: InboundProcessing & { message: Edie
     throw error;
   });
   const runtimeMessage = canonicalRuntime.message;
+  const undecidedSender = canonicalRuntime.decision.issues.some(issue => issue.code === SENDER_TRANSPORT_UNDECIDED);
+  await reviewMissingSenderTransport(runtimeMessage, canonicalRuntime.decision.issues);
   // Only include the technical draft produced here, and only for the same
   // resolved company. A later policy read may already see it as retained.
   const technicalAckIds: string[] = createdTechnicalAckId && acceptedTechnicalAcknowledgementCompanyId !== null &&
@@ -1261,12 +1264,12 @@ async function processInboundMessage(params: InboundProcessing & { message: Edie
   // Only this same-invocation negative owner may precede the unavailable
   // bilateral automatic policy. Real canonical capture above and the normal
   // protected negative ACK gateway remain mandatory; no business path follows.
-  if(hasReceivedProdatHeaderRejection(canonicalRuntime.decision,tenantResolvedMessage,actorUserId)
+  if(!undecidedSender&&(hasReceivedProdatHeaderRejection(canonicalRuntime.decision,tenantResolvedMessage,actorUserId)
     ||hasReceivedZ04RequiredStartRejection(canonicalRuntime.decision,tenantResolvedMessage,actorUserId)
     ||hasReceivedZ04HRegisterRejection(canonicalRuntime.decision,tenantResolvedMessage,actorUserId)
     ||hasReceivedZ04HRequiredFieldRejection(canonicalRuntime.decision,tenantResolvedMessage,actorUserId)
     ||hasReceivedZ04HStructuralFieldRejection(canonicalRuntime.decision,tenantResolvedMessage,actorUserId)
-    ||hasReceivedZ05RejectedIdentityRejection(canonicalRuntime.decision,tenantResolvedMessage,actorUserId)){
+    ||hasReceivedZ05RejectedIdentityRejection(canonicalRuntime.decision,tenantResolvedMessage,actorUserId))){
     const plan=canonicalRuntime.decision.responsePlan.find(plan=>plan.family==='APERAK'&&plan.outcome==='negative');
     if(!plan?.applicationErrors?.length)throw new Error('prodat_required_start_negative_owner_unavailable');
     await createAckIfMissing({actorUserId,sourceMessage:runtimeMessage,ackFamily:'APERAK',outcome:'negative',
@@ -1278,6 +1281,19 @@ async function processInboundMessage(params: InboundProcessing & { message: Edie
     actorUserId,
     message: runtimeMessage,
   });
+
+  // The transport is acknowledged. The answer waits for a person, who gets the task and the ordinary reply time.
+  if(undecidedSender){
+    await canonicalRuntime.sourceOwnerSession?.finish();
+    // An agent that is not registered often has no reply route. The case stays open, and a new run sends the receipt.
+    try{await createAckIfMissing({actorUserId,sourceMessage:runtimeMessage,ackFamily:'CONTRL',outcome:'positive'});}
+    catch(error){await createAckBlockedEvent({error,actorUserId,sourceMessage:runtimeMessage,ackFamily:'CONTRL',
+      reason:formatErrorMessage(error,'Teknisk kvittens kunde inte kvalificeras.')});}
+    await createAckBlockedEvent({actorUserId,sourceMessage:runtimeMessage,ackFamily:'APERAK',
+      reason:'Ombudet är inte godkänt i aktörsregistret. Inget svar har valts.'});
+    await settleSupplyNotice(runtimeMessage,undefined,'held');
+    return runtimeMessage;
+  }
 
   const storedWithSubtypeProblem=isStoredWithSubtypeProblem(tenantResolvedMessage);
   if (canonicalRuntime.decision.syntaxDecision === "rejected") {
@@ -1398,7 +1414,8 @@ async function processInboundMessage(params: InboundProcessing & { message: Edie
   const sequence = headerWire ? prodatSequenceRejection({sourceWire:headerWire,messageCode:runtimeMessage.message_code,
     errors:headerPlan?.applicationErrors}) : null;
   if (runtimeMessage.message_family === "PRODAT" &&
-      (header202?.defect || header313?.defect || header205?.defect || header206?.defect || sequence?.defect)) {
+      (header202?.defect || header313?.defect || header205?.defect || header206?.defect || sequence?.defect ||
+        prodatWholeMessageRejection({sourceWire:headerWire,errors:headerPlan?.applicationErrors}))) {
     try {
       const negative = canonicalRuntime.decision.responsePlan.some(item =>
         item.family === "APERAK" && item.outcome === "negative" && Boolean(item.applicationErrors?.length));

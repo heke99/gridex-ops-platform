@@ -375,8 +375,14 @@ async function rereadControl(f: Fixture, original: Original, control: Awaited<Re
 }
 async function unavailableSource(f: Fixture, original: Original, id: string, rawPayload: string,
   control: Awaited<ReturnType<typeof sourceControl>>, before: unknown, sealed: unknown,
-  otherEffects?: { fixture: Fixture; before: unknown }) {
+  otherEffects?: { fixture: Fixture; before: unknown }, sender?: 'legalSender' | 'transportSender') {
   expect(id).not.toBe(control.row.id)
+  // ID-03 (SIM-02): the sender is decided before the address source. A legal sender outside the registry is refused with
+  // 40/110 (R-PRODAT-X-009-SVAR). A known one with an agent that is not approved waits for a person, without an answer.
+  // The whole message is refused (BGM 27) before the address is read, so there is no function to assess, as for every refused header.
+  const [application, functional, code] = sender === 'legalSender' ? ['rejected', 'not_applicable', 'PRODAT_SENDER_TRANSPORT_MANDATE_MISSING']
+    : sender === 'transportSender' ? ['manual_review', 'not_applicable', 'PRODAT_SENDER_TRANSPORT_UNDECIDED']
+      : ['manual_review', 'manual_review', 'RECEIVED_Z02_END_USER_ADDRESS_SOURCE_UNAVAILABLE']
   const row = (await observeZ02NativeOperation('negative.message.read', () => getEdielMessageById(id)))!
   expect(row).toMatchObject({ id, company_id: f.companyId, direction: 'inbound', environment: 'test',
     message_family: 'PRODAT', message_code: 'Z02', raw_payload: rawPayload, immutable_payload_hash: hash(rawPayload) })
@@ -390,15 +396,15 @@ async function unavailableSource(f: Fixture, original: Original, id: string, raw
   expect(await observeZ02NativeOperation('negative.address.fetch', () => fetchReceivedZ02EndUserAddressContext({ message: row, actorUserId: f.actorUserId }))).toBeUndefined()
   const decision = await observeZ02NativeOperation('negative.runtime.initial', () => resolveCanonicalRuntimeDecisionWithRegistry(row, { actorUserId: f.actorUserId }))
   expect(decision.syntaxDecision, JSON.stringify(decision)).toBe('accepted')
-  expect(decision.applicationDecision, JSON.stringify(decision)).toBe('manual_review')
-  expect(decision.functionalDecision).toBe('manual_review')
-  expect(decision.issues).toEqual(expect.arrayContaining([expect.objectContaining({
-    code: 'RECEIVED_Z02_END_USER_ADDRESS_SOURCE_UNAVAILABLE', description: 'received_z02_end_user_address_source_unavailable' })]))
+  expect(decision.applicationDecision, JSON.stringify(decision)).toBe(application)
+  expect(decision.functionalDecision).toBe(functional)
+  expect(decision.issues).toEqual(expect.arrayContaining([expect.objectContaining({ code,
+    ...(sender ? {} : { description: 'received_z02_end_user_address_source_unavailable' }) })]))
   expect(decision.issues.some(i => i.prodatDiagnostic?.kind === 'field' && i.prodatDiagnostic.fieldNumber === '229')).toBe(false)
-  expect(decision.responsePlan.filter(p => p.family === 'APERAK')).toEqual([])
+  expect(decision.responsePlan.filter(p => p.family === 'APERAK').map(p => p.outcome)).toEqual(sender === 'legalSender' ? ['negative'] : [])
   const processed = await observeZ02NativeOperation('negative.inbound.process', () => processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: id }))
-  expect(processed.validation_report).toMatchObject({ applicationDecision: 'manual_review', functionalDecision: 'manual_review',
-    canonicalRuntime: { issues: expect.arrayContaining([expect.objectContaining({ code: 'RECEIVED_Z02_END_USER_ADDRESS_SOURCE_UNAVAILABLE' })]) } })
+  expect(processed.validation_report).toMatchObject({ applicationDecision: application, functionalDecision: functional,
+    canonicalRuntime: { issues: expect.arrayContaining([expect.objectContaining({ code })]) } })
   expect(sql(`SELECT to_jsonb(s) FROM gridex_received_sources.sources s WHERE source_message_id=${literal(id)}`)).toEqual(source)
   const after = record(frozen(id))
   for (const key of ['id','raw','hash','receipt','direction','company','environment','canonical','executionContext','inboundContext','source'])
@@ -412,8 +418,11 @@ async function unavailableSource(f: Fixture, original: Original, id: string, raw
   await rereadControl(f, original, control)
   assertRefusedEffects(f, original, before, sealed)
   if (otherEffects) expect(protectedEffects(otherEffects.fixture, original)).toEqual(otherEffects.before)
-  expect((await observeZ02NativeOperation('negative.business-ack.list', () => listBusinessAckMessagesForSource({ companyId: f.companyId, sourceMessageId: id,
-    actorUserId: f.actorUserId, environment: 'test' }))).filter(a => a.message_family === 'APERAK')).toEqual([])
+  // Without a chosen answer there is no saved rule basis for the ACK reader, so the stored answers are read directly.
+  if (sender === 'transportSender') expect(sql<number>(`SELECT to_jsonb(count(*)) FROM public.ediel_messages WHERE company_id=${literal(f.companyId)}
+    AND related_message_id=${literal(id)} AND message_family='APERAK'`)).toBe(0)
+  else expect((await observeZ02NativeOperation('negative.business-ack.list', () => listBusinessAckMessagesForSource({ companyId: f.companyId, sourceMessageId: id,
+    actorUserId: f.actorUserId, environment: 'test' }))).filter(a => a.message_family === 'APERAK' && (sender !== 'legalSender' || a.ack_outcome !== 'negative'))).toEqual([])
   await rereadControl(f, original, control)
 }
 /** Independent physical observer: only fresh control references and the exact
@@ -1337,7 +1346,7 @@ describe.each(['L', 'LK'] as const)('native whole SUPPLIER Z02%s proposals', var
           await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: staged.id })
           expect(sql<Row>(`SELECT to_jsonb(r) FROM gridex_ediel_inbound_context.receipts r WHERE source_message_id=${literal(staged.id)}`))
             .toMatchObject({ status: 'held', reason: 'ediel_inbound_legal_context_required' })
-        } else await unavailableSource(f, original, staged.id, changed, control, before, sealed)
+        } else await unavailableSource(f, original, staged.id, changed, control, before, sealed, undefined, facet)
       } else {
         expect(staged.birthErrors).toHaveLength(1)
         expect(staged.birthErrors[0]).toMatchObject({ code: 'P0001', message: 'ediel_inbound_legal_context_required' })

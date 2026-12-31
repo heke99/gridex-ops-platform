@@ -1,3 +1,4 @@
+import { senderIssuesToAnswer, type SenderTransportIssue } from '@/lib/ediel/prodat/receivedSenderTransport'
 import { areaIssuesToAnswer, type ReceivedAreaIssue } from '@/lib/ediel/lastResort/receivedArea'
 import {redeemReceivedZ02EndUserAddressContext,redeemReceivedZ02RegisteredCountry,type ReceivedZ02EndUserAddressContext} from '@/lib/ediel/prodat/receivedZ02EndUserAddressContext'
 import type {EdielMessageRow} from '@/lib/ediel/types'
@@ -179,6 +180,7 @@ function receivedZ02AddressIssues(input: {
  */
 export function validateCanonicalPolicyFields(input: {
   areaIssues?: readonly ReceivedAreaIssue[]
+  senderIssues?: readonly SenderTransportIssue[]
   sourceMessage?:EdielMessageRow
   receivedZ04DReferenceIssues?: readonly EdielRulebookIssue[]
   receivedZ02EndUserAddressContext?:ReceivedZ02EndUserAddressContext
@@ -473,6 +475,7 @@ export function validateCanonicalPolicyFields(input: {
 
   if(input.policy.direction==='inbound')issues.push(...validateReceivedZ14ReportingContext({code:input.policy.code,
     rawPayload:input.rawPayload,rawSegments:input.rawSegments,una:input.una,context:input.receivedReportingContext}))
+  if(input.policy.direction==='inbound' && input.senderIssues?.length) issues.push(...senderIssuesToAnswer(issues, input.senderIssues))
   if(input.policy.direction==='inbound' && input.policy.code==='Z04' && input.areaIssues) issues.push(...areaIssuesToAnswer(issues, input.areaIssues))
   issues.splice(0,issues.length,...settled(issues))
   input.onApplicationObjects?.(projectProdatApplicationObjects({register:registerEvidence,issues,

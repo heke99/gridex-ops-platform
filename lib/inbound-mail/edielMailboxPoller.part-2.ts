@@ -1739,6 +1739,11 @@ export async function logInboundPollRun(
       configurationError: result.debug.configurationError,
       autoProcessedEdielMessages: result.debug.autoProcessedEdielMessages,
       autoProcessErrors: result.debug.autoProcessErrors,
+      customerOperationJobs: result.debug.customerOperationJobs,
+      ...(result.debug.e66RequestRetryStatus ? {
+        e66RequestRetryStatus: result.debug.e66RequestRetryStatus,
+        deferredE66Requests: result.debug.deferredE66Requests,
+      } : {}),
       pollOptions: {
         includeSeenRecent: result.results.some((item) =>
           Boolean(item.searchedSeenRecentSince),

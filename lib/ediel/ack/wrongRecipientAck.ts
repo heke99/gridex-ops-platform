@@ -106,8 +106,10 @@ export async function queueWrongRecipientAck(input: WrongRecipientInput): Promis
   const guide = CANONICAL_ACK_GUIDE_CONSTRAINTS.PRODAT
   const defaults = deriveEdielAckDefaults({ family: 'APERAK', code: 'APERAK' })
   const createdAt = new Date()
+  // Beslutet har prövat att filens testflagga hör till originalets miljö. Flaggan själv ingår inte i underlaget.
+  const testFlag = sourceMessage.environment === 'test' ? 1 : 0
   const envelope = buildEdifactEnvelope({
-    companyId, createdAt, testFlag: transport.testIndicator === '1' ? 1 : 0, acknowledgementRequest: defaults.requiresContrl,
+    companyId, createdAt, testFlag, acknowledgementRequest: defaults.requiresContrl,
     senderEdielId, senderQualifier, senderSubAddress: senderSubAddress || undefined,
     receiverEdielId, receiverQualifier, receiverSubAddress: receiverSubAddress || undefined,
     messageTypeToken: version.messageTypeToken, applicationReference,
@@ -127,7 +129,7 @@ export async function queueWrongRecipientAck(input: WrongRecipientInput): Promis
     generatedInterchangeReference: envelope.interchangeReference, generatedMessageReference: envelope.messageReference }
   const ack = await persistWrongRecipientAck({ ...input, evidence, draft: {
     actorUserId, companyId, direction: 'outbound', messageStandard: 'edifact', messageFamily: 'APERAK', messageCode: 'APERAK', messageVersion: version.selectedVersion,
-    processType: 'ack', environment: sourceMessage.environment, testFlag: transport.testIndicator === '1' ? 1 : 0, status: 'draft', transportType: 'smtp', mimeType: 'application/edifact',
+    processType: 'ack', environment: sourceMessage.environment, testFlag, status: 'draft', transportType: 'smtp', mimeType: 'application/edifact',
     fileName: `${envelope.interchangeReference}.edi`, rawPayload: envelope.raw, parsedPayload: metadata, validationReport: { ...metadata, generatedBy: 'wrongRecipientAck' },
     interchangeReference: envelope.interchangeReference, relatedMessageId: sourceMessage.id, requiresContrl: defaults.requiresContrl, requiresAperak: defaults.requiresAperak,
     contrlStatus: defaults.contrlStatus, aperakStatus: defaults.aperakStatus, utiltsErrStatus: defaults.utiltsErrStatus, ackOutcome: 'negative',
