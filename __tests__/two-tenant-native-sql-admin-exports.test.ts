@@ -70,6 +70,9 @@ insert into public.white_label_platforms(id, name, status) values ('${platformA}
 insert into public.white_label_platform_memberships(white_label_platform_id, user_id, membership_role, status)
   values ('${platformA}', '${whiteLabelA}', 'admin', 'active'), ('${platformB}', '${whiteLabelB}', 'admin', 'active');
 update public.companies set white_label_platform_id = case id when '${companyA}'::uuid then '${platformA}'::uuid else '${platformB}'::uuid end;
+-- Bolagen har hört till sin plattform sedan före den granskade månaden.
+insert into public.white_label_company_periods(company_id, white_label_platform_id, valid_from, company_name, company_status)
+  select id, white_label_platform_id, '2026-01-01', name, status from public.companies where id in ('${companyA}', '${companyB}');
 insert into gridex_contract_source_intake.kinds(kind, source_schema, source_table, purpose)
   values ('masterdata_declaration', 'synthetic', 'masterdata', 'synthetic_masterdata'), ('metering_method_event', 'synthetic', 'method', 'synthetic_method');
 -- The correction-process capture trigger fires even in replica mode; the fixture contract is not a process transition.

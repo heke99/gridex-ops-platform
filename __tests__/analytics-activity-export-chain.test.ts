@@ -51,6 +51,9 @@ insert into public.companies(id, name, status, lifecycle_status, is_active, whit
   ('${own}', 'Eget Elbolag', 'active', 'active', true, null), ('${childB}', 'Underbolag Björk', 'active', 'active', true, '${partnerPlatform}'),
   ('${childC}', 'Underbolag Cypress', 'active', 'active', true, '${partnerPlatform}'), ('${foreign}', 'Främmande Bolag', 'active', 'active', true, '${otherPlatform}'),
   ('${partnerHome}', 'Partnerns Kontor', 'active', 'active', true, null);
+-- Triggrarna är avstängda här. I drift skriver databasen perioden när bolaget kopplas till plattformen.
+insert into public.white_label_company_periods(company_id, white_label_platform_id, valid_from, company_name, company_status)
+  select id, white_label_platform_id, '2026-01-01', name, status from public.companies where white_label_platform_id is not null;
 insert into auth.users(id, email_confirmed_at) select u::uuid, now() from unnest(array['${admin}','${partner}','${superAdmin}','${technician}']) u;
 insert into public.user_profiles(id, user_status) select u::uuid, 'active' from unnest(array['${admin}','${partner}','${superAdmin}','${technician}']) u;
 insert into public.company_memberships(company_id, user_id, membership_role, status, is_active, accepted_at) values
