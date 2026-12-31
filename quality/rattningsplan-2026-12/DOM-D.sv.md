@@ -92,7 +92,7 @@ Ingen befintlig brytare gällde detta. Namn och form följer spår E:s inställn
 | 20270120679655_price_preview_same_content.sql | `49d5cf32986b0422f0228a3346904c6b2c74bd0285f6e538abb2dbdb534d5d44` |
 | 20270120679656_running_import_index.sql | `073b68f4897f1436e5fa9c1aada06d6dafb202c0f3a1215d6cc5ab1dbadf690e` |
 | 20270120679657_metering_months_rebuild.sql | `ece8f507a5819dcaaee54bea1d6d6791f78c417fc5c4a2fa7e2431de611cf88f` |
-| 20270120679658_metering_request_sending.sql | `46ab7b78c97f799fe3ad19de76f5400bf4169dfb4fe6719166f2edcfcf31e506` |
+| 20270120679658_metering_request_sending.sql | `63105a994c59eae89e4000a296ac2c9ad55c98a582e9ead99b65d864ead3e92c` |
 | 20270120679659_spot_import_alarm.sql | `eec164da632569671d3cf8b27424450487b7c4298357582d0f45a5fdfebc4769` |
 
 679650 och 679653 är ändrade sedan `373fd37ab`. 679657–679659 är nya.

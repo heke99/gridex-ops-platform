@@ -15,6 +15,10 @@ REVOKE ALL ON public.metering_request_settings FROM PUBLIC,anon,authenticated,se
 GRANT SELECT ON public.metering_request_settings TO service_role;
 CREATE POLICY metering_request_settings_service ON public.metering_request_settings FOR ALL TO service_role USING (true) WITH CHECK (true);
 
+INSERT INTO public.platform_table_classification (table_name, kind, rationale, null_company_meaning, classified_by) VALUES
+ ('metering_request_settings', 'tenant', 'Whether the monthly job may send metering value requests for the company.', NULL, 'migration:20270120679658')
+ON CONFLICT (table_name) DO NOTHING;
+
 CREATE FUNCTION public.gridex_metering_request_set_sending_v1(p_company_id uuid, p_actor_user_id uuid, p_enabled boolean) RETURNS boolean
  LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'pg_catalog'
