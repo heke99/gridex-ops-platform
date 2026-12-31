@@ -55,6 +55,8 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120672101_e66_older_file_after_decisions')
   await applyForwardMigration(stack.db(), '20270120676401_e66_product_not_assigned')
   await applyForwardMigration(stack.db(), '20270120678001_e66_answers_per_series')
+  await applyForwardMigration(stack.db(), '20270120679300_e66_single_series_rejection')
+  await applyForwardMigration(stack.db(), '20270120679301_e66_sender_and_supply_time')
   await applyForwardMigration(stack.db(), '20270120679320_e66_review_saved_with_decision')
   await applyForwardMigration(stack.db(), '20270120679321_e66_mail_closed_when_finished')
   await applyForwardMigration(stack.db(), '20270120679322_e66_changed_quality_is_a_correction')

@@ -24,7 +24,8 @@ const SPRAK = ['en_US.UTF-8', 'sv_SE.UTF-8']
 // r4456 NY.68, R5.18: ny regel AGT-OMTEST-FRIST (nytt aktörstest inom två veckor); inga andra regler ändras.
 // r4456 SV.10, R5.04: ny regel ENERGIDELNING-STARTFONSTER; inga andra regler ändras.
 // r4456 SV.11: PRODAT-MOTT-208-FEL-MOTTAGARE går från logg till aktiv, med ett ERC för hela meddelandet; inga andra regler ändras.
-const FACIT = '7a957da0dbce8e855258c8ba4553b41f838fec5486c4c6de715dc10e5a125283'
+// SIM-11: UTILTS-MOTT-206-SVENSK-OFFSET och UTILTS-MOTT-311-ROLL får en aktiv period från 2026-12-31; inga andra regler ändras.
+const FACIT = '734a13706cb81a155d44a733883e31d69bf0ab1c50b844d97009892dabc87324'
 
 type Korning = {
   hash: string
