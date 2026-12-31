@@ -28,9 +28,10 @@ export default async function EstimateSection({ companyId, canWrite }: { company
                     <Link href={`/admin/customers/${task.customerId}`} className="underline">{task.customerName ?? 'Kund'}</Link> · anläggning {task.meteringPoint}{task.billingMonth ? ` · ${task.billingMonth}` : ''}
                   </p>
                   <p className="mt-1 text-amber-950">{task.description}</p>
-                  {task.type === 'annual_consumption_missing' ? (
-                    <AnnualConsumptionForm companyId={companyId} customerId={task.customerId} meteringPointId={task.meteringPointId} templateKwh={task.templateKwh} canWrite={canEnter} />
-                  ) : null}
+                  {task.type === 'annual_consumption_missing' || task.type === 'estimate_templates_unapproved' ? (
+                    <AnnualConsumptionForm companyId={companyId} customerId={task.customerId} meteringPointId={task.meteringPointId} templateKwh={overview.settings.templatesApproved ? task.templateKwh : null} unconfirmedKwh={task.unconfirmedKwh ?? null} canWrite={canEnter} />
+                  ) : <Link href={`/admin/customers/${task.customerId}?tab=billing-metering`} className="mt-3 inline-block font-semibold underline">Öppna kundens mätvärden</Link>}
+                  {task.type === 'estimate_templates_unapproved' ? <a href="#schabloner" className="mt-3 inline-block font-semibold underline">Gå till schablonvärdena</a> : null}
                 </article>
               ))}
             </div>
@@ -55,17 +56,22 @@ export default async function EstimateSection({ companyId, canWrite }: { company
               </table>
             </div>
           ) : <p className="mt-1 text-slate-600">Ingen kund faktureras på uppskattad förbrukning.</p>}
-          <h3 className="mt-5 font-semibold text-slate-950">Schabloner och frister</h3>
+          <h3 id="schabloner" className="mt-5 font-semibold text-slate-950">Schabloner och frister</h3>
           <p className="mt-1 text-slate-600">
             Schablonen används först när kunden saknar tidigare förbrukning och det inte finns någon årsförbrukning från nätägaren, avtalet eller kunden.
-            {overview.settings.revision === 0 ? ' Värdena nedan är försiktiga antaganden, inte officiella uppgifter. Kontrollera dem och ändra vid behov.' : ''}
           </p>
+          {!overview.settings.templatesApproved ? (
+            <p role="status" className="mt-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-950">
+              Schablonvärdena är inte godkända och används därför inte. Kunder med tidigare förbrukning eller känd årsförbrukning uppskattas ändå.
+              Värdena nedan är försiktiga antaganden, inte officiella uppgifter. Kontrollera dem, ändra vid behov och välj Godkänn schablonvärdena.
+            </p>
+          ) : null}
           <div className="mt-3"><EstimateSettingsForm companyId={companyId} settings={overview.settings} canWrite={canWrite} /></div>
           {overview.log.length ? (
             <details className="mt-3">
               <summary className="cursor-pointer font-semibold">Ändringslogg</summary>
-              <ul className="mt-2 space-y-1">{overview.log.map(({ revision, changedAt, settings }) => (
-                <li key={revision}>Version {revision}, {at(changedAt)}: privat {kwh(settings.privateAnnualKwh)}, lägenhet {kwh(settings.privateApartmentAnnualKwh)}, företag {kwh(settings.businessAnnualKwh)}, högst {settings.maxConsecutiveMonths} månader i rad, väntan {settings.waitDays} dagar</li>
+              <ul className="mt-2 space-y-1">{overview.log.map(({ revision, changedAt, changedByName, settings }) => (
+                <li key={revision}>Version {revision}, {at(changedAt)}{changedByName ? `, ${changedByName}` : ''}: privat {kwh(settings.privateAnnualKwh)}, lägenhet {kwh(settings.privateApartmentAnnualKwh)}, företag {kwh(settings.businessAnnualKwh)}, högst {settings.maxConsecutiveMonths} månader i rad, väntan {settings.waitDays} dagar</li>
               ))}</ul>
             </details>
           ) : null}

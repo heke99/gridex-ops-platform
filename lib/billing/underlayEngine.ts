@@ -999,15 +999,21 @@ async function generateBillingUnderlaysOnce(
       catch (error) { await reviewFailure(entry.period, error); }
     }
 
-    const estimateSegment = (segment: {
+    const estimateSegment = async (segment: {
       customerId: string; contractId: string; contract: JsonRecord; snapshotJson: JsonRecord; period: JsonRecord;
       entry: PriceWindow; windows: Array<{ start: number; end: number }>;
-    }) => prepareConsumptionEstimate({
+    }) => {
+      const outcome = await prepareConsumptionEstimate({
       companyId: input.companyId, actorUserId: input.createdBy ?? null, billingMonth: input.billingMonth,
       customerId: segment.customerId, meteringPointId, supplyPeriodId: String(segment.period.id), contractId: segment.contractId,
       periodStart: segment.entry.start, periodEnd: segment.entry.end, windows: segment.windows,
       stepMs: estimateStepMs(segment.contract, segment.snapshotJson),
-    });
+      });
+      if (outcome.kind === "wait" && outcome.review && input.createdBy) {
+        await leaveBillingReview(input.companyId, { customerId: segment.customerId, meteringPointId }, outcome.message, input.createdBy);
+      }
+      return outcome;
+    };
     const prepare = async (entry: (typeof pricedPeriods)[number]) => {
       const { period, contract, snapshot, priceTimeline } = entry;
       const customerId = text(period.customer_id);

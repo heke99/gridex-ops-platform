@@ -183,11 +183,24 @@ it('återstart efter avbrott på andra mätpunkten sparar exakt ett underlag per
   expect(await billed()).toBe(1200)
 }, LIMIT)
 
+it('utan godkänd schablon stannar privatkunden med ett ärende och den andra går vidare', async () => {
+  io.estimates = true
+  vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  await seed(`update public.customers set customer_type = 'private'`)
+  await seed(`update public.grid_owner_data_requests set request_scope = 'billing_underlay', sent_at = '2026-12-05', requested_period_start = null, requested_period_end = null`)
+  await deliver(whole(700), { who: other })
+  expect(await run()).toMatchObject({ readyForPricing: 1 })
+  expect((await of(other.point)).map((row) => row.kwh)).toEqual([700])
+  expect(await of(own.point)).toEqual([])
+  expect(await rows(`select title, status from public.customer_operation_tasks where task_type = 'estimate_templates_unapproved'`)).toEqual([{ title: 'Godkänn schablonvärdena', status: 'open' }])
+}, LIMIT)
+
 it.each([['utan mätvärden', 0, 5000 * 0.1], ['med fem dygn som saknas', 25, 25 * 10 + 5000 * 0.1 * 5 / 30]] as const)('en kund %s får en uppskattad faktura och den andra går vidare på riktiga värden', async (_, days, expected) => {
   io.estimates = true
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
   await seed(`update public.customers set customer_type = 'private'`)
   await seed(`update public.grid_owner_data_requests set request_scope = 'billing_underlay', sent_at = '2026-12-05', requested_period_start = null, requested_period_end = null`)
+  await seed(`insert into gridex_billing_source.estimate_settings(company_id, revision, settings, changed_by) values ($1, 1, '{}', $2) on conflict do nothing`, [A, ACTOR])
   if (days) await receive(daily(1, days, 10))
   await deliver(whole(700), { who: other })
   const result = await run()
@@ -196,5 +209,5 @@ it.each([['utan mätvärden', 0, 5000 * 0.1], ['med fem dygn som saknas', 25, 25
   const [estimated] = await of(own.point)
   expect(estimated.kwh).toBeCloseTo(expected, 2)
   const [stored] = await rows<{ system: string; estimate: Record<string, unknown> }>(`select source_system system, payload->'estimate' estimate from public.billing_underlays where id = $1`, [estimated.id])
-  expect(stored).toMatchObject({ system: days ? 'normalized_metering_values+consumption_estimate' : 'consumption_estimate', estimate: { source: 'template', annual_kwh: 5000, settings_revision: 0, method: 'annual_consumption_profile' } })
+  expect(stored).toMatchObject({ system: days ? 'normalized_metering_values+consumption_estimate' : 'consumption_estimate', estimate: { source: 'template', annual_kwh: 5000, settings_revision: 1, method: 'annual_consumption_profile' } })
 }, LIMIT)

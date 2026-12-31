@@ -91,7 +91,7 @@ describe('kund utan historik', () => {
   let basis: Record<string, unknown>
   beforeEach(() => {
     vi.clearAllMocks()
-    basis = { state: 'ready', customerType: 'private', annual: null, templateKwh: 5000, settings: { revision: 0 } }
+    basis = { state: 'ready', customerType: 'private', annual: null, templateKwh: 5000, settings: { revision: 1, templatesApproved: true } }
     ports.rpc.mockImplementation(async (name: string) => ({ error: null, data: name === 'gridex_read_estimate_basis_v1' ? basis : 'sparad' }))
   })
   const calls = () => ports.rpc.mock.calls.map(([name]) => name)
@@ -100,6 +100,28 @@ describe('kund utan historik', () => {
     const outcome = await prepareConsumptionEstimate(input)
     expect(outcome).toMatchObject({ kind: 'ready', estimate: { id: 'sparad', source: 'template', annualKwh: 5000 } })
     expect(ports.request).toHaveBeenCalledOnce()
+  })
+
+  it('schablonen är av tills bolaget har godkänt den, men en känd årsförbrukning används ändå', async () => {
+    Object.assign(basis, { templateKwh: null, settings: { revision: 0, templatesApproved: false } })
+    expect(await prepareConsumptionEstimate(input)).toMatchObject({ kind: 'wait', message: expect.stringContaining('estimate_templates_unapproved') })
+    expect(calls()).toContain('gridex_request_estimate_template_approval_v1')
+    expect(calls()).not.toContain('gridex_save_consumption_estimate_v1')
+    // Skulle databasen ändå lämna ut ett schablonvärde används det inte.
+    basis.templateKwh = 5000
+    expect(await prepareConsumptionEstimate(input)).toMatchObject({ kind: 'wait' })
+    basis.annual = { source: 'customer', annualKwh: 7000 }
+    expect(await prepareConsumptionEstimate(input)).toMatchObject({ kind: 'ready', estimate: { source: 'customer', annualKwh: 7000 } })
+  })
+
+  it('ett fel i kundens uppgifter stannar vid kunden, ett gemensamt fel stoppar körningen', async () => {
+    const fail = (error: unknown) => ports.rpc.mockImplementation(async (name: string) => name === 'gridex_save_consumption_estimate_v1' ? { data: null, error } : { data: basis, error: null })
+    fail({ code: '22023', message: 'annual_consumption_invalid' })
+    expect(await prepareConsumptionEstimate(input)).toMatchObject({ kind: 'wait', review: true, message: expect.stringContaining('estimate_failed') })
+    for (const shared of [{ code: '42501', message: 'permission denied' }, { code: '55P03', message: 'lock' }, { code: '08006', message: 'connection failure' }, { code: '42883', message: 'function does not exist' }, { code: '23514', message: 'service_role_required' }]) {
+      fail(shared)
+      await expect(prepareConsumptionEstimate(input)).rejects.toMatchObject({ code: shared.code })
+    }
   })
 
   it('företag: ingen faktura förrän en medarbetare har angett eller bekräftat', async () => {
@@ -121,6 +143,32 @@ describe('kund utan historik', () => {
 describe('riktiga värden kommer', () => {
   const original = { underlayId: 'u', customerId: 'k', meteringPointId: 'm', supplyPeriodId: 's', contractId: 'c', periodStart: '2026-10-31T23:00:00Z', periodEnd: '2026-11-30T23:00:00Z',
     billedKwh: '300', pricingRunId: 'p', valueKey: null as string | null, lines: [line(300)] }
+  it('en kunds fel stoppar inte nästa kunds rättelse, men ett gemensamt fel stoppar', async () => {
+    vi.clearAllMocks()
+    const two = [{ ...original, valueKey: null }, { ...original, valueKey: null, underlayId: 'u2', customerId: 'k2' }], saved: unknown[] = []
+    let code = '22P02'
+    ports.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+      if (name === 'gridex_save_estimate_correction_v1') {
+        if (args.p_original_underlay_id === 'u') return { data: null, error: { code, message: 'fel' } }
+        saved.push(args.p_original_underlay_id)
+      }
+      return { error: null, data: name === 'gridex_read_correctable_estimates_v1' ? two : 0 }
+    })
+    ports.price.mockResolvedValue({ status: 'success', errors: [], totalExVat: 240, lines: [line(240)] })
+    const run = () => saveEstimateCorrections({ companyId: 'a', actorUserId: null, beforeMonth: '2026-12', customerId: null, meteringPointId: null, loadActual: async () => [{ id: 'v1', quantity_kwh: '240' }] })
+    expect(await run()).toMatchObject([{ customerId: 'k' }])
+    expect(saved).toEqual(['u2'])
+    code = '55P03'
+    await expect(run()).rejects.toMatchObject({ code: '55P03' })
+    expect(saved).toEqual(['u2'])
+  })
+
+  it('en krediterad faktura återför rättelsen med egen text', () => {
+    const [back] = estimateCorrectionLines([correction({ remainingExVat: 39, reversal: true })], 1000)
+    expect(back).toMatchObject({ amountExVat: 39, metadata: { estimate_correction: { reversal: true } } })
+    expect(back.description).toBe('Återföring av tidigare rättelse för november 2026: fakturan för månaden är krediterad och ersätts av en ny')
+  })
+
   it('sparar skillnaden en gång per värdeversion, och inget medan värden saknas', async () => {
     vi.clearAllMocks()
     const saved: Array<Record<string, unknown>> = []

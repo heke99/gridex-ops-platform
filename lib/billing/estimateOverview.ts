@@ -2,7 +2,7 @@ import 'server-only'
 import { ESTIMATE_METHOD_LABELS, ESTIMATE_SOURCE_LABELS, estimateRpc, type AnnualSource, type EstimateSettings, type EstimateSource } from './estimatedConsumption'
 import type { ConsumptionEstimate } from './consumptionEstimate'
 
-export type EstimateSettingsLog = { revision: number; settings: Omit<EstimateSettings, 'revision'>; changedAt: string }
+export type EstimateSettingsLog = { revision: number; settings: Omit<EstimateSettings, 'revision' | 'templatesApproved'>; changedByName: string | null; changedAt: string }
 export type EstimateListRow = {
   underlayId: string; customerId: string; customerName: string | null; meteringPoint: string; billingMonth: string
   method: ConsumptionEstimate['method']; source: EstimateSource; estimatedKwh: number; totalKwh: number
@@ -10,8 +10,8 @@ export type EstimateListRow = {
 }
 export type EstimateTaskRow = {
   taskId: string; customerId: string; customerName: string | null; meteringPointId: string; meteringPoint: string
-  billingMonth: string | null; templateKwh: number | null
-  type: 'annual_consumption_missing' | 'metering_reminder_required' | 'metering_estimate_limit_reached'; description: string
+  billingMonth: string | null; templateKwh: number | null; unconfirmedKwh?: number | null
+  type: 'estimate_templates_unapproved' | 'annual_consumption_missing' | 'metering_reminder_required' | 'metering_estimate_limit_reached'; description: string
 }
 export type EstimateOverview = { settings: EstimateSettings; log: EstimateSettingsLog[]; estimates: EstimateListRow[]; missing: EstimateTaskRow[] }
 
@@ -38,7 +38,7 @@ export function estimateStatus(row: EstimateListRow): string {
 export const estimateBasis = (row: Pick<EstimateListRow, 'method' | 'source'>) =>
   `${ESTIMATE_SOURCE_LABELS[row.source]} (${ESTIMATE_METHOD_LABELS[row.method]})`
 
-export async function saveEstimateSettings(input: { companyId: string; actorUserId: string; expectedRevision: number; settings: Omit<EstimateSettings, 'revision'> }) {
+export async function saveEstimateSettings(input: { companyId: string; actorUserId: string; expectedRevision: number; settings: Omit<EstimateSettings, 'revision' | 'templatesApproved'> }) {
   return estimateRpc<EstimateSettings>('gridex_save_estimate_settings_v1', {
     p_company_id: input.companyId, p_actor_user_id: input.actorUserId, p_expected_revision: input.expectedRevision, p_settings: input.settings,
   })

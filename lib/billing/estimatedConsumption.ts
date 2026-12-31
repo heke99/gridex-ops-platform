@@ -4,12 +4,15 @@ import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { parseInboundProdatBusinessData } from '@/lib/ediel/inboundCases'
 import { createCustomerInfoRequest } from '@/lib/onboarding/infoRequests'
+import { isSharedBillingFailure } from './monthlyReview'
 import { estimateMissingConsumption, type ConsumptionEstimate, type TimeWindow } from './consumptionEstimate'
 
 export type AnnualSource = 'grid_owner' | 'contract' | 'customer' | 'template'
 export type EstimateSource = 'history' | AnnualSource
 export type EstimateSettings = {
   revision: number
+  /** Schablonvärdena används först när bolaget har godkänt dem. */
+  templatesApproved: boolean
   privateAnnualKwh: number
   privateApartmentAnnualKwh: number
   businessAnnualKwh: number
@@ -19,15 +22,20 @@ export type EstimateSettings = {
 export type StoredEstimate = ConsumptionEstimate & { id: string; source: EstimateSource; annualKwh: number | null; settingsRevision: number }
 export type EstimateOutcome =
   | { kind: 'ready'; estimate: StoredEstimate }
-  | { kind: 'wait'; message: string }
+  /** `review`: ett fel i kundens uppgifter som behöver ett ärende. */
+  | { kind: 'wait'; message: string; review?: true }
   | { kind: 'annual_missing'; message: string }
 
 type Basis = {
   state: 'ready' | 'waiting_deadline' | 'waiting_reminder' | 'limit_reached'
   settings: EstimateSettings
   customerType: 'private' | 'business'
-  annual: { source: AnnualSource; annualKwh: number } | null
-  templateKwh: number
+  /** Saknar statementId när uppgiften är kundens egen och ingen har bekräftat den. */
+  annual: { source: AnnualSource; annualKwh: number; statementId?: string } | null
+  /** Uppgift på anläggningen utan styrkt ursprung, till exempel från en ansökan eller en import. */
+  unconfirmedAnnual?: { source: 'customer'; annualKwh: number } | null
+  /** Tomt tills schablonvärdena är godkända. */
+  templateKwh: number | null
   waitUntil?: string
 }
 
@@ -70,7 +78,7 @@ async function rememberGridOwnerAnnual(input: { companyId: string; customerId: s
       const { site } = parseInboundProdatBusinessData(message as unknown as Parameters<typeof parseInboundProdatBusinessData>[0])
       if (site.facilityId === facility) annualKwh = typeof site.annualEnergyKwh === 'number' ? site.annualEnergyKwh : null
     } catch { continue }
-    if (annualKwh === null || !(annualKwh > 0)) continue
+    if (annualKwh === null || !(annualKwh > 0) || annualKwh > 100_000_000) continue
     await estimateRpc('gridex_save_annual_consumption_v1', {
       p_company_id: input.companyId, p_customer_id: input.customerId, p_metering_point_id: input.meteringPointId,
       p_source: 'grid_owner', p_annual_kwh: annualKwh, p_actor_user_id: null, p_note: null, p_source_message_id: message.id,
@@ -90,7 +98,13 @@ async function requestAnnual(input: { companyId: string; actorUserId: string | n
   })
 }
 
-export async function prepareConsumptionEstimate(input: {
+/** Fel i kundens egna uppgifter stoppar bara kunden. Anslutning, behörighet, lås och okända databasfel gäller hela körningen. */
+export function onlyThisCustomer(error: unknown): boolean {
+  const { code, message } = (error && typeof error === 'object' ? error : {}) as { code?: unknown; message?: unknown }
+  return !isSharedBillingFailure(error) && message !== 'service_role_required' && (code == null ? error instanceof Error : /^(22|23|P0001|P0002)/.test(String(code)))
+}
+
+type PrepareInput = {
   companyId: string
   actorUserId: string | null
   billingMonth: string
@@ -102,19 +116,31 @@ export async function prepareConsumptionEstimate(input: {
   periodEnd: string
   windows: TimeWindow[]
   stepMs: number
-}): Promise<EstimateOutcome> {
+}
+
+export async function prepareConsumptionEstimate(input: PrepareInput): Promise<EstimateOutcome> {
+  try {
+    return await prepare(input)
+  } catch (error) {
+    if (!onlyThisCustomer(error)) throw error
+    console.error('[consumption-estimate] customer estimate failed', { companyId: input.companyId, meteringPointId: input.meteringPointId, error: String((error as { message?: unknown }).message ?? error) })
+    return { kind: 'wait', review: true, message: `estimate_failed: Förbrukningen för ${input.billingMonth} kunde inte uppskattas. Kontrollera kundens årsförbrukning, avtal och leveransperiod. Kundens faktura väntar.` }
+  }
+}
+
+async function prepare(input: PrepareInput): Promise<EstimateOutcome> {
   await rememberGridOwnerAnnual(input)
   const basis = await estimateRpc<Basis>('gridex_read_estimate_basis_v1', {
     p_company_id: input.companyId, p_customer_id: input.customerId, p_metering_point_id: input.meteringPointId,
     p_start: input.periodStart, p_end: input.periodEnd, p_actor_user_id: input.actorUserId,
   })
-  const annual = basis.annual ?? (basis.customerType === 'private' ? { source: 'template' as const, annualKwh: basis.templateKwh } : null)
+  const annual = basis.annual ?? (basis.customerType === 'private' && basis.settings.templatesApproved === true && basis.templateKwh !== null ? { source: 'template' as const, annualKwh: basis.templateKwh } : null)
   const estimate = await estimateMissingConsumption({
     companyId: input.companyId, customerId: input.customerId, meteringPointId: input.meteringPointId,
     windows: input.windows, stepMs: input.stepMs, annualKwh: annual?.annualKwh ?? null,
   })
   // Fråga i god tid, redan under väntan på mätvärdena.
-  if (!basis.annual && estimate?.method !== 'same_period_last_year' && estimate?.method !== 'recent_four_weeks') {
+  if (!basis.annual?.statementId && estimate?.method !== 'same_period_last_year' && estimate?.method !== 'recent_four_weeks') {
     // Går begäran inte att skapa fortsätter de övriga kunderna. Medarbetaren får ändå en uppgift om det behövs.
     await requestAnnual(input).catch((error) => console.error('[consumption-estimate] annual consumption request failed', {
       companyId: input.companyId, meteringPointId: input.meteringPointId, error: error instanceof Error ? error.message : String(error),
@@ -127,12 +153,19 @@ export async function prepareConsumptionEstimate(input: {
     return { kind: 'wait', message: 'estimate_waiting_reminder: Mätvärden saknas. Påminn nätägaren innan förbrukningen uppskattas.' }
   }
   if (basis.state === 'limit_reached') {
-    return { kind: 'wait', message: 'estimate_limit_reached: Förbrukningen har redan uppskattats så många månader i rad som bolaget tillåter. Kontakta nätägaren.' }
+    return { kind: 'wait', message: 'estimate_limit_reached: Förbrukningen har redan uppskattats i så många månader som bolaget tillåter utan riktiga mätvärden. Kontakta nätägaren.' }
+  }
+  if (!estimate && basis.customerType === 'private') {
+    await estimateRpc('gridex_request_estimate_template_approval_v1', {
+      p_company_id: input.companyId, p_customer_id: input.customerId, p_metering_point_id: input.meteringPointId,
+      p_billing_month: input.billingMonth, p_actor_user_id: input.actorUserId,
+    })
+    return { kind: 'wait', message: 'estimate_templates_unapproved: Kunden saknar tidigare förbrukning och årsförbrukning, och schablonvärdena är inte godkända. Godkänn dem under Fakturainställningar → Uppskattad förbrukning.' }
   }
   if (!estimate) {
     await estimateRpc('gridex_request_annual_consumption_v1', {
       p_company_id: input.companyId, p_customer_id: input.customerId, p_metering_point_id: input.meteringPointId,
-      p_billing_month: input.billingMonth, p_template_kwh: basis.templateKwh, p_actor_user_id: input.actorUserId,
+      p_billing_month: input.billingMonth, p_template_kwh: basis.templateKwh, p_unconfirmed_kwh: basis.unconfirmedAnnual?.annualKwh ?? null, p_actor_user_id: input.actorUserId,
     })
     return { kind: 'annual_missing', message: 'estimate_annual_missing: Företaget saknar tidigare förbrukning och uppgift om årsförbrukning. Ange eller bekräfta årsförbrukningen under Fakturainställningar → Uppskattad förbrukning.' }
   }

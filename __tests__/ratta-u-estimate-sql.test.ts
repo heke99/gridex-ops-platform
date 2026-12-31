@@ -8,6 +8,8 @@ beforeAll(async () => {
   await bootUnderlayDatabase()
   await applyForwardMigration(db, '20270120679400_correction_task_on_finalized_underlay')
   await applyForwardMigration(db, '20270120680000_estimated_consumption_billing')
+  await seed('update auth.users set email_confirmed_at = now()')
+  await seed('insert into public.user_profiles(id) values ($1) on conflict do nothing', [ACTOR])
 }, 180_000)
 afterAll(closeUnderlayDatabase)
 beforeEach(async () => {
@@ -15,11 +17,15 @@ beforeEach(async () => {
   await db.exec(`set session_replication_role = replica; delete from gridex_billing_source.consumption_estimates; delete from gridex_billing_source.estimate_corrections;
     delete from gridex_billing_source.estimate_correction_applications; delete from gridex_billing_source.annual_consumption_statements; delete from gridex_billing_source.estimate_settings; delete from public.pricing_preview_lines;
     update public.grid_owner_data_requests set request_scope = 'billing_underlay', sent_at = '2026-12-05', requested_period_start = null, requested_period_end = null; update public.customers set customer_type = 'private'; set session_replication_role = origin`)
+  await approve()
 })
+/** Bolaget har godkänt schablonvärdena. */
+const approve = () => seed(`insert into gridex_billing_source.estimate_settings(company_id, revision, settings, changed_by) values ($1, 1, '{}', $2)`, [A, ACTOR])
+const unapprove = () => db.exec(`set session_replication_role = replica; delete from gridex_billing_source.estimate_settings; set session_replication_role = origin`)
 
 const slots = (from: number, until: number, kwh: number) => Array.from({ length: until - from + 1 }, (_, i) => ({ period_start: day(from + i), period_end: day(from + i + 1), quantity_kwh: kwh }))
 const estimate = (intervals: Row[], extra: Row = {}) => ({ customerId: own.id, meteringPointId: own.point, supplyPeriodId: own.supply, contractId: own.contract, periodStart: NOVEMBER[0], periodEnd: NOVEMBER[1],
-  method: 'annual_consumption_profile', source: 'template', settingsRevision: 0, basis: { annualKwh: 5000 }, intervals, ...extra })
+  method: 'annual_consumption_profile', source: 'template', settingsRevision: 1, basis: { annualKwh: 5000 }, intervals, ...extra })
 const save = (value: Row, company = A) => service<string>('select public.gridex_save_consumption_estimate_v1($1, $2, null) r', [company, JSON.stringify(value)])
 async function store(id: string, estimated: Row[], extra: Row = {}, actor: string | null = ACTOR) {
   const values = await rows<{ id: string; q: string; s: string; e: string }>(`select id, quantity_kwh::text q, period_start::text s, period_end::text e from public.normalized_metering_values where metering_point_id = $1 and revision_status = 'current' order by period_start`, [own.point])
@@ -115,13 +121,65 @@ describe('förutsättningar', () => {
     await expect(basis(B)).rejects.toThrow('estimate_point_not_found')
   }, LIMIT)
 
-  it('efter inställt antal månader i rad blir det ett ärende i stället', async () => {
-    await seed(`insert into gridex_billing_source.estimate_settings(company_id, revision, settings, changed_by) values ($1, 1, '{"maxConsecutiveMonths":1}', $2)`, [A, ACTOR])
+  it('schablonen är av tills en person har godkänt den, även när värdena är oförändrade', async () => {
+    await unapprove()
     const part = slots(1, 30, 10)
-    await store(await save(estimate(part, { settingsRevision: 1 })), part)
-    const next = () => service<Row>(`select public.gridex_read_estimate_basis_v1($1, $2, $3, $4, $4::timestamptz + interval '1 day') r`, [A, own.id, own.point, day(1, 12)])
-    expect(await next()).toMatchObject({ state: 'limit_reached', months: 1 })
-    expect(await rows(`select status from public.customer_operation_tasks where task_type = 'metering_estimate_limit_reached'`)).toEqual([{ status: 'open' }])
+    expect(await basis()).toMatchObject({ state: 'ready', annual: null, templateKwh: null, settings: { revision: 0, templatesApproved: false } })
+    await expect(save(estimate(part, { settingsRevision: 0 }))).rejects.toThrow('estimate_annual_basis_required')
+    await seed(`insert into gridex_billing_source.annual_consumption_statements(company_id, customer_id, metering_point_id, source, annual_kwh) values ($1, $2, $3, 'template', 5000)`, [A, own.id, own.point])
+    await expect(save(estimate(part, { settingsRevision: 0 }))).rejects.toThrow('estimate_annual_basis_required')
+    const ask = () => service<string | null>('select public.gridex_request_estimate_template_approval_v1($1, $2, $3, $4, null) r', [A, own.id, own.point, '2026-11'])
+    expect(await ask()).toBe(await ask())
+    const open = () => rows(`select title, status from public.customer_operation_tasks where task_type = 'estimate_templates_unapproved'`)
+    expect(await open()).toEqual([{ title: 'Godkänn schablonvärdena', status: 'open' }])
+    // Kundens historik och kända årsförbrukning får användas under tiden.
+    expect(await save(estimate(part, { settingsRevision: 0, source: 'history', method: 'recent_four_weeks', basis: {} }))).toBeTruthy()
+    const values = { privateAnnualKwh: 5000, privateApartmentAnnualKwh: 2000, businessAnnualKwh: 20000, maxConsecutiveMonths: 2, waitDays: 10 }
+    const put = (revision: number, more = {}) => service<Row>('select public.gridex_save_estimate_settings_v1($1, $2, $3, $4) r', [A, ACTOR, revision, JSON.stringify({ ...values, ...more })])
+    await expect(put(0, { maxConsecutiveMonths: 3 })).rejects.toThrow('estimate_settings')
+    await seed(`insert into public.permissions(id, key, name) values ($1, 'billing.settings.manage', 'x') on conflict do nothing`, [uuid(0xc0001)])
+    await seed(`insert into public.user_permissions(company_id, user_id, permission_id) select $1, $2, id from public.permissions where key = 'billing.settings.manage' on conflict do nothing`, [A, ACTOR])
+    await expect(put(0, { maxConsecutiveMonths: 3 })).rejects.toThrow('estimate_settings_invalid')
+    expect(await put(0)).toMatchObject({ revision: 1, templatesApproved: true })
+    expect(await rows('select revision, changed_by, changed_at is not null at from gridex_billing_source.estimate_settings')).toEqual([{ revision: 1, changed_by: ACTOR, at: true }])
+    expect(await open()).toEqual([{ title: 'Godkänn schablonvärdena', status: 'done' }])
+    expect(await save(estimate(part))).toBeTruthy()
+  }, LIMIT)
+
+  it('årsförbrukning utan styrkt ursprung är kundens egen, och ett företag måste bekräfta den', async () => {
+    await seed('update public.metering_points set estimated_annual_consumption_kwh = 9000 where id = $1', [own.point])
+    try {
+      const part = slots(1, 30, 10), unconfirmed = (source: string) => save(estimate(part, { source, basis: { annualKwh: 9000 } }))
+      expect(await basis()).toMatchObject({ annual: { source: 'customer', annualKwh: 9000 } })
+      await expect(unconfirmed('grid_owner')).rejects.toThrow('estimate_annual_basis_required')
+      expect(await unconfirmed('customer')).toBeTruthy()
+      await seed(`update public.customers set customer_type = 'business' where id = $1`, [own.id])
+      expect(await basis()).toMatchObject({ annual: null, unconfirmedAnnual: { source: 'customer', annualKwh: 9000 } })
+      await expect(unconfirmed('customer')).rejects.toThrow('estimate_annual_basis_required')
+      await seed(`insert into gridex_billing_source.annual_consumption_statements(company_id, customer_id, metering_point_id, source, annual_kwh) values ($1, $2, $3, 'customer', 9000)`, [A, own.id, own.point])
+      expect(await unconfirmed('customer')).toBeTruthy()
+    } finally { await seed('update public.metering_points set estimated_annual_consumption_kwh = null where id = $1', [own.point]) }
+  }, LIMIT)
+
+  it('efter två uppskattade månader är det stopp, också månaden efter stoppet', async () => {
+    // Ett högre sparat tal ändrar inte taket.
+    await seed(`insert into gridex_billing_source.estimate_settings(company_id, revision, settings, changed_by) values ($1, 2, '{"maxConsecutiveMonths":7}', $2)`, [A, ACTOR])
+    const part = slots(1, 30, 10)
+    await store(await save(estimate(part, { settingsRevision: 2 })), part)
+    const next = (month: number) => service<Row>(`select public.gridex_read_estimate_basis_v1($1, $2, $3, $4, $4::timestamptz + interval '1 day') r`, [A, own.id, own.point, day(1, month)])
+    const move = (id: string, month: number) => seed(`update public.billing_underlays set underlay_year = 2026, underlay_month = $2, billing_period_start = make_date(2026, $2, 1), billing_period_end = make_date(2026, $2 + 1, 1) where id = $1`, [id, month])
+    expect(await next(12)).toMatchObject({ state: 'ready', monthsBefore: 1 })
+    const [first] = await rows<{ id: string }>('select id from public.billing_underlays')
+    const second = await december(0)
+    await move(first.id, 10); await move(second, 9)
+    await seed(`insert into gridex_billing_source.underlay_bindings(company_id, underlay_id, source_basis, source_basis_hash, exact_total_kwh) select company_id, $2, source_basis, source_basis_hash, exact_total_kwh from gridex_billing_source.underlay_bindings where underlay_id = $1`, [first.id, second])
+    expect(await next(11)).toMatchObject({ state: 'limit_reached', months: 2 })
+    // November stannade och har inget underlag. December är ändå stoppad.
+    expect(await next(12)).toMatchObject({ state: 'limit_reached', months: 2 })
+    expect(await rows(`select metadata->>'billingMonth' m, status from public.customer_operation_tasks where task_type = 'metering_estimate_limit_reached' order by 1`)).toEqual([{ m: '2026-11', status: 'open' }, { m: '2026-12', status: 'open' }])
+    // Riktiga värden för den senaste månaden bryter serien.
+    await seed(`update gridex_billing_source.underlay_bindings set source_basis = source_basis - 'estimate' where underlay_id = $1`, [first.id])
+    expect(await next(12)).toMatchObject({ state: 'ready', monthsBefore: 0 })
   }, LIMIT)
 })
 
@@ -192,6 +250,97 @@ describe('rättelse', () => {
       expect(await final()).toBe(0)
       expect(await tasks()).toMatchObject([{ status: 'open', existing: original, was: 300, now: 240 }])
     } finally { await seed('update public.customer_supply_periods set end_date = null where id = $1', [own.supply]) }
+  }, LIMIT)
+
+  /** Månaden debiteras om på riktiga värden efter att originalet är krediterat. */
+  async function rebilled(original: string, id: string) {
+    await seed(`insert into gridex_billing_source.correction_decisions(task_id, company_id, underlay_id, decision, actor_user_id, decided_at) values (gen_random_uuid(), $1, $2, 'credited', $3, now())`, [A, original, ACTOR])
+    await seed(`update public.billing_underlays set status = 'failed', billing_block_reason = 'billing_underlay_replaced' where id = $1`, [original])
+    await seed(`update public.billing_underlays set underlay_year = 2026, underlay_month = 11, billing_period_start = '2026-11-01', billing_period_end = '2026-12-01' where id = $1`, [id])
+    return id
+  }
+  it.each([[8, -60, -39, 240], [12, 60, 60, 360]])('deluttag, kredit och omdebitering ger exakt den verkliga månaden (%s kWh per dygn)', async (perDay, whole, taken, actual) => {
+    const original = await invoiced()
+    await deliver(daily(1, 30, perDay))
+    const { id } = await correct(original, 'a', whole), ref = { correctionId: id, originalUnderlayId: original }
+    await price(await december(0), [{ amount: 500 }, { amount: taken, ref }])
+    const next = await december(1)
+    const again = await rebilled(original, await december(2))
+    // Omdebiteringen bär återföringen. Resten av den gamla rättelsen tas aldrig ut.
+    const [back] = await pending(again)
+    expect(back).toMatchObject({ remainingExVat: -taken, reversal: true })
+    await expect(price(again, [{ amount: actual }, { amount: whole - taken || 1, ref }])).rejects.toThrow('estimate_correction_already_applied')
+    await price(again, [{ amount: actual }, { amount: Number(back.remainingExVat), ref }])
+    expect(await pending(next)).toEqual([])
+    // 300 − 300 (kredit) + uttaget + omdebitering − återfört.
+    const [{ total }] = await rows<{ total: number }>(`select sum(l.amount_ex_vat)::float8 total from public.pricing_preview_lines l join public.pricing_runs r on r.id = l.pricing_run_id and r.status = 'locked'
+      join public.billing_underlays u on u.id = r.billing_underlay_id and u.status <> 'failed'`)
+    expect(total - 500).toBe(actual)
+  }, LIMIT)
+
+  it('krediteras fakturan som bar rättelsen tas den ut igen på nästa', async () => {
+    const original = await invoiced()
+    await deliver(daily(1, 30, 8))
+    const { id } = await correct(original, 'a', -60), carrier = await december(0)
+    await price(carrier, [{ amount: 500 }, { amount: -60, ref: { correctionId: id, originalUnderlayId: original } }])
+    const next = await december(1)
+    expect(await pending(next)).toEqual([])
+    await seed(`insert into public.customer_invoices(id, company_id, customer_id, billing_underlay_id, invoice_reference, partner_invoice_reference, status) values ($1, $2, $3, $4, 'BAR-1', 'BAR-1', 'credited')`, [uuid(0xd0001), A, own.id, carrier])
+    try { expect(await pending(next)).toMatchObject([{ remainingExVat: -60, reversal: false }]) } finally { await seed('delete from public.customer_invoices where id = $1', [uuid(0xd0001)]) }
+  }, LIMIT)
+
+  it('ett ändrat riktigt värde i en delvis uppskattad månad rättas bara på nästa faktura', async () => {
+    await deliver(daily(1, 25, 10))
+    await db.exec(`set session_replication_role = replica; delete from public.billing_underlays where source_system = 'ediel_utilts'; set session_replication_role = origin`)
+    const part = slots(26, 30, 10), original = await store(await save(estimate(part)), part)
+    await price(original, [{ amount: 300 }])
+    await deliver(daily(1, 30, 8))
+    expect(await rows('select 1 from gridex_billing_source.correction_journal where underlay_id = $1', [original])).toEqual([])
+    expect(await tasks()).toEqual([])
+    await correct(original, 'a', -60)
+    expect(await pending(await december(0))).toMatchObject([{ remainingExVat: -60 }])
+  }, LIMIT)
+
+  it('två underlag för samma anläggning och månad: bara det första bär rättelsen', async () => {
+    const original = await invoiced()
+    await deliver(daily(1, 30, 8))
+    await correct(original, 'a', -60)
+    const first = await december(0), second = await december(1)
+    await seed('update public.billing_underlays set underlay_month = 1 where id = $1', [second])
+    expect(await pending(first)).toMatchObject([{ remainingExVat: -60 }])
+    expect(await pending(second)).toEqual([])
+  }, LIMIT)
+
+  it('kunden som slutat: medarbetaren kan spara beslutet om kredit i ärendet', async () => {
+    const original = await invoiced()
+    await deliver(daily(1, 30, 8))
+    await seed(`update public.customer_supply_periods set end_date = '2026-11-30' where id = $1`, [own.supply])
+    await seed(`insert into public.permissions(id, key, name) values ($1, 'billing_underlay.write', 'x') on conflict do nothing`, [uuid(0xc0002)])
+    await seed(`insert into public.user_permissions(company_id, user_id, permission_id) select $1, $2, id from public.permissions where key = 'billing_underlay.write' on conflict do nothing`, [A, ACTOR])
+    const invoice = uuid(0xd0002)
+    try {
+      await correct(original, 'a', -60)
+      await service('select public.gridex_open_final_estimate_corrections_v1($1) r', [A])
+      await seed(`insert into public.customer_invoices(id, company_id, customer_id, billing_underlay_id, invoice_reference, partner_invoice_reference, status, issued_at) values ($1, $2, $3, $4, 'SLUT-1', 'SLUT-1', 'issued', now())`, [invoice, A, own.id, original])
+      const { id } = await one<{ id: string }>(`select id from public.customer_operation_tasks where task_type = 'billing_underlay_correction_review'`)
+      expect(await service('select public.gridex_decide_billing_underlay_correction_v1($1, $2, $3, $4, $5, $6) r', [A, id, ACTOR, 'credited', 'Slutlig rättelse', 'KR-1'])).toMatchObject({ kind: 'credited', replayed: false })
+    } finally {
+      await seed('delete from public.customer_invoices where id = $1', [invoice])
+      await seed('update public.customer_supply_periods set end_date = null where id = $1', [own.supply])
+    }
+  }, LIMIT)
+
+  it('raderna kan varken ändras, raderas eller tömmas', async () => {
+    const original = await invoiced()
+    await deliver(daily(1, 30, 8))
+    const { id } = await correct(original, 'a', -60)
+    await price(await december(0), [{ amount: 500 }, { amount: -60, ref: { correctionId: id, originalUnderlayId: original } }])
+    await seed(`insert into gridex_billing_source.annual_consumption_statements(company_id, customer_id, metering_point_id, source, annual_kwh) values ($1, $2, $3, 'customer', 5000)`, [A, own.id, own.point])
+    for (const table of ['estimate_settings', 'annual_consumption_statements', 'consumption_estimates', 'estimate_corrections', 'estimate_correction_applications']) {
+      for (const change of [`update gridex_billing_source.${table} set company_id = company_id`, `delete from gridex_billing_source.${table}`, `truncate gridex_billing_source.${table} cascade`]) {
+        await expect(db.exec(change), change).rejects.toThrow('estimate_evidence_is_append_only')
+      }
+    }
   }, LIMIT)
 
   it('ett annat bolag eller en vanlig användare når inget', async () => {

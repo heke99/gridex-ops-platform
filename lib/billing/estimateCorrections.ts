@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto'
 import { calculatePricingPreviewForUnderlay } from '@/lib/pricing/engine'
 import { retainedV1NumberDecimal, sumUtiltsDecimals } from '@/lib/ediel/utilts/exactDecimal'
-import { estimateRpc } from './estimatedConsumption'
+import { estimateRpc, onlyThisCustomer } from './estimatedConsumption'
 
 type Row = Record<string, unknown>
 type Line = { amountExVat: number | string; vatRate: number | string; metadata?: Row | null }
@@ -29,6 +29,11 @@ export function correctionAmounts(actual: Line[], billed: Line[]) {
   return [...amounts].sort(([a], [b]) => a - b).map(([vatRate, ore]) => ({ vatRate, amountExVat: ore / 100 }))
 }
 
+const issue = (original: Original, reason: string): EstimateCorrectionIssue => ({
+  underlayId: original.underlayId, customerId: original.customerId, meteringPointId: original.meteringPointId,
+  message: `Rättelsen av den uppskattade förbrukningen från ${original.periodStart.slice(0, 10)} ${reason}`,
+})
+
 export async function saveEstimateCorrections(input: {
   companyId: string
   actorUserId: string | null
@@ -45,24 +50,29 @@ export async function saveEstimateCorrections(input: {
       p_metering_point_id: input.meteringPointId, p_after_id: after,
     })
     for (const original of page) {
-      const values = await input.loadActual(original)
-      if (!values) continue
-      const valueKey = createHash('sha256').update(JSON.stringify(values.map((row) => [row.id, String(row.quantity_kwh)]).sort())).digest('hex')
-      if (valueKey === original.valueKey) continue
-      const totalKwh = sumUtiltsDecimals(values.map((row) => typeof row.quantity_kwh === 'number' ? retainedV1NumberDecimal(row.quantity_kwh) : String(row.quantity_kwh)))
-      const priced = await calculatePricingPreviewForUnderlay({
-        companyId: input.companyId, billingUnderlayId: original.underlayId, persist: false, actual: { totalKwh, items: values },
-      })
-      if (priced.status !== 'success') {
-        issues.push({ underlayId: original.underlayId, customerId: original.customerId, meteringPointId: original.meteringPointId,
-          message: `Rättelsen av den uppskattade förbrukningen från ${original.periodStart.slice(0, 10)} kunde inte prissättas: ${priced.errors.join(' ')}` })
-        continue
+      try {
+        const values = await input.loadActual(original)
+        if (!values) continue
+        const valueKey = createHash('sha256').update(JSON.stringify(values.map((row) => [row.id, String(row.quantity_kwh)]).sort())).digest('hex')
+        if (valueKey === original.valueKey) continue
+        const totalKwh = sumUtiltsDecimals(values.map((row) => typeof row.quantity_kwh === 'number' ? retainedV1NumberDecimal(row.quantity_kwh) : String(row.quantity_kwh)))
+        const priced = await calculatePricingPreviewForUnderlay({
+          companyId: input.companyId, billingUnderlayId: original.underlayId, persist: false, actual: { totalKwh, items: values },
+        })
+        if (priced.status !== 'success') {
+          issues.push(issue(original, `kunde inte prissättas: ${priced.errors.join(' ')}`))
+          continue
+        }
+        await estimateRpc('gridex_save_estimate_correction_v1', {
+          p_company_id: input.companyId, p_original_underlay_id: original.underlayId, p_value_ids: values.map((row) => row.id),
+          p_value_key: valueKey, p_actual_kwh: totalKwh, p_amounts: correctionAmounts(priced.lines, original.lines),
+          p_basis: { originalPricingRunId: original.pricingRunId, actualExVat: priced.totalExVat }, p_actor_user_id: input.actorUserId,
+        })
+      } catch (error) {
+        if (!onlyThisCustomer(error)) throw error
+        console.error('[estimate-corrections] customer correction failed', { companyId: input.companyId, underlayId: original.underlayId, error: error instanceof Error ? error.message : String((error as { message?: unknown })?.message ?? error) })
+        issues.push(issue(original, 'kunde inte sparas. Kontrollera periodens mätvärden och avtal. Kundens nästa faktura innehåller inte rättelsen förrän felet är löst.'))
       }
-      await estimateRpc('gridex_save_estimate_correction_v1', {
-        p_company_id: input.companyId, p_original_underlay_id: original.underlayId, p_value_ids: values.map((row) => row.id),
-        p_value_key: valueKey, p_actual_kwh: totalKwh, p_amounts: correctionAmounts(priced.lines, original.lines),
-        p_basis: { originalPricingRunId: original.pricingRunId, actualExVat: priced.totalExVat }, p_actor_user_id: input.actorUserId,
-      })
     }
     if (page.length < 200) break
     after = page[page.length - 1].underlayId

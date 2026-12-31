@@ -38,16 +38,16 @@ export async function saveEstimateSettingsAction(_previous: EstimateActionState,
   const privateAnnualKwh = whole(formData, 'private_annual_kwh', 1, 1_000_000)
   const privateApartmentAnnualKwh = whole(formData, 'private_apartment_annual_kwh', 1, 1_000_000)
   const businessAnnualKwh = whole(formData, 'business_annual_kwh', 1, 100_000_000)
-  const maxConsecutiveMonths = whole(formData, 'max_consecutive_months', 1, 7)
+  const maxConsecutiveMonths = whole(formData, 'max_consecutive_months', 1, 2)
   const waitDays = whole(formData, 'wait_days', 1, 60)
   if (expectedRevision === null || privateAnnualKwh === null || privateApartmentAnnualKwh === null || businessAnnualKwh === null || maxConsecutiveMonths === null || waitDays === null) {
-    return { status: 'error', message: 'Ange hela tal. Antal månader kan vara 1–7 och väntetiden 1–60 dagar.' }
+    return { status: 'error', message: 'Ange hela tal. Antal månader kan vara 1–2 och väntetiden 1–60 dagar.' }
   }
   try {
     const saved = await saveEstimateSettings({ ...allowed, expectedRevision,
       settings: { privateAnnualKwh, privateApartmentAnnualKwh, businessAnnualKwh, maxConsecutiveMonths, waitDays } })
     revalidatePath('/admin/billing/settings')
-    return { status: 'saved', message: 'Inställningarna är sparade. De gäller uppskattningar som görs efteråt.', revision: saved.revision }
+    return { status: 'saved', message: expectedRevision === 0 ? 'Schablonvärdena är godkända och används nästa gång fakturorna förbereds.' : 'Inställningarna är sparade. De gäller uppskattningar som görs efteråt.', revision: saved.revision }
   } catch (error) {
     const message = (error as { message?: unknown } | null)?.message
     return { status: 'error', message: message === 'estimate_settings_revision_conflict'
@@ -70,7 +70,7 @@ export async function saveAnnualConsumptionAction(_previous: EstimateActionState
     await saveAnnualConsumption({ ...allowed, customerId, meteringPointId, source, annualKwh, note: note || null })
     revalidatePath('/admin/billing/settings')
     return { status: 'saved', message: 'Årsförbrukningen är sparad och används nästa gång fakturorna förbereds.' }
-  } catch {
-    return { status: 'error', message: FAILED }
+  } catch (error) {
+    return { status: 'error', message: (error as { message?: unknown } | null)?.message === 'estimate_templates_unapproved' ? 'Godkänn schablonvärdena innan en schablon bekräftas för kunden.' : FAILED }
   }
 }

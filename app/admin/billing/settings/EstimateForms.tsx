@@ -18,7 +18,7 @@ const FIELDS = [
   ['private_annual_kwh', 'privateAnnualKwh', 'Privatperson, kWh per år'],
   ['private_apartment_annual_kwh', 'privateApartmentAnnualKwh', 'Privatperson i lägenhet, kWh per år'],
   ['business_annual_kwh', 'businessAnnualKwh', 'Företag, kWh per år (förslag som bekräftas för varje kund)'],
-  ['max_consecutive_months', 'maxConsecutiveMonths', 'Högst antal uppskattade månader i rad'],
+  ['max_consecutive_months', 'maxConsecutiveMonths', 'Högst antal uppskattade månader i rad (1 eller 2)'],
   ['wait_days', 'waitDays', 'Dagar att vänta på mätvärden efter månadens slut'],
 ] as const
 
@@ -42,13 +42,13 @@ export function EstimateSettingsForm({ companyId, settings, canWrite }: { compan
           </label>
         ))}
       </fieldset>
-      {canWrite ? <button type="submit" disabled={pending} className={button}>{pending ? 'Sparar…' : 'Spara inställningar'}</button> : null}
+      {canWrite ? <button type="submit" disabled={pending} className={button}>{pending ? 'Sparar…' : (state.revision ?? settings.revision) === 0 ? 'Godkänn schablonvärdena' : 'Spara inställningar'}</button> : null}
     </form>
   )
 }
 
-export function AnnualConsumptionForm({ companyId, customerId, meteringPointId, templateKwh, canWrite }: {
-  companyId: string; customerId: string; meteringPointId: string; templateKwh: number | null; canWrite: boolean
+export function AnnualConsumptionForm({ companyId, customerId, meteringPointId, templateKwh, unconfirmedKwh, canWrite }: {
+  companyId: string; customerId: string; meteringPointId: string; templateKwh: number | null; unconfirmedKwh: number | null; canWrite: boolean
 }) {
   const [state, action, pending] = useActionState(saveAnnualConsumptionAction, IDLE)
   return (
@@ -65,7 +65,7 @@ export function AnnualConsumptionForm({ companyId, customerId, meteringPointId, 
       <fieldset disabled={pending || !canWrite} className="grid gap-3 md:grid-cols-3">
         <legend className="sr-only">Årsförbrukning</legend>
         <label className="text-sm font-semibold text-slate-900">Årsförbrukning, kWh
-          <input name="annual_kwh" inputMode="numeric" required defaultValue={templateKwh ?? ''} className={input} />
+          <input name="annual_kwh" inputMode="numeric" required defaultValue={unconfirmedKwh ?? templateKwh ?? ''} className={input} />
         </label>
         <label className="text-sm font-semibold text-slate-900">Uppgiften kommer från
           <select name="source" required defaultValue="" className={input}>
@@ -73,7 +73,7 @@ export function AnnualConsumptionForm({ companyId, customerId, meteringPointId, 
             <option value="grid_owner">Nätägaren</option>
             <option value="contract">Avtalet</option>
             <option value="customer">Kunden</option>
-            <option value="template">Schablon som jag bekräftar</option>
+            {templateKwh !== null ? <option value="template">Schablon som jag bekräftar</option> : null}
           </select>
         </label>
         <label className="text-sm font-semibold text-slate-900">Anteckning

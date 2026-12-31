@@ -11,6 +11,8 @@ export type OpenEstimateCorrection = {
   billedKwh: string
   actualKwh: string
   partlyApplied: boolean
+  /** Originalfakturan är krediterad eller ersatt. Det som redan är rättat återförs. */
+  reversal?: boolean
   vatRate: number
   remainingExVat: number
 }
@@ -42,7 +44,9 @@ export function estimateCorrectionLines(corrections: OpenEstimateCorrection[], i
     const amount = net / 100
     lines.push({
       lineType: 'estimate_correction',
-      description: `Rättelse för ${monthName(correction.billingMonth)}: uppskattad ${kwh(billed)} kWh, verklig ${kwh(actual)} kWh, skillnad ${kwh(Math.round((actual - billed) * 1e6) / 1e6)} kWh`
+      description: correction.reversal
+        ? `Återföring av tidigare rättelse för ${monthName(correction.billingMonth)}: fakturan för månaden är krediterad och ersätts av en ny` + (net !== whole ? ' (del av avdraget, resten dras av på nästa faktura)' : '')
+        : `Rättelse för ${monthName(correction.billingMonth)}: uppskattad ${kwh(billed)} kWh, verklig ${kwh(actual)} kWh, skillnad ${kwh(Math.round((actual - billed) * 1e6) / 1e6)} kWh`
         + (net !== whole ? ' (del av avdraget, resten dras av på nästa faktura)' : correction.partlyApplied ? ' (återstår efter tidigare rättelse)' : ''),
       quantity: 1, unit: 'st', unitPriceExVat: amount, amountExVat: amount, vatRate: correction.vatRate, vatAmount: 0, amountIncVat: 0,
       sortOrder: 10_000 + lines.length,
@@ -50,7 +54,7 @@ export function estimateCorrectionLines(corrections: OpenEstimateCorrection[], i
         vat_rate_explicit: true,
         estimate_correction: {
           correctionId: correction.correctionId, originalUnderlayId: correction.originalUnderlayId, revision: correction.revision,
-          billingMonth: correction.billingMonth, billedKwh: correction.billedKwh, actualKwh: correction.actualKwh,
+          billingMonth: correction.billingMonth, billedKwh: correction.billedKwh, actualKwh: correction.actualKwh, ...(correction.reversal ? { reversal: true } : {}),
         },
       },
     })
