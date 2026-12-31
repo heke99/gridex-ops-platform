@@ -4,6 +4,7 @@ import type { Case } from './companyIsolationProbe'
 import { MEMBER } from './twoCompanySeedGraph'
 
 export const ownerDraft = `
+  delete from gridex_first_z03.resends;
   delete from gridex_first_z03.receipts;
   delete from gridex_first_z03.first_messages;
   delete from gridex_first_z03.origins;

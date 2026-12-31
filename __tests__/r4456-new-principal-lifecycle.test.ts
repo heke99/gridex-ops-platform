@@ -118,6 +118,7 @@ beforeAll(async () => {
       await applyForwardMigration(db, '20270120679296_internal_offer_signature_lock.sql')
       await applyForwardMigration(db, '20270120679302_ediel_rule_edition_utilts_header.sql')
       await applyForwardMigration(db, '20270120679701_legal_version_publication_identity.sql')
+      await applyForwardMigration(db, '20270120680050_first_mail_approval_page.sql')
     }
   })
   // Supabase Auth lägger inbjudans adress i minnets inkorg.
@@ -689,8 +690,8 @@ it('kräver ägarens kundbundna beslut före signering och ett separat transport
   expect(pending).toMatchObject({ allowed: false, pending: false, bindingId: expect.any(String) })
   const subject = { contractId: draft.contract_id }
   expect(await firstZ03Allowed(company, subject)).toBe(false)
-  const result = await submit(approveFirstZ03Action.bind(null, company, pending.bindingId!), { ...draft, first_z03: 'approve' })
-  expect(result.status, result.message).toBe('ok')
+  const result = await submit(approveFirstZ03Action.bind(null, company, pending.bindingId!), { contract_choice: draft.customer_id + '/' + draft.contract_id, first_z03: 'approve' })
+  expect(result.beslut).toBe('anmalan-godkand')
   expect(await readFirstZ03Status(company)).toMatchObject({ allowed: false, pending: true })
   expect(await firstZ03Allowed(company, subject)).toBe(false)
   expect(boundary.sent).not.toHaveBeenCalled()
@@ -1184,7 +1185,7 @@ it('visar varför handläggaren ännu inte kan förbereda Z03', async () => {
     const details = await summary()
     expect(details.includes(customerId)).toBe(true)
     expect(details.includes(pointId)).toBe(true)
-    const prepare = details.match(/<form\b[^>]*>[^]*?<\/form>/g)?.find(r => r.includes('Anmäl leverantörsbyte'))
+    const prepare = details.match(/<form\b[^>]*>[^]*?<\/form>/g)?.find(r => r.includes('Anmäl leverantörsbyte') && r.includes('name="forceRegenerate"'))
     expect(prepare).toBeTruthy()
     const { prepareZ03WithReasonAction } = await import('@/app/admin/operations/switches/prepare-outbound-action')
     expect(field(prepare!, 'switchRequestId')).toBe(id)
