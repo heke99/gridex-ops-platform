@@ -138,11 +138,50 @@ export function lifecycleDecisionTypeForCase(caseType: string | null | undefined
   return null
 }
 
+type StoredWithdrawal = Pick<CustomerCaseRow, 'id' | 'case_type' | 'customer_contract_id' | 'status' | 'source' | 'metadata' | 'created_at'> & { withdrawal_possible: boolean | null }
+
+/** Samma regel som databasens withdrawal_active_v1 och withdrawal_since_v1: ett makulerat ärende stoppar inget,
+ * och ett avtal som kunden tecknar efter ångern berörs inte. Kan ärendet inte läsas ligger stoppet kvar. */
+async function withdrawalReleases(supabase: SupabaseClient, caseId: string | null, companyId: string | null | undefined, customerId: string,
+  target: Pick<SwitchLifecycleTarget, 'contractId' | 'meteringPointId'>): Promise<boolean> {
+  if (!caseId || !companyId) return false
+  const { data, error } = await supabase.from('customer_cases')
+    .select('id, case_type, customer_contract_id, status, withdrawal_possible, source, metadata, created_at')
+    .eq('company_id', companyId).eq('id', caseId).limit(1)
+  if (error) throw error
+  const row = (data as StoredWithdrawal[] | null)?.[0]
+  if (!row || row.case_type !== 'withdrawal') return false
+  if (row.source === 'customer_portal_withdrawal_v1') {
+    if (!row.customer_contract_id) return false
+    const { data: open, error: openError } = await supabase.from('customer_legal_records').select('id')
+      .eq('company_id', companyId).eq('contract_id', row.customer_contract_id).eq('kind', 'withdrawal_request').is('closed_at', null).limit(1)
+    if (openError) throw openError
+    if (!open?.length) return true
+  } else if (row.status === 'cancelled' || ((row.status === 'resolved' || row.status === 'closed') && row.withdrawal_possible === false)) return true
+  if (row.customer_contract_id) return false
+
+  const stop = (row.metadata as { switchStop?: { at?: unknown } } | null)?.switchStop?.at
+  const since = typeof stop === 'string' && Number.isFinite(Date.parse(stop)) ? stop : row.created_at
+  if (!since) return false
+  let later = supabase.from('customer_contracts').select('id').eq('company_id', companyId).gt('created_at', since)
+  if (target.contractId) later = later.eq('id', target.contractId)
+  else {
+    // Avtalet är inte valt än. Det nya avtalet släpper kontrollen här, och det valda avtalet prövas sedan för sig.
+    later = later.eq('customer_id', customerId)
+    if (target.meteringPointId) later = later.or(`metering_point_id.is.null,metering_point_id.eq.${target.meteringPointId}`)
+  }
+  const { data: agreements, error: agreementError } = await later.limit(1)
+  if (agreementError) throw agreementError
+  return Boolean(agreements?.length)
+}
+
 /** Ett ångerärende utan avtal sparar plats från kundens senaste byte. Omfattningen är den som handläggaren valde. */
 function withdrawalScope(caseRow: CustomerCaseRow) {
   if (caseRow.case_type !== 'withdrawal' || caseRow.customer_contract_id) return null
   const { scopeType, scopeId } = (caseRow.metadata ?? {}) as Record<string, unknown>
+  // Databasen (withdrawal_at_place_v1) läser också ärendets egen plats när valet saknar id.
   const id = exactScopeId(typeof scopeId === 'string' ? scopeId : null)
+    ?? exactScopeId(scopeType === 'site' ? caseRow.site_id : scopeType === 'metering_point' ? caseRow.metering_point_id : null)
   if ((scopeType === 'site' || scopeType === 'metering_point') && id) return { type: scopeType, id } as const
   return { type: 'customer', id: null } as const
 }
@@ -241,13 +280,13 @@ export async function findActiveSwitchLifecycleBlock(
   try {
     let decisionQuery = supabase
       .from('customer_lifecycle_decisions')
-      .select('id, company_id, customer_id, decision_type, scope_type, scope_id, reason, created_at')
+      .select('id, company_id, customer_id, decision_type, scope_type, scope_id, reason, created_at, source_customer_case_id')
       .eq('customer_id', params.customerId)
       .in('decision_type', ['withdrawal', 'cancelled', 'rejected'])
       .or(scopedDecisionFilters.join(','))
       .order('created_at', { ascending: false })
       .order('id', { ascending: false })
-      .limit(1)
+      .limit(200)
 
     if (params.companyId) decisionQuery = decisionQuery.eq('company_id', params.companyId)
 
@@ -274,7 +313,10 @@ export async function findActiveSwitchLifecycleBlock(
           createdAt: row.created_at ? String(row.created_at) : null,
         }
 
-        if (scopeMatches(block, target)) return block
+        if (!scopeMatches(block, target)) continue
+        if (block.decisionType === 'withdrawal' && await withdrawalReleases(supabase,
+          exactScopeId(row.source_customer_case_id as string | null | undefined), params.companyId, params.customerId, target)) continue
+        return block
       }
     }
   } catch (error) {
