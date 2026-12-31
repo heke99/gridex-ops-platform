@@ -64,8 +64,8 @@ async function prepare(db: PGlite, billing: BillingMode) {
   // Activation also records any interrupted reply. The receipt belongs to 21.0.
   await applyForwardMigration(db, '20270120602000_ediel_prodat_receive_every_subtype')
   await applyProductionOffset(db)
-  // Fakturamånaden och Mina sidor. installJourneyMigrations lägger in samma filer i nummerordning.
-  if (!journey) for (const file of ['20270120680500_billing_month_same_clock_after_end', '20270120680501_portal_month_same_clock_after_end']) await applyForwardMigration(db, file)
+  // Fakturamånaden och Mina sidor. installJourneyMigrations hoppar över dem.
+  for (const file of ['20270120680500_billing_month_same_clock_after_end', '20270120680501_portal_month_same_clock_after_end']) await applyForwardMigration(db, file)
   for (const file of ['20261001012305_ediel_customer_record_class_retention.sql', '20261001070000_ediel_finance_copy_class_retention.sql'])
     await db.exec(readFileSync('supabase/migrations/' + file, 'utf8').match(/^INSERT INTO gridex_ediel_retention\.\w+_class_catalog[\s\S]*?;/m)![0].replace(/;$/, ' on conflict do nothing;'))
   await insertMigrationReferenceRows(db, ['gridex_ediel_retention.invoice_file_catalog', 'gridex_ediel_readiness.source_editions',
