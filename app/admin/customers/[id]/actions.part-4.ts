@@ -38,6 +38,7 @@ import { normalizeUuidOrNull } from "@/lib/validation/uuid"
 import { createHash } from 'node:crypto'
 import { createCustomerCase, CUSTOMER_CASE_IN_PROGRESS_MESSAGE } from "@/lib/customer-cases/db"
 import { assessWithdrawal } from "@/lib/customer-cases/engine"
+import { stockholmDayOf } from "@/lib/customers/poaReadiness"
 import { stockholmDateTimeInputToUtc } from "@/lib/time/stockholm"
 import type { ContractWithdrawalPreview } from "./withdrawal-decision-form"
 import { formValue, insertAuditLog, normalizeDateOrNull, normalizePartnerExportKind, normalizePriceAreaOrNull, toBoolean } from './actions.part-1'
@@ -422,7 +423,9 @@ export async function registerCustomerLifecycleDecisionAction(
   if (stockholmReceivedAt !== null && legacyReceivedAt !== null) {
     throw new ContractWithdrawalReviewError("Ange mottagningstiden en gång.");
   }
-  let receivedAt = normalizeDateOrNull(legacyReceivedAt) ?? new Date().toISOString();
+  const legacyTime = normalizeDateOrNull(legacyReceivedAt);
+  const receivedTimeGiven = Boolean(stockholmReceivedAt || legacyTime);
+  let receivedAt = legacyTime ?? new Date().toISOString();
   if (stockholmReceivedAt) {
     try {
       receivedAt = stockholmDateTimeInputToUtc(stockholmReceivedAt, formValue(formData, "received_at_offset"));
@@ -690,12 +693,14 @@ export async function registerCustomerLifecycleDecisionAction(
       blockBilling,
     },
     actorUserId: actor.id,
-    operationKey: createHash("sha256").update(JSON.stringify([companyId, customerId, decisionType, scopeType, scopeId, receivedAt])).digest("hex"),
+    // Utan angiven tid är samma beslut samma dag ett och samma ärende, så att ett dubbelklick inte ger två.
+    operationKey: createHash("sha256").update(JSON.stringify([companyId, customerId, decisionType, scopeType, scopeId, receivedTimeGiven ? receivedAt : stockholmDayOf(receivedAt)])).digest("hex"),
   }).catch((error: unknown) => {
     if (!(error instanceof Error) || error.message !== CUSTOMER_CASE_IN_PROGRESS_MESSAGE) throw error;
     redirect(`/admin/customers/${encodeURIComponent(customer.id)}?tab=lifecycle-decisions&decision=in-progress#lifecycle-decisions`);
   });
 
+  const savedReceivedAt = customerCase.metadata?.receivedAt;
   // The decision's effect for the chosen scope is one transaction.
   const { error: decisionError } = await supabaseService.rpc(
     "gridex_register_customer_lifecycle_decision_v1",
@@ -706,7 +711,7 @@ export async function registerCustomerLifecycleDecisionAction(
       p_decision_type: decisionType,
       p_scope_type: scopeType,
       p_scope_id: scopeType === "customer" ? null : selectedContractId ?? scopeId,
-      p_received_at: receivedAt,
+      p_received_at: typeof savedReceivedAt === "string" ? savedReceivedAt : receivedAt,
       p_reason: reason,
     },
   );

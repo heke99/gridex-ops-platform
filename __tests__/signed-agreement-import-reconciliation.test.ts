@@ -152,3 +152,32 @@ describe('successful draft creation continuation',()=>{
   expect(io.create).toHaveBeenCalledOnce();expect(io.upload).not.toHaveBeenCalled();expect(io.save).not.toHaveBeenCalled()
  })
 })
+
+describe('manuellt mixavtal', () => {
+  const form = (fields: Record<string, string>) => {
+    const data = new FormData()
+    for (const [key, value] of Object.entries({ customer_id: 'customer-a', contract_name: 'Mix', override_reason: 'Prov', contract_type: 'mixed', fixed_price_ore_per_kwh: '80', spot_markup_ore_per_kwh: '5', signing_method: 'draft', ...fields })) data.set(key, value)
+    if (fields.signing_method === 'uploaded_signed') { data.set('signed_agreement_file', file); data.set('signed_date', '2026-12-30') }
+    return data
+  }
+  const create = async (fields: Record<string, string>) => (await import('@/components/admin/customers/contracts/actions')).createContractAction(form(fields))
+  beforeEach(() => { io.create.mockResolvedValue({ id: 'contract-created', status: 'draft' }) })
+
+  it.each([[{}], [{ mixed_interval_resolution: '' }], [{ mixed_interval_resolution: 'okänt' }]])('kräver hur den rörliga delen räknas: %j', async (fields) => {
+    await expect(create(fields)).resolves.toEqual({ status: 'invalid', field: 'mixed_interval_resolution', message: 'Välj hur den rörliga delen i mixavtalet räknas: per månad, timme eller kvart.' })
+    expect(io.create).not.toHaveBeenCalled()
+  })
+  it.each(['monthly', 'hourly', 'quarterly'])('sparar %s i avtalets prisbild', async (value) => {
+    await expect(create({ mixed_interval_resolution: value })).rejects.toThrow('REDIRECT:')
+    expect(io.create.mock.calls[0][0].priceSnapshot).toMatchObject({ interval_resolution: value, spotMarkupOrePerKwh: 5 })
+  })
+  it.each(['hourly', 'quarterly'])('ett redan signerat mixavtal med %s kräver bekräftat samtycke', async (value) => {
+    await expect(create({ signing_method: 'uploaded_signed', mixed_interval_resolution: value })).resolves.toMatchObject({ status: 'invalid', field: 'dynamic_price_consent' })
+    expect(io.create).not.toHaveBeenCalled()
+  })
+  it('ett mixavtal per månad kräver inte samtycket, och andra avtalstyper får ingen uppgift i prisbilden', async () => {
+    await expect(create({ signing_method: 'uploaded_signed', mixed_interval_resolution: 'monthly' })).rejects.toThrow('REDIRECT:')
+    await expect(create({ contract_type: 'variable_monthly', mixed_interval_resolution: 'hourly' })).rejects.toThrow('REDIRECT:')
+    expect(io.create.mock.calls[1][0].priceSnapshot).not.toHaveProperty('interval_resolution')
+  })
+})
