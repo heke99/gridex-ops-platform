@@ -1996,6 +1996,7 @@ if (process.env.OWNER_ROUTES_NATIVE) it('två sessioner öppnar samma väg en g�
     try { expect(await sync()).toMatchObject({ opened: 1, failed: 0 }) } finally { spy.mockRestore(); await last; await db.exec('rollback') }
     return call! as [string, unknown[]]
   }
+  const run = async () => { await db.exec('begin'); const result = await sync(); await last; await db.exec('commit'); return result }
   await newApproval(); expect(await finish()).toMatchObject({ status: 'live' })
   const first = uid(7802), second = uid(7803)
   await moveNetwork(1, first, 'ny@motpart.example')
@@ -2003,15 +2004,14 @@ if (process.env.OWNER_ROUTES_NATIVE) it('två sessioner öppnar samma väg en g�
   let call = await planned()
   for (const session of [one, two]) await session.query('begin; set local role service_role')
   await one.query(...call)
-  const late = two.query(...call).then(() => 'klar', (error: Error) => error.message)
-  await waitsForLock(db, pid)
+  // Den andra körningen får besked direkt och skriver inget. Vägen tas i nästa körning om den första inte blir klar.
+  expect((await two.query(...call)).rows).toEqual([{ value: { status: 'held' } }])
   await one.query('commit')
-  console.info(`[prov] den andra sessionen: ${await late}`)
   await two.query('commit')
   const open = async () => (await routesTo(1)).filter(row => row.open).map(row => `${row.family} ${row.registry}`)
   expect(await open()).toEqual([`EDIEL_ACK ${first}`, `PRODAT ${first}`])
   expect((await routesTo(1)).filter(row => row.registry === first)).toHaveLength(2)
-  expect(await sync()).toMatchObject({ opened: 0, failed: 0, remaining: 0 })
+  expect(await run()).toMatchObject({ opened: 0, failed: 0, remaining: 0 })
 
   // En person stänger vägen. Flytten som redan är på gång väntar och ser sedan stängningen.
   await db.exec('begin')
@@ -2026,7 +2026,7 @@ if (process.env.OWNER_ROUTES_NATIVE) it('två sessioner öppnar samma väg en g�
   await one.query('commit')
   expect(await moved).not.toBe('klar')
   await two.query('rollback')
-  expect(await sync()).toMatchObject({ opened: 0, failed: 0 })
+  expect(await run()).toMatchObject({ opened: 0, failed: 0 })
   expect((await routesTo(1)).filter(row => row.registry === second)).toEqual([])
   expect((await routesTo(1)).filter(row => row.open && row.family === 'PRODAT')).toEqual([])
 }, 300_000)
