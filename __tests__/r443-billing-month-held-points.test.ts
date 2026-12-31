@@ -90,11 +90,12 @@ beforeAll(async () => {
 afterAll(fixture.closeUnderlayDatabase)
 beforeEach(async () => { io.estimates = false; await fixture.resetUnderlays(); await seed(`update public.metering_points set measurement_type = 'consumption'`) })
 
-const run = async () => {
+const run = async (automated = false) => {
   // Mätvärdenas faktureringsspärr har egna prov; källans kvalificering är utbytt i fixturen.
   await seed(`update public.normalized_metering_values set billing_gate_snapshot = '{"status":"eligible"}'`)
   const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
-  return generateBillingUnderlaysForMonth({ companyId: A, billingMonth: '2026-11', createdBy: fixture.ACTOR })
+  return generateBillingUnderlaysForMonth({ companyId: A, billingMonth: '2026-11', createdBy: fixture.ACTOR,
+    ...(automated ? { automationRun: { id: uuid(915), lockToken: uuid(916) } } : {}) })
 }
 const of = async (point: string) => rows<{ id: string; kwh: number }>(`select id, total_kwh::float8 kwh from public.billing_underlays where metering_point_id = $1 and status in ('pending','received','validated','exported')`, [point])
 const invoice = (id: string, status: string) => seed(`insert into public.customer_invoices(company_id, customer_id, billing_underlay_id, invoice_reference, partner_invoice_reference, status) values ($1, $2, $3::uuid, $3::uuid::text, $3::uuid::text, $4)`, [A, own.id, id, status])
@@ -233,7 +234,7 @@ it('sista tillåtna uppskattningen binds i en annan körning före lagring, bara
 describe('E2: fel nivå i mejlfilen', () => {
   // Ladda månadsmotorn även när bara de här två fallen körs.
   beforeAll(async () => { await import('@/lib/billing/underlayEngine') }, 180_000)
-  it.each(['före uppskattning', 'vid bindning'])('en avvikelse %s håller bara den berörda företagskunden', async when => {
+  it.each([['före uppskattning', true], ['vid bindning', true], ['före uppskattning', false], ['vid bindning', false]] as const)('en avvikelse %s håller bara den berörda företagskunden (automatisk %s)', async (when, automated) => {
     io.estimates = true
     const caseId = uuid(0x460), [start, end] = fixture.NOVEMBER
     await seed("update public.customers set customer_type='business' where id=$1", [own.id])
@@ -252,9 +253,10 @@ describe('E2: fel nivå i mejlfilen', () => {
       await deliver(whole(700), { who: other })
       if (when === 'före uppskattning') await file()
       else io.beforeStore = file
-      const result = await run()
+      const result = await run(automated)
       expect(io.beforeStore).toBeNull()
-      expect(result).toMatchObject({ readyForPricing: 1, needsReview: 1, failedCustomerIds: [own.id] })
+      expect(result).toMatchObject({ readyForPricing: 1, needsReview: 1 })
+      if (automated) expect(result.failedCustomerIds).toEqual([own.id])
       expect(result.results.find(row => row.status === 'needs_review')?.warnings).toContainEqual(expect.stringContaining('estimate_mail_review'))
       expect(await of(own.point)).toEqual([])
       expect((await of(other.point)).map(row => row.kwh)).toEqual([700])
