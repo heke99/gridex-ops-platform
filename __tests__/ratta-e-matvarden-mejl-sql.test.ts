@@ -222,6 +222,11 @@ describe('uteblivet svar och eget val', () => {
     await requestMeteringValuesByMail({ companyId: A, actorUserId: handler, caseId: (await theCase()).id }); await send()
     expect(state.sent).toHaveLength(1)
   })
+  it('ett eget val för en begäran i testmiljön skickar inget', async () => {
+    await turnOn(); await seed(`update public.ediel_messages set environment = 'test'`)
+    await requestMeteringValuesByMail({ companyId: A, actorUserId: handler, dataRequestId: request }); await send()
+    expect([(await theCase()).action_code, state.sent]).toEqual(['testmiljo', []])
+  })
   it('handläggaren kan begära via mejl direkt och får inget andra mejl', async () => {
     await turnOn(); await requestMeteringValuesByMail({ companyId: A, actorUserId: handler, dataRequestId: request }); await send(); await sweep()
     const again = await requestMeteringValuesByMail({ companyId: A, actorUserId: handler, dataRequestId: request }); await send()

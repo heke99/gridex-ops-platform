@@ -55,6 +55,8 @@ Sex filer är låsta av andra spår och är inte ändrade i grenen. Färdiga rä
 - En begäran som hör till testmiljön mejlas aldrig till den riktiga nätägaren.
 - Säger filen inte om en tid är början eller slut på ett värde stoppas den. Systemet gissar inte.
 
+Kontrollsumma (sha256) för `20270120679850_metering_mail_cases.sql`: `e267fab53e76c4f4560bb6028b9bd646e6b44c6ea89d805dae8c72d1c6219273`
+
 ## Ägarbeslut
 
 1. Ska godkända mejlvärden få faktureras? I dag krävs Ediel-värden.

@@ -366,6 +366,21 @@ export async function runMeteringMailSweep(input: { limit?: number; now?: Date }
   return result
 }
 
+/** Miljön som begäran faktiskt skickades i. Går den inte att visa räknas begäran som test och inget mejl går. */
+async function sentEnvironment(companyId: string, dataRequestId: string): Promise<string | null> {
+  const outbound = await tenantSelect(companyId, 'outbound_requests', 'id').eq('source_type', 'grid_owner_data_request').eq('source_id', dataRequestId).limit(50)
+  if (outbound.error) throw outbound.error
+  const sent = () => tenantSelect(companyId, 'ediel_messages', 'environment').eq('direction', 'outbound').eq('message_code', 'E73')
+  const ids = ((outbound.data ?? []) as unknown as Array<{ id: string }>).map(row => row.id), none = Promise.resolve({ data: [], error: null })
+  const found = await Promise.all([sent().eq('grid_owner_data_request_id', dataRequestId).limit(50), ids.length ? sent().in('outbound_request_id', ids).limit(50) : none])
+  const seen = new Set<string>()
+  for (const { data, error } of found) {
+    if (error) throw error
+    for (const row of (data ?? []) as unknown as Array<{ environment: string }>) seen.add(row.environment)
+  }
+  return seen.size === 1 ? [...seen][0] : null
+}
+
 /** Handläggarens val "Begär via mejl", för ett ärende eller direkt för en begäran. Behörigheten har prövats av anroparen. */
 export async function requestMeteringValuesByMail(input: { companyId: string; actorUserId: string; caseId?: string; dataRequestId?: string }): Promise<{ caseId: string; message: string }> {
   let row = input.caseId ? await readCase(input.companyId, input.caseId) : null
@@ -374,7 +389,7 @@ export async function requestMeteringValuesByMail(input: { companyId: string; ac
     if (found.error) throw found.error
     if (found.data) {
       const request = record(found.data)
-      row = await openCase({ companyId: input.companyId, requestId: input.dataRequestId, request, environment: text(record(request.request_payload).ediel_environment), decision: 'handlaggare', reason: 'En medarbetare valde att begära värdena via mejl.' })
+      row = await openCase({ companyId: input.companyId, requestId: input.dataRequestId, request, environment: await sentEnvironment(input.companyId, input.dataRequestId), decision: 'handlaggare', reason: 'En medarbetare valde att begära värdena via mejl.' })
       if (!row) throw new Error('Begäran saknar en tydlig period.')
     }
   }

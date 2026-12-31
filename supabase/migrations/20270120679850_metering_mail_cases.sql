@@ -422,6 +422,11 @@ begin
   if (v_cover ->> 'complete')::boolean then
     update public.metering_request_cases set status = 'lost', step = 'klart', resolved_at = now(), resolved_by = p_actor_user_id,
       action_code = null, action_text = null, resolution_note = 'Värdena från mejlet är godkända.', reopened_at = null, updated_at = clock_timestamp() where id = c.id;
+    -- Mejlbegäran avslutas i samma steg, så att ingen påminnelse kan gå efter godkännandet.
+    update public.manual_email_outbox set status = 'failed', last_error_code = 'metering_case_stopped', next_attempt_at = null, updated_at = now()
+      where company_id = p_company_id and request_id = c.information_request_id and status in ('queued', 'blocked_tenant_state');
+    update public.grid_owner_information_requests set status = 'completed', dispatch_status = 'completed', completed_at = now(), next_follow_up_at = null, updated_at = now()
+      where company_id = p_company_id and id = c.information_request_id and status not in ('completed', 'cancelled');
   else
     update public.metering_request_cases set status = 'behover_atgard', step = 'granska', action_code = 'delar_saknas',
       action_text = 'Värden saknas fortfarande för delar av perioden.', resolved_at = null, resolved_by = null, updated_at = clock_timestamp() where id = c.id;
