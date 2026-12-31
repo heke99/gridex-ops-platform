@@ -4,6 +4,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import { getRoleProfilePermissions } from '@/lib/admin/accessModel'
 import { applyForwardMigration, isCaptured } from './forwardMigration'
 import { insertMigrationReferenceRows } from './migrationReferenceRows'
+import { registrySeeds } from './registryRpcIsolation'
 import { SESSION } from './companyIsolationProbe'
 import { COLLEAGUE, COMPANY, MARK, MEMBER, PLATFORM_ADMIN, seedTwoCompanyGraph, type RowOverrides, type Side } from './twoCompanySeedGraph'
 
@@ -42,7 +43,7 @@ export const ROWS: RowOverrides = {
 
 export async function createIsolationDatabase(db: PGlite) {
   await insertMigrationReferenceRows(db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog'])
-  const graph = await seedTwoCompanyGraph(db, ROWS)
+  const graph = await seedTwoCompanyGraph(db, { ...ROWS, ...registrySeeds })
   const permissions = [...new Set([...getRoleProfilePermissions('super_admin'), ...getRoleProfilePermissions('company_admin'), ...getRoleProfilePermissions('operations_manager'), ...EXTRA_PERMISSIONS])]
   await db.exec('set session_replication_role = replica')
   await db.exec('delete from public.user_permissions; delete from public.user_permission_overrides; delete from public.admin_users; delete from public.user_roles; delete from public.user_profiles')

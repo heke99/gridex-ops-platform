@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { applyPendingMigrations, createIsolationDatabase } from './helpers/companyIsolationDatabase'
 import { IsolationProbe, isEmpty, outcomeKey, SESSION, UNKNOWN_ID, type Outcome, type Role, type Signature } from './helpers/companyIsolationProbe'
+import { registryRpcs, checkRegistryRpc } from './helpers/registryRpcIsolation'
 import { argumentsFor, CASES } from './helpers/rpcCompanyCases'
 import { CHANGED_IN_PLACE, CROSS_COMPANY, WEAK_CONTROL, WITHOUT_ID } from './helpers/rpcCompanyExceptions'
 import { COMPANY, MEMBER, PLATFORM_ADMIN, fixedId, type Row, type SeedGraph } from './helpers/twoCompanySeedGraph'
@@ -40,6 +41,7 @@ beforeAll(async () => {
   probe = await IsolationProbe.create(db, graph)
   await probe.captureBaseline()
   surface = await probe.signatures(NAMES)
+  for (const name of registryRpcs) expect(surface.filter(item => item.name === name), name).toHaveLength(1)
 }, 600_000)
 afterAll(async () => { await db?.close() })
 
@@ -48,6 +50,10 @@ function run(name: string): Promise<Run[]> {
   if (known) return known
   const started = (async () => {
     const runs: Run[] = []
+    if (registryRpcs.includes(name)) {
+      const signatures = surface.filter(item => item.name === name)
+      return [{role:'service_role' as const, result:await checkRegistryRpc(db, probe, signatures, name)}]
+    }
     for (const signature of surface.filter(item => item.name === name)) {
       const roles: Role[] = [...(signature.service ? ['service_role' as const] : []), ...(signature.authenticated ? ['authenticated' as const] : [])]
       for (const entry of [CASES[name] ?? {}].flat()) for (const role of entry.as ? [entry.as] : roles) {
@@ -78,6 +84,42 @@ describe('bolagsgränsen i databasfunktionerna', () => {
     const { rows } = await db.query<{ name: string }>(`select distinct proname as name from pg_proc where pronamespace='public'::regnamespace and proname=any($1::text[])
       and prorettype not in ('trigger'::regtype,'event_trigger'::regtype) and (has_function_privilege('authenticated',oid,'execute') or has_function_privilege('service_role',oid,'execute')) order by 1`, [NAMES])
     expect(rows.map(row => row.name)).toEqual([...new Set(surface.map(item => item.name))].sort())
+  })
+
+  it('normaliserar bara den angivna namntexten oavsett bolag, utan uppslag eller skrivningar', async () => {
+    const name = 'gridex_grid_owner_name_key'
+    const signatures = surface.filter(item => item.name === name)
+    expect(signatures).toHaveLength(1)
+    expect(signatures[0]).toMatchObject({ names: ['p_name'], types: ['text'], returnsSet: false, service: true })
+    // Samma rena SQL-uttryck som granskas innan registret installeras.
+    const { rows } = await db.query(`select p.provolatile, p.prosecdef, l.lanname, p.prorettype::regtype::text as result,
+      encode(sha256(convert_to(p.prosrc, 'UTF8')), 'hex') as digest
+      from pg_proc p join pg_language l on l.oid = p.prolang
+      where p.oid = 'public.gridex_grid_owner_name_key(text)'::regprocedure`)
+    expect(rows).toEqual([{ provolatile: 'i', prosecdef: false, lanname: 'sql', result: 'text',
+      digest: 'b4597732d33dd066a4c6883db44b62948e56769c894a4ea9b2cf99c23c9118ef' }])
+    const runs = await run(name)
+    expect(runs.map(r => r.role).sort()).toEqual(signatures[0].authenticated ? ['authenticated', 'service_role'] : ['service_role'])
+    for (const { result: { own } } of runs) {
+      expect(own.error).toBeNull()
+      expect(own.writes).toEqual([])
+      nothingFromB(own)
+    }
+    const names = [null, ' Test-EL AB ', 'Test EL Aktiebolag', COMPANY.A, COMPANY.B, UNKNOWN_ID]
+    const expected = ['', 'testel', 'testel', ...[COMPANY.A, COMPANY.B, UNKNOWN_ID].map(id => id.replaceAll('-', ''))]
+    for (const side of ['A', 'B'] as const) {
+      for (const { role } of runs) {
+        await db.exec('begin read only')
+        try {
+          const claims = { role, sub: MEMBER[side], aud: 'authenticated', aal: 'aal2', session_id: SESSION[side] }
+          await db.query("select set_config('request.jwt.claims', $1, true), set_config('row_security', 'on', true)", [JSON.stringify(claims)])
+          await db.exec(`set local role ${role}`)
+          const res = await db.query<{ key: string }>(`select public.gridex_grid_owner_name_key(x) as key
+            from unnest($1::text[]) with ordinality as n(x, ord) order by ord`, [names])
+          expect(res.rows.map(r => r.key)).toEqual(expected)
+        } finally { await db.exec('rollback') }
+      }
+    }
   })
 
   it('låter bara service_role hämta ur kön för inkommande post', async () => {

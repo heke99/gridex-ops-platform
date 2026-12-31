@@ -733,7 +733,9 @@ async function syncLiveLookupForRoutes(input: {
         platformMarketActorId: route.actor_id,
         forceRefresh: input.triggeredBy === 'manual',
       })
-      if (!checkedLookup(lookup)) throw new Error('Katalogsvaret saknar kontrollerad aktörskoppling')
+      if (!checkedLookup(lookup) || lookup.lookupEmail !== route.lookup_address.trim().toLowerCase()) {
+        throw new Error('Katalogsvaret saknar kontrollerad aktörskoppling')
+      }
       counters.found += lookup.certificatesFound
       lookupResults.push({
         route,
@@ -772,6 +774,7 @@ async function syncLiveLookupForRoutes(input: {
           sourceUrl: null,
           metadata: {
             source: 'manual_or_scheduled_expisoft_lookup',
+            lookupEmail: lookup.lookupEmail,
             triggeredBy: input.triggeredBy,
             fetchedFromLdap: lookup.fetchedFromLdap,
             throttled: lookup.throttled,
