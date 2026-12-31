@@ -42,8 +42,11 @@ describe('prisraden', () => {
   const line = (extra: Record<string, unknown>) => frozenPriceLines({ price_components: [{ component_type: 'discount', name: 'Rabatt', calculation_type: 'fixed_monthly', unit: 'sek_month', amount: -32, ...extra }] })
   it('säger när en rabatt slutar', () => {
     expect(line({ metadata: { duration_months: 12 } })[0]).toMatch(/^Rabatt: .32 kr\/mån exkl\. moms i 12 månader$/)
-    expect(line({ valid_to: '2027-12-31' })[0]).toContain('till och med 2027-12-31')
+    expect(line({ valid_to: '2027-12-31', selection_policy: 'mandatory' })[0]).toContain('till och med 2027-12-31')
     expect(line({})[0]).toMatch(/exkl\. moms$/)
+  })
+  it('visar inte ett äldre erbjudandes sista säljdag som prisets slut', () => {
+    expect(line({ valid_to: '2027-12-31' })[0]).toMatch(/exkl\. moms$/)
   })
   it('gör aldrig ett blankt belopp till noll kronor men behåller en riktig nolla', () => {
     expect(line({ amount: '  ' })).toEqual([])
