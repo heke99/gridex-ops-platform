@@ -15,7 +15,7 @@ vi.mock('@/lib/tenant/entityGuards', () => ({loadCustomerTenantContext: async ()
 vi.mock('@/lib/customer-contracts/autoSendSigningLink', () => ({autoSendSigningLinkAfterCreate: vi.fn()}))
 vi.mock('@/lib/customer-contracts/db', () => ({createCustomerContract: io.create,getContractOfferById: async () => ({id:'offer-a',is_active:true,status:'active'}),addCustomerContractEvent:vi.fn(),getCustomerContractById:vi.fn(),updateCustomerContract:vi.fn()}))
 vi.mock('@/lib/operations/db', () => ({ saveCustomerAuthorizationDocument: io.save }))
-vi.mock('@/lib/customer-legal/dynamicPriceConsent', () => ({ confirmStaffDynamicPriceConsentForImport: io.consent }))
+vi.mock('@/lib/customer-legal/dynamicPriceConsent', () => ({ confirmStaffDynamicPriceConsentForImport: io.consent, STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE: 'Bekräfta samtycket.' }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { storage: { from: () => ({ upload: io.upload, remove: io.remove }) } } }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({
   auth: {getUser: async () => ({data:{user:{id:'staff-a'}}})},
