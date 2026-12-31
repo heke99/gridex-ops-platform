@@ -80,6 +80,7 @@
  "lib/customers/poaRegister.ts": 2,
  "lib/customers/pointSearch.ts": 5,
  "lib/ediel/aiListOrigination.ts": 1,
+ "lib/ediel/answers/gridOwnerAnswer.ts": 1,
  "lib/ediel/flows/aiListFlow.ts": 1,
  "lib/ediel/operationalVerification.ts": 1,
  "lib/ediel/operations/switchT24Watch.ts": 1,

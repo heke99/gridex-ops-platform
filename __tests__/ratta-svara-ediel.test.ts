@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { applyForwardMigration } from './helpers/forwardMigration'
 import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 import { mailIn, mailWire, startProdatMailStack, type MailWire } from './helpers/prodatMailStack'
-import { clientA, clientB, id, NETWORK, ownPoint, quietly, smtpEnvironment, type Company } from './helpers/supplyReceptionStack'
+import { clientA, clientB, id, NETWORK, noticeWire, ownPoint, quietly, smtpEnvironment, type Company } from './helpers/supplyReceptionStack'
 
 const io = vi.hoisted(() => ({ db: null as unknown as PGlite, sendMail: vi.fn() }))
 vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: io.sendMail }) } }))
@@ -153,6 +153,19 @@ describe('bara svar som reglerna tillåter', () => {
     await rows('select ediel_record_prodat_answer_review_v1($1,$2)', [clientB.id, message])
     expect(await status(task)).toBe('done')
     expect(await replies(message)).toEqual([])
+  }, 180_000)
+
+  it('Kontrollera igen ger ett ja när prövningen går igenom, och personen ser att svaret är klart', async () => {
+    vi.stubEnv('EDIEL_AUTOMATION_ACTOR_USER_ID', clientA.actor)
+    const message = (await mailIn(io.db, clientA, noticeWire(clientA, { subtype: 'A', reference: 'RATTAD1', document: '202612221200', start: '202701150000' })))!
+    // Den första prövningen blev aldrig av, så uppgiften finns och svaret saknas.
+    await rows('select ediel_record_prodat_answer_review_v1($1,$2)', [clientA.id, message])
+    const [{ id: task }] = await rows<{ id: string }>(`select id from customer_operation_tasks where task_type='ediel_answer_review' and metadata->>'edielMessageId'=$1`, [message])
+    expect(await replies(message)).toEqual([])
+    expect(await checkAnswerAgain(session(OWNER_A), task)).toEqual({ ok: true, message: 'Svaret till nätägaren är klart och skickas via Ediel.' })
+    expect(await replies(message)).toMatchObject([{ outcome: 'positive', company: clientA.id }])
+    expect(await status(task)).toBe('done')
+    expect(await html(OWNER_A, task, STAFF)).toContain('Svaret var ja.')
   }, 180_000)
 
   it('ett automatiskt svar som hinner före gör att personens svar inte skickas', async () => {

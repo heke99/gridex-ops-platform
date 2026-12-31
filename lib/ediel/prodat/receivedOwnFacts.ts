@@ -99,6 +99,8 @@ export async function receivedAnswerLines(message: EdielMessageRow, lines: reado
 
 async function chosenRefusals(message: EdielMessageRow, companyId: string): Promise<Map<number, RefusalReason>> {
   const { data, error } = await (await ownRows(companyId))('ediel_answer_choices', 'line_no,reason').eq('message_id', message.id).eq('choice', 'refuse').limit(1000)
+  // Innan tabellen finns i databasen kan ingen ha valt ett svar. Mottagningen ska då gå som förut.
+  if (error && ['42P01', 'PGRST205'].includes(String((error as { code?: string }).code))) return new Map()
   if (error || !Array.isArray(data)) throw new Error('prodat_own_facts_unavailable')
   return new Map((data as { line_no: number; reason: RefusalReason }[]).map(row => [row.line_no, row.reason]))
 }

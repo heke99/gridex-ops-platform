@@ -28,3 +28,7 @@ Utgångspunkt: a6c795e04. Migreringen måste vara körd innan koden driftsätts.
 | Annat bolag | Visas bara för superadmin. Kan inte kopplas. Svaret går från bolaget som fick meddelandet |
 | Stänga | Uppgiften stängs själv när svaret är köat. För hand krävs en anteckning om hur nätägaren fick svaret. En stängd uppgift utan svar öppnas igen vid nästa prövning |
 | Kanal | Uppgiften finns bara för PRODAT, därför alltid Ediel. Mejlsvar byggs i en egen del |
+
+## Kontrollsumma
+
+`20270120680140_answer_grid_owner.sql` sha256 `8ccd4136e453f87baeeaaaa963dc99470a48d2070486dd19b7466816b5fa6cb6`
