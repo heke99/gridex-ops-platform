@@ -491,6 +491,97 @@ describe('arkivet', () => {
         delete from public.customer_sites where id='${site}'; delete from public.grid_owners where id='${other}'`)
     }
   }, 60_000)
+  describe('hinder, vars tabell bara servern läser', () => {
+    const [plain, secret] = [uid('b0', 11), uid('b0', 12)]
+    // Så lämnar källan i appen raderna: med tabellens egna uppgifter, som kan vara gamla.
+    const extra = [[plain, ANNA], [secret, HIDDEN]].map(([id, customerId]) => ({ source: 'customer_blockers', id, companyId: A, customerId, type: 'anlaggning', tab: 'arkiv',
+      status: 'Klar', title: 'Hinder', createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-02T00:00:00Z', resolvedAt: null, resolvedBy: OWNER_A }))
+    const seen = async (user: string, company: string | null = A) => new Map(((await list(user, { company, tab: 'arkiv', extra }))?.rows ?? []).map(row => [row.id, row]))
+    const direct = (user: string) => as(user, async () => (await db.query<{ source_id: string }>(
+      `select source_id from gridex_case_overview.resolutions where source='customer_blockers' and source_id=any($1) order by 1`, [[plain, secret]])).rows.map(row => row.source_id))
+    const set = (status: string, by: string | null) => as(null, () => db.query('update public.customer_blockers set status=$2, resolved_by=coalesce($3,resolved_by) where id=any($1)', [[plain, secret], status, by]))
+    const protect = () => raw(`insert into public.customer_protected_identities(company_id,customer_id,evidence_reference,evidence_date,registered_by) values ('${A}','${HIDDEN}','U-1','2026-12-01','${SUPER}')`)
+    beforeAll(async () => {
+      await raw([[plain, ANNA], [secret, HIDDEN]].map(([id, customer]) =>
+        `insert into public.customer_blockers(id,company_id,customer_id,blocker_type,status,title) values ('${id}','${A}','${customer}','missing_facility_id','open','Hinder');`).join(''))
+      await set('resolved', OWNER_A)
+    })
+    afterAll(() => raw(`delete from public.customer_protected_identities where customer_id='${HIDDEN}'; delete from public.customer_blockers where id in ('${plain}','${secret}');
+      delete from gridex_case_overview.resolutions where source_id in ('${plain}','${secret}')`))
+
+    it.each([['ägaren', OWNER_A], ['superadmin', SUPER]])('%s ser vem som löste det och när, även efter återöppning', async (_, user) => {
+      await raw(`update public.customer_blockers set status='open',resolved_by=null where id in ('${plain}','${secret}')`)
+      await set('resolved', OWNER_A)
+      const first = (await seen(user)).get(plain)
+      expect(first).toMatchObject({ recorded: true, resolved_by: OWNER_A })
+      expect(Math.abs(Date.now() - Date.parse(first!.resolved_at!))).toBeLessThan(60_000)
+      await set('open', null)
+      await set('resolved', null)
+      const again = (await seen(user)).get(plain)
+      expect(again).toMatchObject({ recorded: true, resolved_by: null })
+      expect(Date.parse(again!.resolved_at!)).toBeGreaterThan(Date.parse(first!.resolved_at!))
+    })
+    it('en skyddad kunds hinder ger varken rad eller kvitto, och ett annat bolag ser inget', async () => {
+      expect(await direct(OWNER_A)).toEqual([plain, secret])
+      await protect()
+      try {
+        expect(await direct(OWNER_A)).toEqual([plain])
+        expect([...(await seen(OWNER_A)).keys()]).toContain(plain)
+        expect([...(await seen(OWNER_A)).keys()]).not.toContain(secret)
+        // Efter en sammanslagning hör hindret till den skyddade kunden, även om kvittot är äldre.
+        const move = (customer: string) => as(null, () => db.query('update public.customer_blockers set customer_id=$2 where id=$1', [plain, customer]))
+        await move(HIDDEN)
+        expect(await direct(OWNER_A)).toEqual([])
+        await move(ANNA)
+        expect(await direct(OWNER_A)).toEqual([plain])
+        expect(await direct(OWNER_B)).toEqual([])
+        expect((await seen(OWNER_B)).size).toBe(0)
+        expect([...(await seen(OWNER_B, B)).keys()].filter(id => [plain, secret].includes(id))).toEqual([])
+      } finally { await raw(`delete from public.customer_protected_identities where customer_id='${HIDDEN}'`) }
+    })
+    it('hindertabellen är fortfarande stängd för inloggade', async () => {
+      for (const user of [OWNER_A, SUPER]) expect(await as(user, async () => (await db.query('select id from public.customer_blockers')).rows)).toEqual([])
+    })
+    it('ett kvitto från en okänd källa är stängt även för superadmin', async () => {
+      await raw(`insert into gridex_case_overview.resolutions(source,source_id,company_id,resolved_at) values ('okand','${uid('b0', 98)}','${A}',now())`)
+      try {
+        for (const user of [OWNER_A, SUPER]) expect(await as(user, async () => (await db.query(`select 1 from gridex_case_overview.resolutions where source='okand'`)).rows)).toEqual([])
+      } finally { await raw(`delete from gridex_case_overview.resolutions where source='okand'`) }
+    })
+    it('många lösta hinder läses på rimlig tid', async () => {
+      await raw(`insert into public.customer_blockers(id,company_id,customer_id,blocker_type,status,title) select ('b1000000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,'${A}','${ANNA}','x','resolved','x' from generate_series(1,2000) n;
+        insert into gridex_case_overview.resolutions(source,source_id,company_id,resolved_at,customer_id) select 'customer_blockers',id,company_id,now(),customer_id from public.customer_blockers where id::text like 'b1000000%'`)
+      await protect()
+      try {
+        const start = performance.now()
+        expect(await as(OWNER_A, async () => (await db.query(`select 1 from gridex_case_overview.resolutions where source_id::text like 'b1000000%'`)).rows.length)).toBe(2000)
+        console.info('2000 kvitton', Math.round(performance.now() - start), 'ms')
+        expect(performance.now() - start).toBeLessThan(5_000)
+      } finally {
+        await raw(`delete from public.customer_protected_identities where customer_id='${HIDDEN}'; delete from public.customer_blockers where id::text like 'b1000000%'; delete from gridex_case_overview.resolutions where source_id::text like 'b1000000%'`)
+      }
+    }, 60_000)
+  })
+  it('ett ärende utan kund på en skyddad kunds anläggning syns varken i listan eller som kvitto', async () => {
+    const site = uid('aa', 32), [open, done] = [uid('70', 47), uid('70', 48)]
+    await raw(`insert into public.customer_sites(id,company_id,customer_id,facility_id) values ('${site}','${A}','${HIDDEN}','735999000000000303');`
+      + [open, done].map(id => `insert into public.customer_operation_tasks(id,company_id,site_id,task_type,status,title,metadata)
+        values ('${id}','${A}','${site}','ediel_answer_review','open','Utan kund','{"createdBy":"ediel_answer_review","edielMessageId":"${id}"}');`).join(''))
+    await as(null, () => db.query(`update public.customer_operation_tasks set status='done' where id=$1`, [done]))
+    const look = async () => {
+      const [work, archive] = [await list(OWNER_A), await list(OWNER_A, { tab: 'arkiv' })]
+      const receipt = await as(OWNER_A, async () => (await db.query('select 1 from gridex_case_overview.resolutions where source_id=$1', [done])).rows.length)
+      return [work.rows.some(row => row.id === open), archive.rows.some(row => row.id === done), receipt, work.counts.atgard, work.counts.arkiv]
+    }
+    try {
+      const [, , , openCount, doneCount] = await look() as number[]
+      expect((await look()).slice(0, 3)).toEqual([true, true, 1])
+      await raw(`insert into public.customer_protected_identities(company_id,customer_id,evidence_reference,evidence_date,registered_by) values ('${A}','${HIDDEN}','U-1','2026-12-01','${SUPER}')`)
+      expect(await look()).toEqual([false, false, 0, openCount - 1, doneCount - 1])
+    } finally {
+      await raw(`delete from public.customer_protected_identities where customer_id='${HIDDEN}'; delete from public.customer_operation_tasks where id in ('${open}','${done}'); delete from public.customer_sites where id='${site}'`)
+    }
+  }, 30_000)
   it('slutfakturan lyfts fram så många dagar före sista dagen som appen anger', async () => {
     await raw(task(43, A, ANNA, 'open') + task(44, A, ANNA, 'open') + `update public.customer_operation_tasks set task_type='final_invoice_pending',priority='high',
       due_at=now()+case id when '${uid('70', 43)}' then interval '6 days' else interval '8 days' end where id in ('${uid('70', 43)}','${uid('70', 44)}')`)
