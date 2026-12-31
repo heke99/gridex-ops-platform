@@ -9,6 +9,7 @@ import {
   pauseOpenSupplierSwitchesForLifecycleBlock,
   switchLifecycleBlockFromCase,
 } from '@/lib/operations/switchLifecycleBlocks'
+import { withVerifiedWithdrawalScope } from '@/lib/operations/withdrawalScope'
 
 type TenantSelect = ReturnType<ReturnType<typeof supabaseService.from>['select']>
 type TenantUpdate = ReturnType<ReturnType<typeof supabaseService.from>['update']>
@@ -210,10 +211,9 @@ export type CustomerCaseStopPlan = {
 function chosenCaseScope(caseRow: CustomerCaseRow): CustomerCaseRow {
   const chosen = caseRow.customer_contract_id ? null : caseRow.metadata?.scopeType
   if (chosen === 'customer') return { ...caseRow, site_id: null, metering_point_id: null }
-  // Ånger utan ett uttryckligt val gäller hela kunden. Samma regel som för bytet (withdrawalScope).
-  if (caseRow.case_type === 'withdrawal' && !caseRow.customer_contract_id) {
-    const target = chosen === 'site' ? caseRow.site_id : chosen === 'metering_point' ? caseRow.metering_point_id : null
-    if (!target || target !== caseRow.metadata?.scopeId) return { ...caseRow, site_id: null, metering_point_id: null }
+  // Ångerns val är redan prövat (withVerifiedWithdrawalScope). Utan ett giltigt val gäller ångern hela kunden.
+  if (caseRow.case_type === 'withdrawal' && !caseRow.customer_contract_id && chosen !== 'site' && chosen !== 'metering_point') {
+    return { ...caseRow, site_id: null, metering_point_id: null }
   }
   if (chosen === 'site' && caseRow.site_id) return { ...caseRow, metering_point_id: null }
   return caseRow
@@ -279,7 +279,8 @@ export function planCustomerCaseOperationalStops(caseRow: CustomerCaseRow): Cust
 }
 
 /** Read-only dry run of the stops: which registers, how many rows, and what is skipped. */
-export async function previewCustomerCaseOperationalStops(caseRow: CustomerCaseRow) {
+export async function previewCustomerCaseOperationalStops(registeredCase: CustomerCaseRow) {
+  const caseRow = await withVerifiedWithdrawalScope(supabaseService, registeredCase)
   const plan = planCustomerCaseOperationalStops(caseRow)
   const registers = []
   // query-loop-budget: five fixed registers, at most two filter sets each
@@ -324,7 +325,8 @@ const STOP_PATCH: Record<StopRegister['table'], (caseRow: CustomerCaseRow, actor
   }),
 }
 
-export async function applyCustomerCaseOperationalStops(caseRow: CustomerCaseRow, actorUserId: string | null) {
+export async function applyCustomerCaseOperationalStops(registeredCase: CustomerCaseRow, actorUserId: string | null) {
+  const caseRow = await withVerifiedWithdrawalScope(supabaseService, registeredCase)
   const now = new Date().toISOString()
   const plan = planCustomerCaseOperationalStops(caseRow)
 

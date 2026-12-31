@@ -22,6 +22,7 @@ const UNMASKED_ROUTES: readonly [RegExp, string][] = [
   [/^app\/api\/v1\/openapi\//, 'Publicerad API-beskrivning.'],
   [/^app\/api\/v1\/(customer|customer-portal)\//, 'Kunden läser sina egna uppgifter.'],
   [/^app\/(portal|auth|logout)\//, 'Kunden läser sina egna uppgifter, eller inloggning.'],
+  [/^app\/sign\/contract\/\[token\]\/pdf\/route\.ts$/, 'Den personliga signeringslänken: kunden hämtar sitt eget avtal, samma uppgifter som sidan visar (s-sign-page-behaviour, s-signing-evidence-sql).'],
   [/^app\/api\/v1\/(website|public-contracts|contracts|integration)\//, 'Avtalsutbud och den sökandes egen ansökan.'],
   [/^app\/api\/v1\/events\/route\.ts$/, 'Publik händelse med bara referenser (buildPublicWebhookPayload).'],
   [/^app\/api\/v1\/(staff|staff-onboarding)\//, 'withStaffApi maskerar hela anropet.'],
@@ -80,9 +81,12 @@ describe('vakt mot nya läsningar av kundens namn och adress (R19)', () => {
     const views = [...schema.matchAll(/^CREATE VIEW public\.(\w+)(?: WITH \([^)]*\))? AS\n([\s\S]*?);\n/gm)]
       .filter(([, , body]) => /^ {4}(?:.* AS |\w+\.)?customer_id,?$|^ SELECT .*\bcustomer_id,?$/m.test(body)).map(([, name]) => name)
     // Tables added after the schema export.
-    for (const file of fs.readdirSync(path.join(root, 'supabase/migrations')).filter(name => /^2026122\d.*\.sql$/.test(name))) {
+    const later = fs.readdirSync(path.join(root, 'supabase/migrations')).filter(name => /^\d{14}_.*\.sql$/.test(name) && name >= '20261220')
+    for (const file of later) {
       for (const [, name, body] of read(`supabase/migrations/${file}`).matchAll(/^ALTER TABLE public\.(\w+)\n([\s\S]*?);/gm)) if (/^\s*ADD COLUMN (IF NOT EXISTS )?customer_id /m.test(body)) tables.push(name)
       for (const [, name, body] of read(`supabase/migrations/${file}`).matchAll(/CREATE TABLE (?:IF NOT EXISTS )?public\.(\w+)\s*\(([\s\S]*?)\n\);/gi)) if (/^\s*customer_id /m.test(body)) tables.push(name)
+      // Även nya vyer som visar kund-id, eller alla kolumner i en tabell, måste stå i maskningens lista.
+      for (const [, name, body] of read(`supabase/migrations/${file}`).matchAll(/CREATE\s+(?:OR REPLACE\s+)?VIEW\s+public\.(\w+)([\s\S]*?);/gi)) if (/\bcustomer_id\b|\bAS\s+SELECT\s+\w+\.\*/i.test(body)) views.push(name)
     }
     // NY.64, NY.65. Kundens elproduktion ligger i ett eget schema.
     const production = fs.readdirSync(path.join(root, 'supabase/migrations')).filter(name => name.endsWith('.sql'))
@@ -97,7 +101,8 @@ describe('vakt mot nya läsningar av kundens namn och adress (R19)', () => {
     expect(meteringViews).toHaveLength(4)
     views.push(...meteringViews)
     expect([...tables, ...views].filter(name => !CUSTOMER_OWNED_TABLES.has(name)), 'lägg till i lib/customers/protectedCustomerTables.ts').toEqual([])
-    expect([...CUSTOMER_OWNED_TABLES].filter(name => !tables.includes(name) && !meteringViews.includes(name) && !schema.includes(`CREATE VIEW public.${name} `))).toEqual([])
+    expect([...CUSTOMER_OWNED_TABLES].filter(name => !tables.includes(name) && !meteringViews.includes(name) && !schema.includes(`CREATE VIEW public.${name} `)
+      && !later.some(file => read(`supabase/migrations/${file}`).includes(`CREATE VIEW public.${name} `)))).toEqual([])
   })
 
   // Säkerhetsgranskningen av 928f18d3c1: en egen session går förbi maskningen, så radregeln måste finnas i databasen.

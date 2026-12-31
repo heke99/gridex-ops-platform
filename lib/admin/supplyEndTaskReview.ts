@@ -29,13 +29,16 @@ export const SUPPLY_END_REVIEW_READ = {
   errorCode: 'WORK_QUEUE_SUPPLY_END_REVIEW_UNAVAILABLE',
 }
 
+/** Så många dagar före sista dagen lyfts slutfakturan fram, på uppgiften och på sidan Ärenden. */
+export const FINAL_INVOICE_WARN_DAYS = 7
+
 /** Sista dag för slutfakturan. Uppgiften förfaller när dagen efter börjar (12 kap. 9 § elmarknadslagen). */
 export function finalInvoiceDeadline(dueAt: unknown, now = new Date()): { text: string; urgent: boolean } | null {
   const due = typeof dueAt === 'string' && dueAt ? Date.parse(dueAt) : NaN
   if (!Number.isFinite(due)) return null
   const lastDay = stockholmDateForInstant(new Date(due - 1))
   if (now.getTime() >= due) return { text: `Slutfakturan skulle ha lämnats senast ${lastDay}. Den är försenad.`, urgent: true }
-  return { text: `Slutfakturan ska lämnas senast ${lastDay}.`, urgent: due - now.getTime() <= 7 * 86_400_000 }
+  return { text: `Slutfakturan ska lämnas senast ${lastDay}.`, urgent: due - now.getTime() <= FINAL_INVOICE_WARN_DAYS * 86_400_000 }
 }
 
 type VisibleTask = { id: string; companyId: string; customerId: string; isSupplyEndTask?: boolean }

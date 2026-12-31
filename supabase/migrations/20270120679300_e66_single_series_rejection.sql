@@ -141,4 +141,7 @@ REVOKE ALL ON FUNCTION public.gridex_commit_e66_series_rejection_v1(uuid,text,uu
   public.gridex_finish_e66_series_rejection_v1(uuid,text,uuid,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.gridex_commit_e66_series_rejection_v1(uuid,text,uuid,uuid,uuid,uuid,jsonb),
   public.gridex_finish_e66_series_rejection_v1(uuid,text,uuid,uuid,uuid,uuid) TO service_role;
+
+-- Only functions that read the keys are changed. The ledger is rebuilt as the guard for the keys requires.
+SELECT gridex_ediel_wire_namespace.inspect_legacy_v1();
 COMMIT;

@@ -4,7 +4,8 @@ import { vi } from 'vitest'
 import { reviewMetering, type MeteringEvent } from '@/lib/ediel/operations/meteringDeadlines'
 import { runDailyMeteringControl } from '@/lib/metering/dailyMeteringControl'
 import { runMeteringMarketDataAutopilot } from '@/lib/metering/monthlyAutopilot'
-const mock = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn(), task: vi.fn(), request: vi.fn(), prepare: vi.fn(), structure:vi.fn() }))
+const mock = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn(), task: vi.fn(), request: vi.fn(), prepare: vi.fn(), structure:vi.fn(), openCase:vi.fn<(...args: unknown[]) => Promise<boolean>>(async () => false) }))
+vi.mock('@/lib/metering/mailRequest/store', async original => ({ ...await original<object>(), hasOpenMeteringCase: mock.openCase }))
 vi.mock('@/lib/metering/requestSettings', () => ({ automaticMeteringRequestsEnabled: async () => true, meteringRequestEnvironment: async () => 'test' }))
 vi.mock('@/lib/ediel/utilts/e73LocationReview', async original => ({ ...await original<object>(), staffE73Document: async () => 'document' }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: mock.rpc, from: mock.from } }))
@@ -159,6 +160,12 @@ it('M07 monthly E73 WAIT then RETRY, distinct from the network next reporting in
   expect(mock.request).not.toHaveBeenCalled()
   expect((await autopilot('2027-01-11T08:00:00Z')).decisions[0].decision).toBe('RETRY')
   expect(mock.prepare).toHaveBeenCalledWith(expect.objectContaining({utiltsCode:'E73',dataRequestId:id(77)}))
+  // Ett öppet mätvärdesärende hos nätägaren ger ingen ny likadan begäran.
+  mock.request.mockClear(); mock.prepare.mockClear(); mock.openCase.mockResolvedValueOnce(true)
+  expect((await autopilot('2027-01-11T08:00:00Z')).decisions[0].decision).toBe('REVIEW')
+  expect(mock.openCase).toHaveBeenLastCalledWith(A,POINT_A,expect.objectContaining({start:'2026-11-30T23:00:00.000Z',end:'2026-12-31T23:00:00.000Z'}))
+  expect(mock.request).not.toHaveBeenCalled()
+  expect(mock.prepare).not.toHaveBeenCalled()
 }))
 const putDecember=async(quality:string)=>db.query(`insert into normalized_metering_values
    (company_id,customer_id,metering_point_id,period_start,period_end,quality_status)

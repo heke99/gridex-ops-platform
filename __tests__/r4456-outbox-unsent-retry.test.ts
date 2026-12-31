@@ -123,6 +123,7 @@ beforeAll(async () => {
     await applyForwardMigration(db, '20270120663001_ediel_outbox_turns')
     await applyForwardMigration(db, '20270120665001_ediel_requeue_keeps_origin')
     await applyForwardMigration(db, '20270120679001_answers_in_arrival_order')
+    await applyForwardMigration(db, '20270120679280_ediel_unresolved_notice_columns')
     // PGlite saknar omvandlingen till LATIN1. Provets filer är ren ASCII, så bytena är desamma i UTF8.
     await db.exec(`do $$ declare f record; begin for f in select oid from pg_proc where prosrc ~ 'convert_(to|from)' and prosrc ~ '''LATIN1''' loop
       execute regexp_replace(pg_get_functiondef(f.oid), '''LATIN1''', '''UTF8''', 'g'); end loop; end $$`)

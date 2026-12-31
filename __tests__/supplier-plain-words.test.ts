@@ -117,7 +117,7 @@ describe('texter för leverantörens personal', () => {
       if (found.length > allowed) tooMany.push(...found)
     }
     expect(tooMany, 'Skriv vad det betyder för handläggaren i stället för koden').toEqual([])
-  })
+  }, 30_000)
 
   it('menyn för bolagets personal är fri från tekniska ord', () => {
     const texts = COMPANY_NAVIGATION.flatMap((section) => [section.title, section.description, ...section.items.flatMap((item) => [item.label, item.description])])

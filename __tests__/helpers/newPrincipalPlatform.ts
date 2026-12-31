@@ -117,6 +117,7 @@ export async function platform(db: PGlite, everyMigration = false) {
     '20270120679500_ediel_test_case_register',
     '20270120679501_ediel_agt_test_run_lock',
     '20270120679502_ediel_test_settings_single_switch',
+    '20270120679302_ediel_rule_edition_utilts_header',
     '20270120679503_ediel_company_readiness_repairs',
     '20270120679504_ediel_wizard_and_brp_single_switch',
     '20270120679505_ediel_test_and_route_references',

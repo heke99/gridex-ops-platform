@@ -30,7 +30,10 @@ function request(method: 'GET' | 'POST' = 'GET', companyId?: string) {
 
 function tableQuery(table: string) {
   const reply = reads.get(table) ?? { data: [], error: null }
+  // Hela listan läses sida för sida, därför måste svaret följa det begärda intervallet.
+  let page: [number, number] | undefined
   const chain = {
+    range: (from: number, to: number) => { page = [from, to]; return chain },
     select: () => chain,
     eq: () => chain,
     neq: () => chain,
@@ -40,7 +43,8 @@ function tableQuery(table: string) {
     order: () => chain,
     limit: () => chain,
     then<T>(resolve: (result: TableReply) => T) {
-      return Promise.resolve(reply).then(resolve)
+      const data = page && reply.data ? reply.data.slice(page[0], page[1] + 1) : reply.data
+      return Promise.resolve({ ...reply, data }).then(resolve)
     },
   }
   return chain
@@ -151,6 +155,15 @@ it('keeps detected business findings and a scoped successful report at HTTP 200'
   expect(body).not.toHaveProperty('code')
   expect(canonical).toHaveBeenCalledExactlyOnceWith(tenantA.toUpperCase())
   expect(ports.from).not.toHaveBeenCalledWith('companies')
+})
+
+it('counts findings on every page of a long list', async () => {
+  reads.set('customer_contracts', {
+    data: Array.from({ length: 1001 }, (_, i) => ({ id: `contract-${i}`, customer_id: null })), error: null,
+  })
+  const response = await GET(request('GET', tenantA))
+  expect((await response.json()).result.applicationChecks.checks).toContainEqual(
+    expect.objectContaining({ key: 'contracts_missing_links', count: 1001 }))
 })
 
 it('rejects a missing native result as incomplete', async () => {

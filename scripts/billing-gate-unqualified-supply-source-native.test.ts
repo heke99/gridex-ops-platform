@@ -68,15 +68,17 @@ const edifactOffset = (minutes: number) => `${minutes < 0 ? '-' : '+'}${pad2(Mat
 
 /** One synthetic UTILTS E66 with 24 hourly values (DTM+354:1:805) for one local day, issued by the fixture's grid owner. */
 function hourlyDayWire(f: Ground, year: number, month: number, day: number) {
-  const offset = offsetAtLocalNoon(year, month, day)
+  // En svensk avsändare anger +0100 hela året (SIM-11). Tidpunkterna är desamma, bara skrivsättet räknas om.
+  const offset = 60, localOffset = offsetAtLocalNoon(year, month, day)
   const base = energyHandoffMessage('2026-10-01', f.companyId)
   const lines = base.raw_payload!.split('\n')
   const at = lines.findIndex(entry => entry.startsWith('SEQ+'))
-  const startStamp = localStamp(year, month, day, 0), endStamp = localStamp(year, month, day, 24 * 60)
+  const stamp = (minutes: number) => localStamp(year, month, day, minutes + offset - localOffset)
+  const startStamp = stamp(0), endStamp = stamp(24 * 60)
   const txRef = `H${createHash('sha256').update(`${f.companyId}:${f.external}:${year}-${month}-${day}`).digest('hex').slice(0, 15).toUpperCase()}`
   const sourceId = randomUUID()
-  const nextDay = endStamp.slice(0, 8)
-  const plannedMs = Date.UTC(Number(nextDay.slice(0, 4)), Number(nextDay.slice(4, 6)) - 1, Number(nextDay.slice(6, 8)), 6, 0) - offset * 60000
+  const nextDay = localStamp(year, month, day, 24 * 60).slice(0, 8)
+  const plannedMs = Date.UTC(Number(nextDay.slice(0, 4)), Number(nextDay.slice(4, 6)) - 1, Number(nextDay.slice(6, 8)), 6, 0) - localOffset * 60000
   const documentLocal = new Date(Math.min(plannedMs, Date.now() - 120000) + offset * 60000)
   const documentStamp = `${documentLocal.getUTCFullYear()}${pad2(documentLocal.getUTCMonth() + 1)}${pad2(documentLocal.getUTCDate())}${pad2(documentLocal.getUTCHours())}${pad2(documentLocal.getUTCMinutes())}`
   const head = lines.slice(0, at).map(entry => entry
@@ -92,9 +94,9 @@ function hourlyDayWire(f: Ground, year: number, month: number, day: number) {
     .replaceAll('+91100:ZZ+', `+${f.receiver}:ZZ+`).replaceAll('NAD+MS+91100:', `NAD+MS+${f.receiver}:`)
     .replaceAll('+21660:ZZ+', `+${f.sender}:ZZ+`).replaceAll('NAD+MR+21660:', `NAD+MR+${f.sender}:`))
   const observations: string[] = []
-  for (let hour = 0; hour < HOURS; hour++) observations.push(`SEQ++${hour + 1}'`, `QTY+136:${hourQuantity(hour)}'`, `DTM+597:${localStamp(year, month, day, hour * 60)}:203'`, "STS+7++21::260'")
+  for (let hour = 0; hour < HOURS; hour++) observations.push(`SEQ++${hour + 1}'`, `QTY+136:${hourQuantity(hour)}'`, `DTM+597:${stamp(hour * 60)}:203'`, "STS+7++21::260'")
   const fixture = utiltsNativeSourceFixture(utiltsRecountUnt(utiltsTestEnvironmentWire([...head, ...observations, "UNT+0+1'", lines[lines.length - 1]].join('\n'))), sourceId)
-  const receivedMs = Date.UTC(Number(nextDay.slice(0, 4)), Number(nextDay.slice(4, 6)) - 1, Number(nextDay.slice(6, 8)), 6, 30) - offset * 60000
+  const receivedMs = Date.UTC(Number(nextDay.slice(0, 4)), Number(nextDay.slice(4, 6)) - 1, Number(nextDay.slice(6, 8)), 6, 30) - localOffset * 60000
   return { sourceId, raw: fixture.raw, parsed: fixture.parsed, receivedAt: new Date(Math.min(receivedMs, Date.now() - 60000)).toISOString() }
 }
 

@@ -6,8 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vite
 import { renderToStaticMarkup } from 'react-dom/server'
 import { AGENT_CLIENTS, BUILD, createProductionActivationDatabase, outboundMessage, prepareAgentClients } from './helpers/productionActivationDatabase'
 import { APPROVER, PLATFORM_ADMIN, SHARED_ADDRESS, approve, decide, refusal, register, saveSystem, seed } from './helpers/newBusinessGateDatabase'
-import { applyForwardMigration } from './helpers/forwardMigration'
-import { applyActorTestMigrations } from './helpers/pendingMigrations'
+import { applyForwardMigration, applyMigrationsAfterCapture } from './helpers/forwardMigration'
 import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 
 const io = vi.hoisted(() => ({ db: null as unknown as PGlite, user: '', later: [] as Array<() => Promise<unknown>> }))
@@ -81,7 +80,8 @@ beforeAll(async () => {
   await applyForwardMigration(db, '20270120655701_attestation_lock_order')
   await applyForwardMigration(db, '20270120679084_verified_grid_owner_routes')
   await applyForwardMigration(db, '20270120679085_optional_attested_system')
-  await applyActorTestMigrations(db)
+  // Bakgrundskörningen avslutar kontrollen av bolaget med funktionen i 20270120679503.
+  await applyMigrationsAfterCapture(db)
   expect(await rows('select company_id,state,state_version from ediel_production_state order by 1')).toEqual(before)
   expect(await rows('select 1 from gridex_ediel_readiness.production_attestations')).toEqual([])
 }, 300000)

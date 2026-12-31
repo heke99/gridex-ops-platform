@@ -270,9 +270,9 @@
    "table": "customer_contracts",
    "expected": "own_only",
    "evidence": [
-    "app/admin/contracts/page.tsx:916#const admin = await requireAdminPageAccess({ anyOf: [\"contra",
-    "app/admin/contracts/page.tsx:974#if (!scope.companyId) {",
-    "app/admin/contracts/page.tsx:254#.eq(\"company_id\", companyId)"
+    "app/admin/contracts/page.tsx:889#const admin = await requireAdminPageAccess({ anyOf: [\"contra",
+    "app/admin/contracts/page.tsx:948#if (!scope.companyId) {",
+    "app/admin/contracts/page.tsx:271#.eq(\"company_id\", companyId)"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -777,9 +777,9 @@
    "table": "communication_logs",
    "expected": "error_page",
    "evidence": [
-    "app/admin/customers/[id]/contracts/[contractId]/signature/page.tsx:149#const access = await requireAdminPageAccess({ anyOf: ['contr",
-    "app/admin/customers/[id]/contracts/[contractId]/signature/page.tsx:150#const { companyId } = await loadCustomerTenantContext(custom",
-    "app/admin/customers/[id]/contracts/[contractId]/signature/page.tsx:75#.eq('company_id', scope.companyId)"
+    "app/admin/customers/[id]/contracts/[contractId]/signature/page.tsx:185#const access = await requireAdminPageAccess({ anyOf: ['contr",
+    "app/admin/customers/[id]/contracts/[contractId]/signature/page.tsx:186#const { companyId } = await loadCustomerTenantContext(custom",
+    "app/admin/customers/[id]/contracts/[contractId]/signature/page.tsx:110#.eq('company_id', scope.companyId)"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -895,9 +895,9 @@
    "table": "audit_logs",
    "expected": "own_only",
    "evidence": [
-    "app/admin/audit/page.tsx:50#const context = await requireAdminPageKeyAccess('audit.log')",
-    "app/admin/audit/page.tsx:63#let query = (isPlatformAdmin",
-    "app/admin/audit/page.tsx:74#query = query.eq('company_id', scope.companyId)"
+    "app/admin/audit/page.tsx:55#const context = await requireAdminPageKeyAccess('audit.log')",
+    "app/admin/audit/page.tsx:71#let query = (isPlatformAdmin",
+    "app/admin/audit/page.tsx:82#query = query.eq('company_id', scope.companyId)"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -917,8 +917,8 @@
    "table": "audit_logs",
    "expected": "allow",
    "evidence": [
-    "app/admin/audit/page.tsx:56#const companyFilter = isPlatformAdmin ? cleanParam(params.co",
-    "app/admin/audit/page.tsx:64#? supabaseService.from('audit_logs').select('id, company_id,"
+    "app/admin/audit/page.tsx:61#const companyFilter = isPlatformAdmin ? cleanParam(params.co",
+    "app/admin/audit/page.tsx:72#? supabaseService.from('audit_logs').select('id, company_id,"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1238,8 +1238,8 @@
    "table": "company_memberships",
    "expected": "redirect_login",
    "evidence": [
-    "app/admin/layout.tsx:21#const admin = await requireAdminAccess()",
-    "lib/admin/guards.ts:217#export async function requireAdminAccess(): Promise<GuardRes",
+    "app/admin/layout.tsx:21#const admin = await requireAdminAccess({ allowWhiteLabelMember: true })",
+    "lib/admin/guards.ts:231#export async function requireAdminAccess(options:",
     "lib/admin/guards.ts:230#redirect('/login')"
    ],
    "coverage": "COVERED",
@@ -1260,7 +1260,7 @@
    "expected": "redirect_away",
    "evidence": [
     "app/admin/companies/page.tsx:148#const admin = await requirePlatformAdminAccess()",
-    "lib/admin/guards.ts:243#export async function requirePlatformAdminAccess(): Promise<"
+    "lib/admin/guards.ts:257#export async function requirePlatformAdminAccess(): Promise<"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1339,7 +1339,7 @@
    "table": "customers",
    "expected": "own_only",
    "evidence": [
-    "app/admin/layout.tsx:21#const admin = await requireAdminAccess()"
+    "app/admin/layout.tsx:21#const admin = await requireAdminAccess({ allowWhiteLabelMember: true })"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1461,8 +1461,8 @@
    "table": "invoice_export_items",
    "expected": "deny_500",
    "evidence": [
-    "app/api/internal/invoices/[id]/dispute/route.ts:20#const access = await requireAdminApiAccess(['billing_underla",
-    "app/api/internal/invoices/[id]/dispute/route.ts:22#const companyId = requestedCompanyId?.trim() ? await assertU"
+    "app/api/internal/invoices/[id]/dispute/route.ts:25#const access = await requireAdminApiAccess(['billing_underla",
+    "app/api/internal/invoices/[id]/dispute/route.ts:27#const companyId = requestedCompanyId?.trim() ? await assertU"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1694,7 +1694,7 @@
    "expected": "own_only",
    "evidence": [
     "app/api/v1/customer/metering-values/route.ts:85#const context = await requireCustomerPortalApiContext(reques",
-    "app/api/v1/customer/metering-values/route.ts:115#.eq('company_id', context.client.company_id)"
+    "app/api/v1/customer/metering-values/route.ts:125#.eq('company_id', context.client.company_id)"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1772,7 +1772,7 @@
    "table": "customers",
    "expected": "deny_404",
    "evidence": [
-    "app/api/v1/customer/profile-update/route.ts:243#const context = await requireCustomerPortalApiContext(reques",
+    "app/api/v1/customer/profile-update/route.ts:248#const context = await requireCustomerPortalApiContext(reques",
     "app/api/v1/customer/profile-update/route.ts:65#.eq('company_id', input.companyId)"
    ],
    "coverage": "COVERED",
@@ -1864,7 +1864,7 @@
     "app/admin/whitelabel/portfolio/scope.ts:29#const tenants = await getWhiteLabelPortfolioOverview(platform.id, range.month)",
     "app/admin/whitelabel/portfolio/scope.ts:39#const selected = companyId ? tenants.find(row => row.companyId === companyId) : null",
     "app/admin/whitelabel/portfolio/scope.ts:40#if (companyId && !selected) {",
-    "lib/analytics/customerPortfolio.ts:151#const { count, data, error } = await supabase.rpc('gridex_whitelabel_portfolio_overview', {"
+    "lib/analytics/customerPortfolio.ts:165#const { count, data, error } = await supabase.rpc('gridex_whitelabel_portfolio_overview', {"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -2008,8 +2008,8 @@
     "app/admin/whitelabel/actor-testing/[companyId]/evidence/csv/route.ts:12#const admin = await requireAdminAccess()",
     "app/admin/whitelabel/actor-testing/[companyId]/evidence/csv/route.ts:14#const allowed = await userCanManageActorTestingForCompany(ad",
     "app/admin/whitelabel/actor-testing/[companyId]/evidence/csv/route.ts:15#if (!allowed) return new Response('Forbidden', { status: 403",
-    "lib/ediel/actorTesting.ts:886#const platformIds = await listWhiteLabelPlatformIdsForUser(u",
-    "lib/ediel/actorTesting.ts:897#return nonEmpty(platformId) && platformIds.includes(platform"
+    "lib/ediel/actorTesting.ts:912#const platformIds = await listWhiteLabelPlatformIdsForUser(u",
+    "lib/ediel/actorTesting.ts:923#return nonEmpty(platformId) && platformIds.includes(platform"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -2422,7 +2422,7 @@
    "expected": "deny_404",
    "evidence": [
     "app/api/v1/website/customer-applications/[applicationId]/route.ts:37#companyId: auth.context.companyId",
-    "lib/website/customerApplicationStatus.ts:364#.eq('company_id', input.companyId)"
+    "lib/website/customerApplicationStatus.ts:369#.eq('company_id', input.companyId)"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -2589,7 +2589,7 @@
     "app/api/cron/pricing/spot-settlement/route.ts:10#function isAuthorized(request: NextRequest): boolean {",
     "app/api/cron/reconciliation/daily/route.ts:69#if (!authorizeScheduledRequest({",
     "app/api/cron/reconciliation/end-to-end/route.ts:76#if (!authorizeScheduledRequest({",
-    "app/api/internal/customer-operations/cron/route.ts:31#function authorized(request: NextRequest) {",
+    "app/api/internal/customer-operations/cron/route.ts:36#function authorized(request: NextRequest) {",
     "app/api/internal/ediel/release-receipt/route.ts:13#function authorized(request: NextRequest): boolean {",
     "app/api/internal/email/outbox/process/route.ts:33#const authorization = request.headers.get('authorization') ?",
     "app/api/internal/inbound-mail/cron/route.ts:12#function isAuthorized(request: NextRequest): boolean {",
@@ -2896,7 +2896,7 @@
    "evidence": [
     "app/portal/fakturor/[id]/pdf/route.ts:25#const context = await getCustomerPortalContext()",
     "app/portal/fakturor/[id]/underlag/route.ts:12#const result = await readIssuedInvoiceUnderlay(context, id)",
-    "lib/customer-portal/db.ts:245#.eq('company_id', context.companyId)"
+    "lib/customer-portal/db.ts:264#.eq('company_id', context.companyId)"
    ],
    "coverage": "COVERED",
    "tests": [

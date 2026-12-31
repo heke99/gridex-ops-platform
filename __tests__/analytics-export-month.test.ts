@@ -41,7 +41,9 @@ vi.mock('@/lib/analytics/db', () => ({
   ],
   getReportRows: fixture.readAnalytics,
 }))
-vi.mock('@/lib/analytics/customerPortfolio', () => ({
+vi.mock('@/lib/analytics/customerPortfolio', async () => ({
+  // Den riktiga funktionen avgör om bolaget har lämnat plattformen.
+  getWhiteLabelCompanyDetail: (await vi.importActual<typeof import('@/lib/analytics/customerPortfolio')>('@/lib/analytics/customerPortfolio')).getWhiteLabelCompanyDetail,
   getCustomerPortfolio: fixture.readPortfolio,
   getWhiteLabelPortfolioOverview: fixture.readWhiteLabelOverview,
   listReadableWhiteLabelPlatforms: async () => [{ id: fixture.platformId }],
@@ -145,4 +147,15 @@ it('rejects a forecast month whose exclusive end exceeds the four-digit date for
   )
   expect(response.status).toBe(400)
   expect(fixture.readAnalytics).not.toHaveBeenCalled()
+})
+
+it('lämnar ingen fil när bolaget har lämnat plattformen men döljer inte andra läsfel', async () => {
+  const path = '/admin/whitelabel/portfolio/export'
+  fixture.readPortfolio.mockRejectedValueOnce(Object.assign(new Error('nekad'), { code: '42501' }))
+  const left = await whiteLabelPortfolioExport(exportRequest(path, ['2026-10']))
+  expect(left.status).toBe(404)
+  expect(left.headers.get('content-disposition')).toBeNull()
+
+  fixture.readPortfolio.mockRejectedValueOnce(Object.assign(new Error('avbruten'), { code: '57014' }))
+  await expect(whiteLabelPortfolioExport(exportRequest(path, ['2026-10']))).rejects.toThrow('avbruten')
 })

@@ -100,7 +100,7 @@ it('avtalet saknar faktureringsadress och någon annan betalar: handläggaren fy
   const press = () => prepareZ03WithReasonAction(null, form({ switchRequestId: f.switchId, communicationRouteId: f.routeId, environment: 'test' }))
   const contract = () => sql(`SELECT to_jsonb(c) FROM public.customer_contracts c WHERE id=${literal(f.contractId)} AND company_id=${literal(f.companyId)}`)
   const before = contract()
-  expect(await press()).toEqual({ error: 'Avtalet saknar en fullständig faktureringsadress. Välj fakturaadress under "Fakturamottagare i Z03" på ärendets sida och förbered Z03 på nytt.' })
+  expect(await press()).toEqual({ error: 'Avtalet saknar en fullständig faktureringsadress. Välj fakturaadress under "Fakturamottagare i anmälan" på ärendets sida och gör anmälan på nytt.' })
 
   signedIn.permissions = ['communication.read', 'communication.write', 'switching.write']
   const logged = vi.spyOn(console, 'error')

@@ -307,7 +307,7 @@ it.each([['Z04L', 'Z22', false], ['Z04LK', 'Z23', true]] as const)('%s med framt
 it('utan fullständig faktureringsadress i avtalet skapas inget Z03, varken första gången eller som ersättning', async () => {
   const c = await switchWithApprovedSource({ street: 'Testgatan 1', postalCode: '12345', city: 'Teststad' })
   bill(c.f, { street: 'Testgatan 1' })
-  const before = switchState(c), text = 'Avtalet saknar en fullständig faktureringsadress. Välj fakturaadress under "Fakturamottagare i Z03" på ärendets sida och förbered Z03 på nytt.'
+  const before = switchState(c), text = 'Avtalet saknar en fullständig faktureringsadress. Välj fakturaadress under "Fakturamottagare i anmälan" på ärendets sida och gör anmälan på nytt.'
   expect(await press(c)).toEqual({ error: text })
   expect(switchState(c)).toEqual(before)
 

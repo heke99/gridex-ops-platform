@@ -55,7 +55,8 @@ vi.mock('@/lib/pricing/spot/spotPriceImporter', async (importOriginal) => {
 // Larmets egen räkning har egna prov i spot-price-cron-alarm.
 vi.mock('@/lib/pricing/spot/spotImportAlarm', () => ({ claimSpotImportAlarm: async () => true }))
 
-import { importSpotPricesForDayArea } from '@/lib/pricing/spot/spotPriceImporter'
+import { importSpotPricesForDayArea, rebuildSpotPreviews } from '@/lib/pricing/spot/spotPriceImporter'
+import { rebuildMarketPreviews } from '@/lib/pricing/spot/marketPreviewBuilder'
 import { POST } from '@/app/api/cron/pricing/spot-prices/route'
 
 const raw = JSON.parse(fs.readFileSync('__tests__/fixtures/elprisetjustnu/2025-10-01_SE3.json', 'utf8')) as unknown[]
@@ -174,5 +175,17 @@ describe('PROD-80 och OPS-070 spotprisjobbets utfall', () => {
     expect((await run()).status).toBe(200)
     m.dayResult = { all: good, [dates[1]]: waiting }
     expect((await run()).status).toBe(500)
+  })
+})
+
+describe('prisvyerna efter flera dygn', () => {
+  it('byggs en gång per elområde hur många dygn som än lästes, och högst fyra gånger', async () => {
+    expect(await rebuildSpotPreviews(Array.from({ length: 31 }, () => ['SE1', 'SE2', 'SE3', 'SE4'] as const).flat())).toEqual([])
+    expect(m.previews).toEqual(['SE1', 'SE2', 'SE3', 'SE4'])
+  })
+  it('ett fel i ett område redovisas och stoppar inte de andra', async () => {
+    vi.mocked(rebuildMarketPreviews).mockRejectedValueOnce(new Error('avbrott'))
+    expect(await rebuildSpotPreviews(['SE1', 'SE3'])).toEqual(['SE1 preview: avbrott'])
+    expect(m.previews).toEqual(['SE3'])
   })
 })
