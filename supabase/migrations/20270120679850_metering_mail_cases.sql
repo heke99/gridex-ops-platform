@@ -43,7 +43,7 @@ create table public.metering_request_cases (
 );
 create index metering_request_cases_open_idx on public.metering_request_cases (checked_at nulls first) where status <> 'lost';
 create index metering_request_cases_customer_idx on public.metering_request_cases (company_id, customer_id, created_at desc);
-create unique index metering_request_cases_information_uidx on public.metering_request_cases (information_request_id) where information_request_id is not null;
+create unique index metering_request_cases_information_uidx on public.metering_request_cases (company_id, information_request_id) where information_request_id is not null;
 
 create table public.metering_request_case_events (
   id uuid primary key default gen_random_uuid(),
@@ -54,7 +54,7 @@ create table public.metering_request_case_events (
   message text not null,
   actor_user_id uuid,
   occurred_at timestamptz not null default now(),
-  constraint metering_request_case_events_once unique (case_id, source_key)
+  constraint metering_request_case_events_once unique (company_id, case_id, source_key)
 );
 
 create table public.metering_mail_proposals (
@@ -73,7 +73,7 @@ create table public.metering_mail_proposals (
   decided_at timestamptz,
   decided_by uuid,
   decision_note text,
-  constraint metering_mail_proposals_once unique (case_id, inbound_message_id, file_sha256)
+  constraint metering_mail_proposals_once unique (company_id, case_id, inbound_message_id, file_sha256)
 );
 create index metering_mail_proposals_company_idx on public.metering_mail_proposals (company_id, case_id);
 
@@ -81,7 +81,8 @@ create index metering_mail_proposals_company_idx on public.metering_mail_proposa
 create table public.metering_mail_value_differences (
   id uuid primary key default gen_random_uuid(),
   company_id uuid not null references public.companies(id) on delete cascade,
-  mail_value_id uuid not null unique,
+  mail_value_id uuid not null,
+  constraint metering_mail_value_differences_once unique (company_id, mail_value_id),
   metering_point_id uuid not null,
   period_start timestamptz not null,
   period_end timestamptz not null,
@@ -289,7 +290,7 @@ begin
   return new;
 end;
 $$;
-create unique index grid_owner_information_requests_metering_case_uidx on public.grid_owner_information_requests ((metadata ->> 'metering_case_id'))
+create unique index grid_owner_information_requests_metering_case_uidx on public.grid_owner_information_requests (company_id, (metadata ->> 'metering_case_id'))
   where request_type = 'metering_values_request' and metadata ->> 'metering_case_id' is not null;
 
 create function public.gridex_metering_mail_open_case_v1(p_company_id uuid, p_data_request_id uuid, p_start timestamptz, p_end timestamptz,
@@ -456,7 +457,7 @@ begin
     update public.normalized_metering_values set revision_status = 'replaced', status = 'replaced', replaced_by_value_id = new.id, updated_at = now()
       where company_id = new.company_id and source_metering_value_id = m.id and revision_status = 'current';
     insert into public.metering_mail_value_differences(company_id, mail_value_id, metering_point_id, period_start, period_end, mail_kwh, ediel_kwh)
-      values (new.company_id, m.id, new.metering_point_id, m.period_start, m.period_end, m.value_kwh, v_kwh) on conflict (mail_value_id) do nothing;
+      values (new.company_id, m.id, new.metering_point_id, m.period_start, m.period_end, m.value_kwh, v_kwh) on conflict (company_id, mail_value_id) do nothing;
   end loop;
   return null;
 end $$;
@@ -489,6 +490,14 @@ returns jsonb language sql stable security definer set search_path to 'pg_catalo
   select coalesce(jsonb_agg(jsonb_build_object('company_id', c.company_id)), '[]'::jsonb)
   from (select distinct company_id from public.metering_request_cases) c
 $$;
+
+insert into public.platform_table_classification(table_name, kind, rationale, null_company_meaning, classified_by) values
+  ('metering_mail_settings', 'tenant', 'Whether the company may send metering value requests by mail.', null, 'migration:20270120679850'),
+  ('metering_request_cases', 'tenant', 'One case per metering point and period when metering values were refused or not answered.', null, 'migration:20270120679850'),
+  ('metering_request_case_events', 'tenant', 'What happened in each metering value case.', null, 'migration:20270120679850'),
+  ('metering_mail_proposals', 'tenant', 'Metering values read from a mail reply, waiting for or holding a decision by staff.', null, 'migration:20270120679850'),
+  ('metering_mail_value_differences', 'tenant', 'The difference when the grid owner''s own value replaced a value from mail.', null, 'migration:20270120679850')
+on conflict (table_name) do nothing;
 
 do $grants$
 declare f regprocedure;

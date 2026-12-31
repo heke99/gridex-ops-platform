@@ -345,6 +345,14 @@ describe('roller, arkiv och gemensam form', () => {
   })
 })
 
+it('alla nya tabeller är klassade, låsta för webbroller och har bolaget i varje unik nyckel', async () => {
+  const tables = await rows<{ t: string; kind: string | null; rls: boolean }>(`select c.relname t, k.kind, c.relrowsecurity rls from pg_class c left join public.platform_table_classification k on k.table_name = c.relname
+    where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and (c.relname like 'metering\\_mail\\_%' or c.relname like 'metering\\_request\\_case%') order by 1`)
+  expect(tables).toEqual(['metering_mail_proposals', 'metering_mail_settings', 'metering_mail_value_differences', 'metering_request_case_events', 'metering_request_cases'].map(t => ({ t, kind: 'tenant', rls: true })))
+  expect(await rows(`select i.relname from pg_index x join pg_class i on i.oid = x.indexrelid join pg_class c on c.oid = x.indrelid where x.indisunique and not x.indisprimary
+    and (c.relname like 'metering\\_mail\\_%' or c.relname like 'metering\\_request\\_case%' or i.relname = 'grid_owner_information_requests_metering_case_uidx') and pg_get_indexdef(x.indexrelid) not like '%company_id%'`)).toEqual([])
+})
+
 describe('hela kedjan genom de riktiga rutterna', () => {
   const call = (path: string, method: 'GET' | 'POST') => new NextRequest(`https://ops.example${path}`, { method, headers: { authorization: 'Bearer hemlig-i-prov' } })
   const cron = async () => {

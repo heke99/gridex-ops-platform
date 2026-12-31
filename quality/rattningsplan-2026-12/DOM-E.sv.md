@@ -35,20 +35,28 @@ Begärt → Nekat med orsak → Mejlat → Svar → Granska värden → Klart. E
 - Ett mejlvärde med samma nyckel som ett Ediel-värde hade stoppat det senare Ediel-värdet. Mejlvärden har därför egen nyckel.
 - Stora filer från rätt avsändare fastnade i plattformens granskning. De läses nu om filen själv namnger vår anläggning.
 
-## VÄNTAR på andra spår
+## Inkopplat
 
-Filerna nedan är låsta av andra spår eller hör ihop med dem, och är inte ändrade i grenen. Färdiga rättningar ligger i `DOM-E-vantar.patch` bredvid den här filen. Lägg in dem med `git apply`. Utan dem är kedjan inte inkopplad, och de prov som läser filer eller skickar mejl faller.
+Allt i spåret är inkopplat i grenen. Samordnaren gav spår E inkopplingen även i filer som andra spår har haft.
 
-| Väntar | Fil | Varför |
-|---|---|---|
-| V | `app/admin/customers/[id]/page.part-4.tsx` | Visar kedjan, värdena och ärendena på kundkortet |
-| S | `app/api/internal/customer-operations/cron/route.ts` | Startar genomgången av ärenden |
-| A | `lib/customers/protectedCustomerTables.ts` | Skyddade kunder täcks även i den nya tabellen |
-| A | `lib/metering/monthlyAutopilot.ts` | Begär inte samma period igen medan ett ärende är öppet |
-| W | `lib/email/manualEmailOutbox.ts` | Ett mejl om mätvärden ändrar inte anläggningens status |
-| I | `lib/inbound-mail/manualMailDocumentParserWorker.cjs` | Läser tabeller i Excel och CSV med de skydd som redan finns |
-| D | `__tests__/ediel-metering-autopilot-completeness.test.ts` | Låtsasdatabasen känner den nya tabellen. Nytt prov: samma månad begärs inte igen |
-| fri | `__tests__/poa-mail-review-cron-isolation.test.ts` | Det nya steget finns i listan över körningar |
+| Fil (tidigare spår) | Vad som är inkopplat |
+|---|---|
+| `app/api/internal/customer-operations/cron/route.ts` (S) | Startar genomgången: nej, uteblivna svar, mejl, påminnelser, svar och stängning |
+| `app/admin/customers/[id]/page.part-4.tsx` (V) | Kedjan, värdena med källa och ärendena på kundkortet |
+| `lib/metering/monthlyAutopilot.ts` (A) | Samma period begärs inte igen medan ett ärende är öppet |
+| `lib/customers/protectedCustomerTables.ts` (A) | Skyddade kunder täcks även i den nya tabellen |
+| `lib/email/manualEmailOutbox.ts` (W) | Ett mejl om mätvärden ändrar inte anläggningens status |
+| `lib/inbound-mail/manualMailDocumentParserWorker.cjs` (I) | Läser tabeller i Excel och CSV |
+
+D arbetar i `monthlyAutopilot.ts` och dess prov samtidigt. Ändringarna gick ihop utan krock vid kontroll mot D:s arbetskopia.
+
+## Inte inkopplat
+
+- Samlingssidan Ärenden byggs av ett annat spår. Den ska använda `listMeteringCases`.
+- Superadmin har ingen egen lista över alla bolags ärenden förrän den sidan finns.
+- Ett löst ärende av typen "rätta först" skickar ingen ny begäran direkt. Månadsflödet begär perioden igen vid nästa körning.
+- En ensam avvisad serie i nätägarens fil ger ärende först när M:s migrering 679326 finns.
+- Knappen Begär via mejl finns på kundkortet, inte på sidan för en enskild begäran.
 
 ## Gränser
 
@@ -57,7 +65,7 @@ Filerna nedan är låsta av andra spår eller hör ihop med dem, och är inte ä
 - En begäran som hör till testmiljön mejlas aldrig till den riktiga nätägaren.
 - Säger filen inte om en tid är början eller slut på ett värde stoppas den. Systemet gissar inte.
 
-Kontrollsumma (sha256) för `20270120679850_metering_mail_cases.sql`: `e267fab53e76c4f4560bb6028b9bd646e6b44c6ea89d805dae8c72d1c6219273`
+Kontrollsumma (sha256) för `20270120679850_metering_mail_cases.sql`: `d8b542f66b0a4dd457e562de6c01fd31b02ecf4baa9b4dc8c9a73934689fe075`
 
 ## Ägarbeslut
 
