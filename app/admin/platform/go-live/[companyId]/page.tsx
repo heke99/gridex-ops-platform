@@ -6,6 +6,8 @@ import { readFirstSwitchContracts } from "@/lib/ediel/production/firstSwitchCont
 import { readFirstMailView } from "@/lib/email/firstMailApproval";
 import { readFirstSendOwner } from "@/lib/email/firstSendOwner";
 import { FirstSendOwner } from "@/components/admin/go-live/FirstSendOwner";
+import { readAnswerAlarmRecipient } from "@/lib/ediel/operations/answerAlarm";
+import { AnswerAlarmRecipient } from "@/components/admin/go-live/AnswerAlarmRecipient";
 import Link from "next/link";
 import AdminHeader from "@/components/admin/AdminHeader";
 import { requirePlatformAdminAccess } from "@/lib/admin/guards";
@@ -125,11 +127,12 @@ export default async function PlatformGoLiveCompanyPage({
     safeLoad<ProductionAttestationView>("production attestation", () => readProductionAttestation(companyId, admin.userId)),
   ]);
   // Läses efter kontrollen, som sparar ändrade uppgifter och kan spärra bolaget.
-  const [blockLoad, firstZ03Load, firstMailLoad, ownerLoad] = await Promise.all([
+  const [blockLoad, firstZ03Load, firstMailLoad, ownerLoad, answerAlarmLoad] = await Promise.all([
     safeLoad<ProductionBlock>("production state", () => readProductionBlock(companyId)),
     safeLoad("first Z03", () => readFirstZ03Status(companyId)),
     safeLoad("first mail", () => readFirstMailView(companyId, admin.userId)),
     safeLoad("first send owner", () => readFirstSendOwner(companyId)),
+    safeLoad("answer alarm recipient", () => readAnswerAlarmRecipient(companyId)),
   ]);
 
   // Avtalen läses bara när ägaren har ett beslut att fatta.
@@ -229,6 +232,7 @@ export default async function PlatformGoLiveCompanyPage({
         <ProductionAttestationPanel companyId={companyId} view={attestation} options={options} gaps={gaps} live={blockLoad.ok && blockLoad.data.state === "live"} />
         <ProductionApprovalPanel companyId={companyId} readiness={readiness} options={options} block={blockLoad.ok ? blockLoad.data : null} />
         <FirstSendOwner companyId={companyId} view={ownerLoad.ok ? ownerLoad.data : null} />
+        <AnswerAlarmRecipient companyId={companyId} view={answerAlarmLoad.ok ? answerAlarmLoad.data : null} />
         <FirstZ03Consent companyId={companyId} status={firstZ03Load.ok && blockLoad.ok && readinessLoad.ok && summary.company.id === companyId ? firstZ03Load.data : null} contracts={firstContracts?.ok ? firstContracts.data : null} />
         <FirstMailConsent companyId={companyId} view={firstMailLoad.ok ? firstMailLoad.data : null} />
         <AreasReminder company={companyId} />

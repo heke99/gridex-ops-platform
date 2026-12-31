@@ -5,6 +5,7 @@
 import { getBaseAppUrl } from '@/lib/auth/urls'
 import { DEFAULT_FROM_EMAIL, DEFAULT_FROM_NAME } from '@/lib/email/companyEmailSettings'
 import { processTenantEmailOutbox } from '@/lib/email/emailOutbox'
+import { isAnswerAlarm, renderAnswerAlarm } from '@/lib/ediel/operations/answerAlarmText'
 import { renewalOrderWindow } from '@/lib/ediel/operations/transitions166'
 import { supabaseService } from '@/lib/supabase/service'
 import { formatAdminDateTime } from '@/lib/ui/format'
@@ -121,7 +122,7 @@ export async function runAlarmMail(): Promise<AlarmMailRun> {
   const groups = new Map<string, { companyId: string; recipient: string; alarms: QueuedAlarm[] }>()
   for (const alarm of alarms) {
     if (!alarm.recipient_email || !alarm.outbox_company_id) { run.withoutRecipient += 1; continue }
-    const key = JSON.stringify([alarm.outbox_company_id, alarm.recipient_email])
+    const key = JSON.stringify([alarm.outbox_company_id, alarm.recipient_email, isAnswerAlarm(alarm) ? alarm.event_key : null])
     const group = groups.get(key) ?? { companyId: alarm.outbox_company_id, recipient: alarm.recipient_email, alarms: [] }
     group.alarms.push(alarm)
     groups.set(key, group)
@@ -130,7 +131,7 @@ export async function runAlarmMail(): Promise<AlarmMailRun> {
     for (const group of groups.values()) {
       group.alarms.sort((a, b) => (a.due_at ?? '9999').localeCompare(b.due_at ?? '9999') || a.event_key.localeCompare(b.event_key))
       try {
-        const mail = renderAlarmMail(group.alarms)
+        const mail = isAnswerAlarm(group.alarms[0]) ? renderAnswerAlarm(group.alarms[0]) : renderAlarmMail(group.alarms)
         const outcome = await rpc('gridex_queue_ops_alarm_mail_v1', {
           p_outbox_company_id: group.companyId, p_recipient: group.recipient, p_event_keys: group.alarms.map(alarm => alarm.event_key),
           p_from: `${DEFAULT_FROM_NAME.replace(/[<>"]/g, '').trim()} <${DEFAULT_FROM_EMAIL}>`, p_subject: mail.subject, p_html: mail.html, p_text: mail.text,

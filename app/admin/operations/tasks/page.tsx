@@ -29,6 +29,8 @@ import UnderlayCorrectionDecision from './UnderlayCorrectionDecision'
 import ProductionCreditDecision from './ProductionCreditDecision'
 import { needsProductionCreditDecision, PRODUCTION_CREDIT_MESSAGES, PRODUCTION_CREDIT_SAVED } from '@/lib/billing/productionCreditDecision'
 import ActorTestCase from './ActorTestCase'
+import AnswerAlarmNote from './AnswerAlarmNote'
+import { readAnswerAlarmStatus } from '@/lib/ediel/operations/answerAlarm'
 import TaskGuide from './TaskGuide'
 import { operationTaskLabel, PORTAL_WITHDRAWAL_TASK } from '@/lib/operations/taskGuide'
 import { StaffText } from '@/components/admin/StaffText'
@@ -301,6 +303,7 @@ export default async function AdminOperationsTasksPage({
  const actorTestCode = resolvedSearchParams.actorTest ?? ''
  const actorTestMessage = Object.hasOwn(ACTOR_TEST_CASE_MESSAGES, actorTestCode) ? ACTOR_TEST_CASE_MESSAGES[actorTestCode] : null
  const canWriteCommunication = await canPresentAdminAction(['communication.write'])
+ const answerAlarms = await readAnswerAlarmStatus(tasks)
  const decisionSettled = decisionCode === UNDERLAY_RELEASE_SETTLED
  const canDecideCorrection = await canPresentAdminAction(['billing_underlay.write'])
  const correctionTasks = tasks.filter(task => task.task_type === UNDERLAY_CORRECTION_TASK_TYPE && !['done', 'cancelled', 'completed'].includes(task.status))
@@ -453,6 +456,7 @@ export default async function AdminOperationsTasksPage({
  </p>
  </div>
 
+ {answerAlarms === null ? <p role="alert" className="text-sm text-amber-900">Det gick inte att läsa om mejlen om svar har gått iväg. Läs in sidan igen.</p> : null}
  {canEditTasks && !selectedCompany.companyId ? <p className="text-sm text-slate-600">Välj ett bolag innan du kör automatisk uppföljning.</p> : null}
  {canSweep ? <form action={runOperationsTaskAutoResolutionSweepAction}>
  <button className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 ">
@@ -549,6 +553,7 @@ export default async function AdminOperationsTasksPage({
  <FinalInvoiceDeadline task={task} />
  <TaskGuide task={task} withdrawals={withdrawals} access={{ permissions: context.permissions, isPlatformAdmin: tenantScope.isPlatformAdmin, userId: context.userId }} />
  <ResponseRiskNote task={task} userId={context.userId} />
+ <AnswerAlarmNote status={answerAlarms?.get(task.id)} />
  <ActorTestCase task={task} userId={context.userId} canClose={canWriteCommunication} />
 
  <div className="mt-3 grid gap-2 text-xs text-slate-700 sm:grid-cols-3">
@@ -745,6 +750,7 @@ export default async function AdminOperationsTasksPage({
  <FinalInvoiceDeadline task={task} />
  <TaskGuide task={task} withdrawals={withdrawals} access={{ permissions: context.permissions, isPlatformAdmin: tenantScope.isPlatformAdmin, userId: context.userId }} />
  <ResponseRiskNote task={task} userId={context.userId} />
+ <AnswerAlarmNote status={answerAlarms?.get(task.id)} />
  <ActorTestCase task={task} userId={context.userId} canClose={canWriteCommunication} />
  {tenantScope.isPlatformAdmin ? <details className="mt-2 text-xs text-slate-600"><summary className="cursor-pointer font-semibold">Tekniska uppgifter</summary><p className="mt-1 break-all">Uppgift: {task.id} · Typ: {task.task_type} · Anläggning: {task.site_id} · Mätpunkt: {task.metering_point_id}</p></details> : null}
  </td>
