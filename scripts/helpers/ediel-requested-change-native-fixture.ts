@@ -1,6 +1,7 @@
 // Disposable local fixture: real contract/signature/PDF/POA, sent Z03, captured
 // physical Z04 and atomic business owner. No accepted/approved private facts seeded.
 import {expect} from 'vitest'
+import {prodatRulePackEdition} from '@/lib/ediel/rulebook/prodatRulePackEdition'
 import {seedNormalSwitchNativeFixture,nativeSql as sql,literal} from './ediel-normal-switch-native-fixture'
 import {seedOriginalMailboxNative} from './originalMailboxNative'
 import {buildCancellationProspectiveZ04} from './ediel-cancellation-prospective-source-2ea'
@@ -21,14 +22,16 @@ export async function createRequestedChangeSupplyFixture(provider:(email:string)
  // Explicit NEW synthetic active installation, monthly profiled settlement and
  // one all-time cumulative register101 (constant1/digits6), selected before mail
  // or source birth. It supplies no receiver READ or already-received UTILTS fact.
- const wire=buildCancellationProspectiveZ04(f),receivedAt=new Date().toISOString()
+ const received=new Date(),receivedAt=received.toISOString()
+ const wire=buildCancellationProspectiveZ04(f,received)
+ const {guideVersion,guideRevision}=prodatRulePackEdition(received)
  const mail=await seedOriginalMailboxNative(sql,literal,{companyId:f.companyId,environment:'test',raw:wire,receivedAt,smtpFrom:assertEdielSmtpReadiness().from})
  const outboundMatch=await matchOutboundRequestForInbound({companyId:f.companyId,environment:mail.environment,parsed:mail.parsed,inboundEmailMessageId:mail.inboundEmailMessageId,parseResultId:mail.parseResultId})
  const meteringPointMatch=await matchMeteringPointForInbound({companyId:f.companyId,parsed:mail.parsed})
  const source=await createInboundEdielMessage({companyId:f.companyId,actorUserId:f.actorUserId,environment:'test',inboundEmailMessageId:mail.inboundEmailMessageId,parseResultId:mail.parseResultId,parsed:mail.parsed,outboundMatch,meteringPointMatch})
  expect(source,'public_creator_must_return_actual_source').toMatch(/^[a-f0-9-]{36}$/)
  const message=await getEdielMessageById(source!);expect(message).not.toBeNull()
- expect(message).toMatchObject({id:source,company_id:f.companyId,environment:'test',direction:'inbound',message_code:'Z04',raw_payload:wire,inbound_email_message_id:mail.inboundEmailMessageId,rule_profile_key:'PRODAT:Z04:L:26.A:r3'})
+ expect(message).toMatchObject({id:source,company_id:f.companyId,environment:'test',direction:'inbound',message_code:'Z04',raw_payload:wire,inbound_email_message_id:mail.inboundEmailMessageId,rule_profile_key:`PRODAT:Z04:L:${guideVersion}:r${guideRevision}`})
  // The public creator owns the first reception. Observe its actual custody;
  // never call the writer again or backfill source, receipt or transport facts.
  const receptions=sql<Record<string,unknown>[]>(`SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY id),'[]') FROM gridex_ediel_inbound_receptions.receptions r WHERE company_id=${literal(f.companyId)} AND source_message_id=${literal(source)};`)
