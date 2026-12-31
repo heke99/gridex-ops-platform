@@ -313,7 +313,7 @@ const FIRST_MAIL_STOPS = new Set([FIRST_MAIL_HOLD, 'mail_delivery_unverified'])
 
 /** Har bolaget skickat ett mejl av samma slag efter att det här mejlet skapades? */
 async function firstMailSentAfter(row: CaseRow, createdAt: string): Promise<boolean> {
-  const { data, error } = await tenantSelect(row.company_id, 'manual_email_outbox', 'id').like('idempotency_key', 'metering-values:%').eq('status', 'sent').gt('sent_at', createdAt).limit(1)
+  const { data, error } = await tenantSelect(row.company_id, 'manual_email_outbox', 'id').not('recipient_resolution->>metering_case_id', 'is', null).eq('status', 'sent').gt('sent_at', createdAt).limit(1)
   if (error) throw error
   return Boolean(data?.length)
 }

@@ -488,7 +488,7 @@ describe('hela kedjan genom de riktiga rutterna', () => {
     expect(await theCase()).toMatchObject({ action_code: 'forsta_mejlet' })
     expect((await theCase()).action_text).toContain('väntar på godkännande')
     expect(await rows('select 1 from public.manual_email_outbox'), 'inget nytt mejl utan ett skickat första mejl').toHaveLength(1)
-    await seed(`insert into public.manual_email_outbox(id, company_id, to_email, subject, body_text, body_html, status, sent_at, idempotency_key) values ('${id(900)}', '${A}', 'annan@example.test', 'x', 'x', 'x', 'sent', now() + interval '1 second', 'metering-values:annat-arende')`)
+    await seed(`insert into public.manual_email_outbox(id, company_id, to_email, subject, body_text, body_html, status, sent_at, recipient_resolution, idempotency_key) values ('${id(900)}', '${A}', 'annan@example.test', 'x', 'x', 'x', 'sent', now() + interval '1 second', '{"metering_case_id":"annat"}', 'metering-values:annat-arende')`)
     await cron(); await outbox(); expect(state.sent).toHaveLength(1)
     expect(await rows(`select status from public.manual_email_outbox where id <> '${id(900)}' order by created_at`)).toEqual([{ status: 'failed' }, { status: 'sent' }])
     await cron(); await outbox(); expect(state.sent).toHaveLength(1)
