@@ -33,6 +33,7 @@ import ProductionSettingsSection from './ProductionSettingsSection'
 import CompensationSettingsForm from './CompensationSettingsForm'
 import MonthlyDraftSettings from './MonthlyDraftSettings'
 import SelfBillingSettings from './SelfBillingSettings'
+import MeteringRequestSettings from './MeteringRequestSettings'
 import { readCompensationSettings, readProductionSettings } from '@/lib/production/companySettings'
 import { saveCompanyBrpAction, saveCompanyEdielActorAction } from './ediel-actions'
 import { saveCompanyProfileAction } from './company-profile-actions'
@@ -1502,6 +1503,7 @@ export default async function CompanyDetailPage({
         <CompensationSettingsForm companyId={company.id} settings={compensationSettings} />
         <MonthlyDraftSettings companyId={company.id} actorUserId={admin.userId} />
         <SelfBillingSettings companyId={company.id} actorUserId={admin.userId} />
+        <MeteringRequestSettings companyId={company.id} />
 
 
         {actorSummary ? (
