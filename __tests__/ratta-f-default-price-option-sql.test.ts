@@ -12,6 +12,7 @@ beforeAll(async () => {
   db = await createFullCanonicalDatabase()
   await applyForwardMigration(db, '20270120679403_operator_provider_event_rotation')
   await applyForwardMigration(db, '20270120679404_publish_chosen_default_price_option')
+  // Prövar funktionerna var för sig. Radernas övriga kedja är inte uppsatt.
 }, 180_000)
 afterAll(async () => { await db?.close() })
 
@@ -24,7 +25,6 @@ async function publish(base: number, options: Array<{ code: string; isDefault?: 
     values ($1, $2, 1, $3, $4, $5, 'private', 'website', $6, 'draft', 'consumption')`, [id(base + 3), id(base + 2), id(base + 1), id(base + 4), id(base + 5), `s${base}`])
   for (const [index, row] of options.entries()) await db.query(`insert into public.contract_price_options(company_id, contract_product_version_id, price_plan_version_id, option_reference, option_code, customer_name, contract_type, binding_months, notice_months, auto_renew_enabled, status, sort_order, metadata)
     values ($1, $2, $3, $4, $4, $4, 'fixed', 12, 1, false, 'active', $5, $6)`, [C, id(base + 1), id(base + 4), row.code, index, JSON.stringify(row.isDefault === undefined ? {} : { is_default: row.isDefault })])
-  await db.exec('set session_replication_role = origin')
   await db.query('select public.gridex_materialize_publication_price_options_v1($1)', [id(base + 3)])
   return (await db.query<{ option_code: string; is_default: boolean }>(`select option_code, is_default from public.contract_price_options where contract_publication_version_id = $1 order by sort_order`, [id(base + 3)])).rows
 }
@@ -45,12 +45,11 @@ it('nästa tryck på Ombearbeta tar händelsen bakom de hundra, bara för rätt 
   await db.query(`insert into public.invoice_provider_events(id, company_id, provider, environment, provider_event_id, event_type, status, payload, idempotency_hash, attempt_count, received_at)
     select ('85000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, case when n = 102 then $2::uuid else $1::uuid end, 'capway_aptic', 'test', 'e' || n, 'invoice.paid', 'needs_review', '{}', 'h' || n, 8, now() - interval '1 day' + n * interval '1 minute'
       from generate_series(1, 102) n`, [C, id(2)])
-  await db.exec('set session_replication_role = origin')
   const claim = async (token: number) => (await db.query<{ provider_event_id: string }>(`select provider_event_id from public.gridex_claim_invoice_provider_events_for_operator_v1($1, 100, $2)`, [C, id(token)])).rows.map((row) => row.provider_event_id)
   const first = await claim(901)
   expect(first).toHaveLength(100)
   expect(first).not.toContain('e101')
-  await db.exec(`set session_replication_role = replica; update public.invoice_provider_events set status = 'needs_review' where status = 'processing'; set session_replication_role = origin`)
+  await db.exec(`set session_replication_role = replica; update public.invoice_provider_events set status = 'needs_review' where status = 'processing'`)
   const second = await claim(902)
   expect(second).toContain('e101')
   expect([...first, ...second]).not.toContain('e102')

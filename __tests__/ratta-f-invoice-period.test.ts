@@ -1,5 +1,7 @@
 // SIM-27: databasens slutdatum är dagen efter sista dagen. Kund, dokument och fil ska visa sista dagen.
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+
+vi.mock('server-only', () => ({}))
 import { renderInvoiceFile } from '@/lib/billing/invoiceFileExport'
 import { invoicePeriodLastDay } from '@/lib/billing/invoicePeriodDisplay'
 import { renderSettledInvoice } from '@/lib/billing/settledInvoiceDocument'
@@ -35,7 +37,7 @@ describe('fakturans period', () => {
     expect(String(renderInvoiceFile(file, 'nordfin_xml', undefined, { legacyReplay: true }).body)).toContain('<Period>2026-11-01-2026-12-01</Period>')
   })
   it('fakturan som är reglerad med produktion', () => {
-    const settled = { ...row, production: { amount_to_pay: 0, lines: [], self_invoice_numbers: [], carried_in: 0, carried_out: 0, applied: 0 } } as unknown as typeof row
+    const settled = { ...row, production: { amount_to_pay: 0, lines: [], parts: [], self_invoice_numbers: [], carried_in: 0, carried_out: 0, applied: 0 } } as unknown as typeof row
     const { text } = renderSettledInvoice(settled, { name: 'Bolag', orgNumber: null, vatNumber: null, address: [], email: null, phone: null }, '2026-12-10')
     expect(text).toContain('2026-11-01 – 2026-11-30')
   })

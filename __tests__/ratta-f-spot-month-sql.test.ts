@@ -2,15 +2,15 @@
 // upplösning räknas tidsvägt som i appen, och kontrollsumman beror inte på sessionens tidszon.
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
-import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto'
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest'
 import { aggregateMonthlySpotPrices } from '@/lib/pricing/spot/monthlySpotAggregator'
 import type { SpotPriceInterval } from '@/lib/pricing/types'
 
 let db: PGlite
 beforeAll(async () => {
-  db = new PGlite({ extensions: { pgcrypto } })
-  await db.exec(`create role anon; create role authenticated; create role service_role; create schema private; create schema extensions; create extension pgcrypto schema extensions;
+  db = new PGlite()
+  await db.exec(`create role anon; create role authenticated; create role service_role; create schema private; create schema extensions; 
+    create function extensions.digest(value text, kind text) returns bytea language sql immutable as $$ select sha256(convert_to(value, 'UTF8')) $$;
     create table public.spot_price_intervals(source text, price_area text, time_start timestamptz, time_end timestamptz, sek_per_kwh numeric, resolution text);
     create table public.spot_price_daily_summaries(source text, price_area text, price_date date, expected_interval_count int, status text);`)
   await db.exec(readFileSync('supabase/migrations/20270120679402_spot_month_contiguous_weighted.sql', 'utf8'))

@@ -111,6 +111,18 @@ beforeEach(() => {
 })
 
 describe('mounted portfolio price history', () => {
+  it('reads no history when the offer hides it, and still reads it when it is shown (OPS-144)', async () => {
+    io.rows.portfolio_monthly_settlements = [settlement(monthAt(0), 'SE3', 32)]
+    const method = (io.rows.canonical_visible_public_contracts_v[0].canonical_pricing_snapshot as { portfolio_method: { display_rules: Record<string, unknown> } }).portfolio_method
+    method.display_rules = { show_historical_final: false }
+    const hidden = await GET(request())
+    expect(hidden.status).toBe(200)
+    expect((await hidden.json()).data.historical_final_prices).toEqual([])
+    expect(queriesFor('portfolio_monthly_settlements')).toHaveLength(0)
+    method.display_rules = {}
+    expect((await (await GET(request())).json()).data.historical_final_prices).toHaveLength(1)
+  })
+
   it('selects the canonical offer and filters its area and current priced rows before the database limit', async () => {
     const unrelated = { ...io.rows.canonical_visible_public_contracts_v[0], id: 'other', canonical_offer_reference: 'offer_unrelated' }
     io.rows.canonical_visible_public_contracts_v.push(unrelated)

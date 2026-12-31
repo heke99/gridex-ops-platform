@@ -254,7 +254,7 @@ describe('mounted spot quote daily fallback', () => {
 
   it('a stale spot price does not stop a quote that has no spot share, but still stops one that has (OPS-141)', async () => {
     io.rows.company_market_price_sources = [policy('preferred', 1, true)]
-    io.rows.spot_price_daily_summaries = [day('preferred', '2026-11-01', 0.2, { provider_fetched_at: stale, verified_at: stale })]
+    io.rows.market_price_previews = [{ id: 'preview', provider: 'preferred', price_area: 'SE3', reference_period: 'rolling_30_days', as_of: stale, source_as_of: stale, stale_after: stale, price_sek_per_kwh: 0.2, status: 'active', source_resolution: 'hourly' }]
     const read = (unusedSources?: ReadonlyArray<'spot' | 'portfolio'>) => resolveBasePriceSourceValues({
       companyId: client.company_id, priceArea: 'SE3', billingMonth: '2026-12', purpose: 'quote_preview', fixedSekPerKwh: 1.1, unusedSources,
     })

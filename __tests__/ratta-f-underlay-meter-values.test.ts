@@ -39,7 +39,8 @@ describe('läsningen före köläggning', () => {
     const all = Array.from({ length: 2500 }, (_, index) => ({ id: String(index).padStart(5, '0') }))
     const reads: URLSearchParams[] = []
     transport.mockImplementation(async (request) => {
-      const query = new URL(String(request)).searchParams
+      const url = new URL(String(request)), query = url.searchParams
+      expect(url.pathname).toMatch(/\/metering_values_list_readable_v1$/)
       reads.push(query)
       const after = query.get('id')?.slice(3) ?? ''
       // Servern ger färre rader än vad som begärdes.

@@ -26,7 +26,7 @@ async function quote(order: 'low-first' | 'high-first', chosen: 'option_low' | '
   io.offer.mockResolvedValue({
     id: 'offer', company_id: 'company-1', price_plan_id: 'plan', price_plan_version_id: null, campaign_version_id: null, product_code: 'el', public_name: 'Mix', public_description: null, contract_type: 'mixed',
     energy_direction: 'consumption', billing_model: 'mixed', customer_type: 'both', monthly_fee_sek: null, invoice_fee_sek: 0, markup_ore_per_kwh: null, spot_markup_ore_per_kwh: null, variable_fee_ore_per_kwh: null,
-    fixed_price_ore_per_kwh: null, green_fee_mode: null, green_fee_value: null, terms_version: null, valid_from: null, valid_to: null, sort_order: 1, metadata: {}, price_areas: ['SE3', 'SE4'],
+    fixed_price_ore_per_kwh: null, green_fee_mode: null, green_fee_value: null, terms_version: null, valid_from: null, valid_to: null, sort_order: 1, metadata: {}, price_areas: ['SE3', 'SE4'], spot_weight_percent: 50, portfolio_weight_percent: 0, fixed_weight_percent: 50,
     pricing_snapshot: {
       schema_version: 'gridex_contract_pricing_v6_selection', snapshot_schema: 'gridex_contract_pricing_v6_selection', vat_rate: 0.25,
       price_options: order === 'low-first' ? options : [...options].reverse(), commercial_components: [], invoice_delivery_methods: ['email'],

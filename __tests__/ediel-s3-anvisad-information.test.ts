@@ -100,7 +100,7 @@ beforeEach(async () => { await db().exec('DELETE FROM customer_operation_tasks; 
 describe('frist och intervall ur regelregistret', () => {
   it('första notisen samma dag, därefter var tredje månad; inga påminnelser efter 2027-06-30', () => {
     expect(planAssignedSupplyInformation('2027-01-15T10:00:00+01:00')).toMatchObject({
-      initialDueAt: '2027-01-15T22:59:59.999Z', nextDueAt: '2027-04-15T09:00:00.000Z', lage: 'manuell',
+      initialDueAt: '2027-01-15T22:59:59.999Z', nextDueAt: '2027-04-15T08:00:00.000Z', lage: 'manuell',
     })
     // Nästa kvartal ligger efter avvecklingen av anvisade avtal: ingen ny påminnelse.
     expect(planAssignedSupplyInformation('2027-05-01T10:00:00+02:00')?.nextDueAt).toBeNull()
@@ -132,7 +132,7 @@ describe('vid anvisning', () => {
     const [task] = await tasks()
     expect(await tasks()).toHaveLength(1)
     expect(task).toMatchObject({ company_id: companyA, customer_id: customerA, task_type: 'assigned_supply_quarterly_info', status: 'open' })
-    expect(new Date(task.due_at as string).toISOString()).toBe('2027-04-15T09:00:00.000Z')
+    expect(new Date(task.due_at as string).toISOString()).toBe('2027-04-15T08:00:00.000Z')
     expect(task.metadata).toMatchObject({ sequence: 1, ruleId: 'ANVISAD-INFO-FRIST', sourceRef: `ediel:${messageA}` })
   })
 
@@ -172,7 +172,7 @@ describe('kvartalsinformationen', () => {
     expect(rows).toHaveLength(2)
     expect(rows[0]).toMatchObject({ id: taskId, status: 'completed' })
     expect(rows[1]).toMatchObject({ id: result.nextTaskId, status: 'open' })
-    expect(new Date(rows[1].due_at as string).toISOString()).toBe('2027-06-01T08:00:00.000Z')
+    expect(new Date(rows[1].due_at as string).toISOString()).toBe('2027-06-01T07:00:00.000Z')
     expect(rows[1].metadata).toMatchObject({ sequence: 2 })
     expect((await jobs()).map((job) => job.idempotency_key)).toContain(`lifecycle_notification:assigned_supply_quarterly:${taskId}:supply.assigned_quarterly_information`)
   })
