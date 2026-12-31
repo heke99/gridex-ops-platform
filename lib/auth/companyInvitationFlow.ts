@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import { tenantSelect } from '@/lib/supabase/tenantQuery'
+import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
 import type { User } from '@supabase/supabase-js'
 import { supabaseService } from '@/lib/supabase/service'
 import { acceptCompanyInvitationAccess } from '@/lib/auth/companyUserAccess'
@@ -226,9 +226,7 @@ export async function deliverCompanyInvitationIntent(input: {
       source: input.source,
       isNewAccount: authResult.wasCreated,
     })
-    const { error: updateError } = await supabaseService
-      .from('company_invitations')
-      .update({
+    const { error: updateError } = await tenantUpdate(input.companyId, 'company_invitations', {
         invited_user_id: authResult.user.id,
         metadata: {
           invite_source: input.source,
@@ -239,7 +237,6 @@ export async function deliverCompanyInvitationIntent(input: {
         updated_at: new Date().toISOString(),
       })
       .eq('id', input.invitationId)
-      .eq('company_id', input.companyId)
       .eq('status', 'pending')
     if (updateError) throw updateError
 
@@ -262,9 +259,7 @@ export async function deliverCompanyInvitationIntent(input: {
     })
     // Utan kvittot skulle ett nytt konto behandlas som befintligt och hoppa över lösenordssteget.
     if (!receiptSaved && authResult.wasCreated && authResult.emailSent) {
-      const { error: markerError } = await supabaseService
-        .from('company_invitations')
-        .update({
+      const { error: markerError } = await tenantUpdate(input.companyId, 'company_invitations', {
           metadata: {
             invite_source: input.source,
             access_source: 'verified_auth_invitation_link',
@@ -275,7 +270,6 @@ export async function deliverCompanyInvitationIntent(input: {
           updated_at: new Date().toISOString(),
         })
         .eq('id', input.invitationId)
-        .eq('company_id', input.companyId)
         .eq('status', 'pending')
       if (markerError) console.warn('Could not mark the invited account as new', markerError)
     }
@@ -286,9 +280,7 @@ export async function deliverCompanyInvitationIntent(input: {
       acceptUrl,
     }
   } catch (error) {
-    await supabaseService
-      .from('company_invitations')
-      .update({
+    await tenantUpdate(input.companyId, 'company_invitations', {
         metadata: {
           invite_source: input.source,
           access_source: 'verified_auth_invitation_link',
@@ -299,7 +291,6 @@ export async function deliverCompanyInvitationIntent(input: {
         updated_at: new Date().toISOString(),
       })
       .eq('id', input.invitationId)
-      .eq('company_id', input.companyId)
       .eq('status', 'pending')
 
     await safeRecordAuthEmailEvent({
@@ -358,9 +349,7 @@ async function nextInvitationAttempt(companyId: string, email: string, roleKey: 
 async function revokeReplacedInvitations(companyId: string, replaces: EarlierInvitation[]): Promise<void> {
   if (replaces.length === 0) return
   const now = new Date().toISOString()
-  const { error } = await supabaseService.from('company_invitations')
-    .update({ status: 'invitation_revoked', revoked_at: now, updated_at: now })
-    .eq('company_id', companyId).in('id', replaces.map((row) => row.id))
+  const { error } = await tenantUpdate(companyId, 'company_invitations', { status: 'invitation_revoked', revoked_at: now, updated_at: now }).in('id', replaces.map((row) => row.id))
     .in('status', REPLACEABLE_INVITATION_STATUSES)
   if (error) throw error
 }

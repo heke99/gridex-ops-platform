@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantUpdate } from '@/lib/supabase/tenantQuery'
 import { generateIntegrationApiToken } from '@/lib/integrations/apiClientSecrets'
 import { API_CLIENT_PROFILES } from '@/lib/integrations/apiClientProfiles'
 import {
@@ -175,11 +176,8 @@ function credentialMetadata(client: IntegrationApiClient, delivery: 'pending' | 
 
 async function markCredentialPending(client: IntegrationApiClient): Promise<IntegrationApiClient> {
   const metadata = credentialMetadata(client, 'pending')
-  const { error } = await supabaseService
-    .from('integration_api_clients')
-    .update({ metadata, updated_at: new Date().toISOString() })
+  const { error } = await tenantUpdate(client.company_id, 'integration_api_clients', { metadata, updated_at: new Date().toISOString() })
     .eq('id', client.id)
-    .eq('company_id', client.company_id)
   if (error) throw error
   return { ...client, metadata } as IntegrationApiClient
 }
@@ -433,9 +431,7 @@ export async function provisionTenantWebsiteIntegration(
       client = await markCredentialPending(client)
     } else if (undelivered) {
       // Ett samtidigt försök kan ha bytt eller lämnat ut nyckeln. Då rörs den inte.
-      const rotateResult = await supabaseService
-        .from('integration_api_clients')
-        .update({
+      const rotateResult = await tenantUpdate(input.companyId, 'integration_api_clients', {
           key_prefix: generated.keyPrefix,
           secret_hash: generated.secretHash,
           launch_ready: false,
@@ -443,7 +439,6 @@ export async function provisionTenantWebsiteIntegration(
           updated_at: new Date().toISOString(),
         })
         .eq('id', row.api_client_id)
-        .eq('company_id', input.companyId)
         .eq('key_prefix', client.key_prefix)
         .eq('metadata->>credential_delivery', 'pending')
         .select('id')
@@ -536,24 +531,18 @@ export async function provisionTenantWebsiteIntegration(
     })
     if (credential) {
       // Nyckeln lämnas bara ut om den fortfarande gäller. Annars har ett samtidigt försök ersatt den.
-      const delivered = await supabaseService
-        .from('integration_api_clients')
-        .update({ metadata: credentialMetadata(await loadClient(row.api_client_id), 'delivered'), updated_at: new Date().toISOString() })
-        .eq('company_id', input.companyId)
+      const delivered = await tenantUpdate(input.companyId, 'integration_api_clients', { metadata: credentialMetadata(await loadClient(row.api_client_id), 'delivered'), updated_at: new Date().toISOString() })
         .eq('id', row.api_client_id)
         .eq('key_prefix', credential.keyPrefix)
         .select('id')
       if (delivered.error) throw delivered.error
       if (!delivered.data?.length) credential = null
     }
-    const { error: clientReadyError } = await supabaseService
-      .from('integration_api_clients')
-      .update({
+    const { error: clientReadyError } = await tenantUpdate(input.companyId, 'integration_api_clients', {
         launch_ready: launchReady,
         launch_blockers: readiness.blockers,
         updated_at: new Date().toISOString(),
       })
-      .eq('company_id', input.companyId)
       .eq('id', row.api_client_id)
     if (clientReadyError) throw clientReadyError
 
@@ -588,15 +577,12 @@ export async function provisionTenantWebsiteIntegration(
       failure_message: message.slice(0, 500),
       readiness_blockers: [{ code }],
     }).catch(() => undefined)
-    const clientFailureResult = await supabaseService
-      .from('integration_api_clients')
-      .update({
+    const clientFailureResult = await tenantUpdate(input.companyId, 'integration_api_clients', {
         launch_ready: false,
         launch_blockers: [{ code }],
         updated_at: new Date().toISOString(),
       })
       .eq('id', row.api_client_id)
-      .eq('company_id', input.companyId)
     if (clientFailureResult.error) {
       console.error('[tenant-website-provisioning] failed to persist client blocker', {
         clientId: row.api_client_id,

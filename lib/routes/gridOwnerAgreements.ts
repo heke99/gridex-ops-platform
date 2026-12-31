@@ -1,5 +1,6 @@
 import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantUpdate } from '@/lib/supabase/tenantQuery'
 import type { RouteScope } from '@/lib/routes/routeDecisionTypes'
 
 export type GridOwnerAccessAgreementStatus = 'draft' | 'active' | 'expired' | 'blocked' | 'archived'
@@ -245,8 +246,8 @@ export async function completeGridOwnerAgreementEvidence(input: {
   if (!hasAgreementEvidence({ ...current, ...changes })) {
     throw new Error('Ange signeringsdag, senast i dag, och avtalsnummer. Avtalsnummer behövs inte om dokumentet redan finns.')
   }
-  const { error } = await supabaseService.from('grid_owner_access_agreements')
-    .update({ ...changes, updated_by: input.actorUserId }).eq('id', input.id)
+  const { error } = await tenantUpdate(current.company_id ?? '', 'grid_owner_access_agreements', { ...changes, updated_by: input.actorUserId })
+    .eq('id', input.id)
   if (error) throw error
 }
 

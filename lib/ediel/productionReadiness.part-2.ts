@@ -91,8 +91,7 @@ export async function getCompanyProductionReadiness(
   }
 
   const { data: snapshotData, error: snapshotError } = options.readOnly
-    ? await supabaseService.from('ediel_configuration_snapshots')
-      .select('id,configuration_hash').eq('company_id', companyId)
+    ? await tenantSelect(companyId, 'ediel_configuration_snapshots', 'id,configuration_hash')
       .order('snapshot_version', { ascending: false }).limit(1).maybeSingle()
     : await supabaseService.rpc(
     'canonical_capture_ediel_configuration_snapshot',

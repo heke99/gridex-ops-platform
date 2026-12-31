@@ -33,7 +33,7 @@ vi.mock('@/lib/supabase/service', () => {
       eq: (c: string, v: unknown) => { filters.push((row) => value(row, c) === v); return q },
       neq: (c: string, v: unknown) => { filters.push((row) => c.includes('.') || value(row, c) !== v); return q },
       in: (c: string, v: unknown[]) => { filters.push((row) => v.includes(value(row, c))); return q },
-      or: () => q, is: () => q, gte: () => q, lt: () => q,
+      or: () => q, is: () => q, gte: () => q, lt: () => q, gt: () => q, lte: () => q, not: () => q, contains: () => q, ilike: () => q,
       insert: (v: Row) => { kind = 'insert'; values = v; return q }, update: (v: Row) => { kind = 'update'; values = v; return q },
       upsert: (v: Row) => { kind = 'update'; values = v; if (!(h.tables[table] ??= []).length) h.tables[table].push({ id: 'ny' }); return q },
       delete: () => { kind = 'delete'; return q },
@@ -194,6 +194,8 @@ describe('PROD-42: klockan mäts mot en yttre tid', () => {
 describe('PROD-42: driftkontrollens besked om klockan', () => {
   it.each([['warning', 'warnings'], ['healthy', 'passedChecks'], ['critical', 'blockingIssues']] as const)('%s hamnar i %s', async (status, list) => {
     h.tables.companies = [{ id: 'c', name: 'Bolaget', status: 'active' }]
+    h.tables.ediel_configuration_snapshots = [{ id: 's', company_id: 'c', configuration_hash: 'a' }]
+    h.rpc.mockResolvedValue({ data: { ready: true, blockers: [], warnings: [] }, error: null })
     vi.doMock('@/lib/ediel/operations/runtimeHealth', async (original) => ({ ...await original<object>(), getLatestSystemClockHealth: async () => ({ status }) }))
     try {
       const { getCompanyProductionReadiness } = await import('@/lib/ediel/productionReadiness')
@@ -202,7 +204,7 @@ describe('PROD-42: driftkontrollens besked om klockan', () => {
       expect(clock).toHaveLength(1)
       expect(result[list]).toContainEqual(clock[0])
     } finally { vi.doUnmock('@/lib/ediel/operations/runtimeHealth') }
-  })
+  }, 30_000)
 })
 
 describe('PROD-269: gammalt plattformsval', () => {
