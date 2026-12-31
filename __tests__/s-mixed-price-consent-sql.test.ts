@@ -17,8 +17,8 @@ async function sign(type: string, own: Price, locked: Price = null, options: { c
   if (locked) await seed(`insert into contract_price_snapshots(id,company_id,contract_id,snapshot_json,snapshot_hash) values($1,$2,$3,$4,repeat('a',64))`, [price, options.lockedCompany ?? company, contract, locked])
   await seed(`insert into customer_contracts(id,company_id,customer_id,status,source_type,contract_name,contract_type,price_snapshot,contract_price_snapshot_id)
     values($1,$2,$3,'pending_signature','catalog','Prov',$4,$5,$6)`, [contract, company, randomUUID(), type, own ?? {}, locked ? price : null])
-  if (options.consent) await seed(`insert into customer_legal_records(company_id,kind,contract_id,occurred_on,legal_basis,details)
-    values($1,'dynamic_price_consent',$2,'2026-12-31','prov','{"riskInformationVersion":"v","channel":"online_signing"}')`, [company, contract])
+  if (options.consent) await seed(`insert into customer_legal_records(company_id,kind,contract_id,customer_id,occurred_on,legal_basis,details)
+    values($1,'dynamic_price_consent',$2,$2,'2026-12-31','prov','{"riskInformationVersion":"v","channel":"online_signing"}')`, [company, contract])
   await db.query(`update customer_contracts set status='signed' where id=$1`, [contract])
 }
 const file = '20270120679705_mixed_dynamic_price_consent.sql'

@@ -13,6 +13,7 @@ const { calls, stepFn } = vi.hoisted(() => {
   return { calls, stepFn }
 })
 
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/ediel/flows/supplyMarketTransition', () => ({ advanceSupplyMarketDeadlines: stepFn('supplyMarketDeadlines') }))
 vi.mock('@/lib/ediel/permissions/permissionMarketTransition', () => ({ advancePermissionMarketDeadlines: stepFn('permissionMarketDeadlines') }))
 vi.mock('@/lib/customer-operations/automation', () => ({ processCustomerOperationJobs: stepFn('customerOperations') }))
