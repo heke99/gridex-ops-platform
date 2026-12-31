@@ -607,7 +607,8 @@ async function checkBusinessRoute(
   const production = env === 'production'
   const transportFamily = family === 'UTILTS' && upper(text(profile.business_code) ?? text(profile.message_code)) === 'ERR' ? 'UTILTS_ERR' : family
   const owner = route && (route.grid_owner_id != null || route.market_party_role === 'grid_owner' || route.route_group === 'grid_owner')
-  const registryId = text(metadata(profile.metadata).platform_actor_route_id)
+  // En borttagen märkning på profilen tar inte bort kopplingen till registret.
+  const registryId = text(metadata(profile.metadata).platform_actor_route_id) ?? text(metadata(route?.auth_config).platform_actor_route_id)
   if (production && transportFamily === 'UTILTS' && !owner && registryId) {
     // A registry id alone does not establish a grid-owner relationship.
     // Preserve the established S/MIME checks for other qualified parties.

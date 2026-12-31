@@ -27,6 +27,7 @@ const certificate = (source: string, own: boolean) => `insert into ediel_certifi
 beforeAll(async () => {
   db = await createProductionActivationDatabase()
   await applyForwardMigration(db, '20270120679507_registry_route_closure_keeps_company_live')
+  await applyForwardMigration(db, '20270120680242_reopened_route_keeps_registry_link')
   await db.exec(`set session_replication_role=replica;
     insert into platform_actor_routes(id,actor_id,message_family,environment,party_id,interchange_party_id,communication_address,is_verified,auto_send_allowed,status) values ('${REGISTRY}','${REGISTRY_ACTOR}','PRODAT','production','61234','61234','nat@nat.test',true,true,'active');
     insert into communication_routes(id,company_id,route_name,target_system,environment_type,target_email,endpoint) values ('${COMMUNICATION}','${GRIDEX}','Nytt nät','ediel','production','nat@nat.test','nat@nat.test');
@@ -200,6 +201,17 @@ describe('en nätägare vars registerrad har spärrats eller ersatts', () => {
       expect(await state(CLIENT_A)).toMatchObject({ state: 'live', locked: false })
       // Stängs den igen, eller verifieras den, finns inget kvar att godkänna.
       await db.exec(change('is_enabled=false')); expect(await changed()).toEqual([])
+    })
+    it.each([
+      ['kommunikationsvägen', `update communication_routes set auth_config='{"platform_actor_route_id":"${REGISTRY}"}' where id='${COMMUNICATION}'`],
+      ['bolagets koppling', `insert into company_market_party_routes(company_id,market_party_id,message_family,environment,platform_actor_route_id,communication_route_id,route_profile_id,active)
+        values ('${GRIDEX}','${REGISTRY_ACTOR}','PRODAT','production','${REGISTRY}','${COMMUNICATION}','${NEW_ROUTE}',false)`],
+    ])('spärras bolaget när märkningen tas bort från den stängda vägen och den öppnas igen: registret syns i %s', async (_, link) => {
+      await quiet(link)
+      await db.exec(change(`metadata=metadata-'platform_actor_route_id'`)); expect((await state()).state).toBe('live')
+      await db.exec(change('is_enabled=true'))
+      expect((await state()).state).toBe('blocked'); expect(await changed()).toEqual(['routes'])
+      await db.exec(NEW_PACK); expect(await changed()).toEqual(['routes'])
     })
     it('spärras bolaget också när vägen öppnas i två steg', async () => {
       await db.exec(change('is_active=false')); await db.exec(change('is_enabled=true')); expect((await state()).state).toBe('live')
