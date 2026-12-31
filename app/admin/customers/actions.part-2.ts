@@ -36,7 +36,8 @@ import { IntakeValidationError, buildBillingAddressSnapshot, buildCustomerDocume
 import { buildAdminIntakeIdempotencyKey } from './actions.part-3'
 import { calculatedEarliestStartDate } from '@/lib/website/customerApplicationShared'
 import { intakeAreaPrices } from '@/lib/customers/intakeAreaPrices'
-import { buildIntakePriceSnapshot } from '@/lib/customers/intakePriceSnapshot'
+import { MIXED_INTERVAL_REQUIRED_MESSAGE } from '@/lib/customer-contracts/mixedInterval'
+import { buildIntakePriceSnapshot, intakeMixedInterval } from '@/lib/customers/intakePriceSnapshot'
 import { confirmStaffDynamicPriceConsentForImport, STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE } from '@/lib/customer-legal/dynamicPriceConsent'
 import { dynamicPriceContractType, isDynamicPriceContract } from '@/lib/customer-legal/obligations'
 import { PRODUCTION_OFFERS_CLOSED_MESSAGE, productionOffersOpen } from '@/lib/production/offerGate'
@@ -890,9 +891,13 @@ export async function createCustomerGraph(
     : params.contractStatus === "draft" ? "draft" : "pending_signature";
   const contractStatus = requestedStatus;
   const contractType = params.contractTypeOverride ?? offer?.contract_type ?? "variable_hourly";
+  // Ett eget mixavtal har ingen avtalsmall som säger hur den rörliga delen räknas.
+  if (contractType === "mixed" && offer?.contract_type !== "mixed" && !params.mixedIntervalResolution) {
+    throw createValidationErrorFromFieldErrors({ contractTypeOverride: MIXED_INTERVAL_REQUIRED_MESSAGE });
+  }
   // G2-DYNPRIS-SAMTYCKE: an uploaded signed hourly/quarter agreement needs the
   // staff confirmation before anything is created.
-  if (hasSignedAgreement && hasContract && isDynamicPriceContract(dynamicPriceContractType(contractType, offer?.version_snapshot, offer?.commercial_snapshot)) && params.dynamicPriceConsentConfirmed !== true) {
+  if (hasSignedAgreement && hasContract && isDynamicPriceContract(dynamicPriceContractType(contractType, { interval_resolution: intakeMixedInterval(params, offer, contractType) }, offer?.version_snapshot, offer?.commercial_snapshot)) && params.dynamicPriceConsentConfirmed !== true) {
     throw createValidationErrorFromFieldErrors({ dynamicPriceConsent: STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE });
   }
   const signedScopes = params.signedPowerOfAttorneyFile

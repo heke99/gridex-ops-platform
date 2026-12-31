@@ -106,7 +106,7 @@ prövar vem som gör det. En kontroll även i databasen läggs i följdgrenen S2
 - `20270120679702_website_contract_terms_from_offer.sql`: `8a313c803d38a2a2a3155942d3bd2cc23ed14774ac26ba3a12ffd1df41654e06`
 - `20270120679703_signing_evidence_and_legal_records.sql`: `c7d66b132d82bbcece33154c6dec22478fa97899fad52acea1b25d7944e865f2`
 - `20270120679704_retry_and_review_evidence.sql`: `b00c7a0bce3457512bd017620c8f18cee759d250ee8f139a79b05361223dd592`
-- `20270120679705_mixed_dynamic_price_consent.sql`: `06f70d7de32728fe64758470abd89a6e99759724a16a7a24cda989749f76e5f6`
+- `20270120679705_mixed_dynamic_price_consent.sql`: `8ea26c0f77149e1b5c6ab0397b96cc3e2c1e628bf797029d80039344555f954e`
 
 ## Krockar med paket A
 
