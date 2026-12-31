@@ -78,6 +78,10 @@ Migreringarna 20270120679600–679604 måste vara körda innan koden driftsätts
 - **V, PROD-145:** I `lib/customer-portal/labels.ts`: ge läget `received` texten "Mottaget". I dag visas "Under handläggning".
 - **F, PROD-169:** I `app/portal/page.tsx`: visa "Bytet gick inte. Försök igen." vid `?bolag=ej-bytt`.
 
+## Väntar innan sammanslagning
+
+- **A, bolagsprovet:** `r4456-rpc-company-isolation.test.ts` är rött för tre nya databasfunktioner tills de får fall i `helpers/rpcCompanyCases.ts` och `helpers/rpcCompanyExceptions.ts`. Filerna ägs av paket A. Fallen är skrivna och provade i en egen kopia: 524 av 524 gröna.
+
 ## Ägarbeslut
 
 - **PROD-88:** Personalens API säger `has_more` efter 100 kontakter, adresser eller anläggningar men har ingen väg till resten. Det kräver tre nya listor per kund och en ny API-version. Förslag: ta det i nästa planerade version.
