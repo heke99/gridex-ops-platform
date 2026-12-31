@@ -118,6 +118,7 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120679322_e66_changed_quality_is_a_correction')
   await applyForwardMigration(stack.db(), '20270120679323_e66_correction_after_customer_change')
   await applyForwardMigration(stack.db(), '20270120679324_e66_receipts_after_period_known')
+  await applyForwardMigration(stack.db(), '20270120679325_e66_mail_closed_when_rejected')
   // Provets klocka går före den riktiga: starttiden läggs före provets första fil.
   await stack.db().exec(`insert into gridex_e66_intake.reply_transport_start(started_at) values ('2026-12-01') on conflict (only_row) do update set started_at=excluded.started_at`)
   for (const c of productionForm.checks.filter((row) =>

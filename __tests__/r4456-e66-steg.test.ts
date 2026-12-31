@@ -103,6 +103,7 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120679322_e66_changed_quality_is_a_correction')
   await applyForwardMigration(stack.db(), '20270120679323_e66_correction_after_customer_change')
   await applyForwardMigration(stack.db(), '20270120679324_e66_receipts_after_period_known')
+  await applyForwardMigration(stack.db(), '20270120679325_e66_mail_closed_when_rejected')
   // Provets klocka går före den riktiga: starttiden läggs före provets första fil.
   await stack.db().exec(`insert into gridex_e66_intake.reply_transport_start(started_at) values ('2026-01-01') on conflict (only_row) do update set started_at=excluded.started_at`)
   for (const c of productionForm.checks.filter((row) =>
@@ -2038,6 +2039,42 @@ it('SIM-33: mejlet stängs när en fil med en serie är sparad och besvarad', as
   await release(payload)
   await run(4)
   expect(await status(payload)).toMatchObject({ phase: 'complete', replies: [APERAK, CONTRL] })
+  expect(await mailState(payload)).toEqual(finishedMail)
+}, 300000)
+
+it.each([['fel nätägare', 'E55'], ['okänd punkt', 'E10']] as const)('SIM-33: mejlet stängs när en ensam serie är avvisad och besvarad, %s', async (_name, code) => {
+  const a = await register(newId())
+  const { raw } = hourlyDayWire({ companyId: c.id, actorUserId: c.actor, pointId: a.id, external: code === 'E10' ? newId() : a.external, customerId: account.customer,
+    siteId: account.site, gridId: c.grid, sender: c.ediel, agent: gridex.ediel, receiver: NETWORK }, 2026, 11, 14, () => '3', true)
+  const payload = file(raw)
+  if (code === 'E55') await stack.db().exec(`set session_replication_role=replica;
+    with other as (insert into grid_owners(id,company_id,name,owner_code,ediel_id) values (gen_random_uuid(),'${c.id}','Annan nätägare','ANNAN','77777') returning id)
+      update metering_points set grid_owner_id=(select id from other) where id='${a.id}';set session_replication_role=origin`)
+  send(payload)
+  expect(await run(4)).toBe('[]')
+  expect(await status(payload)).toMatchObject({ phase: 'registration_rejected' })
+  expect(await sentReplies(payload)).toEqual([errorReply(code)])
+  expect(await values(a.id)).toEqual([])
+  expect(await mailState(payload)).toEqual(finishedMail)
+  // Utan bevis för avvisningen, eller när svaret inte är klart, står mejlet kvar.
+  const source = await sourceOf(payload)
+  for (const [change, closed] of [['select 1', true],
+    [`update gridex_e66_intake.registration_rejections set completed_at=null,response_message_id=null,response_sha256=null where source_id='${source}'`, false],
+    [`update ediel_ack_transaction_results set finalized_at=null,response_message_id=null,final_response_type=null where source_message_id='${source}'`, false],
+    [`update gridex_e66_intake.registration_rejections set payload_sha256='annan' where source_id='${source}'`, false]] as const) {
+    try {
+      await stack.db().exec(`begin;set local session_replication_role=replica;update inbound_email_messages set processing_status='manual_review',match_status='missing'
+      where id=(select mail_id from gridex_e66_intake.work where source_id='${source}');${change}`)
+      expect(await rows(`select gridex_e66_intake.close_finished_mail_v1($1) closed`, [source]), change).toEqual([{ closed }])
+    } finally { await stack.db().exec('rollback') }
+  }
+}, 300000)
+
+it('SIM-33: mejlet stängs när en fil är avvisad för fel i formatet', async () => {
+  const payload = dayFile(single()).replace(/UNT\+\d+/, 'UNT+999')
+  send(payload)
+  expect(await run(4)).toBe('[]')
+  expect(await status(payload)).toMatchObject({ phase: 'technical_rejected', replies: [CONTRL] })
   expect(await mailState(payload)).toEqual(finishedMail)
 }, 300000)
 
