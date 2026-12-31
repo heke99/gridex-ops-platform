@@ -144,10 +144,11 @@ async function readQueuedConfirmationOutcome(input: { companyId: string; signatu
   return outcomes.includes("delivery_uncertain") ? null : "queued";
 }
 
+/** Plattformens jobb söker över alla bolag. Varje rad läses och skrivs sedan med sitt eget bolag. */
+const deliveries = () => supabaseService.from(TABLE).select("company_id,customer_contract_id,signature_request_id,attempts");
+
 export async function listDueContractConfirmations(limit: number) {
-  const { data, error } = await supabaseService
-    .from(TABLE)
-    .select("company_id,signature_request_id,attempts")
+  const { data, error } = await deliveries()
     .eq("state", "pending")
     .lte("next_attempt_at", new Date().toISOString())
     .order("next_attempt_at", { ascending: true })
@@ -158,4 +159,25 @@ export async function listDueContractConfirmations(limit: number) {
     signatureRequestId: String(row.signature_request_id),
     attempts: Number(row.attempts ?? 0),
   }));
+}
+
+/** Kvitton som slutat försöka och vars signerade avtal fortfarande saknar PDF. */
+export async function listFailedConfirmationsWithoutDocument() {
+  const { data, error } = await deliveries().eq("state", "failed").order("id", { ascending: true }).limit(1000);
+  if (error) throw error;
+  const byCompany = Map.groupBy(data ?? [], (row) => String(row.company_id));
+  const missing: Array<{ companyId: string; customerId: string; contractId: string; signatureRequestId: string }> = [];
+  for (const [companyId, rows] of byCompany) {
+    for (let start = 0; start < rows.length; start += 100) {
+      const part = rows.slice(start, start + 100);
+      const contracts = await tenantSelect(companyId, "customer_contracts", "id,customer_id").eq("status", "signed").is("document_sha256", null)
+        .in("id", part.map((row) => String(row.customer_contract_id)));
+      if (contracts.error) throw contracts.error;
+      for (const contract of (contracts.data ?? []) as unknown as Array<{ id: string; customer_id: string }>) {
+        const row = part.find((item) => item.customer_contract_id === contract.id)!;
+        missing.push({ companyId, customerId: contract.customer_id, contractId: contract.id, signatureRequestId: String(row.signature_request_id) });
+      }
+    }
+  }
+  return missing;
 }

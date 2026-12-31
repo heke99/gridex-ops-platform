@@ -2,7 +2,7 @@ import { requireReceiptPayment } from './receiptPayment';
 import { queueProof, serverPolicy } from './signingOrigin';
 import { calculateEarliestSwitchStartDate } from '@/lib/operations/switchStartDate';
 import { requireSignatureContact } from './signatureContact';
-import { isOrganizationCustomer, ORGANIZATION_POA_SIGNING_MESSAGE } from './organizationSigning';
+import { INCOMPLETE_DRAFT_SIGNING_MESSAGE, isOrganizationCustomer, ORGANIZATION_POA_SIGNING_MESSAGE } from './organizationSigning';
 import { receiptSwitchStart } from "@/lib/customer-contracts/receiptSwitchStart";
 import { confirmOrder, orderTerms, type OrderTerms } from "./productionReceiptTerms";
 import { getEarlyStartOffer, hasWithdrawalInformation, recordEarlyStartRequest } from "@/lib/customer-legal/earlyStartRequest";
@@ -14,7 +14,8 @@ import { tenantDb } from '@/lib/supabase/tenantDb';
 import "server-only";
 import { requireContractRecordsAvailable } from '@/lib/ediel/retention/customerRecordClasses';
 
-import { attemptContractConfirmationDelivery, listDueContractConfirmations, recordContractConfirmationFailure } from "./confirmationDelivery";
+import { closeStaffTask, openStaffTaskOnce } from '@/lib/operations/staffTask';
+import { attemptContractConfirmationDelivery, listDueContractConfirmations, listFailedConfirmationsWithoutDocument, recordContractConfirmationFailure } from "./confirmationDelivery";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { getBaseAppUrl } from "@/lib/auth/urls";
 import { buildAgreementPdfAttachment, confirmationFilename } from "@/lib/customer-contracts/agreementPdf";
@@ -324,12 +325,15 @@ async function requireOnlineSigningPossible(input: { companyId: string; customer
   const contract = await tenantSelect(input.companyId, 'customer_contracts', 'contract_product_version_id')
     .eq('id', input.contractId).eq('customer_id', input.customerId).maybeSingle();
   if (contract.error) throw contract.error;
+  if (!contract.data) throw new Error('Avtalet hittades inte för kunden. Läs om sidan och försök igen.');
   const versionId = (contract.data as { contract_product_version_id?: string | null } | null)?.contract_product_version_id;
+  // Ett äldre utkast saknar uppgiften om vilka villkor som gäller. Det säger inget om fullmakt.
+  if (!versionId) throw new Error(INCOMPLETE_DRAFT_SIGNING_MESSAGE);
   // Produktversionen är gemensam och nås bara genom bolagets eget avtal. Saknad uppgift räknas som krav, som i databasen.
-  const product = versionId ? await tenantDb(input.companyId).unscoped().from('contract_product_versions')
-    .select('power_of_attorney_required').eq('id', versionId).maybeSingle() : null;
-  if (product?.error) throw product.error;
-  if (product?.data?.power_of_attorney_required !== false) throw new Error(ORGANIZATION_POA_SIGNING_MESSAGE);
+  const product = await tenantDb(input.companyId).unscoped().from('contract_product_versions')
+    .select('power_of_attorney_required').eq('id', versionId).maybeSingle();
+  if (product.error) throw product.error;
+  if (product.data?.power_of_attorney_required !== false) throw new Error(ORGANIZATION_POA_SIGNING_MESSAGE);
 }
 
 export async function sendOnlineContractSignatureRequest(input: {
@@ -634,7 +638,8 @@ export async function loadOnlineSignaturePoaTerms(receipt: Pick<OnlineSignatureR
     facilityId: optionalString(siteRow?.facility_id) };
 }
 
-export async function deliverSignedContractReceipt(receipt: OnlineSignatureReceipt) {
+/** Kvittots underlag, efter kontroll att signaturen hör till samma kund, avtal och begäran. */
+async function signedReceiptBasis(receipt: OnlineSignatureReceipt) {
   await requireContractRecordsAvailable({ companyId: receipt.company_id, contractId: receipt.contract_id });
   if (!receipt.signed_at || !receipt.signature_snapshot_sha256) {
     throw new Error("signed_contract_receipt_evidence_missing");
@@ -649,27 +654,23 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
         signed.company_id !== receipt.company_id || signed.customer_id !== receipt.customer_id ||
         signed.contract_id !== receipt.contract_id || signed.signature_request_id !== receipt.request_id
       ))) throw new Error('signed_contract_receipt_binding_changed');
-  // En fullmakt som inte längre gäller får inte hindra avtalet, kvittot eller informationen om ångerrätt.
-  // Den bifogas inte och släpper inget byte.
-  const poaAttachment = await archiveOnlineSignaturePoa(receipt, contractState.signature_snapshot).catch((error: unknown) => {
-    if (error instanceof PoaNoLongerValidError) return null;
-    throw error;
-  });
+  const customerEmail = requiredString(signed.recipient_email, "signed_contract_recipient_evidence_missing");
+  return {
+    company, contractState, signed, customerEmail,
+    customerName: optionalString(asObject(signed.customer_identity_snapshot).full_name) ?? receipt.customer_name,
+    customerNumber: receipt.customer_number ?? receipt.customer_id,
+    contractNumber: receipt.contract_number ?? receipt.contract_id,
+    withdrawalDeadline: contractState.withdrawal_deadline_at ?? receipt.withdrawal_deadline_at,
+    poaDeclined: powerOfAttorneyDeclined(signed),
+  };
+}
+
+/** Skapar, arkiverar och binder avtalets PDF. Finns den redan läses och kontrolleras originalet. */
+async function ensureSignedContractDocument(receipt: OnlineSignatureReceipt, basis: Awaited<ReturnType<typeof signedReceiptBasis>>) {
+  if (!receipt.signed_at || !receipt.signature_snapshot_sha256) throw new Error("signed_contract_receipt_evidence_missing");
+  const { company, contractState, customerEmail, customerName, customerNumber, contractNumber, withdrawalDeadline, poaDeclined } = basis;
   const price = pricingFacts(receipt.pricing_snapshot);
-  const poaDeclined = powerOfAttorneyDeclined(signed);
   const legalVersions = legalVersionsForPdf(receipt, poaDeclined);
-  const customerEmail = requiredString(
-    asObject(contractState.signature_snapshot).recipient_email,
-    "signed_contract_recipient_evidence_missing",
-  );
-  const customerName = optionalString(
-    asObject(asObject(contractState.signature_snapshot).customer_identity_snapshot).full_name,
-  ) ?? receipt.customer_name;
-  const customerNumber =
-    receipt.customer_number ?? receipt.customer_id;
-  const contractNumber = receipt.contract_number ?? receipt.contract_id;
-  const withdrawalDeadline = contractState.withdrawal_deadline_at ?? receipt.withdrawal_deadline_at;
-  const cancellationDeadline = withdrawalLastDayForDisplay(withdrawalDeadline);
   const attachment = contractState.document_sha256 ? {
     filename: confirmationFilename(contractNumber),
     content: "",
@@ -777,6 +778,20 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
       throw new Error("signed_contract_document_binding_changed");
     }
   }
+  return { attachment, documentSha256 };
+}
+
+export async function deliverSignedContractReceipt(receipt: OnlineSignatureReceipt) {
+  const basis = await signedReceiptBasis(receipt);
+  const { company, contractState, customerEmail, customerName, customerNumber, contractNumber, withdrawalDeadline, poaDeclined } = basis;
+  // En fullmakt som inte längre gäller får inte hindra avtalet, kvittot eller informationen om ångerrätt.
+  // Den bifogas inte och släpper inget byte.
+  const poaAttachment = await archiveOnlineSignaturePoa(receipt, contractState.signature_snapshot).catch((error: unknown) => {
+    if (error instanceof PoaNoLongerValidError) return null;
+    throw error;
+  });
+  const cancellationDeadline = withdrawalLastDayForDisplay(withdrawalDeadline);
+  const { attachment, documentSha256 } = await ensureSignedContractDocument(receipt, basis);
 
   if (poaAttachment) await wakeSignedSwitch(receipt);
 
@@ -966,6 +981,60 @@ export async function finalizeOnlineContractSignature(input: {
   return { waiting: false as const, receipt, deliveryError: delivery.error, confirmationState: delivery.state };
 }
 
+async function loadSignedReceipt(item: { companyId: string; signatureRequestId: string }) {
+  const request = await supabaseService
+    .from("customer_contract_signature_requests")
+    .select("token_hash,used_at")
+    .eq("id", item.signatureRequestId)
+    .eq("company_id", item.companyId)
+    .maybeSingle();
+  if (request.error) throw request.error;
+  if (!request.data?.used_at) throw new Error("signature_request_not_signed");
+  const receiptResult = await supabaseService.rpc(
+    "gridex_get_customer_contract_signature_receipt_v1",
+    { p_token_hash: request.data.token_hash },
+  );
+  if (receiptResult.error) throw receiptResult.error;
+  const receipt = parseReceipt(receiptResult.data);
+  if (receipt.company_id !== item.companyId || receipt.request_id !== item.signatureRequestId) {
+    throw new Error("signature_receipt_owner_mismatch");
+  }
+  return receipt;
+}
+
+const MISSING_CONTRACT_PDF = 'Avtalet är signerat, men avtalets PDF kunde inte skapas. Leverantörsbytet väntar tills den finns. Öppna avtalet på kundkortet och kontrollera underlaget. Systemet försöker igen automatiskt.';
+
+/**
+ * PROD-183: ett kvitto som slutat försöka får inte lämna avtalet utan PDF, för bytet väntar på den.
+ * Går det ändå inte får personalen en uppgift på kunden.
+ */
+export async function recoverMissingSignedContractDocuments(limit = 20) {
+  const missing = await listFailedConfirmationsWithoutDocument();
+  // Raderna turas om, så att ett underlag som aldrig går att läsa inte hindrar de andra.
+  const start = missing.length > limit ? (Math.floor(Date.now() / 60_000) * limit) % missing.length : 0;
+  const batch = [...missing.slice(start), ...missing.slice(0, start)].slice(0, limit);
+  const results: Array<{ contractId: string; state: 'archived' | 'task_opened' | 'task_failed' }> = [];
+  for (const item of batch) {
+    try {
+      const receipt = await loadSignedReceipt(item);
+      if (receipt.contract_id !== item.contractId) throw new Error('signature_receipt_owner_mismatch');
+      await ensureSignedContractDocument(receipt, await signedReceiptBasis(receipt));
+      // Databasen släpper det väntande bytet när PDF:en binds till avtalet.
+      await closeStaffTask({ companyId: item.companyId, taskType: 'signed_contract_pdf_missing', eventKey: item.contractId })
+        .catch(() => console.error('[contract-signing] contract_pdf_task_not_closed', { contractId: item.contractId }));
+      await wakeSignedSwitch(receipt);
+      results.push({ contractId: item.contractId, state: 'archived' });
+    } catch {
+      const opened = await openStaffTaskOnce({
+        companyId: item.companyId, customerId: item.customerId, taskType: 'signed_contract_pdf_missing', eventKey: item.contractId,
+        title: 'Avtalets PDF saknas', description: MISSING_CONTRACT_PDF, metadata: { contractId: item.contractId },
+      }).then(() => true, () => false);
+      results.push({ contractId: item.contractId, state: opened ? 'task_opened' : 'task_failed' });
+    }
+  }
+  return { processed: results.length, results };
+}
+
 /**
  * Retries pending signed-contract confirmations without signing again (F27).
  * Every row is isolated: a broken row records its own failure and never
@@ -982,26 +1051,14 @@ export async function processPendingContractConfirmations(limit = 20) {
   });
   const due = await listDueContractConfirmations(limit);
   const results: Array<{ signatureRequestId: string; state: string; error: string | null }> = [];
+  const documentRecovery = await recoverMissingSignedContractDocuments(limit).catch(() => {
+    console.error('[contract-signing] contract_document_recovery_unavailable');
+    return { processed: 0, results: [], error: 'contract_document_recovery_unavailable' };
+  });
   for (const item of due) {
     const ref = { company_id: item.companyId, request_id: item.signatureRequestId };
     try {
-      const request = await supabaseService
-        .from("customer_contract_signature_requests")
-        .select("token_hash,used_at")
-        .eq("id", item.signatureRequestId)
-        .eq("company_id", item.companyId)
-        .maybeSingle();
-      if (request.error) throw request.error;
-      if (!request.data?.used_at) throw new Error("signature_request_not_signed");
-      const receiptResult = await supabaseService.rpc(
-        "gridex_get_customer_contract_signature_receipt_v1",
-        { p_token_hash: request.data.token_hash },
-      );
-      if (receiptResult.error) throw receiptResult.error;
-      const receipt = parseReceipt(receiptResult.data);
-      if (receipt.company_id !== item.companyId || receipt.request_id !== item.signatureRequestId) {
-        throw new Error("signature_receipt_owner_mismatch");
-      }
+      const receipt = await loadSignedReceipt(item);
       const delivery = await attemptContractConfirmationDelivery(receipt, deliverSignedContractReceipt);
       results.push({ signatureRequestId: item.signatureRequestId, state: delivery.state, error: delivery.error });
     } catch (error) {
@@ -1010,5 +1067,5 @@ export async function processPendingContractConfirmations(limit = 20) {
       results.push({ signatureRequestId: item.signatureRequestId, state: "error", error: message });
     }
   }
-  return { processed: results.length, results, poaRecovery };
+  return { processed: results.length, results, poaRecovery, documentRecovery };
 }
