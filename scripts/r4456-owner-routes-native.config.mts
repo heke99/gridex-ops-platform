@@ -7,6 +7,6 @@ const config = {
   ...base,
   resolve: { ...base.resolve, alias: [...alias, ...(Array.isArray(base.resolve?.alias) ? base.resolve.alias
     : Object.entries(base.resolve?.alias ?? {}).map(([find, replacement]) => ({ find, replacement })))] },
-  test: { ...base.test, include: ['__tests__/ediel-verified-grid-owner-routes.test.ts', '__tests__/ediel-grid-owner-send-approval.test.ts'] },
+  test: { ...base.test, include: ['__tests__/ediel-registry-send-chain.test.ts', '__tests__/ediel-verified-grid-owner-routes.test.ts', '__tests__/ediel-grid-owner-send-approval.test.ts'] },
 }
 export default config

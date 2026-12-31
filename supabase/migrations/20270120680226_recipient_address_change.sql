@@ -26,6 +26,9 @@ REVOKE ALL ON TABLE gridex_certificate_trust.recipient_address_changes FROM PUBL
 CREATE TRIGGER immutable_change BEFORE UPDATE OR DELETE OR TRUNCATE ON gridex_certificate_trust.recipient_address_changes
  FOR EACH STATEMENT EXECUTE FUNCTION gridex_certificate_trust.immutable_v1();
 
+INSERT INTO public.platform_table_classification(table_name,kind,rationale,null_company_meaning,classified_by)
+ VALUES('gridex_certificate_trust.recipient_address_changes','platform_shared','Historik över verifierade adressbyten för gemensamma nätägarvägar. Enbart plattformens interna kontroll.',NULL,'migration:20270120680226');
+
 -- Sant bara för en arkiverad rad som det senaste bytet själv har arkiverat och som inte har någon annan spärr.
 CREATE FUNCTION gridex_certificate_trust.address_change_retired_v1(c public.ediel_certificates)
 RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog AS $$

@@ -223,6 +223,7 @@ beforeAll(async () => {
     ${readFileSync(new URL('../supabase/migrations/20270120680220_issuer_crl_lists.sql', import.meta.url), 'utf8')
       .match(/CREATE FUNCTION gridex_certificate_trust\.current_issuers_v1\(\)[\s\S]*?\$\$;/)![0]}
     ${readFileSync(new URL('../supabase/migrations/20270120680222_existing_recipient_receipts.sql', import.meta.url), 'utf8')}
+    create table public.platform_table_classification(table_name text primary key,kind text,rationale text,null_company_meaning text,classified_by text);
     create schema gridex_ediel_ack_replay;
     create function gridex_ediel_ack_replay.lock_current_graph_v2() returns void language sql as $$ select $$;
     ${readFileSync(new URL('../supabase/migrations/20270120680220_issuer_crl_lists.sql', import.meta.url), 'utf8')

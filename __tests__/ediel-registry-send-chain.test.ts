@@ -261,6 +261,75 @@ it('öppnar avtalsvägen till den nya adressen först när certifikatet är bytt
   expect(await sendDecision(utilts)).toMatchObject({ blockers: [], allowed: true })
 }, 400_000)
 
+/** Bara den isolerade PostgreSQL-körningen har flera samtidiga sessioner. */
+async function concurrentReturn(change: { key: string }) {
+  const { secondSession, waitsForLock } = await import('../scripts/helpers/ownerRoutesPglite')
+  const { lookupPublishedRecipientDirectory } = await import('@/lib/ediel/security/expisoftCertificateDirectory')
+  const { supabaseService } = await import('@/lib/supabase/service')
+  const result = await supabaseService.rpc('ediel_recipient_address_changes_v1' as never, { p_actor_user_id: APPROVER, p_company_id: A.company } as never)
+  const [route] = result.data as unknown as { routeId: string }[]
+  expect(await lookupPublishedRecipientDirectory({ companyId: A.company, routeId: route.routeId, receiverEdielId: receiver })).toMatchObject({ status: 'logged' })
+  const one = await secondSession(), two = await secondSession()
+  const pid = (await two.query<{ pid: number }>('select pg_backend_pid() pid')).rows[0].pid
+  const press = async (session: typeof one) => (await session.query<{ v: { receiptId: string } }>(
+    'select public.ediel_recipient_address_change_v1($1,$2,$3,$4) v', [APPROVER, A.company, receiver, change.key])).rows[0].v
+  const begin = async () => { for (const session of [one, two]) await session.query('begin; set local role service_role') }
+
+  // En verklig registerpublicering med nyare uppgifter håller låsen. Vid återställning måste bytet åter läsa A.
+  const archive = await import('@/lib/actor-registry/registryReviewArchive')
+  const id = await archive.archiveReview(APPROVER, Buffer.from(file(moved, 2)))
+  const { item } = await archive.readReview(APPROVER, id)
+  await archive.approveReviewedFile(APPROVER, { previewId: id, sourceSha256: item.sourceSha256, snapshotSha256: item.snapshotSha256, planSha256: item.planSha256 })
+  const { prepareElectricityChanges } = await import('@/lib/actor-registry/previewElectricityChanges')
+  const { input, preview } = await prepareElectricityChanges(APPROVER, id)
+  const args = [APPROVER, id, JSON.stringify(input.p_recomputed_plan), JSON.stringify(input.p_records), preview.bindingSha256]
+  await one.query('set role service_role')
+  await one.query('select public.ediel_confirm_registry_changes_v1($1,$2,$3,$4,$5)', args)
+  await begin()
+  try {
+    expect((await one.query('select public.ediel_commit_registry_changes_v1($1,$2,$3,$4,$5) v', args)).rows[0].v).toMatchObject({ published: true })
+    const pending = press(two)
+    await waitsForLock(db, pid)
+    await one.query('rollback')
+    expect((await pending).receiptId).toBeTruthy()
+  } finally { await Promise.all([one.query('rollback'), two.query('rollback')]) }
+
+  // Två samtidiga klick med samma underlag ska få samma kvitto och göra ett enda byte.
+  await begin()
+  try {
+    const first = await press(one)
+    const second = press(two)
+    await waitsForLock(db, pid)
+    await one.query('commit')
+    expect(await second).toEqual(first)
+    await two.query('commit')
+    expect(await rows('select id from gridex_certificate_trust.recipient_address_changes where evidence_sha256=$1', [change.key])).toEqual([{ id: first.receiptId }])
+  } finally { await Promise.all([one.query('rollback'), two.query('rollback')]) }
+}
+
+it('A → B → A återställer arkiverade rader men kräver ny kontroll och nytt godkännande före ordinarie sändningsbeslut', async () => {
+  const { changeRecipientAddress, readAddressChanges } = await import('@/lib/ediel/security/recipientAddressChange')
+  const [previous] = await open()
+  expect(await sendDecision(previous)).toEqual({ blockers: [], allowed: true, certificates: leaves('next') })
+  const archived = await rows("select id from ediel_certificates where owner_ediel_id=$1 and status='archived' order by id", [receiver])
+  expect(archived).toHaveLength(2)
+  await publish(file(address, 5))
+  await night()
+  await expect(sendDecision(previous)).rejects.toThrow()
+  const [change] = await readAddressChanges(APPROVER, A.company)
+  if (process.env.OWNER_ROUTES_NATIVE) await concurrentReturn(change)
+  else expect(await changeRecipientAddress(change)).toBe('changed')
+  expect(await rows("select id from ediel_certificates where owner_ediel_id=$1 and status='active' order by id", [receiver])).toEqual(archived)
+  expect(states(await review())).toEqual([['PRODAT', 'ready'], ['UTILTS', 'ready']])
+  await night()
+  expect((await open()).filter(r => r.family === 'PRODAT')).toEqual([])
+  await expect(sendDecision(previous)).rejects.toThrow()
+  expect(await approveList()).toMatchObject({ status: 'approved', count: 2 })
+  await night()
+  await expectOpen(address)
+  expect(await sendDecision((await open())[0])).toEqual({ blockers: [], allowed: true, certificates: leaves('leaf') })
+}, 400_000)
+
 it('nekar en annan person än superadmin att läsa och godkänna listan', async () => {
   const list = await review(), { readSendReview, approveSendReview } = await import('@/lib/ediel/registrySendApproval')
   for (const person of [A.handler, B.handler]) {
@@ -276,3 +345,11 @@ it('stoppar Z03 när mottagarens certifikat spärras, men inte E73', async () =>
   expect(await sendDecision(utilts)).toMatchObject({ blockers: [], allowed: true })
   expect(states(await review())).toEqual([['PRODAT', 'certificate_revoked'], ['UTILTS', 'approved']])
 }, 60_000)
+
+it('klassificerar adressbyten som gemensam plattformshistorik utan läsrätt för bolagen', async () => {
+  const name = 'gridex_certificate_trust.recipient_address_changes'
+  expect(await rows('select kind from platform_table_classification where table_name=$1', [name])).toEqual([{ kind: 'platform_shared' }])
+  for (const role of ['anon', 'authenticated', 'service_role']) {
+    expect(await rows("select has_table_privilege($1,$2,'select,insert,update,delete,truncate') as access", [role, name])).toEqual([{ access: false }])
+  }
+})

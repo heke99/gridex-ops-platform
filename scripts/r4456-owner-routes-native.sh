@@ -19,3 +19,9 @@ missing = [name for name in wanted if not any(name in case for case in ran)]
 if missing: sys.exit('Alla prov kördes inte: %s' % missing)
 print('%d prov kördes med %s nätägare' % (len(ran), sys.argv[2]))
 PY
+
+# Hela kedjan lägger först upp syntetiska mottagare och ett godkänt byte.
+env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 CI="${CI:-}" NODE_PATH="$PG_MODULES" OWNER_ROUTES_NATIVE=1 \
+  NODE_OPTIONS="--require=$PWD/scripts/lib/unit-loopback-network-boundary.cjs" \
+  node_modules/.bin/vitest run --config scripts/r4456-owner-routes-native.config.mts --maxWorkers=1 --hookTimeout=600000 \
+  __tests__/ediel-registry-send-chain.test.ts
