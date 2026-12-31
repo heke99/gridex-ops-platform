@@ -59,20 +59,26 @@ function stable(value: unknown): string {
     ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : 1)) : item)
 }
 
-/** Bara intervall där pris, europris, kurs, upplösning eller råunderlag skiljer sig skrivs om. */
-async function changedIntervals(intervals: SpotPriceInterval[], priceArea: PriceArea, periodStart: string, periodEnd: string): Promise<SpotPriceInterval[]> {
+/** Sparade priser för ett område och en period. */
+async function storedIntervals(priceArea: PriceArea, periodStart: string, periodEnd: string, columns: string): Promise<Array<Record<string, unknown>>> {
   const { data, error } = await supabaseService
     .from('spot_price_intervals')
-    .select('time_start,time_end,sek_per_kwh,eur_per_kwh,exchange_rate,resolution,source_payload')
+    .select(columns)
     .eq('source', PROVIDER)
     .eq('price_area', priceArea)
     .gte('time_start', periodStart)
     .lt('time_start', periodEnd)
     .order('time_start', { ascending: true })
   if (error) throw error
+  return (data ?? []) as unknown as Array<Record<string, unknown>>
+}
+
+/** Bara intervall där pris, europris, kurs, upplösning eller råunderlag skiljer sig skrivs om. */
+async function changedIntervals(intervals: SpotPriceInterval[], priceArea: PriceArea, periodStart: string, periodEnd: string): Promise<SpotPriceInterval[]> {
+  const data = await storedIntervals(priceArea, periodStart, periodEnd, 'time_start,time_end,sek_per_kwh,eur_per_kwh,exchange_rate,resolution,source_payload')
   const key = (start: unknown, end: unknown) => `${Date.parse(String(start))}:${Date.parse(String(end))}`
   const number = (value: unknown) => value === null || value === undefined ? null : Number(value)
-  const stored = new Map(((data ?? []) as Array<Record<string, unknown>>).map(row => [key(row.time_start, row.time_end), row]))
+  const stored = new Map(data.map(row => [key(row.time_start, row.time_end), row]))
   return intervals.filter(row => {
     const old = stored.get(key(row.timeStart, row.timeEnd))
     return !old || number(old.sek_per_kwh) !== row.sekPerKwh || number(old.eur_per_kwh) !== row.eurPerKwh
@@ -125,17 +131,8 @@ async function verifyStoredCompleteDay(input: {
     priceArea: input.priceArea,
     intervals: [],
   })
-  const { data: stored, error: intervalError } = await supabaseService
-    .from('spot_price_intervals')
-    .select('source,price_area,time_start,time_end,sek_per_kwh,eur_per_kwh,exchange_rate,resolution')
-    .eq('source', PROVIDER)
-    .eq('price_area', input.priceArea)
-    .gte('time_start', emptyCoverage.periodStart)
-    .lt('time_start', emptyCoverage.periodEnd)
-    .order('time_start', { ascending: true })
-  if (intervalError) throw intervalError
-
-  const intervals = ((stored ?? []) as Array<Record<string, unknown>>).map(rowToInterval)
+  const intervals = (await storedIntervals(input.priceArea, emptyCoverage.periodStart, emptyCoverage.periodEnd,
+    'source,price_area,time_start,time_end,sek_per_kwh,eur_per_kwh,exchange_rate,resolution')).map(rowToInterval)
   const coverage = validateSpotPriceDay({
     calendarDate: input.calendarDate,
     priceArea: input.priceArea,
