@@ -136,6 +136,7 @@ Efter:
 - `analytics-stockholm-metering-sql`: 30 av 30, både utan och med spår T:s 20270120679555 före.
 - Månadsjobb, fullmakt och nätflöde: 4 filer, 484 av 484. Provet med fullmakt kör den riktiga avtalsprövningen.
 - Spotprislarm, inställningen och databasens rättigheter: 20 av 20.
+- `tsc --noEmit` och eslint: inga fel.
 - Nyårsnatten med spotpriser, månadskörning och årsanalys mot databasen: 5 av 5.
 - Bolagsprovet är kört för de fyra ändrade eller nya funktionerna: godkänt med skälen ovan.
 - `check-service-role-tenant-ratchet`: 2 334, samma som main `afa164973`. `check-ediel-service-role-company-filter`: godkänd.
