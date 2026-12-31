@@ -399,6 +399,10 @@ describe('mätvärdenas läge', () => {
       await raw(`delete from public.metering_values where period_start = '2026-07-01 00:00+01'`)
       expect((await read(OWNER_A)).map(row => [row.month, row.days, row.complete_days])).toEqual([['2026-07', 31, 30]])
     })
+    it('start vid svensk midnatt på sommaren (22:00 UTC) ger dagen efter som första dag', async () => {
+      expect(await month('2026-08-10T10:00:00Z', 'start_date,market_start_at,end_date,status', `'2026-07-01','2026-06-30 22:00Z','2026-07-31','active'`)).toEqual([['2026-07', 31, 31, 31 * 24]])
+      expect(await month('2026-07-10T10:00:00Z', 'start_date,market_start_at,end_date,status', `'2026-06-11','2026-06-10 22:00Z','2026-06-30','active'`)).toEqual([['2026-06', 20, 20, 20 * 24]])
+    })
     it('slut den 1 juli vid midnatt normaltid ger hela juni och ingen rad för juli', async () => {
       expect(await month('2026-07-10T10:00:00Z', 'start_date,market_end_at,status', `'2026-01-01','2026-07-01 00:00+01','ended'`)).toEqual([['2026-06', 30, 30, 720]])
     })

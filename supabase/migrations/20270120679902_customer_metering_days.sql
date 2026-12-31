@@ -9,14 +9,15 @@ CREATE FUNCTION public.gridex_customer_metering_days_v1(p_company_id uuid, p_cus
   ), days AS (
     -- Bara dagar då vi levererade, till och med i går. Sista leveransdagen räknas med:
     -- slutdatum är inklusiva, bara market_end_at är första ögonblicket efter leveransen.
-    -- Marknadstiderna sparas vid midnatt svensk normaltid (UTC+1) hela året. Datumet läses därför med Etc/GMT-1, inte med sommartid.
+    -- Marknadstiderna sparas vid midnatt svensk normaltid (UTC+1) hela året. Slutets datum läses därför med Etc/GMT-1, inte med sommartid.
+    -- Startens datum läses i svensk tid. Det ger rätt dag både för midnatt normaltid och för svensk midnatt på sommaren (22:00 UTC).
     -- from_at och to_at är den del av den svenska dagen som hör till leveransen.
     SELECT s.metering_point_id AS point_id, d::date AS day,
       min(greatest(d::timestamp AT TIME ZONE 'Europe/Stockholm', s.market_start_at)) AS from_at,
       max(least((d::date + 1)::timestamp AT TIME ZONE 'Europe/Stockholm', s.market_end_at)) AS to_at
     FROM public.customer_supply_periods s CROSS JOIN bounds b
     CROSS JOIN LATERAL generate_series(
-      greatest(coalesce((s.market_start_at AT TIME ZONE 'Etc/GMT-1')::date, s.actual_start_date, s.start_date), b.first_day)::timestamp,
+      greatest(coalesce((s.market_start_at AT TIME ZONE 'Europe/Stockholm')::date, s.actual_start_date, s.start_date), b.first_day)::timestamp,
       least(coalesce(((s.market_end_at - interval '1 microsecond') AT TIME ZONE 'Etc/GMT-1')::date, s.actual_end_date, s.end_date), b.today - 1)::timestamp, interval '1 day') d
     WHERE s.company_id = p_company_id AND s.customer_id = p_customer_id AND s.status IN ('active', 'ending', 'ended', 'confirmed_by_grid_owner')
     GROUP BY 1, 2
