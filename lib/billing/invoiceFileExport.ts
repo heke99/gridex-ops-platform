@@ -16,6 +16,7 @@ import { productionDocumentParts, productionInvoiceLines, productionSelfInvoiceN
 import { resolveContractStartDate } from '@/lib/customer-contracts/operationalDates'
 import { holdRestrictedInvoiceExports, readActiveInvoiceExportHolds } from '@/lib/gdpr/invoiceExportRestriction'
 import { assertOutboundAllowed } from '@/lib/platform/outboundFreeze'
+import { listSelfBillingInvoiceHolds } from '@/lib/billing/selfBillingInvoiceHolds'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
@@ -740,7 +741,11 @@ export async function previewInvoiceFileSelection(input: {
       new Set(data.map(item => item.itemId.toLowerCase())).size !== data.length) {
     throw staleSelection()
   }
-  return data.map(({ itemId, reviewHash, approvedAt, approvedBy }) => ({ itemId, reviewHash, approvedAt, approvedBy }))
+  // A self-billed production invoice never belongs in this file. It stays out of the selection so that the rest of
+  // the month can be exported; the billing page lists it with the reason.
+  const selfBilled = new Set(data.length ? (await listSelfBillingInvoiceHolds(input)).map(hold => hold.invoiceExportItemId.toLowerCase()) : [])
+  return data.filter(item => !selfBilled.has(item.itemId.toLowerCase()))
+    .map(({ itemId, reviewHash, approvedAt, approvedBy }) => ({ itemId, reviewHash, approvedAt, approvedBy }))
 }
 
 export async function previewInvoiceFileGroups(input: {
