@@ -52,6 +52,9 @@ vi.mock('@/lib/pricing/spot/spotPriceImporter', async (importOriginal) => {
   }
 })
 
+// Larmets egen räkning har egna prov i spot-price-cron-alarm.
+vi.mock('@/lib/pricing/spot/spotImportAlarm', () => ({ claimSpotImportAlarm: async () => true }))
+
 import { importSpotPricesForDayArea } from '@/lib/pricing/spot/spotPriceImporter'
 import { POST } from '@/app/api/cron/pricing/spot-prices/route'
 

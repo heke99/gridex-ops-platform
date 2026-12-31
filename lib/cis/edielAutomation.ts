@@ -12,6 +12,7 @@ export type QueueUtiltsFromDataRequestInput = {
   // A supplier-side data request may only originate E73 here.
   utiltsCode: 'E66' | 'E73'
   communicationRouteId?: string | null
+  environment?: 'test' | 'production' | null
   quantity?: number | null
   periodStart?: string | null
   periodEnd?: string | null
@@ -55,5 +56,6 @@ export async function ensureAndPrepareUtiltsFromDataRequest(
     actorUserId: input.actorUserId,
     gridOwnerDataRequestId: row.id,
     communicationRouteId: input.communicationRouteId ?? null,
+    ...(input.environment ? { environment: input.environment } : {}),
   })
 }

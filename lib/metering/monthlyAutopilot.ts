@@ -8,6 +8,7 @@ import { evaluateMeteringCompletenessForMonth } from '@/lib/metering/validation'
 import { loadMeteringResolutionRequirements } from '@/lib/metering/contractMeteringResolution'
 import { stockholmMonthBounds } from '@/lib/time/stockholm'
 import { e73RequestAllowed } from '@/lib/metering/e73Timing'
+import { automaticMeteringRequestsEnabled, meteringRequestEnvironment } from '@/lib/metering/requestSettings'
 
 // WAIT: värden saknas men perioden är för nära; E73 köas tidigast fem vardagar efter perioden (G2-E73-TIDPUNKT).
 export type MeteringAutopilotDecision = 'AUTO' | 'RETRY' | 'REVIEW' | 'STOP' | 'WAIT'
@@ -87,11 +88,16 @@ export async function runMeteringMarketDataAutopilot(input: {
 
   // Without explicit point routes, only the company's own active route to exactly this
   // grid owner counts. A general route never replaces it, and two candidates stop the request.
+  // The route must belong to the company's own operating mode, test or production.
+  let companyEnvironment: ReturnType<typeof meteringRequestEnvironment> | undefined
+  let sendingEnabled: Promise<boolean> | undefined
   const ownerRoutes = new Map<string, Promise<string | null>>()
   const ownerRoute = (gridOwnerId: string) => {
     let route = ownerRoutes.get(gridOwnerId)
     if (!route) {
-      route = findBestCommunicationRoute({ companyId: input.companyId, requestType: 'meter_values', gridOwnerId })
+      companyEnvironment ??= meteringRequestEnvironment(input.companyId)
+      route = companyEnvironment
+        .then(environment => findBestCommunicationRoute({ companyId: input.companyId, requestType: 'meter_values', gridOwnerId, environment }))
         .then(found => found?.grid_owner_id === gridOwnerId ? found.id : null)
       ownerRoutes.set(gridOwnerId, route)
     }
@@ -171,6 +177,16 @@ export async function runMeteringMarketDataAutopilot(input: {
 
     if (missing) {
       const automationKey = `meter-values:${input.companyId}:${point.id}:${input.billingMonth}`
+      // Bolaget har inte slagit på automatisk utsändning. Personalen begär värdena själv.
+      if (!await (sendingEnabled ??= automaticMeteringRequestsEnabled(input.companyId))) {
+        await createCustomerDataTask({
+          companyId: input.companyId, customerId, customerSiteId: siteId, meteringPointId: point.id, actorUserId: input.actorUserId,
+          taskType: 'contact_grid_owner', matchDescription: true, requirePersisted: true, priority: 'high',
+          description: `Begär mätvärden för ${input.billingMonth}. Värden saknas från nätägaren. Automatisk begäran är avstängd för bolaget.`,
+        })
+        decisions.push({ meteringPointId: point.id, customerId, decision: 'REVIEW', issueCodes })
+        return
+      }
       try {
         // Staff bulk and the autopilot share this month's key. Do not reserve
         // it if preparation would immediately stop for lack of an Ediel lane.
@@ -183,8 +199,19 @@ export async function runMeteringMarketDataAutopilot(input: {
         const environment = await resolveOutboundRuntimeEnvironment({
           companyId: input.companyId, preferredRouteId: communicationRouteId,
         })
+        // Avtal och fullmakt prövas före sparandet. En sparad begäran som inte kan skickas
+        // skulle annars spärra personalens begäran för samma månad.
+        const { staffE73Document } = await import('@/lib/ediel/utilts/e73LocationReview')
+        const authorizationDocumentId = await staffE73Document({
+          companyId: input.companyId, actorUserId: input.actorUserId, environment,
+          customerId, siteId, pointId: point.id, ownerId: gridOwnerId, start: bounds.start, end: bounds.end,
+        }).catch((error: unknown) => {
+          if (!(error instanceof Error) || error.message !== 'utilts_e73_agreement_required') throw error
+          throw new RequestReviewError('Ett giltigt avtal med nätägaren eller en giltig fullmakt saknas. Komplettera det och begär mätvärdena igen.')
+        })
         const request = await createGridOwnerDataRequest({
           actorUserId: input.actorUserId,
+          authorizationDocumentId,
           customerId,
           siteId,
           meteringPointId: point.id,
@@ -208,10 +235,12 @@ export async function runMeteringMarketDataAutopilot(input: {
         if (request.automation_origin !== 'metering_market_data_autopilot_v1' ||
           request.automation_key !== automationKey ||
           request.request_payload?.ediel_environment !== environment ||
+          request.authorization_document_id !== authorizationDocumentId ||
           request.request_payload?.communication_route_id !== communicationRouteId) {
           throw new RequestReviewError('Den befintliga mätvärdesbegäran har ett annat ursprung, annan miljö eller annan kommunikationsväg.')
         }
         await ensureAndPrepareUtiltsFromDataRequest({
+          environment,
           communicationRouteId,
           actorUserId: input.actorUserId,
           dataRequestId: request.id,
