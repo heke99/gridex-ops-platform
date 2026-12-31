@@ -540,6 +540,9 @@ export async function importSpotPricesForDay(input: {
  * dygn ger därför samma resultat som ett bygge efter varje dygn. */
 export async function rebuildSpotPreviews(priceAreas: Iterable<PriceArea>): Promise<string[]> {
   const errors: string[] = []
+  // Ett bygge per elområde, aldrig per dygn. Områdena läses var för sig: gränsen på 35 dygn gäller per område,
+  // och ett fel i ett område får inte stoppa de andra.
+  // query-loop-budget: bounded-price-areas max=4
   for (const priceArea of new Set(priceAreas)) {
     try {
       await rebuildMarketPreviews({ priceArea, provider: PROVIDER })
