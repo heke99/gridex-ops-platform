@@ -1,0 +1,54 @@
+-- r4456: 21.4, PM.10, NY.63
+-- Mina sidor visar samma månad som fakturaunderlaget även efter ett bekräftat slut.
+-- Följer 20270120679903. Leveransens start och slut ändras inte.
+BEGIN;
+SET LOCAL check_function_bodies=on;
+SET LOCAL lock_timeout='5s';
+DO $portal$
+DECLARE
+  target regprocedure;
+  prior text; updated text; attrs jsonb;
+  needles constant text[]:=ARRAY[
+$n$            and greatest(sp.actual_start_date::timestamp at time zone 'Europe/Stockholm',sp.market_start_at)=w.starts_at
+        ) end as received_period,
+$n$,
+$n$        case when basis.fixed then cal.local_start at time zone interval '+01:00' else cal.starts_at end as starts_at,
+        case when basis.fixed then (cal.local_start + interval '1 month') at time zone interval '+01:00' else cal.ends_at end as ends_at
+$n$];
+  replacements constant text[]:=ARRAY[
+$r$            and greatest(sp.actual_start_date::timestamp at time zone 'Europe/Stockholm',sp.market_start_at)=w.starts_at
+        ) when w.confirmed then (
+          select sp.id from public.customer_supply_periods sp
+          where (sp.company_id,sp.customer_id,sp.metering_point_id) = (p_company_id,w.customer_id,w.metering_point_id)
+            and sp.source='ediel_qualified_source' and sp.source_message_id is not null
+            and sp.status in ('ending','ended') and sp.source_end_message_id is not null
+            and sp.actual_start_date is not null and isfinite(sp.market_start_at) and sp.market_end_at=w.ends_at
+            and greatest(sp.actual_start_date::timestamp at time zone 'Europe/Stockholm',sp.market_start_at)=w.starts_at
+          order by sp.id limit 1
+        ) end as received_period,
+$r$,
+$r$        -- A supply can end in the hour between the two midnights. That hour belongs to its last month.
+        case when basis.fixed or (b.received_period is not null and b.ends_at > cal.starts_at
+            and b.ends_at <= cal.local_start at time zone interval '+01:00')
+          then cal.local_start at time zone interval '+01:00' else cal.starts_at end as starts_at,
+        case when basis.fixed or (b.received_period is not null and b.ends_at > cal.ends_at
+            and b.ends_at <= (cal.local_start + interval '1 month') at time zone interval '+01:00')
+          then (cal.local_start + interval '1 month') at time zone interval '+01:00' else cal.ends_at end as ends_at
+$r$];
+BEGIN
+  FOREACH target IN ARRAY ARRAY[
+    'gridex_private.portal_monthly_consumption_v2(uuid,uuid[],date,date)'::regprocedure,
+    'gridex_private.portal_site_monthly_consumption_v1(uuid,uuid[],date,date)'::regprocedure
+  ] LOOP
+    SELECT p.prosrc,to_jsonb(p)-'prosrc' INTO STRICT prior,attrs FROM pg_proc p WHERE oid=target;
+    updated:=prior;
+    FOR i IN 1..cardinality(needles) LOOP
+      IF cardinality(string_to_array(updated,needles[i]))<>2 THEN RAISE EXCEPTION 'portal_month_end_predecessor_changed % %',target,i; END IF;
+      updated:=replace(updated,needles[i],replacements[i]);
+    END LOOP;
+    EXECUTE replace(pg_get_functiondef(target),prior,updated);
+    IF NOT EXISTS (SELECT FROM pg_proc p WHERE oid=target AND p.prosrc=updated AND to_jsonb(p)-'prosrc'=attrs)
+    THEN RAISE EXCEPTION 'portal_month_end_attributes_changed %',target; END IF;
+  END LOOP;
+END $portal$;
+COMMIT;

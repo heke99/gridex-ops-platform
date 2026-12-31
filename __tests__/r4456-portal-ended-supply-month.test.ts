@@ -1,0 +1,71 @@
+// r4456: 21.4, PM.10, NY.63
+// Mina sidor och fakturaunderlaget ska visa samma timmar i samma månad även efter ett bekräftat slut.
+import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import type { PGlite } from '@electric-sql/pglite'
+import { afterAll, beforeAll, expect, it } from 'vitest'
+import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { edielNormalTimeMonth, segmentBounds } from '@/lib/billing/underlayIntervals'
+import { stockholmMonthBounds } from '@/lib/time/stockholm'
+
+let db: PGlite
+const [company, other] = [randomUUID(), randomUUID()]
+type Month = { month_key: string; total_kwh: number; is_complete: boolean; expected_seconds: number }
+async function supply(end: string, own: string, change = '') {
+  const [customer, site, point, period] = Array.from({ length: 4 }, () => randomUUID())
+  await db.exec(`set session_replication_role=replica;
+    insert into customers(id,company_id) values('${customer}','${own}');
+    insert into customer_sites(id,company_id,customer_id) values('${site}','${own}','${customer}');
+    insert into metering_points(id,company_id,customer_id,site_id,customer_site_id,metering_point_id,measurement_type)
+      values('${point}','${own}','${customer}','${site}','${site}','735999000000000001','consumption');
+    insert into customer_supply_periods(id,company_id,customer_id,metering_point_id,status,start_date,actual_start_date,market_start_at,
+        end_date,actual_end_date,market_end_at,source,source_process,source_message_id,source_end_message_id)
+      values('${period}','${own}','${customer}','${point}','ended','2027-05-01','2027-05-01','2027-04-30 23:00Z',
+        '${end}','${end}','${end} 00:00+01','ediel_qualified_source','supplier_switch_confirmation',gen_random_uuid(),gen_random_uuid());
+    insert into metering_values(company_id,customer_id,site_id,metering_point_id,direction,reading_type,read_at,period_start,period_end,value_kwh,is_current,revision_status)
+      select '${own}','${customer}','${site}','${point}','consumption','consumption',t,t,t+interval '1h',1,true,'current'
+      from generate_series('2027-04-30 20:00Z'::timestamptz,'2027-07-12',interval '1h') t;
+    ${change ? `update customer_supply_periods set ${change} where id='${period}';` : ''}
+    set session_replication_role=origin`)
+  return customer
+}
+async function months(customer: string, own = company): Promise<Month[]> {
+  await db.exec('set role service_role')
+  try {
+    const { rows } = await db.query<Month>(`select month_key,total_kwh::float8 total_kwh,is_complete,expected_seconds::float8 expected_seconds
+      from public.gridex_portal_monthly_consumption_v2($1,array[$2::uuid],'2027-05-01','2027-07-01') order by month_key`, [own, customer])
+    return rows
+  } finally { await db.exec('reset role') }
+}
+beforeAll(async () => {
+  db = await createFullCanonicalDatabase()
+  for (const file of ['20270120679903_billing_month_same_clock_after_end', '20270120679904_portal_month_same_clock_after_end']) {
+    await db.exec(readFileSync(`supabase/migrations/${file}.sql`, 'utf8'))
+  }
+  await db.exec(`alter role service_role with bypassrls; set session_replication_role=replica;
+    insert into companies(id,name) values('${company}','Prov 1'),('${other}','Prov 2'); set session_replication_role=origin`)
+}, 120000)
+afterAll(async () => { await db?.close() })
+
+it.each(['2027-07-01', '2027-07-10'])('slut %s: varje timme i en månad, samma som underlaget', async end => {
+  for (const own of [company, other]) {
+    const page = await months(await supply(end, own), own)
+    const period = { status: 'ended', source: 'ediel_qualified_source', source_message_id: 'a', source_end_message_id: 'b', start_date: '2027-05-01',
+      market_start_at: '2027-05-01T00:00:00+01:00', end_date: end, market_end_at: `${end}T00:00:00+01:00` }
+    const billed = ['2027-05', '2027-06', '2027-07'].flatMap(month => {
+      const bounds = stockholmMonthBounds(month), part = segmentBounds(period, bounds.start, bounds.end, edielNormalTimeMonth(month))
+      const hours = (Date.parse(part.end) - Date.parse(part.start)) / 3600_000
+      return hours > 0 ? [{ month_key: month, total_kwh: hours, is_complete: true, expected_seconds: hours * 3600 }] : []
+    })
+    expect(page).toEqual(billed)
+    expect(page.reduce((sum, row) => sum + row.total_kwh, 0)).toBe((Date.parse(`${end}T00:00:00+01:00`) - Date.parse('2027-04-30T23:00:00Z')) / 3600_000)
+  }
+})
+it('motprov: en period utan bekräftat slut från marknaden följer svensk kalender', async () => {
+  const page = await months(await supply('2027-07-10', company, "source='manual'"))
+  expect(page.map(row => row.total_kwh)).toEqual([31 * 24 - 1, 30 * 24, 9 * 24 + 1])
+})
+it('ett annat bolag kan inte läsa kunden', async () => {
+  const customer = await supply('2027-07-10', company)
+  await expect(months(customer, other)).rejects.toThrow('portal_consumption_customer_scope_invalid')
+})
