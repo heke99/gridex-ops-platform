@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { importDay } = vi.hoisted(() => ({ importDay: vi.fn() }))
-vi.mock('@/lib/pricing/spot/spotPriceImporter', () => ({ importSpotPricesForDay: importDay }))
+vi.mock('@/lib/pricing/spot/spotPriceImporter', () => ({ importSpotPricesForDay: importDay, rebuildSpotPreviews: async () => [] }))
 
 import { POST } from '@/app/api/cron/pricing/spot-prices/route'
 
@@ -17,7 +17,7 @@ function request(search: string) {
 beforeEach(() => {
   vi.stubEnv('CRON_SECRET', 'synthetic-cron-secret')
   vi.stubEnv('PRICING_CRON_SECRET', undefined)
-  importDay.mockReset().mockResolvedValue({ ok: true })
+  importDay.mockReset().mockResolvedValue({ calendarDate: '2026-02-27', result: {} })
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
