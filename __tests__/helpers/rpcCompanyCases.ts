@@ -584,4 +584,13 @@ export const CASES: Record<string, Case | Case[]> = {
     prepare: () => `${exportCompany('capway_aptic')}; ${invoiceItem}` },
   gridex_reserve_capway_dispatch_entry_v1: { args: pick => ({ p_item: pick('invoice_export_items'), p_invoice: pick('customer_invoices'), p_run: pick('invoice_export_runs'), p_phase: 'create', p_review_hash: 'a'.repeat(64), p_request_hash: 'b'.repeat(64), p_target_guid: null }),
     prepare: () => `${exportCompany('capway_aptic')}; ${invoiceItem}` },
+  // Båda bolagen har ett jobb i samma läge. Bara det egna får tas eller köas om.
+  gridex_claim_customer_operation_job_v1: { args: pick => ({ p_worker_id: 'prov', p_job_id: pick('customer_operation_jobs') }),
+    prepare: () => both('public.customer_operation_jobs', "status='queued',attempts=0,max_attempts=3,run_after='2026-01-01T00:00:00Z',locked_at=null,lock_token=null,lifecycle_blocked_by_tenant=false") },
+  gridex_requeue_company_provisioning_job_v1: { actor: 'platform', args: pick => ({ p_job_id: pick('company_provisioning_jobs') }),
+    prepare: () => both('public.company_provisioning_jobs', "status='dead_letter',attempt_count=5,dead_letter_at='2026-12-01T00:00:00Z'") },
+  // Handläggaren hör till bolag A:s plattform. Tjänsten får läsa alla plattformar och provas därför inte här.
+  gridex_whitelabel_portfolio_overview: { as: 'authenticated', args: pick => ({ p_white_label_platform_id: pick('white_label_platforms') }),
+    prepare: () => both('public.white_label_company_periods', "valid_from='2026-01-01T00:00:00Z',valid_to=null") },
+  gridex_assign_company_to_whitelabel_checked_v1: { args: pick => ({ p_white_label_platform_id: pick('white_label_platforms'), p_expected_white_label_platform_id: pick('white_label_platforms') }) },
 }
