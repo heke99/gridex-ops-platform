@@ -42,9 +42,15 @@ describe('PROD-152: valt mål', () => {
     for (const table of Object.keys(REGISTERS)) expect(stoppedIds(table), table).toHaveLength(5)
     expect(io.db.tables.customer_lifecycle_decisions).toMatchObject([{ scope_type: 'customer', scope_id: null }])
   })
-  it('ånger på en anläggning stoppar registren för hela kunden', async () => {
-    await applyCustomerCaseOperationalStops(row({ case_type: 'withdrawal', metadata: { scopeType: 'site' } }), 'u')
+  it.each([['anläggning', 'site', A, ['m1', 'm2', 'utan']], ['mätpunkt', 'metering_point', M1, ['m1', 'utan']]])('ånger med vald %s stoppar bara den', async (_, scopeType, scopeId, ids) => {
+    await applyCustomerCaseOperationalStops(row({ case_type: 'withdrawal', metadata: { scopeType, scopeId } }), 'u')
+    for (const table of Object.keys(REGISTERS)) expect(stoppedIds(table), table).toEqual(ids)
+    expect(io.db.tables.customer_lifecycle_decisions).toMatchObject([{ scope_type: scopeType, scope_id: scopeId }])
+  })
+  it.each([[{}], [{ scopeType: 'site' }], [{ scopeType: 'site', scopeId: B }], [{ scopeType: 'customer' }]])('ånger utan uttryckligt val stoppar hela kunden: %j', async (metadata) => {
+    await applyCustomerCaseOperationalStops(row({ case_type: 'withdrawal', metadata }), 'u')
     for (const table of Object.keys(REGISTERS)) expect(stoppedIds(table), table).toHaveLength(5)
+    expect(io.db.tables.customer_lifecycle_decisions).toMatchObject([{ scope_type: 'customer', scope_id: null }])
   })
   it('säger när det inte fanns något att stoppa', async () => {
     for (const table of Object.keys(REGISTERS)) io.db.tables[table] = []

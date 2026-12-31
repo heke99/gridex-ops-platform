@@ -1,5 +1,6 @@
 'use server'
 
+import { MIXED_INTERVAL_FIELD, MIXED_INTERVAL_REQUIRED_MESSAGE } from '@/lib/customer-contracts/mixedInterval'
 import { signatureEmailBlocker, signatureEmailErrorMessage } from '@/lib/customer-contracts/signatureEmailReadiness'
 import { recordEarlyStartRequest } from '@/lib/customer-legal/earlyStartRequest'
 import { protectedCustomerAccess, RESTRICTED_CUSTOMER_MESSAGE } from '@/lib/customers/protectedIdentity'
@@ -111,6 +112,9 @@ export async function saveContractWithFeedbackAction(formData: FormData): Promis
     }
     if (error instanceof Error && ['Moms måste ligga mellan 0 och 100 procent.', 'Moms för nya konsumtionspriser måste vara 25 procent.'].includes(error.message)) {
       return {status: 'invalid', field: 'vat_rate', message: error.message}
+    }
+    if (error instanceof Error && error.message === MIXED_INTERVAL_REQUIRED_MESSAGE) {
+      return {status: 'invalid', field: MIXED_INTERVAL_FIELD, message: error.message}
     }
     if (error instanceof Error && error.message === 'Slutdatum kan inte vara före startdatum.') {
       return {status: 'invalid', field: 'ends_at', message: error.message}

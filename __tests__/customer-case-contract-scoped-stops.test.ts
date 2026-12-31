@@ -73,8 +73,14 @@ describe('contract-scoped operational stops', () => {
     }
   })
 
-  it('ånger utan valt avtal stoppar hela kunden även när en anläggning är vald', async () => {
-    const result = await applyCustomerCaseOperationalStops(caseRow({ site_id: SITE_A, metering_point_id: METER_A, metadata: { scopeType: 'site' } }), 'actor-1')
+  it('ånger med vald anläggning stoppar bara den', async () => {
+    const result = await applyCustomerCaseOperationalStops(caseRow({ site_id: SITE_A, metering_point_id: METER_A, metadata: { scopeType: 'site', scopeId: SITE_A } }), 'actor-1')
+    expect(result.scope).toBe('site')
+    for (const table of REGISTERS) for (const call of scoped(table)) expect(eqValue(call, 'site_id') ?? eqValue(call, 'customer_site_id'), table).toBe(SITE_A)
+  })
+
+  it('ånger utan val stoppar hela kunden fast ärendet fick anläggningen från senaste bytet', async () => {
+    const result = await applyCustomerCaseOperationalStops(caseRow({ site_id: SITE_A, metering_point_id: METER_A, metadata: {} }), 'actor-1')
     expect(result.scope).toBe('customer')
     for (const table of REGISTERS) expect(scoped(table).map(call => [eqValue(call, 'site_id'), eqValue(call, 'metering_point_id')])).toEqual([[undefined, undefined]])
   })

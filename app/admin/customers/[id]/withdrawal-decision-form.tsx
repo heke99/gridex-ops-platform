@@ -31,13 +31,37 @@ const effectLabels: Record<WithdrawalUnderlay['effect'], string> = {
   no_update: 'Underlagsstatus ändras inte',
 }
 
+/** Texten om vad som stoppas. Den visas innan beslutet sparas. */
+export function decisionScopeText(target: string, names: Record<string, string>): string {
+  if (target === 'customer:') return 'Gäller hela kunden. Byten, utskick och fakturering stoppas för alla avtal och anläggningar.'
+  const name = names[target]
+  if (!name) return 'Välj vad beslutet gäller.'
+  return `Gäller bara ${name}. Kundens övriga avtal och anläggningar påverkas inte.`
+}
+
+export function DecisionScopeField({ defaultTarget, options, names }: { defaultTarget: string; options: ReactNode; names: Record<string, string> }) {
+  const [target, setTarget] = useState(defaultTarget)
+  return (
+    <div className="grid gap-1 text-sm">
+      <label className="grid gap-1">
+        <span className="font-medium text-slate-700">Gäller</span>
+        <select name="scope_target" value={target} onChange={event => setTarget(event.target.value)} className="rounded-2xl border border-slate-300 bg-white px-4 py-3">
+          {options}
+        </select>
+      </label>
+      <p aria-live="polite" className="font-medium text-slate-900">{decisionScopeText(target, names)}</p>
+    </div>
+  )
+}
+
 export function WithdrawalDecisionForm({
-  customerId, intentId, defaultTarget, options, fields, previewAction, saveAction, fallbackAction,
+  customerId, intentId, defaultTarget, options, scopeNames, fields, previewAction, saveAction, fallbackAction,
 }: {
   customerId: string
   intentId: string
   defaultTarget: string
   options: ReactNode
+  scopeNames: Record<string, string>
   fields: ReactNode
   previewAction: (customerId: string, contractId: string, intentId: string) => Promise<ContractWithdrawalPreview>
   saveAction: (formData: FormData) => Promise<string | null>
@@ -117,6 +141,7 @@ export function WithdrawalDecisionForm({
             {options}
           </select>
         </label>
+        <p aria-live="polite" className="text-sm font-medium text-slate-900">{decisionScopeText(target, scopeNames)}</p>
         {isContract ? (
           <div className="grid gap-3">
             <button type="button" onClick={() => void loadPreview()} disabled={loading || saving}

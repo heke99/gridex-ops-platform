@@ -30,24 +30,26 @@ beforeAll(async () => {
 afterAll(async () => { await db?.close() })
 
 const hourly = { interval_resolution: 'hourly' }
-it('före ändringen signeras ett mixavtal per timme utan samtycke', async () => {
+it('före ändringen signeras ett mixavtal per timme, eller utan uppgift, utan samtycke', async () => {
   await sign('mixed', hourly)
+  await sign('mixed', null)
   await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
 })
 describe('efter ändringen', () => {
   it.each<[string, Price, Price]>([['avtalets prisbild', hourly, null], ['låst pris per kvart', null, { interval_resolution: 'quarterly' }],
-    ['underliggande pris', { pricing: hourly }, null], ['erbjudandets prisbild', null, { pricing_snapshot: { interval_resolution: 'quarter_hour' } }]])('nekar utan samtycke: %s', async (_, own, locked) => {
+    ['underliggande pris', { pricing: hourly }, null], ['erbjudandets prisbild', null, { pricing_snapshot: { interval_resolution: 'quarter_hour' } }],
+    ['uppgiften saknas', null, null], ['uppgiften saknas i båda', { spotMarkupOrePerKwh: 5 }, { pricing: {} }], ['månad och timme', { interval_resolution: 'monthly' }, hourly]])('nekar utan samtycke: %s', async (_, own, locked) => {
     await expect(sign('mixed', own, locked)).rejects.toThrow('dynamic_price_consent_required')
     await sign('mixed', own, locked, { consent: true })
     expect(isDynamicPriceContract(dynamicPriceContractType('mixed', own, locked))).toBe(true)
   })
-  it.each<[string, Price]>([['mixed', { interval_resolution: 'monthly' }], ['mixed', null], ['fixed', hourly], ['variable_monthly', { interval_resolution: 'monthly' }]])('släpper %s %j', async (type, own) => {
+  it.each<[string, Price]>([['mixed', { interval_resolution: 'monthly' }], ['mixed', { pricing: { interval_resolution: 'monthly' } }], ['fixed', hourly], ['variable_monthly', { interval_resolution: 'monthly' }]])('släpper %s %j', async (type, own) => {
     await sign(type, own)
     expect(isDynamicPriceContract(dynamicPriceContractType(type, own))).toBe(false)
   })
   it('timpris kräver samtycke som förut, och ett annat bolags pris räknas inte', async () => {
     await expect(sign('variable_hourly', null)).rejects.toThrow('dynamic_price_consent_required')
-    await sign('mixed', null, hourly, { lockedCompany: other })
+    await sign('mixed', { interval_resolution: 'monthly' }, hourly, { lockedCompany: other })
   })
   it('avtalstabellens förteckning över kontroller följer funktionen', async () => {
     const [{ body }] = (await db.query<{ body: string }>(`select prosrc body from pg_proc where proname='gridex_require_dynamic_price_consent_v1'`)).rows
