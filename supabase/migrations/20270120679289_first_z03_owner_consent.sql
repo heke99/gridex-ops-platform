@@ -515,8 +515,8 @@ begin
    on conflict(rejected_message_id) do update set source_hash=excluded.source_hash,actor_user_id=excluded.actor_user_id,
      confirmed_at=clock_timestamp() where resends.message_id is null;
  if not found then raise exception 'first_z03_resend_not_available' using errcode='23514'; end if;
- insert into public.audit_logs(actor_type,actor_user_id,company_id,entity_type,entity_id,action,new_values,metadata)
-   values('user',actor,p_company_id,'supplier_switch_request',w.id::text,'first_switch_resend_confirmed',
+ insert into public.audit_logs(request_id,correlation_id,resource_type,resource_id,actor_type,actor_user_id,company_id,entity_type,entity_id,action,new_values,metadata)
+   values(gen_random_uuid(),gen_random_uuid(),'supplier_switch_request',w.id::text,'user',actor,p_company_id,'supplier_switch_request',w.id::text,'first_switch_resend_confirmed',
      jsonb_build_object('contractId',r.id,'customerId',r.customer_id,'rejectedMessageId',w.outbound_z03_message_id),
      jsonb_build_object('label','Godkände en ny anmälan för bolagets första kund efter nätägarens nej'));
  return true;

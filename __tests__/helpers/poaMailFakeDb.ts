@@ -195,6 +195,7 @@ export function createFakeDb(seed: Record<string, Row[]> = {}): FakeDb {
     q.in = (c: string, vs: unknown[]) => { filters.push((r) => vs.map(String).includes(String(r[c]))); return q }
     q.is = (c: string, v: unknown) => { filters.push((r) => (field(r, c) ?? null) === v); return q }
     q.lt = (c: string, v: unknown) => { filters.push((r) => r[c] !== null && r[c] !== undefined && compare(r[c], v) < 0); return q }
+    q.gte = (c: string, v: unknown) => { filters.push((r) => r[c] !== null && r[c] !== undefined && compare(r[c], v) >= 0); return q }
     q.lte = (c: string, v: unknown) => { filters.push((r) => r[c] !== null && r[c] !== undefined && compare(r[c], v) <= 0); return q }
     q.gt = (c: string, v: unknown) => { filters.push((r) => r[c] !== null && r[c] !== undefined && compare(r[c], v) > 0); return q }
     q.ilike = (c: string, v: unknown) => { filters.push((r) => ilike(field(r, c), String(v))); return q }
