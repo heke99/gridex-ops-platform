@@ -793,7 +793,7 @@ jobs:
             'lib/ediel/rulebook/canonicalEdielFacade.ts','lib/ediel/testing/tgtCanonicalDraftRoute.ts',
             'lib/ediel/testing/agtRuntime.ts','lib/ediel/testing/agtRegistry.ts',
             'lib/ediel/testing/positiveFixtureAuthority.ts','lib/ediel/production/lifeEventCertificationSource.ts'}
-          if len(receipt['required_input_paths'])!=59 or len(set(receipt['required_input_paths']))!=59 or \
+          if len(receipt['required_input_paths'])!=60 or len(set(receipt['required_input_paths']))!=60 or \
               len(receipt['required_base_input_paths'])!=35 or len(set(receipt['required_base_input_paths']))!=35 or \
               set(basis.get('canonical_dependency_identity',{}))!=dependencies or \
               receipt['root_source']['blobs'][producer]!={key:expected_overlay[key] for key in ['mode','git_blob_oid','sha256']}:
