@@ -41,3 +41,30 @@ Anvisningen s. 45 säger: "Om giltig CRL ej är inom marginaltiden, dvs CRL är 
 | Det sista godkända certifikatet går ut inom 14 dagar | Driften får ett larm, och ett till om det går ut. |
 
 Tiden 14 dagar är den befintliga inställningen `critical_days_before_expiry` på certifikatet.
+
+## Vad ändringen efter första granskningen rör
+
+| Fil | Ändring |
+|---|---|
+| `supabase/migrations/20270120680220_issuer_crl_lists.sql` | Kontrolltid för oförändrad lista, larm enligt SV.03, samma storleksgräns som hämtningen, kontroll av föregående funktioner. |
+| `supabase/migrations/20270120680221_registered_recipient_trust.sql` | Se nedan. |
+| `supabase/migrations/20270120680222_existing_recipient_receipts.sql` | Bara kontroll av föregående funktioner. |
+| `lib/ediel/security/crl/crlFetch.ts`, `crlRefresh.ts`, `issuerLists.ts` | Storleksgräns, daglig hämtning och enklare texter. |
+| `lib/ediel/operations/alarmMail.ts` | Texter för larmen. |
+| `app/admin/ediel/certificate-trust/platform/recipients/IssuerLists.tsx` | Texter, kontrolltid och "Uppgifter till driften". |
+| `docs/production-runbook.md` | Daglig hämtning. |
+| `__tests__/ediel-registered-recipient-trust.test.ts`, `ediel-r4456-crl-refresh-times.test.ts`, `ediel-registry-recipient-view.test.ts` | Prov för ändringarna. |
+
+I grenen för flytt av gamla vägar rörs dessutom `supabase/migrations/20270120680225_certificate_route_move.sql`
+(det gemensamma låset tas före tabellerna, så att registerimporten inte avbryts) och `RouteMoves.tsx` (länk till verifieringen).
+
+### Varför 680221 omarbetades
+
+1. En utgången spärrlista stoppade all krypterad sändning. Det var en ny hård spärr och stred mot SV.03.
+2. Avtrycket byggde på de certifikat som gällde just då. När ett gammalt certifikat gick ut, eller ett nytt kom till,
+   stämde det inte längre och hela nätägaren stoppades. Nu bygger det på kvittots uppsättning, och varje godkänt
+   certifikat har ett eget avtryck.
+3. Ett nyare kvitto som inte var godkänt tog över från det godkända. Nu gäller det godkända kvittot.
+4. Inget larm kom innan det sista godkända certifikatet gick ut.
+
+Ingen av migreringarna var driftsatt när de ändrades.

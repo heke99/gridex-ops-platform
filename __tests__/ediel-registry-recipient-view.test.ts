@@ -120,8 +120,8 @@ it('renders two redacted pages with their own Swedish reading times for the sele
     'Övriga att granska','första publiceringen','Tidigare adress okänd','mellan sidorna',
     'Sida 1 av 2','Sida 2 av 2','21:01:02','2026-12-30T20:01:02.353Z',
     'Ediel-id okänt','annan väg','Certifikatet är redan kontrollerat och har ett kvitto','Sökadressen','har redan certifikat','Hämtad','giltig till','Flytta kopplingen för 80001','Nätägaren finns i två poster','80002',
-    'Ediel-id 80003: adressen och underadressen skiljer sig',
-    'Värden saknas i listan över tillåtna värdar','Vägar kan inte öppnas för sändning ännu','Inget meddelande skickas','ingen rätt att skicka']) expect(html).toContain(label)
+    'Ediel-id 80003: adressen och underadressen skiljer sig','href="/admin/ediel/actors"',
+    'Systemet får inte hämta från utfärdarens katalog ännu','Uppgifter till driften','Vägar kan inte öppnas för sändning ännu','Inget meddelande skickas','ingen rätt att skicka']) expect(html).toContain(label)
   expect(html.match(/70001/g)).toHaveLength(1)
   expect(html.match(/70009/g)).toHaveLength(1)
   expect(html.match(/<button/g)).toHaveLength(3)

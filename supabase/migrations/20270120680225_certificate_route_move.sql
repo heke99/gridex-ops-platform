@@ -99,6 +99,8 @@ CREATE FUNCTION public.ediel_certificate_route_move_v1(p_actor_user_id uuid,p_co
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog SET lock_timeout='2s' SET statement_timeout='60s' AS $$
 DECLARE state jsonb; receipt uuid; n integer;
 BEGIN
+ -- Samma ordning som registerimporten: först det gemensamma låset, sedan tabellerna.
+ PERFORM gridex_ediel_ack_replay.lock_current_graph_v2();
  PERFORM gridex_certificate_trust.lock_ca_root_v1(p_actor_user_id);
  IF (p_company_id IS NOT NULL AND p_receiver ~ '^[0-9]{5}$' AND p_key ~ '^[0-9a-f]{64}$') IS NOT TRUE
  THEN RAISE EXCEPTION 'certificate_route_move_scope_required'; END IF;
