@@ -71,7 +71,7 @@ beforeAll(async () => {
   await db.exec(readMigration('20261001071000_ediel_invoice_file_copy_class_retention.sql').match(/^\s*INSERT INTO gridex_ediel_retention\.invoice_file_catalog[\s\S]*?;/m)![0])
   await applyForwardMigration(db, EXITS)
   await applyForwardMigration(db,'20270120587001_single_credit_completion')
-  await applyForwardMigration(db,'20270120679284_correction_full_credit')
+  await applyForwardMigration(db,'20270120679285_correction_full_credit')
   await applyForwardMigration(db, '20270120657001_production_invoice_offset')
   await applyForwardMigration(db, '20270120676301_void_any_unsent_invoice_draft')
   await seed('update auth.users set email_confirmed_at = now()')

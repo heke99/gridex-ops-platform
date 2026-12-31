@@ -7,6 +7,8 @@ import { readFileDecision, readReview, type ArchivedReview } from '@/lib/actor-r
 import { approveActorFile, previewActorFile } from './actions'
 
 export const dynamic = 'force-dynamic'
+// Ett godkännande kör tre databasanrop efter varandra. Varje anrop får ta högst 60 sekunder.
+export const maxDuration = 300
 
 type Row = ArchivedReview['reviewPlan']['rows'][number]
 const titles = { absent:'Saknas i eldelen', unclear:'Oklara uppgifter', changed:'Ändrade', new:'Nya', same:'Oförändrade' }

@@ -11,8 +11,8 @@ const person = '199001011239'
 const term = '12340000-0000-4000-8000-000000000001'
 beforeAll(async () => {
   db = await createRegisteredSupplyDatabase()
-  await applyForwardMigration(db,'20270120679287_signed_contract_source_check.sql')
-  await applyForwardMigration(db,'20270120679290_production_receipt_terms_evidence.sql')
+  await applyForwardMigration(db,'20270120679288_signed_contract_source_check.sql')
+  await applyForwardMigration(db,'20270120679291_production_receipt_terms_evidence.sql')
 }, 180000)
 afterAll(async () => { await db?.close() })
 beforeEach(async () => {

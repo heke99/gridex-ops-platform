@@ -1,6 +1,7 @@
 // Fallen för provet av bolagsgränsen. Argument med samma namn betyder samma sak i nästan alla
 // funktioner och får sitt värde ur ARGUMENTS. Avvikelser och JSON-kommandon står i CASES.
 import { firstZ03CompanyCases } from './firstZ03CompanyCases'
+import { firstMailCompanyCases } from './firstMailCompanyCases'
 import { signedSourceCompanyCases } from './signedSourceCompanyCases'
 import { COLLEAGUE, COMPANY, MEMBER, PLATFORM_ADMIN, type Row, type SeedGraph } from './twoCompanySeedGraph'
 import { ACTOR_ARGUMENT, type Case, type Pick, type Signature } from './companyIsolationProbe'
@@ -266,6 +267,13 @@ const immediateZ03: Case = {
 export const CASES: Record<string, Case | Case[]> = {
   ...firstZ03CompanyCases,
   ...signedSourceCompanyCases,
+  ...firstMailCompanyCases,
+  // Eget erbjudande, kund och anläggning passerar bolagsprövningen och stannar först vid prisvalet.
+  gridex_create_internal_customer_contract_v1: {
+    args: pick => ({ p_contract_offer_id: pick('contract_offers'),
+      p_selection: { snapshot_schema: 'gridex_contract_pricing_v6_selection', base_price_components_snapshot: [], price_option_reference: 'PROV-SAKNAS', invoice_delivery_method: 'email', price_components_snapshot: [] }, p_contract: {} }),
+    prepare: () => both('public.contract_offers', "lifecycle_status='published',is_active=true,archived_at=null,vat_rate=0.25,energy_direction='production'"),
+  },
   gridex_claim_signed_switch_job_v1: [signedSwitch(true), signedSwitch(false)],
   gridex_claim_signed_z03_v1: immediateZ03,
   gridex_complete_online_signature_poa_archive_v1: {

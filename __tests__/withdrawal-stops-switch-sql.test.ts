@@ -67,7 +67,7 @@ beforeAll(async () => {
   for (const id of [company, other]) await seed(`insert into companies(id,name,status,is_active) values($1,'Prov','active',true)`, [id])
   await seed(`insert into customers(id,company_id,email) values($1,$2,'prov@example.invalid')`, [customer, company])
   await seed(`insert into auth.users(id,email) values($1,'handlaggare@example.invalid')`, [actor])
-  await db.exec(readFileSync('supabase/migrations/20270120679282_portal_withdrawal_hold.sql', 'utf8'))
+  await db.exec(readFileSync('supabase/migrations/20270120679283_portal_withdrawal_hold.sql', 'utf8'))
   await db.exec(readFileSync('supabase/migrations/20270120679299_withdrawal_stops_switch.sql', 'utf8'))
 }, 180000)
 afterAll(async () => { await db?.close() })

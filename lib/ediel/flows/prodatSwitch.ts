@@ -21,6 +21,7 @@ import { prepareAndQueueSwitchCancellation } from '@/lib/ediel/flows/prodatSwitc
 import { renderAndQueueNormalSwitch, assertSwitchRenders } from '@/lib/ediel/intent/switchRenderGateway'
 import { linkEdielMessage } from '@/lib/ediel/db'
 import { resolveAuthorizationDocumentIdForPowerOfAttorney } from '@/lib/legal/authorizationChain'
+import { evaluateSupplierSwitchSendWindow, loadSupplierSwitchPolicy } from '@/lib/operations/supplierSwitchScheduler'
 import { isEdielPortalParty } from '@/lib/ediel/core/productionGuards'
 import { resolveDecisionBackedOutboundContext } from '@/lib/ediel/flows/routeDecisionContext'
 import { resolveSwitchRuntimeEnvironment } from '@/lib/ediel/flows/switchEnvironment'
@@ -32,6 +33,7 @@ import {
   findOrCreateSwitchOutbound,
   makeServerClient,
 } from '@/lib/ediel/flows/shared'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { supabaseService } from '@/lib/supabase/service'
 
 export type ProdatSwitchCode = 'Z03' | 'Z04' | 'Z05' | 'Z06' | 'Z09' | 'Z10' | 'Z13' | 'Z14' | 'Z15' | 'Z18'
@@ -68,6 +70,46 @@ function normalizeSwitchSubtype(switchRequest: {
   if (explicit === 'C' || reason === 'Z24' || String(switchRequest.status ?? '').toLowerCase() === 'cancellation_requested') return 'C'
   if (explicit === 'LK' || reason === 'Z23' || String(switchRequest.request_type ?? '').toLowerCase() === 'move_in') return 'LK'
   return 'L'
+}
+
+/** Samma fönster som "starta byte": för nära, passerat eller längre fram än branschen tillåter sänds inte på någon väg. */
+function assertStartDateInSendWindow(subtype: 'L' | 'LK' | 'H', requestedStartDate: string | null) {
+  // Startdagen i en egen överenskommelse med nätägaren prövas mot den överenskommelsen.
+  if (subtype === 'H') return
+  const window = evaluateSupplierSwitchSendWindow({ requestedStartDate, policy: loadSupplierSwitchPolicy({ subtype }) })
+  if (window.windowOpen) return
+  const kind = subtype === 'LK' ? 'Inflyttningen' : 'Leverantörsbytet'
+  throw new Error(window.reason === 'too_early'
+    ? `${kind} har inte skickats. Startdagen ${requestedStartDate} ligger mer än 14 månader fram. Välj en tidigare dag eller vänta.`
+    : window.reason === 'expired'
+      ? subtype === 'LK'
+        ? `${kind} har inte skickats. Inflyttningsdagen ${requestedStartDate} har redan passerat. Välj ett nytt datum med kunden.`
+        : `${kind} har inte skickats. Startdagen ${requestedStartDate} ligger för nära. Den måste vara minst 14 dagar fram. Välj ett nytt datum med kunden.`
+      : `${kind} har inte skickats. Startdagen saknas eller är felaktig. Fyll i den och försök igen.`)
+}
+
+/** Databasens kontroll pekar ut fullmakten för just avtalet, anläggningen och mätpunkten. Ärendets egen fullmakt får aldrig vara en annan. */
+async function switchAuthorization(input: {
+  companyId: string; siteId: string; governingId: unknown; requestPowerId: string | null; requestDocumentId: string | null
+}) {
+  const governingId = typeof input.governingId === 'string' ? input.governingId : null
+  if (!governingId) throw new Error('Det finns ingen giltig fullmakt för det här avtalet och den här anläggningen. Inget har skickats.')
+  if (input.requestPowerId && input.requestPowerId !== governingId) {
+    throw new Error('Ärendets fullmakt gäller inte det här avtalet och den här anläggningen. Inget har skickats. Välj rätt fullmakt och försök igen.')
+  }
+  const documentId = await resolveAuthorizationDocumentIdForPowerOfAttorney({
+    companyId: input.companyId, powerOfAttorneyId: governingId, siteId: input.siteId,
+  })
+  if (input.requestDocumentId && input.requestDocumentId !== documentId) {
+    const document = await tenantSelect(input.companyId, 'customer_authorization_documents', 'id')
+      .eq('id', input.requestDocumentId).eq('power_of_attorney_id', governingId).eq('site_id', input.siteId).maybeSingle()
+    if (document.error) throw document.error
+    if (!document.data) {
+      throw new Error('Ärendets fullmaktsdokument hör inte till fullmakten för det här avtalet och den här anläggningen. Inget har skickats.')
+    }
+    return { powerOfAttorneyId: governingId, documentId: input.requestDocumentId }
+  }
+  return { powerOfAttorneyId: governingId, documentId }
 }
 
 function reasonForSubtype(subtype: 'L' | 'LK' | 'C' | 'H'): 'Z22' | 'Z23' | 'Z24' | 'Z25' {
@@ -152,6 +194,7 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
       site.customer_id !== switchRequest.customer_id || meteringPoint.customer_id !== switchRequest.customer_id) {
     throw replacementError('prodat_selected_customer_site_point_scope_mismatch')
   }
+  assertStartDateInSendWindow(subtype, switchRequest.requested_start_date ?? null)
   const environment = await resolveSwitchRuntimeEnvironment({
     companyId, preferredRouteId: params.communicationRouteId, heldEnvironment: params.environment,
   })
@@ -178,6 +221,10 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
   if (switchRequest.contract_id != null && switchRequest.contract_id !== contractId) {
     throw new Error('Ärendet pekar på två olika avtal. Inget Z03 har skapats.')
   }
+  const authorization = await switchAuthorization({
+    companyId, siteId: site.id, governingId: (switchGate.data as { power_of_attorney_id?: unknown } | null)?.power_of_attorney_id,
+    requestPowerId: switchRequest.power_of_attorney_id ?? null, requestDocumentId: switchRequest.authorization_document_id ?? null,
+  })
   await assertZ03ContractStart({
     companyId, contractId, customerId: switchRequest.customer_id, siteId: site.id,
     pointId: meteringPoint.id, requestedStart: switchRequest.requested_start_date,
@@ -276,14 +323,7 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
     ? (portal ? makeTgtRetryReference : makeRetryReference)(switchRequest.id)
     : switchRequest.external_reference ?? defaultExternalReference(switchRequest.id)
 
-  const authorizationDocumentId =
-    switchRequest.authorization_document_id
-    ?? (switchRequest.power_of_attorney_id
-      ? await resolveAuthorizationDocumentIdForPowerOfAttorney({
-          companyId,
-          powerOfAttorneyId: switchRequest.power_of_attorney_id,
-        }).catch(() => null)
-      : null)
+  const authorizationDocumentId = authorization.documentId
 
   const outbound = await findOrCreateSwitchOutbound({
     companyId,
@@ -308,7 +348,7 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
       requestedStartDate: switchRequest.requested_start_date,
       communicationRouteId: routeContext.route.id,
       authorization_document_id: authorizationDocumentId,
-      power_of_attorney_id: switchRequest.power_of_attorney_id ?? null,
+      power_of_attorney_id: authorization.powerOfAttorneyId,
       canonical_rule_pack_id: canonicalRule.rulePackId,
       canonical_message_profile_id: canonicalRule.messageProfileId,
       forceRegenerate: Boolean(params.forceRegenerate),
@@ -361,7 +401,7 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
       requestType: switchRequest.request_type,
       actorRole: 'supplier',
       authorization_document_id: authorizationDocumentId,
-      power_of_attorney_id: switchRequest.power_of_attorney_id ?? null,
+      power_of_attorney_id: authorization.powerOfAttorneyId,
       canonical_rule_pack_id: canonicalRule.rulePackId,
       canonical_message_profile_id: canonicalRule.messageProfileId,
       canonical_profile_key: canonicalRule.profileKey,

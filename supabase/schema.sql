@@ -94830,6 +94830,7 @@ CREATE FUNCTION public.ediel_commit_registry_changes_v1(p_actor_user_id uuid, p_
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog'
     SET "TimeZone" TO 'UTC'
+    SET statement_timeout TO '60s'
     AS $$
 BEGIN
  PERFORM gridex_registry_import.require_preview_admin_v1(p_actor_user_id);
@@ -94990,6 +94991,7 @@ CREATE FUNCTION public.ediel_confirm_registry_changes_v1(p_actor_user_id uuid, p
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog'
     SET "TimeZone" TO 'UTC'
+    SET statement_timeout TO '60s'
     AS $$
 DECLARE
  checked jsonb;
@@ -97995,6 +97997,7 @@ CREATE FUNCTION public.ediel_preview_registry_changes_v1(p_actor_user_id uuid, p
     LANGUAGE sql SECURITY DEFINER
     SET search_path TO 'pg_catalog'
     SET "TimeZone" TO 'UTC'
+    SET statement_timeout TO '60s'
     AS $$
  SELECT gridex_registry_import.review_effects_v1(
    p_actor_user_id,p_preview_id,p_recomputed_plan,p_records,'preview',NULL)

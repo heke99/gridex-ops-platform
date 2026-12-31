@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createHash } from 'node:crypto'
 
 const ports = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), route: vi.fn(), context: vi.fn() }))
+vi.mock('@/lib/legal/authorizationChain', () => ({ resolveAuthorizationDocumentIdForPowerOfAttorney: async ({ powerOfAttorneyId }: { powerOfAttorneyId: string }) => id(Number(powerOfAttorneyId.slice(-12)) + 1) }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: ports.from, rpc: ports.rpc } }))
 vi.mock('@/lib/routes/routeDecisionEngine', async importActual => ({
@@ -206,7 +207,7 @@ class FiniteBoundary {
     switch (name) {
       case 'gridex_assert_supplier_switch_ready':
         expect(args).toEqual({ p_company_id: n.company, p_contract_id: n.contract })
-        return { data: { ready: true }, error: null }
+        return { data: { ready: true, power_of_attorney_id: n.poa }, error: null }
       case 'gridex_actor_has_company_permission':
         expect(Object.keys(args).sort()).toEqual(['p_actor_user_id', 'p_company_id', 'p_permission'])
         expect(args).toMatchObject({ p_actor_user_id: n.actor, p_company_id: n.company })

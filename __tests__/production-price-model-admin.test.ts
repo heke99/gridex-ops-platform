@@ -224,7 +224,7 @@ it('carries the admin price through a local signature and calculates with it aft
       .filter(sql => /^(?:insert into|update) public\.legal_requirement_rules\b/i.test(sql))
     expect(statements).toHaveLength(3)
     for (const sql of statements) await db.exec(sql)
-    await applyForwardMigration(db, '20270120679285_production_offer_price_at_save')
+    await applyForwardMigration(db, '20270120679286_production_offer_price_at_save')
     const asService = () => db.exec(`select set_config('request.jwt.claims','{"role":"service_role"}',false); set role service_role`)
     const write = (company: string, snapshot = selected) => db.query<{ result: { ok: boolean; offer: { id: string } } }>(
       'select public.gridex_upsert_internal_contract_offer_v3($1,$2,$3,$4,$5) as result',

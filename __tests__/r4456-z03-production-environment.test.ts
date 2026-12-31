@@ -132,7 +132,7 @@ beforeAll(async () => {
   await import('@/app/admin/ediel/actions.part-4')
 }, 300_000)
 afterAll(async () => { await db?.close() })
-beforeEach(async () => { authorization.gate.mockReset(); authorization.origin.mockReset(); io.fail = ''; io.switchReady.mockReset().mockResolvedValue({ data: { ready: true }, error: null }); io.directory.mockReset().mockResolvedValue({ certificatesFound: 0 }); io.access.mockReset(); io.operate.mockReset(); await db.exec('begin') })
+beforeEach(async () => { authorization.gate.mockReset(); authorization.origin.mockReset(); io.fail = ''; io.switchReady.mockReset().mockResolvedValue({ data: { ready: true, power_of_attorney_id: id(199) }, error: null }); io.directory.mockReset().mockResolvedValue({ certificatesFound: 0 }); io.access.mockReset(); io.operate.mockReset(); await db.exec('begin') })
 afterEach(async () => { await last; await db.exec('rollback') })
 
 const quiet = async (sql: string) => { await db.exec(`set local session_replication_role = replica; ${sql}; set local session_replication_role = origin`) }

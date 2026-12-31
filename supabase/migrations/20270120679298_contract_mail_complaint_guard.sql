@@ -1,4 +1,4 @@
--- Only three customer contract notices. Keep 79293 and existing privileges intact.
+-- Only three customer contract notices. Keep 79294 and existing privileges intact.
 begin;
 do $guard$
 begin

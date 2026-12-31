@@ -13,7 +13,6 @@ import type { SupplierSwitchRequestRow } from '@/lib/operations/types'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import {
  pollMailboxAction,
- prepareSwitchZ09Action,
  sendEdielMessageAction,
 } from '@/app/admin/ediel/actions'
 import {
@@ -31,6 +30,9 @@ import {
 import type { CustomerEdielMessageRow } from '@/lib/ediel/customerData'
 import { EdielExecutionFailure } from '@/lib/ediel/core/failureDisposition'
 import { assertEdielTenantActor } from '@/lib/ediel/services/authorization'
+import { CHANGED_DETAILS_HREF, canGiveSwitchNotice, canSendChangedDetails, plainDirection, plainMessageName, switchNoticeLabel } from '@/lib/operations/switchNotice'
+import { supplierSwitchRequestTypeLabel } from '@/components/admin/customers/SupplierSwitchBusinessView'
+import { formatStatusLabel } from '@/lib/ui/format'
 import { isUuid } from '@/lib/validation/uuid'
 
 type EdielMessageSummaryRow = CustomerEdielMessageRow
@@ -211,29 +213,29 @@ function buildSwitchEdielValidation(params: {
  if (!params.route?.id) {
  issues.push({
  key: 'route',
- label: 'Ingen Ediel-route hittad',
+ label: 'Ingen sändningsväg till nätägaren',
  severity: 'error',
  resolution:
- 'Skapa eller koppla en ediel_partner-route för denna nätägare i Ediel-routes.',
+ 'Lägg till en sändningsväg för nätägaren.',
  })
  }
 
  if (!params.mailbox.trim()) {
  issues.push({
  key: 'mailbox',
- label: 'Mailbox saknas',
+ label: 'Brevlåda saknas',
  severity: 'error',
- resolution: 'Fyll mailbox manuellt eller lägg in mailbox på routeprofilen.',
+ resolution: 'Lägg in brevlådan på sändningsvägen.',
  })
  }
 
  if (!params.senderEdielId.trim()) {
  issues.push({
  key: 'sender',
- label: 'Gridex Ediel-id saknas',
+ label: 'Bolagets Ediel-id saknas',
  severity: 'error',
  resolution:
- 'Fyll i Gridex Ediel-id manuellt eller lägg in det på routeprofilen.',
+ 'Lägg in bolagets Ediel-id på sändningsvägen.',
  })
  }
 
@@ -243,7 +245,7 @@ function buildSwitchEdielValidation(params: {
  label: 'Mottagarens Ediel-id saknas',
  severity: 'error',
  resolution:
- 'Fyll i nätägarens Ediel-id manuellt eller säkerställ att det finns på route eller nätägare.',
+ 'Lägg in nätägarens Ediel-id på nätägaren.',
  })
  }
 
@@ -253,7 +255,7 @@ function buildSwitchEdielValidation(params: {
  label: 'Nätägaren saknar Ediel-id',
  severity: 'warning',
  resolution:
- 'Lägg gärna in nätägarens Ediel-id i masterdata så routefallback fungerar automatiskt.',
+ 'Lägg in nätägarens Ediel-id på nätägaren.',
  })
  }
 
@@ -263,7 +265,7 @@ function buildSwitchEdielValidation(params: {
  label: 'Mottagarens e-post saknas',
  severity: 'warning',
  resolution:
- 'Fyll i e-post manuellt om ditt testflöde eller route kräver det.',
+ 'Lägg in e-postadressen på sändningsvägen.',
  })
  }
 
@@ -279,19 +281,19 @@ function buildMailboxValidation(params: {
  if (!params.route?.id) {
  issues.push({
  key: 'route',
- label: 'Ingen meter-values route hittad',
+ label: 'Ingen sändningsväg för mätvärden',
  severity: 'error',
  resolution:
- 'Skapa eller koppla en ediel_partner-route för meter_values i Ediel-routes.',
+ 'Lägg till en sändningsväg för mätvärden.',
  })
  }
 
  if (!params.mailbox.trim()) {
  issues.push({
  key: 'mailbox',
- label: 'Mailbox saknas',
+ label: 'Brevlåda saknas',
  severity: 'error',
- resolution: 'Fyll mailbox manuellt eller lägg in mailbox på routeprofilen.',
+ resolution: 'Lägg in brevlådan på sändningsvägen.',
  })
  }
 
@@ -419,10 +421,10 @@ function buildAckBadgesForMessage(message: EdielMessageSummaryRow): Array<{
  if (family === 'CONTRL') {
  badges.push({
  label: hasSuccessfulAckStatus(message)
- ? 'CONTRL ok'
+ ? 'Filen är godkänd'
  : hasFailedAckStatus(message)
- ? 'CONTRL fel'
- : 'CONTRL',
+ ? 'Filen är nekad'
+ : 'Kvittens på filen',
  className: hasSuccessfulAckStatus(message)
  ? 'bg-emerald-100 text-emerald-700 '
  : hasFailedAckStatus(message)
@@ -433,7 +435,7 @@ function buildAckBadgesForMessage(message: EdielMessageSummaryRow): Array<{
 
  if (family === 'APERAK') {
  badges.push({
- label: hasFailedAckStatus(message) ? 'Negativ APERAK' : 'APERAK',
+ label: hasFailedAckStatus(message) ? 'Innehållet är nekat' : 'Innehållet är godkänt',
  className: hasFailedAckStatus(message)
  ? 'bg-red-100 text-red-700 '
  : 'bg-emerald-100 text-emerald-700 ',
@@ -442,7 +444,7 @@ function buildAckBadgesForMessage(message: EdielMessageSummaryRow): Array<{
 
  if (family === 'UTILTS_ERR') {
  badges.push({
- label: 'UTILTS_ERR',
+ label: 'Fel i mätvärden',
  className:
  'bg-red-100 text-red-700 ',
  })
@@ -453,7 +455,7 @@ function buildAckBadgesForMessage(message: EdielMessageSummaryRow): Array<{
  hasFailedAckStatus(message)
  ) {
  badges.push({
- label: 'Felstatus',
+ label: 'Fel',
  className:
  'bg-red-100 text-red-700 ',
  })
@@ -467,7 +469,7 @@ function renderSwitchAckBadges(state: SwitchAckState) {
 
  if (state.waitsForContrl) {
  badges.push({
- label: 'Väntar CONTRL',
+ label: 'Väntar på kvittens för filen',
  className:
  'bg-amber-100 text-amber-700 ',
  })
@@ -475,7 +477,7 @@ function renderSwitchAckBadges(state: SwitchAckState) {
 
  if (state.waitsForAperak) {
  badges.push({
- label: 'Väntar APERAK',
+ label: 'Väntar på kvittens för innehållet',
  className:
  'bg-amber-100 text-amber-700 ',
  })
@@ -483,7 +485,7 @@ function renderSwitchAckBadges(state: SwitchAckState) {
 
  if (state.hasNegativeAperak) {
  badges.push({
- label: 'Negativ APERAK',
+ label: 'Innehållet är nekat',
  className:
  'bg-red-100 text-red-700 ',
  })
@@ -491,7 +493,7 @@ function renderSwitchAckBadges(state: SwitchAckState) {
 
  if (state.hasAckFailure) {
  badges.push({
- label: 'Ack-fel',
+ label: 'Kvittensen visar fel',
  className:
  'bg-red-100 text-red-700 ',
  })
@@ -499,7 +501,7 @@ function renderSwitchAckBadges(state: SwitchAckState) {
 
  if (badges.length === 0) {
  badges.push({
- label: 'Ack-kedja ok',
+ label: 'Inga fel i kvittenserna',
  className:
  'bg-emerald-100 text-emerald-700 ',
  })
@@ -655,12 +657,12 @@ aperak_status: normalizeRecommendationAckStatus(
  <div className="flex flex-wrap items-center justify-between gap-3">
  <div>
  <h2 className="text-lg font-semibold text-slate-900 ">
- Ediel operations
+ Meddelanden till och från nätägaren
  </h2>
  <p className="mt-1 text-sm text-slate-700 ">
  {isPlatformAdmin
- ? 'Kör leverantörsbyte och mätvärdesflöden med teknisk Ediel-kedja, route och mailbox synligt.'
- : 'Kör leverantörsbyte och mätvärdesflöden i affärsspråk. Systemet hanterar route, kvittenser och teknik i bakgrunden.'}
+ ? 'Anmäl byten, följ svaren och hämta mätvärden.'
+ : 'Anmäl byten, följ svaren och hämta mätvärden.'}
  </p>
  </div>
 
@@ -671,13 +673,13 @@ aperak_status: normalizeRecommendationAckStatus(
  href="/admin/ediel"
  className="rounded-2xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 "
  >
- Öppna Ediel Live Center
+ Öppna alla meddelanden
  </Link>
  <Link
  href="/admin/ediel/routes"
  className="rounded-2xl border border-emerald-300 px-4 py-2 text-sm font-medium text-emerald-700 "
  >
- Ediel-routes
+ Sändningsvägar
  </Link>
  {aiListHref ? (
  <Link
@@ -691,7 +693,7 @@ aperak_status: normalizeRecommendationAckStatus(
  </>
  ) : (
  <span className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-medium text-emerald-800">
- Teknisk Ediel-kedja hanteras av plattformen
+ Utskicken sköts av systemet
  </span>
  )}
  </div>
@@ -701,7 +703,7 @@ aperak_status: normalizeRecommendationAckStatus(
  <div className="grid gap-4 p-6 md:grid-cols-4">
  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 ">
  <div className="text-sm text-slate-700 ">
- Senaste Ediel-meddelanden
+ Senaste meddelanden
  </div>
  <div className="mt-2 text-3xl font-semibold text-slate-950 ">
  {edielMessages.length}
@@ -710,7 +712,7 @@ aperak_status: normalizeRecommendationAckStatus(
 
  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 ">
  <div className="text-sm text-slate-700 ">
- Switchar redo för Z03/Z09
+ Byten och inflyttningar
  </div>
  <div className="mt-2 text-3xl font-semibold text-slate-950 ">
  {latestSwitches.length}
@@ -719,7 +721,7 @@ aperak_status: normalizeRecommendationAckStatus(
 
  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 ">
  <div className="text-sm text-slate-700 ">
- Aktiva data requests
+ Pågående begäranden
  </div>
  <div className="mt-2 text-3xl font-semibold text-slate-950 ">
  {openDataRequests.length}
@@ -728,7 +730,7 @@ aperak_status: normalizeRecommendationAckStatus(
 
  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 ">
  <div className="text-sm text-slate-700 ">
- {isPlatformAdmin ? 'Ediel-routes för kunden' : 'Möjliga mottagare'}
+ {isPlatformAdmin ? 'Möjliga mottagare' : 'Möjliga mottagare'}
  </div>
  <div className="mt-2 text-3xl font-semibold text-slate-950 ">
  {
@@ -744,33 +746,33 @@ aperak_status: normalizeRecommendationAckStatus(
  <div className="rounded-3xl border border-emerald-200 bg-emerald-50/70 shadow-sm ">
  <div className="border-b border-emerald-200 px-6 py-5 ">
  <h3 className="text-base font-semibold text-slate-900 ">
- {isPlatformAdmin ? 'Rekommenderat Ediel-nästa steg för kunden' : 'Nästa steg'}
+ {isPlatformAdmin ? 'Nästa steg' : 'Nästa steg'}
  </h3>
  <p className="mt-1 text-sm text-slate-700 ">
  {isPlatformAdmin
- ? 'Detta räknas fram med samma rekommendationsmotor som i Ediel Live Center, inklusive route och teknisk status.'
- : 'Här visas vad som kan göras från kundkortet utan att vanliga handläggare behöver se rå Ediel-teknik.'}
+ ? 'Det här behöver göras för kunden.'
+ : 'Det här behöver göras för kunden.'}
  </p>
  </div>
 
  <div className="grid gap-4 p-6 md:grid-cols-5">
  <div className="rounded-2xl border border-white/80 bg-white p-4 ">
  <div className="text-xs font-medium uppercase tracking-wide text-slate-700 ">
- Senaste switch
+ Senaste ärende
  </div>
  <div className="mt-2 text-sm font-semibold text-slate-950 ">
- {recommendation.selectedSwitchId || '—'}
+ {recommendation.selectedSwitchId ? <Link className="underline" href={`/admin/operations/switches/${recommendation.selectedSwitchId}`}>Öppna ärendet</Link> : '—'}
  </div>
  </div>
 
  {isPlatformAdmin ? (
  <div className="rounded-2xl border border-white/80 bg-white p-4 ">
  <div className="text-xs font-medium uppercase tracking-wide text-slate-700 ">
- Bästa route
+ Sändningsväg
  </div>
  <div className="mt-2 text-sm font-semibold text-slate-950 ">
  {recommendation.recommendedRoute
- ? `${recommendation.recommendedRoute.route_name} (${recommendation.recommendedRoute.route_scope})${recommendation.recommendedRoute.grid_owner_name ? ` · ${recommendation.recommendedRoute.grid_owner_name}` : ''}`
+ ? `${recommendation.recommendedRoute.route_name}${recommendation.recommendedRoute.grid_owner_name ? ` · ${recommendation.recommendedRoute.grid_owner_name}` : ''}`
  : '—'}
  </div>
  </div>
@@ -778,49 +780,49 @@ aperak_status: normalizeRecommendationAckStatus(
 
  <div className="rounded-2xl border border-white/80 bg-white p-4 ">
  <div className="text-xs font-medium uppercase tracking-wide text-slate-700 ">
- Bästa outbound att skicka
+ Meddelande att skicka
  </div>
  <div className="mt-2 text-sm font-semibold text-slate-950 ">
  {recommendation.recommendedSendMessage
- ? `${recommendation.recommendedSendMessage.message_family} ${recommendation.recommendedSendMessage.message_code}`
+ ? plainMessageName(recommendation.recommendedSendMessage)
  : '—'}
  </div>
  <div className="mt-1 text-xs text-slate-700 ">
- {recommendation.recommendedSendMessage?.id ?? 'Inget skickbart meddelande ännu'}
+ {recommendation.recommendedSendMessage ? null : 'Inget meddelande väntar på att skickas'}
  </div>
  </div>
 
  <div className="rounded-2xl border border-white/80 bg-white p-4 ">
  <div className="text-xs font-medium uppercase tracking-wide text-slate-700 ">
- Bästa inbound UTILTS
+ Senaste mätvärden
  </div>
  <div className="mt-2 text-sm font-semibold text-slate-950 ">
  {recommendation.recommendedInboundUtilts
- ? `${recommendation.recommendedInboundUtilts.message_family} ${recommendation.recommendedInboundUtilts.message_code}`
+ ? plainMessageName(recommendation.recommendedInboundUtilts)
  : '—'}
  </div>
  <div className="mt-1 text-xs text-slate-700 ">
- {recommendation.recommendedInboundUtilts?.id ?? 'Inget inbound UTILTS ännu'}
+ {recommendation.recommendedInboundUtilts ? null : 'Inga mätvärden har kommit'}
  </div>
  </div>
 
  {isPlatformAdmin ? (
  <div className="rounded-2xl border border-white/80 bg-white p-4 ">
  <div className="text-xs font-medium uppercase tracking-wide text-slate-700 ">
- Route-hälsa
+ Kontroll av sändningsvägen
  </div>
  <div className="mt-2 flex flex-wrap gap-2">
  <span className={`rounded-full px-2 py-1 text-xs font-semibold ${recommendation.routeHealth.hasTargetEmail ? 'bg-emerald-100 text-emerald-700 ' : 'bg-amber-100 text-amber-700 '}`}>
- target email {recommendation.routeHealth.hasTargetEmail ? 'ok' : 'saknas'}
+ mottagarens e-post {recommendation.routeHealth.hasTargetEmail ? 'ok' : 'saknas'}
  </span>
  <span className={`rounded-full px-2 py-1 text-xs font-semibold ${recommendation.routeHealth.hasSenderEdielId ? 'bg-emerald-100 text-emerald-700 ' : 'bg-red-100 text-red-700 '}`}>
- sender {recommendation.routeHealth.hasSenderEdielId ? 'ok' : 'saknas'}
+ vår adress {recommendation.routeHealth.hasSenderEdielId ? 'ok' : 'saknas'}
  </span>
  <span className={`rounded-full px-2 py-1 text-xs font-semibold ${recommendation.routeHealth.hasReceiverEdielId ? 'bg-emerald-100 text-emerald-700 ' : 'bg-red-100 text-red-700 '}`}>
- receiver {recommendation.routeHealth.hasReceiverEdielId ? 'ok' : 'saknas'}
+ mottagarens adress {recommendation.routeHealth.hasReceiverEdielId ? 'ok' : 'saknas'}
  </span>
  <span className={`rounded-full px-2 py-1 text-xs font-semibold ${recommendation.routeHealth.hasMailbox ? 'bg-emerald-100 text-emerald-700 ' : 'bg-red-100 text-red-700 '}`}>
- mailbox {recommendation.routeHealth.hasMailbox ? 'ok' : 'saknas'}
+ brevlåda {recommendation.routeHealth.hasMailbox ? 'ok' : 'saknas'}
  </span>
  </div>
  </div>
@@ -829,7 +831,7 @@ aperak_status: normalizeRecommendationAckStatus(
  {isPlatformAdmin ? (
  <div className="rounded-2xl border border-white/80 bg-white p-4 md:col-span-5">
  <div className="text-sm font-semibold text-slate-900 ">
- Routebedömning
+ Bedömning av sändningsvägen
  </div>
  <p className="mt-2 text-sm text-slate-700 ">
  {recommendation.routeSummary}
@@ -869,18 +871,17 @@ aperak_status: normalizeRecommendationAckStatus(
  <div className="rounded-3xl border border-slate-200 bg-white shadow-sm ">
  <div className="border-b border-slate-200 px-6 py-5 ">
  <h3 className="text-base font-semibold text-slate-900 ">
- Switch → Ediel
+ Byten och inflyttningar
  </h3>
  <p className="mt-1 text-sm text-slate-700 ">
- Skapa Z03 och Z09 från riktiga switchärenden med rätt route och
- nätägarens Ediel-id.
+ Uppgifterna hämtas från ärendet och skickas till kundens nätägare.
  </p>
  </div>
 
  <div className="space-y-4 p-6">
  {latestSwitches.length === 0 ? (
  <div className="rounded-2xl border border-dashed border-slate-300 px-4 py-8 text-center text-sm text-slate-700 ">
- Inga switchärenden finns ännu för kunden.
+ Kunden har inga byten eller inflyttningar.
  </div>
  ) : (
  latestSwitches.map((request) => {
@@ -913,6 +914,7 @@ aperak_status: normalizeRecommendationAckStatus(
  })
 
  const blockingIssues = hasBlockingIssues(validationIssues)
+ const ownMessages = edielMessages.filter((message) => message.switch_request_id === request.id)
  const lifecycle = buildSwitchLifecycle(request.id, edielMessages)
  const ackState = buildSwitchAckState(lifecycle)
 
@@ -930,7 +932,7 @@ aperak_status: normalizeRecommendationAckStatus(
  request.status
  )}`}
  >
- {request.status}
+ {formatStatusLabel(request.status)}
  </span>
  <span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-700 ">
  {meteringPoint?.meter_point_id ?? request.metering_point_id}
@@ -939,25 +941,23 @@ aperak_status: normalizeRecommendationAckStatus(
 
  <div className="mt-4 grid gap-3 md:grid-cols-4">
  <Grid
- label="Switch request"
- value={request.id}
+ label="Ärende"
+ value={supplierSwitchRequestTypeLabel(request.request_type)}
  href={`/admin/operations/switches/${request.id}`}
  />
  <Grid
  label="Nätägare"
  value={
  gridOwner
- ? `${gridOwner.name}${gridOwner.ediel_id ? ` (${gridOwner.ediel_id})` : ''}`
+ ? gridOwner.name
  : request.grid_owner_id
  }
  />
- <Grid label="Auto route" value={route?.route_name ?? '—'} />
- <Grid label="Auto mailbox" value={autoMailbox} />
  </div>
 
  <div className="mt-4">
  <ValidationPanel
- title="Validering före Z03/Z09"
+ title="Kontroll före utskick"
  issues={validationIssues}
  />
  </div>
@@ -968,140 +968,28 @@ aperak_status: normalizeRecommendationAckStatus(
 
  <div className="mt-3">{renderSwitchAckBadges(ackState)}</div>
 
- <div className="mt-4 grid gap-3 md:grid-cols-2">
- <PrepareZ03Form
- className="rounded-2xl border border-slate-200 p-4 "
- >
- <input type="hidden" name="actorUserId" value={user?.id ?? ''} />
+ <div className="mt-4 flex flex-wrap items-start gap-3">
+ {canGiveSwitchNotice(request, ownMessages) ? (
+ <PrepareZ03Form>
  <input type="hidden" name="switchRequestId" value={request.id} />
  <input type="hidden" name="forceRegenerate" value="true" />
-
- <div className="text-sm font-semibold text-slate-900 ">
- Förbered Z03
- </div>
- <p className="mt-1 text-sm text-slate-700 ">
- Automatiskt prefyllt från vald Ediel-route. Du kan skriva över
- manuellt här om drift eller route-data kräver det.
- </p>
-
- <RoutePrefillNotice
- routeId={autoRouteId || null}
- routeName={route?.route_name ?? null}
- mailbox={autoMailbox}
- senderEdielId={autoSenderEdielId || null}
- receiverEdielId={autoReceiverEdielId || null}
- />
-
- <div className="mt-4 grid gap-3 md:grid-cols-2">
- <EditableField
- label="Communication route-id"
- name="communicationRouteId"
- defaultValue={autoRouteId}
- placeholder="Route-id"
- />
- <EditableField
- label="Mailbox"
- name="mailbox"
- defaultValue={autoMailbox}
- placeholder="ediel@gridex.se"
- required
- />
- <EditableField
- label="Gridex Ediel-id"
- name="senderEdielId"
- defaultValue={autoSenderEdielId}
- placeholder="Gridex Ediel-id"
- required
- />
- <EditableField
- label="Nätägarens Ediel-id"
- name="receiverEdielId"
- defaultValue={autoReceiverEdielId}
- placeholder="Nätägarens Ediel-id"
- required
- />
- <EditableField
- label="Mottagarens e-post"
- name="receiverEmail"
- defaultValue={autoReceiverEmail}
- placeholder="natagare@example.se"
- />
- </div>
-
+ <input type="hidden" name="communicationRouteId" value={autoRouteId} />
  <button
- className="mt-4 w-full rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+ className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
  disabled={blockingIssues}
  >
- Skapa Z03-utkast
+ {switchNoticeLabel(request.request_type)}
  </button>
  </PrepareZ03Form>
-
- <form
- action={prepareSwitchZ09Action}
- className="rounded-2xl border border-slate-200 p-4 "
+ ) : null}
+ {canSendChangedDetails(request) ? (
+ <Link
+ href={CHANGED_DETAILS_HREF}
+ className="rounded-2xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 "
  >
- <input type="hidden" name="actorUserId" value={user?.id ?? ''} />
- <input type="hidden" name="switchRequestId" value={request.id} />
-
- <div className="text-sm font-semibold text-slate-900 ">
- Förbered Z09
- </div>
- <p className="mt-1 text-sm text-slate-700 ">
- Automatiskt prefyllt från vald Ediel-route. Du kan skriva över
- manuellt här om scenariot kräver andra värden.
- </p>
-
- <RoutePrefillNotice
- routeId={autoRouteId || null}
- routeName={route?.route_name ?? null}
- mailbox={autoMailbox}
- senderEdielId={autoSenderEdielId || null}
- receiverEdielId={autoReceiverEdielId || null}
- />
-
- <div className="mt-4 grid gap-3 md:grid-cols-2">
- <EditableField
- label="Communication route-id"
- name="communicationRouteId"
- defaultValue={autoRouteId}
- placeholder="Route-id"
- />
- <EditableField
- label="Mailbox"
- name="mailbox"
- defaultValue={autoMailbox}
- placeholder="ediel@gridex.se"
- required
- />
- <EditableField
- label="Gridex Ediel-id"
- name="senderEdielId"
- defaultValue={autoSenderEdielId}
- placeholder="Gridex Ediel-id"
- required
- />
- <EditableField
- label="Nätägarens Ediel-id"
- name="receiverEdielId"
- defaultValue={autoReceiverEdielId}
- placeholder="Nätägarens Ediel-id"
- required
- />
- <EditableField
- label="Mottagarens e-post"
- name="receiverEmail"
- defaultValue={autoReceiverEmail}
- placeholder="natagare@example.se"
- />
- </div>
-
- <button
- className="mt-4 w-full rounded-2xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 disabled:opacity-50 "
- disabled={blockingIssues}
- >
- Skapa Z09-utkast
- </button>
- </form>
+ Skicka ändrade uppgifter
+ </Link>
+ ) : null}
  </div>
  </article>
  )
@@ -1114,17 +1002,17 @@ aperak_status: normalizeRecommendationAckStatus(
  <div className="rounded-3xl border border-slate-200 bg-white shadow-sm ">
  <div className="border-b border-slate-200 px-6 py-5 ">
  <h3 className="text-base font-semibold text-slate-900 ">
- Metering / mailbox
+ Mätvärden
  </h3>
  <p className="mt-1 text-sm text-slate-700 ">
- Hämta UTILTS från mailboxen med rätt route mot nätägaren.
+ Hämta mätvärden som nätägaren har skickat.
  </p>
  </div>
 
  <div className="space-y-4 p-6">
  {openDataRequests.length === 0 ? (
  <div className="rounded-2xl border border-dashed border-slate-300 px-4 py-8 text-center text-sm text-slate-700 ">
- Inga öppna data requests finns för kunden just nu.
+ Inga begäranden väntar på svar.
  </div>
  ) : (
  openDataRequests.slice(0, 5).map((request) => {
@@ -1149,14 +1037,14 @@ aperak_status: normalizeRecommendationAckStatus(
  >
  <div className="flex flex-wrap items-center gap-2">
  <span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-700 ">
- {request.request_scope}
+ {formatStatusLabel(request.request_scope, 'Begäran', 'Begäran')}
  </span>
  <span
  className={`rounded-full px-3 py-1 text-xs font-semibold ${statusTone(
  request.status
  )}`}
  >
- {request.status}
+ {formatStatusLabel(request.status)}
  </span>
  </div>
 
@@ -1170,13 +1058,13 @@ aperak_status: normalizeRecommendationAckStatus(
  label="Mätpunkt"
  value={meteringPointName(request.metering_point_id, meteringPoints)}
  />
- <Grid label="Auto route" value={route?.route_name ?? '—'} />
- <Grid label="Auto mailbox" value={autoMailbox} />
+ <Grid label="Sändningsväg" value={route?.route_name ?? '—'} />
+ <Grid label="Brevlåda" value={autoMailbox} />
  </div>
 
  <div className="mt-4">
  <ValidationPanel
- title="Validering före mailbox poll"
+ title="Kontroll före hämtning"
  issues={mailboxIssues}
  compact
  />
@@ -1198,13 +1086,13 @@ aperak_status: normalizeRecommendationAckStatus(
 
  <div className="grid gap-3 md:grid-cols-2">
  <EditableField
- label="Communication route-id"
+ label="Sändningsväg"
  name="communicationRouteId"
  defaultValue={autoRouteId}
- placeholder="Route-id"
+ placeholder="Sändningsväg"
  />
  <EditableField
- label="Mailbox"
+ label="Brevlåda"
  name="mailbox"
  defaultValue={autoMailbox}
  placeholder="INBOX"
@@ -1216,7 +1104,7 @@ aperak_status: normalizeRecommendationAckStatus(
  className="w-full rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
  disabled={hasBlockingIssues(mailboxIssues)}
  >
- Poll mailbox för UTILTS
+ Hämta mätvärden
  </button>
  </form>
  </article>
@@ -1229,14 +1117,14 @@ aperak_status: normalizeRecommendationAckStatus(
  <div className="rounded-3xl border border-slate-200 bg-white shadow-sm ">
  <div className="border-b border-slate-200 px-6 py-5 ">
  <h3 className="text-base font-semibold text-slate-900 ">
- Senaste Ediel för kunden
+ Senaste meddelanden
  </h3>
  </div>
 
  <div className="space-y-4 p-6">
  {edielMessages.length === 0 ? (
  <div className="rounded-2xl border border-dashed border-slate-300 px-4 py-8 text-center text-sm text-slate-700 ">
- Inga Ediel-meddelanden ännu för kunden.
+ Inga meddelanden ännu.
  </div>
  ) : (
  edielMessages.map((message) => {
@@ -1253,17 +1141,17 @@ aperak_status: normalizeRecommendationAckStatus(
  href={`/admin/ediel/messages/${message.id}`}
  className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 underline-offset-2 hover:underline "
  >
- {message.message_family} {message.message_code}
+ {plainMessageName(message)}
  </Link>
  <span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-700 ">
- {message.direction}
+ {plainDirection(message.direction)}
  </span>
  <span
  className={`rounded-full px-3 py-1 text-xs font-semibold ${statusTone(
  message.status
  )}`}
  >
- {message.status}
+ {formatStatusLabel(message.status)}
  </span>
  {ackBadges.map((badge) => (
  <span
@@ -1279,22 +1167,20 @@ aperak_status: normalizeRecommendationAckStatus(
  href={`/admin/ediel/messages/${message.id}`}
  className="inline-flex items-center rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 "
  >
- Öppna detail
+ Öppna
  </Link>
  </div>
 
  <div className="mt-3 grid gap-3 md:grid-cols-2">
  <Grid
- label="Message-id"
- value={message.id}
+ label="Meddelande"
+ value="Öppna"
  href={`/admin/ediel/messages/${message.id}`}
  />
- <Grid label="External reference" value={message.external_reference} />
- <Grid label="Sender" value={message.sender_ediel_id} />
- <Grid label="Receiver" value={message.receiver_ediel_id} />
+ <Grid label="Referens" value={message.external_reference} />
  <Grid
- label="Switch request"
- value={message.switch_request_id}
+ label="Ärende"
+ value={message.switch_request_id ? 'Öppna ärendet' : null}
  href={
  message.switch_request_id
  ? `/admin/operations/switches/${message.switch_request_id}`
@@ -1302,8 +1188,8 @@ aperak_status: normalizeRecommendationAckStatus(
  }
  />
  <Grid
- label="Data request"
- value={message.grid_owner_data_request_id}
+ label="Begäran"
+ value={message.grid_owner_data_request_id ? 'Öppna begäran' : null}
  href={
  message.grid_owner_data_request_id
  ? `/admin/operations/grid-owner-requests/${message.grid_owner_data_request_id}`
@@ -1318,7 +1204,7 @@ aperak_status: normalizeRecommendationAckStatus(
  <input type="hidden" name="actorUserId" value={user?.id ?? ''} />
  <input type="hidden" name="edielMessageId" value={message.id} />
  <button className="w-full rounded-2xl border border-emerald-300 px-4 py-2.5 text-sm font-semibold text-emerald-700 ">
- Skicka detta meddelande nu
+ Skicka nu
  </button>
  </form>
  ) : null}
@@ -1366,23 +1252,8 @@ function RoutePrefillNotice({
  >
  <div className="font-medium">
  {routeName
- ? `Automatiskt prefyllt från route: ${routeName}`
- : 'Ingen komplett Ediel-route hittad'}
- </div>
- <div className="mt-1 text-xs leading-5">
- Route-id: {routeId ?? '—'} · Mailbox: {mailbox ?? '—'}
- {!compact
- ? ` · Sender: ${senderEdielId ?? '—'} · Receiver: ${receiverEdielId ?? '—'}`
- : ''}
- </div>
- <div className="mt-2 text-xs leading-5">
- Fälten nedan är skrivbara för manuell testning. Lämnar du de prefyllda
- värdena används Ediel-konfigurationen automatiskt. Vill du ändra
- standardvärden permanent gör du det i{' '}
- <Link href="/admin/ediel/routes" className="underline">
- Ediel-routes
- </Link>
- .
+ ? `Hämtas via: ${routeName}`
+ : 'Sändningsväg saknas'}
  </div>
  </div>
  )
@@ -1402,7 +1273,7 @@ function ValidationPanel({
  <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 ">
  <div className="font-medium">{title}</div>
  <div className="mt-1 text-xs leading-5">
- Alla obligatoriska Ediel-värden finns. Du kan skapa utkast direkt eller skriva över manuellt.
+ Alla uppgifter finns.
  </div>
  </div>
  )
@@ -1458,59 +1329,59 @@ function EdielLifecyclePanel({
  return (
  <div className="rounded-2xl border border-slate-200 p-4 ">
  <div className="text-sm font-semibold text-slate-900 ">
- Ediel lifecycle för switchen
+ Så långt har ärendet kommit
  </div>
  <p className="mt-1 text-sm text-slate-700 ">
- Visar om utgående meddelanden skapats/skickats och om svar kommit tillbaka.
+ Visar vad som har skickats och vilka svar som har kommit.
  </p>
 
  {!hasAnySignal ? (
  <div className="mt-4 rounded-2xl border border-dashed border-slate-300 px-4 py-4 text-sm text-slate-700 ">
- Ingen Ediel-signal kopplad till denna switch ännu.
+ Inget har skickats ännu.
  </div>
  ) : (
  <>
  <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
  <LifecycleCard
- title="Z03 ut"
+ title="Anmälan"
  message={lifecycle.z03Outbound}
- emptyLabel="Ingen Z03 ännu"
+ emptyLabel="Ingen anmälan ännu"
  />
  <LifecycleCard
- title="Z09 ut"
+ title="Ändrade uppgifter"
  message={lifecycle.z09Outbound}
- emptyLabel="Ingen Z09 ännu"
+ emptyLabel="Inga ändringar skickade"
  />
  <LifecycleCountCard
- title="CONTRL"
+ title="Kvittens på filen"
  count={lifecycle.contrlMessages.length}
  messages={lifecycle.contrlMessages}
  />
  <LifecycleCountCard
- title="APERAK"
+ title="Kvittens på innehållet"
  count={lifecycle.aperakMessages.length}
  messages={lifecycle.aperakMessages}
  />
  <LifecycleCountCard
- title="PRODAT-svar"
+ title="Svar från nätägaren"
  count={lifecycle.prodatResponses.length}
  messages={lifecycle.prodatResponses}
  />
  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 ">
  <div className="text-xs font-medium uppercase tracking-wide text-slate-700 ">
- Senaste Ediel-händelse
+ Senaste händelse
  </div>
  <div className="mt-1 text-sm text-slate-900 ">
  {formatDateTime(lifecycle.lastEventAt)}
  </div>
  <div className="mt-2 text-xs text-slate-700 ">
- Senaste inbound:{' '}
+ Senast mottaget:{' '}
  {lifecycle.latestInbound ? (
  <Link
  href={`/admin/ediel/messages/${lifecycle.latestInbound.id}`}
  className="text-emerald-700 underline-offset-2 hover:underline "
  >
- {lifecycle.latestInbound.message_family} {lifecycle.latestInbound.message_code}
+ {plainMessageName(lifecycle.latestInbound)}
  </Link>
  ) : (
  '—'
@@ -1534,15 +1405,15 @@ function EdielLifecyclePanel({
 
  {lifecycle.latestFailure ? (
  <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 ">
- <div className="font-medium">Senaste fel i Ediel-kedjan</div>
+ <div className="font-medium">Senaste fel</div>
  <div className="mt-1 text-xs leading-5">
  <Link
  href={`/admin/ediel/messages/${lifecycle.latestFailure.id}`}
  className="text-emerald-700 underline-offset-2 hover:underline "
  >
- {lifecycle.latestFailure.message_family} {lifecycle.latestFailure.message_code}
+ {plainMessageName(lifecycle.latestFailure)}
  </Link>{' '}
- · status {lifecycle.latestFailure.status} ·{' '}
+ · {formatStatusLabel(lifecycle.latestFailure.status)} ·{' '}
  {formatDateTime(messageActivityTime(lifecycle.latestFailure))}
  </div>
  </div>
@@ -1584,13 +1455,13 @@ function LifecycleCard({
  <span
  className={`rounded-full px-3 py-1 text-xs font-semibold ${statusTone(message.status)}`}
  >
- {message.status}
+ {formatStatusLabel(message.status)}
  </span>
  <Link
  href={`/admin/ediel/messages/${message.id}`}
  className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-700 underline-offset-2 hover:underline "
  >
- {message.message_family} {message.message_code}
+ {plainMessageName(message)}
  </Link>
  {ackBadges.map((badge) => (
  <span
@@ -1635,7 +1506,7 @@ function LifecycleCountCard({
  href={`/admin/ediel/messages/${latest.id}`}
  className="text-emerald-700 underline-offset-2 hover:underline "
  >
- {latest.message_family} {latest.message_code} · {latest.status}
+ {plainMessageName(latest)} · {formatStatusLabel(latest.status)}
  </Link>
  ) : (
  '—'

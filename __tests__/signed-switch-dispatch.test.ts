@@ -9,8 +9,8 @@ const worker = 'signed-switch-20000000-0000-4000-8000-000000000002'
 beforeAll(async () => {
   db = await createRegisteredSupplyDatabase()
   await db.exec('set check_function_bodies=on')
-  await applyForwardMigration(db,'20270120679288_first_z03_owner_consent.sql')
-  await applyForwardMigration(db,'20270120679289_immediate_signed_switch.sql')
+  await applyForwardMigration(db,'20270120679289_first_z03_owner_consent.sql')
+  await applyForwardMigration(db,'20270120679290_immediate_signed_switch.sql')
 },180000)
 afterAll(async () => { await db?.close() })
 beforeEach(async () => { await db.exec('begin') })

@@ -27,6 +27,18 @@ async function isReplacedRescission(message: EdielMessageRow): Promise<boolean> 
   return data === true
 }
 
+const PRODUCTION_ROUTE_REASONS = new Set(['missing_prodat_route', 'unsafe_or_missing_subaddress', 'missing_contact_path', 'missing_or_invalid_certificate'])
+
+/** Samma krav som vyn ställer i produktion, men på testmiljöns väg. Certifikatet är redan prövat för meddelandets egen väg. */
+async function hasTestRoute(actorId: string, family: string): Promise<boolean> {
+  const { data, error } = await supabaseService.from('platform_actor_routes')
+    .select('subaddress,communication_address,metadata')
+    .eq('actor_id', actorId).eq('message_family', family).eq('environment', 'test').eq('status', 'active').eq('is_verified', true)
+  if (error) throw error
+  return (data ?? []).some(route => clean(route.communication_address) !== null && (clean(route.subaddress) !== null ||
+    (route.metadata as { subaddress_status?: unknown } | null)?.subaddress_status === 'not_required_confirmed'))
+}
+
 export async function getEdielOutboundReadinessBlocker(message: EdielMessageRow): Promise<string | null> {
   if (!isProtectedOutboundFamily(message)) return null
   if (await isReplacedRescission(message)) return REPLACED_RESCISSION_BLOCKER
@@ -55,6 +67,7 @@ export async function getEdielOutboundReadinessBlocker(message: EdielMessageRow)
   if (error) throw error
 
   const rows = (data ?? []) as Array<{
+    platform_market_actor_id?: string | null
     can_use_for_prodat?: boolean | null
     can_use_for_utilts?: boolean | null
     blocking_reasons?: string[] | null
@@ -69,6 +82,11 @@ export async function getEdielOutboundReadinessBlocker(message: EdielMessageRow)
 
   // TR.12: a missing certificate is already decided above. Every other reason still holds the message.
   if (message.message_family === 'PRODAT' && routeContract.certificatePlaintext && row.blocking_reasons?.length === 1 && row.blocking_reasons[0] === 'missing_or_invalid_certificate') return null
+
+  // Vyn räknar bara produktionens vägar och certifikat. Ett meddelande i testmiljön prövas mot testmiljöns väg.
+  if (message.environment === 'test' && row.platform_market_actor_id
+    && (row.blocking_reasons ?? []).every(reason => PRODUCTION_ROUTE_REASONS.has(reason))
+    && await hasTestRoute(row.platform_market_actor_id, message.message_family)) return null
 
   const reasons = Array.isArray(row.blocking_reasons) && row.blocking_reasons.length > 0
     ? row.blocking_reasons.join(',')

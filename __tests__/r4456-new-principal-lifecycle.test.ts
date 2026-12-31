@@ -106,10 +106,10 @@ beforeAll(async () => {
   await stack.start(async db => {
     await platform(db)
     if (!useNativeTransportProof) {
-      await applyForwardMigration(db, '20270120679287_signed_contract_source_check.sql')
-      await applyForwardMigration(db, '20270120679288_first_z03_owner_consent.sql')
-      await applyForwardMigration(db, '20270120679289_immediate_signed_switch.sql')
-      await applyForwardMigration(db, '20270120679290_production_receipt_terms_evidence.sql')
+      await applyForwardMigration(db, '20270120679288_signed_contract_source_check.sql')
+      await applyForwardMigration(db, '20270120679289_first_z03_owner_consent.sql')
+      await applyForwardMigration(db, '20270120679290_immediate_signed_switch.sql')
+      await applyForwardMigration(db, '20270120679291_production_receipt_terms_evidence.sql')
       await applyForwardMigration(db, '20270120679701_legal_version_publication_identity.sql')
     }
   })
@@ -1153,7 +1153,7 @@ it('visar varför handläggaren ännu inte kan förbereda Z03', async () => {
     const details = await summary()
     expect(details.includes(customerId)).toBe(true)
     expect(details.includes(pointId)).toBe(true)
-    const prepare = details.match(/<form\b[^>]*>[^]*?<\/form>/g)?.find(r => r.includes('Förbered Z03'))
+    const prepare = details.match(/<form\b[^>]*>[^]*?<\/form>/g)?.find(r => r.includes('Anmäl leverantörsbyte'))
     expect(prepare).toBeTruthy()
     const { prepareZ03WithReasonAction } = await import('@/app/admin/operations/switches/prepare-outbound-action')
     expect(field(prepare!, 'switchRequestId')).toBe(id)
@@ -1161,14 +1161,14 @@ it('visar varför handläggaren ännu inte kan förbereda Z03', async () => {
     // Platform administration cannot substitute for an accepted company membership.
     const denied = await request()
     expect(denied?.error).toContain('Du saknar behörighet för kontrollen.')
-    expect((await summary()).includes('Befintliga Z03: 0')).toBe(true)
+    expect((await summary()).includes('Kontrollera uppgifterna i ärendet innan du gör anmälan.')).toBe(true)
     stack.signIn(users[0].id, company)
     expect((await request())?.error).toContain('aktivt medlemskap och rätt behörighet')
     stack.signIn(users[2].id, company)
     const missing = await request()
     expect(missing?.error).toBe('En avvikelse behöver utredas. Kontrollera underlaget innan du försöker igen.')
     stack.signIn(REGISTRAR, company)
-    expect((await summary()).includes('Befintliga Z03: 0')).toBe(true)
+    expect((await summary()).includes('Kontrollera uppgifterna i ärendet innan du gör anmälan.')).toBe(true)
   } finally { storage.mockRestore() }
 }, 120000)
 

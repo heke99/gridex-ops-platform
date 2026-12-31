@@ -3,7 +3,7 @@
 import type { Case } from './companyIsolationProbe'
 import { MEMBER } from './twoCompanySeedGraph'
 
-const draft = `
+export const ownerDraft = `
   delete from gridex_first_z03.receipts;
   delete from gridex_first_z03.first_messages;
   delete from gridex_first_z03.origins;
@@ -30,7 +30,7 @@ const draft = `
   end$$;
 `
 
-const signed = `${draft}
+const signed = `${ownerDraft}
   insert into gridex_first_z03.decisions(binding_id,company_id,actor_user_id,customer_id,contract_id,source_hash,decided_at,decision)
     select b.id,b.company_id,b.owner_user_id,c.customer_id,c.id,gridex_first_z03.source_v1(c,b.id),
       now()-interval '3 minutes','first_production_prodat_z03'
@@ -71,9 +71,9 @@ const pause = `
 `
 
 export const firstZ03CompanyCases: Record<string, Case | Case[]> = {
-  gridex_first_z03_status_v1: { prepare: () => draft, args: pick => ({ p_company_id: pick('companies') }) },
+  gridex_first_z03_status_v1: { prepare: () => ownerDraft, args: pick => ({ p_company_id: pick('companies') }) },
   gridex_confirm_first_z03_v1: {
-    prepare: () => draft, args: pick => ({ p_binding_id: pick('gridex_first_z03.owner_bindings'), p_confirm: true }),
+    prepare: () => ownerDraft, args: pick => ({ p_binding_id: pick('gridex_first_z03.owner_bindings'), p_confirm: true }),
   },
   gridex_set_z03_automation_v1: {
     prepare: () => signed,

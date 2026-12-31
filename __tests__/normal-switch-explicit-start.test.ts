@@ -14,7 +14,7 @@ const IN='99999999-9999-4999-8999-999999999999', RE='aaaaaaaa-aaaa-4aaa-8aaa-aaa
 const AC='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', GO='cccccccc-cccc-4ccc-8ccc-cccccccccccc'
 const HASH='a'.repeat(64)
 const io=vi.hoisted(()=>({db:null as unknown as FakeDb,rpc:vi.fn(),route:vi.fn(),legal:vi.fn(),events:[] as Row[],rpcCalls:[] as Row[],proof:true,poa:true}))
-vi.mock('server-only',()=>({}))
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:(table:string)=>io.db.client.from(table),rpc:(name:string,args:Row)=>io.rpc(name,args),auth:{getUser:async()=>({data:{user:{id:AC}},error:null})}}}))
 // Scoped repository reads are modeled; readiness, commercial normalizer,
 // continuation, orchestration, canonical scheduler and job enqueue are REAL.

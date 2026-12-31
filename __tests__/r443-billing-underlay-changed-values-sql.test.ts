@@ -14,7 +14,7 @@ const OUTSIDER = uuid(8), PERMISSION = uuid(9)
 beforeAll(async () => {
   await bootUnderlayDatabase()
   await applyForwardMigration(db,'20270120587001_single_credit_completion')
-  await applyForwardMigration(db,'20270120679284_correction_full_credit')
+  await applyForwardMigration(db,'20270120679285_correction_full_credit')
   await seed(`insert into auth.users(id, email) values ($1, 'other@example.test')`, [OUTSIDER])
   await seed(`insert into public.permissions(id, key, name, is_active) values ($1, 'billing_underlay.write', 'x', true)`, [PERMISSION])
   await seed('update auth.users set email_confirmed_at = now()')

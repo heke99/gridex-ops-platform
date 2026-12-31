@@ -14,6 +14,7 @@ vi.mock('server-only', () => ({}))
 // Detta prov gäller atomiskt byte i kön. Avtalskontroll och första kund provas separat.
 vi.mock('@/lib/ediel/production/signedContractCheck', () => ({ ensureSignedContractSources: async () => undefined }))
 vi.mock('@/lib/ediel/production/firstZ03Consent', () => ({ firstZ03Allowed: async () => true, requireZ03Automation: async () => {}, registerZ03Origin: async () => {} }))
+vi.mock('@/lib/legal/authorizationChain', () => ({ resolveAuthorizationDocumentIdForPowerOfAttorney: async () => id(12) }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc, from: io.from } }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({}) }))
@@ -92,7 +93,7 @@ beforeEach(async () => {
   io.gateway.mockImplementation(async (input: Replaces) => { await draft(); await swap(input); return { message: { id: NEW }, queuedFromDraft: false } })
   io.from.mockImplementation(fromDatabase)
   await standIns()
-  io.rpc.mockImplementation(async (name: string, params: Record<string, unknown>) => name === 'ediel_replace_unsent_switch_z03_v1' ? call(db, 'service_role', name, params) : { data: { ok: true }, error: null })
+  io.rpc.mockImplementation(async (name: string, params: Record<string, unknown>) => name === 'ediel_replace_unsent_switch_z03_v1' ? call(db, 'service_role', name, params) : { data: { ok: true, power_of_attorney_id: id(24) }, error: null })
 })
 afterEach(async () => { await db.exec('rollback') })
 
@@ -163,7 +164,7 @@ forms('knappen Förbered Z03 när ett Z03 redan är köat', () => {
   it.each([
     ['balansansvarig', () => io.brp.mockResolvedValue({ status: 'held', missing: ['registered_brp_not_approved'] }), 'Balansansvarig är registrerad men inte godkänd.'],
     ['kundens uppgifter', () => io.context.mockRejectedValue(Error('customer_masterdata_source_held:registered_masterdata_revoked')), 'Kunduppgifterna ur avtalet är återkallade.'],
-    ['ett meddelande som går att skriva', () => io.render.mockRejectedValue(new ProdatRenderValidationError({ code: 'Z03' } as never, [{ code: 'PRODAT_INVOICEE_VALUE_MISMATCH' }, { code: 'PRODAT_INVOICEE_EVIDENCE_INVALID' }] as never)), 'Z03 kunde inte skapas. Ärendets uppgift om fakturamottagare stämmer inte med de godkända kunduppgifterna.'],
+    ['ett meddelande som går att skriva', () => io.render.mockRejectedValue(new ProdatRenderValidationError({ code: 'Z03' } as never, [{ code: 'PRODAT_INVOICEE_VALUE_MISMATCH' }, { code: 'PRODAT_INVOICEE_EVIDENCE_INVALID' }] as never)), 'Anmälan kunde inte skapas. Ärendets uppgift om fakturamottagare stämmer inte med de godkända kunduppgifterna.'],
   ])('saknas %s visas skälet och ingenting ändras', async (_, stop, text) => {
     stop()
     const before = await snapshot()
@@ -204,7 +205,7 @@ forms('knappen Förbered Z03 när ett Z03 redan är köat', () => {
 
   it('ett försök i den andra miljön stoppas med skäl och ändrar ingenting', async () => {
     const before = await snapshot()
-    expect(await press('production')).toEqual({ error: 'Ärendet har redan ett Z03 i den andra miljön. Det är orört, och inget nytt har skapats.' })
+    expect(await press('production')).toEqual({ error: 'Ärendet har redan en anmälan i den andra miljön. Den är orörd, och ingen ny har skapats.' })
     expect(await snapshot()).toEqual(before)
     expect(io.create).not.toHaveBeenCalled()
   })
@@ -212,7 +213,7 @@ forms('knappen Förbered Z03 när ett Z03 redan är köat', () => {
   it('har sändningen börjat stoppas försöket med skäl och ingenting ändras', async () => {
     await tamper(`update public.ediel_outbox set status = 'sending' where id = $1`, [OUTBOX])
     const before = await snapshot()
-    expect(await press()).toEqual({ error: 'Ärendets Z03 är redan skickat eller håller på att skickas. Inget nytt har skapats.' })
+    expect(await press()).toEqual({ error: 'Ärendets anmälan är redan skickad eller håller på att skickas. Ingen ny har skapats.' })
     expect(await snapshot()).toEqual(before)
     expect(io.create).not.toHaveBeenCalled()
   })
@@ -229,7 +230,7 @@ forms('knappen Förbered Z03 när ett Z03 redan är köat', () => {
   })
 
   it('ett oväntat svar från databasen skapar inget nytt', async () => {
-    io.rpc.mockResolvedValue({ data: null, error: null })
+    io.rpc.mockImplementation(async (name: string) => ({ data: name === 'gridex_assert_supplier_switch_ready' ? { ok: true, power_of_attorney_id: id(24) } : null, error: null }))
     expect((await press())?.error).toContain('kunde inte förberedas')
     expect(io.create).not.toHaveBeenCalled()
   })
@@ -268,7 +269,7 @@ forms('ett fel mellan provet och bytet lämnar det gamla köat', () => {
       started = await snapshot()
       await draft(); await swap(input)
     })
-    expect(await press()).toEqual({ error: 'Ärendets Z03 är redan skickat eller håller på att skickas. Inget nytt har skapats.' })
+    expect(await press()).toEqual({ error: 'Ärendets anmälan är redan skickad eller håller på att skickas. Ingen ny har skapats.' })
     await untouched(started)
   })
 
@@ -282,7 +283,7 @@ forms('ett fel mellan provet och bytet lämnar det gamla köat', () => {
       first = await snapshot()
       await draft(); await swap(input)
     })
-    expect(await press()).toEqual({ error: 'Ärendets Z03 har just ersatts av ett annat försök. Inget mer har skapats. Läs in sidan på nytt.' })
+    expect(await press()).toEqual({ error: 'Ärendets anmälan har just ersatts av ett annat försök. Inget mer har skapats. Läs in sidan på nytt.' })
     await untouched(first)
     expect(await statuses()).toMatchObject({ message: 'cancelled', pointer: OTHER })
   })

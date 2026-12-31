@@ -65,12 +65,12 @@ describe('fakturamottagaren ur kundens avtal', () => {
     ['anläggningens adress, som saknas', { billing_address_same_as_site: true }, null],
   ])('avtalet har %s: stopp med skäl', async (_, billing, address) => {
     io.contracts = [contract(billing)]
-    expect(await reason(read({ site: address }))).toBe('Avtalet saknar en fullständig faktureringsadress. Välj fakturaadress under "Fakturamottagare i Z03" på ärendets sida och förbered Z03 på nytt.')
+    expect(await reason(read({ site: address }))).toBe('Avtalet saknar en fullständig faktureringsadress. Välj fakturaadress under "Fakturamottagare i anmälan" på ärendets sida och gör anmälan på nytt.')
   })
 
   it('en för lång adress klipps inte', async () => {
     io.contracts = [contract({ ...own, billing_street: 'F'.repeat(36) })]
-    expect(await reason(read())).toBe('Avtalets faktureringsadress är för lång för Z03. Gata och ort får ha högst 35 tecken var. Välj fakturaadress under "Fakturamottagare i Z03" på ärendets sida.')
+    expect(await reason(read())).toBe('Avtalets faktureringsadress är för lång för anmälan. Gata och ort får ha högst 35 tecken var. Välj fakturaadress under "Fakturamottagare i anmälan" på ärendets sida.')
   })
 
   it('skiljer bara postnumret skickas det avtalets, även när kundens är skrivet med mellanslag', async () => {
@@ -87,7 +87,7 @@ describe('fakturamottagaren ur kundens avtal', () => {
 
   it.each([[undefined], [site]])('en annan betalare i avtalet utan eget id stoppas, och kundens id används aldrig (%j)', async address => {
     io.contracts = [contract({ ...own, invoice_recipient: 'Annan Betalare AB' })]
-    expect(await reason(read({ site: address }))).toBe('Avtalet har en annan fakturamottagare än kunden, och mottagarens eget id saknas. Fyll i mottagarens namn, id och adress under "Fakturamottagare i Z03" på ärendets sida.')
+    expect(await reason(read({ site: address }))).toBe('Avtalet har en annan fakturamottagare än kunden, och mottagarens eget id saknas. Fyll i mottagarens namn, id och adress under "Fakturamottagare i anmälan" på ärendets sida.')
   })
 
   it.each(['Test Kund', 'Kund, Test', ' test  kund '])('mottagaren %j är kunden själv', async invoice_recipient => {
@@ -165,7 +165,7 @@ describe('handläggarens val går före avtalet', () => {
     expect(lines).toHaveLength(2)
     expect(lines.every(line => line.length <= 35)).toBe(true)
     expect(lines.join(lines[0].length === 34 ? ' ' : '')).toBe(name)
-    const stopped = 'Fakturamottagarens namn är för långt för Z03. En person får ha högst 35 tecken och ett företag högst 70.'
+    const stopped = 'Fakturamottagarens namn är för långt för anmälan. En person får ha högst 35 tecken och ett företag högst 70.'
     expect(await reason(read({ choice: { ...other, name: 'F'.repeat(71) } }))).toBe(stopped)
     expect(await reason(read({ choice: { ...other, idType: '1', id: '19010101', name } }))).toBe(stopped)
   })
@@ -187,7 +187,7 @@ describe('referensen till avtalet i fält 261', () => {
 
   it.each([null, '', 'A'.repeat(36), 'A+B', "A'B", 'A:B', 'A?B', 'AVT-Ł1', 'AVT-Ω', 'AVT-Ж'])('avtalsnumret %j går inte att skicka: stopp med skäl', async contract_number => {
     io.contracts = [contract({ contract_number })]
-    expect(await reason(reference())).toContain('Avtalsnumret saknas eller går inte att skicka i Z03.')
+    expect(await reason(reference())).toContain('Avtalsnumret saknas eller går inte att skicka i anmälan.')
   })
 
   it.each([{ company_id: 'annat bolag' }, { customer_id: 'annan kund' }])('ett avtal med %j läses aldrig', async owner => {
