@@ -10,6 +10,7 @@ import { customerPortalJson } from '@/lib/customer-portal/externalApi'
 import { publicPortalContract } from '@/lib/customer-portal/publicDto'
 import { buildOpenApiReleaseManifest } from '@/lib/integrations/openApiReleaseManifest'
 import { serializeOpenApiDocument } from '@/lib/integrations/openApiResponse'
+import { DYNAMIC_PRICE_RISK_VERSION } from '@/lib/customer-legal/dynamicPriceConsent'
 import { buildPublicWebhookPayload } from '@/lib/integrations/webhooks'
 import {
   API_COMPATIBILITY_CLASSIFICATION,
@@ -98,14 +99,26 @@ describe('canonical public API release', () => {
     // The previous immutable request had no separate order confirmation.
     const previous = JSON.parse(readFileSync('docs/openapi/releases/2026-12-25.1/website-integration-v1.json', 'utf8'))
     expect('consents' in previous.components.schemas.CustomerApplicationRequest.properties).toBe(false)
-    // Only the two checkout choices are documented here. Neither replaces a signed document.
+    // Only the three checkout choices are documented here. None of them replaces a signed document.
     expect(application.required).toContain('legal_bundle_version')
     expect(application.required).toContain('legal_acceptances')
     expect(application.properties.legal_acceptances).toEqual({ $ref: '#/components/schemas/LegalAcceptances' })
     const choices = application.properties.consents.properties
-    expect(Object.keys(choices).sort()).toEqual(['early_start_request', 'order_confirmation'])
+    expect(Object.keys(choices).sort()).toEqual(['dynamic_price_consent', 'early_start_request', 'order_confirmation'])
     expect(choices.early_start_request.additionalProperties).toBe(false)
     expect(choices.order_confirmation.additionalProperties).toBe(false)
+    // Risk consent for an hourly or quarter-hour price: closed, never false, and the same version as the runtime requires.
+    expect(choices.dynamic_price_consent).toMatchObject({ type: 'object', additionalProperties: false, required: ['accepted', 'risk_information_version'] })
+    expect(choices.dynamic_price_consent.properties).toEqual({
+      accepted: { type: 'boolean', const: true },
+      risk_information_version: { type: 'string', const: DYNAMIC_PRICE_RISK_VERSION },
+    })
+    expect(choices.dynamic_price_consent.description).toContain('HTTP 422 dynamic_price_consent_required')
+    expect(readFileSync('lib/website/customerApplicationProcess.ts', 'utf8')).toContain('status: 422, code: "dynamic_price_consent_required", field: "consents.dynamic_price_consent"')
+    const guide = readFileSync('docs/external-website-api-integration-guide.md', 'utf8')
+    expect(guide).toContain('`consents.dynamic_price_consent`')
+    expect(guide).toContain(`\`${DYNAMIC_PRICE_RISK_VERSION}\``)
+    expect(guide).toContain('HTTP 422 `dynamic_price_consent_required`')
     expect(choices.order_confirmation.required).toEqual(['payment_obligation'])
     expect(choices.order_confirmation.properties.payment_obligation.properties.accepted.const).toBe(true)
     expect(websiteOpenApi.components.schemas.LegalAcceptances.type).toBe('array')
