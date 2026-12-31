@@ -405,7 +405,7 @@ const snapshot = id(70), version = id(71), plan = id(72)
 const CONTRACT_WITH_PRICE = `update public.customer_contracts set metering_point_id = '${point}', starts_at = '2026-01-01', contract_price_snapshot_id = '${snapshot}', price_area_used = 'SE3', termination_reason = null, status = 'active'`
 beforeAll(() => seed(`
   insert into public.price_plan_versions(id, company_id, price_plan_id, version_number, status, locked_at, content_sha256) values ('${version}', '${A}', '${plan}', 1, 'active', now(), repeat('a', 64));
-  insert into public.contract_price_snapshots(id, company_id, customer_id, contract_id, price_plan_version_id, snapshot_json, snapshot_hash, valid_from, source) values ('${snapshot}', '${A}', '${customer}', '${contract}', '${version}', '{"price_area":"SE3"}', repeat('a', 64), '2026-01-01', 'signature_prepare')`))
+  insert into public.contract_price_snapshots(id, company_id, customer_id, contract_id, price_plan_version_id, snapshot_json, snapshot_hash, valid_from, source, base_price_components_snapshot, price_components_snapshot) values ('${snapshot}', '${A}', '${customer}', '${contract}', '${version}', '{"price_area":"SE3"}', repeat('a', 64), '2026-01-01', 'signature_prepare', '[{"source_type":"fixed","weight_percent":100,"fixed_price_sek_per_kwh":1}]', '[]')`))
 
 describe('hela kedjan genom de riktiga rutterna', () => {
   const call = (path: string, method: 'GET' | 'POST') => new NextRequest(`https://ops.example${path}`, { method, headers: { authorization: 'Bearer hemlig-i-prov' } })
@@ -578,7 +578,7 @@ describe('automatiskt godkännande och fakturaunderlag', () => {
     await db.query(`update public.pricing_runs set status = 'locked' where id = $1`, [id(n)])
   }
   beforeEach(() => seed(`
-    delete from gridex_billing_source.estimate_corrections; delete from gridex_billing_source.correction_journal; delete from gridex_billing_source.underlay_bindings; delete from public.billing_underlay_items; delete from public.billing_underlay_events; delete from public.billing_underlays; delete from public.pricing_runs; delete from public.customer_operation_tasks;
+    delete from public.customer_invoices; delete from public.pricing_preview_lines; delete from gridex_billing_source.estimate_correction_applications; delete from gridex_billing_source.estimate_corrections; delete from gridex_billing_source.correction_journal; delete from gridex_billing_source.underlay_bindings; delete from public.billing_underlay_items; delete from public.billing_underlay_events; delete from public.billing_underlays; delete from public.pricing_runs; delete from public.customer_operation_tasks;
     update public.metering_points set estimated_annual_consumption_kwh = null, product_direction = null;
     ${CONTRACT_WITH_PRICE}`))
 
@@ -700,6 +700,32 @@ describe('automatiskt godkännande och fakturaunderlag', () => {
     expect(await rows(`select 1 from public.customer_operation_tasks`)).toEqual([])
     expect(await correctable()).toMatchObject([{ underlayId: original, billedKwh: '812.4' }])
   })
+  it('mejlmånad, faktura, senare Ediel-värde och rättelserad på nästa faktura med de riktiga motorerna', async () => {
+    const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
+    const { createBillingExportRun } = await import('@/lib/billing/exportCenter')
+    /** Underlag, låst pris och fakturautkast som i månadskörningen. */
+    const bill = async (billingMonth: string) => {
+      const run = await generateBillingUnderlaysForMonth({ companyId: A, billingMonth, createdBy: null })
+      expect(run.results, JSON.stringify(run)).toMatchObject([{ status: 'ready_for_pricing', warnings: [] }])
+      const exported = await createBillingExportRun({ companyId: A, actorUserId: null, periodMonth: billingMonth, targetSystem: 'nordfin', exportFormat: 'json' })
+      expect(exported, JSON.stringify(exported)).toMatchObject({ rows_ready: 1, rows_blocked: 0 })
+      const [invoice] = await rows<{ id: string; underlay: string; ex: number; inc: number }>(`select i.id, e.billing_underlay_id underlay, i.amount_ex_vat::float ex, i.amount_inc_vat::float inc from public.customer_invoices i join public.invoice_export_items e on e.id = i.invoice_export_item_id where to_char(i.period_start, 'YYYY-MM') = $1`, [billingMonth])
+      const lines = await rows<{ type: string; text: string; ex: number }>(`select l.line_type as type, l.description as text, l.amount_ex_vat::float ex from public.pricing_preview_lines l join public.pricing_runs r on r.id = l.pricing_run_id where r.billing_underlay_id = $1 and r.status = 'locked' order by l.sort_order`, [invoice.underlay])
+      return { invoice, lines }
+    }
+    await mailed(); await reply(314, month, one); await sweep()
+    const november = await bill('2026-11')
+    expect(november.invoice).toMatchObject({ ex: 812.4, inc: 1015.5 })
+    await edielValue(57, START, END, 800); await edielValue(58, END, '2026-12-31T23:00:00+00:00', 500)
+    const december = await bill('2026-12')
+    expect(december.lines.map(line => line.ex)).toEqual([500, -12.4])
+    expect(december.lines[1].text.replace(/−/g, '-')).toBe('Rättelse för november 2026: fakturerad 812,4 kWh, verklig 800 kWh, skillnad -12,4 kWh')
+    expect(december.invoice).toMatchObject({ ex: 487.6, inc: 609.5 })
+    // Rättelsen tas bara ut en gång. Den första fakturan står kvar och ingen kreditering begärs.
+    expect(await readRpc('gridex_read_correctable_estimates_v1', { p_company_id: A, p_before_month: '2027-01' })).toMatchObject([{ underlayId: november.invoice.underlay, valueKey: expect.any(String) }])
+    expect(await rows('select amount_inc_vat::float inc from public.customer_invoices where id = $1', [november.invoice.id])).toEqual([{ inc: 1015.5 }])
+    expect(await rows('select 1 from gridex_billing_source.correction_journal')).toEqual([]); expect(await rows('select 1 from public.customer_operation_tasks')).toEqual([])
+  }, 60_000)
   it('kommer Ediel-värden före fakturan gäller de i stället för mejlvärdet', async () => {
     await mailed(); await reply(311, month, one); await sweep()
     const original = await underlay(); await edielValue(56, START, END, 800)
