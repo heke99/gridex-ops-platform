@@ -28,7 +28,7 @@ const koder = async (value: EdielMessageRow) => (await receivedOwnFactIssues(val
 beforeEach(() => { state.tables = {}; state.sent = []; state.fail = false; state.companies.clear() })
 
 describe('svar som reglerna låser', () => {
-  it.each([['Z06', 'E64'], ['Z05', 'Z22'], ['Z10', 'E58'], ['Z04', 'Z22'], ['Z04', 'Z23'], ['Z04', 'Z24']])('%s %s för okänd anläggning och okänt ärende: 40/105', async (code, reason) => {
+  it.each([['Z06', 'E64'], ['Z10', 'E58']])('%s %s för okänd anläggning och okänt ärende: 40/105', async (code, reason) => {
     expect(await koder(message(code, { reason }))).toEqual(['40/105'])
     expect([...state.companies]).toEqual(['c'])
   })
@@ -40,7 +40,7 @@ describe('svar som reglerna låser', () => {
     state.sent = [`LIN+1++${value}`]
     expect(await koder(message('Z06'))).toEqual([])
   })
-  it.each(['Z26', 'Z70'])('Z04 %s får gälla en ny anläggning', async reason => { expect(await koder(message('Z04', { reason }))).toEqual([]) })
+  it.each([['Z04', 'Z22'], ['Z04', 'Z26'], ['Z04', 'Z70'], ['Z05', 'Z22']])('%s %s för okänd anläggning registreras av en handläggare och får inget eget svar', async (code, reason) => { expect(await koder(message(code, { reason }))).toEqual([]) })
   it('Z14 med okänd ärendereferens: 42/226, med känd: inget', async () => {
     expect(await koder(message('Z14', { reason: 'S17' }))).toEqual(['42/226'])
     state.tables.metering_permissions = [{ id: 'x' }]

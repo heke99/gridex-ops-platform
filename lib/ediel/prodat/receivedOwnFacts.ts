@@ -6,14 +6,13 @@
 import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { isFromTestSystem } from '@/lib/ediel/core/testSystem'
 import { inboundBusinessEffectsSuppressed } from '@/lib/ediel/inbound/environmentGate'
-import { prodatCharacteristicValues } from '@/lib/ediel/prodat/prodatCharacteristicFields'
 import { prodatApplicationDiagnostic, prodatFieldDiagnostic, type ProdatDiagnostic } from '@/lib/ediel/prodat/prodatFieldDiagnostic'
 import { prodatRegisterGroups } from '@/lib/ediel/prodat/prodatRegisterGroups'
 import type { SenderTransportIssue } from '@/lib/ediel/prodat/receivedSenderTransport'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 
-// Z04A, Z04D och bilaterala starter gäller ofta en anläggning vi inte har. Där är okänd anläggning inget fel.
-const OWN_REQUEST_REASONS = ['Z22', 'Z23', 'Z24']
+// Z04 och Z05 för en okänd anläggning får en handläggare registrera i dag (PM.14, NY.61). De förblir ärenden.
+const NEEDS_OWN_POINT = ['Z06', 'Z10']
 const PLAIN = /^[A-Za-z0-9 ./-]{3,35}$/
 type Group = ReturnType<typeof prodatRegisterGroups>['groups'][number]
 
@@ -56,9 +55,7 @@ async function assess(message: EdielMessageRow): Promise<SenderTransportIssue[]>
         'Ärendereferensen hör inte till någon egen begäran.', prodatFieldDiagnostic('226', 'invalid', input, scope, 'ACK-T26:42/226', group.lineIndex, 'object')))
       continue
     }
-    const reasons = prodatCharacteristicValues('223', group.segments, una)
-    const applies = ['Z05', 'Z06', 'Z10'].includes(code) || (code === 'Z04' && reasons.length === 1 && OWN_REQUEST_REASONS.includes(reasons[0]))
-    if (!applies || !PLAIN.test(point) || !PLAIN.test(li)) continue
+    if (!NEEDS_OWN_POINT.includes(code) || !PLAIN.test(point) || !PLAIN.test(li)) continue
     if (await ownPoint(message, companyId, point) || await ownCase(message, companyId, li)) continue
     issues.push(issue(group, 'PRODAT_INSTALLATION_UNKNOWN', 'LIN/C212/7140', 'Anläggningen finns inte hos bolaget.',
       prodatApplicationDiagnostic('105', input, scope, 'PRODAT26A:§3.3:40/105;ACK-T25', group.lineIndex)))
