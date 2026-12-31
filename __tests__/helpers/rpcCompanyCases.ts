@@ -1,10 +1,15 @@
 // Fallen för provet av bolagsgränsen. Argument med samma namn betyder samma sak i nästan alla
 // funktioner och får sitt värde ur ARGUMENTS. Avvikelser och JSON-kommandon står i CASES.
+import { readFileSync } from 'node:fs'
 import { firstZ03CompanyCases } from './firstZ03CompanyCases'
 import { firstMailCompanyCases } from './firstMailCompanyCases'
 import { signedSourceCompanyCases } from './signedSourceCompanyCases'
 import { COLLEAGUE, COMPANY, MEMBER, PLATFORM_ADMIN, type Row, type SeedGraph } from './twoCompanySeedGraph'
 import { ACTOR_ARGUMENT, type Case, type Pick, type Signature } from './companyIsolationProbe'
+
+// Skyddsreglernas katalog finns i drift men inte i schemafilen. Utan den stoppas även bolagets egen läsning av fakturahändelser.
+const FINANCE_CATALOG = readFileSync('supabase/migrations/20261001070000_ediel_finance_copy_class_retention.sql', 'utf8')
+  .match(/^INSERT INTO gridex_ediel_retention\.finance_class_catalog[\s\S]*?;/m)![0].replace(/;$/, ' ON CONFLICT DO NOTHING')
 
 type Value = (pick: Pick, graph: SeedGraph) => unknown
 const row = (table: string, column?: string): Value => pick => pick(table, column)
@@ -734,6 +739,9 @@ export const CASES: Record<string, Case | Case[]> = {
   ediel_list_file_part_mails_v1: { prepare: () => `insert into public.inbound_email_messages(company_id,environment,split_parent_id,split_unh_sha256,mailbox_id,dedupe_key) select company_id,environment,id,repeat('a',64),mailbox_id,'del-'||company_id from public.inbound_email_messages` },
   ediel_register_brp_loss_v2: { args: () => ({ p_reason: null, p_occurred_at: null, p_evidence_reference: null, p_source_sha256: 'a'.repeat(64), p_edition_hash: 'b'.repeat(64), p_rule_id: 'BRP-BORTFALL-FRIST', p_period_mode: 'manuell', p_notified_at: '2026-12-01T10:00:00Z', p_due_at: '2026-12-20T10:00:00Z' }) },
   ediel_archive_contract_original_source_v1: { args: () => ({ p_kind: 'contract_requested_method' }), prepare: () => kinds },
+  // ÖPPET, INTE PRÖVAT: funktionen kontrollerar inte att den angivna personen hör till bolaget. Här stannar anropen
+  // redan på att skyddsreglernas katalog är tom, så fallet visar inget om den gränsen. Med katalogen ifylld skriver
+  // en person från bolag A rader hos bolag B. Rättas i följevågen; fyll då på FINANCE_CATALOG här.
   gridex_store_billing_underlay: { args: pick => ({ p_underlay: { customer_id: pick('customers'), metering_point_id: pick('metering_points'), billing_period_start: '2026-11-30T23:00:00Z', billing_period_end: '2026-12-31T23:00:00Z', underlay_year: 2026, underlay_month: 12, energy_direction: 'consumption', status: 'pending', readiness_status: 'blocked' }, p_items: [] }) },
   gridex_ingest_metering_value_atomic: { args: pick => ({ p_payload: { company_id: COMPANY.A, customer_id: pick('customers'), metering_point_id: pick('metering_points'), site_id: pick('customer_sites'), source_ediel_message_id: pick('ediel_messages'), canonical_dedupe_key: 'prov', period_start: '2026-12-01T00:00:00Z', period_end: '2026-12-01T01:00:00Z', value_kwh: 1, quantity_kwh: 1, resolution: 'PT1H', reading_type: 'consumption', source_system: 'manual' } }) },
   gridex_manual_underlay_run_v1: { args: () => ({ ...intent, p_scope: month }) },
@@ -814,9 +822,9 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_assign_company_to_whitelabel_checked_v1: { args: pick => ({ p_white_label_platform_id: pick('white_label_platforms'), p_expected_white_label_platform_id: pick('white_label_platforms') }) },
   // Spår F och V. Tjänsten är bunden till bolaget, och raden hos bolag B har samma läge.
   gridex_claim_invoice_provider_events: { args: () => ({ p_statuses: ['received'], p_max_age_days: 3650 }),
-    prepare: () => both('public.invoice_provider_events', "status='received',received_at=now()") },
+    prepare: () => `${FINANCE_CATALOG}; ${both('public.invoice_provider_events', "status='received',received_at=now()")}` },
   gridex_claim_invoice_provider_events_for_operator_v1: { args: () => ({ p_max_age_days: 3650 }),
-    prepare: () => both('public.invoice_provider_events', "status='needs_review',received_at=now()") },
+    prepare: () => `${FINANCE_CATALOG}; ${both('public.invoice_provider_events', "status='needs_review',received_at=now()")}` },
   gridex_mirror_invoice_provider_portal_status: { args: pick => ({ p_export_item_id: pick('invoice_export_items'), p_provider_event_id: 'prov-1',
     p_row: { customer_id: pick('customers'), partner_invoice_reference: 'PROV-FAKTURA', status: 'sent', invoice_reference: 'PROV-FAKTURA' } }),
     prepare: () => `${invoiceItem}; ${both('public.invoice_export_items', `status_payload='{"last_provider_event_id":"prov-1"}'`)}` },
