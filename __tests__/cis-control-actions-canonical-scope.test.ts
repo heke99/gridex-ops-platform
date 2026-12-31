@@ -10,6 +10,7 @@ const io = vi.hoisted(() => ({
   oldSwitchLookup: vi.fn(), oldSwitchCreate: vi.fn(),
   switchById: vi.fn(), prepareSwitch: vi.fn(), switchEvent: vi.fn(), syncCustomer: vi.fn(),
   reads: [] as Array<{ table: string; filters: Array<[string, unknown]> }>,
+  underlayRows: [] as Array<Record<string, unknown>>, searched: [] as Array<[string, string, unknown]>,
   audit: vi.fn(),
 }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
@@ -28,10 +29,12 @@ function from(table: string) {
   const rows = () => (table === 'customer_sites' ? [
     { id: 'site-A', company_id: 'guard-A', customer_id: 'customer-A' },
     { id: 'site-B', company_id: 'legacy-B', customer_id: 'customer-B' },
-  ] : []).filter(row => read.filters.every(([key, value]) => row[key as keyof typeof row] === value))
+  ] : table === 'billing_underlays' ? io.underlayRows : [] as Array<Record<string, unknown>>)
+    .filter(row => read.filters.every(([key, value]) => (row as Record<string, unknown>)[key] === value))
   const query = {
     select: () => query, order: () => query, gte: () => query, lte: () => query,
-    in: () => query, or: () => query, limit: () => query,
+    in(key: string, value: unknown) { io.searched.push([table, key, value]); return query },
+    or: () => query, limit: () => query,
     eq(key: string, value: unknown) { read.filters.push([key, value]); return query },
     insert(value: unknown) { if (table === 'audit_logs') io.audit(value); return query },
     then(resolve: (result: unknown) => unknown) { return Promise.resolve({ data: rows(), error: null }).then(resolve) },
@@ -92,6 +95,7 @@ const control = [
 ] as const
 beforeEach(() => {
   io.companyId = 'guard-A'; io.platform = false; io.reads = []; io.audit.mockClear()
+  io.underlayRows = []; io.searched = []
   io.guard.mockReset().mockImplementation(async () => ({ userId: 'operator', companyId: io.companyId,
     isPlatformAdmin: io.platform, roles: [], permissions: ['metering.write', 'billing_underlay.write', 'switching.write', 'partner_exports.write'] }))
   io.legacy.mockReset().mockResolvedValue({ companyId: 'legacy-B', companyName: 'Legacy B' })
@@ -337,8 +341,12 @@ it('leaves submitted and queued switches to the source-qualified outbound gatewa
 })
 
 it('hämtar bara läsbara mätvärden till fakturaexporten för det valda bolaget', async () => {
+  io.underlayRows = [['guard-A', 'point-A'], ['legacy-B', 'point-B']].map(([company_id, metering_point_id]) =>
+    ({ id: `underlay-${company_id}`, company_id, metering_point_id, underlay_year: 2026, underlay_month: 10 }))
   await bulkQueueReadyBillingExportsAction(form())
   expect(io.reads.filter(r => r.table.startsWith('metering_values'))).toEqual([
     { table: 'metering_values_list_readable_v1', filters: [['company_id','guard-A']] },
   ])
+  expect(io.searched.filter(([table]) => table.startsWith('metering_values')))
+    .toEqual([['metering_values_list_readable_v1', 'metering_point_id', ['point-A']]])
 })
