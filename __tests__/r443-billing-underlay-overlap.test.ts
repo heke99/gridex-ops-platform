@@ -30,6 +30,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   from: (table: string) => builder(table),
   rpc: async (name: string, args: { p_company_id: string; p_commands: Row[] }) => {
     if (name === 'gridex_read_effective_contract_price_timeline_v1') return { data: { kind: 'legacy' }, error: null }
+    if (name === 'gridex_read_correctable_estimates_v1') return { data: [], error: null }
     if (name !== 'gridex_store_billing_underlay_batch') return { data: null, error: { code: 'XX000', message: name } }
     batches.push(args.p_commands)
     try {

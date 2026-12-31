@@ -475,7 +475,9 @@ export function estimatedItems(
   estimate: StoredEstimate,
   base: JsonRecord,
 ): JsonRecord[] {
+  // En uppskattad timme på 0 kWh sparas i uppskattningen men blir ingen rad på underlaget.
   return estimate.intervals
+    .filter((interval) => interval.quantity_kwh > 0)
     .map((interval) => ({
       ...base,
       source_normalized_metering_value_id: null,

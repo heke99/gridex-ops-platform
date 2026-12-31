@@ -300,7 +300,7 @@ BEGIN
  RETURN v_id;
 END $$;
 
--- Underlagets uppskattade rader ska vara exakt den sparade uppskattningen, och bara fylla det som saknas.
+-- Underlagets uppskattade rader ska vara exakt den sparade uppskattningens delar över 0 kWh, och bara fylla det som saknas.
 CREATE FUNCTION gridex_billing_source.underlay_estimate_basis_v1(p_company uuid,p_underlay jsonb,p_items jsonb) RETURNS jsonb
 LANGUAGE plpgsql STABLE SET search_path TO 'pg_catalog' AS $$
 DECLARE e gridex_billing_source.consumption_estimates%rowtype; v_start timestamptz:=(p_underlay->>'billing_period_start')::timestamptz; v_end timestamptz:=(p_underlay->>'billing_period_end')::timestamptz; v_est tstzmultirange; v_real tstzmultirange; v_system text;
@@ -313,8 +313,8 @@ BEGIN
   OR (e.period_start,e.period_end) IS DISTINCT FROM (v_start,v_end) OR p_underlay->>'energy_direction' IS DISTINCT FROM 'consumption' THEN
   RAISE EXCEPTION 'billing_underlay_estimate_mismatch' USING ERRCODE='23514'; END IF;
  IF EXISTS((SELECT (i.value->>'period_start')::timestamptz,(i.value->>'period_end')::timestamptz,(i.value->>'quantity_kwh')::numeric FROM jsonb_array_elements(p_items) i WHERE i.value->>'source_normalized_metering_value_id' IS NULL)
-   EXCEPT ALL (SELECT (i.value->>'period_start')::timestamptz,(i.value->>'period_end')::timestamptz,(i.value->>'quantity_kwh')::numeric FROM jsonb_array_elements(e.intervals) i))
-  OR EXISTS((SELECT (i.value->>'period_start')::timestamptz,(i.value->>'period_end')::timestamptz,(i.value->>'quantity_kwh')::numeric FROM jsonb_array_elements(e.intervals) i)
+   EXCEPT ALL (SELECT (i.value->>'period_start')::timestamptz,(i.value->>'period_end')::timestamptz,(i.value->>'quantity_kwh')::numeric FROM jsonb_array_elements(e.intervals) i WHERE (i.value->>'quantity_kwh')::numeric>0))
+  OR EXISTS((SELECT (i.value->>'period_start')::timestamptz,(i.value->>'period_end')::timestamptz,(i.value->>'quantity_kwh')::numeric FROM jsonb_array_elements(e.intervals) i WHERE (i.value->>'quantity_kwh')::numeric>0)
    EXCEPT ALL (SELECT (i.value->>'period_start')::timestamptz,(i.value->>'period_end')::timestamptz,(i.value->>'quantity_kwh')::numeric FROM jsonb_array_elements(p_items) i WHERE i.value->>'source_normalized_metering_value_id' IS NULL))
   OR EXISTS(SELECT FROM jsonb_array_elements(p_items) i WHERE i.value->>'source_normalized_metering_value_id' IS NULL AND ((i.value->>'quantity')::numeric IS DISTINCT FROM (i.value->>'quantity_kwh')::numeric OR i.value->>'unit' IS DISTINCT FROM 'kWh')) THEN
   RAISE EXCEPTION 'billing_underlay_estimate_items_mismatch' USING ERRCODE='23514'; END IF;

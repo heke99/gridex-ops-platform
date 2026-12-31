@@ -20,7 +20,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: createClient('http:/
     const params = Object.fromEntries(url.searchParams)
     fixture.requests.push(params)
     expect(params).toMatchObject({
-      company_id: 'eq.company', metering_point_id: 'eq.point', revision_status: 'eq.current',
+      company_id: 'eq.company', customer_id: 'eq.customer', metering_point_id: 'eq.point', revision_status: 'eq.current',
     })
     const lower = params.period_end.slice(3), upper = params.period_start.slice(3)
     const after = /^\(period_start\.gt\.([^,]+),and\(period_start\.eq\.([^,]+),id\.gt\.([^,)]+)\)\)$/.exec(params.or ?? '')
@@ -41,7 +41,10 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: createClient('http:/
 const stepMs = 900_000
 const day = 24 * 60 * 60 * 1_000
 const start = Date.parse('2026-10-01T00:00:00.000Z')
-const input = { companyId: 'company', meteringPointId: 'point', windows: [{ start, end: start + stepMs }], stepMs }
+const input = { companyId: 'company', customerId: 'customer', meteringPointId: 'point', annualKwh: null, windows: [{ start, end: start + stepMs }], stepMs }
+/** Oktober (9 % på 31 dygn och en timme) mot de fyra veckorna 3 september–1 oktober (september: 7 % på 30 dygn). Fönstrets två sista timmar är redan oktober i svensk tid. */
+const season = (0.09 / (31 * 24 + 1)) / ((670 * (0.07 / 720) + 2 * (0.09 / 745)) / 672)
+const estimated = (kwh: number) => expect.closeTo(kwh * season, 5)
 
 beforeEach(() => {
   fixture.requests.length = 0
@@ -62,7 +65,7 @@ beforeEach(() => {
 it.each([[1000, 5], [750, 6]])('reads all recent quarter-hours through a PostgREST cap of %i', async (cap, requestCount) => {
   fixture.cap = cap
   await expect(estimateMissingConsumption(input)).resolves.toMatchObject({
-    method: 'recent_four_weeks', estimatedKwh: 0.25,
+    method: 'recent_four_weeks', estimatedKwh: estimated(0.25),
     referenceStart: '2026-09-03T00:00:00.000Z', referenceEnd: '2026-10-01T00:00:00.000Z',
   })
   expect(fixture.requests).toHaveLength(requestCount)
@@ -94,7 +97,7 @@ it('uses metered import history without treating export or credit quantities as 
   )
 
   await expect(estimateMissingConsumption(input)).resolves.toMatchObject({
-    method: 'recent_four_weeks', estimatedKwh: 0.25,
+    method: 'recent_four_weeks', estimatedKwh: estimated(0.25),
   })
   expect(fixture.requests.every(params =>
     params.direction === 'in.(consumption,net_consumption)' && params.quantity_kwh === 'gte.0',
@@ -116,7 +119,7 @@ it('selects gross consumption when both gross and net cover the same hours', asy
   )
 
   await expect(estimateMissingConsumption(input)).resolves.toMatchObject({
-    method: 'recent_four_weeks', estimatedKwh: 0.25,
+    method: 'recent_four_weeks', estimatedKwh: estimated(0.25),
   })
 })
 
@@ -133,7 +136,7 @@ it('uses a complete net stream when gross history is missing coverage', async ()
   )
 
   await expect(estimateMissingConsumption(input)).resolves.toMatchObject({
-    method: 'recent_four_weeks', estimatedKwh: 0.125,
+    method: 'recent_four_weeks', estimatedKwh: estimated(0.125),
   })
 })
 
@@ -173,7 +176,7 @@ it('uses complete recent history when two gross readings overlap in the prior-ye
   fixture.readings = [...prior, ...recent]
 
   await expect(estimateMissingConsumption(input)).resolves.toMatchObject({
-    method: 'recent_four_weeks', estimatedKwh: 0.25,
+    method: 'recent_four_weeks', estimatedKwh: estimated(0.25),
   })
 })
 
@@ -214,7 +217,7 @@ it('uses all four weeks for both sides of a reference-week boundary', async () =
 
   const result = await estimateMissingConsumption({ ...input, windows, stepMs: hour })
   expect(result?.method).toBe('recent_four_weeks')
-  expect(result?.intervals.map(interval => interval.quantity_kwh)).toEqual([0.25, 1])
+  expect(result?.intervals.map(interval => interval.quantity_kwh)).toEqual([estimated(0.25), estimated(1)])
 })
 
 it.each(['21', '56', '46'])('excludes UTILTS %s from subsequent estimates across page boundaries', async quality => {
@@ -225,7 +228,7 @@ it.each(['21', '56', '46'])('excludes UTILTS %s from subsequent estimates across
   await expect(estimateMissingConsumption(input)).resolves.toBeNull()
   expect(fixture.requests.every(query => query.select.split(',').includes('source_type'))).toBe(true)
   fixture.readings = fixture.readings.map(row => ({ ...row, source_type: 'manual' }))
-  await expect(estimateMissingConsumption(input)).resolves.toMatchObject({ method: 'recent_four_weeks', estimatedKwh: 0.25 })
+  await expect(estimateMissingConsumption(input)).resolves.toMatchObject({ method: 'recent_four_weeks', estimatedKwh: estimated(0.25) })
 })
 
 
@@ -234,5 +237,5 @@ it('does not estimate from quarantined reference intervals across later pages', 
   fixture.readings = fixture.readings.slice(-2688).map(row => ({ ...row, status: 'quarantined' }))
   await expect(estimateMissingConsumption(input)).resolves.toBeNull()
   fixture.readings = fixture.readings.map(row => ({ ...row, status: 'stored' }))
-  await expect(estimateMissingConsumption(input)).resolves.toMatchObject({ method: 'recent_four_weeks', estimatedKwh: 0.25 })
+  await expect(estimateMissingConsumption(input)).resolves.toMatchObject({ method: 'recent_four_weeks', estimatedKwh: estimated(0.25) })
 })
