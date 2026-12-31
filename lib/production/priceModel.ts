@@ -3,12 +3,13 @@ import { z } from 'zod'
 /** PB.06: how the customer is paid for production. Every value is the company's own decision:
  * an empty field is an error and never becomes a standard amount. */
 const decimal = z.string().trim().transform(value => value.replace(',', '.')).pipe(z.string().regex(/^-?\d{1,7}(\.\d{1,6})?$/))
-const positive = decimal.refine(value => Number(value) > 0)
+/** 0 öre är ett giltigt fast pris. Ett tomt eller negativt pris är det inte. */
+const nonNegative = decimal.refine(value => Number(value) >= 0)
 const base = {
   name: z.string().trim().min(2).max(120),
   /** Öre per kWh. A surcharge is positive and a deduction negative. */
   adjustmentOrePerKwh: decimal,
-  monthlyFeeSekExVat: decimal.refine(value => Number(value) >= 0),
+  monthlyFeeSekExVat: nonNegative,
   monthlyFeePartialMonth: z.enum(['full', 'per_day']).optional(),
   negativePrice: z.enum(['floor_zero', 'pay_negative', 'pay_negative_spot_only']),
   /** Who approved that the customer pays when the price is negative. */
@@ -16,7 +17,7 @@ const base = {
   sharedUnusedCompensated: z.boolean().default(false),
 }
 export const productionPriceModelSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ ...base, kind: z.literal('fixed'), fixedOrePerKwh: positive }),
+  z.strictObject({ ...base, kind: z.literal('fixed'), fixedOrePerKwh: nonNegative }),
   z.strictObject({ ...base, kind: z.literal('quarter_hour') }),
 ]).superRefine((model, context) => {
   if (Number(model.monthlyFeeSekExVat) > 0 && !model.monthlyFeePartialMonth) context.addIssue({ code: 'custom', path: ['monthlyFeePartialMonth'], message: 'required' })
