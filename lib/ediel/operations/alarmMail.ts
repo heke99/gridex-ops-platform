@@ -25,8 +25,8 @@ async function rpc(name: AlarmRpc, args: Record<string, unknown> = {}): Promise<
 }
 
 const TEXT: Readonly<Record<string, string>> = {
-  response_contrl: 'Svarstiden för en CONTRL är hotad eller har passerat. Svaret är inte sänt.',
-  response_aperak: 'Svarstiden för en APERAK är hotad eller har passerat. Svaret är inte sänt.',
+  response_contrl: 'Mottagningskvittot har inte skickats. Svarstiden går snart ut eller har redan gått ut.',
+  response_aperak: 'Beskedet om meddelandets innehåll har inte skickats. Svarstiden går snart ut eller har redan gått ut.',
   party_unclear: 'Ett mottaget meddelande saknar känt bolag. Svarstiden löper och någon måste avgöra vem det gäller.',
   wrong_recipient: 'Ett mottaget PRODAT är ställt till en aktör som inte finns hos oss. Det negativa svaret är inte bekräftat sänt och svarstiden löper. Meddelandet ska inte sändas vidare.',
   mandate_missing: 'Ett mottaget meddelande kan inte fördelas, eftersom ombudets mandat saknas eller är ofullständigt. Svarstiden löper.',

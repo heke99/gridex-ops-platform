@@ -95,11 +95,21 @@ describe('larm via e-post', () => {
     await tick()
     expect(mails()).toHaveLength(1)
     expect(mails()[0]).toMatchObject({ to: 'drift@bolag.test', from: 'Plattformen <larm@plattform.test>', subject: 'Larm i Gridex OPS: åtgärd behövs' })
-    expect(mails()[0].text).toContain('Svarstiden för en APERAK är hotad')
+    expect(mails()[0].text).toContain('Beskedet om meddelandets innehåll har inte skickats. Svarstiden går snart ut eller har redan gått ut.')
+    expect(mails()[0].text).not.toMatch(/APERAK|CONTRL/)
     expect(mails()[0].text).toContain('Bolag: Bolag A.')
     expect(mails()[0].text).toContain('Frist: 2026-11-18 11:34 svensk tid.')
     expect(mails()[0].text).toContain(`https://ops.test/admin/ediel/process-watches?environment=production&sourceId=${id(600)}`)
     expect(await outbox()).toEqual([{ company_id: COMPANY, to_email: 'drift@bolag.test', status: 'sent', attempts: 0, blocked_reason: null }])
+  }, 60_000)
+
+  it('skiljer ett uteblivet mottagningskvitto från ett besked om innehållet utan tekniska koder', async () => {
+    await task(1400)
+    await seed(`update customer_operation_tasks set metadata=jsonb_set(metadata,'{answer}','"CONTRL"') where id='${id(1400)}'`)
+    await tick()
+    expect(mails()).toHaveLength(1)
+    expect(mails()[0].text).toContain('Mottagningskvittot har inte skickats. Svarstiden går snart ut eller har redan gått ut.')
+    expect(mails()[0].text).not.toMatch(/APERAK|CONTRL|om meddelandets innehåll/)
   }, 60_000)
 
   it('täcker de andra brådskande larmen, samlar dem i ett mejl och skickar inget för vanliga uppgifter', async () => {
@@ -154,7 +164,7 @@ describe('larm via e-post', () => {
     await tick()
     expect(mails()).toHaveLength(2)
     expect(mails()[1]).toMatchObject({ to: 'drift@bolag.test', subject: '2 larm i Gridex OPS: åtgärd behövs' })
-    expect(mails()[1].text).toMatch(/Svarstiden för en APERAK[\s\S]*saknar kvittens/)
+    expect(mails()[1].text).toMatch(/Beskedet om meddelandets innehåll har inte skickats[\s\S]*saknar kvittens/)
     await everyAlarmOnce(3)
     // Nästa varning samlas igen, nästa kritiska larm går direkt.
     await uncertain(136)

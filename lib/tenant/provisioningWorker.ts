@@ -25,6 +25,12 @@ type InvitationRow = {
   metadata: Record<string, unknown> | null
 }
 
+// Databasklienten kan lämna ett vanligt objekt. Spara bara feltexten.
+function provisioningError(error: unknown, fallback: string) {
+  const value = typeof error === 'object' && error && 'message' in error ? error.message : error
+  return typeof value === 'string' && value.trim() && value.trim() !== '[object Object]' ? value.trim() : fallback
+}
+
 async function complete(input: {
   job: ClaimedProvisioningJob
   succeeded: boolean
@@ -77,7 +83,7 @@ async function processEdielReadinessRevalidation(
       superseded: readiness.configurationSnapshot.id !== job.idempotency_key,
     }
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
+    const message = provisioningError(error, 'Kontrollen av bolagets inställningar kunde inte slutföras.')
     await complete({
       job,
       succeeded: false,
@@ -115,7 +121,7 @@ async function processInvitationJob(job: ClaimedProvisioningJob) {
       job,
       succeeded: false,
       errorCode: 'invitation_intent_lookup_failed',
-      errorMessage: error.message,
+      errorMessage: provisioningError(error, 'Inbjudan kunde inte hämtas.'),
     })
     return { outcome: 'failed' as const }
   }
@@ -165,7 +171,7 @@ async function processInvitationJob(job: ClaimedProvisioningJob) {
     await complete({ job, succeeded: true })
     return { outcome: 'completed' as const }
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
+    const message = provisioningError(error, 'Inbjudan kunde inte skickas.')
     await complete({
       job,
       succeeded: false,
