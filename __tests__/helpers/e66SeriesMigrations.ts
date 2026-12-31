@@ -26,6 +26,7 @@ export const E66_SERIES = [
   '20270120679324_e66_receipts_after_period_known',
   '20270120679325_e66_mail_closed_when_rejected',
   '20270120679326_e66_rejected_reply_to_own_request',
+  '20270120679327_e66_one_case_for_rejected_reply',
 ]
 
 export async function applyE66Series(db: PGlite): Promise<void> {

@@ -106,6 +106,7 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120679324_e66_receipts_after_period_known')
   await applyForwardMigration(stack.db(), '20270120679325_e66_mail_closed_when_rejected')
   await applyForwardMigration(stack.db(), '20270120679326_e66_rejected_reply_to_own_request')
+  await applyForwardMigration(stack.db(), '20270120679327_e66_one_case_for_rejected_reply')
   // Provets klocka går före den riktiga: starttiden läggs före provets första fil.
   await stack.db().exec(`insert into gridex_e66_intake.reply_transport_start(started_at) values ('2026-01-01') on conflict (only_row) do update set started_at=excluded.started_at`)
   for (const c of productionForm.checks.filter((row) =>
@@ -2079,6 +2080,35 @@ it('SIM-33: mejlet stängs när en fil är avvisad för fel i formatet', async (
   expect(await run(4)).toBe('[]')
   expect(await status(payload)).toMatchObject({ phase: 'technical_rejected', replies: [CONTRL] })
   expect(await mailState(payload)).toEqual(finishedMail)
+}, 300000)
+
+// Ett avvisat svar ger ett ärende, även när filen inte stämmer med begäran den nämner.
+it.each([
+  ['rätt punkt och period', null, null], ['fel punkt', 'point_mismatch', 'Filen anger en begäran om mätvärden som gäller en annan mätpunkt eller kund.'],
+  ['fel period', 'disjoint_period', 'Filen anger en begäran om mätvärden som gäller en annan period.'],
+  ['handläggaren har avslutat det första ärendet', 'point_mismatch', null], ['okänd referens', 'unknown_reference', null],
+] as const)('SIM-33: ett avvisat svar på egen begäran ger ett öppet ärende, %s', async (name, cause, detail) => {
+  const a = await register(newId()), b = await register(newId())
+  const request = await ownRequest(cause === 'point_mismatch' ? b : a, cause === 'disjoint_period' ? '20261101' : '20261114', cause === 'disjoint_period' ? '20261102' : '20261115')
+  // Leveransen slutar efter registreringen: E50.
+  const raw = wire(a.external).replace(/DTM\+597:\d{12}:203/, 'DTM+597:202611141200:203')
+  const payload = reply(cause === 'unknown_reference' ? 'E73OKAND0000077' : request.reference, raw)
+  const handled = name.startsWith('handläggaren')
+  if (handled) await stack.db().exec(`create function public.prov_avslutat() returns trigger language plpgsql as $$ begin new.status:='resolved'; return new; end $$;
+    create trigger prov_avslutat before insert on ediel_unresolved_items for each row when (new.extracted_identifiers->>'reason'='e66_request_not_matched') execute function public.prov_avslutat()`)
+  send(payload)
+  expect(await run(4)).toBe('[]')
+  if (handled) await stack.db().exec('drop trigger prov_avslutat on ediel_unresolved_items;drop function public.prov_avslutat()')
+  expect(await status(payload)).toMatchObject({ phase: 'registration_rejected' })
+  const open = await rows(`select i.extracted_identifiers->>'reason' reason,i.extracted_identifiers->>'dataRequestId' request,i.reason text
+    from ediel_unresolved_items i join ediel_messages m on m.id=i.source_message_id where m.raw_payload=$1 and i.status='open'`, [payload])
+  expect(open).toEqual([cause === 'unknown_reference'
+    ? { reason: 'e66_request_not_matched', request: null, text: expect.stringContaining('okänd referens') }
+    : { reason: 'e66_request_series_rejected', request: request.id, text: detail
+      ? `${detail} Mätvärdena kunde inte godkännas och är inte sparade. Kontrollera om de behöver begäras igen.`
+      : 'Mätvärdena i svaret på vår begäran kunde inte godkännas och är inte sparade. Kontrollera om de behöver begäras igen.' }])
+  expect(await mailState(payload)).toMatchObject({ job: 'done', mail: 'processed' })
+  expect(await requestState(request.id)).toMatchObject({ status: 'sent', received: false })
 }, 300000)
 
 /** Kör stängningen på nytt med ändrade rader. Inget sparas. */
