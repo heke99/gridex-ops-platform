@@ -4711,6 +4711,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     // The preimage is projected row by row from the 337 observed rows of the preceding profile, see the workflow profile.
     s69WriterProfileCheck: { canonical: true, delta: { function_count: 350,
       canonical_definitions_sha256: 'bd4a99f7a296ba65651a90743fc4cad56a5e0b0358221da9dfd1f8e680877ddd',
+      baseline_observed_rows_sha256: '661f2a8fa789b69f6fd6c5d0a9da07417bf7c1bb714b545de5b51da764ff4c47',
       before_catalog_sha256: '74e8d049c8e0547f67ca02fd9e38aa71075793023dc57d6044a9089533170ada',
     } },
     s21WriterNamesAndAclUnchanged: true,
@@ -4719,6 +4720,8 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
       // The same rows and gridex_normalize_org_number, which BASE56 already has (from capture 2c968466).
       'bfaa31e0ad543884ee2ca58d6c97ee5282dd2edcd97bef906e0aa670e8b1bb6d',
       // Those and the three functions of collections 10 and 11 which BASE56 already has.
-      '4f1b1d1d69184e78d4fe7154e21823ff22c85bc4605e416587ae93deef87d67a'].sort(),
+      '4f1b1d1d69184e78d4fe7154e21823ff22c85bc4605e416587ae93deef87d67a',
+      // Those and gridex_luhn_valid, which BASE56 already has.
+      '661f2a8fa789b69f6fd6c5d0a9da07417bf7c1bb714b545de5b51da764ff4c47'].sort(),
   })
 })
