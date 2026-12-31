@@ -1,4 +1,4 @@
-import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 
 export const SIGNATURE_EMAIL_NOT_READY =
   'Signeringslänken kan inte skickas. Bolagets e-postavsändare är inte klar för avtalsmejl. Kontrollera bolagets e-postinställningar.'
@@ -16,10 +16,7 @@ type Readiness = {
  * eller null när utskicket kan göras. Databasspärren finns kvar och har sista ordet.
  */
 export async function signatureEmailBlocker(companyId: string): Promise<string | null> {
-  const { data, error } = await supabaseService
-    .from('gridex_tenant_email_dispatch_readiness_v')
-    .select('enabled,template_active,can_send,domain_status,sender_email')
-    .eq('company_id', companyId)
+  const { data, error } = await tenantSelect(companyId, 'gridex_tenant_email_dispatch_readiness_v', 'enabled,template_active,can_send,domain_status,sender_email')
     .eq('event_key', 'contract.confirmation_sent')
     .limit(1)
     .maybeSingle()

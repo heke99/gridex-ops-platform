@@ -1,5 +1,5 @@
 import { archiveGridOwnerAgreementAction } from '@/app/admin/agreements/grid-owners/actions'
-import { isAgreementActiveForDate, type GridOwnerAccessAgreementRow } from '@/lib/routes/gridOwnerAgreements'
+import { hasAgreementEvidence, isAgreementActiveForDate, type GridOwnerAccessAgreementRow } from '@/lib/routes/gridOwnerAgreements'
 
 type Lookup = Record<string, string>
 
@@ -83,6 +83,9 @@ export default function GridOwnerAgreementTable({ agreements, atDate, companyByI
                 </td>
                 <td className="px-4 py-4">
                   <AgreementStatusBadge agreement={agreement} atDate={atDate} />
+                  {isAgreementActiveForDate(agreement, atDate) && !hasAgreementEvidence(agreement, atDate) ? (
+                    <p className="mt-2 text-xs font-semibold text-amber-800">Signeringsdag eller underlag saknas</p>
+                  ) : null}
                 </td>
                 <td className="px-4 py-4 text-slate-700">
                   <div>{agreement.agreement_reference ?? 'Saknas'}</div>

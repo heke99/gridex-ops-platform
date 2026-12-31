@@ -1,5 +1,6 @@
 import { createHash } from 'crypto'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantDelete } from '@/lib/supabase/tenantQuery'
 
 export type BusinessActionIdempotencyResult =
   | { acquired: true; key: string }
@@ -70,10 +71,7 @@ export async function releaseBusinessActionIdempotencyKey(params: {
   key: string
   actorUserId: string
 }): Promise<void> {
-  const { error } = await supabaseService
-    .from('ediel_dedupe_keys')
-    .delete()
-    .eq('company_id', params.companyId)
+  const { error } = await tenantDelete(params.companyId, 'ediel_dedupe_keys')
     .eq('dedupe_key', params.key)
     .eq('metadata->>scope', 'business_action')
     .eq('metadata->>actorUserId', params.actorUserId)

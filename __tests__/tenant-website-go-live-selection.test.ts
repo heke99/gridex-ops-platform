@@ -129,6 +129,7 @@ function form() {
 }
 async function assertSelected(id: string, rate: number) {
   const before = structuredClone(port.tables.integration_api_clients)
+  const company = structuredClone(port.tables.companies[0])
   const summary = await getTenantWebsiteGoLiveSummary(COMPANY)
   // Invoke the action before making selection assertions, so both real paths
   // reach their observable boundary even when the old summary is incorrect.
@@ -141,7 +142,10 @@ async function assertSelected(id: string, rate: number) {
   }) }])
   expect(port.rpcCalls[0].args).not.toHaveProperty('p_client_id')
   expect(port.generatedCredentials).toBe(1) // Real provisioning reached its generator and RPC.
-  expect(port.updates).toEqual([]) // PROD-225: a refused company keeps its portal address.
+  // PROD-225: a refused company keeps its portal address and branding.
+  expect(port.updates.every(({ table }) => table === 'companies')).toBe(true)
+  expect(port.tables.companies[0]).toMatchObject({ customer_portal_url: company.customer_portal_url })
+  expect(port.tables.companies[0].branding).toEqual(company.branding)
   expect(port.tables.integration_api_clients).toEqual(before)
 }
 async function assertBlocked() {

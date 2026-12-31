@@ -23,6 +23,8 @@ vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
 vi.mock('@/lib/admin/guards', () => ({
   isPlatformAdminContext: () => io.platform,
   requireAdminPageAccess: async () => ({ email: 'operator@example.invalid' }),
+  requirePlatformAdminAccess: async () => { if (!io.platform) throw new Error('platform_admin_denied') },
+  requirePlatformAdminActionAccess: async () => { throw new Error('unexpected_action') },
 }))
 vi.mock('@/lib/tenant/adminScope', () => ({
   resolveAdminTenantReadScope: async () => ({ companyId: io.platform ? null : 'synthetic-company', companyName: 'Testbolag' }),

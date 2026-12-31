@@ -1,3 +1,4 @@
+import type { Database } from '@/supabase/database.types'
 import { supabaseService } from '@/lib/supabase/service'
 import {
   missingIntegrationApiScopes,
@@ -512,6 +513,20 @@ const CAPABILITY_ALIASES: Array<{
   },
 ]
 
+type CapabilityRow = Database['public']['Tables']['company_capabilities']['Insert']
+
+/** En uttryckligt avstängd funktion ligger kvar. Villkoret prövas i samma sats som skrivningen. */
+async function saveCapabilities(rows: CapabilityRow[]): Promise<void> {
+  if (rows.length === 0) return
+  const added = await supabaseService.from('company_capabilities')
+    .upsert(rows, { onConflict: 'company_id,capability_code', ignoreDuplicates: true })
+  if (added.error) throw added.error
+  const updates = await Promise.all(rows.map((row) => supabaseService.from('company_capabilities')
+    .update(row).eq('company_id', row.company_id).eq('capability_code', row.capability_code)
+    .neq('readiness_status', 'disabled')))
+  for (const { error } of updates) if (error) throw error
+}
+
 /**
  * Reconciles both historical capability vocabularies in company_capabilities.
  * The database operation policy and the newer tenant feature flags therefore
@@ -550,10 +565,7 @@ export async function reconcileTenantWebsiteCapabilities(input: {
     }
   })
 
-  const { error } = await supabaseService
-    .from('company_capabilities')
-    .upsert(rows, { onConflict: 'company_id,capability_code' })
-  if (error) throw error
+  await saveCapabilities(rows)
 
   const finalReadiness = await loadTenantWebsiteFlowReadiness({
     companyId: input.companyId,
@@ -582,12 +594,7 @@ export async function reconcileTenantWebsiteCapabilities(input: {
         updated_at: now,
       }
     })
-  if (aliasRows.length > 0) {
-    const aliasResult = await supabaseService
-      .from('company_capabilities')
-      .upsert(aliasRows, { onConflict: 'company_id,capability_code' })
-    if (aliasResult.error) throw aliasResult.error
-  }
+  await saveCapabilities(aliasRows)
 
   return finalReadiness
 }
