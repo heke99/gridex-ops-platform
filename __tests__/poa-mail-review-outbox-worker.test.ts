@@ -1,4 +1,5 @@
 // poa-mail-review: #2, #4, #11, #14, #18
+import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createFakeDb, type FakeDb } from './helpers/poaMailFakeDb'
 
@@ -36,6 +37,7 @@ const REQ = '22222222-2222-4222-8222-222222222222'
 const OUT = '33333333-3333-4333-8333-333333333333'
 const GO = '44444444-4444-4444-8444-444444444444'
 const PDF = Buffer.from('%PDF-1.4 fullmakt').toString('base64')
+const PDF_SHA = createHash('sha256').update('%PDF-1.4 fullmakt').digest('hex')
 
 function seed(overrides: { poa?: Record<string, unknown>; contactEmail?: string } = {}): FakeDb {
   return createFakeDb({
@@ -54,8 +56,9 @@ function seed(overrides: { poa?: Record<string, unknown>; contactEmail?: string 
     }],
     powers_of_attorney: [{
       id: 'poa-1', company_id: CO, customer_id: 'cu-1', site_id: 'site-1', scope: 'supplier_switch', status: 'signed', accepted_at: '2026-09-01T10:00:00Z',
-      valid_from: '2026-09-01', valid_to: '2099-01-01', revoked_at: null, ...overrides.poa,
+      valid_from: '2026-09-01', valid_to: '2099-01-01', revoked_at: null, metadata: { document_archive: { sha256: PDF_SHA } }, ...overrides.poa,
     }],
+    manual_communication_mailboxes: [{ id: 'mbx', company_id: null, environment: 'production', from_email: 'ops@gridex.example', reply_to_email: null, is_active: true, is_verified: true }],
     grid_owner_contact_channels: [{
       id: 'cc-1', grid_owner_id: GO, company_id: null, channel_type: 'facility_information_request', email: overrides.contactEmail ?? 'anlaggning@owner.example',
       source: 'platform_default', is_enabled: true, is_verified: true, verified_at: '2026-09-01T00:00:00Z',
@@ -299,5 +302,48 @@ describe('25.31 bilagor läses bara för brev som skickas', () => {
     expect(reads.length).toBeGreaterThan(0)
     for (const columns of reads) expect(columns).not.toMatch(/\*|attachments|body_/)
     expect(port.sends[0]).toMatchObject({ subject: 'S', html: '<p>x</p>', attachments: [{ filename: 'fullmakt.pdf', content: PDF }] })
+  })
+})
+
+describe('AVT-077, AVT-078, AVT-081: bilaga och avsändare prövas när mejlet skickas', () => {
+  const attachment = { filename: 'fullmakt.pdf', content: PDF, contentType: 'application/pdf', kind: 'power_of_attorney_archived_pdf' }
+  const blocked = async (change: (db: FakeDb) => void, code: string) => {
+    const db = seed(); port.db = db
+    change(db)
+    expect(await processManualEmailOutbox()).toMatchObject({ sent: 0, failed: 1 })
+    expect(port.sends).toHaveLength(0)
+    expect(outbox(db)).toMatchObject({ status: 'failed', last_error_code: code })
+  }
+  it.each([
+    ['ingen fullmakt', []],
+    ['två fullmakter', [attachment, attachment]],
+    ['en annan fil än den arkiverade', [{ ...attachment, content: Buffer.from('%PDF-1.4 annan').toString('base64') }]],
+    ['en tom fil', [{ ...attachment, content: '' }]],
+  ])('första utskicket med %s stoppas', async (_name, attachments) => {
+    await blocked(db => { outbox(db).attachments = attachments }, 'poa_attachment_mismatch')
+  })
+  it('utan arkiverad kontrollsumma går bilagan inte att styrka', async () => {
+    await blocked(db => { db.tables.powers_of_attorney[0].metadata = {} }, 'poa_attachment_mismatch')
+  })
+  it('en uppföljning skickas utan fullmakt, och stoppas om den har en', async () => {
+    for (const [attachments, sent] of [[[], 1], [[attachment], 0]] as const) {
+      const db = seed(); port.db = db; port.sends = []
+      request(db).status = 'waiting_manual_response'
+      Object.assign(outbox(db), { attachments, recipient_resolution: { ...(outbox(db).recipient_resolution as object), follow_up_kind: 'reminder' } })
+      expect(await processManualEmailOutbox()).toMatchObject({ sent })
+      expect(port.sends).toHaveLength(sent)
+    }
+  })
+  it.each([
+    ['inte längre verifierad', { is_verified: false }], ['avstängd', { is_active: false }], ['för testmiljön', { environment: 'test' }],
+    ['ett annat bolags', { company_id: '99999999-9999-4999-8999-999999999999' }], ['bytt till en annan adress', { from_email: 'ny@gridex.example' }],
+    ['bytt till en annan svarsadress', { reply_to_email: 'svar@gridex.example' }],
+  ])('avsändaren är %s', async (_name, change) => {
+    await blocked(db => { Object.assign(db.tables.manual_communication_mailboxes[0], change) }, 'manual_sender_not_approved')
+  })
+  it('bolagets egen verifierade brevlåda går bra', async () => {
+    const db = seed(); port.db = db
+    Object.assign(db.tables.manual_communication_mailboxes[0], { company_id: CO, from_email: 'OPS@gridex.example', reply_to_email: 'ops@gridex.example' })
+    expect(await processManualEmailOutbox()).toMatchObject({ sent: 1 })
   })
 })

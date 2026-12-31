@@ -49,16 +49,21 @@ export async function requeueUncertainEmailAction(formData: FormData): Promise<v
 
   if (!result.ok) throw new Error(result.error)
 
-  await logAdminActionAndUsage({
+  const logged = await logAdminActionAndUsage({
     actorUserId: userId,
     entityType: outboxKind === 'tenant' ? 'tenant_email_outbox' : 'manual_email_outbox',
     entityId: outboxId,
     action: 'email_delivery_uncertain_requeued',
     label: 'Osäker leverans köades om efter granskning',
     source: 'system_health',
-  }).catch(() => undefined)
+  }).then(() => true, (error: unknown) => {
+    console.error('[system-health] granskningen kunde inte loggas', { outboxId, error })
+    return false
+  })
 
   revalidatePath('/admin/system-health')
+  // Själva mejlraden visar ändå vem som granskade och när (delivery_reviewed_by).
+  if (!logged) throw new Error('Mejlet är köat igen, men loggningen misslyckades. Skicka det inte en gång till. Meddela driften.')
 }
 
 export async function reconcileWithdrawalEmailAcceptanceAction(formData: FormData): Promise<void> {
