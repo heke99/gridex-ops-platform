@@ -22,6 +22,7 @@ const UNMASKED_ROUTES: readonly [RegExp, string][] = [
   [/^app\/api\/v1\/openapi\//, 'Publicerad API-beskrivning.'],
   [/^app\/api\/v1\/(customer|customer-portal)\//, 'Kunden läser sina egna uppgifter.'],
   [/^app\/(portal|auth|logout)\//, 'Kunden läser sina egna uppgifter, eller inloggning.'],
+  [/^app\/sign\/contract\/\[token\]\/pdf\/route\.ts$/, 'Den personliga signeringslänken: kunden hämtar sitt eget avtal, samma uppgifter som sidan visar (s-sign-page-behaviour, s-signing-evidence-sql).'],
   [/^app\/api\/v1\/(website|public-contracts|contracts|integration)\//, 'Avtalsutbud och den sökandes egen ansökan.'],
   [/^app\/api\/v1\/events\/route\.ts$/, 'Publik händelse med bara referenser (buildPublicWebhookPayload).'],
   [/^app\/api\/v1\/(staff|staff-onboarding)\//, 'withStaffApi maskerar hela anropet.'],
