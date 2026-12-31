@@ -13793,6 +13793,21 @@ CREATE FUNCTION gridex_case_overview.final_v1() RETURNS text[]
 $$;
 
 --
+-- Name: follow_blocker_customer_v1(); Type: FUNCTION; Schema: gridex_case_overview; Owner: -
+--
+
+CREATE FUNCTION gridex_case_overview.follow_blocker_customer_v1() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+BEGIN
+  UPDATE gridex_case_overview.resolutions r SET customer_id = NEW.customer_id
+    WHERE r.source = 'customer_blockers' AND r.source_id = NEW.id AND r.company_id = NEW.company_id;
+  RETURN NULL;
+END
+$$;
+
+--
 -- Name: record_resolution_v1(); Type: FUNCTION; Schema: gridex_case_overview; Owner: -
 --
 
@@ -13812,10 +13827,11 @@ BEGIN
     -- Ett namn som stod kvar från förra gången ärendet löstes räknas inte.
     v_actor := coalesce(v_actor, CASE WHEN v_new->>'resolved_by' IS DISTINCT FROM v_old->>'resolved_by' THEN nullif(v_new->>'resolved_by', '')::uuid END,
       CASE WHEN v_editor IS DISTINCT FROM nullif(v_old->>'updated_by', '')::uuid THEN v_editor END);
-    INSERT INTO gridex_case_overview.resolutions(source, source_id, company_id, resolved_at, resolved_by, last_editor)
-    VALUES (TG_TABLE_NAME, (v_new->>'id')::uuid, (v_new->>'company_id')::uuid, now(), v_actor, v_editor)
+    INSERT INTO gridex_case_overview.resolutions(source, source_id, company_id, resolved_at, resolved_by, last_editor, customer_id)
+    VALUES (TG_TABLE_NAME, (v_new->>'id')::uuid, (v_new->>'company_id')::uuid, now(), v_actor, v_editor,
+      CASE WHEN TG_TABLE_NAME = 'customer_blockers' THEN (v_new->>'customer_id')::uuid END)
     ON CONFLICT (source, source_id) DO UPDATE SET company_id = excluded.company_id, resolved_at = excluded.resolved_at,
-      resolved_by = excluded.resolved_by, last_editor = excluded.last_editor;
+      resolved_by = excluded.resolved_by, last_editor = excluded.last_editor, customer_id = excluded.customer_id;
   END IF;
   RETURN NULL;
 END
@@ -23371,6 +23387,7 @@ CREATE FUNCTION gridex_e66_intake.newer_period_owns_hour_v1(p_company uuid, p_so
     LANGUAGE sql STABLE
     SET search_path TO 'pg_catalog'
     SET "TimeZone" TO 'UTC'
+    SET enable_mergejoin TO 'off'
     AS $$
   SELECT EXISTS (
     SELECT FROM gridex_e66_intake.qualified q
@@ -123036,6 +123053,8 @@ DECLARE
   v_to date := nullif(p_filter->>'to', '')::date;
   v_protected uuid[] := ARRAY(SELECT x::uuid FROM jsonb_array_elements_text(coalesce(p_filter->'protectedIds', '[]')) x);
   v_part text := nullif(p_filter->>'part', '');
+  -- Hur många dagar före sista dagen slutfakturan ska lyftas fram. Bestäms i lib/admin/supplyEndTaskReview.ts.
+  v_warn_days integer := (p_filter->>'finalInvoiceWarnDays')::integer;
   v_final text[] := gridex_case_overview.final_v1();
   -- Lägen som kan vara lösta först när uppföljaren eller svaret räknas in.
   v_maybe text[] := ARRAY['failed','rejected','negative_aperak','received','timeout','grid_owner_rejected_request','negative_aperak_received','z02_rejected'];
@@ -123059,7 +123078,7 @@ BEGIN
       -- Svaret har kommit: uppgiften väntar inte längre på någon.
       CASE WHEN t.task_type = 'ediel_ack_overdue' AND EXISTS (SELECT FROM public.gridex_ediel_ack_deadline_task_context_v1 a
         WHERE a.id = t.id AND a.company_id = t.company_id AND a.answered) THEN 'answered' ELSE t.status END AS status,
-      CASE WHEN t.task_type = 'final_invoice_pending' AND t.due_at < now() + interval '7 days' THEN 'critical' ELSE t.priority END AS priority,
+      CASE WHEN t.task_type = 'final_invoice_pending' AND t.due_at < now() + make_interval(days => v_warn_days) THEN 'critical' ELSE t.priority END AS priority,
       gridex_case_overview.type_v1(t.task_type) AS type, t.created_at, t.updated_at, t.resolved_at, NULL::uuid AS resolved_by, t.due_at,
       t.description AS detail
     FROM public.customer_operation_tasks t
@@ -212904,7 +212923,8 @@ CREATE TABLE gridex_case_overview.resolutions (
     company_id uuid NOT NULL,
     resolved_at timestamp with time zone NOT NULL,
     resolved_by uuid,
-    last_editor uuid
+    last_editor uuid,
+    customer_id uuid
 );
 
 --
@@ -257081,6 +257101,12 @@ CREATE INDEX withdrawal_intents_due_idx ON gridex_case_confirmation.withdrawal_i
 CREATE INDEX case_resolutions_company_idx ON gridex_case_overview.resolutions USING btree (company_id);
 
 --
+-- Name: case_resolutions_customer_idx; Type: INDEX; Schema: gridex_case_overview; Owner: -
+--
+
+CREATE INDEX case_resolutions_customer_idx ON gridex_case_overview.resolutions USING btree (customer_id);
+
+--
 -- Name: crl_fetch_alarms_company_time; Type: INDEX; Schema: gridex_certificate_trust; Owner: -
 --
 
@@ -277512,6 +277538,12 @@ CREATE TRIGGER canonical_snapshot_ediel_rule_versions_global AFTER INSERT OR DEL
 CREATE TRIGGER capture_request_points BEFORE INSERT ON public.ediel_energy_sharing_s_requests FOR EACH ROW EXECUTE FUNCTION public.gridex_ediel_smode_capture_points_v1();
 
 --
+-- Name: customer_blockers case_overview_blocker_customer; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER case_overview_blocker_customer AFTER UPDATE OF customer_id ON public.customer_blockers FOR EACH ROW WHEN ((old.customer_id IS DISTINCT FROM new.customer_id)) EXECUTE FUNCTION gridex_case_overview.follow_blocker_customer_v1();
+
+--
 -- Name: customer_blockers case_overview_resolution; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -285113,6 +285145,13 @@ ALTER TABLE ONLY gridex_case_confirmation.withdrawal_provider_acceptances
 
 ALTER TABLE ONLY gridex_case_overview.resolutions
     ADD CONSTRAINT resolutions_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE CASCADE;
+
+--
+-- Name: resolutions resolutions_customer_id_fkey; Type: FK CONSTRAINT; Schema: gridex_case_overview; Owner: -
+--
+
+ALTER TABLE ONLY gridex_case_overview.resolutions
+    ADD CONSTRAINT resolutions_customer_id_fkey FOREIGN KEY (customer_id) REFERENCES public.customers(id) ON DELETE CASCADE;
 
 --
 -- Name: authority_versions authority_versions_company_id_fkey; Type: FK CONSTRAINT; Schema: gridex_certificate_trust; Owner: -
@@ -301627,6 +301666,62 @@ ALTER TABLE gridex_case_confirmation.withdrawal_provider_entries ENABLE ROW LEVE
 --
 
 CREATE POLICY case_resolutions_company_read ON gridex_case_overview.resolutions FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
+
+--
+-- Name: resolutions protected_customer_select_guard; Type: POLICY; Schema: gridex_case_overview; Owner: -
+--
+
+CREATE POLICY protected_customer_select_guard ON gridex_case_overview.resolutions AS RESTRICTIVE FOR SELECT TO authenticated USING (
+CASE source
+    WHEN 'customer_operation_tasks'::text THEN (EXISTS ( SELECT
+       FROM public.customer_operation_tasks x
+      WHERE ((x.id = resolutions.source_id) AND (x.company_id = resolutions.company_id))))
+    WHEN 'customer_info_requests'::text THEN (EXISTS ( SELECT
+       FROM public.customer_info_requests x
+      WHERE ((x.id = resolutions.source_id) AND (x.company_id = resolutions.company_id))))
+    WHEN 'customer_cases'::text THEN (EXISTS ( SELECT
+       FROM public.customer_cases x
+      WHERE ((x.id = resolutions.source_id) AND (x.company_id = resolutions.company_id))))
+    WHEN 'grid_owner_data_requests'::text THEN (EXISTS ( SELECT
+       FROM public.grid_owner_data_requests x
+      WHERE ((x.id = resolutions.source_id) AND (x.company_id = resolutions.company_id))))
+    WHEN 'grid_owner_information_requests'::text THEN (EXISTS ( SELECT
+       FROM public.grid_owner_information_requests x
+      WHERE ((x.id = resolutions.source_id) AND (x.company_id = resolutions.company_id))))
+    WHEN 'supplier_switch_requests'::text THEN (EXISTS ( SELECT
+       FROM public.supplier_switch_requests x
+      WHERE ((x.id = resolutions.source_id) AND (x.company_id = resolutions.company_id))))
+    WHEN 'customer_blockers'::text THEN ((customer_id IS NOT NULL) AND (NOT (customer_id IN ( SELECT gridex_protected_customers.hidden_links_from_caller_v1(false) AS hidden_links_from_caller_v1))))
+    ELSE false
+END);
+
+--
+-- Name: resolutions protected_customer_update_guard; Type: POLICY; Schema: gridex_case_overview; Owner: -
+--
+
+CREATE POLICY protected_customer_update_guard ON gridex_case_overview.resolutions AS RESTRICTIVE FOR UPDATE TO authenticated USING (
+CASE source
+    WHEN 'customer_operation_tasks'::text THEN (EXISTS ( SELECT
+       FROM public.customer_operation_tasks x
+      WHERE ((x.id = resolutions.source_id) AND (x.company_id = resolutions.company_id))))
+    WHEN 'customer_info_requests'::text THEN (EXISTS ( SELECT
+       FROM public.customer_info_requests x
+      WHERE ((x.id = resolutions.source_id) AND (x.company_id = resolutions.company_id))))
+    WHEN 'customer_cases'::text THEN (EXISTS ( SELECT
+       FROM public.customer_cases x
+      WHERE ((x.id = resolutions.source_id) AND (x.company_id = resolutions.company_id))))
+    WHEN 'grid_owner_data_requests'::text THEN (EXISTS ( SELECT
+       FROM public.grid_owner_data_requests x
+      WHERE ((x.id = resolutions.source_id) AND (x.company_id = resolutions.company_id))))
+    WHEN 'grid_owner_information_requests'::text THEN (EXISTS ( SELECT
+       FROM public.grid_owner_information_requests x
+      WHERE ((x.id = resolutions.source_id) AND (x.company_id = resolutions.company_id))))
+    WHEN 'supplier_switch_requests'::text THEN (EXISTS ( SELECT
+       FROM public.supplier_switch_requests x
+      WHERE ((x.id = resolutions.source_id) AND (x.company_id = resolutions.company_id))))
+    WHEN 'customer_blockers'::text THEN ((customer_id IS NOT NULL) AND (NOT (customer_id IN ( SELECT gridex_protected_customers.hidden_links_from_caller_v1(false) AS hidden_links_from_caller_v1))))
+    ELSE false
+END) WITH CHECK (true);
 
 --
 -- Name: resolutions; Type: ROW SECURITY; Schema: gridex_case_overview; Owner: -
@@ -329001,6 +329096,12 @@ REVOKE ALL ON FUNCTION gridex_case_confirmation.withdrawal_stops_switch_v1(s pub
 
 GRANT ALL ON FUNCTION gridex_case_overview.final_v1() TO authenticated;
 GRANT ALL ON FUNCTION gridex_case_overview.final_v1() TO service_role;
+
+--
+-- Name: FUNCTION follow_blocker_customer_v1(); Type: ACL; Schema: gridex_case_overview; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_case_overview.follow_blocker_customer_v1() FROM PUBLIC;
 
 --
 -- Name: FUNCTION record_resolution_v1(); Type: ACL; Schema: gridex_case_overview; Owner: -

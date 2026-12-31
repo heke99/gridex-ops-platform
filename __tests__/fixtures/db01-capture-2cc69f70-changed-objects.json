@@ -313,6 +313,11 @@
   [
    "gridex_case_overview",
    "ACL",
+   "FUNCTION follow_blocker_customer_v1()"
+  ],
+  [
+   "gridex_case_overview",
+   "ACL",
    "FUNCTION record_resolution_v1()"
   ],
   [
@@ -342,8 +347,18 @@
   ],
   [
    "gridex_case_overview",
+   "FK CONSTRAINT",
+   "resolutions resolutions_customer_id_fkey"
+  ],
+  [
+   "gridex_case_overview",
    "FUNCTION",
    "final_v1()"
+  ],
+  [
+   "gridex_case_overview",
+   "FUNCTION",
+   "follow_blocker_customer_v1()"
   ],
   [
    "gridex_case_overview",
@@ -367,8 +382,23 @@
   ],
   [
    "gridex_case_overview",
+   "INDEX",
+   "case_resolutions_customer_idx"
+  ],
+  [
+   "gridex_case_overview",
    "POLICY",
    "resolutions case_resolutions_company_read"
+  ],
+  [
+   "gridex_case_overview",
+   "POLICY",
+   "resolutions protected_customer_select_guard"
+  ],
+  [
+   "gridex_case_overview",
+   "POLICY",
+   "resolutions protected_customer_update_guard"
   ],
   [
    "gridex_case_overview",
@@ -3769,6 +3799,11 @@
    "public",
    "TRIGGER",
    "company_memberships first_z03_close_assignment"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "customer_blockers case_overview_blocker_customer"
   ],
   [
    "public",
