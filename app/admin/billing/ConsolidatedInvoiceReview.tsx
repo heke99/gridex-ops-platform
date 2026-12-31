@@ -1,4 +1,4 @@
-import { invoicePeriodLastDay } from '@/lib/billing/invoicePeriodDisplay'
+import { invoicePeriodLastDay } from '@/lib/billing/invoicePaymentPeriod'
 import Link from 'next/link'
 import { consolidatedInvoiceStatuses, readConsolidatedInvoiceReviewsForAdmin } from '@/lib/billing/consolidatedInvoiceAdmin'
 import { applyRequiredPaymentPeriodAction, approveConsolidatedInvoiceDraftAction, issueConsolidatedInvoiceAction, voidInvoiceFeeGroupDraftAction } from './actions'

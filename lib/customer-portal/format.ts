@@ -1,5 +1,5 @@
 import type { CustomerConsumptionReviewReason } from '@/lib/customer-portal/types'
-import { invoicePeriodLastDay } from '@/lib/billing/invoicePeriodDisplay'
+import { invoicePeriodLastDay } from '@/lib/billing/invoicePaymentPeriod'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
 
 /** Established customer-visible invoice statuses shared by web and API readers. */

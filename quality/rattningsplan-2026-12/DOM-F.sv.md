@@ -10,7 +10,7 @@ Grund: main `afa164973`. Proven kör lokalt med påhittade uppgifter. Inget är 
 | SIM-07 | RÄTTAD | Migrering 679400. `ratta-f-correction-task-sql` |
 | SIM-20 | RÄTTAD | `lib/customer-notifications/assignedSupplyInformation.ts`. Rött: `ediel-s3-anvisad-information` |
 | SIM-21 | RÄTTAD, en del VÄNTAR PAKET A | 0 öre godtas i avräkningen: `lib/pricing/productionSettlement.ts`. Rött: `production-settlement`. Se nedan om att spara 0 öre i avtalsmallen |
-| SIM-27 | RÄTTAD | Kund, dokument och fil visar periodens sista dag: `lib/billing/invoicePeriodDisplay.ts`. `ratta-f-invoice-period`. En redan lämnad fil återskapas med samma innehåll som förut |
+| SIM-27 | RÄTTAD | Kund, dokument och fil visar periodens sista dag: `lib/billing/invoicePaymentPeriod.ts`. `ratta-f-invoice-period`. En redan lämnad fil återskapas med samma innehåll som förut |
 | SIM-30 | RÄTTAD | `lib/billing/invoiceReviewPrepare.ts`. Rött: `invoice-review-prepare-delivery` |
 | OPS-137 | RÄTTAD | `mixedBaseComponentsForQuote` i `lib/pricing/offerQuote.ts`. Rött: `ratta-f-mixed-price-option` |
 | OPS-075 | RÄTTAD | Migrering 679401. `ratta-f-feed-fingerprint-sql` |

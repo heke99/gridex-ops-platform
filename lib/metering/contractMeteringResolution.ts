@@ -199,6 +199,7 @@ export async function loadMeteringResolutionRequirements(input: {
     }
     // The database caps a response without saying so. Read on until a page is empty, so that no contract is lost.
     let after: string | null = null
+    const seen = new Set<string>()
     for (;;) {
       let query = supabaseService
         .from('customer_contracts')
@@ -216,8 +217,11 @@ export async function loadMeteringResolutionRequirements(input: {
         const current = contractByPoint.get(row.metering_point_id)
         contractByPoint.set(row.metering_point_id, current ? preferContract(current, row) : row)
       }
+      // No new row: everything is read. This also ends the loop if a page is ever repeated.
+      const read = seen.size
+      for (const row of rows) seen.add(row.id)
       const last = rows.at(-1)
-      if (!last) break
+      if (!last || seen.size === read) break
       after = last.id
     }
   }

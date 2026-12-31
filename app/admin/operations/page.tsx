@@ -555,7 +555,7 @@ powersOfAttorney: powersOfAttorneyByCustomerId.get(site.customer_id) ?? [],
  (row) => row.request.status === 'draft'
  )
 
- const underlayExports = await listPartnerExportsForUnderlays(companyId, underlays.map((row) => row.id))
+ const underlayExports = underlays.length > 0 ? await listPartnerExportsForUnderlays(companyId, underlays.map((row) => row.id)) : []
  const exportMap = new Map(
  underlayExports
  .filter((row) => row.billing_underlay_id)

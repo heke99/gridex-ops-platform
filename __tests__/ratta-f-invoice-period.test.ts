@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('server-only', () => ({}))
 import { renderInvoiceFile } from '@/lib/billing/invoiceFileExport'
-import { invoicePeriodLastDay } from '@/lib/billing/invoicePeriodDisplay'
+import { invoicePeriodLastDay } from '@/lib/billing/invoicePaymentPeriod'
 import { renderSettledInvoice } from '@/lib/billing/settledInvoiceDocument'
 import { formatInvoicePeriod, formatPeriod } from '@/lib/customer-portal/format'
 

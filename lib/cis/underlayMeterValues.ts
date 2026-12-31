@@ -41,9 +41,10 @@ export async function loadUnderlayMeterValues(input: {
         if (error) throw error
         const rows = (data ?? []) as unknown as MeteringValueRow[]
         for (const row of rows) found.set(row.id, row)
-        // En lägre servergräns kan korta sidan. Därför slutar läsningen först när inget mer kommer.
-        if (rows.length === 0) break
-        after = rows[rows.length - 1].id
+        // En lägre servergräns kan korta sidan. Därför slutar läsningen först när inget nytt kommer.
+        const last = rows.at(-1)?.id
+        if (!last || last === after) break
+        after = last
       }
     }
   }

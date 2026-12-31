@@ -1,4 +1,4 @@
-import { invoicePeriodLastDay } from '@/lib/billing/invoicePeriodDisplay'
+import { invoicePeriodLastDay } from '@/lib/billing/invoicePaymentPeriod'
 import { customerFileAccess } from '@/lib/customers/protectedIdentity'
 import RestrictedCustomerNotice from '@/components/admin/customers/RestrictedCustomerNotice'
 import Link from 'next/link'

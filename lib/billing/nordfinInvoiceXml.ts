@@ -1,4 +1,4 @@
-import { invoicePeriodLastDay } from '@/lib/billing/invoicePeriodDisplay'
+import { invoicePeriodLastDay } from '@/lib/billing/invoicePaymentPeriod'
 import type { InvoiceFileRow } from '@/lib/billing/invoiceFileExport'
 import { productionPartnerLines } from '@/lib/production/invoiceSection'
 import { invoiceDecimal, invoiceMinorUnits } from '@/lib/pricing/exactInvoiceDecimal'

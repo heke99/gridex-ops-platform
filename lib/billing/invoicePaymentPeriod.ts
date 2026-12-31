@@ -1,4 +1,4 @@
-import { addCalendarDays, strictIsoDate } from '@/lib/time/stockholm'
+import { addCalendarDays, stockholmDateForInstant, strictIsoDate } from '@/lib/time/stockholm'
 
 /**
  * Owner decision 2026-12-03: the customer's payment period is counted from the day the invoice is actually sent.
@@ -80,4 +80,17 @@ export function paymentPeriodTooShortMessage(error: { message?: string; details?
   return required
     ? `Fakturans betalningstid är kortare än den som gäller. Förfallodagen måste vara tidigast ${required} om fakturan skickas i dag. Uppdatera utkastet och attestera igen.`
     : 'Fakturans betalningstid är kortare än den som gäller. Uppdatera utkastet och attestera igen.'
+}
+
+/**
+ * Databasen sparar fakturaperiodens slut som dagen efter den sista dagen (november: 2026-11-01 till
+ * 2026-12-01). Kunden, handläggaren och fakturapartnern ska se den sista dagen (2026-11-30).
+ * Allt som visar eller skriver ut perioden går genom den här funktionen; sparade rader ändras inte.
+ */
+export function invoicePeriodLastDay(end: string | null | undefined): string | null {
+  if (!end) return null
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(end) ? end : null
+  if (day) return addCalendarDays(day, -1)
+  const instant = new Date(end)
+  return Number.isNaN(instant.getTime()) ? end : stockholmDateForInstant(new Date(instant.getTime() - 1))
 }

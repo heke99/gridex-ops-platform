@@ -1,4 +1,4 @@
-import { invoicePeriodLastDay } from '@/lib/billing/invoicePeriodDisplay'
+import { invoicePeriodLastDay } from '@/lib/billing/invoicePaymentPeriod'
 import type { InvoiceFileRow } from '@/lib/billing/invoiceFileExport'
 
 export type SettledInvoiceIssuer = { name: string; orgNumber: string | null; vatNumber: string | null; address: string[]; email: string | null; phone: string | null }
