@@ -5,14 +5,17 @@ Proven kör lokalt med påhittade uppgifter. Inget är driftsatt, ingen riktig d
 ## Så fungerar det
 
 1. Saknas mätvärden väntar fakturan först ut fristen (förval 10 dagar efter månadens slut) och tills nätägaren är påmind. Övriga kunder faktureras som vanligt.
-2. Därefter uppskattas bara det som saknas. Ordning: samma period föregående år (52 veckor bakåt, samma veckodag och timme), kundens senaste fyra veckor med mätvärden omräknade till fakturamånadens årstid, årsförbrukning från nätägaren, avtalet eller kunden, och sist schablon.
+2. Därefter uppskattas bara det som saknas. Ordning: samma period föregående år (52 veckor bakåt, samma veckodag och timme), kundens senaste fyra veckor med mätvärden omräknade till fakturamånadens årstid, årsförbrukning från nätägaren, avtalet eller kunden, och sist schablon. Årsförbrukning från en ansökan, en import eller ett API-anrop räknas som kundens uppgift. Den kallas nätägarens eller avtalets bara när den kommer ur ett mottaget meddelande eller är registrerad av en medarbetare.
 3. Saknas årsförbrukning skapas en begäran till nätägaren på den vanliga vägen. Sändningen styrs av samma brytare som i dag. För företag skapas en uppgift, och fakturan väntar tills en medarbetare har angett eller bekräftat ett värde. Privatpersoner får schablonen utan bekräftelse.
 4. Priset räknas per timme eller kvart på uppskattningens timmar, med samma avtal, skatt och moms som annars. Produktion uppskattas inte.
-5. Fakturan får "Uppskattad förbrukning" på raderna och en förklarande rad på 0 kr. Raderna följer med till PDF, fakturafil och Mina sidor. Metod, källa, årsförbrukning och inställningsversion fryses med raden.
+5. Fakturan får "Uppskattad förbrukning" på raderna och en förklarande rad på 0 kr. Raderna följer med till fakturafilen, Nordfins XML, Capways rader och Mina sidor. PDF:en skapas av partnern ur samma rader, så dess utseende är inte provat här. Metod, källa, årsförbrukning och inställningsversion fryses med raden.
 6. När periodens riktiga värden är kompletta räknas hela perioden om. Skillnaden blir en egen rad per momssats på nästa faktura. Är avdraget större än fakturan blir fakturan inte negativ, utan resten dras på nästa.
 7. En ny värdeversion rättar bara det som skiljer mot vad som redan är rättat. Låsningen av priset hindrar att två körningar använder samma rättelse.
 8. Kunden som inte får någon mer faktura får en uppgift om slutlig rättelse i det befintliga rättelseflödet. En medarbetare skapar krediten eller debiteringen där.
-9. Efter två uppskattade månader i rad stannar fakturan och en uppgift skapas.
+9. Efter två uppskattade månader stannar fakturan och en uppgift skapas. Bara en månad med riktiga värden börjar om räkningen. En månad som stannade och saknar underlag gör det inte. Taket är två i både kod och databas.
+10. Varje fakturerad uppskattning har en enda väg: rättelse på nästa faktura. Ändras ett riktigt värde i en delvis uppskattad månad öppnas inget ärende om kredit. Krediteras originalet ändå (kund som slutat) återförs det som redan är rättat, på omdebiteringen, så att summan blir exakt den verkliga månaden.
+11. Har anläggningen flera underlag i månaden bär bara det första rättelsen, så att en samlingsfaktura kan låsas.
+12. Ett fel i en kunds uppgifter blir ett ärende för kunden. Fel i anslutning, behörighet eller lås stoppar körningen som förut.
 
 ## Förval (antaganden, inte officiella uppgifter)
 
@@ -24,16 +27,16 @@ Proven kör lokalt med påhittade uppgifter. Inget är driftsatt, ingen riktig d
 | Uppskattade månader i rad | 2 |
 | Väntan efter månadens slut | 10 dagar |
 
-Ändras under Fakturainställningar → Uppskattad förbrukning. Varje ändring sparas med vem och när. Huvudsäkring och elområde används inte, eftersom det saknas underlag för siffror.
+Schablonvärdena är version 1 av plattformens förval. Godkännandet av plattformens ägare den 31 december 2026 är sparat i databasen med version, datum och kontrollsumma, enligt uppgift från samordningen. En ny version används inte förrän den har ett eget godkännande för samma innehåll. Ett bolag kan spara egna värden under Fakturainställningar → Uppskattad förbrukning, och då sparas vem och när. Månader i rad kan sättas till 1 eller 2. Huvudsäkring och elområde används inte, eftersom det saknas underlag för siffror.
 Fördelningen över året är den månadsprofil som redan fanns i koden.
 
 ## Domar
 
 | Id | Dom | Bevis |
 |---|---|---|
-| Uppskattad förbrukning | RÄTTAD | Migrering 680000. `ratta-u-estimate-sql`, `ratta-u-estimate-calculation`, `r443-billing-month-held-points` |
+| Uppskattad förbrukning | RÄTTAD | Migrering 680000. `ratta-u-estimate-sql`, `ratta-u-estimate-calculation`, `ratta-u-estimate-group`, `ratta-u-correction-lock-refusal`, `ratta-u-task-links`, `r443-billing-month-held-points` |
 | OPS-142 | RÄTTAD | De tre valen är borta ur gränssnittet och sparade värden rörs inte. `r4456-swedish-feedback` |
-| AVT-015 | VÄNTAR V, S, A och F | Inte byggd, se nedan |
+| AVT-015 | DELVIS, VÄNTAR S | Databas, kontrollsumma och beräkning: migrering 680001, `ratta-u-notice-days`. Går inte att välja ännu, se nedan |
 | PROD-302 | RÄTTAD (från spår F) | `ratta-f-self-billing-selection` |
 | Delbetalning under tvist | RÄTTAD | Sparas i kvittot utan att tvisten ändras. `billing-provider-event-transitions` |
 | Månadslås före prisskrivning | RÄTTAD | `ratta-f-spot-day-write-order` |
@@ -46,8 +49,8 @@ Fakturan stannar när gränsen för preliminär fakturering i åtta månader nå
 
 ## Kvar
 
-- **AVT-015, uppsägningstid i dagar.** Kolumnen `notice_months` läses på ungefär 60 ställen, och formulär (V), avtals-PDF (S), erbjudanden och signering (A) och fakturadokument (F) är låsta av andra spår. Bara en ny kolumn skulle dessutom lämna dagarna utanför avtalets signerade kontrollsumma, så den är inte tillagd. Förslag: `notice_days integer check (notice_days between 1 and 365)` på mall och kundavtal, aldrig samtidigt med månader. Den ska med i `contract_fingerprint_v1`, i listorna över låsta fält efter signering, i `gridex_customer_contracts_auto_renew_guard` och i avtalets signerade innehåll. `lifecycle.ts` och `commitment.ts` räknar då `noticeDays ? addDays(datum, noticeDays) : addMonths(datum, noticeMonths)`. Formulären får ett tal och valet dagar eller månader. PDF och Mina sidor skriver "14 dagar". Allt behöver gå in samtidigt.
-- **VÄNTAR V:** länk från Mätvärden till Fakturainställningar → Uppskattad förbrukning. Listan över uppskattade kunder finns där i dag.
+- **AVT-015, uppsägningstid i dagar.** Kundavtalet har `notice_days` (1 till 365, aldrig tillsammans med månader). Dagarna ingår i kontrollsumman bara när de är satta, så redan signerade avtal är oförändrade. De kan inte ändras efter signering. `lifecycle.ts` och `commitment.ts` räknar med dagar. Kvar: formulär för mall, erbjudande och kundavtal, kopiering från erbjudande till avtal, avtals-PDF, Mina sidor, namnbyte (`identityChange.ts`) och fakturans avtalsuppgifter. PDF och avtalsläsning är låsta av S. Inget formulär kan sätta dagar innan allt detta finns, annars skulle kunden kunna signera ett avtal där uppsägningstiden inte syns.
+- **Före driftsättning:** nattjobbet använder personen i `GRIDEX_AUTOMATION_USER_ID`. Den måste vara plattformsadministratör eller aktiv medlem i varje bolag. Annars nekar databasen underlagen och nattkörningen stannar. Kravet fanns redan för att starta månadskörningen, men måste kontrolleras i produktion.
 - **Årsförbrukning vid avtal och byte:** uppgiften sparas inte som egen rad när avtalet tecknas. Den läses ur avtalet, anläggningen eller nätägarens sparade meddelande när en uppskattning behövs, och nätägarens uppgift sparas då.
 - **Slutlig rättelse** för en kund som slutat skapas av en medarbetare, inte automatiskt.
 - Prov som bygger databasen direkt ur `schema.sql` och kör månadskörningen behöver vågens nya schemafil med migrering 680000. Annars saknas `gridex_read_correctable_estimates_v1`.
@@ -55,7 +58,7 @@ Fakturan stannar när gränsen för preliminär fakturering i åtta månader nå
 
 ## Bolagsgränser
 
-Migreringen skapar inga tabeller i `public`. De fem tabellerna ligger i det stängda schemat `gridex_billing_source`, utan rättigheter för någon roll och med tvingad radsäkerhet. `platform_table_classification` och grinden i `tenant-isolation-invariants.sql` gäller bara `public`, så inga rader läggs till där. Alla sammansatta unika nycklar börjar med `company_id`. Provet kontrollerar det.
+Migreringen skapar inga tabeller i `public`. De sju tabellerna ligger i det stängda schemat `gridex_billing_source`, utan rättigheter för någon roll och med tvingad radsäkerhet. `platform_table_classification` och grinden i `tenant-isolation-invariants.sql` gäller bara `public`, så inga rader läggs till där. Alla sammansatta unika nycklar börjar med `company_id`. Två av tabellerna är plattformens schablonversioner och har inga bolagsuppgifter. Raderna kan inte ändras eller raderas. Provet kontrollerar det.
 
 ## Vem som får spara fakturaunderlag
 
@@ -65,4 +68,5 @@ Migreringen skapar inga tabeller i `public`. De fem tabellerna ligger i det stä
 
 | Migrering | sha256 |
 |---|---|
-| 20270120680000_estimated_consumption_billing.sql | 0b0e0153e85a0f8409635c4bf2f2594922436e695cd715be313994138ed688cb |
+| 20270120680000_estimated_consumption_billing.sql | f65a0f5cda388f6874f767344b5e0dd73ab6674cbde6e0a6e1ba3bd9c87ea087 |
+| 20270120680001_contract_notice_days.sql | 9c337c6c5764ac8ee386a9f23c3f5bbe5d9a33cd6492831ed60ea18b9d7c2a1b |
