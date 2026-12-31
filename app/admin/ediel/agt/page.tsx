@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import AdminHeader from "@/components/admin/AdminHeader";
 import { requirePlatformAdminAccess } from "@/lib/admin/guards";
 import { listEdielTestRuns } from "@/lib/ediel/db";
-import { getEdielAgtSupplierRuntime } from "@/lib/ediel/testing/agtRuntime";
+import { getBoundEdielAgtSupplierRuntime } from "@/lib/ediel/testing/agtBoundRuntime";
 import { evaluateEdielEnvironmentGate } from "@/lib/ediel/testing/environmentGate";
 import { getEdielSystemTestSettings } from "@/lib/ediel/systemTestSettings";
 import { EDIEL_AGT_SUPPLIER_2026A_CASES, isEdielAgtRunApprovalVersion } from "@/lib/ediel/testing/agtRegistry";
@@ -83,10 +83,10 @@ function RouteCard({
   title: string;
   family: "PRODAT" | "UTILTS";
   route: Awaited<
-    ReturnType<typeof getEdielAgtSupplierRuntime>
+    ReturnType<typeof getBoundEdielAgtSupplierRuntime>
   >["prodat"]["route"];
   profile: Awaited<
-    ReturnType<typeof getEdielAgtSupplierRuntime>
+    ReturnType<typeof getBoundEdielAgtSupplierRuntime>
   >["prodat"]["profile"];
   portalEdielId: string | null;
   receiverSubaddress: string | null;
@@ -178,7 +178,7 @@ export default async function EdielAgtPage({ searchParams }: PageProps) {
       ? resolvedSearchParams.companyId.trim()
       : null;
   const [runtime, testRuns, systemTestSettings] = await Promise.all([
-    getEdielAgtSupplierRuntime(companyId),
+    getBoundEdielAgtSupplierRuntime(companyId),
     companyId ? listEdielTestRuns({ scope: 'tenant', companyId }) : Promise.resolve([]),
     getEdielSystemTestSettings({
       companyId,

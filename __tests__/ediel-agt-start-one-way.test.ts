@@ -15,7 +15,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: stri
   }
   return query
 } } }))
-import { getEdielAgtSupplierRuntime } from '@/lib/ediel/testing/agtRuntime'
+import { getBoundEdielAgtSupplierRuntime } from '@/lib/ediel/testing/agtBoundRuntime'
 import { runActorTestAutomation } from '@/lib/ediel/actorTestingEngine'
 import { startEdielTestRun, startThroughGate } from '@/lib/ediel/testing/startTestRun'
 
@@ -52,16 +52,19 @@ it('systemtest behöver inte aktörstestets spärr eller lås', async () => {
 const setting = (family: string, route: string | null) => ({ routeProfileId: route, messageFamily: family, testPortalEmail: 'portal@portal.test', testPortalEdielId: '91100', defaultReceiverSubaddress: 'PRODAT' })
 const profile = (id: string, route: string) => ({ id, company_id: 'A', communication_route_id: route, is_enabled: true, environment: 'test', default_test_flag: 1, sender_ediel_id: '11001', receiver_ediel_id: '91100' })
 const route = (id: string, name: string) => ({ id, company_id: 'A', route_name: name, is_active: true, target_email: 'portal@portal.test' })
-it('kontrollerar rutten i den aktiva inställningen, inte den som råkar ha rätt namn', async () => {
-  io.tables.communication_routes = [route('named', 'AGT 2026A PRODAT Edielportalen'), route('bound', 'Vald rutt'), route('utilts', 'Mätvärden')]
-  io.tables.ediel_route_profiles = [profile('p-named', 'named'), profile('p-bound', 'bound'), profile('p-utilts', 'utilts')]
-  io.settings.mockImplementation(async (input: { messageFamily: string }) => setting(input.messageFamily, input.messageFamily === 'PRODAT' ? 'p-bound' : 'p-utilts'))
-  const runtime = await getEdielAgtSupplierRuntime('A')
-  expect([runtime.prodat.route?.id, runtime.utilts.route?.id]).toEqual(['bound', 'utilts'])
-  expect(runtime.issues.map((issue) => issue.code)).not.toContain('agt_utilts_settings_missing')
+const codes = async () => (await getBoundEdielAgtSupplierRuntime('A')).issues.map((issue) => issue.code)
+it('säger till när testinställningen använder en annan rutt än den som kontrolleras', async () => {
+  io.tables.communication_routes = [route('named', 'AGT 2026A PRODAT Edielportalen'), route('bound', 'Vald rutt')]
+  io.tables.ediel_route_profiles = [profile('p-named', 'named'), profile('p-bound', 'bound')]
+  io.settings.mockImplementation(async (input: { messageFamily: string }) => setting(input.messageFamily, input.messageFamily === 'PRODAT' ? 'p-bound' : null))
+  expect(await codes()).toContain('agt_prodat_settings_route_mismatch')
+  expect((await getBoundEdielAgtSupplierRuntime('A')).isReady).toBe(false)
+  io.settings.mockImplementation(async (input: { messageFamily: string }) => setting(input.messageFamily, input.messageFamily === 'PRODAT' ? 'p-named' : null))
+  expect(await codes()).not.toEqual(expect.arrayContaining([expect.stringContaining('mismatch')]))
+  expect(await codes()).not.toContain('agt_utilts_settings_missing')
 })
 it('säger till när mätvärdesfallen saknar egen inställning, utan att stoppa PRODAT', async () => {
   io.settings.mockImplementation(async (input: { messageFamily: string }) => input.messageFamily === 'PRODAT' ? setting('PRODAT', null) : null)
-  const runtime = await getEdielAgtSupplierRuntime('A')
+  const runtime = await getBoundEdielAgtSupplierRuntime('A')
   expect(runtime.issues.find((issue) => issue.code === 'agt_utilts_settings_missing')?.severity).toBe('warning')
 })

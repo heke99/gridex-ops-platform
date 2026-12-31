@@ -21,7 +21,7 @@ vi.mock("@/lib/ediel/db", () => ({
   listEdielTestRunMessages: io.links, listEdielMessagesByIds: io.messages,
   updateEdielMessageStatus: io.update, createEdielMessageEvent: io.event,
 }));
-vi.mock("@/lib/ediel/testing/agtRuntime", () => ({ getEdielAgtSupplierRuntime: async () => ({ prodat: {}, utilts: {} }) }));
+vi.mock("@/lib/ediel/testing/agtBoundRuntime", () => ({ getBoundEdielAgtSupplierRuntime: async () => ({ prodat: {}, utilts: {} }) }));
 vi.mock("@/lib/ediel/testing/agtEngine", () => ({
   createEdielSupplierAgtOutboundCommand: io.outbound, createEdielSupplierAgtResponsesForInbound: io.responses,
 }));

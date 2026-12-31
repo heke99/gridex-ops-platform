@@ -44,7 +44,8 @@ import {
 import { pollAndIngestEdielMailbox } from "@/lib/ediel/orchestrator";
 import { registerEdielFile } from "@/lib/ediel/fileEngine";
 import { startEdielTestRun } from "@/lib/ediel/testing/startTestRun";
-import { getEdielAgtSupplierRuntime, SUPPLIER_AGT_UTILTS_PACKAGES } from "@/lib/ediel/testing/agtRuntime";
+import { getBoundEdielAgtSupplierRuntime } from "@/lib/ediel/testing/agtBoundRuntime";
+import { SUPPLIER_AGT_UTILTS_PACKAGES } from "@/lib/ediel/supplierAgtPackages";
 import { agtImportProfile, mailboxProfile } from "./importProfile";
 import { saveEdielSystemTestSettings } from "@/lib/ediel/systemTestSettings";
 import { syncActorTestingForMessage } from "@/lib/ediel/actorTestingEngine";
@@ -733,7 +734,7 @@ export async function createAgtSupplierTestRunAction(formData: FormData) {
   const testCaseCode = upper(formData, "test_case_code") ?? "";
   const encryptionMode = value(formData, "encryption_mode") === "smime" ? "smime" : "none";
   const testCase = getEdielAgtSupplier2026ACase(testCaseCode);
-  const runtime = await getEdielAgtSupplierRuntime(companyId);
+  const runtime = await getBoundEdielAgtSupplierRuntime(companyId);
   const routeProfile =
     testCase?.suite === "PRODAT"
       ? runtime.prodat.profile
@@ -839,7 +840,7 @@ export async function pollAgtMailboxForCaseAction(formData: FormData) {
     testRunId: value(formData, "test_run_id"),
   });
 
-  const runtime = await getEdielAgtSupplierRuntime(companyId);
+  const runtime = await getBoundEdielAgtSupplierRuntime(companyId);
   const routeId =
     testCase.suite === "PRODAT"
       ? runtime.prodat.route?.id

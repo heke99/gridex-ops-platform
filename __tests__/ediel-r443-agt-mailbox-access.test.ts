@@ -15,7 +15,7 @@ vi.mock("@/lib/ediel/inbound/businessAckMessages", () => ({ listBusinessAckMessa
 vi.mock('@/lib/ediel/testing/startTestRun', () => ({ startEdielTestRun: io.create }))
 vi.mock("@/lib/ediel/db", () => ({ getEdielMessageById: io.source, attachEdielMessageToTestRun: io.attach,
   createEdielMessageEvent: io.event, listEdielTestRuns: io.runs, createEdielTestRun: io.create }));
-vi.mock("@/lib/ediel/testing/agtRuntime", () => ({ getEdielAgtSupplierRuntime: io.runtime }));
+vi.mock("@/lib/ediel/testing/agtBoundRuntime", () => ({ getBoundEdielAgtSupplierRuntime: io.runtime }));
 vi.mock("@/lib/ediel/orchestrator", () => ({ pollAndIngestEdielMailbox: io.poll }));
 vi.mock("@/lib/supabase/service", () => ({ supabaseService: {} }));
 import { pollAgtMailboxForCaseAction } from "@/app/admin/ediel/agt/actions";

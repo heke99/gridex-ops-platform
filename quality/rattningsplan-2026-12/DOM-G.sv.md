@@ -38,7 +38,7 @@ Inga verkliga aktörsintyg eller godkännanden är ändrade och ingen startspär
 | PROD-41 | RÄTTAD | Borttagning av systemtest sker i ett steg och bevis rörs inte. | ediel-r443-agt-maintenance.test.ts |
 | PROD-27 | RÄTTAD | Testinställning och aktiv konfiguration byts i ett steg. | ediel-agt-run-lock-sql.test.ts (17 går igenom, 15 föll utan migreringarna) |
 | PROD-99 | RÄTTAD | Båda meddelandetyperna får testinställning. | ediel-r443-agt-admin-history.test.ts, ediel-agt-run-lock-sql.test.ts (17 går igenom, 15 föll utan migreringarna) |
-| PROD-170 | RÄTTAD | Vyn visar den rutt som körningen är bunden till. | ediel-agt-canonical-route-binding.test.ts |
+| PROD-170 | RÄTTAD | Vyn och starten säger till och blir inte klara när testinställningen använder en annan rutt än den som kontrolleras. | ediel-agt-start-one-way.test.ts |
 | AGT-13 | RÄTTAD | Körningar med äldre eller längre versionsnamn visas i historiken. | ediel-r443-agt-admin-history.test.ts |
 | PROD-189 | RÄTTAD | Starten räknar bara den aktör som bytet gäller. | r4456-z04-future-sweep.test.ts (6 går igenom, 2 föll före), ediel-company-readiness-repairs-sql.test.ts (25 går igenom, 15 föll före) |
 | PROD-190 | RÄTTAD | Klar och stoppad räknas var för sig, efter genomgången. | ediel-company-readiness-repairs-sql.test.ts (25 går igenom, 15 föll före) |

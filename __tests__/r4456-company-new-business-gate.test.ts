@@ -16,6 +16,7 @@ vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('next/navigation', () => ({ unstable_rethrow: () => undefined, redirect: (url: string) => { throw new Error(url) } }))
 
+import { applyActorTestMigrations } from './helpers/pendingMigrations'
 import EdielReadinessPage from '@/app/admin/ediel/readiness/page'
 import NewBusinessSection from '@/app/admin/ediel/readiness/NewBusinessSection'
 import { saveAgtReadinessAction } from '@/app/admin/ediel/readiness/actions'
@@ -52,6 +53,7 @@ const changeAddress = () => io.db.query(`update ediel_mailboxes set email_addres
 
 beforeAll(async () => {
   io.db = await createNewBusinessDatabase()
+  await applyActorTestMigrations(io.db)
   await applyForwardMigration(io.db, '20270101100000_new_business_waits_for_actor_test')
   await applyForwardMigration(io.db, '20270101110000_new_business_gate_lists_every_stopped_company')
 }, 300_000)
