@@ -97,6 +97,7 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120676401_e66_product_not_assigned')
   await applyForwardMigration(stack.db(), '20270120678001_e66_answers_per_series')
   await applyForwardMigration(stack.db(), '20270120679320_e66_review_saved_with_decision')
+  await applyForwardMigration(stack.db(), '20270120679321_e66_mail_closed_when_finished')
   // Provets klocka går före den riktiga: starttiden läggs före provets första fil.
   await stack.db().exec(`insert into gridex_e66_intake.reply_transport_start(started_at) values ('2026-01-01') on conflict (only_row) do update set started_at=excluded.started_at`)
   for (const c of productionForm.checks.filter((row) =>
@@ -2010,3 +2011,32 @@ it('E01: ett äldre bedömt värde utan ärende prövas om innan filen blir klar
 }, 300000)
 
 // SIM-33: jobbet och mejlet är klara när filen är det, inte före.
+const mailState = async (payload: string) => (await rows(`select j.status job,j.review_resolved_at is not null reviewed,i.processing_status mail,i.match_status match
+  from ediel_messages m join inbound_email_messages i on i.id=m.inbound_email_message_id join inbound_processing_jobs j on j.inbound_email_message_id=i.id
+  where m.raw_payload=$1`, [payload]))[0]
+const waitingMail = { job: 'manual_review', reviewed: false, mail: 'manual_review', match: 'missing' }
+const finishedMail = { job: 'done', reviewed: true, mail: 'processed', match: 'matched' }
+
+it('SIM-33: mejlet stängs när en fil med en serie är sparad och besvarad', async () => {
+  const payload = dayFile(single())
+  slow.stopAfter = 1
+  send(payload)
+  await run(2)
+  expect(await mailState(payload)).toEqual(waitingMail)
+  slow.stopAfter = 0
+  await release(payload)
+  await run(4)
+  expect(await status(payload)).toMatchObject({ phase: 'complete', replies: [APERAK, CONTRL] })
+  expect(await mailState(payload)).toEqual(finishedMail)
+}, 300000)
+
+it('SIM-33: mejlet stängs när alla serier är klara, men inte medan en serie väntar', async () => {
+  const { a, owner, payload, source } = await changedOwner(true)
+  expect(await mailState(payload)).toEqual(waitingMail)
+  await owner.supplied()
+  expect(await decide(source, (await stuck()).find(item => item.sourceId === source)!.transactionId as string, 'retry')).toBe('ok')
+  expect(await run(5)).toBe('[]')
+  expect((await stored(a))[0]).toMatchObject({ hours: 24 })
+  expect(await status(payload)).toMatchObject({ phase: 'points_complete', replies: [APERAK, APERAK, CONTRL] })
+  expect(await mailState(payload)).toEqual(finishedMail)
+}, 300000)
