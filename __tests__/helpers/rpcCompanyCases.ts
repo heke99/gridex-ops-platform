@@ -311,7 +311,7 @@ export const CASES: Record<string, Case | Case[]> = {
       customer_id: pick('customers'), site_id: pick('customer_sites'), metering_point_id: pick('metering_points'), grid_owner_id: pick('grid_owners'), certificate_id: pick('ediel_certificates'), route_profile_id: pick('ediel_route_profiles') } }), prepare: () => actorTest },
   // Aktiv testprofil och testväg i båda bolagen, så att bara bolagsgränsen kan stoppa ett främmande id.
   canonical_capture_ediel_test_configuration_snapshot: { args: pick => ({ p_actor_profile_id: pick('ediel_actor_settings'), p_route_profile_id: pick('ediel_route_profiles'), p_reason: 'Prov' }),
-    prepare: () => `${profileWriters}; ${both('public.ediel_actor_settings', "environment='test',role='supplier',actor_role='supplier',is_active=true,actor_ediel_id='11001',ediel_id='11001'")};
+    prepare: () => `${profileWriters}; ${both('public.ediel_actor_settings', `environment='test',role='supplier',actor_role='supplier',is_active=true,actor_ediel_id='11001',ediel_id=case when company_id='${COMPANY.A}' then '11001' else '11003' end`)};
       ${both('public.communication_routes', "is_active=true,environment_type='agt_test'")};
       update public.ediel_route_profiles r set environment='test',is_active=true,is_enabled=true,sender_ediel_id='11001',receiver_ediel_id='22002',actor_setting_id=a.id,communication_route_id=c.id
       from public.ediel_actor_settings a,public.communication_routes c where a.company_id=r.company_id and c.company_id=r.company_id` },
