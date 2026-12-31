@@ -244,6 +244,19 @@ async function ensureInformationRequest(row: CaseRow, values: { from: string; re
   return { row: await updateCase(row, { information_request_id: String(stored.id) }), caseReference: String(stored.case_reference) }
 }
 
+/** Mejlspärren släpper ett nytt utskick först när en namngiven person har granskat svaret. Samma uppgift som när andra svar granskas. */
+async function recordReviewedReply(row: CaseRow, actorUserId: string, at: string): Promise<void> {
+  const found = await tenantSelect(row.company_id, 'grid_owner_information_requests', 'id,metadata,updated_at').eq('id', row.information_request_id!).single()
+  if (found.error) throw found.error
+  const request = found.data as unknown as { metadata: Record<string, unknown> | null; updated_at: string | null }, metadata = request.metadata ?? {}
+  let update = tenantUpdate(row.company_id, 'grid_owner_information_requests', { updated_at: at, metadata: { ...metadata, counterparty_reply: { ...(metadata.counterparty_reply as Record<string, unknown> | undefined),
+    requires_review: false, reviewed_at: at, reviewed_by: actorUserId, resolution_note: 'Svaret är granskat. Nätägaren får frågan om det som saknas.' } } }).eq('id', row.information_request_id!)
+  update = request.updated_at ? update.eq('updated_at', request.updated_at) : update.is('updated_at', null)
+  const saved = await update.select('id').maybeSingle()
+  if (saved.error) throw saved.error
+  if (!saved.data) throw new Error('metering_mail_supplement_unavailable')
+}
+
 async function dispatch(input: CaseRow, kind: 'request' | 'supplement' | 'reminder' | 'last_reminder', key: string): Promise<CaseRow> {
   let row = input
   const step = kind === 'request' ? undefined : 'mejlat' as const
@@ -438,6 +451,7 @@ export async function requestMeteringValuesByMail(input: { companyId: string; ac
   if (input.supplement) {
     if (!SUPPLEMENT_ACTIONS.has(String(row.action_code)) || !mails.some(mail => mail.status === 'sent')) throw new Error('metering_mail_supplement_unavailable')
     const at = new Date().toISOString()
+    await recordReviewedReply(row, input.actorUserId, at)
     row = await updateCase(row, { supplement_requested_at: at, mail_requested_at: at, mail_requested_by: input.actorUserId, status: 'pagar', step: 'mejlat', action_code: null, action_text: null })
     await addCaseEvent(row, `komplettering:${at}`, 'mejlat', 'En medarbetare bad nätägaren om det som saknas.', at, input.actorUserId)
     row = await advanceCase(row)

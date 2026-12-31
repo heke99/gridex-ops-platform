@@ -30,7 +30,7 @@ function csv(bytes: Buffer): MeteringFile {
     return cells.map(cell => cell.trim())
   })
   if (rows.some(row => row.length > LIMITS.columns)) return unreadable('Filen har för många kolumner.')
-  return { kind: 'table', tables: [{ name: 'CSV', rows, comma: separator === ',' }] }
+  return { kind: 'table', tables: [{ name: 'CSV', rows, ...(separator === ',' ? { comma: true } : {}) }] }
 }
 
 /** Bara oförändrade originalbytes. Excel öppnas i samma skyddade läsare som övriga mejlbilagor. */
