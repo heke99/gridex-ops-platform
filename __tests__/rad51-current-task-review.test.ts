@@ -322,5 +322,5 @@ it.each([
   io.canReadCustomer = true; io.canWrite = true
   io.tasks = [{ ...task(TASK), task_type: 'contact_customer', title, description }]
   io.summary = io.tasks.map(central); io.reviewedTasks.clear()
-  expect(visibleTechnicalWords(await renderTasks())).toEqual([])
+  for (const show of [renderTasks, render]) expect(visibleTechnicalWords(await show())).toEqual([])
 })

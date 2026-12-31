@@ -119,6 +119,8 @@ beforeAll(async () => {
       await applyForwardMigration(db, '20270120679302_ediel_rule_edition_utilts_header.sql')
       await applyForwardMigration(db, '20270120679701_legal_version_publication_identity.sql')
       await applyForwardMigration(db, '20270120680050_first_mail_approval_page.sql')
+      await applyForwardMigration(db, '20270120680051_first_send_owner_assignment.sql')
+      await applyForwardMigration(db, '20270120680052_first_mail_never_stuck.sql')
     }
   })
   // Supabase Auth lägger inbjudans adress i minnets inkorg.

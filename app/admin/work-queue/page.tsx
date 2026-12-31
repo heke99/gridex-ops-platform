@@ -20,6 +20,7 @@ import { listCompanyWorkQueue } from '@/lib/performance/companySummaries'
 import { InvalidReadModelResponseError, readResult, type ReadResult } from '@/lib/read-models/readResult'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { formatStatusLabel } from '@/lib/ui/format'
+import { plainStaffText } from '@/lib/ui/plainStaffText'
 import { readEdielProcessNextActions, type EdielProcessNextAction } from '@/lib/ediel/operations/processNextAction'
 import { infoRequestProcessQueueState } from '@/lib/customer-operations/infoRequestProcessQueue'
 import {
@@ -858,8 +859,8 @@ export default async function AdminWorkQueuePage({ searchParams }: { searchParam
                       </td>
                       <td className="px-4 py-3">
                         <div className="text-xs font-bold uppercase tracking-[0.14em] text-emerald-800">{item.source}</div>
-                        <div className="mt-1 font-semibold text-slate-900">{item.title}</div>
-                        <div className="mt-1 max-w-xl text-xs leading-5 text-slate-600">{queueAdvice(isPlatformAdmin ? item.technicalDetail : null, item.description)}</div>
+                        <div className="mt-1 font-semibold text-slate-900">{plainStaffText(item.title)}</div>
+                        <div className="mt-1 max-w-xl text-xs leading-5 text-slate-600">{queueAdvice(isPlatformAdmin ? item.technicalDetail : null, plainStaffText(item.description))}</div>
                         {isPlatformAdmin && item.technicalDetail ? (
                           <details className="mt-1 text-xs text-slate-600">
                             <summary className="cursor-pointer">Teknisk information</summary>
