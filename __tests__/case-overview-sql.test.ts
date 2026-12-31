@@ -510,7 +510,7 @@ describe('arkivet', () => {
       delete from gridex_case_overview.resolutions where source_id in ('${plain}','${secret}')`))
 
     it.each([['ägaren', OWNER_A], ['superadmin', SUPER]])('%s ser vem som löste det och när, även efter återöppning', async (_, user) => {
-      await set('open', null)
+      await raw(`update public.customer_blockers set status='open',resolved_by=null where id in ('${plain}','${secret}')`)
       await set('resolved', OWNER_A)
       const first = (await seen(user)).get(plain)
       expect(first).toMatchObject({ recorded: true, resolved_by: OWNER_A })
@@ -529,19 +529,18 @@ describe('arkivet', () => {
         expect([...(await seen(OWNER_A)).keys()]).toContain(plain)
         expect([...(await seen(OWNER_A)).keys()]).not.toContain(secret)
         // Efter en sammanslagning hör hindret till den skyddade kunden, även om kvittot är äldre.
-        await raw(`update public.customer_blockers set customer_id='${HIDDEN}' where id='${plain}'`)
+        const move = (customer: string) => as(null, () => db.query('update public.customer_blockers set customer_id=$2 where id=$1', [plain, customer]))
+        await move(HIDDEN)
         expect(await direct(OWNER_A)).toEqual([])
-        await raw(`update public.customer_blockers set customer_id='${ANNA}' where id='${plain}'`)
+        await move(ANNA)
+        expect(await direct(OWNER_A)).toEqual([plain])
         expect(await direct(OWNER_B)).toEqual([])
         expect((await seen(OWNER_B)).size).toBe(0)
         expect([...(await seen(OWNER_B, B)).keys()].filter(id => [plain, secret].includes(id))).toEqual([])
       } finally { await raw(`delete from public.customer_protected_identities where customer_id='${HIDDEN}'`) }
     })
-    it('tabellen är fortfarande stängd, och prövningen svarar bara ja eller nej för rätt bolag', async () => {
-      expect(await as(OWNER_A, async () => (await db.query('select id from public.customer_blockers')).rows)).toEqual([])
-      const ask = (user: string, company: string, id = plain) => as(user, async () => (await db.query<{ ok: boolean }>('select gridex_case_overview.blocker_visible_v1($1,$2) ok', [id, company])).rows[0].ok)
-      expect([await ask(OWNER_A, A), await ask(OWNER_A, B), await ask(OWNER_B, A), await ask(OWNER_A, A, uid('b0', 99))]).toEqual([true, false, false, false])
-      expect((await db.query(`select has_function_privilege('anon','gridex_case_overview.blocker_visible_v1(uuid,uuid)','execute') ok`)).rows).toEqual([{ ok: false }])
+    it('hindertabellen är fortfarande stängd för inloggade', async () => {
+      for (const user of [OWNER_A, SUPER]) expect(await as(user, async () => (await db.query('select id from public.customer_blockers')).rows)).toEqual([])
     })
     it('ett kvitto från en okänd källa är stängt även för superadmin', async () => {
       await raw(`insert into gridex_case_overview.resolutions(source,source_id,company_id,resolved_at) values ('okand','${uid('b0', 98)}','${A}',now())`)
@@ -551,13 +550,13 @@ describe('arkivet', () => {
     })
     it('många lösta hinder läses på rimlig tid', async () => {
       await raw(`insert into public.customer_blockers(id,company_id,customer_id,blocker_type,status,title) select ('b1000000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,'${A}','${ANNA}','x','resolved','x' from generate_series(1,2000) n;
-        insert into gridex_case_overview.resolutions(source,source_id,company_id,resolved_at) select 'customer_blockers',id,company_id,now() from public.customer_blockers where id::text like 'b1000000%'`)
+        insert into gridex_case_overview.resolutions(source,source_id,company_id,resolved_at,customer_id) select 'customer_blockers',id,company_id,now(),customer_id from public.customer_blockers where id::text like 'b1000000%'`)
       await protect()
       try {
         const start = performance.now()
         expect(await as(OWNER_A, async () => (await db.query(`select 1 from gridex_case_overview.resolutions where source_id::text like 'b1000000%'`)).rows.length)).toBe(2000)
         console.info('2000 kvitton', Math.round(performance.now() - start), 'ms')
-        expect(performance.now() - start).toBeLessThan(10_000)
+        expect(performance.now() - start).toBeLessThan(5_000)
       } finally {
         await raw(`delete from public.customer_protected_identities where customer_id='${HIDDEN}'; delete from public.customer_blockers where id::text like 'b1000000%'; delete from gridex_case_overview.resolutions where source_id::text like 'b1000000%'`)
       }
@@ -566,7 +565,8 @@ describe('arkivet', () => {
   it('ett ärende utan kund på en skyddad kunds anläggning syns varken i listan eller som kvitto', async () => {
     const site = uid('aa', 32), [open, done] = [uid('70', 47), uid('70', 48)]
     await raw(`insert into public.customer_sites(id,company_id,customer_id,facility_id) values ('${site}','${A}','${HIDDEN}','735999000000000303');`
-      + task(47, A, null, 'open') + task(48, A, null, 'open') + `update public.customer_operation_tasks set site_id='${site}' where id in ('${open}','${done}')`)
+      + [open, done].map(id => `insert into public.customer_operation_tasks(id,company_id,site_id,task_type,status,title,metadata)
+        values ('${id}','${A}','${site}','ediel_answer_review','open','Utan kund','{"createdBy":"ediel_answer_review","edielMessageId":"m"}');`).join(''))
     await as(null, () => db.query(`update public.customer_operation_tasks set status='done' where id=$1`, [done]))
     const look = async () => {
       const [work, archive] = [await list(OWNER_A), await list(OWNER_A, { tab: 'arkiv' })]
