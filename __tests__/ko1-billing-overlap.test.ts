@@ -45,7 +45,18 @@ it('undantar ersatta underlag, tomma perioder, spärrade källrader och avsiktli
   io.db.tables.billing_underlays = [
     segment('a', start, end), segment('b', start, end, { status: 'failed' }), segment('c', mid, mid),
     segment('d', start, end, { billing_block_reason: 'mixed_e66_multisource_pricing_unqualified' }),
-    segment('e', start, end, { source_system: 'consumption_estimate_reconciliation', reconciliation_of: 'a' }),
+    segment('e', start, end, { source_system: 'consumption_estimate_reconciliation', 'payload->reconciliation_of': 'a' }),
   ]
   expect(await read()).toMatchObject({ count: 0, sampleIds: [] })
+})
+
+it('utelämnar omdebitering även med JSON-null men larmar om nyckeln saknas', async () => {
+  const source_system = 'consumption_estimate_reconciliation'
+  // -> ger JSON-värdet null för en befintlig nyckel. SQL NULL är förbehållet en saknad nyckel.
+  io.db.tables.billing_underlays = [
+    segment('a', start, end), segment('b', start, end, { source_system, 'payload->reconciliation_of': 'null' }),
+  ]
+  expect(await read()).toMatchObject({ count: 0 })
+  io.db.tables.billing_underlays.push(segment('c', start, end, { source_system }))
+  expect(await read()).toMatchObject({ count: 1 })
 })

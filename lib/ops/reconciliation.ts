@@ -315,7 +315,9 @@ async function checkDuplicateBillingPerContractPeriod(context: CheckContext): Pr
     const data = await readAllRows<Record<string, unknown>>((from, to) => {
       const query = supabaseService
         .from('billing_underlays')
-        .select('id,company_id,metering_point_id,energy_direction,billing_period_start,billing_period_end,underlay_year,underlay_month,status,billing_block_reason,source_system,reconciliation_of:payload->reconciliation_of')
+        .select('id,company_id,metering_point_id,energy_direction,billing_period_start,billing_period_end,underlay_year,underlay_month,billing_block_reason')
+        // -> skiljer SQL NULL (saknad nyckel) från ett uttryckligt JSON-null före serialisering.
+        .or('source_system.is.null,source_system.neq.consumption_estimate_reconciliation,payload->reconciliation_of.is.null')
         .in('status', ['pending', 'received', 'validated', 'exported'])
         .order('created_at', { ascending: false })
         .order('id')
@@ -324,8 +326,7 @@ async function checkDuplicateBillingPerContractPeriod(context: CheckContext): Pr
     }, READ_ALL)
     const groups = new Map<string, Array<{ id: string; start: string; end: string }>>()
     for (const row of data) {
-      if (!row.metering_point_id || row.billing_block_reason === 'mixed_e66_multisource_pricing_unqualified'
-        || (row.source_system === 'consumption_estimate_reconciliation' && row.reconciliation_of != null)) continue
+      if (!row.metering_point_id || row.billing_block_reason === 'mixed_e66_multisource_pricing_unqualified') continue
       // Samma halvöppna datumintervall som billing_underlays_live_period_excl.
       let start = stringValue(row.billing_period_start)
       let end = stringValue(row.billing_period_end)
