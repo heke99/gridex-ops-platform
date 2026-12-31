@@ -1127,7 +1127,7 @@ for (const powerOfAttorney of powersOfAttorney) {
  bulkAction={integrityAccess.queueSwitches ? {
  label: 'Masskö för redo byten',
  description:
- "Förbered utskick för leverantörsbyten som är klara att gå vidare.",
+ "Förbered anmälan för leverantörsbyten som är klara att gå vidare.",
  form: (
  <form action={runBulkQueueReadySupplierSwitchesFromIntegrityAction}>
  <button className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 ">
