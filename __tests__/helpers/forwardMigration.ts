@@ -73,6 +73,11 @@ function droppedLater(file: string, routine: string): boolean {
     topLevelStatements(readFileSync(`supabase/migrations/${later}`, 'utf8')).some((statement) => drop.test(statement)))
 }
 
+/** Schemat private exporteras aldrig till schema.sql. Dess funktioner och rättigheter måste därför alltid komma från filen. */
+function touchesPrivate(statement: string): boolean {
+  return /^(?:CREATE (?:OR REPLACE )?|ALTER |(?:REVOKE|GRANT) [\w, ]+ ON )FUNCTION\s+private\./i.test(statement)
+}
+
 export async function applyForwardMigration(db: PGlite, name: string): Promise<void> {
   const file = name.endsWith('.sql') ? name : `${name}.sql`
   const sql = readFileSync(`supabase/migrations/${file}`, 'utf8')
@@ -96,7 +101,7 @@ export async function applyForwardMigration(db: PGlite, name: string): Promise<v
     }
     const relation = /^CREATE (?:UNIQUE )?(?:TABLE|INDEX)\s+(?:IF NOT EXISTS\s+)?([\w.]+)/i.exec(statement)?.[1]
     const routine = /^CREATE (?:OR REPLACE )?FUNCTION\s+([\w.]+)/i.exec(statement)?.[1]
-    if ((!relation && !routine) || (relation ?? routine)!.startsWith('pg_temp.')) continue
+    if ((!relation && !routine) || (relation ?? routine)!.startsWith('pg_temp.') || touchesPrivate(statement)) continue
     const [schema, object] = (relation ?? routine)!.toLowerCase().includes('.') ? (relation ?? routine)!.toLowerCase().split('.') : [null, (relation ?? routine)!.toLowerCase()]
     const found = await db.query(relation
       ? `SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relname = $1 AND ($2::text IS NULL OR n.nspname = $2)`
@@ -115,6 +120,7 @@ export async function applyForwardMigration(db: PGlite, name: string): Promise<v
   if (throughTemporary) await db.exec('BEGIN')
   try {
     for (const { statement, target, own, readsTemporary } of rows) {
+      if (touchesPrivate(statement)) { await db.exec(statement); continue }
       const createsTemporary = /^CREATE (?:TEMP|TEMPORARY) TABLE\s/i.test(statement)
       const deletes = /^DELETE\s/i.test(statement)
       if (throughTemporary && (createsTemporary || own || (target && readsTemporary))) await db.exec(statement)

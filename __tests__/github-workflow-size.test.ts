@@ -27,7 +27,11 @@ it('keeps every checksum from the DB01 workflow in the workflow or its script', 
   expect(createHash('sha256').update(old).digest('hex')).toBe('22957ff6105c8d148fca3fdad26c4cefb1733a2013173380ff50d871475ec7c4')
   const now = new Set([...sums(readFileSync(db01, 'utf8')), ...sums(readFileSync(script, 'utf8'))])
   expect(new Set(sums(old)).size).toBe(451)
-  expect([...new Set(sums(old))].filter(sum => !now.has(sum))).toEqual([])
+  // Kärnans två filer låses i den lydelse som gäller. Deras förra summor är de enda som får lämna, och de nya ska stå där.
+  const kernel = { '2ff6518dedb53dd1d9dff298c7f1baa2c50dc7db9fd7111870a2b363a710bbd8': 'lib/ediel/core/kernel.ts',
+    '75c05b233f026870c5502eafa8ebe18887a53257e49ba15d0c1fb8797bfc2497': 'lib/ediel/core/kernelLegacy.ts' }
+  expect([...new Set(sums(old))].filter(sum => !now.has(sum)).sort()).toEqual(Object.keys(kernel).sort())
+  for (const file of Object.values(kernel)) expect(now).toContain(createHash('sha256').update(readFileSync(file)).digest('hex'))
 })
 
 it('gives the DB01 step exactly the reviewed script', () => {
