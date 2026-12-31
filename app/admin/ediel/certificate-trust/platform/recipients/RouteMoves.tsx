@@ -1,6 +1,6 @@
 'use client'
 
-import { useActionState } from 'react'
+import { startTransition, useActionState } from 'react'
 import type { RouteProblem, RouteReviews } from '@/lib/ediel/security/certificateRouteMoves'
 import { moveRouteAction, type MoveState } from './move-actions'
 
@@ -23,17 +23,16 @@ const differs: Record<RouteProblem, string> = {
 }
 
 function Move({ row }: { row: RouteReviews['moves'][number] }) {
-  const [state, run, waiting] = useActionState<MoveState, FormData>(moveRouteAction, null)
+  const [state, run, waiting] = useActionState<MoveState, { receiverEdielId: string; key: string }>(moveRouteAction, null)
   return <li className="space-y-2 py-3">
     <p><strong>Ediel-id {row.receiverEdielId}</strong> · {row.certificates === 1 ? 'ett certifikat' : `${row.certificates} certifikat`}</p>
-    <form action={run} aria-busy={waiting}>
-      <input type="hidden" name="receiver" value={row.receiverEdielId}/>
-      <input type="hidden" name="key" value={row.key}/>
-      <button type="submit" disabled={waiting || state?.ok}
+    <div aria-busy={waiting}>
+      <button type="button" disabled={waiting || state?.ok}
+        onClick={() => startTransition(() => run({ receiverEdielId: row.receiverEdielId, key: row.key }))}
         className="rounded-md border px-4 py-2 font-medium disabled:cursor-wait disabled:opacity-60">
         {waiting ? 'Flyttar …' : `Flytta kopplingen för ${row.receiverEdielId}`}
       </button>
-    </form>
+    </div>
     <p role="status">{state?.message}</p>
   </li>
 }
