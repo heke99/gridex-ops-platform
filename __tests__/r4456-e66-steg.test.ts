@@ -1784,6 +1784,12 @@ it('25.12c: värdena är lagrade men kan inte faktureras ännu: positivt svar di
 // Den nyare filen stannar. En äldre fil för samma timmar kommer före eller efter att en person har avgjort den nyare.
 const newerStops = async (several: boolean, day: number) => {
   const x = await asked(several, day), table = `gridex_e66_metering_stage.${several ? 'mixed_effects' : 'effects'}`
+  // Dygnen före den 14 ska också ligga inom leveransen, annars är rätt svar E50.
+  const from = day < 14 ? '2026-11-01' : '2026-11-14'
+  if (!several) await stack.db().exec(`set session_replication_role=replica;
+    update customer_supply_periods set start_date='${from}',actual_start_date=case when actual_start_date is null then null else date '${from}' end,
+      market_start_at=case when market_start_at is null then null else timestamptz '${from}T00:00+01:00' end where metering_point_id='${x.point.id}' and status='active';
+    set session_replication_role=origin`)
   const blocked = async (payload: string) => {
     await stack.db().exec(`create or replace function public.prov_nyare() returns trigger language plpgsql as $$ begin raise exception 'utilts_consumption_raw_conflict' using errcode='P0U01'; end $$;
       drop trigger if exists prov_nyare on ${table}; create trigger prov_nyare before insert on ${table} for each row when (new.ordinal=0) execute function public.prov_nyare()`)

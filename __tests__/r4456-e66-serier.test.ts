@@ -416,6 +416,25 @@ it('en serie, godkänd: CONTRL och positivt APERAK köas en gång, CONTRL först
   await again(payload)
 }, 300000)
 
+it('en ensam serie med fel får sitt svar: registrerad före slutet, fel nätägare och utanför leveranstiden', async () => {
+  const [foreign, later] = await points(2), owner = randomUUID()
+  const wrongOnes: Array<[string, string]> = [[early(single()), 'E50'], [wire(foreign.external), 'E55'], [wire(later.external, 5), 'E50']]
+  await stack.db().exec(`set session_replication_role=replica;
+    insert into grid_owners(id,company_id,name,owner_code,ediel_id) values ('${owner}','${c.id}','Annan nätägare','ANNAN','77777');
+    update metering_points set grid_owner_id='${owner}' where id='${foreign.id}';
+    insert into customer_supply_periods(company_id,customer_id,metering_point_id,start_date,status)
+      values ('${c.id}','${account.customer}','${later.id}','2026-11-16','active');
+    set session_replication_role=origin`)
+  for (const [payload, code] of wrongOnes) {
+    send(payload)
+    expect(await run(4), code).toBe('[]')
+    await expectAnswers(payload, functional(payload, code))
+    expect(await cases(payload), code).toEqual([])
+    await again(payload)
+  }
+  for (const point of [foreign, later]) expect(await values(point.id)).toEqual([])
+}, 300000)
+
 it('en godkänd och en avvisad enligt anvisningen (42)', async () => {
   const [a, b] = await points(2), ok = wire(a.external), bad = wrong(wire(b.external, 5, 15)), payload = file(ok, bad)
   send(payload)
