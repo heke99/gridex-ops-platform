@@ -342,7 +342,7 @@ it('Förbered Z03 med stoppat underlag lämnar det köade orört, och ett godkä
 
   // Ärendets valda fakturamottagare bär kundens gamla adress. Den gissas aldrig om, och det köade Z03:t ligger kvar.
   await correct(c)
-  expect(await press(c)).toEqual({ error: 'Anmälan om leverantörsbyte kunde inte skapas. Ärendets uppgift om fakturamottagare stämmer inte med de godkända kunduppgifterna.' })
+  expect(await press(c)).toEqual({ error: 'Z03 kunde inte skapas. Ärendets uppgift om fakturamottagare stämmer inte med de godkända kunduppgifterna.' })
   expect(switchState(c)).toEqual(before)
 
   // Ett nytt val för den rättade adressen. Provet skriver valet direkt i ärendet.

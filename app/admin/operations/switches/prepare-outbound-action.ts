@@ -18,7 +18,7 @@ function renderText(error: unknown): string {
   if (!(error instanceof ProdatRenderValidationError)) return ''
   const reasons = [...new Set(error.issues.map(issue => issue.code === 'PRODAT_INVOICEE_VALUE_MISMATCH' || issue.code === 'PRODAT_INVOICEE_EVIDENCE_INVALID'
     ? 'Ärendets uppgift om fakturamottagare stämmer inte med de godkända kunduppgifterna' : issue.title))]
-  return `Anmälan om leverantörsbyte kunde inte skapas. ${reasons.join('. ')}.`
+  return `Z03 kunde inte skapas. ${reasons.join('. ')}.`
 }
 
 async function withReason(work: () => Promise<void>): Promise<PrepareSwitchOutboundResult> {

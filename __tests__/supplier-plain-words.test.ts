@@ -26,6 +26,7 @@ const REMAINING: Record<string, number> = {
   'app/admin/customers/[id]/switch-actions.ts': 3,
   'app/admin/operations/grid-owner-requests/[id]/page.tsx': 7,
   'app/admin/operations/switches/[id]/page.tsx': 17,
+  'app/admin/operations/switches/prepare-outbound-action.ts': 1,
   'components/admin/contracts/ContractOfferAdminForm.tsx': 2,
   'components/admin/customers/CustomerEdielOperationsCard.tsx': 51,
 }

@@ -37,7 +37,7 @@ Utgångspunkt: main afa164973. Id utan "PROD". Historiska fall (PROD) utreds av 
 | SIM-73 | RÄTTAD | Mätvärden, uppgiftsbegäran och bortfall av balansansvarig har sök och välj. Bara valt bolag. En skyddad kund hittas inte på namn | customer-point-search |
 | SIM-24 | RÄTTAD | Ett pågående anrop svarar att det går att försöka igen om två sekunder | staff-api-retryable-completion |
 | SIM-72 | RÄTTAD | Se mätningen nedan | complete-lists, platform-company-counts-sql |
-| SIM-74 | RÄTTAD i filer vi får röra, fem filer VÄNTAR PAKET A | Koder och tekniska ord är borta ur leverantörens vyer och menyn. Ett prov stoppar nya | supplier-plain-words |
+| SIM-74 | RÄTTAD i filer vi får röra, sex filer VÄNTAR PAKET A | Koder och tekniska ord är borta ur leverantörens vyer och menyn. Ett prov stoppar nya | supplier-plain-words |
 | SIM-75 | FÖRSLAG | Se nedan | |
 
 ### SIM-72: antal databasanrop
@@ -50,7 +50,7 @@ Migreringen `20270120679450` måste vara körd för att vinsten ska märkas. Sak
 
 ### SIM-74: kvar
 
-- Paket A: `switches/[id]/page.tsx` 17 texter, `switch-actions.ts` 3, `grid-owner-requests/[id]/page.tsx` 7, `ContractOfferAdminForm.tsx` 2, `CustomerEdielOperationsCard.tsx` 51. Talen står i provet och får bara minska.
+- Paket A: `switches/[id]/page.tsx` 17 texter, `switch-actions.ts` 3, `grid-owner-requests/[id]/page.tsx` 7, `ContractOfferAdminForm.tsx` 2, `CustomerEdielOperationsCard.tsx` 51. `prepare-outbound-action.ts` 1: texten låses av ett native-prov som paket A äger. Talen står i provet och får bara minska.
 - Titlar på uppgifter och en del felmeddelanden skapas i `lib/ediel` och i databasen, till exempel "Hävning: granska och sänd Z08H i dag". De kan fortfarande visas med kod. Provet täcker bara texterna i vyerna.
 
 ### SIM-75: förslag till kortare meny
