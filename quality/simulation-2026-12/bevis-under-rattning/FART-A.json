@@ -1,6 +1,6 @@
 {
  "fall": "FART-A",
- "kord": "2026-12-31T13:08:10.169Z",
+ "kord": "2026-12-31T20:23:11.850Z",
  "resultat": "ALLA KONTROLLER STÄMMER",
  "kontroller": [
   {
@@ -17,10 +17,10 @@
   }
  ],
  "bevis": {
-  "sekunder": 99.986,
+  "sekunder": 93.239,
   "tider": [
    [
-    99.9,
+    93.2,
     2880,
     2
    ]
