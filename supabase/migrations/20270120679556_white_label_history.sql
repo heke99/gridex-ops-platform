@@ -21,6 +21,9 @@ CREATE INDEX white_label_company_periods_platform_idx ON public.white_label_comp
 ALTER TABLE public.white_label_company_periods ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.white_label_company_periods FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.white_label_company_periods TO service_role;
+INSERT INTO public.platform_table_classification (table_name, kind, rationale, null_company_meaning, classified_by) VALUES
+  ('white_label_company_periods', 'tenant', 'When a company belonged to a white-label platform, with its name and status when it left.', NULL, 'migration:20270120679556')
+ON CONFLICT (table_name) DO NOTHING;
 
 -- Tidigare byten finns i loggen. Saknas logg gäller dagens plattform sedan start, precis som siffrorna räknades förut.
 INSERT INTO public.white_label_company_periods (company_id, white_label_platform_id, valid_from, valid_to, company_name)

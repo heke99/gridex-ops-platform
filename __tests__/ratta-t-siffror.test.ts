@@ -118,6 +118,7 @@ describe('portföljens siffror', () => {
 
 describe('plattformens historik', () => {
   it('PROD-310 och PROD-269: historiken stannar hos rätt plattform och ett gammalt formulär nekas', async () => {
+    expect(await one(`select kind from platform_table_classification where table_name='white_label_company_periods'`)).toEqual({ kind: 'tenant' })
     const first = id(), second = id(), c = await company()
     await seed(db, `insert into white_label_platforms(id,name) values ('${first}','Ett'),('${second}','Två')`)
     await db.query('update companies set white_label_platform_id=$2 where id=$1', [c, first])

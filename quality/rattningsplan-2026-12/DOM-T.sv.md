@@ -99,6 +99,6 @@ Raderna läggs under `files` i `scripts/migration-history-manifest.additions.jso
 "20270120679553_selected_background_jobs.sql": "ec087dcc688833e141ac64a36bcdd0722f32e03399745c20b66df01df55feecd",
 "20270120679554_customer_file_deletion_hold.sql": "0e9a67ffcb44cd54a73672950b4a3a166c0fe3dfacbd517e53204f9afeb6202f",
 "20270120679555_portfolio_and_analytics_counts.sql": "b81e7202c4871218c54ff3a180d8897657637423323fabf1f2350d6ed066e913",
-"20270120679556_white_label_history.sql": "1e23869533003da08155b0a6841988ada700fbba301342918f99ad4129b06595",
+"20270120679556_white_label_history.sql": "b170ef93f9f5956f7524164e8ff071d3417e62f377b56bd95c39464de2eb5f54",
 "20270120679557_company_onboarding_single_path.sql": "3d21498cdc3c48b118221c5be5a6a7ffad47dd226022341defe1031e69441fe1"
 ```
