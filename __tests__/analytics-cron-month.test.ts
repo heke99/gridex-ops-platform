@@ -20,8 +20,9 @@ const jobs = [
   },
   {
     name: 'monthly analytics', path: 'analytics/monthly', handle: monthlyAnalytics,
-    defaultMonth: '2026-10-01', defaultWrites: ['2025-11-01', '2026-10-01', '2026-10-01'],
-    explicitWrites: ['2025-11-01', '2026-10-01', '2026-10-01'],
+    defaultMonth: '2026-10-01', // Elva äldre månader läses om för sig. Månaden själv byggs en gång.
+    defaultWrites: ['2025-11-01', '2026-09-01', '2026-10-01'],
+    explicitWrites: ['2025-11-01', '2026-09-01', '2026-10-01'],
   },
   {
     name: 'data quality', path: 'data-quality/scan', handle: dataQuality,
@@ -42,13 +43,14 @@ function request(path: string, months: string[] = [], authorized = true) {
 function roster(companies: string[]) {
   ports.from.mockImplementation((table: string) => {
     expect(table).toBe('companies')
+    let after = ''
     const chain = {
       select: () => chain,
       in: () => chain,
       // API-35 (270748771) pages the roster in keyset order.
-      gt: () => chain,
+      gt: (_column: string, id: string) => { after = id; return chain },
       order: () => chain,
-      limit: async () => ({ data: companies.map((id) => ({ id })), error: null }),
+      limit: async () => ({ data: companies.filter((id) => id > after).map((id) => ({ id })), error: null }),
     }
     return chain
   })
@@ -151,7 +153,7 @@ describe.each(jobs)('$name cron month', ({ handle, path, defaultMonth, defaultWr
 
 it.each([
   ['analytics/daily', dailyAnalytics, '0001-01', '0001-02', ['0001-02-01', '0001-01-01', '0001-02-01']],
-  ['analytics/monthly', monthlyAnalytics, '0001-11', '0001-12', ['0001-01-01', '0001-12-01', '0001-12-01']],
+  ['analytics/monthly', monthlyAnalytics, '0001-11', '0001-12', ['0001-01-01', '0001-11-01', '0001-12-01']],
   ['forecast/run', forecast, '9999-12', '9999-11', ['9999-11-01']],
 ] as const)('validates only the required additional month range for %s', async (path, handle, invalid, valid, writes) => {
   expect((await handle(request(path, [invalid]))).status).toBe(400)

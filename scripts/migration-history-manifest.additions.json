@@ -1060,10 +1060,10 @@
     "20270120679602_contract_closed_webhook.sql": "3e2820f276e1ead5b1cc63d7414d9180f26ca5890f8c682c6c7de36c69aa4bd0",
     "20270120679603_support_message_receipt.sql": "a90bcc9a30fbc58d945f06790040e1984e2f73ff9aa7339bb76dbed5b7b671b3",
     "20270120679604_portal_closure_failed_notice.sql": "3c1c54a77966799177c08de29f7e05f51b466cbd276f984e0ccbe16667a0520f",
-    "20270120679650_metering_months_stockholm.sql": "dd564bc5b514107fc5702b8802c89710ed02dc20ff81f5fd72ee2aa88f70c4b6",
+    "20270120679650_metering_months_stockholm.sql": "0788a7e108b48b8555feca00460d2ed86366febaec9d9b5ca82e0b90a896d3cc",
     "20270120679651_forecast_basis.sql": "842c00af836715d9ffbdeec927bc01c9b6c43c89c19243a1b7af9994f37c5e8c",
     "20270120679652_portfolio_zone_snapshot.sql": "af10af7a957fd1b740edd1e29f090f6f19ed4b6c0847d934e7152620ecdfe55a",
-    "20270120679653_analytics_completed_run_and_actuals.sql": "a0dd35b21dc9e0a30cb5535d7a303271919f45a82b4d3084eb6c384112bedfba",
+    "20270120679653_analytics_completed_run_and_actuals.sql": "483355d89cb9826602b5d003131503634c05631a42d9e3f3dc39d92a09781636",
     "20270120679654_price_readiness_stockholm_date.sql": "0ba2ac6c1ba013274c0f3fa848ea10db0ac892db5e747a7d588a2803786653e6",
     "20270120679655_price_preview_same_content.sql": "49d5cf32986b0422f0228a3346904c6b2c74bd0285f6e538abb2dbdb534d5d44",
     "20270120679656_running_import_index.sql": "073b68f4897f1436e5fa9c1aada06d6dafb202c0f3a1215d6cc5ab1dbadf690e",
@@ -1114,6 +1114,9 @@
     "20270120679301_e66_sender_and_supply_time.sql": "f15b40f4f7e456ea081fc9e2bcc2b955baa5c5035f5b3f014037abe359f7e39e",
     "20270120679302_ediel_rule_edition_utilts_header.sql": "3c9a148d8f67e21385646dc51969a1d81095eb5ee5aa1459809e0de93032f045",
     "20270120679850_metering_mail_cases.sql": "d8b542f66b0a4dd457e562de6c01fd31b02ecf4baa9b4dc8c9a73934689fe075",
-    "20270120679900_case_overview.sql": "7e5c19a42746a3788f5b0227025a1b44f4dbb236a9d3cd9c4e9ee815f8418114"
+    "20270120679900_case_overview.sql": "7e5c19a42746a3788f5b0227025a1b44f4dbb236a9d3cd9c4e9ee815f8418114",
+    "20270120679657_metering_months_rebuild.sql": "ece8f507a5819dcaaee54bea1d6d6791f78c417fc5c4a2fa7e2431de611cf88f",
+    "20270120679658_metering_request_sending.sql": "46ab7b78c97f799fe3ad19de76f5400bf4169dfb4fe6719166f2edcfcf31e506",
+    "20270120679659_spot_import_alarm.sql": "eec164da632569671d3cf8b27424450487b7c4298357582d0f45a5fdfebc4769"
   }
 }

@@ -32,6 +32,8 @@ const io = vi.hoisted(() => ({
   taskApi: vi.fn(),
 }))
 
+vi.mock('@/lib/metering/requestSettings', () => ({ automaticMeteringRequestsEnabled: async () => true, meteringRequestEnvironment: async () => 'test' }))
+vi.mock('@/lib/ediel/utilts/e73LocationReview', async original => ({ ...await original<object>(), staffE73Document: async () => 'document' }))
 vi.mock('@/lib/cis/db', () => ({ createGridOwnerDataRequest: io.createRequest }))
 vi.mock('@/lib/ediel/flows/shared', () => ({ resolveOutboundRuntimeEnvironment: async () => 'test' }))
 vi.mock('@/lib/cis/edielAutomation', () => ({ ensureAndPrepareUtiltsFromDataRequest: io.prepareRequest }))
@@ -138,7 +140,7 @@ beforeEach(() => {
   io.nextPageError = null
   io.repeatPage = false
   io.createRequest.mockReset().mockImplementation(async input => ({ id: 'synthetic-request',
-    automation_origin: input.automationOrigin, automation_key: input.automationKey, request_payload: input.requestPayload,
+    automation_origin: input.automationOrigin, authorization_document_id: input.authorizationDocumentId, automation_key: input.automationKey, request_payload: input.requestPayload,
   }))
   io.prepareRequest.mockReset().mockResolvedValue(undefined)
   io.createTask.mockReset().mockResolvedValue(undefined)

@@ -240,6 +240,13 @@
       "reason": "ATT_RATTA"
     },
     {
+      "file": "lib/ediel/energySharing/sModeEndWatch.ts",
+      "table": "ediel_energy_sharing_s_activations",
+      "kommenterade": 1,
+      "reason": "PLATTFORMSJOBB_ALLA_BOLAG",
+      "note": "Bevakningen av energidelning utgår från gällande bevis för alla aktiva bolag och prövar sedan varje bolag för sig i databasen."
+    },
+    {
       "file": "lib/ediel/flows/inboundBusinessStateMachineLegacy.ts",
       "table": "(dynamisk: table)",
       "count": 1,
