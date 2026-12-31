@@ -245,7 +245,7 @@ it('keeps the receipt when the name is unavailable',async()=>{
   savedRows({audit_logs:{data:audit,error:null},user_profiles:{data:null,error:{message:'private'}}})
   const html=await reload(true)
   expect(html).toContain('Kvitto '+audit.id)
-  expect(html).toContain('Namnet kunde inte hämtas')
+  expect(html).toContain('en administratör (namnet kunde inte hämtas)')
 })
 it.each([{data:null,error:{message:'private'}},{data:{...audit,metadata:{sourceSha256:'e'.repeat(64)}},error:null}])(
   'offers no comparison when the receipt cannot be verified %#',async reply=>{
