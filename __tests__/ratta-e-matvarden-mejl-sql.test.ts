@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { addBusinessDays } from '@/lib/ediel/rules/calendar/sfs1930_173'
+import { addCalendarDays, stockholmDateForInstant } from '@/lib/time/stockholm'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
 import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteServiceClient'
@@ -80,6 +82,13 @@ const edielValue = (n: number, start: string, end: string, kwh: number) => db.ex
   insert into public.metering_values(company_id, customer_id, site_id, metering_point_id, reading_type, direction, value_kwh, unit, read_at, period_start, period_end, source_system, source_ediel_message_id, is_current)
     values ('${A}', '${customer}', '${site}', '${point}', 'consumption', 'consumption', ${kwh}, 'kWh', '${end}', '${start}', '${end}', 'ediel', '${id(n)}', true);
   alter table public.metering_values enable trigger all;`)
+
+/** Flyttar alla mejl bakåt så att begäran gick för exakt så många arbetsdagar sedan, även över helger. */
+const age = async (businessDays: number) => {
+  const today = stockholmDateForInstant(new Date()); let sent = today
+  while (addBusinessDays(sent, businessDays) > today) sent = addCalendarDays(sent, -1)
+  await seed(`update public.manual_email_outbox set sent_at = sent_at - (select date_trunc('day', min(sent_at)) - '${sent}T00:00:00Z'::timestamptz from public.manual_email_outbox)`)
+}
 
 beforeAll(async () => {
   process.env.GRIDEX_MANUAL_OPS_ENVIRONMENT = 'production'
@@ -228,19 +237,19 @@ describe('mejlet', () => {
   })
   it('påminner två gånger med mellanrum och lämnar sedan över till en person', async () => {
     await turnOn(); await refuse(TECHNICAL); await sweep(); await send()
-    const day = async (days: number) => { await seed(`update public.manual_email_outbox set sent_at = sent_at - interval '${days} days'`); await sweep(); await send(); await sweep() }
+    const day = async (businessDays: number) => { await age(businessDays); await sweep(); await send(); await sweep() }
     await day(4); expect(state.sent).toHaveLength(1)
-    await day(7); expect(state.sent).toHaveLength(2)
-    await sweep(); await send(); expect(state.sent).toHaveLength(2)
-    await day(8); expect(state.sent).toHaveLength(3)
+    await day(5); expect(state.sent).toHaveLength(2)
+    await day(9); expect(state.sent).toHaveLength(2)
+    await day(10); expect(state.sent).toHaveLength(3)
     expect(state.sent[2].text).toContain('sista påminnelse')
-    await day(12); await day(10); expect(state.sent).toHaveLength(3)
+    await day(15); await day(20); expect(state.sent).toHaveLength(3)
     expect(await theCase()).toMatchObject({ status: 'behover_atgard', action_code: 'inget_mejlsvar' })
   })
 })
 
 describe('uteblivet svar och eget val', () => {
-  const silent = () => seed(`update public.ediel_messages set message_sent_at = now() - interval '12 days'`)
+  const silent = () => seed(`update public.ediel_messages set message_sent_at = now() - interval '20 days'`)
   it('föreslår mejl efter fristen men skickar inte självt', async () => {
     await turnOn(); await sweep(); expect(await theCase()).toBeUndefined()
     await silent(); await sweep(); await send()
@@ -370,7 +379,7 @@ describe('hela kedjan genom de riktiga rutterna', () => {
     expect((await theCase()).information_request_id).toBeTruthy(); expect(state.sent).toEqual([])
     await turnOn(); await cron(); await outbox(); await cron()
     expect([(await theCase()).status, state.sent.length]).toEqual(['vantar_pa_svar', 1])
-    await seed(`update public.manual_email_outbox set sent_at = sent_at - interval '8 days'; update public.grid_owner_information_requests set sent_at = sent_at - interval '8 days'`)
+    await age(5)
     await cron(); await outbox(); await cron(); await outbox()
     expect(state.sent).toHaveLength(2); expect(state.sent[1].subject).toMatch(/påminnelse/i)
 
