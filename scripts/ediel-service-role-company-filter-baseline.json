@@ -424,6 +424,13 @@
       "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID"
     },
     {
+      "file": "lib/ediel/outbox/readinessGuard.ts",
+      "table": "platform_actor_routes",
+      "kommenterade": 1,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID",
+      "note": "Aktörernas vägar är ett gemensamt register utan bolagskolumn. Frågan läser bara mottagarens verifierade väg i testmiljön."
+    },
+    {
       "file": "lib/ediel/outbox/routeContract.ts",
       "table": "ediel_certificates",
       "count": 1,

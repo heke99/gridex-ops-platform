@@ -70,7 +70,7 @@ const KEPT: Record<string, string[]> = {
   'Kundens ersättning för produktion är oreglerad.': ['production_compensation_review', 'production_credit_review', 'production_final_payout', 'production_invoice_refused', 'production_offset_review', 'production_own_invoice', 'production_payout_mandate',
     'production_self_billing_terms', 'production_specification', 'production_vat_limit_near', 'production_vat_limit_over', 'production_vat_status', 'production_without_invoice', 'production_zero_invoice_delivery'],
   'Energidelningen och kundens behörigheter avslutas var för sig.': ['cancelled_permission_request', 'energy_sharing_end_not_sent', 'energy_sharing_end_review', 'energy_sharing_end_unanswered', 'energy_sharing_request_again', 'energy_sharing_request_unanswered'],
-  'Ärendet handlar om kundens rätt, ånger eller avtal och gäller även efter avslutet.': ['contact_customer', 'contract_end_notice_manual', 'contract_end_review', 'customer_rejected_followup', 'customer_withdrawal_followup', 'duplicate_review', 'external_contract_intake_review', 'gdpr_restriction_reassessment'],
+  'Ärendet handlar om kundens rätt, ånger eller avtal och gäller även efter avslutet.': ['contact_customer', 'contract_end_notice_manual', 'contract_end_review', 'customer_rejected_followup', 'customer_withdrawal_followup', 'portal_contract_withdrawal_review', 'duplicate_review', 'external_contract_intake_review', 'gdpr_restriction_reassessment'],
   'Ärendet gäller bolaget och inte kunden.': ['brp_daily_review', 'ediel_actor_test_watch', 'ediel_brp_loss_obstacle', 'ediel_brp_loss_overdue', 'ediel_brp_loss_restore'],
 }
 /** Uttryck som inte är en fast typ. Koden skickar vidare en typ som läses där den bestäms, eller skapar typerna som står här. */
@@ -135,11 +135,11 @@ it('en utebliven kvittens syns fortfarande efter avslutet, och bevakningen skapa
 })
 
 it.each(['terminate', 'move_out'])('%s avbryter vanligt arbete men inte det som någon annan väntar på', async mode => {
-  const kept = ['energy_sharing_end_not_sent', 'energy_sharing_request_unanswered', 'final_invoice_pending', 'grid_termination_notice', 'production_credit_review']
+  const kept = ['energy_sharing_end_not_sent', 'energy_sharing_request_unanswered', 'final_invoice_pending', 'grid_termination_notice', 'portal_contract_withdrawal_review', 'production_credit_review']
   for (const t of [a, b]) for (const type of [...kept, 'customer_data_review']) await open(t, type, { sourceId: uid(7), edielMessageId: uid(7), contractId: uid(7), invoiceId: uid(7) })
   await close(a, mode)
   expect((await cases()).filter(row => row.company_id === CLIENT_A)).toEqual(['customer_data_review', ...kept].map(task_type => ({ company_id: CLIENT_A, task_type, status: task_type === 'customer_data_review' ? 'cancelled' : 'open' })))
-  expect((await cases()).filter(row => row.company_id === CLIENT_B).map(row => row.status)).toEqual(Array(6).fill('open'))
+  expect((await cases()).filter(row => row.company_id === CLIENT_B).map(row => row.status)).toEqual(Array(7).fill('open'))
 })
 
 const ahead = (t: Signable, id: string) => seed(db, `insert into supplier_switch_requests(id,company_id,customer_id,site_id,metering_point_id,request_type,status,incoming_supplier_name,confirmed_start_date)

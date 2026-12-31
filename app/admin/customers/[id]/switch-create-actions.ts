@@ -415,7 +415,7 @@ async function ensureSupplierRecord(params: {
     contract_email: null,
     website: null,
     phone: supplierPhone,
-    notes: "Skapad direkt från kundkortets switchflöde.",
+    notes: "Skapad direkt från kundkortet.",
     is_active: true,
   });
 
@@ -716,7 +716,7 @@ export async function createDynamicSupplierSwitchRequestAction(
     ) ?? null;
 
   if (!meteringPoint) {
-    throw new Error("Kunde inte hitta kandidat-mätpunkt för switchärendet");
+    throw new Error("Kunde inte hitta en mätpunkt för leverantörsbytet");
   }
 
   const resolvedGridOwnerId = meteringPoint.grid_owner_id ?? refreshedSite.grid_owner_id ?? null;
@@ -794,7 +794,7 @@ export async function createDynamicSupplierSwitchRequestAction(
       event_type: "created",
       event_status: "success",
       created_by: user.id,
-      message: plan?.review?.message ?? plan?.change ?? "Switchärende skapat från kundkortets dynamiska switchpanel.",
+      message: plan?.review?.message ?? plan?.change ?? "Leverantörsbytet skapades från kundkortet.",
       payload: {
         requestType,
         switchDirection,

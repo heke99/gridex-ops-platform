@@ -509,7 +509,77 @@ function reviewedGridOwnerFixture(file: string, bytes: Buffer) {
   if (sha256(source) !== '427b32b20c6516f2eb0e6a1d061acb6948343cf3fffc5704f8fecd6d823963f6') throw Error('fixture_reviewed_grid_owner_digest_mismatch')
   return Buffer.from(source)
 }
+// Reproduce only the reviewed historical producer. The current native fixture
+// must still pass the signed dates and check the resulting scope in the database.
+function reviewedBoundedPoaFixture(file: string, bytes: Buffer) {
+  if (file !== 'scripts/helpers/ediel-normal-switch-native-fixture.ts'
+    || sha256(bytes) !== '86ef2ffc09440a97a4d4100a683ebfaba0ebc7102f69c7c47fa87efd9481082a') return bytes
+  const steps: [string, string][] = [
+    [' const signedPoa=await savePowerOfAttorney(', ' await savePowerOfAttorney('],
+    [' // The authorization must fit the exact signed mandate. Null bounds would make it unlimited.\n' +
+      " expect(signedPoa).toMatchObject({id:poa.id,company_id:companyId,customer_id:customerId,status:'signed',valid_from:'2026-01-01',valid_to:'2099-01-01'})\n", ''],
+    [',validFrom:signedPoa.valid_from,validTo:signedPoa.valid_to', ''],
+    [" const scope=await supabaseService.from('authorization_scopes').select('status,valid_from,valid_to')\n" +
+      "  .eq('company_id',companyId).eq('customer_id',customerId).eq('authorization_document_id',authorizationDocumentId!).single()\n" +
+      ' expect(scope.error).toBeNull()\n' +
+      " expect(scope.data).toEqual({status:'active',valid_from:signedPoa.valid_from,valid_to:signedPoa.valid_to})\n", ''],
+  ]
+  let source = bytes.toString('utf8')
+  for (const [current, previous] of steps) {
+    if (source.split(current).length !== 2) throw Error('fixture_reviewed_poa_bounds_inverse_not_exact')
+    source = source.replace(current, () => previous)
+  }
+  if (sha256(source) !== '2aad3051d218bf78933bb969997715640343b8ae314a3fffe68fdc48060cac19') throw Error('fixture_reviewed_poa_bounds_digest_mismatch')
+  return Buffer.from(source)
+}
+// This only reconstructs the reviewed bytes for the finite Git port above.
+// The real helper and its two independent operators are never replaced at runtime.
+function reviewedMethodFixture(file: string, bytes: Buffer) {
+  if (file !== 'scripts/helpers/ediel-normal-switch-native-fixture.ts'
+    || sha256(bytes) !== '09081f6a9e72ce6df0cb06da7139ba8b3fc1a12ed464e591962aee0b57d789fe') return bytes
+  let text = bytes.toString('utf8')
+  const undo = (part: string, old: string, count = 1) => {
+    const pieces = text.split(part)
+    if (pieces.length !== count + 1) throw Error('fixture_reviewed_method_inverse_not_exact')
+    text = pieces.join(old)
+  }
+  undo("import {registerNativeRequestedMethod} from './nativeRequestedMethod'\n", '')
+  undo(';unqualifiedIntake?:true', '', 2)
+  undo("createBilateralSourceOperator(companyId,['metering.read','metering.write',", 'createBilateralSourceOperator(companyId,[', 2)
+  const start = ' // The unqualified-source rejection test needs the original direct declaration\n' +
+    ' // and exactly zero issuer qualifications. It never requests an outbound message.\n' +
+    ' if(input.unqualifiedIntake && input.deferOriginal){\n'
+  const end = ' }else{\n   await registerNativeRequestedMethod(companyId,contractId,pdfBuffer,brpUploader,brpReviewer,sql,literal)\n }\n'
+  const branch = text.slice(text.indexOf(start) + start.length, text.indexOf(end))
+  undo(start + branch + end, branch.replace(/^  /gm, ''))
+  if (sha256(text) !== '86ef2ffc09440a97a4d4100a683ebfaba0ebc7102f69c7c47fa87efd9481082a') throw Error('fixture_reviewed_method_digest_mismatch')
+  return Buffer.from(text)
+}
+
+// The complete current file and the exact reconstruction are both pinned.
+// Undo only the opt-in corrected-source test setup, from the last hunk backwards.
+function reviewedCorrectionFixture(file: string, bytes: Buffer) {
+  if (file !== 'scripts/helpers/ediel-normal-switch-native-fixture.ts'
+    || sha256(bytes) !== 'c7de34b5cf91bff53fb39cca3619823d491e43f7e88f73083f25a914d95c4c12') return bytes
+  const lines = bytes.toString('utf8').split('\n')
+  lines.splice(374, 9)
+  lines.splice(346, 1, "  jsonb_build_object('nameParts',jsonb_build_array(${literal(customerName)}),'streetParts',jsonb_build_array('Testgatan 1'),'postalCode','123 45','city','Teststad','country','SE'),")
+  lines.splice(267, 14, "  const signed=await withEarlierAgreement(sql,()=>signInvoiceTestContractCanonically({companyId,customerId,contractId,actorUserId}))")
+  lines.splice(165, 1, "  power_of_attorney_required:true,valid_from:'2026-09-24'}")
+  lines.splice(163, 1, "  terms_version:'test-v1',spot_markup_ore_per_kwh:4,monthly_fee_sek:49,invoice_fee_sek:19,default_binding_months:0,")
+  lines.splice(112, 1, " const signerIdentity='199001011234'")
+  lines.splice(110, 1, " const customerName=input.customerName??(business?'Synthetic Own Customer AB':'Synthetic Own Customer')")
+  lines.splice(107, 2)
+  lines.splice(62, 42, "type NormalSwitchFixtureInput={gridOwnerFixture?:'shared-intake'|'test-distributor';requestedStartDate?:string;requestedStartMode?:'earliest_possible'|'specific_date';external?:string;provider?:(email:string)=>void;initialSubtype?:'L'|'H';customerName?:string;customerType?:'private'|'business';createSwitchRequest?:(input:NormalSwitchNativeRequestInput)=>Promise<string>}")
+  lines.splice(6, 3, "import {createHmac,createHash,randomInt,randomUUID} from 'node:crypto'")
+  const previous = Buffer.from(lines.join('\n'))
+  if (sha256(previous) !== '09081f6a9e72ce6df0cb06da7139ba8b3fc1a12ed464e591962aee0b57d789fe') throw Error('fixture_reviewed_correction_digest_mismatch')
+  return previous
+}
 function reviewedProducerFixture(file: string, bytes: Buffer) {
+  bytes = reviewedCorrectionFixture(file, bytes)
+  bytes = reviewedMethodFixture(file, bytes)
+  bytes = reviewedBoundedPoaFixture(file, bytes)
   bytes = reviewedGridOwnerFixture(file, bytes)
   bytes = reviewedNotNullFixture(file, bytes)
   if (file === 'scripts/ediel-source-owner-native.config.ts') bytes = reviewedPoaConfig(bytes)
@@ -1420,4 +1490,71 @@ it('refuses an unreviewed owner scope inside the normal switch helper', () => {
   const altered = current.replace('sharedIntakeOwner?null:companyId', 'sharedIntakeOwner?companyId:null')
   expect(altered).not.toBe(current)
   expect(() => reviewedProducerFixture(file, Buffer.from(altered))).toThrow(/fixture_reviewed_/)
+})
+
+it('replays the exact correction fixture only in the modeled historical port', () => {
+  const file = 'scripts/helpers/ediel-normal-switch-native-fixture.ts'
+  const current = readFileSync(file)
+  const prior = reviewedCorrectionFixture(file, current)
+  expect(sha256(current)).toBe('c7de34b5cf91bff53fb39cca3619823d491e43f7e88f73083f25a914d95c4c12')
+  expect(sha256(prior)).toBe('09081f6a9e72ce6df0cb06da7139ba8b3fc1a12ed464e591962aee0b57d789fe')
+  expect(reviewedCorrectionFixture(file, prior)).toBe(prior)
+  expect(reviewedCorrectionFixture('other.ts', current)).toBe(current)
+  expect(reviewedProducerFixture(file, current)).toEqual(reviewedProducerFixture(file, prior))
+  const changed = Buffer.from(current.toString('utf8').replace('p_poa_accepted:false', 'p_poa_accepted:true'))
+  expect(changed).not.toEqual(current)
+  expect(() => reviewedProducerFixture(file, changed)).toThrow('fixture_reviewed_normal_source_unavailable')
+})
+
+it('restores the exact prior producer only for the reviewed requested-method change', () => {
+  const file = 'scripts/helpers/ediel-normal-switch-native-fixture.ts'
+  const current = reviewedCorrectionFixture(file, readFileSync(file))
+  const prior = reviewedMethodFixture(file, current)
+  expect(sha256(current)).toBe('09081f6a9e72ce6df0cb06da7139ba8b3fc1a12ed464e591962aee0b57d789fe')
+  const method = readFileSync('scripts/helpers/nativeRequestedMethod.ts')
+  expect(sha256(method)).toBe('20b7732f34655b5d8684e1964178218de15c880b4ae255575c511c87aa7c7cf2')
+  const firstVersion = method.toString('utf8')
+    .replace('  previousDeclarationId: string | null = null,\n', '')
+    .replace("sourceVersion: previousDeclarationId ? '2' : '1',\n      previousDeclarationId,", "sourceVersion: '1',\n      previousDeclarationId: null,")
+  expect(sha256(Buffer.from(firstVersion))).toBe('256170808359ec2e5b81306f7dcdfbe56fd955a5e4cc49716efd90a4abf2e3e0')
+  expect(sha256(prior)).toBe('86ef2ffc09440a97a4d4100a683ebfaba0ebc7102f69c7c47fa87efd9481082a')
+  expect(reviewedMethodFixture(file, prior)).toBe(prior)
+  expect(reviewedMethodFixture('other.ts', current)).toBe(current)
+  expect(reviewedProducerFixture(file, current)).toEqual(reviewedProducerFixture(file, prior))
+})
+
+it.each([
+  ['same operator', 'pdfBuffer,brpUploader,brpReviewer,sql,literal', 'pdfBuffer,brpUploader,brpUploader,sql,literal'],
+  ['permission', "'metering.read','metering.write','communication.read'", "'metering.read','communication.read'"],
+  ['negative branch', 'input.unqualifiedIntake && input.deferOriginal', 'input.deferOriginal'],
+])('rejects altered requested-method evidence for %s', (_name, from, to) => {
+  const file = 'scripts/helpers/ediel-normal-switch-native-fixture.ts'
+  const source = readFileSync(file, 'utf8')
+  const altered = Buffer.from(source.replace(from, to))
+  expect(altered.toString('utf8')).not.toBe(source)
+  expect(() => reviewedProducerFixture(file, altered)).toThrow('fixture_reviewed_normal_source_unavailable')
+})
+
+it('restores only the exact predecessor of the bounded mandate fixture', () => {
+  const file = 'scripts/helpers/ediel-normal-switch-native-fixture.ts'
+  const current = reviewedMethodFixture(file, reviewedCorrectionFixture(file, readFileSync(file)))
+  const prior = reviewedBoundedPoaFixture(file, current)
+  expect(sha256(prior)).toBe('2aad3051d218bf78933bb969997715640343b8ae314a3fffe68fdc48060cac19')
+  expect(sha256(current)).toBe('86ef2ffc09440a97a4d4100a683ebfaba0ebc7102f69c7c47fa87efd9481082a')
+  expect(reviewedBoundedPoaFixture(file, prior)).toBe(prior)
+  expect(reviewedBoundedPoaFixture('other.ts', current)).toBe(current)
+  expect(reviewedProducerFixture(file, current)).toEqual(reviewedProducerFixture(file, prior))
+})
+
+it.each([
+  ['missing start', 'validFrom:signedPoa.valid_from', 'validFrom:null'],
+  ['unbounded end', 'validTo:signedPoa.valid_to', 'validTo:null'],
+  ['wrong customer', ".eq('customer_id',customerId).eq('authorization_document_id'", ".eq('customer_id',companyId).eq('authorization_document_id'"],
+  ['missing scope check', ' expect(scope.error).toBeNull()\n', ''],
+])('rejects altered mandate evidence for %s', (_name, from, to) => {
+  const file = 'scripts/helpers/ediel-normal-switch-native-fixture.ts'
+  const source = readFileSync(file, 'utf8')
+  const altered = Buffer.from(source.replace(from, to))
+  expect(altered.toString('utf8')).not.toBe(source)
+  expect(() => reviewedProducerFixture(file, altered)).toThrow('fixture_reviewed_normal_source_unavailable')
 })

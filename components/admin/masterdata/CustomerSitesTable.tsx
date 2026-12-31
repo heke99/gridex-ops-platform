@@ -68,7 +68,7 @@ export default function CustomerSitesTable({
  Inga anläggningar ännu
  </h3>
  <p className="mt-2 text-sm text-slate-700 ">
- Lägg till första anläggningen för att senare koppla mätpunkter, avtal och switchflöden.
+ Lägg till första anläggningen för att senare koppla mätpunkter, avtal och leverantörsbyten.
  </p>
  </div>
  )

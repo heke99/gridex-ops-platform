@@ -1,6 +1,6 @@
 import { readByIds } from '@/lib/db/completeRead'
 import { readCompanyCounts } from '@/lib/platform/companyCounts'
-import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { platformCompanyPage } from '@/lib/tenant/activeCompanies'
 import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
@@ -52,8 +52,9 @@ async function platformAnalyticsCount(
 
 type MonthlyMetric = { company_id: string; metering_values_missing: number | null; forecast_kwh: number | null; actual_kwh: number | null }
 
+// Plattformens översikt läser avsiktligt flera bolag på en gång.
 async function readMonthlyMetrics(companyIds: string[], month: string): Promise<Map<string, MonthlyMetric>> {
-  const rows = await readByIds<MonthlyMetric>(companyIds, ids => supabaseService.from('company_monthly_metrics')
+  const rows = await readByIds<MonthlyMetric>(companyIds, ids => tenantDb(ids[0]).unscoped().from('company_monthly_metrics')
     .select('company_id,metering_values_missing,forecast_kwh,actual_kwh').eq('month', monthStart(month)).in('company_id', ids),
   { key: row => row.company_id })
   return new Map(rows.map(row => [row.company_id, row]))
@@ -64,11 +65,14 @@ export async function readPlatformOverview(month = monthStart()) {
   if (companies === null) return null
   // Display the usual newest companies first. The page ranks open deviations separately.
   companies.sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? '') || a.id.localeCompare(b.id))
-  const counted = await readCompanyCounts(companies.map(company => company.id), 'overview').catch(() => null)
-  if (counted) {
-    const metrics = await readMonthlyMetrics(companies.map(company => company.id), month).catch(() => null)
-    return companies.map(company => {
-      const { count } = counted.get(company.id)!
+  // Bara en databas utan räkningen (null) går vidare till den äldre läsningen. Andra fel gör översikten oläsbar.
+  const counted = await readCompanyCounts(companies.map(company => company.id), 'overview').catch(() => undefined)
+  if (counted === undefined) return null
+  const metrics = counted && await readMonthlyMetrics(companies.map(company => company.id), month).catch(() => null)
+  return mapWithConcurrency(companies, 8, async company => {
+    const counts = counted?.get(company.id)
+    if (counts) {
+      const { count } = counts
       const metric = metrics?.get(company.id)
       return {
         companyId: company.id,
@@ -84,10 +88,8 @@ export async function readPlatformOverview(month = monthStart()) {
         forecastKwh: nullableNumber(metric?.forecast_kwh),
         actualKwh: nullableNumber(metric?.actual_kwh),
       }
-    })
-  }
-  // Den samlade räkningen saknas eller misslyckades: läs bolag för bolag, där ett fel visas som okänt.
-  return mapWithConcurrency(companies, 8, async company => {
+    }
+    // Äldre databas, eller ett bolag som var för tungt. Ett fel visas då som okänt.
     const [failedEdiel, unresolvedEdiel, openIssues, customers, meteringPoints, customerBlockers, metric] = await Promise.all([
       platformAnalyticsCount('ediel_messages', company.id, ['failed', 'error', 'rejected', 'blocked']),
       platformAnalyticsCount('ediel_messages', company.id, ['pending', 'queued', 'received', 'manual_review']),

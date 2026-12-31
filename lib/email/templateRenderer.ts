@@ -105,12 +105,23 @@ function renderValue(
   )
 }
 
+// Saknar bolaget kontaktadress tas meningen om den bort. Kundens egen adress visas aldrig som kontakt.
+const CONTACT_SENTENCE = /(?:^|(?<=[.>!?]))[^.<>{}!?]*\{\{\s*support_email\s*\}\}[^.<>{}!?]*[.!?]/g
+function withoutMissingContact(template: CompanyEmailTemplate, variables: EmailTemplateVariables): CompanyEmailTemplate {
+  // Bara den som uttryckligen skickar en tom adress. Okänd adress (null) nekas som tidigare.
+  if (variables.support_email !== '') return template
+  return { ...template,
+    body_html: template.body_html.replace(CONTACT_SENTENCE, '').replace(/<p>\s*<\/p>/g, ''),
+    body_text: template.body_text ? template.body_text.replace(CONTACT_SENTENCE, '').trim() : template.body_text }
+}
+
 export function renderEmailTemplate(
-  template: CompanyEmailTemplate,
+  source: CompanyEmailTemplate,
   variables: EmailTemplateVariables,
   options: { eventKey?: string | null } = {},
 ) {
-  validateEmailTemplateVariableContract(template, options.eventKey)
+  validateEmailTemplateVariableContract(source, options.eventKey)
+  const template = withoutMissingContact(source, variables)
   const subject = renderValue(
     template.subject,
     variables,

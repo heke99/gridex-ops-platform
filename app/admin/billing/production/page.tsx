@@ -36,7 +36,8 @@ function examplePrice(settings: ProductionSettings | null, compensation: Compens
   const model = settings?.terms.receipt_terms?.price_model ?? settings?.terms.production_contract?.price_model ?? null
   const value = (key: string, fallback: string) => typeof model?.[key] === 'string' ? model[key] : fallback
   return { own: model !== null, priceOrePerKwh: value('fixedOrePerKwh', '100'), adjustmentOrePerKwh: value('adjustmentOrePerKwh', '0'), monthlyFeeSekExVat: value('monthlyFeeSekExVat', '0'),
-    feeVatPercent: compensation?.feeVatPercent ?? '25', feeVatConfirmed: Boolean(compensation?.feeVatConfirmedBy), quarterHour: model?.kind === 'quarter_hour', negativePrice: model?.negativePrice === 'pay_negative' ? 'pay_negative' : 'floor_zero' }
+    feeVatPercent: compensation?.feeVatPercent ?? '25', feeVatConfirmed: Boolean(compensation?.feeVatConfirmedBy), quarterHour: model?.kind === 'quarter_hour', negativePrice:
+      model?.negativePrice === 'pay_negative' || model?.negativePrice === 'pay_negative_spot_only' ? model.negativePrice : 'floor_zero' }
 }
 
 export default async function ProductionPage({ searchParams }: { searchParams?: Promise<{ manad?: string | string[]; rapport?: string | string[]; utbetalningar?: string | string[]; specifikationer?: string | string[] }> } = {}) {
@@ -53,7 +54,7 @@ export default async function ProductionPage({ searchParams }: { searchParams?: 
   // Varje del läses för sig. Den som saknar behörighet till en del ser ändå resten.
   const [company, settlement, history, settings, compensation, selfBilling, overview, waiting, report, retention, specifications, canWrite, canPay] = await Promise.all([
     getCompanyById(companyId), readSettlementSettings(companyId, actor).catch(() => null), readSettlementHistory(companyId, actor).catch(() => null),
-    readProductionSettings(companyId, actor).catch(() => null), readCompensationSettings(companyId, actor).catch(() => null),
+    readProductionSettings(companyId, actor, 'editor').catch(() => null), readCompensationSettings(companyId, actor).catch(() => null),
     selfBillingRpc<Configuration>('ediel_read_self_billing_v1', { p_company_id: companyId, p_actor_user_id: actor }).catch(() => null),
     readPayoutOverview(companyId, actor).catch(() => null), readProductionWithoutInvoice(companyId, actor, month).catch(() => null),
     readMonthReport(companyId, actor, reportMonth).catch(() => null), readProductionRetention(companyId, actor).catch(() => null),
@@ -90,7 +91,7 @@ export default async function ProductionPage({ searchParams }: { searchParams?: 
           {settings ? TERMS.map(([kind, name, about]) => (
             <details key={kind} className="rounded-2xl border border-slate-200 p-4"><summary className="cursor-pointer font-bold">{name}{settings.terms[kind] ? ` · gäller sedan ${settings.terms[kind].valid_from}` : ' · inget sparat'}</summary>
               <p className="my-3 text-sm text-slate-700">{about}</p>
-              <SettingsForm action={saveCompanyTermsAction} companyId={companyId} button="Spara ny version" canWrite={canWrite}><input type="hidden" name="kind" value={kind} /><fieldset disabled={!canWrite} className="grid gap-4"><TermsFields kind={kind} current={settings.terms[kind]} today={settings.today} /></fieldset></SettingsForm>
+              <SettingsForm action={saveCompanyTermsAction} companyId={companyId} button="Spara ny version" canWrite={canWrite}><input type="hidden" name="kind" value={kind} /><fieldset disabled={!canWrite} className="grid gap-4"><TermsFields receiptDraft={settings.receiptDraft} kind={kind} current={settings.terms[kind]} today={settings.today} /></fieldset></SettingsForm>
             </details>
           )) : unread('Pris och villkor')}
         </section>

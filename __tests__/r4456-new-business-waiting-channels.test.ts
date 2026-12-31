@@ -56,6 +56,8 @@ beforeAll(async () => {
   vi.stubGlobal('React', React)
   io.db = await createNewBusinessDatabase()
   await applyForwardMigration(io.db, '20270101100000_new_business_waits_for_actor_test')
+  await applyForwardMigration(io.db, '20270120679288_signed_contract_source_check.sql')
+  await applyForwardMigration(io.db, '20270120679291_production_receipt_terms_evidence.sql')
   // Produktionens egna nycklar och villkor saknas i schemafilen. Här gäller de för allt som skrivs.
   await io.db.exec(addProductionConstraints(false))
   await seed(io.db, `insert into companies(id,name,status,is_active) values ('${TEST_COMPANY}','Testmiljö','active',true); ${testMark(TEST_COMPANY)}`)
@@ -72,8 +74,14 @@ afterAll(() => io.db.close())
 describe('utan godkänt aktörstest', () => {
   it('signeringslänken säger före och efter att avtalet väntar, och aldrig att det är signerat', async () => {
     const t = contracts.link
+    const order = await page(t)
+    expect(order).toContain('Beställ el med betalningsskyldighet')
+    expect(order.match(/<input[^>]*name="payment_obligation"[^>]*>/)?.[0]).toContain('required')
+    expect(order.match(/<input[^>]*name="payment_obligation"[^>]*>/)?.[0]).not.toContain('checked')
+    expect(await redirectOf(() => signContractAction(form({ token: t.token, power_of_attorney_accepted: 'yes', power_of_attorney_terms_version: 'ops_online_poa_v1' })))).toContain('?error=not_signed')
+    expect(await value(`select count(*)::int as value from gridex_ediel_readiness.waiting_new_business where customer_contract_id='${t.contract}'`)).toBe(0)
     expect(await page(t)).toContain('väntar på ett godkännande och kan inte teckna avtalet direkt')
-    expect(await redirectOf(() => signContractAction(form({ token: t.token, power_of_attorney_accepted: 'yes', power_of_attorney_terms_version: 'ops_online_poa_v1' })))).toBe(`/sign/contract/${t.token}`)
+    expect(await redirectOf(() => signContractAction(form({ token: t.token, payment_obligation: 'payment_obligation_v1', power_of_attorney_accepted: 'yes', power_of_attorney_terms_version: 'ops_online_poa_v1' })))).toBe(`/sign/contract/${t.token}`)
     const html = await page(t)
     expect(html).toContain('Ditt godkännande är sparat')
     expect(html).toContain('Avtalet är inte tecknat ännu.')
@@ -84,7 +92,7 @@ describe('utan godkänt aktörstest', () => {
     // Ett annat avtal vars startdag passerar medan det väntar.
     const late = contracts.late
     await seed(io.db, `update customer_contracts set requested_start_date=current_date-3 where id='${late.contract}'`)
-    await redirectOf(() => signContractAction(form({ token: late.token, power_of_attorney_accepted: 'yes', power_of_attorney_terms_version: 'ops_online_poa_v1' })))
+    await redirectOf(() => signContractAction(form({ token: late.token, payment_obligation: 'payment_obligation_v1', power_of_attorney_accepted: 'yes', power_of_attorney_terms_version: 'ops_online_poa_v1' })))
     expect(await waitingStatus(late)).toBe('waiting')
   })
 
@@ -94,6 +102,7 @@ describe('utan godkänt aktörstest', () => {
     const legalVersions = [{ id: t.document, type: 'power_of_attorney', module_key: 'power_of_attorney', version: 'v1', title: 'Fullmakt', body: null, published_at: null, content_sha256: document.sha, legal_bundle_version_id: t.legal }] as never
     const publicOffer = { id: t.offer, contract_publication_version_id: t.version, contract_product_version_id: t.product, legal_bundle_version_id: t.legal, price_plan_version_id: t.plan, energy_direction: 'consumption', legal_versions: legalVersions } as never
     const signed = await finalizeWebsiteContractSignature({ companyId: t.company, customerId: t.customer, contract: { id: t.contract, status: 'pending_signature', contract_price_snapshot_id: t.snapshot } as never, applicationId: t.application,
+      customerType: 'private', consents: { order_confirmation: { payment_obligation: { version: 'payment_obligation_v1', accepted: true } } },
       publicOffer, offerReference: t.offerReference, acceptedAt: '2026-12-01T10:00:00.000Z', legalVersions, rawPayload: {} })
     expect(signed).toMatchObject({ contract: { status: 'pending_signature' }, acceptanceIds: {}, waitingId: expect.any(String) })
     const payload = await holdWebsiteApplication({

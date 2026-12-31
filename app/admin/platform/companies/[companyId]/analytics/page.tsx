@@ -43,8 +43,8 @@ export default async function PlatformCompanyAnalyticsPage({ params }: PageProps
           </form>
         </div>
         <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-          <Card label="Kunder" value={formatNumber(metric?.total_customers ?? tenant?.customers ?? 0)} hint={`${formatNumber(metric?.active_customers ?? tenant?.activeCustomers ?? 0)} aktiva`} />
-          <Card label="Mätpunkter" value={formatNumber(metric?.total_metering_points ?? tenant?.meteringPoints ?? 0)} hint={`${formatNumber(metric?.active_metering_points ?? 0)} aktiva`} />
+          <Card label="Kunder" value={countText(metric?.total_customers, tenant?.customers)} hint={`${formatNumber(metric?.active_customers ?? tenant?.activeCustomers ?? 0)} aktiva`} />
+          <Card label="Mätpunkter" value={countText(metric?.total_metering_points, tenant?.meteringPoints)} hint={`${formatNumber(metric?.active_metering_points ?? 0)} aktiva`} />
           <Card label="Prognos" value={formatMwh(metric?.forecast_kwh ?? 0)} hint={`${formatMwh(metric?.actual_kwh ?? 0)} faktiskt`} />
           <Card label="Öppna avvikelser" value={formatNumber(deviations.length)} hint={`${formatNumber(metric?.metering_values_missing ?? 0)} saknade mätvärden`} />
         </section>
@@ -66,6 +66,12 @@ export default async function PlatformCompanyAnalyticsPage({ params }: PageProps
       </div>
     </div>
   )
+}
+
+/** null betyder att antalet inte kunde läsas och får inte visas som noll. */
+function countText(monthly: number | null | undefined, current: number | null | undefined): string {
+  if (monthly == null && current === null) return 'Okänt'
+  return formatNumber(monthly ?? current ?? 0)
 }
 
 function Card({ label, value, hint }: { label: string; value: string; hint: string }) {

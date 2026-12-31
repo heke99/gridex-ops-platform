@@ -1,4 +1,6 @@
+import { receiptTermsDraft, type ReceiptTermsDraft } from './receiptTermsDefault'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import { parseProductionGaps, productionGapText, type ProductionGap } from './supplyStartRequirements'
 
 export const MANDATE_STEPS = [
@@ -36,20 +38,32 @@ export type TermVersion = {
 }
 export type ShutdownCheck = { counts: Record<string, number | null>; missingFlows: string[] }
 export type ProductionSettings = {
+  receiptDraft?: ReceiptTermsDraft | null
   today: string; open: boolean
   decisions: Array<{ id: string; enabled: boolean; validFrom: string; validTo: string | null; reason: string; decidedAt: string }>
   terms: Record<TermKind, TermVersion | null>
   offerGaps: ProductionGap[]; supplyStartGaps: ProductionGap[]; shutdown: ShutdownCheck
 }
 
-export async function readProductionSettings(companyId: string, actorUserId: string): Promise<ProductionSettings> {
+export async function readProductionSettings(companyId: string, actorUserId: string, view?: 'editor'): Promise<ProductionSettings> {
   const { data, error } = await supabaseService.rpc('ediel_read_production_settings_v1' as never,
     { p_company_id: companyId, p_actor_user_id: actorUserId } as never)
   if (error) throw error
   const value = data as unknown as ProductionSettings
   // A company without a saved version gets a row of empty values from the database.
   const version = (kind: TermKind) => value.terms?.[kind]?.valid_from ? value.terms[kind] : null
-  return { ...value, terms: { receipt_terms: version('receipt_terms'), production_contract: version('production_contract') },
+  // The settings RPC has authorised this actor for this company. A draft can
+  // prefill the empty editor only. It never satisfies the supply-start checks.
+  let receiptDraft: ReceiptTermsDraft | null = null
+  if (view === 'editor' && !version('receipt_terms')) {
+    // service-role-undantag PLATTFORMSTABELL_UTAN_COMPANY_ID: bolagets eget id efter behörighetskontroll.
+    const company = await tenantDb(companyId).unscoped().from('companies')
+      .select('id,name,version:metadata->>receipt_terms_draft_version')
+      .eq('id', companyId).maybeSingle()
+    if (company.error) throw company.error
+    if (company.data?.id === companyId) receiptDraft = receiptTermsDraft(company.data.version, company.data.name)
+  }
+  return { ...value, ...(view === 'editor' ? { receiptDraft } : {}), terms: { receipt_terms: version('receipt_terms'), production_contract: version('production_contract') },
     offerGaps: parseProductionGaps(value.offerGaps), supplyStartGaps: parseProductionGaps(value.supplyStartGaps) }
 }
 

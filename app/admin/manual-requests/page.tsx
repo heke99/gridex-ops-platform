@@ -1,3 +1,5 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+import type { Database } from '@/supabase/database.types'
 import { undecidedMessages } from '@/components/admin/undecidedMessages'
 import { readFacilityRequestDiagnostics } from '@/lib/customers/facilityRequestDiagnostics'
 import Link from 'next/link'
@@ -47,29 +49,11 @@ type OutboxRow = {
   sent_at: string | null
 }
 
-type InboundRow = {
-  id: string
-  company_id: string | null
-  request_id: string | null
-  grid_owner_id: string | null
-  customer_id: string | null
-  customer_site_id: string | null
-  metering_point_id: string | null
-  resolution_status: string
-  tenant_resolution_method: string | null
-  entity_resolution_method: string | null
-  intent: string | null
-  business_process: string | null
-  processing_state: string | null
-  from_email: string | null
-  to_email: string | null
-  subject: string | null
-  provider_message_id: string | null
-  in_reply_to: string | null
-  confidence_score: number | null
-  received_at: string | null
-  extracted_payload: unknown
-}
+type DiagnosticsViews = Pick<Database['public']['Views'], 'gridex_manual_mail_diagnostics_v1'>
+type DiagnosticsDb = Pick<SupabaseClient<{
+  public: { Tables: Record<never, never>; Views: DiagnosticsViews; Functions: Record<never, never> }
+}>, 'from'>
+type InboundRow = DiagnosticsViews['gridex_manual_mail_diagnostics_v1']['Row']
 
 function formatDate(value: string | null | undefined): string {
   if (!value) return '—'
@@ -84,7 +68,7 @@ function shortId(value: string | null | undefined): string {
   return value ? value.slice(0, 8) : '—'
 }
 
-function resolutionLabel(value: string): string {
+function resolutionLabel(value: string | null): string {
   if (value === 'matched') return 'Matchad'
   if (value === 'ambiguous') return 'Tvetydig'
   if (value === 'ignored') return 'Ej betrodd'
@@ -106,6 +90,7 @@ export default async function ManualRequestDiagnosticsPage({ searchParams }: {
     transport_error: 'AI-anropet kunde inte slutföras.', invalid_output: 'AI-svaret klarade inte kontrollen av det syntetiska avtalslutet.',
   }
   const supabase = await createSupabaseServerClient()
+  const diagnostics: DiagnosticsDb = supabase
 
   const [requestsResult, inboundResult] = await Promise.all([
     supabase
@@ -114,15 +99,16 @@ export default async function ManualRequestDiagnosticsPage({ searchParams }: {
       .eq('channel', 'manual_email')
       .order('updated_at', { ascending: false })
       .limit(100),
-    supabase
-      .from('manual_inbound_messages')
+    diagnostics
+      .from('gridex_manual_mail_diagnostics_v1')
       .select('id,company_id,request_id,grid_owner_id,customer_id,customer_site_id,metering_point_id,resolution_status,tenant_resolution_method,entity_resolution_method,intent,business_process,processing_state,from_email,to_email,subject,provider_message_id,in_reply_to,confidence_score,received_at,extracted_payload')
       .order('received_at', { ascending: false })
       .limit(150),
   ])
 
   const requests = (requestsResult.error ? [] : requestsResult.data ?? []) as RequestRow[]
-  const recentInbound = (inboundResult.error ? [] : inboundResult.data ?? []) as InboundRow[]
+  const inboundUnavailable = inboundResult.error || inboundResult.data?.some(row => !row.id)
+  const recentInbound: InboundRow[] = inboundUnavailable ? [] : inboundResult.data ?? []
   const requestIds = requests.map((row) => row.id)
   const requestDiagnostics = await readFacilityRequestDiagnostics(supabase, requestIds)
 
@@ -180,11 +166,11 @@ export default async function ManualRequestDiagnosticsPage({ searchParams }: {
           </div>
           <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
             <div className="text-xs font-bold uppercase tracking-[0.12em] text-slate-500">Senaste inkommande</div>
-            <div className="mt-2 text-3xl font-black text-slate-950">{inboundResult.error ? '—' : recentInbound.length}</div>
+            <div className="mt-2 text-3xl font-black text-slate-950">{inboundUnavailable ? '—' : recentInbound.length}</div>
           </div>
           <div className="rounded-3xl border border-amber-200 bg-amber-50 p-5 shadow-sm">
             <div className="text-xs font-bold uppercase tracking-[0.12em] text-amber-800">Behöver korrelationskontroll</div>
-            <div className="mt-2 text-3xl font-black text-amber-950">{inboundResult.error ? '—' : unresolvedCount}</div>
+            <div className="mt-2 text-3xl font-black text-amber-950">{inboundUnavailable ? '—' : unresolvedCount}</div>
           </div>
         </section>
 
@@ -242,7 +228,7 @@ export default async function ManualRequestDiagnosticsPage({ searchParams }: {
                         ))}
                       </td>
                       <td className="px-4 py-3 text-xs text-slate-700">
-                        {inboundResult.error ? 'Kunde inte läsas' : inbound.length === 0 ? '—' : inbound.map((i) => (
+                        {inboundUnavailable ? 'Kunde inte läsas' : inbound.length === 0 ? '—' : inbound.map((i) => (
                           <div key={i.id} className="mb-2">
                             <span className="font-semibold">{resolutionLabel(i.resolution_status)}</span>
                             <div className="text-slate-500">{requestLabel(i.intent)} · {requestStatus(i.processing_state ?? 'received')}</div>
@@ -283,7 +269,7 @@ export default async function ManualRequestDiagnosticsPage({ searchParams }: {
               <tbody className="divide-y divide-slate-100 bg-white">
                 {recentInbound.length === 0 ? (
                   <tr><td colSpan={7} className="px-4 py-8 text-center text-slate-600">
-                    {inboundResult.error ? <p role="alert">Inkommande mejl kunde inte läsas.</p> : 'Inga inkommande manuella mail ännu.'}
+                    {inboundUnavailable ? <p role="alert">Inkommande mejl kunde inte läsas.</p> : 'Inga inkommande manuella mail ännu.'}
                   </td></tr>
                 ) : recentInbound.map((row) => (
                   <tr key={row.id} id={`request-${row.id}`} className="align-top hover:bg-slate-50">

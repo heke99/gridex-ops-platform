@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest'
 const notificationsPath = '/api/v1/customer/notifications'
 
 function runCompatibilityCheck(
-  scenario: 'current' | 'additive' | 'removed-operation' | 'missing-predecessor',
+  scenario: 'current' | 'additive' | 'removed-operation' | 'missing-predecessor'
+    | 'legacy' | 'open-choices' | 'optional-documents' | 'optional-payment' | 'open-order' | 'automatic-opt-in',
 ) {
   const preload = String.raw`
     import fs from 'node:fs'
@@ -30,6 +31,20 @@ function runCompatibilityCheck(
       if (typeof file !== 'string') return readFile(file, ...args)
       const absolute = resolve(file)
       const content = readFile(file, ...args)
+      if (absolute === resolve('docs/openapi/website-integration-v1.json')) {
+        const document = JSON.parse(content)
+        const application = document.components.schemas.CustomerApplicationRequest
+        const choices = application.properties.consents
+        if (scenario === 'legacy') choices.properties.terms = { type: 'boolean' }
+        if (scenario === 'open-choices') choices.additionalProperties = true
+        if (scenario === 'optional-documents') application.required = application.required.filter(k => k !== 'legal_acceptances')
+        if (scenario === 'optional-payment') choices.properties.order_confirmation.required = []
+        if (scenario === 'automatic-opt-in') {
+          choices.properties.order_confirmation.properties.production_receipt_terms.properties.accepted.default = true
+        }
+        if (scenario === 'open-order') choices.properties.order_confirmation.additionalProperties = true
+        return JSON.stringify(document)
+      }
       if (absolute !== portalPath || scenario === 'current' || scenario === 'missing-predecessor') {
         return content
       }
@@ -63,6 +78,19 @@ describe('published API operation compatibility', () => {
   it('accepts a new operation alongside the published operations', () => {
     const result = runCompatibilityCheck('additive')
     expect(result.status, result.stderr).toBe(0)
+  })
+
+  it.each([
+    ['legacy', 'legacy consent fallback'],
+    ['open-choices', 'legacy consent fallback'],
+    ['optional-documents', 'document-bound legal acceptances'],
+    ['optional-payment', 'invalid or open checkout choices'],
+    ['open-order', 'invalid or open checkout choices'],
+    ['automatic-opt-in', 'invalid or open checkout choices'],
+  ] as const)('rejects an invalid checkout contract (%s)', (scenario, reason) => {
+    const result = runCompatibilityCheck(scenario)
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain(reason)
   })
 
   it('rejects removal of a published HTTP method', () => {

@@ -352,7 +352,9 @@ function assertNormalSwitchIntentSource(input: CreateEdielMessageIntentInput): v
 
 /** A duplicate may reuse the winning wire references, never change the source
  * facts or reset a concurrent renderer/transport owner's lifecycle. */
-function reusableNormalSwitchIntent(input: CreateEdielMessageIntentInput, existing: EdielMessageIntent): EdielMessageIntent {
+function reusableSourceIntent(
+  input: CreateEdielMessageIntentInput, existing: EdielMessageIntent, kind: 'normal_switch' | 'facility_lookup',
+): EdielMessageIntent {
   const fields = ['companyId', 'environment', 'messageFamily', 'messageCode', 'businessProcess',
     'senderEdielId', 'senderSubaddress', 'receiverEdielId', 'receiverSubaddress', 'applicationReference',
     'routeProfileId', 'communicationRouteId', 'certificateProfileId', 'customerId', 'customerSiteId',
@@ -364,9 +366,9 @@ function reusableNormalSwitchIntent(input: CreateEdielMessageIntentInput, existi
   }
   if (existing.market !== (input.market ?? 'electricity') || existing.direction !== (input.direction ?? 'outbound')
     || fields.some(field => str(existing[field]) !== str(input[field]))
-    || !isDeepStrictEqual(sourcePayload(existing.payload), sourcePayload(input.payload))) throw new Error('normal_switch_intent_source_conflict')
+    || !isDeepStrictEqual(sourcePayload(existing.payload), sourcePayload(input.payload))) throw new Error(`${kind}_intent_source_conflict`)
   if (![existing.interchangeReference, existing.messageReference, existing.transactionReference, existing.payload.documentReference].every(str)) {
-    throw new Error('normal_switch_intent_winner_invalid')
+    throw new Error(`${kind}_intent_winner_invalid`)
   }
   return existing
 }
@@ -389,6 +391,17 @@ export async function createEdielMessageIntent(
   if (input.supplierE73InsertOnly && (input.messageFamily !== 'UTILTS' || input.messageCode !== 'E73'
     || input.businessProcess !== 'metering_values' || !str(input.operationId) || !str(input.customerId) || !str(input.customerSiteId)
     || !str(input.meteringPointId) || !str(input.payload?.grid_owner_data_request_id))) throw new Error('supplier_e73_intent_source_required')
+  // Only the facility dispatcher's request key owns this Z01. A parallel
+  // retry must never replace wire references or reset a renderer's lifecycle.
+  const facilityLookup = input.idempotencyKey?.startsWith('facility-lookup-z01:')
+  if (facilityLookup && (input.messageFamily !== 'PRODAT' || input.messageCode !== 'Z01' ||
+      input.businessProcess !== 'facility_lookup' || (input.direction ?? 'outbound') !== 'outbound' ||
+      (input.market ?? 'electricity') !== 'electricity' || !str(input.gridOwnerInformationRequestId) ||
+      input.idempotencyKey !== `facility-lookup-z01:${input.gridOwnerInformationRequestId}` ||
+      input.gridOwnerInformationRequestId !== input.payload?.grid_owner_information_request_id ||
+      !str(input.customerId) || !str(input.customerSiteId) || !str(input.payload?.gridOwnerId) ||
+      !str(input.operationId) || input.operationId !== input.payload?.operation_id ||
+      !str(input.payload?.documentReference))) throw new Error('facility_lookup_intent_source_required')
   const validation = evaluateIntentValidation(input)
   const actorUserId = userActorUuid(input.actorUserId)
 
@@ -399,7 +412,8 @@ export async function createEdielMessageIntent(
       idempotencyKey: input.idempotencyKey,
     })
     if (existing) {
-      if (input.normalSwitchInsertOnly) return reusableNormalSwitchIntent(input, existing)
+      if (facilityLookup) return reusableSourceIntent(input, existing, 'facility_lookup')
+      if (input.normalSwitchInsertOnly) return reusableSourceIntent(input, existing, 'normal_switch')
       if (input.supplierE73InsertOnly) return reusableSupplierE73Intent(input, existing)
       const alreadyRenderedOrQueued = Boolean(existing.edielMessageId) || existing.outboxStatus !== 'not_queued'
       if (!alreadyRenderedOrQueued) {
@@ -470,7 +484,7 @@ export async function createEdielMessageIntent(
 
   // AI list: a concurrent retry of the same request reference must not overwrite the winner (OPS-1711-27).
   // Z09: två samtidiga tryck delar avsikt. Det andra får inte skriva över referenserna som det första redan har använt.
-  if (input.normalSwitchInsertOnly || input.supplierE73InsertOnly || input.aiListInsertOnly || input.z09InsertOnly) {
+  if (facilityLookup || input.normalSwitchInsertOnly || input.supplierE73InsertOnly || input.aiListInsertOnly || input.z09InsertOnly) {
     const insertOnly = tenantDb(input.companyId).from('ediel_message_intents')
       .upsert(row, { onConflict: 'company_id,environment,idempotency_key', ignoreDuplicates: true }) as ReturnType<ReturnType<typeof supabaseService.from>['upsert']>
     const { data, error } = await insertOnly.select('*').maybeSingle()
@@ -478,10 +492,14 @@ export async function createEdielMessageIntent(
     const winner = data ? mapRowToIntent(data as IntentRow) : await findExistingIntent({
       companyId: input.companyId, environment: input.environment, idempotencyKey: input.idempotencyKey,
     })
+    if (facilityLookup) {
+      if (!winner) throw new Error('facility_lookup_intent_winner_missing')
+      return reusableSourceIntent(input, winner, 'facility_lookup')
+    }
     if (!winner) throw new Error(input.supplierE73InsertOnly ? 'supplier_e73_intent_winner_missing'
       : input.aiListInsertOnly ? 'ai_list_intent_winner_missing' : input.z09InsertOnly ? 'z09_intent_winner_missing' : 'normal_switch_intent_winner_missing')
     if (input.aiListInsertOnly || input.z09InsertOnly) return winner
-    return input.supplierE73InsertOnly ? reusableSupplierE73Intent(input, winner) : reusableNormalSwitchIntent(input, winner)
+    return input.supplierE73InsertOnly ? reusableSupplierE73Intent(input, winner) : reusableSourceIntent(input, winner, 'normal_switch')
   }
 
   const { data, error } = await supabaseService

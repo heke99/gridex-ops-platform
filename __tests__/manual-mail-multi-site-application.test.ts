@@ -3,6 +3,7 @@ import { createFakeDb } from './helpers/poaMailFakeDb'
 
 type Row = Record<string, unknown>
 const io = vi.hoisted(() => ({ db: null as unknown as ReturnType<typeof createFakeDb>, rpc: vi.fn(), reconcile: vi.fn(), queue: vi.fn(), realQueue: false }))
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   get storage() { return io.db.client.storage }, from: (table: string) => io.db.client.from(table), rpc: (...args: unknown[]) => io.rpc(...args),
 } }))

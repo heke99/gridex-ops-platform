@@ -1,4 +1,5 @@
 import { errorCode, traceApiError } from '@/lib/http/apiError'
+import { plainStaffText, TECHNICAL_WORDS } from '@/lib/ui/plainStaffText'
 
 // Text from the database, the Supabase client or a provider must never reach
 // staff screens or API responses: it can name tables, columns, ids or internal
@@ -27,7 +28,12 @@ export function userFacingMessage(error: unknown, options: UserMessageOptions): 
   const code = message.split(':', 1)[0]
   if (options.known && Object.hasOwn(options.known, code)) return options.known[code]
   // A database or client error carries a code; its message is never ours.
-  if (!errorCode(error) && isSafeUserMessage(message)) return message
+  if (!errorCode(error) && isSafeUserMessage(message)) {
+    if (!TECHNICAL_WORDS.test(message)) return message
+    // Koden sparas i loggen med spårnummer. Personalen får samma besked med vanliga ord.
+    traceApiError(options.context, error)
+    return plainStaffText(message, options.fallback)
+  }
   traceApiError(options.context, error)
   return options.fallback
 }

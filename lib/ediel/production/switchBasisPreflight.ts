@@ -12,10 +12,19 @@ import { heldBasisMessage } from './registeredBasisText'
 export async function assertSwitchBasisAvailable(input: {
   companyId: string; contractId: string; customerId: string; siteId: string; meteringPointId: string
   actorUserId: string; environment: 'test' | 'production'; requestedStartDate: string | null
-}): Promise<void> {
+}, options: { bilateral?: boolean; checkOnly?: boolean } = {}): Promise<void> {
   const { companyId, contractId, customerId, siteId, meteringPointId, actorUserId, environment } = input
   const at = prodatMarketMinuteToUtc(prodatDate203(input.requestedStartDate))
   if (!at) throw new Error('prodat_new_agreement_source_start_required')
+  if (environment === 'production') {
+    const { firstZ03Allowed } = await import('./firstZ03Consent')
+    if (!await firstZ03Allowed(companyId, { contractId })) throw Error(heldBasisMessage('customer_masterdata_source_held', ['first_z03_owner_consent_required']))
+  }
+  if (!options.bilateral) {
+    const { ensureSignedContractSources } = await import('./signedContractCheck')
+    await ensureSignedContractSources({ ...input, at, checkOnly: options.checkOnly === true })
+  }
+  if (options.checkOnly) return
   // Kastar själv när kundens uppgifter inte är styrkta för startdagen.
   await getCustomerExportContext({ companyId, customerId, siteId, meteringPointId, actorUserId, environment, requireCustomerMasterdata: true, asOf: at })
   const method = await readContractRequestedMethodSource({ companyId, contractId, actorUserId, environment })

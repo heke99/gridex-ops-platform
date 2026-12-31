@@ -220,7 +220,7 @@ describe('sidan', () => {
     return renderToStaticMarkup(Z03InvoiceePanel({ request, saved: await readZ03InvoiceeForSwitch(companyId, request), canSave }))
   }
   it('visar formuläret och det sparade valet, men aldrig mottagarens id', async () => {
-    expect(await show('draft', true)).toMatch(/Fakturamottagare i Z03.*Inget är valt.*<form/)
+    expect(await show('draft', true)).toMatch(/Fakturamottagare i anmälan.*Inget är valt.*<form/)
     await save()
     const html = await show('queued', true)
     expect(html).toContain('Valt: Annan Betalare AB, Valgatan 5, 54321 Valstad, SE.')

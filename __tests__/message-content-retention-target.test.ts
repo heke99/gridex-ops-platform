@@ -72,6 +72,14 @@ it('OPS-171: ett sent svar för A ersätter inte B', async () => {
   await settle()
   expect(posts()).toEqual([`/api/ediel/message-content-retention/${B}/review`])
 })
+it('OPS-171: ett id med versaler gäller samma beslut, ett annat id gör det inte', async () => {
+  fetch.mockImplementation(async (url: string) => ({ ok: true, json: async () => record(url.split('/')[4].toLowerCase()) }))
+  await read(A.toUpperCase())
+  expect(screen().forms).toHaveLength(4)
+  fetch.mockImplementation(async () => ({ ok: true, json: async () => record(A) }))
+  await read(B)
+  expect(screen().forms).toHaveLength(1)
+})
 it('en lyckad läsning av B ger pauskommando till B', async () => {
   await read(A)
   await read(B)

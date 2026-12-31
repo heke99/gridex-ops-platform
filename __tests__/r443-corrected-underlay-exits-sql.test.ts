@@ -70,6 +70,8 @@ beforeAll(async () => {
   await db.exec('grant usage on schema auth to authenticated')
   await db.exec(readMigration('20261001071000_ediel_invoice_file_copy_class_retention.sql').match(/^\s*INSERT INTO gridex_ediel_retention\.invoice_file_catalog[\s\S]*?;/m)![0])
   await applyForwardMigration(db, EXITS)
+  await applyForwardMigration(db,'20270120587001_single_credit_completion')
+  await applyForwardMigration(db,'20270120679285_correction_full_credit')
   await applyForwardMigration(db, '20270120657001_production_invoice_offset')
   await applyForwardMigration(db, '20270120676301_void_any_unsent_invoice_draft')
   await applyForwardMigration(db, '20270120679400_correction_task_on_finalized_underlay')
@@ -1211,7 +1213,11 @@ describe('4b. äldre vägar ut', () => {
       expect(await refused.text()).toMatch(/rättade mätvärden.*bara om uppgiften avgörs med att fakturan står fast.*krediterad förblir filen spärrad/)
       expect(refused.headers.get('content-disposition')).toBeNull()
       if (decision === 'credited') {
-        await service('select public.gridex_decide_billing_underlay_correction_v1($1, $2, $3, $4, $5, $6) r', [A, (await reviewTask()).id, ACTOR, 'credited', 'Fakturan är krediterad', 'KR-1'])
+        await seed("update public.customer_invoices set status='credited' where company_id=$1 and id=$2",[A,invoice])
+        await seed(`insert into gridex_invoice_groups.single_credit_notes(company_id,original_invoice_id,original_invoice_number,
+          credit_number,mode,idempotency_key,request_sha256,reason,currency,amount_ex_vat,vat_amount,amount_inc_vat,issued_by)
+          values($1,$2,'2','KR-000123','full','test-123',repeat('a',64),'Test','SEK',-1000,-250,-1250,$3)`,[A,invoice,ACTOR])
+        await service('select public.gridex_decide_billing_underlay_correction_v1($1, $2, $3, $4, $5, $6) r', [A, (await reviewTask()).id, ACTOR, 'credited', 'Fakturan är krediterad', 'KR-000123'])
         expect((await download()).status).toBe(409)
         return
       }

@@ -16,11 +16,13 @@ const release = (version: string) => JSON.parse(read(`docs/openapi/releases/${ve
 const row = { id: '00000000-0000-4000-8000-000000000001', invoice_reference: 'F-1', status: 'paid', amount_inc_vat: 40, currency: 'SEK' }
 
 describe('documentation release 2026-12-25.1', () => {
-  it('is the current documentation and every current document equals its immutable artifact', () => {
-    expect(API_DOCUMENTATION_VERSION).toBe(VERSION)
+  it('preserves the published invoice contract across documentation releases', () => {
+    expect(API_DOCUMENTATION_VERSION).toBe('2026-12-29.1')
     for (const name of ['website-integration-v1', 'customer-portal-v1', 'staff-v1', 'poa-archive-v1']) {
       const artifact = read(`docs/openapi/releases/${VERSION}/${name}.json`)
-      expect(read(`docs/openapi/${name}.json`)).toBe(artifact)
+      expect(read(`docs/openapi/${name}.json`)).toBe(read(`docs/openapi/releases/${API_DOCUMENTATION_VERSION}/${name}.json`))
+      if (name === 'customer-portal-v1') expect(release(API_DOCUMENTATION_VERSION).components.schemas.CustomerInvoice)
+        .toEqual(release(VERSION).components.schemas.CustomerInvoice)
       expect(JSON.parse(artifact).info.version).toBe(VERSION)
     }
   })

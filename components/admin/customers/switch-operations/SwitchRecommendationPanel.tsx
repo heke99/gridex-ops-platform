@@ -83,7 +83,7 @@ export default function SwitchRecommendationPanel({
  <div className="rounded-3xl border border-emerald-200 bg-emerald-50/70 shadow-sm ">
  <div className="border-b border-emerald-200 px-6 py-5 ">
  <h2 className="text-lg font-semibold text-slate-900 ">
- Rekommenderat nästa steg i switchkedjan
+ Rekommenderat nästa steg i leverantörsbytet
  </h2>
  <p className="mt-1 text-sm text-slate-700 ">
  Panelen använder nu samma EDIEL-rekommendationsmotor som /admin/ediel och

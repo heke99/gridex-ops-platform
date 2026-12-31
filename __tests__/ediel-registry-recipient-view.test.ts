@@ -121,7 +121,7 @@ it('distinguishes known, changed and unknown prior addresses without showing any
     {...second,route:{...second.route,previousAddress:'old@example.invalid'}},selected(3)]
   rpc.mockResolvedValueOnce(ok([])).mockResolvedValueOnce(ok({...page(0),hasPriorPublication:true,rootsDigest:null,rows,total:3}))
   const html=await screen()
-  for(const label of ['Samma adress','Ändrad adress','Tidigare adress okänd','kunde inte bekräfta ett gällande utfärdarbeslut']) {
+  for(const label of ['Samma adress','Ändrad adress','Tidigare adress okänd','kunde inte bekräfta någon godkänd utfärdare av certifikat']) {
     expect(html).toContain(label)
   }
   expect(html).not.toMatch(/första publiceringen|@/)

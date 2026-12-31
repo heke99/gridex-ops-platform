@@ -167,7 +167,7 @@ export default async function RuleReviewsPage({ searchParams }: { searchParams: 
               </p>
               {row.status !== 'resolved' && !row.documentation?.endingEffectId && typeof row.outcome.result === 'string' && RULE_REVIEW_RESULTS[row.outcome.result] ? <p className="text-sm">{RULE_REVIEW_RESULTS[row.outcome.result]}</p> : null}
               {row.status !== 'resolved' && heldEnding(row) ? <EndingReview row={row} /> : null}
-              {row.subject_type === 'utilts_code_review' ? <UtiltsFindings outcome={row.outcome} /> : null}
+              {row.subject_type === 'utilts_code_review' ? <UtiltsFindings outcome={row.outcome} showCodes={guard.isPlatformAdmin} /> : null}
               {row.subject_type === 'permission_ending' ? <EndingFacts refs={row.input_refs} /> : null}
               {row.subject_type === 'held_reply' && !row.documentation?.endingEffectId ? <p className="text-sm">{heldReplyFacts(row.input_refs)}</p> : null}
               {row.rule_id === 'NY.44' || row.subject_type === 'held_reply' || row.subject_type === 'utilts_code_review' ? <WithdrawalSource refs={row.input_refs} guard={guard} /> : null}

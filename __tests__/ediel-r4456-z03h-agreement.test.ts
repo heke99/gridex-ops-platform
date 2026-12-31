@@ -9,6 +9,7 @@ const id = (n: number) => `16200000-0000-4000-8000-${String(n).padStart(12, '0')
 type Row = Record<string, unknown>
 const io = vi.hoisted(() => ({ rpc: vi.fn(), row: vi.fn(), contract: vi.fn(), order: [] as string[], render: vi.fn(), intent: vi.fn(),
   message: vi.fn(), created: vi.fn(), finalize: vi.fn(), switch: {} as Record<string, unknown>, environment: 'production' as 'test' | 'production', version: '26.A:r3' }))
+vi.mock('@/lib/legal/authorizationChain', () => ({ resolveAuthorizationDocumentIdForPowerOfAttorney: async () => id(12) }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc, from: (table: string) => {
   const filters: Row = {}
@@ -80,7 +81,17 @@ beforeEach(() => {
     requested_start_mode: 'specific_date', requested_start_date: '2027-02-01' } }))
   current = []
   io.rpc.mockImplementation(async (name: string) => {
-    if (name === 'gridex_assert_supplier_switch_ready') return { data: { ok: true }, error: null }
+    if (io.environment === 'production' && (name === 'gridex_z03_automation_contract_v1' ||
+        name === 'gridex_first_z03_allowed_v1' || name === 'gridex_register_z03_origin_v1')) {
+      return { status: 200, data: true, error: null }
+    }
+    if (name === 'ediel_ensure_signed_contract_sources_v1' && io.switch.prodat_variant === 'L') {
+      return { status: 200, error: null, data: {
+        status: 'ready', companyId: id(1), contractId: id(6), customerId: id(2), siteId: id(3),
+        meteringPointId: id(5), actorUserId: id(9), environment: io.environment, at: '2027-01-31T23:00:00Z',
+      } }
+    }
+    if (name === 'gridex_assert_supplier_switch_ready') return { data: { ok: true, power_of_attorney_id: id(24) }, error: null }
     if (name === 'ediel_replace_unsent_switch_z03_v1') return { data: { status: 'none' }, error: null }
     // En sträng är databasens eget fel, null att ingen överenskommelse gäller.
     if (name === 'ediel_qualify_bilateral_prodat_switch_preparation_v1') return { data: current.length ? current.shift() : agreement(), error: null }
@@ -103,8 +114,46 @@ describe('förberedelse och köläggning', () => {
     const checks = io.rpc.mock.calls.filter(([name]) => name === 'ediel_qualify_bilateral_prodat_switch_preparation_v1')
     expect(checks.length).toBeGreaterThanOrEqual(2)
     for (const [, args] of checks) expect(args).toEqual({ p_company_id: id(1), p_switch_id: id(4), p_actor_user_id: id(9), p_environment: environment })
+    const contract = { p_company_id: id(1), p_contract_id: id(6) }
+    const gates = io.rpc.mock.calls.filter(([name]) => [
+      'gridex_z03_automation_contract_v1', 'gridex_first_z03_allowed_v1', 'gridex_register_z03_origin_v1',
+    ].includes(name))
+    expect(gates).toEqual(environment === 'production' ? [
+      ['gridex_z03_automation_contract_v1', contract],
+      ['gridex_first_z03_allowed_v1', { ...contract, p_message_id: null }],
+      ['gridex_first_z03_allowed_v1', { ...contract, p_message_id: null }],
+      ['gridex_register_z03_origin_v1', {
+        ...contract, p_switch_id: id(4), p_intent_id: id(90), p_actor_user_id: id(9), p_manual: false,
+      }],
+    ] : [])
     expect(io.order).toEqual(['utskick', 'avsikt', 'meddelande'])
     expect(queued()).toBe(2)
+  })
+
+  it.each([
+    { status: 200, data: false, reason: 'z03_automation_paused' },
+    { status: 500, data: true, reason: 'z03_automation_unverified' },
+  ])('stoppar Z03H före förberedelse vid $reason', async ({ status, data, reason }) => {
+    io.rpc.mockResolvedValueOnce({ status, data, error: null })
+    await expect(prepare()).rejects.toThrow(reason)
+    expect(io.rpc.mock.calls).toEqual([['gridex_z03_automation_contract_v1', { p_company_id: id(1), p_contract_id: id(6) }]])
+    expect(io.order).toEqual([])
+    expect(io.render).not.toHaveBeenCalled()
+    expect(queued()).toBe(0)
+  })
+
+  it.each([1, 2])('köar inte Z03H när ägarens godkännande saknas vid kontroll %i', async blockedAt => {
+    const standard = io.rpc.getMockImplementation()!
+    let checks = 0
+    io.rpc.mockImplementation((name: string) => name === 'gridex_first_z03_allowed_v1' && ++checks === blockedAt
+      ? { status: 200, data: false, error: null } : standard(name))
+    await expect(prepare()).rejects.toThrow('Ägaren måste godkänna bolagets första anmälan')
+    expect(checks).toBe(blockedAt)
+    // Den andra kontrollen sker efter upplägg av utskicksärendet, före avsikt och meddelande.
+    expect(io.order).toEqual(blockedAt === 1 ? [] : ['utskick'])
+    expect(io.created).not.toHaveBeenCalled()
+    expect(io.finalize).not.toHaveBeenCalled()
+    expect(queued()).toBe(0)
   })
 
   it.each([false, true])('utan gällande överenskommelse skapas inget, omskapa=%s', async forceRegenerate => {
@@ -137,13 +186,13 @@ describe('förberedelse och köläggning', () => {
     io.rpc.mockImplementation((name: string) => name === 'ediel_replace_unsent_switch_z03_v1'
       ? { data: { status: 'released', replacesMessageId: id(89) }, error: null } : standard(name))
     io.finalize.mockRejectedValueOnce(new Error('bilateral_prodat_outbound_current_profile_required'))
-    await expect(prepare({ forceRegenerate: true })).rejects.toThrow(/Z03H.*osänt.*bolag.*mätpunkt.*avtal/)
+    await expect(prepare({ forceRegenerate: true })).rejects.toThrow(/Anmälan.*osänt.*bolag.*mätpunkt.*avtal/)
     expect(queued()).toBe(0)
     expect(io.rpc.mock.calls.filter(([name]) => name === 'ediel_replace_unsent_switch_z03_v1')).toHaveLength(1)
   })
   it('ett ändrat avtal förklaras också före utkastet', async () => {
     current = [agreement({ contractHash: 'f'.repeat(64) })]
-    await expect(prepare({ forceRegenerate: true })).rejects.toThrow(/Z03H.*osänt.*bolag.*mätpunkt.*avtal/)
+    await expect(prepare({ forceRegenerate: true })).rejects.toThrow(/Anmälan.*osänt.*bolag.*mätpunkt.*avtal/)
     expect(io.order).toEqual([])
   })
   it('upphör överenskommelsen mellan förberedelse och köläggning köas inget', async () => {

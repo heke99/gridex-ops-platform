@@ -17,7 +17,13 @@ export const DYNAMIC_PRICE_RISK_INFORMATION = [
   'Du kan när som helst byta till ett annat avtal enligt avtalets villkor.',
 ] as const
 
-export type DynamicPriceConsentChannel = 'online_signing' | 'staff_confirmed_signed_agreement'
+export type DynamicPriceConsentChannel = 'online_signing' | 'staff_confirmed_signed_agreement' | 'website_application'
+
+/** Webbansökans eget samtycke. Bara den aktuella riskinformationen godtas. */
+export function websiteDynamicPriceConsent(consents: Record<string, unknown> | null | undefined): boolean {
+  const consent = consents?.dynamic_price_consent as { accepted?: unknown; risk_information_version?: unknown } | null | undefined
+  return consent?.accepted === true && consent.risk_information_version === DYNAMIC_PRICE_RISK_VERSION
+}
 
 export const STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE = 'Avtal med tim- eller kvartspris: bekräfta att kunden har samtyckt till dynamiskt pris i det signerade avtalet.'
 
@@ -37,16 +43,22 @@ export async function ensureDynamicPriceConsentForSigning(input: {
   /** Who recorded the consent (audit actor); null for the customer's own online signing. */
   actorUserId?: string | null
   channel?: DynamicPriceConsentChannel
+  /** Den begäran och det prisunderlag som kunden såg. Samtycket gäller bara dem. */
+  basis?: { signatureRequestId: string; pricingSnapshotSha256: string }
 }): Promise<'not_required' | 'recorded' | 'existing'> {
   if (!isDynamicPriceContract(input.contractType)) return 'not_required'
   if (!input.accepted || input.riskInformationVersion !== DYNAMIC_PRICE_RISK_VERSION) throw new DynamicPriceConsentRequiredError()
-  const { data, error } = await scopedSelect(input.companyId, 'customer_legal_records', 'id')
-    .eq('kind', 'dynamic_price_consent').eq('contract_id', input.contractId).is('closed_at', null).limit(1)
+  const { data, error } = await scopedSelect(input.companyId, 'customer_legal_records', 'id,details')
+    .eq('kind', 'dynamic_price_consent').eq('contract_id', input.contractId).is('closed_at', null).limit(100)
   if (error) throw error
-  if ((data ?? []).length) return 'existing'
+  // Ett äldre samtycke är inget bevis för en ny risktext, en ny begäran eller ett nytt pris.
+  const same = (data as Array<{ details?: Record<string, unknown> | null }> | null ?? []).some(({ details }) =>
+    details?.riskInformationVersion === DYNAMIC_PRICE_RISK_VERSION && (!input.basis ||
+      (details.signatureRequestId === input.basis.signatureRequestId && details.pricingSnapshotSha256 === input.basis.pricingSnapshotSha256)))
+  if (same) return 'existing'
   await recordCustomerLegalEvent({
     companyId: input.companyId, kind: 'dynamic_price_consent', customerId: input.customerId, contractId: input.contractId,
-    occurredOn: input.today, details: { riskInformationVersion: DYNAMIC_PRICE_RISK_VERSION, channel: input.channel ?? 'online_signing' }, actorUserId: input.actorUserId ?? null,
+    occurredOn: input.today, details: { riskInformationVersion: DYNAMIC_PRICE_RISK_VERSION, channel: input.channel ?? 'online_signing', ...input.basis }, actorUserId: input.actorUserId ?? null,
   })
   return 'recorded'
 }

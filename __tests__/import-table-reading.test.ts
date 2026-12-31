@@ -109,6 +109,14 @@ describe('OPS-025 och OPS-026 fakturafil', () => {
     expect(read.status).toBe('failed')
     expect(read.issues.map(issue => issue.code)).toContain(code)
   })
+  it.each([
+    ['kund_id', 'k2'], ['metering_point_id;anläggningsid', 'm1;m2'], ['site_id;customer_site_id', 's1;s2'],
+    ['grid_owner_id;natagare_id', 'n1;n2'], ['source_request_id;request_id', 'r1;r2'],
+  ])('stoppar olika id i %s, men inte samma id två gånger', (columns, values) => {
+    const codes = (cells: string) => parseBillingUnderlayText(`customer_id;year;month;kwh;belopp_ex_moms;${columns}\nk1;2026;12;1;1;${cells}`).rows[0].issues.map(issue => issue.code)
+    expect(codes(values)).toEqual(['column_conflict'])
+    expect(codes(columns === 'kund_id' ? 'k1' : [values.split(';')[0], values.split(';')[0]].join(';'))).toEqual([])
+  })
   it('stoppar olika värden i två kolumner med samma betydelse', () => {
     const [read] = parseBillingUnderlayText('customer_id;year;month;total_kwh;kwh\nk1;2026;12;120,25;300').rows
     expect(read.issues.map(issue => issue.code)).toContain('column_conflict')

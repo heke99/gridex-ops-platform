@@ -8,10 +8,10 @@ import { supabaseService } from '@/lib/supabase/service'
 export const BILATERAL_START = 'PRODAT:BILATERAL:normal_start_h'
 
 export const BILATERAL_AGREEMENT_TEXT: Record<string, string> = {
-  bilateral_agreement_actor_forbidden: 'Du saknar behörighet att arbeta med bolagets avtal om Z03H.',
+  bilateral_agreement_actor_forbidden: 'Du saknar behörighet att arbeta med bolagets överenskommelser med nätföretag.',
   bilateral_agreement_superadmin_required: 'Bara en superadmin kan godkänna avtalet.',
   bilateral_agreement_invalid: 'Kontrollera nätföretag, datum och avtalets beteckning.',
-  bilateral_agreement_grid_company_required: 'Nätföretagets eget Ediel-id är inte styrkt i aktörsregistret. Rätta nätägaren först. Ett ombuds id duger inte.',
+  bilateral_agreement_grid_company_required: 'Nätföretagets eget id är inte bekräftat i aktörsregistret. Rätta nätägaren först. Ett ombuds id duger inte.',
   bilateral_agreement_already_registered: 'Avtalet är redan registrerat för samma tid.',
   bilateral_agreement_already_approved: 'Avtalet är redan godkänt.',
   bilateral_agreement_expired: 'Avtalets sista dag har passerat. Det kan inte godkännas.',
@@ -19,11 +19,11 @@ export const BILATERAL_AGREEMENT_TEXT: Record<string, string> = {
   bilateral_agreement_review_note_required: 'Skriv vad du har kontrollerat i avtalet.',
   bilateral_agreement_reason_required: 'Skriv varför avtalet återkallas.',
   bilateral_agreement_not_found: 'Avtalet finns inte eller är redan återkallat.',
-  bilateral_switch_actor_forbidden: 'Du saknar behörighet att välja H på bytet.',
+  bilateral_switch_actor_forbidden: 'Du saknar behörighet att använda överenskommelsen på bytet.',
   bilateral_switch_choice_invalid: 'Valet kunde inte läsas. Inget har ändrats.',
   bilateral_switch_not_found: 'Ärendet hittades inte.',
-  bilateral_switch_type_required: 'H kan bara väljas på ett leverantörsbyte, inte på en inflytt.',
-  bilateral_switch_not_open: 'Ärendet har redan ett Z03, är pausat eller är avslutat. Valet kan inte ändras.',
+  bilateral_switch_type_required: 'Överenskommelsen kan bara användas på ett leverantörsbyte, inte på en inflyttning.',
+  bilateral_switch_not_open: 'Ärendet är redan anmält, är pausat eller är avslutat. Valet kan inte ändras.',
   bilateral_switch_agreement_not_current: 'Inget godkänt avtal med nätföretaget täcker bytet: miljö, nätområde och startdag. Valet är inte sparat.',
 }
 

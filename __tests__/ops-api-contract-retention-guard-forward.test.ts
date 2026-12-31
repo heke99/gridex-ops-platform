@@ -17,7 +17,7 @@ vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: () => { th
 vi.mock('@/lib/email/emailOutbox', () => ({ sendContractSignatureEmailNow: io.email }))
 vi.mock('@/lib/email/companyEmailSettings', () => ({ getEffectiveSender: async () => ({ from: 'synthetic@example.invalid', senderEmail: 'synthetic@example.invalid', mode: 'platform' }) }))
 vi.mock('@/lib/email/emailTemplates', () => ({ getCompanyEmailTemplate: async () => ({
-  id: own.request, template_key: 'contract.signature_requested', subject: 'Synthetic signature', body_html: '<p><a href="{{portal_url}}">Signera</a></p>', language: 'sv',
+  company_id: own.company, is_active:true, updated_at:'synthetic-1', body_text:null, id: own.request, template_key: 'contract.signature_requested', subject: 'Synthetic signature', body_html: '<p><a href="{{portal_url}}">Signera</a></p>', language: 'sv',
 }) }))
 vi.mock('@/lib/website/customerApplicationCommunication', () => ({ companyEmailContext: io.company }))
 vi.mock('@/lib/auth/urls', () => ({ getBaseAppUrl: () => 'https://synthetic.invalid' }))
@@ -88,9 +88,17 @@ async function dataSnapshot() {
   return { contracts: (await db.query('select * from public.customer_contracts order by id')).rows,
     tombstones: (await db.query('select * from gridex_ediel_retention.record_tombstones order by company_id,contract_id')).rows }
 }
+const ownContact = { id: own.customer, company_id: own.company, normalized_email: 'synthetic@example.invalid' }
+let contactResult: { data: Row | null; error: Error | null }
 function sdkTable(table: string) {
   let inserted: Row | null = null
-  const q = { select: () => q, eq: () => q,
+  let projection = ''
+  const equals: Array<[string, unknown]> = []
+  const nulls: Array<[string, unknown]> = []
+  const q = {
+    select: (columns: string) => { projection = columns; return q },
+    eq: (field: string, value: unknown) => { equals.push([field, value]); return q },
+    is: (field: string, value: unknown) => { nulls.push([field, value]); return q },
     insert: (row: Row) => { if (table !== 'customer_contract_documents') throw Error('undeclared_insert'); inserted = row; return q },
     single: async () => {
       if (table === 'customer_contracts') return { data: { contract_name: 'Synthetic contract', contract_number: 'C73' }, error: null }
@@ -98,7 +106,19 @@ function sdkTable(table: string) {
       if (inserted) { const row = { id: id(30), ...inserted }; effects.documents.push(row); return { data: row, error: null } }
       throw Error(`undeclared_single:${table}`)
     },
-    maybeSingle: async () => ({ data: table === 'company_email_templates' ? { id: id(20) } : null, error: null }) }
+    maybeSingle: async () => {
+      if (table === 'customers') {
+        if (projection === 'customer_type') return { data: { customer_type: 'private' }, error: null }
+        expect(projection).toBe('id,company_id,normalized_email')
+        expect(equals).toContainEqual(['company_id', own.company])
+        expect(equals).toContainEqual(['id', own.customer])
+        expect(equals.every(([field, value]) => (field === 'company_id' && value === own.company) ||
+          (field === 'id' && value === own.customer))).toBe(true)
+        expect(nulls).toEqual([['archived_at', null], ['anonymized_at', null], ['merged_into_customer_id', null]])
+        return contactResult
+      }
+      return { data: table === 'company_email_templates' ? { id: id(20) } : null, error: null }
+    } }
   if (!['customers', 'customer_contracts', 'customer_contract_documents', 'company_email_templates'].includes(table)) throw Error(`undeclared_table:${table}`)
   return q
 }
@@ -117,10 +137,12 @@ async function noEffects(action: () => Promise<unknown>, code: string) {
 beforeAll(async () => { db = await fixture() }, 30_000)
 afterAll(async () => { await db.close() })
 beforeEach(async () => {
+  vi.stubEnv('PUBLIC_SIGNING_BASE_URL','https://synthetic.invalid')
   vi.clearAllMocks(); effects = { preparations: [], marks: [], emails: [], uploads: [], documents: [] }
   vi.stubGlobal('fetch', () => { throw Error('network_forbidden_finite_guard_component') })
   await db.exec('begin')
   await db.query('insert into public.customer_contracts values($1,$2),($3,$4)', [own.contract, own.company, own.otherContract, own.foreign])
+  contactResult = { data: { ...ownContact }, error: null }
   io.from.mockImplementation(sdkTable)
   io.company.mockResolvedValue({ name: 'Synthetic', supportEmail: 'synthetic@example.invalid' })
   io.email.mockImplementation(async (input: unknown) => { effects.emails.push(input); return { status: 'queued' } })
@@ -142,7 +164,7 @@ beforeEach(async () => {
     throw Error(`undeclared_rpc:${rpc}`)
   })
 })
-afterEach(async () => { await db.exec('rollback'); vi.unstubAllGlobals(); vi.restoreAllMocks() })
+afterEach(async () => { await db.exec('rollback'); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks() })
 
 it('installed canonical availability permits the actual signing consumer before its existing preparation/email ports', async () => {
   const before = await dataSnapshot(); await send()
@@ -304,3 +326,25 @@ it('the complete absent-only install rolls back function and narrow grants on tr
     expect(await snapshot(pg)).toEqual(before)
   } finally { await pg.close() }
 }, 30_000)
+
+it.each([
+  { label: 'absent contact', response: null },
+  { label: 'cross-company response', response: { company_id: own.foreign } },
+  { label: 'other customer', response: { id: id(80) } },
+  { label: 'missing normalized email', response: { normalized_email: null } },
+  { label: 'changed email', response: { normalized_email: 'new@example.invalid' } },
+  { label: 'failed lookup with a stale matching row', response: {}, failed: true },
+])('checks retention first, then refuses $label before the command or any effect', async entry => {
+  const before = await dataSnapshot()
+  contactResult = {
+    data: entry.response ? { ...ownContact, ...entry.response } : null,
+    error: entry.failed ? Error('customer_lookup_failed') : null,
+  }
+  await expect(send()).rejects.toThrow(/rätt kundkort/)
+  expect(io.rpc.mock.calls.map(([rpc]) => rpc)).toEqual(['ediel_require_contract_records_available_v1'])
+  expect(io.from.mock.calls.map(([table]) => table)).toEqual(['customers'])
+  expect(io.random).not.toHaveBeenCalled()
+  expect(io.company).not.toHaveBeenCalled()
+  expect(effects).toEqual({ preparations: [], marks: [], emails: [], uploads: [], documents: [] })
+  expect(await dataSnapshot()).toEqual(before)
+})

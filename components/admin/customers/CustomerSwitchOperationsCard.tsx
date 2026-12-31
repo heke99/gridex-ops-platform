@@ -1,5 +1,7 @@
 'use client'
 
+import { formatStatusLabel } from '@/lib/ui/format'
+import { StaffText } from '@/components/admin/StaffText'
 import SwitchWithdrawalWarning from '@/components/admin/customers/SwitchWithdrawalWarning'
 import type { WithdrawalBySite } from '@/lib/customer-operations/switchWithdrawalPreview'
 import Link from 'next/link'
@@ -26,6 +28,11 @@ import type {
 import SwitchRecommendationPanel from '@/components/admin/customers/switch-operations/SwitchRecommendationPanel'
 import SiteLifecycleSection from '@/components/admin/customers/switch-operations/SiteLifecycleSection'
 import type { ReactNode } from 'react'
+
+const FINISHED_LABELS: Record<string, string> = {
+ completed: 'Slutfört', rejected: 'Nätägaren nekade', cancelled: 'Avbrutet', cancelled_before_start: 'Avbrutet',
+ cancellation_requested: 'Avbokning begärd', cancellation_sent: 'Avbokning skickad',
+}
 
 function normalizeRecommendationStatus(value: string): EdielRecommendationMessageRow['status'] {
  if (
@@ -163,7 +170,7 @@ export default function CustomerSwitchOperationsCard({
  ? 'Kräver åtgärd'
  : ['queued', 'submitted', 'draft'].includes(latestSwitch.status)
  ? 'Pågår'
- : latestSwitch.status
+ : FINISHED_LABELS[latestSwitch.status] ?? formatStatusLabel(latestSwitch.status, 'Status saknas', 'Behöver granskning')
  : 'Inte startat'
  return (
  <section id="switch-operations" className="space-y-6">
@@ -184,7 +191,7 @@ export default function CustomerSwitchOperationsCard({
  </div>
  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
  <div className="text-xs uppercase tracking-[0.14em] text-slate-600">Senaste händelse</div>
- <div className="mt-2 text-sm font-semibold text-slate-950">{latestEvent?.message ?? 'Ingen händelse ännu'}</div>
+ <div className="mt-2 text-sm font-semibold text-slate-950"><StaffText value={latestEvent?.message} empty="Ingen händelse ännu" /></div>
  </div>
  </div>
  </section>
@@ -307,7 +314,7 @@ export default function CustomerSwitchOperationsCard({
  ...switchEvents.map((event) => ({
  id: `switch-event:${event.id}`,
  occurredAt: event.created_at,
- title: 'Switchhändelse',
+ title: 'Händelse i bytet',
  description: event.message ?? `${event.event_type} · ${event.event_status}`,
  tone: event.event_status,
  })),
@@ -414,7 +421,7 @@ export default function CustomerSwitchOperationsCard({
  {unresolvedOutbound.length}
  </div>
  <div className="mt-2 text-sm text-slate-700 ">
- Switchutskick där rutt eller transportkedja fortfarande saknas.
+ Utskick för leverantörsbyten där sändningsväg fortfarande saknas.
  </div>
  </div>
 
@@ -444,7 +451,7 @@ export default function CustomerSwitchOperationsCard({
 
  <SwitchRequestSection
  title="Senaste utskick"
- description="Snabb överblick av senaste utskick för switchflödena."
+ description="Snabb överblick av senaste utskick för leverantörsbyten."
  >
  <div className="rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 ">
  {latestDispatch ? (
@@ -542,10 +549,10 @@ export default function CustomerSwitchOperationsCard({
  <div className="flex flex-wrap items-start justify-between gap-3">
  <div>
  <div className="text-sm font-semibold text-slate-900 ">
- {entry.title}
+ <StaffText value={entry.title} technical={isPlatformAdmin} />
  </div>
  <div className="mt-1 text-sm text-slate-700 ">
- {entry.description}
+ <StaffText value={entry.description} technical={isPlatformAdmin} />
  </div>
  </div>
  <div className="text-sm text-slate-700 ">

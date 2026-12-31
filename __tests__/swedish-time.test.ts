@@ -36,6 +36,10 @@ describe('SIM-60: svensk tid', () => {
   it('ändrar inte dagen mitt på dagen', () => {
     expect(formatSwedishTime('2026-07-01T10:00:00Z')).toBe('2026-07-01 12:00:00')
   })
+  it('ett ogiltigt datum blir ett streck och fäller inte sidan', () => {
+    expect([formatSwedishTime('inte ett datum'), formatSwedishTime(new Date(NaN)), formatSwedishTime('')]).toEqual(['—', '—', '—'])
+    expect(formatSwedishTime(0)).toBe('1970-01-01 01:00:00')
+  })
   it('spärren hittar tid utan tidszon men inte tal och tid med tidszon', () => {
     expect(withoutTimeZone('x.ts', "new Date(a).toLocaleString('sv-SE'); new Intl.DateTimeFormat('sv-SE')")).toHaveLength(2)
     expect(withoutTimeZone('x.ts', "price.toLocaleString('sv-SE'); d.toLocaleDateString('sv-SE', { timeZone: 'Europe/Stockholm' })")).toHaveLength(0)

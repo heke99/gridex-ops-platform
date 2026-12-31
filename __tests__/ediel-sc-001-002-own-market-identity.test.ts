@@ -3,7 +3,7 @@
 // PRODAT engines and envelope codec. Named DB/auth/source/route/persistence
 // ports below are finite synthetic facts, not native issuer or market approval.
 import { emptyQuery } from './helpers/emptyQuery'
-import {beforeEach,describe,expect,it,vi} from 'vitest'
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest'
 import {createHash} from 'node:crypto'
 import {prepareAndQueueEdielZ03} from '@/lib/ediel/flows/prodatSwitch'
 import {prepareAndQueueServicePermissionZ13} from '@/lib/ediel/flows/prodatServicePermission'
@@ -16,6 +16,8 @@ import type {ServicePermissionOriginBasis} from '@/lib/ediel/services/permission
 import {selectedInvoiceeFact} from './fixtures/prodat-ud'
 
 const io=vi.hoisted(()=>({rpc:vi.fn(),from:vi.fn(),context:vi.fn(),switch:vi.fn(),site:vi.fn(),point:vi.fn(),owner:vi.fn(),event:vi.fn(),routeSwitch:vi.fn(),routeService:vi.fn(),rule:vi.fn(),createIntent:vi.fn(),getIntent:vi.fn(),lifecycle:vi.fn(),finalize:vi.fn(),queue:vi.fn(),outboundSwitch:vi.fn(),outboundService:vi.fn(),link:vi.fn(),message:vi.fn()}))
+vi.mock('@/lib/legal/authorizationChain', () => ({ resolveAuthorizationDocumentIdForPowerOfAttorney: async () => uid(17) }))
+vi.mock('server-only',()=>({}))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:io.rpc,from:io.from}}))
 vi.mock('@/lib/cis/db-shared',async original=>({...await original<typeof import('@/lib/cis/db-shared')>(),getCustomerExportContext:io.context}))
 vi.mock('@/lib/cis/db',()=>({createOutboundRequest:io.outboundService}))
@@ -41,7 +43,9 @@ const switchRow={id:uid(10),customer_contract_id:uid(14),company_id:A,customer_i
 const contractBasis={status:'authorized',declarationId:uid(18),companyId:A,environment:'test',contractId:uid(14),contractRevision:'1',protectedContractHash:'a'.repeat(64),agreementSha256:'b'.repeat(64),customerId:customerA,siteId:site.id,meteringPointId:meter.id,pointId:point,identityAgency:'9',legalActorId:uid(19),legalSenderId:legalA,legalReceiverId:dso,gridArea:'TES',requestedMethod:'Z04',sourceReference:'synthetic signed A declaration',sourceVersion:'1',sourceDigest:'c'.repeat(64)}
 function route(company:string,legal:string,app:string,role:string){return {companyId:company,environment:'test',actor:{tenantIdentity:{legalActorId:company===A?uid(19):uid(29)},legalActorEdielId:legal,marketRoles:[role]},senderEdielId:company===A?legalA:gridexTransport,senderName:company===A?'A own transport':'Shared transport',receiverEdielId:dso,receiverName:'DSO',receiverEmail:'dso@example.invalid',senderSubAddress:company===A?'DDQ':null,receiverSubAddress:company===A?'DDQ':null,receiverMessageSubAddress:null,applicationReference:app,route:{id:uid(company===A?31:32)},routeDecision:{edielRouteProfileId:uid(33)},routeRuntime:{route_profile_id:uid(34)},defaultMessageVersion:'26.A',mailbox:null}}
 
+afterEach(()=>{vi.useRealTimers()})
 beforeEach(()=>{
+ vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-10-01T10:00:00Z'))
  vi.resetAllMocks();intents.clear();drafts.length=0;persisted=null;allowed=true;permission=uid(26)
  sourceContext={companyId:A,tenantIssues:[],customer:{id:customerA,company_id:A,personal_number:'198112189876',full_name:'A Legal Customer'},site,meteringPoint:meter,contacts:[],contract:null,customerLifeEvent:{status:'authorized',companyId:A,customerId:customerA,sourceMessageId:uid(50),customerVersion:1,effectiveVersionCount:1,customerFields:{},endUserMasterdata:{street:['A Street'],postCode:'12345',city:'A Town',country:'SE'}}}
  basis={status:'authorized',companyId:B,assignmentId:uid(22),assignmentVersion:1,scopeBasisVersion:1,permissionId:permission,permissionStateVersion:0,code:'Z13',environment:'test',providerActorId:uid(29),dsoActorId:uid(30),legalSenderId:legalB,legalReceiverId:dso,customerId:customerB,customer:{id:customerB,company_id:B,org_number:'5560160680',company_name:'B Legal Customer',billing_country:'SE',billing_street:'B Street',billing_postal_code:'54321',billing_city:'B Town'},mode:'V',agreementReference:'B-DSO-CUSTOMER-AGREEMENT',requestedMethod:'Z04',purposeCode:'B72',frequency:'D',reportingTerm:'bounded',customerClassification:'nonprivate',terminationReason:null,evidenceId:uid(27),evidenceSha256:'d'.repeat(64),evidenceVersion:'declared synthetic source port',li:null,requestTiming:{version:1,evidenceId:uid(27),sourceHash:'d'.repeat(64),sourceReference:'synthetic DSO customer contract',sourceVersion:'1',networkStart:'2026-01-01',networkEnd:'2027-01-01',reviewId:uid(28),reviewerUserId:actor,reviewSequence:1,scopeBasisVersion:1,requestDay:'2026-10-05'},objects:[{point:null,permissionId:null,product:'8716867000030',gridArea:'TES',reportStart:'2026-10-05T00:00:00+01:00',reportEnd:'2027-01-01T00:00:00+01:00'}]}
@@ -62,7 +66,15 @@ beforeEach(()=>{
  io.rpc.mockImplementation(async(name:string,args:Record<string,unknown>)=>{
   const result=(data:unknown)=>({data,error:null})
   if(name==='gridex_actor_has_company_permission')return result(allowed)
-  if(name==='gridex_assert_supplier_switch_ready')return result(null)
+  if(name==='gridex_assert_supplier_switch_ready')return result({ok:true,power_of_attorney_id:uid(16)})
+  if(name==='ediel_ensure_signed_contract_sources_v1'){
+   // An existing original is rechecked without uploading a PDF. Membership
+   // alone does not grant the actor permission to read the customer or queue.
+   expect(args).toEqual({p_company_id:A,p_contract_id:uid(14),p_customer_id:customerA,p_site_id:site.id,p_point_id:meter.id,
+    p_actor_user_id:actor,p_environment:'test',p_at:'2026-10-19T23:00:00.000Z',p_check_only:true,p_agreement_base64:null})
+   return result({status:'ready',companyId:A,contractId:uid(14),customerId:customerA,siteId:site.id,meteringPointId:meter.id,
+    actorUserId:actor,environment:'test',at:'2026-10-19T23:00:00.000Z'})
+  }
   if(name==='ediel_contract_metering_request_source_v1')return result(contractBasis)
   if(name==='ediel_brp_field_source_v1')return result({...contractBasis,sourceKind:'signed_contract_brp_declaration',at:args.p_at,supplyPeriodId:null,brpEdielId:'11111'})
   if(name==='ediel_bind_switch_original_v1')return result({status:'bound',messageId:persisted?.id})
@@ -99,6 +111,7 @@ describe('SC001 own legal supplier public Z03L order',()=>{
   expect(intent.payload).toMatchObject({transactionSubtype:'L',reasonForTransaction:'Z22',actorRole:'supplier'})
   expect(draft.rawPayload).toContain('CAV+Z22');expect(draft.parsedPayload).toMatchObject({prodatVariant:'L',reasonForTransaction:'Z22'})
   for(const forbidden of [legalB,gridexTransport,foreignPoint,'B FOREIGN SENTINEL',customerB])expect(draft.rawPayload).not.toContain(forbidden)
+  expect(io.rpc.mock.calls.filter(([name])=>name==='ediel_ensure_signed_contract_sources_v1')).toHaveLength(1)
   expect(io.rpc).toHaveBeenCalledWith('gridex_assert_supplier_switch_ready',{p_company_id:A,p_contract_id:uid(14)})
   expect(io.context).toHaveBeenCalledWith(expect.objectContaining({companyId:A,customerId:customerA,siteId:site.id,meteringPointId:meter.id,actorUserId:actor}))
   expect(io.rpc).toHaveBeenCalledWith('ediel_bind_switch_original_v1',{p_company_id:A,p_switch_id:switchRow.id,p_message_id:message.id,p_actor_user_id:actor})
@@ -133,12 +146,23 @@ describe('SC001 own legal supplier public Z03L order',()=>{
   await expect(orderA()).rejects.toMatchObject({message:'finite_atomic_outcome_unconfirmed'})
   expect(io.link).not.toHaveBeenCalled();expect(io.event).not.toHaveBeenCalled();expect(io.queue).not.toHaveBeenCalled()
  })
+ it('stops a signed source for another company before reading customer data or queuing',async()=>{
+  const original=io.rpc.getMockImplementation()!
+  io.rpc.mockImplementation(async(name:string,args:Record<string,unknown>)=>{
+   const result=await original(name,args)
+   return name==='ediel_ensure_signed_contract_sources_v1'?{...result,data:{...result.data,companyId:B}}:result
+  })
+  await expect(orderA()).rejects.toThrow('customer_masterdata_source_held:contract_check_scope')
+  expect(io.context).not.toHaveBeenCalled();expect(io.finalize).not.toHaveBeenCalled();expect(io.queue).not.toHaveBeenCalled()
+  expect(io.rpc.mock.calls.some(([name])=>name==='gridex_enqueue_normal_supplier_switch_v1')).toBe(false)
+ })
  it('holds a selected B customer/point source before persistence or queue',async()=>{
   sourceContext={...sourceContext,companyId:B,customer:{id:customerB,company_id:B,full_name:'B FOREIGN SENTINEL'},meteringPoint:{...meter,meter_point_id:foreignPoint}}
   await expect(orderA()).rejects.toThrow('prodat_selected_customer_site_point_scope_mismatch');expect(io.finalize).not.toHaveBeenCalled();expect(io.queue).not.toHaveBeenCalled()
  })
  it('holds current actor denial before protected customer source or physical persistence',async()=>{
   allowed=false;await expect(orderA()).rejects.toThrow('ediel_tenant_permission_forbidden');expect(io.context).not.toHaveBeenCalled();expect(io.finalize).not.toHaveBeenCalled();expect(io.queue).not.toHaveBeenCalled()
+  expect(io.rpc.mock.calls.some(([name])=>name==='gridex_enqueue_normal_supplier_switch_v1')).toBe(false)
  })
 })
 describe('SC002 own legal ESCO public Z13V order',()=>{

@@ -37,7 +37,7 @@ export async function GET(request: NextRequest, { params }: RouteProps) {
   const requestedFormat = request.nextUrl.searchParams.get('format')
   const mixed = file.preparation_kind === 'mixed_neutral_v1'
   if (mixed && requestedFormat !== null && requestedFormat !== 'json') {
-    return new NextResponse('Den här månadsfilen är ett neutralt JSON-underlag.', { status: 400, headers: { 'cache-control':'no-store' } })
+    return new NextResponse('Den här månadsfilen är ett neutralt underlag och kan bara hämtas i sitt eget format.', { status: 400, headers: { 'cache-control':'no-store' } })
   }
   const format = mixed ? 'json' : parseInvoiceFileFormat(requestedFormat, file.provider)
   if (format === 'nordfin_xml' && file.provider !== 'nordfin') {

@@ -514,6 +514,8 @@ export async function createSupplierSwitchRequest(
     meteringPoint: MeteringPointRow;
     requestType: SupplierSwitchRequestType;
     requestedStartDate: string | null;
+    /** Handläggarens egna val. Används som det är eller nekas. */
+    chosenStartDate?: string | null;
     authorizationDocumentId?: string | null;
     automationOrigin?: string | null;
     automationKey?: string | null;
@@ -669,6 +671,7 @@ export async function createSupplierSwitchRequest(
   const plan = planSwitchStart({
     requestType: params.requestType,
     requestedStartDate: params.requestedStartDate,
+    chosenStartDate: params.chosenStartDate,
     noticePeriod: confirmedEarliestStart ? null : switchSite.current_supplier_notice_period ?? null,
     contractEndDate: switchSite.current_supplier_contract_end_date ?? null,
     earliestSupplierStartDate: supplierStartFloor,
@@ -686,19 +689,29 @@ export async function createSupplierSwitchRequest(
     params.site.company_id ??
     params.meteringPoint.company_id ??
     null;
-  let authorizationDocumentId = params.authorizationDocumentId ?? null;
-  if (!authorizationDocumentId && params.readiness.latestPowerOfAttorneyId && resolvedCompanyId) {
+  // The site's newest fullmakt can belong to another agreement. It must never be
+  // stored on this switch, not even when it is the only one there is.
+  const authorizedContracts = params.readiness.powerOfAttorneyContractIds;
+  const wrongAuthorization = Boolean(params.readiness.latestPowerOfAttorneyId && scope.contractId && authorizedContracts
+    && (!authorizedContracts.length || authorizedContracts.some((id) => id !== scope.contractId)));
+  const powerOfAttorneyId = wrongAuthorization ? null : params.readiness.latestPowerOfAttorneyId;
+  let authorizationDocumentId = wrongAuthorization ? null : params.authorizationDocumentId ?? null;
+  if (!authorizationDocumentId && powerOfAttorneyId && resolvedCompanyId) {
     authorizationDocumentId = await resolveAuthorizationDocumentIdForPowerOfAttorney({
       companyId: resolvedCompanyId,
-      powerOfAttorneyId: params.readiness.latestPowerOfAttorneyId,
+      powerOfAttorneyId,
     }).catch(() => null);
   }
 
   const businessBlockers = [...(params.businessBlockers ?? [])];
+  if (wrongAuthorization) businessBlockers.unshift({
+    code: "power_of_attorney_missing",
+    message: "Fullmakten gäller inte det här avtalet och den här anläggningen. Hämta en fullmakt för rätt avtal.",
+  });
   if (plan.review) businessBlockers.push(plan.review);
   const primaryBusinessBlocker = businessBlockers[0] ?? null;
   const initialStatus: SupplierSwitchRequestStatus =
-    plan.review ? "manual_followup_required" : params.initialStatus ?? (primaryBusinessBlocker ? "manual_followup_required" : "queued");
+    plan.review || wrongAuthorization ? "manual_followup_required" : params.initialStatus ?? (primaryBusinessBlocker ? "manual_followup_required" : "queued");
 
   const insertPayload = {
     customer_id: params.readiness.customerId,
@@ -711,7 +724,7 @@ export async function createSupplierSwitchRequest(
     // customer_site_id, which ediel_rules.sql backfilled from site_id.
     customer_site_id: params.site.id,
     metering_point_id: params.meteringPoint.id,
-    power_of_attorney_id: params.readiness.latestPowerOfAttorneyId,
+    power_of_attorney_id: powerOfAttorneyId,
     authorization_document_id: authorizationDocumentId,
     request_type: params.requestType,
     status: initialStatus,
@@ -764,6 +777,7 @@ export async function createSupplierSwitchRequest(
     external_reference: params.externalReference ?? null,
     metadata: {
       ...(params.metadata ?? {}),
+      ...(params.chosenStartDate ? { chosen_start_date: plan.date } : {}),
       supplier_switch_blockers: businessBlockers,
       pending_review_reason: primaryBusinessBlocker?.code ?? null,
     },

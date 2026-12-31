@@ -11,6 +11,12 @@ export type ContractPricingField =
 export type ContractPricingErrors = Partial<Record<ContractPricingField, string>>
 
 export type CatalogPrices = {
+  start_fee_sek?: number | null
+  admin_fee_sek?: number | null
+  break_fee_sek?: number | null
+  green_fee_value?: number | null
+  notice_months?: number | null
+  optional_fee_lines?: unknown[] | null
   fixed_price_ore_per_kwh?: number | null
   spot_markup_ore_per_kwh?: number | null
   variable_fee_ore_per_kwh?: number | null
@@ -19,6 +25,13 @@ export type CatalogPrices = {
 }
 
 export type SubmittedPrices = {
+  startFeeSek?: number | null
+  adminFeeSek?: number | null
+  breakFeeSek?: number | null
+  greenFeeValue?: number | null
+  noticeMonths?: number | null
+  /** Utelämnas när formuläret inte lämnade något besked om tillval. */
+  optionalFeeLines?: unknown[] | null
   fixedPriceOrePerKwh?: number | null
   spotMarkupOrePerKwh?: number | null
   variableFeeOrePerKwh?: number | null
@@ -41,7 +54,13 @@ export function catalogPricesOverridden(catalog: CatalogPrices | null | undefine
     [submitted.variableFeeOrePerKwh, catalog.variable_fee_ore_per_kwh],
     [submitted.monthlyFeeSek, catalog.monthly_fee_sek],
     [submitted.invoiceFeeSek, catalog.invoice_fee_sek],
+    [submitted.startFeeSek, catalog.start_fee_sek],
+    [submitted.adminFeeSek, catalog.admin_fee_sek],
+    [submitted.breakFeeSek, catalog.break_fee_sek],
+    [submitted.greenFeeValue, catalog.green_fee_value],
+    [submitted.noticeMonths, catalog.notice_months],
   ]
+  if (submitted.optionalFeeLines && JSON.stringify(submitted.optionalFeeLines) !== JSON.stringify(catalog.optional_fee_lines ?? [])) return true
   return pairs.some(([next, current]) => present(next) && (!present(current) || Math.abs(next - current) > 1e-9))
 }
 

@@ -22,12 +22,19 @@ export const CANCELLATION_NOTICE_RULE_SOURCE = 'EU 2026/855 bilaga tabell III.2 
 const GENERIC_ACK_REASON = 'Nätägaren kunde inte godkänna annulleringen. Kontakta oss så hjälper vi dig vidare.'
 
 /** The customer's next step for a withdrawal case, replacing the internal staff instruction. */
-export function customerWithdrawalNextAction(row: Pick<CustomerCaseRow, 'withdrawal_scenario'>): string {
+export function customerWithdrawalNextAction(row: Pick<CustomerCaseRow, 'withdrawal_scenario'>
+  & Partial<Pick<CustomerCaseRow, 'withdrawal_possible' | 'metadata'>>): string {
+  // The number of switches the database stopped when the case was saved.
+  const stopped = (row.metadata?.switchStop as { stopped?: unknown } | undefined)?.stopped
   switch (row.withdrawal_scenario) {
     case 'before_prodat_sent':
+      if (row.withdrawal_possible === false) {
+        return `Vi har tagit emot din ånger och prövar om ångerrätten gäller.${stopped === 0 ? '' : ' Leverantörsbytet är stoppat under tiden.'} Vi återkommer med besked.`
+      }
+      if (stopped === 0) return 'Vi har tagit emot din ånger. Inget leverantörsbyte är anmält till nätägaren. Du behöver inte göra något mer.'
       return 'Vi har stoppat leverantörsbytet innan det anmäldes till nätägaren. Du behöver inte göra något mer.'
     case 'after_prodat_before_start':
-      return 'Vi har begärt att nätägaren annullerar leverantörsbytet. Vi meddelar dig när annulleringen är bekräftad.'
+      return 'Leverantörsbytet är redan anmält till nätägaren. Vi begär nu att det återtas och meddelar dig när återtaget är bekräftat.'
     case 'cannot_stop_switch':
       return 'Leverantörsbytet kunde inte annulleras. Din begäran om annullering är avslutad.'
     default:

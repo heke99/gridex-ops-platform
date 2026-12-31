@@ -134,6 +134,7 @@ it('prepares a selected-company switch and records the exact actor and company',
   expect(io.guard).toHaveBeenCalledExactlyOnceWith(['switching.write'])
   expect(io.membership).toHaveBeenCalledExactlyOnceWith('operator', 'guard-A')
   expect(io.prepareSwitch).toHaveBeenCalledExactlyOnceWith({
+    manualZ03: true,
     actorUserId: 'operator', switchRequestId: 'switch-A', communicationRouteId: null,
   })
   expect(io.switchEvent).not.toHaveBeenCalled()
@@ -349,4 +350,9 @@ it('hämtar bara läsbara mätvärden till fakturaexporten för det valda bolage
   ])
   expect(io.searched.filter(([table]) => table.startsWith('metering_values')))
     .toEqual([['metering_values_list_readable_v1', 'metering_point_id', ['point-A']]])
+})
+
+it('ett annat bolags fakturaunderlag påverkar inte vad som saknas', async () => {
+  await bulkQueueMissingBillingUnderlaysAction(form())
+  expect(io.reads.find(row => row.table === 'billing_underlays')?.filters).toEqual([['underlay_year', 2026], ['underlay_month', 10], ['company_id', 'guard-A']])
 })

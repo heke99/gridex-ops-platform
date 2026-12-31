@@ -195,7 +195,7 @@ export function getPrimaryLink(params: {
     if (match) {
       return {
         href: `/admin/operations/switches/${match.id}`,
-        label: 'Öppna switch detail',
+        label: 'Öppna leverantörsbytet',
       }
     }
   }

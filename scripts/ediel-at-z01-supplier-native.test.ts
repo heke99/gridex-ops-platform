@@ -37,6 +37,7 @@ import {readContractRequestedMethodSource} from '@/lib/ediel/production/contract
 import {originalAckLegalNadSegment} from '@/lib/ediel/core/originalAckPartyIdentities'
 import {nativeSql as sql, literal, seedNormalSwitchNativeFixture, futureNativeSupplyDate} from './helpers/ediel-normal-switch-native-fixture'
 import {getGridOwner} from '@/lib/routes/dynamicReceiverResolver'
+import { renewNativeRequestedMethod } from './helpers/renewNativeRequestedMethod'
 import {withZ01SupplierCurrentNetworkPrefix} from './helpers/ediel-z02-supplier-native-fixture'
 import {importZ01RegistryFixture, createZ01SupplierNativeFixture, originateZ01SupplierRequest, receiveZ01SupplierReply, attemptZ01SupplierMailIntake, exerciseZ01SupplierOutboundField, ensureZ01SupplierKnownWrongGridArea} from './helpers/ediel-z01-info-request-native-fixture'
 import {externalZ01Aperak, externalZ01Contrl, externalZ02Reply, type ExternalZ02Overrides} from './helpers/ediel-z01-info-request-native-wire'
@@ -1189,7 +1190,8 @@ it('already-correct supplier data can actually originate Z03 without any Z01 or 
 
 it('already-correct move-in data can actually originate Z03LK without any Z01 or positive APERAK gate', async () => {
   const f = await createZ01SupplierNativeFixture('LK', provider)
-  await prepareZ01OptionalLkNetworkSuccessor(f)
+  const {method} = await prepareZ01OptionalLkNetworkSuccessor(f)
+  await renewNativeRequestedMethod(f, method)
   const before = activation(f)
   const requestBefore = switchRequest(f), activatedBefore = customerActivation(f)
   expect(requestBefore.status).toBe('draft')
@@ -1242,7 +1244,7 @@ describe.each(['L', 'LK'] as const)('actual outbound Z01%s R/D refusal', variant
 })
 
 it('checks shared production intake and two separate XML routes without granting any test dispatch', async () => {
-  const f = await seedNormalSwitchNativeFixture({deferOriginal: true, gridOwnerFixture: 'shared-intake', requestedStartDate: futureNativeSupplyDate(), provider})
+  const f = await seedNormalSwitchNativeFixture({deferOriginal: true, unqualifiedIntake: true, gridOwnerFixture: 'shared-intake', requestedStartDate: futureNativeSupplyDate(), provider})
   const before = activation(f)
   const {registry} = await withZ01SupplierCurrentNetworkPrefix(f, () => importZ01RegistryFixture(f, 'shared-intake'))
   expect(registry.verification).toEqual({actorId: f.marketActorId, routeIds: [registry.source.routeId], market: 'EL', autoSendAllowed: false})

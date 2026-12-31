@@ -361,10 +361,16 @@ async function foundation():Promise<Stage>{
  const poaReference=`POA${switchId.replace(/-/g,'').slice(0,12).toUpperCase()}`
  const poa=await savePowerOfAttorney(supabaseService,{customer_id:customerId,site_id:siteId,companyId,reference:poaReference,scope:'supplier_switch',status:'draft',signed_at:null,valid_from:'2026-01-01',valid_to:'2099-01-01',method:'manual_pdf',signer_name:customerName,signer_identity_number:customerIdentity,accepted_at:null,accepted_source:'synthetic_native_fixture',signedScopes:['supplier_switch','grid_owner_data','metering_data'],scopeSummary:{scopes:['supplier_switch','grid_owner_data','metering_data']}})
  const poaLink=await supabaseService.from('powers_of_attorney').update({contract_id:contractId,customer_contract_id:contractId}).eq('id',poa.id).eq('company_id',companyId);expect(poaLink.error).toBeNull()
- await savePowerOfAttorney(supabaseService,{id:poa.id,customer_id:customerId,site_id:siteId,companyId,reference:poaReference,scope:'supplier_switch',status:'signed',signed_at:new Date().toISOString(),valid_from:'2026-01-01',valid_to:'2099-01-01',method:'manual_pdf',signer_name:customerName,signer_identity_number:customerIdentity,accepted_at:new Date().toISOString(),accepted_source:'synthetic_native_fixture',signedScopes:['supplier_switch','grid_owner_data','metering_data'],scopeSummary:{scopes:['supplier_switch','grid_owner_data','metering_data']}})
+ const signedPoa=await savePowerOfAttorney(supabaseService,{id:poa.id,customer_id:customerId,site_id:siteId,companyId,reference:poaReference,scope:'supplier_switch',status:'signed',signed_at:new Date().toISOString(),valid_from:'2026-01-01',valid_to:'2099-01-01',method:'manual_pdf',signer_name:customerName,signer_identity_number:customerIdentity,accepted_at:new Date().toISOString(),accepted_source:'synthetic_native_fixture',signedScopes:['supplier_switch','grid_owner_data','metering_data'],scopeSummary:{scopes:['supplier_switch','grid_owner_data','metering_data']}})
+ // The authorization must fit the exact signed mandate. Null bounds would make it unlimited.
+ expect(signedPoa).toMatchObject({id:poa.id,company_id:companyId,customer_id:customerId,status:'signed',valid_from:'2026-01-01',valid_to:'2099-01-01'})
  const poaScopes=['supplier_switch','grid_owner_data','metering_data']
- const authorization=await ensureAuthorizationDocumentFromPowerOfAttorney({companyId,customerId,powerOfAttorneyId:poa.id,siteId,meteringPointId:pointId,contractId,coverage:powerOfAttorneyCoverageFromScopes(poaScopes),signedScopes:poaScopes})
+ const authorization=await ensureAuthorizationDocumentFromPowerOfAttorney({companyId,customerId,powerOfAttorneyId:poa.id,siteId,meteringPointId:pointId,contractId,validFrom:signedPoa.valid_from,validTo:signedPoa.valid_to,coverage:powerOfAttorneyCoverageFromScopes(poaScopes),signedScopes:poaScopes})
  const authorizationDocumentId=authorization.authorizationDocumentId;expect(authorizationDocumentId).toBeTruthy()
+ const scope=await supabaseService.from('authorization_scopes').select('status,valid_from,valid_to')
+  .eq('company_id',companyId).eq('customer_id',customerId).eq('authorization_document_id',authorizationDocumentId!).single()
+ expect(scope.error).toBeNull()
+ expect(scope.data).toEqual({status:'active',valid_from:signedPoa.valid_from,valid_to:signedPoa.valid_to})
  expect(sql(`SELECT to_jsonb(switch_ready) FROM public.customer_contract_lifecycle_readiness_v WHERE customer_contract_id=${literal(contractId)}`)).toBe(true)
  // P26.A: the invoicee is an independent caller selection, never inferred.
  // The synthetic selection names the end user at the same address.

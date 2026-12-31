@@ -77,6 +77,7 @@ $b$),
       completed_steps = case when p_target_status = 'active' then excluded.completed_steps else progress.completed_steps end,
       completed_at = coalesce(progress.completed_at, excluded.completed_at),
       activated_at = coalesce(progress.activated_at, excluded.activated_at),
+      blocking_reasons = case when p_target_status = 'active' then '[]'::jsonb else progress.blocking_reasons end,
       last_error_code = null,
       updated_at = now();
 
@@ -112,6 +113,7 @@ $migration$;
 -- Bolag som redan är i drift visades fortfarande som pågående uppstart.
 UPDATE public.company_onboarding_lifecycle progress
 SET current_step = 'activated', status = 'activated', updated_at = now(),
+    blocking_reasons = '[]'::jsonb, last_error_code = null,
     completed_steps = array['created','legal_setup','admin_setup','energy_setup','integration_setup',
       'branding_setup','contracts_setup','review','ready','activated']::text[]
 FROM public.companies company

@@ -3,6 +3,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { applyForwardMigration } from './helpers/forwardMigration'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { TENANT_INVARIANT_BREACHES_SQL } from './helpers/tenantIsolationInvariantSql'
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const [company, other, superadmin, platformAdmin, owner, viaRole] = [1, 2, 3, 4, 5, 6].map(id)
@@ -52,4 +53,9 @@ it('kan inte läsas eller ändras direkt av en inloggad användare', async () =>
     { role: 'authenticated', read: false, write: false, execute: false },
     { role: 'service_role', read: true, write: false, execute: true },
   ])
+})
+
+it('är klassad som bolagets tabell och följer reglerna för bolagsgränser', async () => {
+  expect((await db.query(TENANT_INVARIANT_BREACHES_SQL, [['metering_request_settings']])).rows).toEqual([])
+  expect((await db.query(`select kind from platform_table_classification where table_name='metering_request_settings'`)).rows).toEqual([{ kind: 'tenant' }])
 })

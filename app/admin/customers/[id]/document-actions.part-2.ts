@@ -217,7 +217,7 @@ export async function uploadCustomerAuthorizationDocumentAction(
       return {
         status: 'error',
         message:
-          'Ersättningsdokumentet måste tillhöra samma kund, samma dokumenttyp och samma scope/anläggning.',
+          'Ersättningsdokumentet måste tillhöra samma kund, samma dokumenttyp och samma anläggning.',
         documentId: null,
         duplicateDocumentId: null,
       }
@@ -583,13 +583,13 @@ export async function uploadCustomerAuthorizationDocumentAction(
       replaceDocumentId ? 'Ersättningsflöde kördes.' : 'Nytt dokument sparades.'
     }`,
     createdGridOwnerRequestIds.length
-      ? `Skapade nätägarrequester: ${createdGridOwnerRequestIds.length}.`
+      ? `Begäran till nätägare: ${createdGridOwnerRequestIds.length}.`
       : null,
     createdGridOwnerOutboundIds.length
-      ? `Skapade outbounds för nätägarrequester: ${createdGridOwnerOutboundIds.length}.`
+      ? `Utskick till nätägare: ${createdGridOwnerOutboundIds.length}.`
       : null,
-    switchRequestId ? `Switch request: ${switchRequestId}.` : null,
-    switchOutboundId ? `Switch outbound: ${switchOutboundId}.` : null,
+    switchRequestId ? 'Leverantörsbytet är skapat.' : null,
+    switchOutboundId ? 'Utskicket för leverantörsbytet är skapat.' : null,
     switchEdielMessageId ? `Anmälan om leverantörsbyte skapades automatiskt: ${switchEdielMessageId}.` : null,
     automationDecision.warnings.length
       ? `Begränsningar: ${automationDecision.warnings.join(' ')}`
@@ -696,7 +696,7 @@ Verifierad manuellt från kundkortet.`
         ? (linkedPowerOfAttorney.scope_summary.scopes as unknown[]).map(String).filter(Boolean)
         : []
     if (immutableScopes.length === 0) {
-      throw new Error('Fullmaktens signerade scope saknas och får inte antas vid verifiering.')
+      throw new Error('Det framgår inte vad den signerade fullmakten gäller. Kontrollera fullmakten innan den godkänns.')
     }
     // A website claim awaiting verification: a signer who is not shown to be
     // the customer needs an explicit, reasoned decision. The verification RPC

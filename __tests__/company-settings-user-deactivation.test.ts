@@ -1,6 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+vi.mock('server-only', () => ({}))
+
 const ids = vi.hoisted(() => ({
   company: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
   otherCompany: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',

@@ -2,6 +2,7 @@ import 'server-only'
 import {createHash} from 'node:crypto'
 import {z} from 'zod'
 import {requirePlatformAdminActionAccess} from '@/lib/admin/guards'
+import {supabaseService} from '@/lib/supabase/service'
 import {activeCompaniesQuery} from '@/lib/tenant/activeCompanies'
 import {planPublishedLookups,type ReviewedRoute} from './publishedRecipientBatch'
 import {reviewPublishedRecipientBatch} from './publishedRecipientBatchReview'
@@ -65,12 +66,12 @@ export async function prepareRecipientSteps() {
     if(source===null) {
       const companyName=await selectedName(ctx)
       await current(ctx)
-      return {...flags,status:'empty',companyName} as const
+      return {...flags,status:'empty',companyName,companyId:ctx.company,adminId:ctx.actor} as const
     }
     const {batch,rootsDigest,companyName}=await inventory(ctx,source)
     const t=slot()
     const items=batch.routes.map(r=>({id:r.receiverEdielId,key:selector(ctx,companyName,rootsDigest,r,t)}))
-    return {...flags,status:'prepared',companyName,items} as const
+    return {...flags,status:'prepared',companyName,companyId:ctx.company,adminId:ctx.actor,planId:batch.planId,items} as const
   } catch {
     return {...flags,status:'unavailable'} as const
   }
@@ -79,10 +80,15 @@ export async function prepareRecipientSteps() {
 /** Internal only. The id only names which recipient to read again. The key binds
  * it to the same administrator, company, publication, CA set and route as the
  * preparation, all recomputed from the fresh server read. At most one immutable selection per invocation. A lost
- * response never allows a different row or an automatic retry. */
+ * response never allows a different row or an automatic retry.
+ * not_recorded is only used when no registration was attempted at all. */
 export async function runRecipientStep(input:unknown) {
+  const selected=step.safeParse(input)
+  if(!selected.success) return stop
+  const {id:receiver,key}=selected.data
+  const notRecorded={...flags,status:'not_recorded',id:receiver} as const
+  let attempted=false
   try {
-    const {id:receiver,key}=step.parse(input)
     const start=Date.now()
     const ctx=await session()
     const budget=(limit:number)=>{
@@ -98,7 +104,7 @@ export async function runRecipientStep(input:unknown) {
         const {batch,rootsDigest}=source
         companyName=source.companyName
         const t=slot()
-        const routes=batch.routes.filter(r=>[t,t-1].some(v=>selector(ctx,source.companyName,rootsDigest,r,v)===key))
+        const routes=batch.routes.filter(r=>r.receiverEdielId===receiver&&[t,t-1].some(v=>selector(ctx,source.companyName,rootsDigest,r,v)===key))
         if(routes.length!==1) throw Error()
         chosen=routes[0]
         budget(60_000)
@@ -113,13 +119,35 @@ export async function runRecipientStep(input:unknown) {
         return report
       },
     })
+    attempted=result.attempted
     await current(ctx)
+    if(!attempted&&result.status==='unavailable') return notRecorded
     if(!chosen||result.status==='unavailable'||result.rows.length!==1||
        result.approved!==false||result.sendAuthorized!==false) return stop
     const row=result.rows[0]
     if(row.receiverEdielId!==chosen.receiverEdielId||row.receiverEdielId!==receiver) return stop
     return {...flags,status:row.status,id:row.receiverEdielId} as const
   } catch {
-    return stop
+    return attempted?stop:notRecorded
+  }
+}
+
+const receipt=z.strictObject({companyId:id,planId:id,receiverEdielId:step.shape.id,
+  ageMs:z.number().int().nonnegative().nullable()})
+/** Read only. Tells whether the current publication has a receipt for this
+ * recipient and how old it is, before anyone retries a lost response. */
+export async function readRecipientReceipt(input:unknown) {
+  try {
+    const receiver=step.shape.id.parse(input)
+    const ctx=await session()
+    const {data,error}:{data:unknown;error:unknown}=await supabaseService.rpc('ediel_registry_recipient_receipt_v1',
+      {p_actor_user_id:ctx.actor,p_company_id:ctx.company,p_receiver:receiver})
+    if(error) throw Error()
+    const found=receipt.parse(data)
+    if(found.companyId!==ctx.company||found.receiverEdielId!==receiver) throw Error()
+    await current(ctx)
+    return {...flags,status:'read',id:receiver,companyId:ctx.company,adminId:ctx.actor,planId:found.planId,ageMs:found.ageMs} as const
+  } catch {
+    return {...flags,status:'unavailable'} as const
   }
 }

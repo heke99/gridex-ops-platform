@@ -936,17 +936,25 @@ function applyE66RegistrationReceiptGuide(message: EdielMessageRow, result: Util
     if (!scope || scope.transactionId !== transaction.transactionId) return []
     const firstSeq = scope.segments.findIndex(segment => segment.tag === 'SEQ')
     const header = firstSeq < 0 ? scope.segments : scope.segments.slice(0, firstSeq)
-    const registration = header.find(segment => segment.tag === 'DTM' && segmentComposite(segment, 1, wire.una)[0] === '597')
-    if (!registration || !transaction.registrationTime || segmentComposite(registration, 1, wire.una)[2] !== '203') return []
-    const instant = parseSourceReceiptInstant(localEdifactDateTimeToUtc(transaction.registrationTime, timezone))
-    if (instant === null || instant <= receipt) return []
-    return [{
-      kind: 'application', severity: 'error', code: E66_INVALID_REGISTRATION_DATE_ISSUE,
-      title: 'Registreringstid efter mottagning', description: 'SG5 DTM+597 ligger efter originalets verifierade mottagningstid.',
-      aperakErcCode: '42', aperakFieldCode: '512', aperakText: 'INCORRECT DATA',
-      aperakInvalidOccurrence: { segmentIndex: registration.index, elementIndex: 1, componentIndex: 1 },
+    const later = (qualifier: string, format: string, value: string | null | undefined) => {
+      const segment = header.find(row => row.tag === 'DTM' && segmentComposite(row, 1, wire.una)[0] === qualifier)
+      if (!segment || !value || segmentComposite(segment, 1, wire.una)[2] !== format) return null
+      const instant = parseSourceReceiptInstant(localEdifactDateTimeToUtc(value, timezone))
+      return instant !== null && instant > receipt ? segment : null
+    }
+    const guideIssue = (segment: { index: number }, code: string, field: string, title: string, description: string): UtiltsValidationIssue => ({
+      kind: 'application', severity: 'error', code, title, description,
+      aperakErcCode: '42', aperakFieldCode: field, aperakText: 'INCORRECT DATA',
+      aperakInvalidOccurrence: { segmentIndex: segment.index, elementIndex: 1, componentIndex: 1 },
       referenceQualifier: 'ACW', referenceNumber: item.transactionId, lineItemReference: item.transactionId,
-    }]
+    })
+    const registration = later('597', '203', transaction.registrationTime)
+    if (registration) return [guideIssue(registration, E66_INVALID_REGISTRATION_DATE_ISSUE, '512',
+      'Registreringstid efter mottagning', 'SG5 DTM+597 ligger efter originalets verifierade mottagningstid.')]
+    // UTL-03: measured values cannot belong to a time that has not passed. This comes before the E50 comparison.
+    const period = later('324', '719', transaction.deliveryPeriodEnd)
+    return period ? [guideIssue(period, 'UTILTS_E66_DELIVERY_PERIOD_IN_FUTURE', '245',
+      'Leveransperioden ligger i framtiden', 'Leveransperiodens slut i SG5 DTM+324 ligger efter originalets verifierade mottagningstid.')] : []
   })
   return issues.length ? rebuildUtiltsRuntimeResult({ message, result, issues: [...result.validation.issues, ...issues] }) : result
 }

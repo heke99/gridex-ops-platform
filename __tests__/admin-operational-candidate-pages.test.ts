@@ -95,6 +95,7 @@ function sdk() {
   })
 }
 
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/operations/switchActivationAuthority', () => ({
   readSwitchActivationCompanyIds: async (_client: unknown, _actor: string, companies: string[]) =>
     new Set(companies.filter(id => port.tables.companies?.some(row => row.id === id && row.status === 'active'))),

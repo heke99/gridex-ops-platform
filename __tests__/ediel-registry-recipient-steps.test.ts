@@ -1,13 +1,13 @@
 import {afterEach,beforeEach,expect,it,vi} from 'vitest'
 import type {PublishedBatch,ReviewedRoute} from '../lib/ediel/security/publishedRecipientBatch'
-import {prepareRecipientSteps,runRecipientStep} from '../lib/ediel/security/publishedRecipientSteps'
+import {prepareRecipientSteps,readRecipientReceipt,runRecipientStep} from '../lib/ediel/security/publishedRecipientSteps'
 
 const io=vi.hoisted(()=>({
-  guard:vi.fn(),from:vi.fn(),single:vi.fn(),load:vi.fn(),list:vi.fn(),review:vi.fn(),register:vi.fn(),after:vi.fn(),
+  rpc:vi.fn(),guard:vi.fn(),from:vi.fn(),single:vi.fn(),load:vi.fn(),list:vi.fn(),review:vi.fn(),register:vi.fn(),after:vi.fn(),
 }))
 vi.mock('server-only',()=>({}))
 vi.mock('@/lib/admin/guards',()=>({requirePlatformAdminActionAccess:io.guard}))
-vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:io.from}}))
+vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:io.from,rpc:io.rpc}}))
 vi.mock('@/lib/ediel/security/publishedRecipientPreview',()=>({loadPublishedRecipient:io.load,readPublishedSelection:io.list}))
 vi.mock('@/lib/ediel/security/publishedRecipientBatchReview',()=>({reviewPublishedRecipientBatch:io.review}))
 vi.mock('@/lib/ediel/security/publishedRecipientRegistration',()=>({registerPublishedRecipientLookup:io.register}))
@@ -18,6 +18,8 @@ const hash=(n:number)=>n.toString(16).padStart(64,'0')
 const now=1_800_000_000_000
 const flags={approved:false,sendAuthorized:false} as const
 const stop={...flags,status:'review_required'}
+const none=(receiver='70001')=>({...flags,status:'not_recorded',id:receiver})
+const who={companyId:id(2),adminId:id(1)}
 const unavailable={...flags,status:'unavailable'}
 const ctx={isAdmin:true,isPlatformAdmin:true,userId:id(1),companyId:id(2)}
 const company={id:ctx.companyId,name:'Kort namn',legal_name:'  Provbolag AB  '}
@@ -71,7 +73,7 @@ async function first(){
 it('prepares from active legal identity, returns only short-lived selectors and does no lookups',async()=>{
   const ready=await prepareRecipientSteps()
   const key=expect.stringMatching(/^[0-9a-f]{64}$/)
-  expect(ready).toEqual({...flags,status:'prepared',companyName:'Provbolag AB',items:[{id:'70001',key},{id:'70002',key}]})
+  expect(ready).toEqual({...flags,status:'prepared',companyName:'Provbolag AB',...who,planId:id(3),items:[{id:'70001',key},{id:'70002',key}]})
   if(ready.status!=='prepared') throw Error()
   expect(ready.items[0].key).not.toEqual(ready.items[1].key)
   expect(io.from.mock.calls).toEqual([['companies']])
@@ -91,7 +93,7 @@ it('uses the saved company name when the legal name is blank',async()=>{
 it.each([{companyId:null},{isAdmin:false},{isPlatformAdmin:false},{userId:''}])('requires full session %j',async patch=>{
   io.guard.mockResolvedValue({...ctx,...patch})
   expect(await prepareRecipientSteps()).toEqual(unavailable)
-  expect(await runRecipientStep({id:'70001',key:hash(1)})).toEqual(stop)
+  expect(await runRecipientStep({id:'70001',key:hash(1)})).toEqual(none())
   expect(io.load).not.toHaveBeenCalled()
   expect(io.from).not.toHaveBeenCalled()
 })
@@ -111,7 +113,7 @@ it('processes the original route once despite reordering, and does not fall thro
   io.load.mockResolvedValueOnce(source(actor(2),actor(1))).mockResolvedValue(source(actor(2)))
   io.list.mockClear()
   expect(await runRecipientStep(key)).toEqual({...flags,status:'checked',id:'70001'})
-  expect(await runRecipientStep(key)).toEqual(stop)
+  expect(await runRecipientStep(key)).toEqual(none())
   // Only the named recipient is read again, never the whole publication.
   expect(io.load.mock.calls).toEqual([[ctx.userId,ctx.companyId,'70001'],[ctx.userId,ctx.companyId,'70001']])
   expect(io.list).not.toHaveBeenCalled()
@@ -142,17 +144,18 @@ it.each(['changed_user','changed_company','changed_name','ca','plan','address','
     vi.setSystemTime(now+(change==='slow'?60_000:-1))
     return source(r)
   })
-  expect(await runRecipientStep(key)).toEqual(stop)
+  // Nothing was attempted, so the answer is certain.
+  expect(await runRecipientStep(key)).toEqual(none())
   expect(io.review).not.toHaveBeenCalled()
   expect(io.register).not.toHaveBeenCalled()
 })
 it('never applies a selector to another recipient than the one it was made for',async()=>{
   const {key}=await first()
   io.load.mockResolvedValue(source(actor(2)))
-  expect(await runRecipientStep({id:'70002',key})).toEqual(stop)
+  expect(await runRecipientStep({id:'70002',key})).toEqual(none('70002'))
   io.load.mockResolvedValue(source(actor(1)))
-  expect(await runRecipientStep({id:'70002',key})).toEqual(stop)
-  expect(io.review.mock.calls.length).toBeLessThanOrEqual(1)
+  expect(await runRecipientStep({id:'70002',key})).toEqual(none('70002'))
+  expect(io.review).not.toHaveBeenCalled()
 })
 it('accepts a key from the previous time window',async()=>{
   const key=await first()
@@ -168,7 +171,7 @@ it.each(['slow','switched','inactive'])('rechecks the session and remaining time
     if(change==='inactive')io.single.mockResolvedValue({data:null})
     return report
   })
-  expect(await runRecipientStep(key)).toEqual(stop)
+  expect(await runRecipientStep(key)).toEqual(none())
   expect(io.register).not.toHaveBeenCalled()
 })
 it('redacts a failed comparison and never registers it',async()=>{
@@ -194,9 +197,33 @@ it.each(['receipt_unknown','recorded_unconfirmed'])('reports %s without another 
 
 it('confirms the active company even when no new recipients are eligible',async()=>{
   io.list.mockResolvedValue(null)
-  expect(await prepareRecipientSteps()).toEqual({...flags,status:'empty',companyName:'Provbolag AB'})
+  expect(await prepareRecipientSteps()).toEqual({...flags,status:'empty',companyName:'Provbolag AB',...who})
   io.single.mockResolvedValue({data:null,error:null})
   expect(await prepareRecipientSteps()).toEqual(unavailable)
   expect(io.review).not.toHaveBeenCalled()
+  expect(io.register).not.toHaveBeenCalled()
+})
+
+it('never says that nothing was saved once a registration was attempted',async()=>{
+  const key=await first()
+  io.register.mockImplementation(async()=>{io.guard.mockResolvedValue({...ctx,companyId:id(77)});return successful})
+  expect(await runRecipientStep(key)).toEqual(stop)
+  expect(io.register).toHaveBeenCalledOnce()
+})
+it('reads the receipt of one recipient for the current company and administrator only',async()=>{
+  const data={companyId:id(2),planId:id(3),receiverEdielId:'70001',ageMs:1200}
+  io.rpc.mockResolvedValue({data,error:null})
+  expect(await readRecipientReceipt('70001')).toEqual({...flags,...who,status:'read',id:'70001',planId:id(3),ageMs:1200})
+  expect(io.rpc.mock.calls).toEqual([['ediel_registry_recipient_receipt_v1',
+    {p_actor_user_id:id(1),p_company_id:id(2),p_receiver:'70001'}]])
+  io.rpc.mockResolvedValue({data:{...data,ageMs:null},error:null})
+  expect(await readRecipientReceipt('70001')).toMatchObject({status:'read',ageMs:null})
+  for(const reply of [{data:null,error:null},{data,error:'private'},{data:{...data,companyId:id(9)},error:null},
+    {data:{...data,receiverEdielId:'70002'},error:null},{data:{...data,ageMs:-1},error:null}]) {
+    io.rpc.mockResolvedValue(reply)
+    expect(await readRecipientReceipt('70001')).toEqual(unavailable)
+  }
+  io.guard.mockResolvedValue({...ctx,isPlatformAdmin:false})
+  expect(await readRecipientReceipt('70001')).toEqual(unavailable)
   expect(io.register).not.toHaveBeenCalled()
 })

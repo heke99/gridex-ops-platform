@@ -100,23 +100,25 @@ function siteAddress(site: AnyRow | null | undefined): string | null {
   return parts.length > 0 ? parts.join(', ') : null
 }
 
-function latestMatchingPoa(poas: AnyRow[], switchRow: AnyRow): AnyRow | null {
-  const switchPoaId = asString(switchRow.power_of_attorney_id)
-  if (switchPoaId) {
-    const exact = poas.find((poa) => asString(poa.id) === switchPoaId)
-    if (exact) return exact
-  }
-
-  const customerId = asString(switchRow.customer_id)
+/** Bara fullmakten för ärendets eget avtal och egen anläggning. En fullmakt utan avtal eller anläggning räknas inte. */
+export function matchingSwitchPoa(poas: AnyRow[], switchRow: AnyRow): AnyRow | null {
+  const contractId = asString(switchRow.customer_contract_id) ?? asString(switchRow.contract_id)
   const siteId = asString(switchRow.site_id)
-  return (
-    poas.find((poa) =>
-      asString(poa.customer_id) === customerId &&
-      (asString(poa.site_id) === siteId || asString(poa.site_id) === null) &&
-      asString(poa.scope) === 'supplier_switch' &&
-      asString(poa.status) === 'signed'
-    ) ?? null
-  )
+  const pointId = asString(switchRow.metering_point_id)
+  if (!contractId || !siteId) return null
+  const agrees = (values: unknown[], expected: string) => {
+    const present = values.map(asString).filter(Boolean)
+    return present.length > 0 && present.every(value => value === expected)
+  }
+  const matching = poas.filter(poa => poa.company_id === switchRow.company_id &&
+    asString(poa.customer_id) === asString(switchRow.customer_id) &&
+    agrees([poa.customer_contract_id, poa.contract_id], contractId) &&
+    agrees([poa.customer_site_id, poa.site_id], siteId) &&
+    (!asString(poa.metering_point_id) || poa.metering_point_id === pointId) &&
+    asString(poa.scope) === 'supplier_switch')
+  const switchPoaId = asString(switchRow.power_of_attorney_id)
+  if (switchPoaId) return matching.find(poa => asString(poa.id) === switchPoaId) ?? null
+  return matching.find(poa => asString(poa.status) === 'signed') ?? null
 }
 
 function routeForGridOwner(routes: AnyRow[], companyId: string, environment: 'test' | 'production',
@@ -252,7 +254,7 @@ export async function listEdielProdatProductionCandidates(
       (linked.company_id === null || linked.company_id === companyId) ? linked : null
     const route = gridOwner && companyId && environment && gridOwnerId
       ? routeForGridOwner(routes, companyId, environment, gridOwnerId, preferredRouteId) : null
-    const poa = latestMatchingPoa(poas, switchRow)
+    const poa = matchingSwitchPoa(poas, switchRow)
     const validationSnapshot = objectValue(switchRow.validation_snapshot)
     const portalData = objectValue(validationSnapshot.portalData)
     const portalOverrides = objectValue(portalData.testCaseOverrides)

@@ -116,8 +116,8 @@ describe('valet av H på bytet', () => {
 })
 
 it('bytet visar valet i klartext', () => {
-  expect(renderToStaticMarkup(createElement(BilateralSwitchPanel, { switchRequestId: id(4), chosen: false }))).toContain('Välj H för bytet')
-  expect(renderToStaticMarkup(createElement(BilateralSwitchPanel, { switchRequestId: id(4), chosen: true }))).toContain('Ta bort valet av H')
+  expect(renderToStaticMarkup(createElement(BilateralSwitchPanel, { switchRequestId: id(4), chosen: false }))).toContain('Använd överenskommelsen för bytet')
+  expect(renderToStaticMarkup(createElement(BilateralSwitchPanel, { switchRequestId: id(4), chosen: true }))).toContain('Ta bort valet av överenskommelsen')
 })
 describe('sidan om Z03H', () => {
   const row = (status: BilateralAgreement['status']): BilateralAgreement => ({ id: id(7), environment: 'production', gridCompany: 'Syntetnät', sourceReference: 'ÖK 1', firstDay: '2027-01-01', lastDay: null, status })

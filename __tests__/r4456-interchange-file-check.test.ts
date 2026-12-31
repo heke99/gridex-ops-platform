@@ -8,6 +8,7 @@ import { NextRequest } from 'next/server'
 import type { ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { visibleSessionRows } from './helpers/sharedAddressStack'
 import { createNativeRestStack } from './helpers/nativeRestStack'
 import { applyPendingMigrations } from './helpers/pendingMigrations'
 import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
@@ -115,11 +116,7 @@ const casePage = async () => renderToStaticMarkup(await (await import('@/app/adm
 const mailPage = async (mail: string) => renderToStaticMarkup(await (await import('@/app/admin/inbound-mail/[id]/page')).default({ params: Promise.resolve({ id: mail }) }) as ReactElement)
 /** Vad en inloggad användare ser genom RLS, med användarens egen session. */
 async function visibleTo(user: string, table: string): Promise<string> {
-  return await stack.db().transaction(async tx => {
-    await tx.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ role: 'authenticated', sub: user, aud: 'authenticated' })])
-    await tx.exec('set local role authenticated; set local row_security = on')
-    return JSON.stringify((await tx.query(`select * from ${table}`)).rows)
-  })
+  return visibleSessionRows(stack.db(), user, table)
 }
 const STOPPED = 'interchange_file_rejected'
 const NOT_SENT = 'Svaret (CONTRL) har ännu inte gått ut. Fristen är 30 minuter.'

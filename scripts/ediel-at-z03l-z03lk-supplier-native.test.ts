@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 const smtp = vi.hoisted(() => vi.fn())
 vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: smtp }) } }))
 import { seedNormalSwitchNativeFixture, normalSwitchNetworkRegistry, nativeSql as sql, literal, type NormalSwitchStageNativeFixture, type NormalSwitchNativeRequestInput } from './helpers/ediel-normal-switch-native-fixture'
+import { renewNativeRequestedMethod } from './helpers/renewNativeRequestedMethod'
 import { attachNetworkRegistrySourceFixture } from './helpers/ediel-network-registry-native-fixture'
 import { seedOriginalMailboxNative } from './helpers/originalMailboxNative'
 import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInventory'
@@ -628,6 +629,7 @@ async function stage(variant: Variant, date=days(today(),14), invoicee=false,pub
   gridOwnerFixture?:'test-distributor') {
   configureSmtp()
   const f=await seedNormalSwitchNativeFixture({ deferOriginal:true,requestedStartDate:date,requestedStartMode,gridOwnerFixture,
+    ...(gridOwnerFixture==='test-distributor'?{unqualifiedIntake:true as const}:{}),
     ...(publicCase?{createSwitchRequest:(input:NormalSwitchNativeRequestInput)=>createPublicCase(input,variant)}:{}),
   })
   if (variant==='LK'&&!publicCase) sql(`UPDATE public.supplier_switch_requests SET request_type='move_in',prodat_variant='LK',prodat_reason='Z23' WHERE id=${literal(f.switchId)} AND company_id=${literal(f.companyId)};`)
@@ -763,6 +765,7 @@ async function materializeWindowRoute(f: NormalSwitchStageNativeFixture) {
   expect(originalNetwork()).toEqual(oldNetwork)
   expect(signedSource()).toEqual(agreement)
   expect(await readContractRequestedMethodSource(methodScope)).toEqual(method)
+  await renewNativeRequestedMethod(f, method)
   expect(sql(`SELECT to_jsonb(auto_send_allowed) FROM public.platform_actor_routes WHERE id=${literal(platformRouteId)} AND actor_id=${literal(source.actorId)};`)).toBe(false)
   const readiness=await getCompanyGridOwnerRouteReadiness({companyId:f.companyId,gridOwnerId:f.gridId,
     environment:'test',messageFamily:'PRODAT',messageCode:'Z03'})

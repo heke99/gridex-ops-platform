@@ -296,6 +296,15 @@ export function powerOfAttorneyValidityEnd(poa: PoaLike | null | undefined): Dat
   return ends.length ? new Date(Math.min(...ends.map((end) => end.getTime()))) : null
 }
 
+/** Det sparade slutdatum som statusen bygger på, så att datum och status aldrig säger olika. */
+export function earliestPowerOfAttorneyEnd(poa: PoaLike): string | null {
+  const ends = [poa.valid_to, poa.valid_until, poa.expires_at].flatMap((value) => {
+    const end = inclusiveValidityEnd(value)
+    return end ? [{ value: String(value), end: end.getTime() }] : []
+  })
+  return ends.sort((a, b) => a.end - b.end)[0]?.value ?? null
+}
+
 export function powerOfAttorneyValidityHasEnded(poa: PoaLike | null | undefined, now: Date = new Date()): boolean {
   const end = powerOfAttorneyValidityEnd(poa)
   return end !== null && end.getTime() <= now.getTime()

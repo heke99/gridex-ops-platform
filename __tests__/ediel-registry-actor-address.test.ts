@@ -119,3 +119,31 @@ it('does not persist a later invalid status after receiving malformed address me
   expect(await updateInventoryCertificate(db,run,prior,{...payload,status})).toBe(false)
   expect(update).not.toHaveBeenCalled()
 })
+
+it.each([
+  ['vägen har ändrats',{routeId:'new'},'invalid'],['vägen har ändrats',{routeId:'new'},'expired'],
+  ['ägaren skiljer sig',{ownerEdielId:'70102'},'invalid'],
+] as const)('sparar en strängare status när %s men rör inte metadata (%j, %s)',async(_why,metadata,status)=>{
+  const {db,run,update,eq}=fixture()
+  // Den delade posten är återkallad, men raden pekar på en äldre väg.
+  const reported=run.observe(payload,payload.fingerprint_sha256,status)
+  expect(await updateInventoryCertificate(db,run,row,{...payload,status:reported,metadata})).toBe(false)
+  expect(update).toHaveBeenCalledOnce()
+  expect(update).toHaveBeenCalledWith({status,updated_at:expect.any(String)})
+  expect(eq).toHaveBeenCalledWith('metadata',JSON.stringify(row.metadata))
+  expect(eq).toHaveBeenCalledWith('status','valid')
+  expect(eq).toHaveBeenCalledWith('actor_id',payload.actor_id)
+})
+it('sparar återkallelsen också när vägkonflikten redan är känd i körningen',async()=>{
+  const {db,run,update}=fixture()
+  expect(await updateInventoryCertificate(db,run,row,{...payload,metadata:{routeId:'new'}})).toBe(false)
+  expect(update).not.toHaveBeenCalled()
+  const status=run.observe(payload,payload.fingerprint_sha256,'invalid')
+  expect(await updateInventoryCertificate(db,run,row,{...payload,status})).toBe(false)
+  expect(update).toHaveBeenCalledExactlyOnceWith({status:'invalid',updated_at:expect.any(String)})
+})
+it.each(['revoked','invalid','expired'])('mildrar aldrig en sparad %s vid vägkonflikt',async stored=>{
+  const {db,run,update}=fixture()
+  expect(await updateInventoryCertificate(db,run,{...row,status:stored},{...payload,metadata:{routeId:'new'}})).toBe(false)
+  expect(update).not.toHaveBeenCalled()
+})

@@ -10,6 +10,8 @@
 // The real orchestration, unified readiness and manual commercial readiness
 // run; only data, proof RPCs, legal/route/scheduler and queue ports are synthetic.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('server-only', () => ({}))
 import { createFakeDb, type FakeDb } from '@/__tests__/helpers/poaMailFakeDb'
 
 type Row = Record<string, unknown>

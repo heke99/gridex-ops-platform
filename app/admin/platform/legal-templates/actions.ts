@@ -14,6 +14,8 @@ import {
 
 const PAGE_PATH = '/admin/platform/legal-templates'
 
+const AUDIT_FAILED = 'The change was saved, but it could not be written to the audit log. Reload the page and tell operations.'
+
 function text(formData: FormData, key: string): string {
   return String(formData.get(key) ?? '').trim()
 }
@@ -39,13 +41,20 @@ function assertLegalType(value: string) {
   }
 }
 
+type TemplateVersion = { id: string; type: string; version: string; title: string; status: string; metadata: unknown }
+
+/** The master templates belong to the platform, not to a company. */
+function readTemplateVersion(id: string, columns: string) {
+  return supabaseService.from('canonical_legal_template_versions_v').select(columns).eq('id', id).maybeSingle<TemplateVersion>()
+}
+
 async function auditPlatformLegalTemplate(input: {
   actorUserId: string
   action: string
   entityId?: string | null
   metadata?: Record<string, unknown>
 }) {
-  await supabaseService
+  const { error } = await supabaseService
     .from('audit_logs')
     .insert({
       company_id: null,
@@ -55,7 +64,7 @@ async function auditPlatformLegalTemplate(input: {
       entity_id: input.entityId ?? null,
       new_values: input.metadata ?? {},
     })
-    .then(() => null)
+  if (error) throw new Error(AUDIT_FAILED)
 }
 
 export async function createPlatformLegalTemplateAction(formData: FormData) {
@@ -84,15 +93,20 @@ export async function createPlatformLegalTemplateAction(formData: FormData) {
     if (error) throw error
 
     const id = typeof data === 'string' ? data : null
+    if (!id) throw new Error('The saved version could not be read.')
+    const saved = await readTemplateVersion(id, 'status')
+    if (saved.error) throw saved.error
+    const published = saved.data?.status === 'published'
     await auditPlatformLegalTemplate({
       actorUserId: admin.userId,
-      action: publishNow ? 'CANONICAL_LEGAL_TEMPLATE_CREATED_AND_PUBLISHED' : 'CANONICAL_LEGAL_TEMPLATE_CREATED',
+      action: published ? 'CANONICAL_LEGAL_TEMPLATE_CREATED_AND_PUBLISHED' : 'CANONICAL_LEGAL_TEMPLATE_CREATED',
       entityId: id,
-      metadata: { type, version, title, publishNow },
+      metadata: { type, version, title, publishNow, status: saved.data?.status ?? null },
     })
 
     revalidatePath(PAGE_PATH)
-    redirectBack({ success: publishNow ? 'Canonical master template created and published.' : 'Canonical master template created as draft.' })
+    redirectBack({ ...(published ? { success: 'Canonical master template created and published.' }
+      : publishNow ? { error: 'The text was saved but is not published. Check the version in the list.' } : { success: 'Canonical master template created as draft.' }) })
   } catch (error) {
     if (isRedirectError(error)) throw error
     redirectBack({ error: error instanceof Error ? error.message : 'Could not create canonical master template.' })
@@ -110,11 +124,7 @@ export async function updateDraftPlatformLegalTemplateAction(formData: FormData)
     if (!title) throw new Error('Title is required.')
     if (!body) throw new Error('Body is required.')
 
-    const { data: existing, error: existingError } = await supabaseService
-      .from('canonical_legal_template_versions_v')
-      .select('id,type,version,status,metadata')
-      .eq('id', id)
-      .maybeSingle()
+    const { data: existing, error: existingError } = await readTemplateVersion(id, 'id,type,version,status,metadata')
     if (existingError) throw existingError
     if (!existing) throw new Error('Template was not found.')
     if (existing.status !== 'draft') throw new Error('Only unlocked draft master templates can be edited.')
@@ -149,11 +159,7 @@ export async function publishPlatformLegalTemplateAction(formData: FormData) {
     const id = text(formData, 'id')
     if (!id) throw new Error('Template is missing.')
 
-    const { data: existing, error: existingError } = await supabaseService
-      .from('canonical_legal_template_versions_v')
-      .select('id,type,version,title,status')
-      .eq('id', id)
-      .maybeSingle()
+    const { data: existing, error: existingError } = await readTemplateVersion(id, 'id,type,version,title,status')
     if (existingError) throw existingError
     if (!existing) throw new Error('Template was not found.')
 
@@ -185,11 +191,7 @@ export async function archivePlatformLegalTemplateAction(formData: FormData) {
     const id = text(formData, 'id')
     if (!id) throw new Error('Template is missing.')
 
-    const { data: existing, error: existingError } = await supabaseService
-      .from('canonical_legal_template_versions_v')
-      .select('id,type,version,title,status')
-      .eq('id', id)
-      .maybeSingle()
+    const { data: existing, error: existingError } = await readTemplateVersion(id, 'id,type,version,title,status')
     if (existingError) throw existingError
     if (!existing) throw new Error('Template was not found.')
     if (existing.status === 'published') throw new Error('Published master templates are immutable. Publish a newer version instead.')
@@ -235,7 +237,7 @@ export async function copyPublishedTemplatesToTenantsAction(formData: FormData) 
       source: 'platform_legal_templates_validation_ui',
     })
 
-    await supabaseService.from('audit_logs').insert({
+    const { error: auditError } = await supabaseService.from('audit_logs').insert({
       company_id: null,
       actor_user_id: admin.userId,
       action: 'CANONICAL_LEGAL_TEMPLATES_VALIDATED_FOR_TENANTS',
@@ -245,7 +247,8 @@ export async function copyPublishedTemplatesToTenantsAction(formData: FormData) 
         company_count: companyIds.length,
         results,
       },
-    }).then(() => null)
+    })
+    if (auditError) throw new Error(AUDIT_FAILED)
 
     revalidatePath(PAGE_PATH)
     revalidatePath('/admin/platform/legal-readiness')

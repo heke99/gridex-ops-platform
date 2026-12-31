@@ -73,6 +73,25 @@ describe('contract-scoped operational stops', () => {
     }
   })
 
+  it.each([
+    ['site', { site_id: SITE_A }, 'site_id', SITE_A],
+    ['metering point', { site_id: SITE_A, metering_point_id: METER_A }, 'metering_point_id', METER_A],
+  ])('a case on one %s without a contract stops nothing for the customer\'s other sites', async (_name, scope, column, value) => {
+    const result = await applyCustomerCaseOperationalStops(caseRow(scope), 'actor-1')
+    expect(result.scope).toBe('site')
+    for (const table of REGISTERS) {
+      const calls = scoped(table)
+      expect(calls.some(call => eqValue(call, column) === value), table).toBe(true)
+      for (const call of calls) expect(['site_id', 'customer_site_id', 'metering_point_id'].some(name => eqValue(call, name)), table).toBe(true)
+    }
+  })
+
+  it('a handler\'s decision for the whole customer stays customer-wide although the latest switch names a site', async () => {
+    const result = await applyCustomerCaseOperationalStops(caseRow({ site_id: SITE_A, metadata: { scopeType: 'customer' } }), 'actor-1')
+    expect(result.scope).toBe('customer')
+    for (const table of REGISTERS) expect(scoped(table).map(call => eqValue(call, 'site_id'))).toEqual([undefined])
+  })
+
   it('previews the same scope read-only, with counts and skipped registers', async () => {
     const preview = await previewCustomerCaseOperationalStops(caseRow({ customer_contract_id: CONTRACT_A, site_id: SITE_A, metering_point_id: METER_A }))
     expect(io.calls.every(call => call.kind === 'count')).toBe(true)

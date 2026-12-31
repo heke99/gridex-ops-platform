@@ -353,6 +353,8 @@ export function publicContractResponse(offer: PublicContractOffer) {
 }
 
 export type WebsiteLegalBundle = {
+  offerId: string;
+  offerEnergyDirection: "consumption" | "production";
   offerCustomerType: PublicContractOffer["customer_type"];
   offer_reference: string;
   bundle_version: string;
@@ -561,6 +563,8 @@ export async function buildWebsiteLegalBundle(
 
   return {
     offer_reference: offerReference,
+    offerId: offer.id,
+    offerEnergyDirection: publicEnergyDirection(offer),
     offerCustomerType: offer.customer_type,
     bundle_version: bundleVersionReference,
     required_types: requiredTypes,

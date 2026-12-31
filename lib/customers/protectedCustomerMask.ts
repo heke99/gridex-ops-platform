@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { cache } from 'react'
 import { getSupabaseServiceEnv } from '@/lib/env/supabaseServer'
-import { CUSTOMER_OWNED_TABLES } from '@/lib/customers/protectedCustomerTables'
+import { CUSTOMER_OWNED_TABLES, MANUAL_MAIL_VIEWS } from '@/lib/customers/protectedCustomerTables'
 import { fetchWithDeadline } from '@/lib/supabase/requestDeadline'
 
 // R19 / G2-SKYDDAD-ID. The one place that hides a protected customer from people who read.
@@ -203,7 +203,10 @@ export async function protectedCustomerFetch(input: RequestInfo | URL, init?: Re
   const url = scope && !scope.ownData ? new URL(input instanceof Request ? input.url : String(input)) : null
   const resource = url ? /\/rest\/v1\/(rpc\/)?([a-z0-9_]+)$/i.exec(url.pathname) : null
   if (!scope || !url || !resource) return send(input)
-  const isFunction = Boolean(resource[1]), table = resource[2]
+  const isFunction = Boolean(resource[1])
+  // Båda mejlvyerna behåller originalets id och request_id. Fråga om skyddet på
+  // originalet även för okopplade mejl, men hämta alltid raderna från den valda vyn.
+  const table = !isFunction && MANUAL_MAIL_VIEWS.has(resource[2]) ? 'manual_inbound_messages' : resource[2]
   if (table === 'customer_protected_identities' || (isFunction ? REGISTER_FUNCTION : NEVER_CUSTOMERS).test(table)) return send(input)
 
   const all = await (scope.restricted ??= readRestrictedCustomers())

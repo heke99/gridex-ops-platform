@@ -162,7 +162,14 @@ describe('immutable document evidence corpus', () => {
     if (result.ok) expect(result.catalog.map(entry => [entry.locator, entry.part, entry.text.length])).toEqual([['page:1', 0, 1800], ['page:1', 1, 1800]])
   })
 
-  it.each(['a'.repeat(2001), `${'a'.repeat(1500)}\n${'b'.repeat(600)}`])('rejects an oversized complete paragraph instead of slicing it', text => {
+  it('delar ett för långt stycke vid radbrytning, precis som textvägen, och behåller all text och platsen', () => {
+    const lines = ['a'.repeat(1500), 'b'.repeat(600)]
+    const result = createManualMailSourceCorpus('', [{ ...units()[0], text: lines.join('\n') }], manifest())
+    expect(result).toMatchObject({ ok: true, text: lines.join('\n\n') })
+    if (result.ok) expect(result.catalog.map(entry => [entry.locator, entry.part, entry.text])).toEqual([['page:1', 0, lines[0]], ['page:1', 1, lines[1]]])
+  })
+
+  it.each(['a'.repeat(2001), '1234 '.repeat(500), `Anläggnings-ID: 735999100000000001 ${'a'.repeat(1500)}\nAnläggnings-ID: 735999100000000002 ${'b'.repeat(600)}`])('rejects an oversized complete paragraph instead of slicing it', text => {
     expect(createManualMailSourceCorpus('', [{ ...units()[0], text }], manifest())).toMatchObject({ ok: false, reasons: ['document_source_paragraph_limit'] })
   })
 

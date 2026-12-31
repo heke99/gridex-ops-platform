@@ -1,3 +1,10 @@
+import { requireReceiptPayment } from './receiptPayment';
+import { queueProof, serverPolicy } from './signingOrigin';
+import { calculateEarliestSwitchStartDate } from '@/lib/operations/switchStartDate';
+import { requireSignatureContact } from './signatureContact';
+import { isOrganizationCustomer, ORGANIZATION_POA_SIGNING_MESSAGE } from './organizationSigning';
+import { receiptSwitchStart } from "@/lib/customer-contracts/receiptSwitchStart";
+import { confirmOrder, orderTerms, type OrderTerms } from "./productionReceiptTerms";
 import { getEarlyStartOffer, hasWithdrawalInformation, recordEarlyStartRequest } from "@/lib/customer-legal/earlyStartRequest";
 import { getNewBusinessWait } from "./waitingNewBusiness";
 import { ensureDynamicPriceConsentForSigning } from "@/lib/customer-legal/dynamicPriceConsent";
@@ -10,7 +17,7 @@ import { requireContractRecordsAvailable } from '@/lib/ediel/retention/customerR
 import { attemptContractConfirmationDelivery, listDueContractConfirmations, recordContractConfirmationFailure } from "./confirmationDelivery";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { getBaseAppUrl } from "@/lib/auth/urls";
-import { buildAgreementPdfAttachment } from "@/lib/customer-contracts/agreementPdf";
+import { buildAgreementPdfAttachment, confirmationFilename } from "@/lib/customer-contracts/agreementPdf";
 import { archiveSignedCustomerContractPdf, downloadAndVerifyCustomerContractDocument, CUSTOMER_CONTRACT_DOCUMENT_BUCKET, type CustomerContractDocumentRow } from "@/lib/customer-contracts/documents";
 import { sendCompanyEmail } from "@/lib/email/sendCompanyEmail";
 import { getEffectiveSender } from "@/lib/email/companyEmailSettings";
@@ -40,6 +47,8 @@ export type OnlineSignatureChannel =
   | "customer_portal";
 
 export type OnlineSignatureReceipt = {
+  switchStart?: NonNullable<ReturnType<typeof receiptSwitchStart>>;
+  order_terms?: OrderTerms;
   request_id: string;
   company_id: string;
   customer_id: string;
@@ -69,6 +78,8 @@ export type OnlineSignatureReceipt = {
   signature_snapshot_sha256: string | null;
   withdrawal_deadline_at?: string | null;
   already_signed?: boolean;
+  /** false när bolaget är pausat eller avtalets version inte längre får tecknas. */
+  can_be_signed?: false;
 };
 
 type SignatureRequestRpcResult = {
@@ -108,8 +119,14 @@ function optionalString(value: unknown): string | null {
 
 export { frozenPriceSummary } from "./frozenPriceDisplay";
 
-function legalVersionsForPdf(receipt: OnlineSignatureReceipt) {
-  return receipt.legal_versions.map((raw, index) => {
+/** Signeringen sparar en egen fullmakt bara när kunden lämnade den. Äldre underlag säger inget om valet. */
+function powerOfAttorneyDeclined(signature: Record<string, unknown>) {
+  return signature.schema === 'gridex_online_contract_signature_v2' &&
+    !optionalString(asObject(signature.power_of_attorney_snapshot).power_of_attorney_id);
+}
+
+function legalVersionsForPdf(receipt: OnlineSignatureReceipt, poaDeclined: boolean) {
+  return receipt.legal_versions.filter(raw => !poaDeclined || (raw.module_key ?? raw.type) !== 'power_of_attorney').map((raw, index) => {
     const row = asObject(raw);
     return {
       id: requiredString(
@@ -135,8 +152,8 @@ function legalVersionsForPdf(receipt: OnlineSignatureReceipt) {
   });
 }
 
-function legalVersionsSummary(receipt: OnlineSignatureReceipt): string {
-  return legalVersionsForPdf(receipt)
+function legalVersionsSummary(receipt: OnlineSignatureReceipt, poaDeclined: boolean): string {
+  return legalVersionsForPdf(receipt, poaDeclined)
     .map((version) => `${version.title} v${version.version}`)
     .join(", ");
 }
@@ -167,7 +184,7 @@ function signingUrl(token: string): string {
 export function onlineSignatureFailureCode(error: unknown): string {
   const message = error instanceof Error ? error.message : asObject(error).message;
   if (message === 'starts_at is required when status is signed, active, or terminated') return 'delivery_start_date_required';
-  const known = ['signature_link_expired', 'signature_link_revoked', 'signature_exact_locked_chain_invalid', PRODUCTION_OFFERS_CLOSED, INVOICE_FEE_REFUSAL_CODE];
+  const known = ['signature_switch_date_unconfirmed', 'signature_link_expired', 'signature_link_revoked', 'signature_exact_locked_chain_invalid', PRODUCTION_OFFERS_CLOSED, INVOICE_FEE_REFUSAL_CODE];
   return typeof message === 'string' && known.includes(message) ? message : 'signature_finalization_failed';
 }
 
@@ -188,9 +205,9 @@ async function ensureSignatureRequestTemplate(companyId: string) {
     name: "Online-signering av elavtal",
     subject: "Signera ditt avtal hos {{company_name}}",
     body_html:
-      "<p>Hej {{customer_name}},</p><p>Ditt avtal {{contract_name}} är redo att signeras hos {{company_name}}.</p><p>Avtalsnummer: {{contract_number}}.</p><p><a href=\"{{portal_url}}\">Öppna avtalet och signera online</a></p><p>På sidan ser du den frysta pris- och villkorsversionen. För att signera behöver du bara trycka på knappen <strong>Signera avtal</strong>.</p><p>Har du frågor når du oss på {{support_email}}.</p>",
+      "<p>Hej {{customer_name}},</p><p>Ditt avtal {{contract_name}} är redo att signeras hos {{company_name}}.</p><p>Avtalsnummer: {{contract_number}}.</p><p><a href=\"{{portal_url}}\">Öppna avtalet och signera online</a></p><p>På sidan ser du den frysta pris- och villkorsversionen. Läs villkoren, gör dina val och bekräfta beställningen på sidan.</p><p>Har du frågor når du oss på {{support_email}}.</p>",
     body_text:
-      "Hej {{customer_name}}, ditt avtal {{contract_name}} hos {{company_name}} är redo att signeras. Avtalsnummer: {{contract_number}}. Öppna {{portal_url}} och tryck Signera avtal. Frågor: {{support_email}}.",
+      "Hej {{customer_name}}, ditt avtal {{contract_name}} hos {{company_name}} är redo att signeras. Avtalsnummer: {{contract_number}}. Öppna {{portal_url}} och läs villkoren innan du bekräftar beställningen. Frågor: {{support_email}}.",
     language: "sv",
     is_active: true,
     updated_at: new Date().toISOString(),
@@ -237,7 +254,10 @@ function parseReceipt(data: unknown): OnlineSignatureReceipt {
   const legalVersions = Array.isArray(row.legal_versions)
     ? row.legal_versions.map((value) => asObject(value))
     : [];
+  const switchStart = receiptSwitchStart(row);
   return {
+    ...(switchStart ? { switchStart } : {}),
+    ...(row.order_terms != null ? { order_terms: orderTerms.parse(row.order_terms) } : {}),
     request_id: requiredString(row.request_id, "signature_receipt_request_id_missing"),
     company_id: requiredString(row.company_id, "signature_receipt_company_id_missing"),
     customer_id: requiredString(row.customer_id, "signature_receipt_customer_id_missing"),
@@ -279,6 +299,7 @@ function parseReceipt(data: unknown): OnlineSignatureReceipt {
     signature_snapshot_sha256: optionalString(row.signature_snapshot_sha256),
     withdrawal_deadline_at: optionalString(row.withdrawal_deadline_at),
     already_signed: row.already_signed === true,
+    ...(row.can_be_signed === false ? { can_be_signed: false as const } : {}),
   };
 }
 
@@ -292,7 +313,23 @@ export async function loadOnlineSignatureReceipt(
   if (error) throw error;
   const receipt = parseReceipt(data);
   await requireContractRecordsAvailable({ companyId: receipt.company_id, contractId: receipt.contract_id });
+  await requireReceiptPayment(receipt, asObject(data));
   return receipt;
+}
+
+async function requireOnlineSigningPossible(input: { companyId: string; customerId: string; contractId: string }) {
+  const customer = await tenantSelect(input.companyId, 'customers', 'customer_type').eq('id', input.customerId).maybeSingle();
+  if (customer.error) throw customer.error;
+  if (!isOrganizationCustomer((customer.data as { customer_type?: string | null } | null)?.customer_type)) return;
+  const contract = await tenantSelect(input.companyId, 'customer_contracts', 'contract_product_version_id')
+    .eq('id', input.contractId).eq('customer_id', input.customerId).maybeSingle();
+  if (contract.error) throw contract.error;
+  const versionId = (contract.data as { contract_product_version_id?: string | null } | null)?.contract_product_version_id;
+  // Produktversionen är gemensam och nås bara genom bolagets eget avtal. Saknad uppgift räknas som krav, som i databasen.
+  const product = versionId ? await tenantDb(input.companyId).unscoped().from('contract_product_versions')
+    .select('power_of_attorney_required').eq('id', versionId).maybeSingle() : null;
+  if (product?.error) throw product.error;
+  if (product?.data?.power_of_attorney_required !== false) throw new Error(ORGANIZATION_POA_SIGNING_MESSAGE);
 }
 
 export async function sendOnlineContractSignatureRequest(input: {
@@ -306,6 +343,8 @@ export async function sendOnlineContractSignatureRequest(input: {
   command?: { id: string; expectedRequestId: string | null };
 }) {
   await requireContractRecordsAvailable({ companyId: input.companyId, contractId: input.contractId });
+  const contact = await requireSignatureContact(input);
+  await requireOnlineSigningPossible(input);
   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (
     name: 'gridex_queue_customer_contract_signature_command_v1',
     args: Record<string, unknown>,
@@ -315,7 +354,7 @@ export async function sendOnlineContractSignatureRequest(input: {
     p_customer_id: input.customerId,
     p_contract_id: input.contractId,
     p_actor_user_id: input.actorUserId,
-    p_recipient_email: input.recipientEmail.trim().toLowerCase(),
+    p_recipient_email: contact,
     p_channel: input.channel ?? 'internal',
     p_expires_in_hours: Math.min(Math.max(input.expiresInHours ?? 72, 1), 336),
     p_command_id: input.command?.id ?? null,
@@ -359,8 +398,21 @@ export async function sendOnlineContractSignatureRequest(input: {
       contract_name: contract.contract_name,
       contract_number: contract.contract_number ?? input.contractId,
       portal_url: url,
-      support_email: company.supportEmail ?? company.replyTo ?? args.p_recipient_email,
+      support_email: company.supportEmail ?? company.replyTo ?? '',
     }, { eventKey: SIGNATURE_EVENT_KEY });
+    const version = template.updated_at || template.created_at;
+    if (template.company_id !== input.companyId || template.is_active !== true || !version?.trim()) {
+      throw new Error('signature_origin_unconfirmed');
+    }
+    const snapshot = { template_id: template.id, template_key: template.template_key, template_name: template.name,
+      subject: template.subject, body_html: template.body_html, body_text: template.body_text,
+      language: template.language, updated_at: template.updated_at };
+    // These are the exact bytes stored by the existing queue command.
+    const message = { subject: rendered.subject, html: rendered.html, text: rendered.text?.trim() || '' };
+    if (message.subject !== message.subject.trim() || message.html !== message.html.trim()) {
+      throw new Error('signature_origin_unconfirmed');
+    }
+    const originProof = queueProof(input, serverPolicy(input.companyId, snapshot, version), message, url);
     const branding = {
       sender_mode: sender.mode,
       sender_email: sender.senderEmail,
@@ -380,16 +432,14 @@ export async function sendOnlineContractSignatureRequest(input: {
       text: rendered.text?.trim() || null,
       template_id: template.id,
       template_updated_at: template.updated_at ?? null,
-      template_version: String(template.updated_at ?? template.created_at ?? ''),
+      template_version: version,
       contract_name: contract.contract_name,
       contract_number: contract.contract_number,
       customer_number: customer.customer_number,
       branding_snapshot: branding,
       sender_snapshot: { from: sender.from, sender_email: sender.senderEmail, reply_to: sender.replyTo ?? null,
         mode: sender.mode, domain_verified_at: sender.domainVerifiedAt ?? null },
-      template_snapshot: { template_id: template.id, template_key: template.template_key, template_name: template.name,
-        subject: template.subject, body_html: template.body_html, body_text: template.body_text,
-        language: template.language, updated_at: template.updated_at },
+      template_snapshot: { ...snapshot, signing_origin: originProof },
     });
   }
 
@@ -433,6 +483,10 @@ async function signedContractState(receipt: OnlineSignatureReceipt) {
   };
 }
 
+class PoaNoLongerValidError extends Error {
+  constructor() { super('poa_no_longer_valid'); }
+}
+
 type OnlinePoaReceipt = Pick<OnlineSignatureReceipt, 'company_id' | 'customer_id' | 'contract_id' | 'request_id' | 'signed_at' | 'signature_snapshot_sha256'>;
 
 /** Recover only original, hash-bound signing evidence. A retry has no IP input
@@ -461,6 +515,10 @@ export async function archiveOnlineSignaturePoa(receipt: OnlinePoaReceipt, persi
   if (found.error) throw found.error;
   const poa = found.data as Record<string, unknown> | null;
   const evidence = asObject(poa?.evidence_payload);
+  if (poa && evidence.signature_request_id === receipt.request_id
+    && evidence.signature_snapshot_sha256 === receipt.signature_snapshot_sha256
+    && (poa.revoked_at || ['revoked', 'expired', 'replaced', 'superseded'].includes(String(poa.status))
+      || (typeof poa.expires_at === 'string' && Date.parse(poa.expires_at) <= Date.now()))) throw new PoaNoLongerValidError();
   if (!poa || poa.status !== 'signed' || poa.revoked_at
     || evidence.signature_request_id !== receipt.request_id
     || evidence.signature_snapshot_sha256 !== receipt.signature_snapshot_sha256
@@ -485,6 +543,14 @@ export async function archiveOnlineSignaturePoa(receipt: OnlinePoaReceipt, persi
 const POA_RETRY_BASE_MS = 10 * 60_000;
 const POA_RETRY_MAX_MS = 24 * 60 * 60_000;
 
+async function wakeSignedSwitch(receipt: OnlinePoaReceipt) {
+  try {
+    await (await import('@/lib/customer-operations/signedSwitchDispatch')).dispatchSignedSwitch(receipt);
+  } catch {
+    // The existing durable contract-signed job owns retry. Never undo acceptance.
+  }
+}
+
 export async function recoverPendingOnlineSignaturePoas(limit = 20) {
   // Platform cron intentionally discovers pending originals across tenants; every
   // subsequent read/write is bound to that original's company and customer.
@@ -495,16 +561,18 @@ export async function recoverPendingOnlineSignaturePoas(limit = 20) {
     .order('updated_at', { ascending: true })
     .limit(Math.min(50, Math.max(1, limit)));
   if (pending.error) throw pending.error;
-  const results: Array<{ powerOfAttorneyId: string; state: 'archived' | 'pending' }> = [];
+  const results: Array<{ powerOfAttorneyId: string; state: 'archived' | 'pending'; rotationFailed?: true }> = [];
   for (const value of pending.data ?? []) {
     const poa = value as Record<string, unknown>;
     const evidence = asObject(poa.evidence_payload);
     try {
-      const attachment = await archiveOnlineSignaturePoa({ company_id: String(poa.company_id), customer_id: String(poa.customer_id),
+      const receipt = { company_id: String(poa.company_id), customer_id: String(poa.customer_id),
         contract_id: String(poa.customer_contract_id), request_id: requiredString(evidence.signature_request_id, 'poa_request_missing'),
         signed_at: requiredString(poa.accepted_at, 'poa_original_time_missing'),
-        signature_snapshot_sha256: requiredString(evidence.signature_snapshot_sha256, 'poa_original_hash_missing') });
+        signature_snapshot_sha256: requiredString(evidence.signature_snapshot_sha256, 'poa_original_hash_missing') };
+      const attachment = await archiveOnlineSignaturePoa(receipt);
       if (!attachment) throw new Error('poa_original_snapshot_missing');
+      await wakeSignedSwitch(receipt);
       results.push({ powerOfAttorneyId: String(poa.id), state: 'archived' });
     } catch {
       // Preserve the immutable consent and original IP. The exact operation
@@ -512,21 +580,24 @@ export async function recoverPendingOnlineSignaturePoas(limit = 20) {
       const previous = Number(asObject(poa.metadata).online_signature_archive_attempts);
       const attempts = Number.isSafeInteger(previous) && previous > 0 ? previous + 1 : 1;
       const waitMs = Math.min(POA_RETRY_MAX_MS, POA_RETRY_BASE_MS * 2 ** Math.min(attempts - 1, 10));
-      await tenantUpdate(String(poa.company_id), 'powers_of_attorney', {
+      const rotated = await tenantUpdate(String(poa.company_id), 'powers_of_attorney', {
         metadata: { ...asObject(poa.metadata), online_signature_archive_last_error: 'poa_archive_retry_pending',
           online_signature_archive_attempts: attempts,
           online_signature_archive_next_attempt_at: new Date(Date.now() + waitMs).toISOString() },
         updated_at: new Date().toISOString(),
       }).eq('company_id', String(poa.company_id)).eq('customer_id', String(poa.customer_id))
         .eq('id', String(poa.id)).eq('updated_at', String(poa.updated_at));
-      await tenantUpdate(String(poa.company_id), 'customer_operation_jobs', {
+      const noted = await tenantUpdate(String(poa.company_id), 'customer_operation_jobs', {
         last_error: 'Fullmaktens privata PDF kunde inte verifieras. Automatiken är spärrad; granska originalunderlaget. Arkiveringen återförsöks med samma godkännande.',
         updated_at: new Date().toISOString(),
       }).eq('company_id', String(poa.company_id)).eq('customer_id', String(poa.customer_id))
         .eq('idempotency_key', `contract-signed:${poa.customer_contract_id}`).eq('job_type', 'start_supplier_switch')
         .eq('status', 'blocked').eq('review_reason_code', 'poa_archive_pending')
         .eq('payload->>online_poa_id', String(poa.id)).eq('payload->>signature_request_id', String(evidence.signature_request_id));
-      results.push({ powerOfAttorneyId: String(poa.id), state: 'pending' });
+      // Utan sparad rotation ligger samma rad först nästa gång. Det ska synas i driftloggen och i jobbets svar.
+      const rotationFailed = Boolean(rotated.error || noted.error);
+      if (rotationFailed) console.error('[online signature] poa archive rotation failed', { powerOfAttorneyId: String(poa.id) });
+      results.push({ powerOfAttorneyId: String(poa.id), state: 'pending', ...(rotationFailed ? { rotationFailed } : {}) });
     }
   }
   return { processed: results.length, results };
@@ -553,7 +624,11 @@ export async function loadOnlineSignaturePoaTerms(receipt: Pick<OnlineSignatureR
     .eq('company_id', receipt.company_id).eq('customer_id', receipt.customer_id).eq('id', siteId).maybeSingle() : null;
   if (site?.error) throw site.error;
   const siteRow = site?.data as { street: string | null; postal_code: string | null; city: string | null; facility_id: string | null } | null | undefined;
+  const customer = await tenantSelect(receipt.company_id, 'customers', 'customer_type').eq('id', receipt.customer_id).maybeSingle();
+  if (customer.error) throw customer.error;
   return { required: product.data.power_of_attorney_required !== false,
+    // Fullmakt online kräver en privatperson. För företag och föreningar måste firmatecknaren kontrolleras.
+    organization: isOrganizationCustomer((customer.data as { customer_type?: string | null } | null)?.customer_type),
     available: Boolean(siteRow) && receipt.legal_versions.some(row => row.module_key === 'power_of_attorney'),
     siteAddress: siteRow ? [siteRow.street, siteRow.postal_code, siteRow.city].filter(Boolean).join(', ') : '',
     facilityId: optionalString(siteRow?.facility_id) };
@@ -568,9 +643,21 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
     companyEmailContext(receipt.company_id, receipt.contract_id),
     signedContractState(receipt),
   ]);
-  const poaAttachment = await archiveOnlineSignaturePoa(receipt, contractState.signature_snapshot);
+  const signed = asObject(contractState.signature_snapshot);
+  if (signed.schema === 'gridex_website_contract_signature_v2' ||
+      (signed.schema === 'gridex_online_contract_signature_v2' && (
+        signed.company_id !== receipt.company_id || signed.customer_id !== receipt.customer_id ||
+        signed.contract_id !== receipt.contract_id || signed.signature_request_id !== receipt.request_id
+      ))) throw new Error('signed_contract_receipt_binding_changed');
+  // En fullmakt som inte längre gäller får inte hindra avtalet, kvittot eller informationen om ångerrätt.
+  // Den bifogas inte och släpper inget byte.
+  const poaAttachment = await archiveOnlineSignaturePoa(receipt, contractState.signature_snapshot).catch((error: unknown) => {
+    if (error instanceof PoaNoLongerValidError) return null;
+    throw error;
+  });
   const price = pricingFacts(receipt.pricing_snapshot);
-  const legalVersions = legalVersionsForPdf(receipt);
+  const poaDeclined = powerOfAttorneyDeclined(signed);
+  const legalVersions = legalVersionsForPdf(receipt, poaDeclined);
   const customerEmail = requiredString(
     asObject(contractState.signature_snapshot).recipient_email,
     "signed_contract_recipient_evidence_missing",
@@ -584,7 +671,7 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
   const withdrawalDeadline = contractState.withdrawal_deadline_at ?? receipt.withdrawal_deadline_at;
   const cancellationDeadline = withdrawalLastDayForDisplay(withdrawalDeadline);
   const attachment = contractState.document_sha256 ? {
-    filename: `avtalsbekraftelse-${contractNumber}.pdf`,
+    filename: confirmationFilename(contractNumber),
     content: "",
     contentType: "application/pdf",
   } : buildAgreementPdfAttachment({
@@ -621,6 +708,7 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
     bindingMonths: price.bindingMonths,
     noticeMonths: price.noticeMonths,
     legalVersions,
+    powerOfAttorneyDeclined: poaDeclined && receipt.legal_versions.some(row => (row.module_key ?? row.type) === 'power_of_attorney'),
     signatureSnapshotSha256: receipt.signature_snapshot_sha256,
   });
   let pdfBuffer: Buffer;
@@ -651,7 +739,6 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
     pdfBuffer,
     mimeType: attachment.contentType,
     documentSha256,
-    generatedAt: receipt.signed_at,
     generationSnapshot: {
       schema: "gridex_signed_contract_document_v1",
       signature_request_id: receipt.request_id,
@@ -691,6 +778,8 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
     }
   }
 
+  if (poaAttachment) await wakeSignedSwitch(receipt);
+
   const variables = {
     customer_name: customerName,
     customer_email: customerEmail,
@@ -702,11 +791,11 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
     signed_at: receipt.signed_at,
     offer_reference: receipt.offer_reference,
     price_summary: frozenPriceSummary(receipt.pricing_snapshot),
-    legal_versions_summary: legalVersionsSummary(receipt),
+    legal_versions_summary: legalVersionsSummary(receipt, poaDeclined),
     agreement_pdf_note:
       "En PDF med den frysta avtals-, pris-, juridik- och bevisinformationen bifogas detta mejl.",
     start_date: contractStartDateForEmail(receipt.starts_at),
-    support_email: company.supportEmail ?? company.replyTo ?? customerEmail,
+    support_email: company.supportEmail ?? company.replyTo ?? '',
     cancellation_deadline: cancellationDeadline,
     portal_url: company.portalUrl ?? getBaseAppUrl(),
   };
@@ -792,23 +881,35 @@ export async function finalizeOnlineContractSignature(input: {
   powerOfAttorneyTermsVersion?: string | null;
   dynamicPriceConsentAccepted?: boolean;
   dynamicPriceRiskVersion?: string | null;
+  switchStartBasis?: string;
   earlyStartVersion?: number | null;
+  orderConfirmation?: unknown;
+  requestedMeteringMethod?: 'Z03' | 'Z04' | null;
 }) {
   // G2-DYNPRIS-SAMTYCKE: avtal med dynamiskt pris signeras bara efter särskilt
   // samtycke; samtycket sparas före signaturen.
   const pending = await loadOnlineSignatureReceipt(input.token);
+  if (!pending?.signed_at && pending?.switchStart?.basis !== input.switchStartBasis) {
+    throw new Error("signature_switch_date_unconfirmed");
+  }
+  if (pending.switchStart && calculateEarliestSwitchStartDate({
+    requestType: 'switch', requestedStartDate: pending.switchStart.day,
+  }).effectiveStartDate !== pending.switchStart.day) {
+    throw new Error("signature_switch_date_unconfirmed");
+  }
+  const confirmed = pending?.order_terms ? confirmOrder(pending.order_terms, input.orderConfirmation) : null;
+  if (pending?.order_terms && !confirmed) throw new Error("order_confirmation_invalid");
   if (pending && !pending.signed_at) {
     await ensureDynamicPriceConsentForSigning({
       companyId: pending.company_id, customerId: pending.customer_id, contractId: pending.contract_id,
       contractType: pending.contract_type, accepted: input.dynamicPriceConsentAccepted === true,
       riskInformationVersion: input.dynamicPriceRiskVersion ?? null,
+      basis: { signatureRequestId: pending.request_id, pricingSnapshotSha256: pending.pricing_snapshot_sha256 },
       today: new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm" }).format(new Date()),
     });
   }
   const earlyStart = await requestedEarlyStart(pending, input.earlyStartVersion).catch(() => null);
-  const { data, error } = await supabaseService.rpc(
-    "gridex_finalize_customer_contract_signature_v2",
-    {
+  const args = {
       p_token_hash: hashOnlineSignatureToken(input.token),
       p_signed_ip_hash: evidenceIpHash(input.ipAddress),
       p_signed_user_agent: input.userAgent?.slice(0, 1000) ?? null,
@@ -816,8 +917,20 @@ export async function finalizeOnlineContractSignature(input: {
       p_poa_accepted: input.powerOfAttorneyAccepted === true,
       p_poa_scopes: input.powerOfAttorneyAccepted === true ? ONLINE_POA_SCOPES : [],
       p_poa_terms_version: input.powerOfAttorneyTermsVersion ?? null,
-    },
-  );
+  };
+  const method = input.requestedMeteringMethod;
+  // An internal offer always takes v4. The server contributes the exact reviewed
+  // source only after the submitted display digest matched this receipt.
+  const order = pending.switchStart ? {
+    ...confirmed, switch_review: { review: pending.switchStart.review, early_version: earlyStart?.version ?? null },
+  } : confirmed;
+  const { data, error } = order
+    ? await supabaseService.rpc("gridex_finalize_customer_contract_signature_v4", {
+        ...args, p_requested_method: method ?? null, p_order_confirmation: order,
+      })
+    : method === 'Z03' || method === 'Z04'
+    ? await supabaseService.rpc("gridex_finalize_customer_contract_signature_v3", { ...args, p_requested_method: method })
+    : await supabaseService.rpc("gridex_finalize_customer_contract_signature_v2", args);
   if (error) throw error;
   // NY.68: the approval is saved, but the agreement waits for the company's actor test.
   const result = asObject(data);

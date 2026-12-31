@@ -1,13 +1,13 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@/supabase/database.types'
 
-// Review queries need three generated table contracts and the caller's RLS
+// Review queries need two generated tables, one view and the caller's RLS
 // client. Comparing the complete generated RPC schema at every page boundary
 // needlessly expands unrelated function types during the production build.
 type ReviewDatabase = {
   public: {
-    Tables: Pick<Database['public']['Tables'], 'manual_inbound_messages' | 'companies' | 'customers'>
-    Views: Record<never, never>
+    Tables: Pick<Database['public']['Tables'], 'companies' | 'customers'>
+    Views: Pick<Database['public']['Views'], 'gridex_manual_mail_review_v1'>
     Functions: Record<never, never>
   }
 }
@@ -19,7 +19,7 @@ export const object = (value: unknown): Record<string, unknown> => value && type
 const uuid = /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i
 const text = (value: unknown): string | undefined => typeof value === 'string' && value.trim() ? value.trim() : undefined
 const columns = 'id,company_id,customer_id,request_id,customer_site_id,resolution_status,processing_state,from_email,to_email,subject,received_at,extracted_payload'
-export type ManualMailReviewRow = Pick<Database['public']['Tables']['manual_inbound_messages']['Row'], 'id' | 'company_id' | 'customer_id' | 'request_id' | 'customer_site_id' | 'resolution_status' | 'processing_state' | 'from_email' | 'to_email' | 'subject' | 'received_at' | 'extracted_payload'>
+export type ManualMailReviewRow = { id: string } & Pick<ReviewDatabase['public']['Views']['gridex_manual_mail_review_v1']['Row'], 'company_id' | 'customer_id' | 'request_id' | 'customer_site_id' | 'resolution_status' | 'processing_state' | 'from_email' | 'to_email' | 'subject' | 'received_at' | 'extracted_payload'>
 
 export function normalizeManualMailReviewFilters(params: Params): ManualMailReviewFilters {
   const result: ManualMailReviewFilters = { page: 1 }
@@ -52,7 +52,7 @@ export function formatManualMailTime(value: string | null | undefined): string {
   return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm', dateStyle: 'short', timeStyle: 'short' }).format(new Date(value))
 }
 
-export function manualMailReviewReasons(row: { resolution_status?: string; processing_state?: string; extracted_payload?: unknown }): string[] {
+export function manualMailReviewReasons(row: { resolution_status?: string | null; processing_state?: string | null; extracted_payload?: unknown }): string[] {
   const payload = object(row.extracted_payload), automation = object(payload.manual_automation), multi = object(automation.multi_site)
   const reasons: string[] = []
   if (row.resolution_status !== 'matched') reasons.push(row.resolution_status === 'ambiguous' ? 'Kund eller tenant är tvetydig' : 'Kund eller tenant saknar säker matchning')
@@ -72,7 +72,7 @@ export function manualMailReviewReasons(row: { resolution_status?: string; proce
 export async function getManualMailReviewQueue(db: ReviewDb, params: Params, now = new Date()) {
   const filters = normalizeManualMailReviewFilters(params)
   const stale = new Date(now.getTime() - 15 * 60000).toISOString()
-  let query = db.from('manual_inbound_messages').select(columns, { count: 'exact' }).or([
+  let query = db.from('gridex_manual_mail_review_v1').select(columns, { count: 'exact' }).or([
     'resolution_status.in.(unmatched,ambiguous)',
     'processing_state.in.(needs_review,failed,error,extraction_failed,ai_failed)',
     'extracted_payload->manual_automation->>state.in.(needs_review,failed)',
@@ -121,20 +121,57 @@ export async function getManualMailReviewQueue(db: ReviewDb, params: Params, now
   const offset = (filters.page - 1) * 25
   const { data, error, count } = await query.order('received_at', { ascending: false }).order('id', { ascending: false }).range(offset, offset + 24)
   if (error) throw new Error('Granskningskön kunde inte hämtas.')
-  return { rows: (data ?? []) as ManualMailReviewRow[], filters, page: filters.page, total: count ?? 0, hasMore: offset + 25 < (count ?? 0) }
+  // A nullable view id cannot be used to construct the review link.
+  const rows = (data ?? []).map((row): ManualMailReviewRow => {
+    if (!row.id) throw new Error('Mejlet kunde inte verifieras.')
+    return { ...row, id: row.id }
+  })
+  return { rows, filters, page: filters.page, total: count ?? 0, hasMore: offset + 25 < (count ?? 0) }
 }
 
-export async function getManualMailReviewDetail(db: ReviewDb, id: string) {
-  if (!uuid.test(id)) return null
-  const { data, error } = await db.from('manual_inbound_messages').select(`${columns},body_text,normalized_text,correlation_evidence,attachments,provider_message_id,in_reply_to`).eq('id', id).maybeSingle()
+type ReadMail = Database['public']['Functions']['gridex_read_manual_mail_v1']
+// SQL accepts explicit NULL for platform scope and for the whole letter.
+// The generated RPC signature omits parameter nullability.
+type ReadLetterArgs = Omit<ReadMail['Args'], 'p_company_id' | 'p_part'> & {
+  p_company_id: ReadMail['Args']['p_company_id'] | null
+  p_part: null
+}
+type DetailClient = {
+  rpc(name: 'gridex_read_manual_mail_v1', args: ReadLetterArgs): PromiseLike<{ data: ReadMail['Returns'] | null; error: unknown }>
+}
+
+function mailField(value: unknown): string | null {
+  if (value == null) return null
+  if (typeof value !== 'string') throw new Error('Mejlet kunde inte verifieras.')
+  return value
+}
+
+/** No service client or direct-table fallback. The database checks the session and records each opening. */
+export async function getManualMailReviewDetail(db: DetailClient, id: string, companyId: string | null = null) {
+  if (!uuid.test(id) || (companyId !== null && !uuid.test(companyId))) return null
+  const { data, error } = await db.rpc('gridex_read_manual_mail_v1', {
+    p_message_id: id, p_company_id: companyId, p_part: null,
+  })
   if (error) throw new Error('Mejlet kunde inte hämtas.')
-  if (!data) return null
-  const { attachments, ...safe } = data
+  if (data === null) return null
+  if (typeof data !== 'object' || Array.isArray(data) || data.id !== id.toLowerCase()
+    || (data.company_id !== null && typeof data.company_id !== 'string')
+    || (companyId !== null && data.company_id !== companyId.toLowerCase())) throw new Error('Mejlet kunde inte verifieras.')
+  const { attachments, correlation_evidence, extracted_payload } = data
   const attachmentDescriptors = (Array.isArray(attachments) ? attachments : []).map(value => {
     const a = object(value)
-    return { mimePart: typeof a.mimePart === 'number' ? a.mimePart : null, filename: text(a.filename) ?? 'Bilaga', contentType: text(a.contentType) ?? 'application/octet-stream', sizeBytes: typeof a.sizeBytes === 'number' ? a.sizeBytes : null, sha256: text(a.sha256) ?? null, capturedIssue: text(a.capturedIssue) ?? null, downloadable: typeof a.contentBase64 === 'string' && a.contentBase64.length > 0 && typeof a.mimePart === 'number' }
+    return { mimePart: typeof a.mimePart === 'number' ? a.mimePart : null, filename: text(a.filename) ?? 'Bilaga', contentType: text(a.contentType) ?? 'application/octet-stream', sizeBytes: typeof a.sizeBytes === 'number' ? a.sizeBytes : null, sha256: text(a.sha256) ?? null, capturedIssue: text(a.capturedIssue) ?? null, downloadable: a.downloadable === true && typeof a.mimePart === 'number' }
   })
-  return { ...safe, attachmentDescriptors }
+  return {
+    id: data.id, company_id: data.company_id, customer_id: mailField(data.customer_id),
+    request_id: mailField(data.request_id), customer_site_id: mailField(data.customer_site_id),
+    resolution_status: mailField(data.resolution_status), processing_state: mailField(data.processing_state),
+    from_email: mailField(data.from_email), to_email: mailField(data.to_email), subject: mailField(data.subject),
+    received_at: mailField(data.received_at), body_text: mailField(data.body_text),
+    normalized_text: mailField(data.normalized_text), attachmentDescriptors,
+    correlation_evidence: companyId === null ? correlation_evidence ?? {} : {},
+    extracted_payload: companyId === null ? extracted_payload ?? {} : {},
+  }
 }
 
 

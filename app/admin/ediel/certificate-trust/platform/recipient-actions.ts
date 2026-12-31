@@ -12,19 +12,35 @@ const step = z.strictObject({ id, key })
 const empty = z.strictObject({
   status: z.literal('empty'),
   companyName: z.string().trim().min(1),
+  companyId: z.uuid(),
+  adminId: z.uuid(),
   approved: z.literal(false),
   sendAuthorized: z.literal(false),
 })
 const prepared = z.strictObject({
   status: z.literal('prepared'),
   companyName: z.string().trim().min(1),
+  companyId: z.uuid(),
+  adminId: z.uuid(),
+  planId: z.uuid(),
   items: z.array(z.strictObject({ id, key })).min(1).max(4096),
   approved: z.literal(false),
   sendAuthorized: z.literal(false),
 })
 const outcome = z.strictObject({
-  status: z.enum(['checked', 'held', 'receipt_unknown', 'recorded_unconfirmed']),
+  status: z.enum(['checked', 'held', 'receipt_unknown', 'recorded_unconfirmed', 'not_recorded']),
   id,
+  approved: z.literal(false),
+  sendAuthorized: z.literal(false),
+})
+
+const receipt = z.strictObject({
+  status: z.literal('read'),
+  id,
+  companyId: z.uuid(),
+  adminId: z.uuid(),
+  planId: z.uuid(),
+  ageMs: z.number().int().nonnegative().nullable(),
   approved: z.literal(false),
   sendAuthorized: z.literal(false),
 })
@@ -47,6 +63,7 @@ export async function prepareRecipientStepsAction() {
     const original = await session()
     const { prepareRecipientSteps } = await import('@/lib/ediel/security/publishedRecipientSteps')
     const result = z.union([prepared, empty]).parse(await prepareRecipientSteps())
+    if (result.companyId !== original.company || result.adminId !== original.actor) return unavailable
     if (result.status === 'empty') {
       await confirm(original)
       return result
@@ -61,10 +78,14 @@ export async function prepareRecipientStepsAction() {
 }
 
 export async function runRecipientStepAction(input: unknown) {
+  const parsed = step.safeParse(input)
+  if (!parsed.success) return review
+  const selected = parsed.data
+  let started = false
   try {
     const original = await session()
-    const selected = step.parse(input)
     const { runRecipientStep } = await import('@/lib/ediel/security/publishedRecipientSteps')
+    started = true
     const result = outcome.parse(await runRecipientStep(selected))
     if (result.id !== selected.id) throw Error()
     await confirm(original)
@@ -72,6 +93,20 @@ export async function runRecipientStepAction(input: unknown) {
   } catch {
     // Includes an interrupted response after a possible write. Never retry
     // or tell the operator that nothing was registered in that case.
-    return review
+    return started ? review : { ...flags, status: 'not_recorded', id: selected.id } as const
+  }
+}
+
+export async function readRecipientReceiptAction(input: unknown) {
+  try {
+    const original = await session()
+    const receiver = id.parse(input)
+    const { readRecipientReceipt } = await import('@/lib/ediel/security/publishedRecipientSteps')
+    const result = receipt.parse(await readRecipientReceipt(receiver))
+    if (result.id !== receiver || result.companyId !== original.company || result.adminId !== original.actor) return unavailable
+    await confirm(original)
+    return result
+  } catch {
+    return unavailable
   }
 }

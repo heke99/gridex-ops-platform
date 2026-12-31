@@ -3,6 +3,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { beforeEach, expect, it, vi } from 'vitest'
 
+vi.mock('server-only', () => ({}))
+
 const io = vi.hoisted(() => ({ client: null as unknown, platform: false }))
 vi.mock('@/lib/admin/guards', () => ({
   requireAdminPageKeyAccess: async () => ({ companyId: '11111111-1111-4111-8111-111111111111', permissions: ['poa.read'], isPlatformAdmin: io.platform }),
@@ -104,9 +106,16 @@ it.each([
   ['revoked', { status: 'revoked', accepted_at: '2026-01-01T12:00:00Z' }, 'Återkallad'],
   ['future', { status: 'accepted', accepted_at: '2026-01-01T12:00:00Z', valid_from: '2099-01-01' }, 'Signerad, ännu inte giltig'],
 ])('preserves %s lifecycle and document access presentation', async (_name, properties, label) => {
-  const html = await render([row(properties)])
+  // The link needs a stored PDF. Without one the page says so instead of creating it on read.
+  const missing = await render([row(properties)])
+  expect(missing).toContain(label)
+  expect(missing).not.toContain('/api/admin/powers-of-attorney/poa-a/document')
+  expect(missing).toMatch(/Skapa PDF|PDF saknas/)
+  const html = await render([row({ ...properties, document_path: 'companies/a/poa.pdf', metadata: { document_archive: { original_upload: true } } })])
   expect(html).toContain(label)
   expect(html).toContain('/api/admin/powers-of-attorney/poa-a/document')
+  // An archive whose proof changed afterwards also needs a new PDF.
+  expect(await render([row({ ...properties, document_path: 'companies/a/poa.pdf', metadata: { document_archive: { sha256: 'x', evidence_sha256: 'older' } } })])).not.toContain('/api/admin/powers-of-attorney/poa-a/document')
 })
 
 it('does not infer acceptance from accepted status without evidence or a stored PDF', async () => {

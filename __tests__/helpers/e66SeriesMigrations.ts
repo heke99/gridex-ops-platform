@@ -17,6 +17,8 @@ export const E66_SERIES = [
   '20270120673101_e66_checks_before_lock',
   '20270120676401_e66_product_not_assigned',
   '20270120678001_e66_answers_per_series',
+  '20270120679300_e66_single_series_rejection',
+  '20270120679301_e66_sender_and_supply_time',
 ]
 
 export async function applyE66Series(db: PGlite): Promise<void> {

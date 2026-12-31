@@ -5,6 +5,7 @@ type Row = Record<string, unknown>
 const scope = { companyId: 'tenant-a', customerId: 'customer-a', siteId: 'site-a', requestId: 'request-a', inboundId: 'mail-a' }
 const receivedAt = '2026-10-21T12:00:00Z', sourceHash = 'a'.repeat(64)
 const io = vi.hoisted(() => ({ db: null as unknown as FakeDb, rpc: vi.fn(), reconcile: vi.fn(), complete: true }))
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: string) => io.db.client.from(table), rpc: io.rpc } }))
 vi.mock('@/lib/customer-operations/supplierSwitchOrchestration', () => ({ reconcileSupplierSwitchAfterCustomerDataChange: io.reconcile }))
 vi.mock('@/lib/customer-operations/manualGridOwnerFollowUps', () => ({ followUpDueAt: async () => new Date('2026-10-28T07:00:00Z') }))

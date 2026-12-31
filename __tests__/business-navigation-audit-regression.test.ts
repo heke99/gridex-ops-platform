@@ -14,7 +14,8 @@ it('groups existing authorized destinations without changing items, hrefs, child
   expect(after).toHaveLength(before.length)
   for (const item of before) expect(after.find(candidate => candidate.key === item.key)).toBe(item)
   expect(result.find(group => group.title === 'Portfölj & analys')?.items.some(item => item.key === 'analytics')).toBe(true)
-  expect(result.find(group => group.title === 'Leveranser')?.items.some(item => item.key === 'info_requests')).toBe(true)
+  expect(result.find(group => group.title === 'Leveranser')?.items.some(item => item.key === 'messages')).toBe(true)
+  expect(result.find(group => group.title === 'Översikt & arbetskö')?.items.some(item => item.key === 'cases')).toBe(true)
 })
 it('cannot add destinations for an empty permission set', () => {
   const groups = getAdminNavigationGroups({ permissions: [], roles: ['superadmin'], isPlatformAdmin: false, mode: 'company_view' })
@@ -36,6 +37,6 @@ it('renders the actual company sidebar with business workspaces and preserves it
   expect(html).toContain('Översikt &amp; arbetskö')
   expect(html).toContain('Portfölj &amp; analys')
   expect(html).toContain('/admin/customers')
-  expect(html).toContain('/admin/customer-info-requests')
+  expect(html).toContain('/admin/arenden')
   expect(html).not.toContain('Live Ediel')
 })

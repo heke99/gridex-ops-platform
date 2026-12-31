@@ -36,6 +36,8 @@ type CustomerCaseInput = {
   isDistanceAgreement?: boolean | null
   agreementCreatedAt?: string | null
   withdrawalInformationSentAt?: string | null
+  /** Fristen som avtalet redan har (customer_contracts.withdrawal_deadline_at). */
+  contractDeadlineAt?: string | null
   withdrawalRequestedAt?: string | null
   deliveryStartAt?: string | null
   prodatSentAt?: string | null
@@ -338,6 +340,7 @@ export async function createCustomerCase(input: CustomerCaseInput): Promise<Cust
     agreementChannel: input.agreementChannel,
     isDistanceAgreement: input.isDistanceAgreement,
     withdrawalInformationSentAt: input.withdrawalInformationSentAt,
+    contractDeadlineAt: input.contractDeadlineAt,
     withdrawalRequestedAt: input.withdrawalRequestedAt,
     deliveryStartAt: input.deliveryStartAt,
     prodatSentAt: input.prodatSentAt,

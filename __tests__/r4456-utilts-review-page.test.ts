@@ -59,13 +59,16 @@ it('visar en uppgift med avvikelser och möjliga svar även vid upprepad prövni
   expect(html.match(/Kontrollera UTILTS-meddelandet/g)).toHaveLength(1)
   expect(html).toContain('Ta ansvar')
   expect(html).toContain('Avgör')
-  expect(html).toContain('F05 · fält 527')
   expect(html).toContain('Skulle ge ett avslag till nätägaren')
-  expect(html).toContain('NY.29 · fält 521')
   expect(html).not.toContain('UTILTS-ERR E97')
   expect(html).toContain('Kontrollera vilken gräns som gäller för maxeffekten')
-  expect(html).toContain('F04 · fält 508')
   expect(html).toContain('Kontrollera avtalet om timvärden')
+  // Handläggaren ser klartext. Plattformens administratör har koderna i en hopfälld detalj.
+  expect(html).not.toMatch(/Teknisk detalj|fält \d{3}/)
+  const technical = await page(platform)
+  for (const code of ['F05 · fält 527', 'NY.29 · fält 521', 'F04 · fält 508']) {
+    expect(technical).toContain('<details><summary>Teknisk detalj</summary><p>' + code)
+  }
   expect(html).not.toContain('SECRET')
   expect(html).not.toContain('/admin/ediel/messages/')
   expect(html).not.toContain('Ingen frist kan räknas')
@@ -79,8 +82,10 @@ it('visar källan bara med meddelandebehörighet och rätt bolag', async () => {
 it('behåller rena observationer i historiken utan att öppna en uppgift', async () => {
   expect(await page(staff(2), uid(2))).toContain('Inget att hantera.')
   const html = await page(staff(2), uid(2), 'all')
-  expect(html.match(/F04 · fält 508/g)).toHaveLength(1)
-  expect(html.match(/NY.29 · fält 521/g)).toHaveLength(1)
+  expect(html).not.toMatch(/Teknisk detalj|fält \d{3}/)
+  const technical = await page(platform, uid(2), 'all')
+  expect(technical.match(/F04 · fält 508/g)).toHaveLength(1)
+  expect(technical.match(/NY.29 · fält 521/g)).toHaveLength(1)
   expect(html).toContain('Prövad')
   expect(html).toContain('Bara en notering')
   expect(html).not.toContain('Kontrollera UTILTS-meddelandet')

@@ -177,11 +177,15 @@ export async function rebuildCompanyLegalProfile(input: {
 export async function reviewCompanyLegalProfile(input: {
   companyId: string
   actorUserId: string
+  /** Kontrollsumman för den profil som granskaren såg. Utan den nekas godkännandet. */
+  seenSha256?: string | null
 }): Promise<CompanyLegalProfileSyncResult> {
-  const { data, error } = await supabaseService.rpc('gridex_review_company_legal_profile', {
+  const { data, error } = await supabaseService.rpc('gridex_review_company_legal_profile_v2' as never, {
     p_company_id: input.companyId,
     p_actor_user_id: input.actorUserId,
-  })
+    p_seen_sha256: input.seenSha256 ?? null,
+  } as never)
   if (error) throw error
+  if (record(data).changed_since_review === true) throw new Error('tenant_legal_profile_changed_since_review')
   return normalizeCompanyLegalProfileSyncResult(data, input.companyId)
 }

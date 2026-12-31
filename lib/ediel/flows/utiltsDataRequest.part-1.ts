@@ -1,3 +1,4 @@
+import type { E66BasisIssue } from '@/lib/ediel/utilts/e66SeriesBasis'
 import { settlementRecipientReview } from '@/lib/ediel/utilts/settlementRecipientReview'
 import { matchesSentE73Reply } from '@/lib/ediel/utilts/e73ReplyBinding'
 import {prepareSourceAckDraft, readRetainedE66FileAck} from '@/lib/ediel/ack/prepareSourceAckDraft'
@@ -117,6 +118,8 @@ export type UtiltsTransactionMatch = {
   siteId: string | null
   gridOwnerId: string | null
   matchStatus: 'matched' | 'unmatched' | 'not_applicable'
+  /** Why the series is refused although the point is known. */
+  basisIssue?: E66BasisIssue
 }
 
 export function arrayFromCandidate(value: unknown): unknown[] {
@@ -1149,6 +1152,14 @@ function readE66DeliveryPeriods(source: UtiltsMatchingFacts) {
     return start && end && start < end ? [{start, end}] : []
   })
   return periods.length===source.facts.transactions.length ? periods : null
+}
+
+/** The delivery period of every series that can be read on its own. */
+export function e66SeriesPeriods(source: UtiltsMatchingFacts): ReadonlyMap<string, { start: string; end: string }> {
+  return new Map(source.facts.transactions.flatMap(({ transactionId }) => {
+    const [period] = transactionId ? readE66DeliveryPeriods(transactionFacts(source, id => id === transactionId)) ?? [] : []
+    return transactionId && period ? [[transactionId, period] as const] : []
+  }))
 }
 
 function transactionFacts(source: UtiltsMatchingFacts, keep: (id: string) => boolean): UtiltsMatchingFacts {

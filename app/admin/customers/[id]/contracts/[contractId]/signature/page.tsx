@@ -1,5 +1,6 @@
 import { signatureEmailBlocker } from '@/lib/customer-contracts/signatureEmailReadiness'
 import { protectedCustomerAccess } from '@/lib/customers/protectedIdentity'
+import { FIRST_MAIL_HOLD, firstMailApproverText } from '@/lib/email/firstMailApproval'
 import RestrictedCustomerNotice from '@/components/admin/customers/RestrictedCustomerNotice'
 import { SEND_CONTRACT_SIGNATURE_REQUIREMENT, SIGNATURE_COMPANY_NOT_OPERATIONAL } from './policy'
 import { canSendSignatureForCompany } from '@/lib/tenant/governance'
@@ -22,23 +23,39 @@ export const dynamic = 'force-dynamic'
 type SignatureRequestDelivery =
   | 'queued' | 'processing' | 'sent' | 'delivered' | 'failed'
   | 'delivery_uncertain' | 'cancelled' | 'blocked' | 'complained'
-  | 'unknown' | 'unavailable'
+  | 'unknown' | 'unavailable' | 'awaiting_approval'
 
 const signatureEvent = 'contract.signature_requested'
 type SignatureHistoryScope = { companyId: string; customerId: string; contractId: string }
-type TransportStatus = { status: string | null; provider_message_id: string | null }
+type TransportStatus = {
+  status: string | null
+  provider_message_id: string | null
+  sent_at: string | null
+  delivered_at?: string | null
+  bounced_at?: string | null
+  complained_at?: string | null
+  failed_at?: string | null
+  blocked_reason?: string | null
+}
+
+function hasReceipt(row: TransportStatus, at: string | null | undefined) {
+  return Boolean(row.provider_message_id?.trim() && at && Number.isFinite(Date.parse(at)))
+}
 
 function communicationOutcome(log: TransportStatus): SignatureRequestDelivery {
   switch (log.status) {
     case 'sent':
+      return hasReceipt(log, log.sent_at) ? 'sent' : 'unknown'
     case 'delivered':
+      return hasReceipt(log, log.delivered_at) ? 'delivered' : 'unknown'
     case 'complained':
-      return log.provider_message_id ? log.status : 'unknown'
+      return log.provider_message_id?.trim() ? 'complained' : 'unknown'
     case 'failed':
     case 'bounced':
       return 'failed'
     case 'cancelled':
       return 'cancelled'
+    case 'skipped':
     case 'blocked':
       return 'blocked'
     default:
@@ -47,23 +64,37 @@ function communicationOutcome(log: TransportStatus): SignatureRequestDelivery {
 }
 
 function deliveryOutcome(log: TransportStatus, queue: TransportStatus | undefined): SignatureRequestDelivery {
-  if (!queue) return communicationOutcome(log)
-  // A provider callback can finish a send whose queue write was interrupted.
-  if (log.provider_message_id && log.provider_message_id === queue.provider_message_id) {
-    if (log.status === 'delivered') return 'delivered'
-    if (log.status === 'bounced' || log.status === 'failed') return 'failed'
-    if (log.status === 'complained') return 'complained'
+  const reported = communicationOutcome(log)
+  const failed = log.bounced_at || log.failed_at || log.complained_at
+  if (failed && !['failed', 'complained'].includes(reported)) return 'unknown'
+  if (log.delivered_at && reported === 'sent') return 'unknown'
+  if (!queue) return reported
+  const matching = Boolean(log.provider_message_id?.trim() && log.provider_message_id === queue.provider_message_id)
+  if (log.provider_message_id && queue.provider_message_id && !matching) return 'unknown'
+  // Only a matching provider event can resolve an interrupted queue update.
+  if (queue.status === 'delivery_uncertain' || queue.status === 'sent') {
+    if (matching && (reported === 'delivered' || reported === 'failed' || reported === 'complained')) return reported
+    if (queue.status === 'delivery_uncertain') return 'delivery_uncertain'
+    // The local queue receipt may precede the log projection. A cancelled,
+    // blocked, skipped or otherwise contradictory log is never a success.
+    if (!hasReceipt(queue, queue.sent_at)) return 'unknown'
+    if (log.status === 'queued' && !log.provider_message_id && !log.sent_at && !log.delivered_at) return 'sent'
+    if (matching && reported === 'sent' && log.sent_at && queue.sent_at &&
+        Date.parse(log.sent_at) === Date.parse(queue.sent_at)) return 'sent'
+    return 'unknown'
   }
+  if (log.provider_message_id || queue.provider_message_id || log.sent_at || queue.sent_at ||
+      log.delivered_at || log.status === 'sent' || log.status === 'delivered') return 'unknown'
+  if (log.status === 'blocked' || log.status === 'skipped' || log.status === 'cancelled' || reported === 'failed') return reported
+  if (log.status !== 'queued') return 'unknown'
   switch (queue.status) {
     case 'queued':
     case 'processing':
-    case 'sent':
     case 'failed':
-    case 'delivery_uncertain':
     case 'cancelled':
       return queue.status
     case 'blocked_tenant_state':
-      return 'blocked'
+      return queue.blocked_reason === FIRST_MAIL_HOLD ? 'awaiting_approval' : 'blocked'
     default:
       return 'unknown'
   }
@@ -75,7 +106,7 @@ async function readSignatureRequestDelivery(scope: SignatureHistoryScope, reques
   if (requestIds.length === 0) return status
   const limit = 2 * requestIds.length + 1
   const logResult = await supabaseService.from('communication_logs')
-    .select('id,status,provider_message_id,signature_request_id:metadata->>signature_request_id', { count: 'exact' })
+    .select('id,status,provider_message_id,sent_at,delivered_at,bounced_at,failed_at,complained_at,signature_request_id:metadata->>signature_request_id', { count: 'exact' })
     .eq('company_id', scope.companyId)
     .eq('customer_id', scope.customerId)
     .eq('contract_id', scope.contractId)
@@ -97,7 +128,7 @@ async function readSignatureRequestDelivery(scope: SignatureHistoryScope, reques
 
   const logIds = singleLogs.map(log => log.id)
   const queueResult = await supabaseService.from('tenant_email_outbox')
-    .select('communication_log_id,status,provider_message_id', { count: 'exact' })
+    .select('communication_log_id,status,provider_message_id,sent_at,blocked_reason', { count: 'exact' })
     .eq('company_id', scope.companyId)
     .eq('customer_id', scope.customerId)
     .eq('email_type', signatureEvent)
@@ -125,6 +156,7 @@ const deliveryCopy: Record<SignatureRequestDelivery, { label: string; next?: str
   delivery_uncertain: { label: 'Osäker leverans', next: 'Be driftansvarig kontrollera utskicket innan en ny länk skapas.' },
   cancelled: { label: 'Avbrutet' },
   blocked: { label: 'Blockerat', next: 'Be driftansvarig kontrollera varför utskicket är blockerat.' },
+  awaiting_approval: { label: 'Väntar på godkännande', next: 'Mejlet har inte skickats. Bolagets första mejl måste godkännas av ägaren.' },
   complained: { label: 'Klagomål registrerat' },
   unknown: { label: 'Obekräftad leveransstatus', next: 'Kontrollera utskicket innan en ny länk skapas.' },
   unavailable: { label: 'Leveransstatus gick inte att läsa' },
@@ -189,6 +221,8 @@ export default async function ContractSignatureAdminPage({
 
   const history = requests ?? []
   const deliveries = await readSignatureRequestDelivery({ companyId, customerId, contractId }, history.map(request => request.id))
+  const approver = [...deliveries.values()].includes('awaiting_approval')
+    ? await firstMailApproverText(companyId).catch(() => 'Bolagets utsedda ägare kan godkänna mejlet under Byten och flyttar.') : null
   const canOpenDeliveryReview = isPlatformAdminContext(access)
   const historyPath = `/admin/customers/${customerId}/contracts/${contractId}/signature#signeringshistorik`
 
@@ -234,6 +268,12 @@ export default async function ContractSignatureAdminPage({
         <p className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-800">
           Följ mejlets aktuella leveransstatus i <a href="#signeringshistorik" className="font-medium underline">signeringshistoriken</a>.
         </p>
+      ) : null}
+      {approver ? (
+        <div role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+          <p className="font-semibold">Mejlet till kunden väntar på godkännande och har inte skickats.</p>
+          <p className="mt-1">{approver} <Link href="/admin/operations/switches#forsta-mejlet" className="font-medium underline">Visa mejlet</Link></p>
+        </div>
       ) : null}
       {query.notice ? (
         <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
@@ -354,7 +394,7 @@ export default async function ContractSignatureAdminPage({
                         ? `Återkallad ${formatDateTime(request.revoked_at)}`
                         : request.sent_at
                           ? `Utskick begärt ${formatDateTime(request.sent_at)}`
-                          : 'Skapad men ännu inte markerad som skickad'}
+                          : 'Begäran skapad'}
                   </div>
                   <div className="mt-2 font-medium text-slate-800">Mejl: {copy.label}</div>
                   {copy.next ? <p className="mt-1 text-xs text-slate-600">{copy.next}</p> : null}

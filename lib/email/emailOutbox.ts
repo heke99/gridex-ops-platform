@@ -1,3 +1,4 @@
+import { requireSignatureEvidence } from '@/lib/customer-contracts/signatureEvidence';
 import { tenantInsert, tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery';
 import { randomUUID } from "node:crypto";
 import { supabaseService } from "@/lib/supabase/service";
@@ -149,11 +150,11 @@ async function releaseWithdrawalVerificationClaim(row: TenantEmailOutboxRow) {
 
 async function signatureEmailLog(row: TenantEmailOutboxRow) {
   if (!row.communication_log_id || !row.customer_id) return null;
-  const { data, error } = await tenantSelect(row.company_id, 'communication_logs', 'id,company_id,customer_id,contract_id,metadata')
+  const { data, error } = await tenantSelect(row.company_id, 'communication_logs', 'id,company_id,customer_id,contract_id,metadata,recipient_email,template_version,template_key,subject')
     .eq('id', row.communication_log_id).eq('company_id', row.company_id)
     .eq('customer_id', row.customer_id).eq('event_key', SIGNATURE_EMAIL_TYPE).maybeSingle();
   if (error) throw error;
-  return data as { id: string; company_id: string; customer_id: string; contract_id: string | null; metadata: Record<string, unknown> | null } | null;
+  return data as { id: string; company_id: string; customer_id: string; contract_id: string | null; metadata: Record<string, unknown> | null; recipient_email: string; template_version: string; template_key: string; subject: string } | null;
 }
 
 function usesCurrentSigningAddress(html: string | null) {
@@ -184,7 +185,7 @@ async function requireCurrentSignatureEmail(row: TenantEmailOutboxRow) {
     ? log.metadata.signature_request_id : null;
   let current = false;
   if (requestId && log?.contract_id) {
-    const { data: request, error } = await tenantSelect(row.company_id, 'customer_contract_signature_requests', 'id').eq('id', requestId).eq('company_id', row.company_id)
+    const { data: request, error } = await tenantSelect(row.company_id, 'customer_contract_signature_requests', 'id,metadata,token_hash').eq('id', requestId).eq('company_id', row.company_id)
       .eq('customer_id', row.customer_id!).eq('customer_contract_id', log.contract_id)
       .eq('recipient_email', row.to_email).is('revoked_at', null).is('used_at', null)
       .gt('expires_at', new Date().toISOString()).maybeSingle();
@@ -195,14 +196,30 @@ async function requireCurrentSignatureEmail(row: TenantEmailOutboxRow) {
         .eq('status', 'pending_signature').is('signed_at', null).maybeSingle();
       if (contract.error) throw contract.error;
       current = Boolean(contract.data);
+      if (current) {
+        await requireSignatureEvidence(row, log, request as { id: string; token_hash: string; metadata: unknown });
+      }
     }
   }
   // PROD-179: en länk till en adress som inte längre används får inte skickas.
-  if (current && !usesCurrentSigningAddress(row.html_body)) current = false;
-  if (current) return applyCurrentSender(row);
+  const outdatedAddress = current && !usesCurrentSigningAddress(row.html_body);
+  if (current && !outdatedAddress) return applyCurrentSender(row);
+  if (outdatedAddress) {
+    // Begäran gäller fortfarande, så någon måste skicka en ny länk. Kan uppgiften inte sparas väntar mejlet.
+    const { data: contract, error } = await tenantSelect(row.company_id, 'customer_contracts', 'contract_number,contract_name')
+      .eq('id', log!.contract_id!).eq('customer_id', row.customer_id!).maybeSingle();
+    if (error) throw error;
+    const name = contract as unknown as { contract_number?: string | null; contract_name?: string | null } | null;
+    const { createCustomerDataTask } = await import('@/lib/customers/dataTasks');
+    await createCustomerDataTask({
+      companyId: row.company_id, customerId: row.customer_id!, taskType: 'contact_customer', priority: 'high',
+      matchDescription: true, requirePersisted: true,
+      description: `Signeringsmejlet för avtal ${name?.contract_number ?? name?.contract_name ?? 'utan nummer'} skickades inte. Länken går till en adress som inte längre används. Skicka en ny signeringslänk till kunden.`,
+    });
+  }
   const now = new Date().toISOString();
   const cancelled = await tenantUpdate(row.company_id, 'tenant_email_outbox', {
-    status: 'cancelled', failure_reason: 'signature_request_no_longer_current',
+    status: 'cancelled', failure_reason: outdatedAddress ? 'signature_link_address_outdated' : 'signature_request_no_longer_current',
     last_error: null, next_attempt_at: null, locked_at: null, locked_by: null, lock_token: null, updated_at: now,
   }).eq('id', row.id).eq('company_id', row.company_id).eq('status', 'processing')
     .eq('lock_token', row.lock_token ?? '').select('id').maybeSingle();
@@ -214,7 +231,9 @@ async function requireCurrentSignatureEmail(row: TenantEmailOutboxRow) {
     if (update.error) throw update.error;
   }
   // A lost cancellation CAS also cannot authorize a provider call.
-  throw new CancelledSignatureEmail('Signeringslänken har ersatts, använts eller löpt ut.');
+  throw new CancelledSignatureEmail(outdatedAddress
+    ? 'Signeringslänken går till en adress som inte längre används. Skicka en ny länk.'
+    : 'Signeringslänken har ersatts, använts eller löpt ut.');
 }
 
 function clean(value: string | null | undefined) {
@@ -866,6 +885,22 @@ export async function sendTenantEmailOutboxRow(row: TenantEmailOutboxRow) {
     if (!active.data) throw new AmbiguousEmailDelivery(REVIEW_MESSAGE);
   }
 
+  // The actual claimed copy must still be allowed after recipient and GDPR checks.
+  // Alarms, authentication and statutory withdrawal receipts retain their own paths.
+  const attachments = safeAttachments(row.attachments);
+  if (row.email_type !== OPS_ALARM_EMAIL_TYPE && row.email_type !== WITHDRAWAL_EMAIL_TYPE &&
+      !isSensitiveAuthEmailType(row.email_type)) {
+    const permission = await getTenantOperationDecision(row.company_id, 'email.send', {
+      channel: 'customer_email', id: row.id, lock: row.lock_token ?? null,
+      from: row.from_email!, to: row.to_email, replyTo: row.reply_to_email,
+      subject: row.subject, html: row.html_body, text: row.text_body, attachments,
+    });
+    if (!permission.allowed) {
+      await markOutboxBlockedByTenantState(row, permission.reason_code, permission.company_status);
+      throw new Error('blocked_tenant_state:' + permission.reason_code);
+    }
+  }
+
   // Resolving the provider happens before this kind of email can enter transport.
   const withdrawalProvider = row.email_type === WITHDRAWAL_EMAIL_TYPE ? getEmailProvider() : null;
   let result;
@@ -878,7 +913,7 @@ export async function sendTenantEmailOutboxRow(row: TenantEmailOutboxRow) {
     html: row.html_body,
     text: row.text_body ?? undefined,
     idempotencyKey: row.provider_idempotency_key ?? `tenant-email:${row.id}`,
-    attachments: safeAttachments(row.attachments),
+    attachments,
     });
     if (withdrawalProvider && (result.status !== 'sent' || typeof result.providerMessageId !== 'string' || !result.providerMessageId.trim())) {
       throw new Error('Leverantören gav inget giltigt mottagningskvitto.');
@@ -1188,7 +1223,7 @@ export async function sendTenantEmailNow(outboxId: string, options?: { initialAt
       return { ok: false, error: error.message };
     }
     const message = safeError(error);
-    await markOutboxFailed(claimed, message);
+    if (!message.startsWith('blocked_tenant_state:')) await markOutboxFailed(claimed, message);
     return { ok: false, error: message };
   }
 }

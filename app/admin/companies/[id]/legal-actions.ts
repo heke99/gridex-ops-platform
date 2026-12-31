@@ -6,6 +6,9 @@ import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
 import { CANONICAL_LEGAL_MODULES, isCanonicalLegalModule } from '@/lib/legal/canonicalModules'
 import { seedGridexDefaultLegalPackage } from '@/lib/tenant/legalDefaults'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
+
+const AUDIT_FAILED = 'Ändringen är sparad, men den kunde inte skrivas i revisionsloggen. Läs om sidan och meddela driften.'
 
 function text(value: FormDataEntryValue | null) {
   return String(value ?? '').trim()
@@ -39,14 +42,15 @@ async function auditTenantLegalOverride(input: {
   entityId?: string | null
   metadata?: Record<string, unknown>
 }) {
-  await supabaseService.from('audit_logs').insert({
+  const { error } = await supabaseService.from('audit_logs').insert({
     company_id: input.companyId,
     actor_user_id: input.actorUserId,
     action: input.action,
     entity_type: 'tenant_legal_overrides',
     entity_id: input.entityId ?? null,
     new_values: input.metadata ?? {},
-  }).then(() => null)
+  })
+  if (error) throw new Error(AUDIT_FAILED)
 }
 
 export async function createLegalTextVersionAction(formData: FormData) {
@@ -58,7 +62,7 @@ export async function createLegalTextVersionAction(formData: FormData) {
     const version = text(formData.get('version'))
     const title = text(formData.get('title'))
     const body = text(formData.get('body'))
-    const legalMode = text(formData.get('legal_mode')) || 'replacement'
+    const legalMode = text(formData.get('legal_mode'))
     const publishNow = text(formData.get('publish_now')) === 'on'
 
     if (!companyId) throw new Error('Bolag saknas.')
@@ -66,7 +70,7 @@ export async function createLegalTextVersionAction(formData: FormData) {
     if (!version) throw new Error('Version krävs.')
     if (!title) throw new Error('Rubrik krävs.')
     if (!body) throw new Error('Text krävs.')
-    if (!['replacement', 'addendum'].includes(legalMode)) throw new Error('Ogiltigt juridiskt läge.')
+    if (!['replacement', 'addendum'].includes(legalMode)) throw new Error('Välj om texten ersätter standardvillkoret eller är ett tillägg.')
 
     const { data, error } = await supabaseService.rpc('gridex_create_tenant_legal_override', {
       p_company_id: companyId,
@@ -81,16 +85,22 @@ export async function createLegalTextVersionAction(formData: FormData) {
     if (error) throw error
 
     const id = typeof data === 'string' ? data : null
+    if (!id) throw new Error('Den sparade versionen kunde inte läsas.')
+    const saved = await tenantSelect(companyId, 'canonical_tenant_legal_overrides_v', 'status')
+      .eq('id', id).maybeSingle<{ status: string }>()
+    if (saved.error) throw saved.error
+    const published = saved.data?.status === 'published'
     await auditTenantLegalOverride({
       companyId,
       actorUserId: admin.userId,
-      action: publishNow ? 'TENANT_LEGAL_OVERRIDE_CREATED_AND_PUBLISHED' : 'TENANT_LEGAL_OVERRIDE_CREATED',
+      action: published ? 'TENANT_LEGAL_OVERRIDE_CREATED_AND_PUBLISHED' : 'TENANT_LEGAL_OVERRIDE_CREATED',
       entityId: id,
-      metadata: { type, version, title, legalMode, publishNow },
+      metadata: { type, version, title, legalMode, publishNow, status: saved.data?.status ?? null },
     })
 
     revalidatePath(`/admin/companies/${companyId}`)
-    redirectBack(companyId, { success: publishNow ? 'Juridisk modul skapades och publicerades.' : 'Juridisk modul skapades som utkast.' })
+    redirectBack(companyId, { ...(published ? { success: 'Juridisk modul skapades och är publicerad.' }
+      : publishNow ? { error: 'Texten är sparad men inte publicerad. Kontrollera versionen i listan.' } : { success: 'Juridisk modul skapades som utkast.' }) })
   } catch (error) {
     if (isRedirectError(error)) throw error
     redirectBack(companyId || 'unknown', { error: error instanceof Error ? error.message : 'Juridisk modul kunde inte sparas.' })

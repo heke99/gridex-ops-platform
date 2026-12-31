@@ -1,3 +1,4 @@
+import { applyForwardMigration } from './helpers/forwardMigration'
 // r443: IN.16
 // Rad 166: nekad åtkomst loggas minimerat, och databasens RLS håller uppgifter utan
 // känd ägare borta från bolagen. Riktiga rutter, riktiga vakter, riktiga klienter och
@@ -7,6 +8,7 @@ import { NextRequest } from 'next/server'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { getManualMailReviewDetail, getManualMailReviewQueue } from '@/lib/inbound-mail/manualMailReviewQueue'
+import { applyForwardMigration } from './helpers/forwardMigration'
 import { createNativeRestStack } from './helpers/nativeRestStack'
 import { applyProtectedCustomerRegister } from './helpers/protectedCustomerRegister'
 
@@ -29,6 +31,8 @@ beforeAll(async () => {
   await stack.start(async db => {
     // Svaren maskeras för skyddade kunder (R19), så registret måste finnas.
     await applyProtectedCustomerRegister(db)
+    await applyForwardMigration(db, '20270120679278_manual_mail_controlled_open.sql')
+    await applyForwardMigration(db, '20270120679950_manual_mail_original_part')
     await db.exec(`set session_replication_role = replica;
 insert into public.companies(id, name, status) values ('${companyA}', 'Bolag A', 'active'), ('${companyB}', 'Bolag B', 'active');
 insert into auth.users(id, email, email_confirmed_at) select u::uuid, 'person-' || right(u, 2) || '@example.invalid', now() from unnest(array['${adminA}','${adminB}','${clerkB}','${reviewer}']) u;
@@ -134,8 +138,16 @@ describe('IN.16 uppgifter utan känd ägare syns inte för något bolag', { time
     stack.signIn(user, company)
     const client = await createSupabaseServerClient()
     const { data, error } = await client.from('manual_inbound_messages').select('id,company_id,body_text,attachments')
-    expect(error).toBeNull()
-    expect(data?.map(row => row.id)).toEqual([own])
+    expect(error?.code).toBe('42501')
+    expect(data).toBeNull()
+    const ownRow = await getManualMailReviewDetail(client, own, company)
+    expect(ownRow).toMatchObject({ id: own, company_id: company, body_text: user === adminA ? 'Text A' : 'Text B' })
+    expect(ownRow).not.toHaveProperty('attachments')
+    expect(ownRow?.extracted_payload).toEqual({})
+    expect(await getManualMailReviewDetail(client, own)).toBeNull()
+    expect(await getManualMailReviewDetail(client, mailUnknown, company)).toBeNull()
+    expect(await getManualMailReviewDetail(client, user === adminA ? mailB : mailA, company)).toBeNull()
+    expect(await getManualMailReviewDetail(client, own, user === adminA ? companyB : companyA)).toBeNull()
     expect((await getManualMailReviewQueue(client, {})).rows.map(row => row.id)).toEqual([own])
     expect(await getManualMailReviewDetail(client, mailUnknown)).toBeNull()
     expect(await getManualMailReviewDetail(client, user === adminA ? mailB : mailA)).toBeNull()
