@@ -10,7 +10,7 @@ import { gridexBusinessMessageLabel } from '@/lib/ediel/businessLabels'
 import { decideProdatLifecycle } from '@/lib/ediel/stateMachines/prodatLifecycle'
 import { applyInboundZ15PermissionState } from '@/lib/ediel/flows/prodatPermissionLifecycle'
 import { enqueueCustomerLifecycleNotification } from '@/lib/customer-notifications/notificationOrchestrator'
-import { startAssignedSupplyInformation } from '@/lib/customer-notifications/assignedSupplyInformation'
+import { startAssignedSupplyInformationDurably } from '@/lib/customer-notifications/assignedSupplyDelivery'
 import { transitionCorrelatedCustomerApplicationWorkflow } from '@/lib/website/customerApplicationWorkflowBridge'
 import { deriveEdielReviewProcessDecision } from '@/lib/ediel/operations/processNextAction'
 

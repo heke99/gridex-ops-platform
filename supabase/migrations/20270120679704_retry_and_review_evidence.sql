@@ -56,11 +56,11 @@ SELECT pg_temp.patch_function('public.gridex_create_website_customer_contract(uu
 
 -- Bolagets juridiska text och profil ändras bara av plattformens administratör. Tidigare prövade bara appen det.
 SELECT pg_temp.patch_function('public.gridex_create_tenant_legal_override(uuid,text,text,text,text,text,boolean,uuid)',ARRAY[
-  ARRAY[$a$  if not exists(select 1 from public.companies where id=p_company_id) then$a$,
+  ARRAY[$a$  perform 1 from public.companies where id=p_company_id;$a$,
     $b$  if public.canonical_actor_is_platform_admin(p_actor_user_id) is not true then
     raise exception using errcode='42501',message='tenant_legal_actor_forbidden';
   end if;
-  if not exists(select 1 from public.companies where id=p_company_id) then$b$]
+  perform 1 from public.companies where id=p_company_id;$b$]
 ]);
 SELECT pg_temp.patch_function('public.gridex_review_company_legal_profile_v2(uuid,uuid,text)',ARRAY[
   ARRAY[$a$  perform 1 from public.companies where id=p_company_id for update;$a$,
