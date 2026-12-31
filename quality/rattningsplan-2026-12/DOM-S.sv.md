@@ -87,6 +87,14 @@ Typkontrollens fel ligger i `app/admin/manual-requests/page.tsx` och
 | PROD-175 | låg | RÄTTAD | Den signerade sidan har en länk till den arkiverade PDF:en. Den lämnas bara ut för ett signerat avtal med giltig länk. Prov: `s-sign-page-behaviour`. |
 | AVT-032 | låg | RÄTTAD | Samtycket återanvänds bara för samma risktext, begäran och pris. Prov: `s-customer-agreement-behaviour`, `s-signing-evidence-sql`. |
 
+## Skydd i djupled från bolagsprovet
+
+`gridex_create_tenant_legal_override` och `gridex_review_company_legal_profile_v2` prövade inte
+själva vem som ändrar ett bolags juridiska text. Inloggade och anonyma användare har inte rätt att
+köra den första, enligt koordinatorns kontroll i produktion, så den gick bara att nå via serverns
+tjänstekonto. Appen krävde redan plattformens administratör. Migrering 679704 lägger samma krav i
+båda funktionerna.
+
 ## Migreringar till vågens manifest
 
 - `20270120679700_started_supply_updates_customer_card.sql`: `b2d0e5e811c8ae6f57e779da089349d7234fc8b8d636d9c531a33acbbe12dcde`
