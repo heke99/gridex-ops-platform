@@ -66,6 +66,8 @@ const TEXT: Readonly<Record<string, string>> = {
   crl_unreadable: 'En spärrlista i en certifikatutgåva går inte att läsa eller saknar tid för nästa lista. Kontrollera utgåvan.',
   crl_overdue: 'Ingen ny spärrlista har hämtats från en certifikatutfärdare. Krypterade meddelanden sänds vidare med den föregående listan.',
   crl_overdue_reminder: 'Påminnelse: spärrlistan från en certifikatutfärdare är fortfarande för gammal. Krypterade meddelanden sänds vidare med den föregående listan.',
+  crl_issuer_stopped: 'Spärrlistan från en godkänd certifikatutfärdare har gått ut och ingen ny har hämtats. Krypterade meddelanden till de nätägare den gäller är stoppade tills en ny lista finns.',
+  crl_issuer_missing: 'Spärrlistan från en godkänd certifikatutfärdare har aldrig hämtats. Krypterade meddelanden till de nätägare den gäller kan inte sändas.',
   ack_overdue: 'Sända Ediel-meddelanden saknar kvittens efter fristen.',
   switch_24h_threatened: 'Leverantörsbyte, steg 1.15: nätföretagets besked har inte kommit och de 24 timmarna går snart ut. Kontrollera bytet.',
   switch_24h_passed: 'Leverantörsbyte, steg 1.15: de 24 timmarna för nätföretagets besked har gått ut. Kontrollera bytet.',
@@ -75,7 +77,7 @@ const TEXT: Readonly<Record<string, string>> = {
 function deadline(alarm: QueuedAlarm): string {
   if (!alarm.due_at) return 'Ingen frist är registrerad.'
   const at = `${formatAdminDateTime(alarm.due_at)} svensk tid.`
-  if (alarm.kind.startsWith('crl_overdue')) return `En ny lista skulle ha kommit senast ${at}`
+  if (alarm.kind.startsWith('crl_overdue') || alarm.kind === 'crl_issuer_stopped') return `En ny lista skulle ha kommit senast ${at}`
   if (alarm.kind === 'certificate_expired') return `Certifikatet gick ut ${at}`
   if (alarm.kind === 'certificate_ordered_not_loaded') return `Certifikatet går ut ${at}`
   if (alarm.kind === 'switch_customer_notice') return `24 timmar från begäran: ${at}`
