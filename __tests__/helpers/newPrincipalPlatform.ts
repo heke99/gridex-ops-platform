@@ -122,6 +122,7 @@ export async function platform(db: PGlite, everyMigration = false) {
     '20270120679505_ediel_test_and_route_references',
     '20270120679506_ediel_system_test_cleanup_and_settings',
     '20270120679507_registry_route_closure_keeps_company_live',
+    '20270120679508_moved_grid_owner_route_opens',
   ]
   const later = everyMigration ? readdirSync('supabase/migrations')
     .filter(file => /^\d{14}_.*\.sql$/.test(file) && !isCaptured(file)).map(file => file.slice(0, -4)) : []

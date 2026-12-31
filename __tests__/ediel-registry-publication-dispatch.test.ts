@@ -315,6 +315,10 @@ it.each([
   ["UPDATE platform_actor_routes SET party_id='91999'",'current_el_route_source_required'],
   ["UPDATE platform_actor_routes SET subaddress=null",'current_el_route_source_required'],
   ["UPDATE platform_actor_routes SET auto_send_allowed=false",'publication_route_required'],
+  // Nätägaren har bytt adress: bara registerradens läge är ändrat, bolagets väg är fortfarande öppen.
+  ["UPDATE platform_actor_routes SET is_verified=false",'publication_held'],
+  ["UPDATE platform_actor_routes SET status='needs_review'",'publication_held'],
+  ["UPDATE platform_actor_routes SET is_verified=false,status='needs_review',auto_send_allowed=false",'publication_route_required'],
   ["UPDATE grid_owners SET manual_review_required=true",'publication_held'],
   ["UPDATE platform_actor_roles SET is_active=false",'publication_route_required'],
   ["UPDATE ediel_messages SET receiver_email='changed@example.invalid'",'message_dispatch_source_mismatch'],
