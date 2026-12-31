@@ -169,3 +169,14 @@ it('ett mejl utan kund stoppas som förut, utan ärende', async () => {
   await db.query("update tenant_email_outbox set status='blocked_tenant_state',blocked_reason=$1 where id=$2", [hold, item.id])
   expect(await tasks(item)).toEqual([])
 })
+it('ägaren kan inte godkänna ett annat bolags mejl, varken med dess bolag eller med det egna', async () => {
+    const item = mail(25), other = uuid(2)
+    await enqueue(item); await work(item)
+    const { basis } = await review(item)
+    await db.query("update tenant_email_outbox set company_id=$1 where id=$2", [other, item.id])
+    for (const target of [other, company]) {
+      await expect(as('authenticated', owner, () => db.query('select public.gridex_approve_first_mail_v1($1,$2,$3,$4,$5,true)', [target, item.channel, item.id, binding, basis]))).rejects.toThrow(/first_mail_/)
+    }
+    expect(await row(item)).toMatchObject({ status: 'blocked_tenant_state', blocked_reason: hold })
+    expect((await as('service_role', owner, async () => (await db.query<{ o: unknown }>('select public.gridex_first_mail_overview_v1($1) o', [other])).rows[0].o))).toEqual({ ownerUserId: null, decisions: [] })
+})

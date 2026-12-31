@@ -95,7 +95,7 @@ export default async function PlatformGoLiveCompanyPage({
   searchParams,
 }: {
   params: Promise<{ companyId: string }>;
-  searchParams?: Promise<{ status?: string; message?: string }>;
+  searchParams?: Promise<{ status?: string; message?: string; beslut?: string }>;
 }) {
   const admin = await requirePlatformAdminAccess();
   const { companyId } = await params;
